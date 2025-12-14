@@ -9,6 +9,9 @@
 ## Goal
 Implement fix for {{description}} with minimal risk and maximum reliability.
 
+## Workflow
+Patterns first → Test → Minimal impl → Refactor green → Commit message explains "why"
+
 ## Files to Modify
 ### Primary Changes
 - `path/to/file1.ext` - Description of changes needed
