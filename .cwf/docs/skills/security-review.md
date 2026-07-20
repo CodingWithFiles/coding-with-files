@@ -197,18 +197,50 @@ lead with a sentinel.
 
 ### Classification (deterministic, single source of truth)
 
-The exec SKILL does **not** apply a prose rule. It writes each verbatim
-subagent output to a `<reviewer>-review-output-<phase>.out` file in the
-per-task scratch dir, then classifies them all in one discovery-mode
-invocation (no shell loop — matches the allowlist, raises no prompt):
+The exec SKILL does **not** apply a prose rule, and on the happy path it
+runs **no** classify/write shell command at all. Classification is done
+**for it** by the PostToolUse interceptor hook
+(`.cwf/scripts/hooks/posttooluse-changeset-review-capture`, Task 234),
+which fires in the parent when each `cwf-*-reviewer-changeset` Agent call
+returns. For those five reviewers only, the hook:
+
+1. writes the reviewer's full response **verbatim** to
+   `<reviewer>-review-output-<phase>.out` in the per-task scratch dir
+   (the write target is derived solely from `tool_input` — the reviewer
+   text is payload, never steers the path);
+2. classifies it via the shared `CWF::SecurityReview::classify_message`
+   (same parser as below); and
+3. **replaces the parent-visible tool result** with a schema-matching
+   `updatedToolOutput` carrying only two lines —
+   `disposition: <token>` and `report: <abs .out path>`.
+
+The SKILL therefore records `**State**: <disposition>` under `## Security
+Review` from the returned two-line result, with the `report:` path as a
+pointer, and Reads the `.out` only on demand. This both removes the
+prompt-tripping shell plumbing and stops flooding the parent context with
+the full report.
+
+**Absent-disposition ⇒ error (D5).** A failed Agent call fires
+PostToolUseFailure, not PostToolUse, so the hook never sees it. The
+invariant is therefore enforced at the SKILL level: any launched reviewer
+whose returned result lacks a well-formed `disposition:` line — hook not
+honoured, tool-level failure, leaked/partial result — is recorded
+`**State**: error`, never `no findings`, never silently dropped.
+
+**Fallback — `--dir` discovery mode.** If the redaction is not in effect
+(a reviewer result is the full report rather than the two-line shape), the
+hook still wrote each `.out`, so the SKILL classifies them all in one
+discovery-mode invocation (no shell loop — matches the allowlist, raises
+no prompt):
 
 ```
 .cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase>
 ```
 
 This prints one `<reviewer>: <token>` line per discovered file (lexical
-order). The single-file stdin form is unchanged and still used by the
-SubagentStop guard hook and any single-file caller:
+order). The single-file stdin form is unchanged and still used by
+`CWF::SecurityReview` (the shared classifier module behind both hooks)
+and any single-file caller:
 
 ```
 .cwf/scripts/command-helpers/security-review-classify < <subagent-output-file>
@@ -216,16 +248,13 @@ SubagentStop guard hook and any single-file caller:
 
 Each token is one canonical value (`no findings` | `findings` | `error`)
 per the parse rule the helper owns: exactly one valid `cwf-review` block
-→ that state; zero or more than one valid block → `error`. Both modes
-share one parser, and both exec SKILLs plus the SubagentStop guard hook
-(`.cwf/scripts/hooks/subagentstop-security-verdict-guard`) call the same
-helper, so there is no classifier drift.
+→ that state; zero or more than one valid block → `error`. All paths
+share one parser — the interceptor, the SubagentStop guard hook
+(`.cwf/scripts/hooks/subagentstop-security-verdict-guard`), and the
+`--dir` fallback all route through `security-review-classify` — so there
+is no classifier drift.
 
 `error` is the conservative default — an absent, malformed, duplicated,
 or non-token verdict surfaces as `error`, never silently downgraded to
 `no findings`. A tool-level failure (Agent call error, timeout,
 allowlist violation) is likewise recorded as `error`.
-
-The SKILL records the verbatim subagent output under `## Security
-Review` in the wf step file, with a `**State**: findings|no
-findings|error` line (the helper's token) above the verbatim block.

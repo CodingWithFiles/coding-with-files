@@ -11,7 +11,7 @@
 #   # cwf-hook-event: SubagentStop
 #   # cwf-hook-matcher: cwf-security-reviewer-changeset
 # Directive values are validated (event in
-# {Stop,SubagentStop,PreToolUse,UserPromptSubmit}; matcher is a single
+# {Stop,SubagentStop,PreToolUse,PostToolUse,UserPromptSubmit}; matcher is a single
 # [A-Za-z0-9_-]+ tool-name token or a `|`-alternation of them, e.g. Edit|Write)
 # before they reach a settings key; anything else falls back to the Stop /
 # no-matcher default.
@@ -44,7 +44,8 @@ my $PROG = 'cwf-claude-settings-merge';
 sub usage {
     return "Usage: $PROG [--dry-run]\n"
          . "  Walks .cwf/security/script-hashes.json and merges Bash allowlist\n"
-         . "  + hook entries (Stop / SubagentStop / PreToolUse / UserPromptSubmit,\n"
+         . "  + hook entries (Stop / SubagentStop / PreToolUse / PostToolUse /\n"
+         . "  UserPromptSubmit,\n"
          . "  per hook header directives) into .claude/settings.json, registers the\n"
          . "  fixed rules-inject UserPromptSubmit hook (migrating away the legacy dead\n"
          . "  PreToolUse entry), and ensures env.PERL5OPT is set. Idempotent.\n";
@@ -110,7 +111,7 @@ sub read_hook_directives {
         last if $n > 1 && $line !~ /^\s*#/ && $line !~ /^\s*$/;
         if ($line =~ /^#\s*cwf-hook-event:\s*(\S+)/) {
             my $v = $1;
-            $event = $v if $v =~ /^(?:Stop|SubagentStop|PreToolUse|UserPromptSubmit)$/;
+            $event = $v if $v =~ /^(?:Stop|SubagentStop|PreToolUse|PostToolUse|UserPromptSubmit)$/;
         }
         elsif ($line =~ /^#\s*cwf-hook-matcher:\s*(\S+)/) {
             my $v = $1;

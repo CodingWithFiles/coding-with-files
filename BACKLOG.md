@@ -2,6 +2,47 @@
 
 Future tasks and improvements for the Coding with Files system.
 
+## Task: Fresh-session exec-review-redaction spike and gated --dir retirement
+
+### Task-Type: discovery
+### Priority: Medium
+### Status: Follow-up from Task 234
+### Identified in: Task 234 retrospective (j-retrospective.md §Future Work)
+
+Task 234 built the PostToolUse `posttooluse-changeset-review-capture` interceptor that
+redacts each exec reviewer's parent-visible result to `disposition:` + `report:`, but
+whether the harness fires PostToolUse for the subagent launcher and honours a
+schema-matching `updatedToolOutput` is **session-cached** and could not be verified in the
+authoring session. Run the spike TC-S1–S5 in a fresh session on this branch (or after
+merge): invoke `/cwf-implementation-exec` on a task with a non-empty changeset and confirm
+(S1) no blocking prompt and each reviewer's result shows only `disposition:`+`report:`;
+(S2) the `report:` path holds the full report; (S3) a malformed security verdict still
+triggers the SubagentStop re-emit; (S4) plan-review MAPs are unaffected; (S5) if the
+redaction is **not** honoured, the `--dir` fallback still records verdicts prompt-free and
+D5 records `error` for any dispositionless reviewer. **Gated outcome**: if honoured, retire
+the `security-review-classify --dir` discovery mode (open decision D2) and drop the SKILL
+fallback wording; if not, keep `--dir` as the documented fallback and lead the SKILL
+happy-path with it. Full run instructions are in Task 234's `g-testing-exec.md`.
+
+## Task: Add write-outcome checks at the two exec-review-capture write sites
+
+### Task-Type: chore
+### Priority: Low
+### Status: Follow-up from Task 234
+### Identified in: Task 234 retrospective (j-retrospective.md §Future Work)
+
+The Task 234 best-practice reviewer raised two advisory io.md #129 divergences, owner
+accepted-and-recorded rather than fixed in-phase (testing-exec is not the fix step): (1) the
+new hook `posttooluse-changeset-review-capture` checks `open`/`close` but not the
+`print { $fh } $text` on the `.out` write — a mid-stream write error that still lets `close`
+succeed would leave a silently-truncated report; add `or return` so a failed write becomes a
+passthrough (the parent keeps the full result and the fallback classifies it); (2) the
+pre-existing unchecked `print`/`close` on the classifier pipe write-end in
+`CWF::SecurityReview.pm` (behaviour-preserving extraction of the old guard hook, not a
+regression). Both are hash-tracked — refresh the matching sha256 entries in the same commit.
+Neither weakens the security model (the security reviewer cleared the change independently);
+purely a robustness/quality gain.
+
 ## Task: Task 219 cross-project friction remediation (14 seeded follow-ups)
 
 ### Task-Type: feature (group — promote items individually)

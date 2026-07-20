@@ -103,22 +103,32 @@ Follow the procedure in your agent definition.
 
 ### Classification
 
-Identical to the security review: write the verbatim subagent output to a
-`best-practice-review-output-<phase>.out` file in the per-task scratch dir, then
-classify it alongside the other reviewers in the exec SKILL's single
-discovery-mode invocation (`security-review-classify --dir <scratch-dir>
---phase <phase>`), which prints one `best-practice: <token>` line. The
-single-file stdin form remains available for ad-hoc use:
+Identical to the security review (Task 234): the `cwf-best-practice-reviewer-changeset`
+result is captured by the PostToolUse interceptor hook, which writes the verbatim
+report to `best-practice-review-output-<phase>.out` in the per-task scratch dir,
+classifies it, and replaces the parent-visible result with a two-line
+`disposition: <token>` + `report: <abs-path>`. The exec SKILL records
+`**State**: <disposition>` under `## Best-Practice Review` from that result and
+Reads the `.out` only on demand. A launched reviewer whose result lacks a
+well-formed `disposition:` line is recorded `error` (the same absent-disposition
+rule as the security review) — broken must never read as clean.
+
+The `--dir` discovery-mode fallback and the single-file stdin form both remain
+available and route through the same `security-review-classify` parser:
 
 ```
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase>
 .cwf/scripts/command-helpers/security-review-classify < <subagent-output-file>
 ```
 
 One canonical token (`no findings` | `findings` | `error`) results. `error` is
 the conservative default for an absent, malformed, or duplicated verdict, and
-for any tool-level Agent failure. Record the verbatim output under a
-`## Best-Practice Review` section with a `**State**: <token>` line above it.
-Do **not** block on `findings` — surface them; the user decides.
+for any tool-level Agent failure. Do **not** block on `findings` — surface them;
+the user decides.
+
+See `.cwf/docs/skills/security-review.md` § "Classification" for the full
+hook-side capture/redact contract; this section only notes the best-practice
+reviewer's parity with it.
 
 ## Config reference
 

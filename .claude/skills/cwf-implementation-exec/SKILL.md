@@ -96,13 +96,14 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 - robustness: `subagent_type="cwf-robustness-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`.
 - misalignment: `subagent_type="cwf-misalignment-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`.
 
-**Classify + record**: write each launched agent's verbatim output to its own scratch `.out` named `<reviewer>-review-output-implementation-exec.out` (`<reviewer>` ∈ {`security`, `best-practice`, `improvements`, `robustness`, `misalignment`}; derive the dir per `.cwf/docs/conventions/tmp-paths.md`, `mkdir -m 0700` on first use). Then classify **all** of them in ONE invocation — no shell loop, no `< <file>` redirect (this single literal argv matches the allowlist and raises no prompt):
+**Classify + record**: each reviewer's verdict is captured **for you** by the PostToolUse interceptor hook (`.cwf/scripts/hooks/posttooluse-changeset-review-capture`) — you run **no** classify/write shell command on the happy path. When each `cwf-*-reviewer-changeset` Agent call returns, the hook writes the reviewer's full report verbatim to `<scratch>/<reviewer>-review-output-implementation-exec.out` and **replaces the parent-visible result** with exactly two lines:
 
 ```
-.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase implementation-exec
+disposition: <no findings|findings|error>
+report: <abs-path>
 ```
 
-It prints one `<reviewer>: <token>` line per discovered file (lexical order). Map each line's reviewer prefix to its section heading and record `**State**: <token>` above that agent's verbatim output:
+For each reviewer you launched, read those two lines from its returned result and record `**State**: <disposition>` under that reviewer's section heading, followed by the `report:` path as a pointer. **Do NOT inline the full report** — Read the `.out` only if you need the reviewer's detailed reasoning. Map reviewer → heading:
 
 - `security` → `## Security Review`
 - `best-practice` → `## Best-Practice Review`
@@ -110,7 +111,15 @@ It prints one `<reviewer>: <token>` line per discovered file (lexical order). Ma
 - `robustness` → `## Robustness Review`
 - `misalignment` → `## Misalignment Review`
 
-The helper is the sole classifier — do NOT apply any prose/heuristic rule. Each section is recorded **independently**: one reviewer's `error` never suppresses another's. **Cross-check** the launched set against the classified lines: any reviewer you launched whose line is absent (its `.out` was never written) is recorded `error`, never silently dropped (an unreadable-but-present file already classifies as `error`). A tool-level Agent failure is recorded as `error`.
+Each section is recorded **independently**: one reviewer's `error` never suppresses another's. The disposition read is **exact-shape**: a reviewer result counts as a valid disposition ONLY when its content is exactly the hook's redacted shape — one `disposition: <token>` line (token ∈ {`no findings`, `findings`, `error`}) plus one `report: <path>` line. **Any launched reviewer whose result lacks a well-formed `disposition:` line** — the hook was not honoured, a tool-level Agent failure, a leaked/partial result, or any other edge case — **is recorded `**State**: error`**, never `no findings`, never silently dropped. This inherits the classifier's "exactly one, else error" discipline so a partially-redacted result cannot forge a `no findings`.
+
+**Fallback (only if the redaction is not in effect** — a reviewer's returned result is the full report rather than the two-line shape): the hook still wrote each `.out`, so classify them all in ONE invocation — no shell loop, no `< <file>` redirect (this single literal argv matches the allowlist and raises no prompt):
+
+```
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase implementation-exec
+```
+
+It prints one `<reviewer>: <token>` line per discovered `.out` (lexical order); map each prefix to its heading as above and record `**State**: <token>`. The helper is the sole classifier — do NOT apply any prose/heuristic rule. A reviewer you launched whose line is absent (its `.out` was never written) is recorded `error`.
 
 Do NOT block on `findings` from either reviewer. Surface them; the user decides whether to fix-and-re-run or accept-and-record before Step 9.
 
