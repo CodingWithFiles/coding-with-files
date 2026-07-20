@@ -85,13 +85,22 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 - security: `subagent_type="cwf-security-reviewer-changeset"`, `{wf_step}` = `"testing-exec"`, `{changeset_file}`.
 - best-practice: `subagent_type="cwf-best-practice-reviewer-changeset"`, `{wf_step}` = `"testing-exec"`, `{changeset_file}`, `{bp_context_file}`.
 
-**Classify + record**: write each launched agent's verbatim output to its own scratch `.out` named `<reviewer>-review-output-testing-exec.out` (`<reviewer>` ∈ {`security`, `best-practice`}; derive the dir per `.cwf/docs/conventions/tmp-paths.md`, `mkdir -m 0700` on first use). Then classify **all** of them in ONE invocation — no shell loop, no `< <file>` redirect (this single literal argv matches the allowlist and raises no prompt):
+**Classify + record**: each reviewer's verdict is captured **for you** by the PostToolUse interceptor hook (`.cwf/scripts/hooks/posttooluse-changeset-review-capture`) — you run **no** classify/write shell command on the happy path. When each `cwf-*-reviewer-changeset` Agent call returns, the hook writes the reviewer's full report verbatim to `<scratch>/<reviewer>-review-output-testing-exec.out` and **replaces the parent-visible result** with exactly two lines:
+
+```
+disposition: <no findings|findings|error>
+report: <abs-path>
+```
+
+For each reviewer you launched, read those two lines and record `**State**: <disposition>` above a pointer to the `report:` path (`security` → `## Security Review`, `best-practice` → `## Best-Practice Review`). **Do NOT inline the full report** — Read the `.out` only if you need the reviewer's reasoning. The disposition read is **exact-shape**: only a result that is exactly one `disposition: <token>` line (token ∈ {`no findings`, `findings`, `error`}) plus one `report: <path>` line counts. **Any launched reviewer whose result lacks a well-formed `disposition:` line** — hook not honoured, tool-level Agent failure, leaked/partial result — **is recorded `**State**: error`**, never `no findings`, never silently dropped.
+
+**Fallback (only if the redaction is not in effect** — a returned result is the full report rather than the two-line shape): the hook still wrote each `.out`, so classify them all in ONE invocation — no shell loop, no `< <file>` redirect (this single literal argv matches the allowlist and raises no prompt):
 
 ```
 .cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase testing-exec
 ```
 
-It prints one `<reviewer>: <token>` line per discovered file. Map each line's reviewer prefix to its heading and record `**State**: <token>` above that agent's verbatim output: `security` → `## Security Review`, `best-practice` → `## Best-Practice Review`. The helper is the sole classifier — do NOT apply any prose/heuristic rule. **Cross-check** the launched set against the classified lines: a reviewer you launched whose line is absent is recorded `error`, never silently dropped. A tool-level Agent failure is recorded as `error`.
+It prints one `<reviewer>: <token>` line per discovered `.out`; map each prefix to its heading as above. The helper is the sole classifier — do NOT apply any prose/heuristic rule. A reviewer you launched whose line is absent is recorded `error`.
 
 Do NOT block on `findings` from either reviewer. Surface them; the user decides whether to fix-and-re-run or accept-and-record before Step 9.
 

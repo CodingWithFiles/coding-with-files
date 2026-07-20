@@ -1,5 +1,5 @@
 {
-  "last_updated" : "2026-06-21",
+  "last_updated" : "2026-07-20",
   "agents" : {
     "cwf-best-practice-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-best-practice-reviewer-changeset.md",
@@ -98,6 +98,10 @@
     "CWF::PlanningGuard" : {
       "path" : ".cwf/lib/CWF/PlanningGuard.pm",
       "sha256" : "beec9f0af5ff00bd3f13cf0774ed72b38be4225cd7528a89a3e792ae14c2401b"
+    },
+    "CWF::SecurityReview" : {
+      "path" : ".cwf/lib/CWF/SecurityReview.pm",
+      "sha256" : "2aebdc532fc7c44fd01c1dda107bd3f5c8b5afef3c094743fbf9ba100f85d148"
     },
     "CWF::StatusAggregator::Core" : {
       "path" : ".cwf/lib/CWF/StatusAggregator/Core.pm",
@@ -263,7 +267,7 @@
     "cwf-claude-settings-merge" : {
       "path" : ".cwf/scripts/command-helpers/cwf-claude-settings-merge",
       "permissions" : "0500",
-      "sha256" : "60c1fdd7cc6f8ba10cad5c266f5e7375f4ee1e134889b8bf503883a1fbb52350"
+      "sha256" : "c9b1c1532c4c672159150afed04e7f5174f0689d250623ab4d9c7982726cdfdc"
     },
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
@@ -315,6 +319,11 @@
       "permissions" : "0700",
       "sha256" : "e57dce296bb828db51b354db4556e3f852e17cda9bd6e7eb0ca82e80fca8349e"
     },
+    "posttooluse-changeset-review-capture" : {
+      "path" : ".cwf/scripts/hooks/posttooluse-changeset-review-capture",
+      "permissions" : "0500",
+      "sha256" : "db8ab59e8de44cf92611ab5bd4dcc245735cede974090e82247f193b8a5a812d"
+    },
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",
       "permissions" : "0500",
@@ -343,7 +352,7 @@
     "subagentstop-security-verdict-guard" : {
       "path" : ".cwf/scripts/hooks/subagentstop-security-verdict-guard",
       "permissions" : "0500",
-      "sha256" : "68066f337c417e91167db283c919951dc5dccd76207deb50b783f0e71dc6ef0a"
+      "sha256" : "d65d541fee5071782864d1499b9111beb84b66ac35e414e2b06763f9d5745ea3"
     },
     "task-context-inference" : {
       "path" : ".cwf/scripts/command-helpers/task-context-inference",

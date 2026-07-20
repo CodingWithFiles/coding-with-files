@@ -27,8 +27,9 @@ use strict;
 use warnings;
 use utf8;
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
-use POSIX ();
+use CWF::SecurityReview qw(classify_message);
 
 # Fixed re-emit instruction. A literal — never interpolates stdin-derived data
 # into harness-visible output (the JSON is built via JSON::PP->encode, not
@@ -38,46 +39,6 @@ my $REEMIT_REASON =
   . "Re-run the review and finish your response with exactly one fenced block:\n\n"
   . "```cwf-review\nstate: <no findings|findings|error>\n```\n\n"
   . "Replace <…> with one of the literal tokens: no findings, findings, error.";
-
-# Run the deterministic classifier as a subprocess, feeding $msg on its stdin
-# via a self-managed pipe (no shell, no message-derived path). Returns the
-# canonical token, or undef if the classifier is unreachable or fails.
-sub run_classifier {
-    my ($msg) = @_;
-    my $classifier = "$FindBin::Bin/../command-helpers/security-review-classify";
-    return undef unless -f $classifier && -x $classifier;
-
-    pipe(my $child_in,  my $parent_out) or return undef;
-    pipe(my $parent_in, my $child_out)  or return undef;
-
-    my $pid = fork();
-    return undef unless defined $pid;
-    if ($pid == 0) {
-        # Child: wire the pipes to std handles and exec the classifier with the
-        # list/block form (no shell). POSIX::_exit on any failure so inherited
-        # END blocks never run in the child.
-        open(STDIN,  '<&', $child_in)  or POSIX::_exit(127);
-        open(STDOUT, '>&', $child_out) or POSIX::_exit(127);
-        close $parent_out;
-        close $parent_in;
-        exec { $classifier } $classifier or POSIX::_exit(127);
-        POSIX::_exit(127);
-    }
-
-    # Parent: write the message, signal EOF, then read the one-token verdict.
-    close $child_in;
-    close $child_out;
-    binmode $parent_out, ':utf8';
-    print { $parent_out } $msg;
-    close $parent_out;
-    my $token = do { local $/; <$parent_in> };
-    close $parent_in;
-    waitpid($pid, 0);
-
-    return undef unless defined $token;
-    $token =~ s/\s+\z//;
-    return $token;
-}
 
 my $decision;   # undef => allow the stop; defined => block-JSON to emit
 eval {
@@ -91,7 +52,7 @@ eval {
     my $msg = $data->{last_assistant_message};
     return unless defined $msg && !ref $msg;    # no usable message → fail-open
 
-    my $token = run_classifier($msg);
+    my $token = classify_message($msg);
     return unless defined $token;               # classifier failed → fail-open
     return unless $token eq 'error';            # valid verdict → allow
 
