@@ -37,6 +37,40 @@ duplicating the guidance:
 - Anti-pattern table: `.cwf/docs/skills/cwf-agent-shared-rules.md#blocking-bash-anti-patterns`
 - Full tool-tier rubric: `.cwf/docs/conventions/subagent-tool-selection.md`
 
+## Launch subagents from the project root
+
+A launched subagent **inherits the launcher's current working directory**. When a flow
+fans out to subagents (e.g. a review MAP) while its cwd is *not* the root of the working
+tree, each subagent then prefixes every Bash tool call with `cd <root> && …` to reach the
+files — and because the harness matches each subcommand of a compound line independently,
+that `cd` segment matches no allow rule and trips a blocking permission prompt on **every**
+call. Reaching the tree root once, up front, means subagents inherit the right cwd and
+their Bash calls raise no such prompt.
+
+**Preflight before any fan-out.** Before the first launcher-side Bash call of a
+subagent-launching flow, confirm your cwd is the working-tree root. Every CWF phase already
+runs `.cwf/scripts/command-helpers/context-manager location`, which prints `Git worktree
+root` and `Current directory`. If they differ, correct it with a **single standalone** call
+— its own Bash invocation, nothing compounded onto it and not folded into the Agent launch:
+
+    cd "<git-worktree-root>"
+
+If that output has scrolled out of view, re-run
+`.cwf/scripts/command-helpers/context-manager location` as its own standalone call to get
+the path first, then `cd` — never fall back to a `$(git rev-parse …)` substitution.
+
+Use the **worktree** root, not the injected `CWF PATHS` `project_root`: that is the *main*
+repo root, so inside a linked worktree the two differ and `cd`-ing to the main root would
+move you out of the tree under review (the changeset reviewers would then diff the wrong
+tree). Quote the path so a space or metacharacter cannot split it. One standalone `cd` is
+one approval that then holds for the rest of the turn — do not repeat it per launch.
+
+This preflight is about the tree you are **already checked out in** (including a linked
+worktree that is itself under review). It is **not** licence to `cd` into a *disposable*
+`EnterWorktree` scratch tree — `.cwf/docs/conventions/worktree-process.md` (step 4) forbids
+that, because a persistent shell cwd inside a tree that is later removed is the Task-172
+data-loss mechanism that convention exists to prevent.
+
 ## The read-only command allowlist seed
 
 `cwf-init` seeds a small set of read-only commands into the project's committed

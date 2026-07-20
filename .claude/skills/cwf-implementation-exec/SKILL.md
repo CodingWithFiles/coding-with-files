@@ -55,6 +55,10 @@ Five independent reviewers assess the exec changeset: the **security** reviewer 
 - Read `.cwf/docs/skills/security-review.md` § "Exec-phase prompt template" + § "Changeset coverage" and `.cwf/docs/skills/best-practice-review.md` § "Exec prompt template" + § "Doc-list discipline". The three lens reviewers reuse the same exec prompt shape (`{wf_step}` + `{changeset_file}`) as the security reviewer.
 - Determine current branch: `git rev-parse --abbrev-ref HEAD`. If `main`: append **all five** `no findings: on main` sections — `## Security Review`, `## Best-Practice Review`, `## Improvements Review`, `## Robustness Review`, `## Misalignment Review`, each as `\n\n**State**: no findings\n\nno findings: on main\n` — then proceed to Step 9 (no agents).
 
+**Preflight — launch from the worktree root.** Before the Prep helpers or the MAP, ensure
+your cwd is the working-tree root; if not, `cd` there in a single standalone call. See
+`.cwf/docs/conventions/shell-hygiene.md#launch-subagents-from-the-project-root`.
+
 **Prep (deterministic helpers — fast, run both before launching any agent):**
 
 1. Security changeset — run **exactly** as below (agent-invoked, self-managing; no redirects, `wc`, `cat`, `grep`):
