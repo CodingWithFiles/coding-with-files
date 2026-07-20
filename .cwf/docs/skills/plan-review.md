@@ -6,6 +6,11 @@ After writing a plan file and checking decomposition signals, review the plan us
 
 Given the plan type (`requirements`, `design`, or `implementation`):
 
+**Preflight — launch from the worktree root.** Before running the resolvers below or the
+MAP, ensure your cwd is the working-tree root; if not, `cd` there in a single standalone
+call. Off-root, each resolver and subagent Bash call trips a permission prompt. See
+`.cwf/docs/conventions/shell-hygiene.md#launch-subagents-from-the-project-root`.
+
 ### 0. Pre-MAP resolvers
 
 Two deterministic helpers run before the MAP. Both are agent-invoked and self-managing — run each **exactly** as shown, with no surrounding redirect / `wc` / `cat` / `grep`.
