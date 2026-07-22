@@ -7,9 +7,8 @@ use Exporter 'import';
 use Cwd;
 use File::Find;
 use File::Basename;
-use File::Spec;
 use CWF::TaskState qw(state_achievable);
-use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth);
+use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth enumerate_tasks);
 
 our $VERSION = '1.0';
 our @EXPORT_OK = qw(
@@ -385,7 +384,7 @@ sub _get_state_file_signal {
 }
 
 sub _get_recency_signal {
-    my @tasks = _enumerate_all_tasks();
+    my @tasks = enumerate_tasks();
     return { name => 'recency', weight => WEIGHT_RECENCY_MAX, null => 1 }
         unless @tasks;
 
@@ -430,7 +429,7 @@ sub _get_recency_signal {
 }
 
 sub _get_progress_signal {
-    my @tasks = _enumerate_all_tasks();
+    my @tasks = enumerate_tasks();
     return { name => 'progress', weight => WEIGHT_PROGRESS_MAX, null => 1 }
         unless @tasks;
 
@@ -568,31 +567,6 @@ sub _infer_workflow_step {
     }
 
     return 'unknown';
-}
-
-# Enumerate all task directories under implementation-guide, including
-# nested subtasks. Returns a list of {num, full_path} hashrefs (same shape
-# as TaskPath::resolve_num / find_descendants).
-#
-# Delegated to TaskPath rather than re-scanning here. Promotion into
-# TaskPath itself (folding the identical top-level loop in find_siblings)
-# is deferred to the backlog item "Unify implementation-guide
-# directory-scan helpers across CWF::Backlog and CWF::TaskContextInference".
-sub _enumerate_all_tasks {
-    my $base = find_base_dir() // 'implementation-guide';
-    return () unless -d $base;
-
-    my @tasks;
-    for my $dir (glob("$base/*-*-*")) {
-        my $dirname = (File::Spec->splitpath($dir))[2];
-        my ($num) = parse_dirname($dirname);
-        next unless defined $num;
-        next if $num =~ /\./;  # top-level only at this layer
-        push @tasks, { num => $num, full_path => $dir };
-        push @tasks, find_descendants($num);
-    }
-
-    return @tasks;
 }
 
 sub _format_verbose_breakdown {

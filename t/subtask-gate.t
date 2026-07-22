@@ -375,17 +375,25 @@ subtest 'CLI exit codes' => sub {
     };
 
     subtest 'TC-19: a malformed task path is exit 1, and never reaches a shell' => sub {
-        for my $path ('1; rm -rf /', 'abc', '../../etc') {
+        # Shell metacharacters and path traversal are rejected at the screen
+        # (exit 1, "invalid identifier") before enumeration. A bare slug like
+        # "abc" is now a VALID identifier SHAPE that simply matches nothing —
+        # exit 2, covered by TC-20 — so it is no longer in the malformed bucket.
+        for my $path ('1; rm -rf /', '../../etc') {
             my ($rc) = run_gate("--task-path=$path", '--phase=f');
             is($rc, 1, "--task-path='$path' exits 1");
         }
         ok(-d $base, 'the fixture tree survived');
     };
 
-    subtest 'TC-20: a missing task is exit 2, distinct from 1 and 3' => sub {
-        my ($rc, $out, $err) = run_gate('--task-path=99999', '--phase=f');
-        is($rc, 2, 'exit 2');
-        like($err, qr/cannot resolve task/, 'and says why');
+    subtest 'TC-20: an unmatched identifier is exit 2, distinct from 1 and 3' => sub {
+        # A numeric non-existent task and a slug-shaped non-existent identifier
+        # both resolve to no task -> exit 2 with an input-free reason.
+        for my $id ('99999', 'abc') {
+            my ($rc, $out, $err) = run_gate("--task-path=$id", '--phase=f');
+            is($rc, 2, "--task-path='$id' exits 2");
+            like($err, qr/no task matches identifier/, "'$id' says why (input-free)");
+        }
     };
 
     subtest 'TC-24: a Unicode digit is not a task path (regression: \d without /a)' => sub {

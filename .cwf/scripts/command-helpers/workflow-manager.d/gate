@@ -28,39 +28,43 @@ use CWF::Common qw(check_perl5opt);
 check_perl5opt();
 
 use CWF::Options qw(parse);
+use CWF::TaskPath qw(resolve_arg);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
 
 my $spec = {
     description => "Refuse a task's exec and later phases while a subtask is non-terminal",
     options => [
-        { long => 'task-path', type => 'value', desc => 'Hierarchical task number (e.g., 28, 1.2, 3.1.4)' },
+        { long => 'task-path', type => 'value', desc => 'Task identifier: task-num, slug, branch, or dir name (e.g., 28, 1.2, 28-feature-foo)' },
+        { long => 'task-num',  type => 'value', desc => 'Synonym for --task-path (accepts the same forms); if both given they must agree' },
         { long => 'phase', type => 'value', desc => 'Workflow phase letter (a-j)' },
     ],
 };
 
 my $opts = parse($spec, @ARGV);
 
-unless (defined $opts->{'task-path'} && defined $opts->{'phase'}) {
-    print STDERR "Error: Missing required arguments\n";
-    print STDERR "Usage: workflow-manager gate --task-path=<task-path> --phase=<letter>\n";
+unless (defined $opts->{'phase'}) {
+    print STDERR "Error: Missing required argument --phase\n";
+    print STDERR "Usage: workflow-manager gate --task-path=<task-id> --phase=<letter>\n";
     exit 1;
 }
 
-my $task_path = $opts->{'task-path'};
-my $phase     = $opts->{'phase'};
+my $phase = $opts->{'phase'};
 
-# \A and \z, not ^ and $: `$` also matches before a trailing newline, so /^[a-j]$/
-# accepts "f\n", which phase_is_gated then reports ungated — a silent fail-open.
-# /a keeps \d to ASCII; a Unicode digit is not a task path.
-# Rejected values are never echoed: they are unvalidated input, and this message
-# is read verbatim by an agent.
-unless ($task_path =~ /\A\d+(?:\.\d+)*\z/a) {
-    print STDERR "Error: Invalid task-path format\n";
-    print STDERR "Task path must be hierarchical numbers (e.g., '28', '1.2', '3.1.4')\n";
-    exit 1;
+# Resolve the task from any accepted identifier form. The reason string is
+# input-free (rejected values are never echoed — they are unvalidated input and
+# this message is read verbatim by an agent). The resolver's \A…\z + /aa
+# anchoring closes the trailing-newline / Unicode-digit hole the old inline
+# regex guarded against.
+my ($task, $err) = resolve_arg($opts->{'task-num'}, $opts->{'task-path'}, undef);
+unless ($task) {
+    print STDERR "Error: $err\n";
+    exit($err =~ /missing|invalid|conflicting/ ? 1 : 2);
 }
+my $task_num = $task->{num};   # canonical num downstream (never the raw arg)
 
 # An unrecognised phase is an error, never an implicit "ungated".
+# \A and \z, not ^ and $: `$` also matches before a trailing newline, so /^[a-j]$/
+# accepts "f\n", which phase_is_gated then reports ungated — a silent fail-open.
 unless ($phase =~ /\A[a-j]\z/) {
     print STDERR "Error: Invalid phase\n";
     print STDERR "Phase must be a single workflow letter (a-j)\n";
@@ -69,7 +73,7 @@ unless ($phase =~ /\A[a-j]\z/) {
 
 exit 0 unless phase_is_gated($phase);
 
-my @blocked = eval { nonterminal_children($task_path) };
+my @blocked = eval { nonterminal_children($task_num) };
 if ($@) {
     print STDERR "Error: $@";
     exit 2;
@@ -77,5 +81,5 @@ if ($@) {
 
 exit 0 unless @blocked;
 
-print STDERR format_blocked($task_path, $phase, \@blocked);
+print STDERR format_blocked($task_num, $phase, \@blocked);
 exit 3;

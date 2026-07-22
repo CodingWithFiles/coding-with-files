@@ -29,7 +29,7 @@ use CWF::Common qw(check_perl5opt);
 check_perl5opt();
 
 use CWF::Options qw(parse);
-use CWF::TaskPath qw(validate resolve);
+use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(status_get);
 
 # Parse arguments
@@ -37,35 +37,29 @@ my $spec = {
     description => "Determine workflow continuation based on current step status",
     options => [
         { long => 'current-step', type => 'value', desc => 'Current workflow step name (e.g., c-design-plan)' },
-        { long => 'task-path', type => 'value', desc => 'Hierarchical task number (e.g., 28, 1.2, 3.1.4)' },
+        { long => 'task-path', type => 'value', desc => 'Task identifier: task-num, slug, branch, or dir name (e.g., 28, 1.2, 28-feature-foo)' },
+        { long => 'task-num',  type => 'value', desc => 'Synonym for --task-path (accepts the same forms); if both given they must agree' },
     ],
 };
 
 my $opts = parse($spec, @ARGV);
 
-# Validate required arguments
-unless ($opts->{'current-step'} && $opts->{'task-path'}) {
-    print STDERR "Error: Missing required arguments\n";
-    print STDERR "Usage: workflow-control --current-step <step-name> --task-path <task-path>\n";
+# current-step is always required; the task identifier may come from either flag.
+unless ($opts->{'current-step'}) {
+    print STDERR "Error: Missing required argument --current-step\n";
+    print STDERR "Usage: workflow-control --current-step <step-name> --task-path <task-id>\n";
     exit 1;
 }
 
 my $current_step = $opts->{'current-step'};
-my $task_path = $opts->{'task-path'};
 
-# Validate task-path format
-unless (validate($task_path)) {
-    print STDERR "Error: Invalid task-path format: $task_path\n";
-    print STDERR "Task path must be hierarchical numbers (e.g., '28', '1.2', '3.1.4')\n";
-    exit 1;
-}
-
-# Resolve task directory
-my $task_info = resolve($task_path);
-
+# Resolve the task from any accepted identifier form. The reason string is
+# input-free (never echoes the raw argument); an unresolvable/missing identifier
+# is an arg error (1), a real no-match/ambiguity is task-not-found (2).
+my ($task_info, $err) = resolve_arg($opts->{'task-num'}, $opts->{'task-path'}, undef);
 unless ($task_info) {
-    print STDERR "Error: Task not found: $task_path\n";
-    exit 2;
+    print STDERR "Error: $err\n";
+    exit($err =~ /missing|invalid|conflicting/ ? 1 : 2);
 }
 
 my $task_dir = $task_info->{full_path};

@@ -17,6 +17,7 @@ use CWF::Common qw(find_git_root run_quiet);
 our @EXPORT_OK = qw(
     normalize validate build_glob find_base_dir get_parent get_depth
     resolve_num resolve_branch resolve_path resolve
+    resolve_any resolve_arg enumerate_tasks
     format_dirname parse_dirname format_branch parse_branch
     task_exists branch_exists parent_branch_ancestry
     find_parent find_children find_siblings find_ancestors find_descendants
@@ -69,12 +70,18 @@ sub normalize {
 # Validate task path format
 # Must be numbers separated by dots: 1, 1.1, 1.1.1, etc.
 #
+# This is the strict format check for CREATION inputs and for any surface that
+# accepts a raw, externally-supplied number. Anchored \A…\z (not ^…$) so a
+# trailing newline cannot slip through, and /aa so only ASCII digits match
+# (a Unicode digit must not validate). To resolve an EXISTING task from any of
+# the flexible identifier forms, use resolve_any/resolve_arg instead.
+#
 # Args: $path - task path to validate
 # Returns: 1 if valid, 0 if invalid
 #
 sub validate {
     my ($path) = @_;
-    return $path =~ /^[0-9]+(\.[0-9]+)*$/;
+    return defined $path && $path =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa ? 1 : 0;
 }
 
 # Build glob pattern for finding task directory
@@ -134,6 +141,9 @@ sub resolve_num {
     my $dir_name = basename($full_path);
 
     # Parse directory name: <num>-<type>-<slug>
+    # ^…$ (not \A…\z) is safe by invariant: $dir_name is an on-disk basename
+    # produced by glob, never raw external input — resolve_any screens/enumerates
+    # before anything reaches here, so no trailing-newline injection is possible.
     unless ($dir_name =~ /^([0-9.]+)-([a-z]+)-(.+)$/) {
         return undef;
     }
@@ -197,6 +207,162 @@ sub resolve_path {
 sub resolve {
     my ($num, $base_dir) = @_;
     return resolve_num($num, $base_dir);
+}
+
+# ============================================================================
+# Flexible identifier resolution (Task 235)
+# ============================================================================
+
+# Enumerate every existing task (top-level + all descendants) as a list of
+# {num, type, slug, full_path} hashrefs. Promoted from
+# CWF::TaskContextInference::_enumerate_all_tasks so the equality set has a
+# single home; unlike that private copy it enriches TOP-LEVEL entries with
+# type/slug (descendants already carry them via find_descendants → resolve).
+#
+# Args: $base_dir - base directory (optional, defaults to find_base_dir())
+# Returns: list of hashrefs (top-level in glob order, each followed by its
+#          descendants depth-first)
+#
+sub enumerate_tasks {
+    my ($base_dir) = @_;
+    $base_dir //= find_base_dir();
+    return () unless defined $base_dir && -d $base_dir;
+
+    my @tasks;
+    for my $dir (glob("$base_dir/*-*-*")) {
+        my $dirname = basename($dir);
+        my ($num, $type, $slug) = parse_dirname($dirname);
+        next unless defined $num;
+        next if $num =~ /\./;                 # top-level only at this layer
+        push @tasks, {
+            num       => $num,
+            type      => $type,
+            slug      => $slug,
+            full_path => $dir,
+        };
+        push @tasks, find_descendants($num, $base_dir);
+    }
+
+    return @tasks;
+}
+
+# Resolve ANY of the four flexible identifier forms to an existing task by
+# EQUALITY against enumerated tasks — the input is never parsed into
+# num/type/slug and never reaches a shell, a path, or git. Forms accepted:
+#   task-num          e.g. "1", "1.1"
+#   slug              e.g. "alpha"
+#   branch-segment    e.g. "1-alpha"          (the `num-slug` git-branch tail)
+#   dir-basename      e.g. "1-feature-alpha"  (the on-disk directory name)
+# plus a full branch (`feature/1-alpha`) or a filesystem path to the task dir,
+# both reduced to their trailing component first.
+#
+# Matching is exact (`eq`) — no prefix, regex, or case-fold — so a wrong slug
+# ("1-feature-WRONG") or a near-miss ("11" for task 1) simply fails to match.
+#
+# Args: $input     - the raw identifier (any form above)
+#       $base_dir  - base directory (optional; for tests/hermetic fixtures)
+# Returns (LIST CONTEXT ONLY):
+#   (\%task, undef)  on a unique exact match — the enumerated hashref itself
+#   (undef, $reason) otherwise, where $reason is a safe, INPUT-FREE string:
+#     "invalid identifier" | "cannot enumerate tasks (not in a CWF repo?)" |
+#     "no task matches identifier (expected a task-num, slug, branch, or dir name)" |
+#     "ambiguous identifier; candidates: <nums>"
+#
+sub resolve_any {
+    my ($input, $base_dir) = @_;
+
+    # Reject-malformed screen (defence-in-depth — the eq-match below is the real
+    # guarantee). Reject path traversal in the RAW input before reducing to the
+    # trailing component, then charset/length-check the reduced atom.
+    return (undef, 'invalid identifier') unless defined $input && length $input;
+    return (undef, 'invalid identifier') if $input =~ /\.\./;   # no traversal, raw
+
+    # Reduce a full branch (type/num-slug) or a filesystem path (.../num-type-slug)
+    # to its trailing component — a pure string op (basename), no stat/open.
+    my $atom = basename($input);
+    return (undef, 'invalid identifier')
+        unless $atom =~ /\A[\w.\/-]{1,128}\z/aa;   # ASCII \w + . / - only
+
+    my @tasks = enumerate_tasks($base_dir);
+    return (undef, 'cannot enumerate tasks (not in a CWF repo?)') unless @tasks;
+
+    # Exact-match the atom against each task's canonical atoms. Dedupe hits by
+    # full_path (NOT num) so two directories sharing a number surface as
+    # ambiguity rather than silently collapsing to an arbitrary first match.
+    my %hit;
+    for my $t (@tasks) {
+        my $num  = $t->{num};
+        my $slug = $t->{slug};
+        my $type = $t->{type};
+        my $branch_seg = defined $slug ? "$num-$slug" : undef;
+        # format_dirname is the module's single source of truth for the on-disk
+        # dirname form; it returns undef unless num+type+slug are all defined.
+        my $dir_atom   = format_dirname($num, $type, $slug);
+
+        if ($atom eq $num
+            || (defined $slug       && $atom eq $slug)
+            || (defined $branch_seg && $atom eq $branch_seg)
+            || (defined $dir_atom   && $atom eq $dir_atom)) {
+            $hit{$t->{full_path}} = $t;
+        }
+    }
+
+    my @distinct = values %hit;
+    if (@distinct == 1) {
+        return ($distinct[0], undef);
+    }
+    if (@distinct == 0) {
+        return (undef,
+            'no task matches identifier (expected a task-num, slug, branch, or dir name)');
+    }
+
+    # Ambiguous: name the candidate nums (safe — enumerated, never raw input).
+    my %seen;
+    my @nums = sort { version_compare($a, $b) }
+               grep { !$seen{$_}++ }
+               map  { $_->{num} } @distinct;
+    return (undef, 'ambiguous identifier; candidates: ' . join(', ', @nums));
+}
+
+# Coalesce the CLI identifier sources a helper may supply — a --task-num value,
+# a --task-path value, and/or a bare positional — into ONE resolved task, with
+# the must-agree rule (FR5). Every supplied (defined, non-empty) source is
+# resolved via resolve_any; if more than one is supplied they must all resolve
+# to the same task, else it is an error. Takes plain scalars (not a CWF::Options
+# hash) so both Options-based and hand-parsing helpers can share it.
+#
+# Args: $num_cand   - the --task-num value (or undef)
+#       $path_cand  - the --task-path value (or undef)
+#       $positional - a bare positional identifier (or undef)
+#       $base_dir   - base directory (optional; for tests)
+# Returns (LIST CONTEXT ONLY): (\%task, undef) | (undef, $reason)
+#
+# REASON-TOKEN CONTRACT: several callers choose their exit code by matching the
+# leading word of $reason — "missing" (missing identifier) and "conflicting"
+# (sources disagree) are arg errors; "invalid" (malformed) is a format error;
+# anything else (no-match / ambiguous / cannot-enumerate) is a resolution miss.
+# Keep those leading words stable, or update the callers that key off them
+# (workflow-manager.d/{gate,control}, context-manager.d/hierarchy).
+#
+sub resolve_arg {
+    my ($num_cand, $path_cand, $positional, $base_dir) = @_;
+
+    my @supplied = grep { defined $_ && length $_ } ($num_cand, $path_cand, $positional);
+    return (undef, 'missing task identifier') unless @supplied;
+
+    my $resolved;
+    for my $src (@supplied) {
+        my ($t, $err) = resolve_any($src, $base_dir);
+        return (undef, $err) unless $t;
+        if (!defined $resolved) {
+            $resolved = $t;
+        } elsif ($t->{num} ne $resolved->{num}) {
+            return (undef,
+                "conflicting task identifiers (resolved to $resolved->{num} and $t->{num})");
+        }
+    }
+
+    return ($resolved, undef);
 }
 
 # Get parent task path
@@ -306,6 +472,8 @@ sub parse_dirname {
     my ($dirname) = @_;
     return () unless defined $dirname;
 
+    # ^…$ (not \A…\z) is safe by invariant: callers pass an on-disk basename,
+    # never raw external input (resolve_any screens + enumerates first).
     if ($dirname =~ /^(\d+(?:\.\d+)*)-(\w+)-(.+)$/) {
         return ($1, $2, $3);
     }

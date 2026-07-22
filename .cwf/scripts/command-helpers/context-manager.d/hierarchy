@@ -25,41 +25,34 @@ use CWF::Common qw(check_perl5opt);
 
 check_perl5opt();
 
-use CWF::TaskPath qw(normalize validate resolve parent_branch_ancestry);
+use CWF::TaskPath qw(resolve_arg parent_branch_ancestry);
 
-# Parse arguments
-if (@ARGV < 1) {
-    print STDERR "Error: Missing required argument <task-path>\n";
-    print STDERR "Usage: hierarchy-resolver <task-path> [--format=json]\n";
-    exit 3;
-}
-
-my $task_path = $ARGV[0];
+# Parse arguments: the first non-option token is the identifier; --task-num and
+# --task-path are accepted synonyms (any of the four forms); --format=json
+# selects JSON. Other options are ignored (backward-compatible with the previous
+# ARGV[0]/ARGV[1] parse).
 my $format = "markdown";
-
-if (@ARGV > 1 && $ARGV[1] eq "--format=json") {
-    $format = "json";
+my ($num_cand, $path_cand, $positional);
+for my $arg (@ARGV) {
+    if    ($arg eq '--format=json')          { $format    = "json" }
+    elsif ($arg =~ /\A--task-num=(.*)\z/s)   { $num_cand  = $1 }
+    elsif ($arg =~ /\A--task-path=(.*)\z/s)  { $path_cand = $1 }
+    elsif ($arg =~ /\A--/)                   { }   # ignore other options (compat)
+    elsif (!defined $positional)             { $positional = $arg }
 }
 
-# Normalize and validate
-$task_path = normalize($task_path);
-
-unless (validate($task_path)) {
-    print STDERR "Error: Invalid task path format: $task_path\n";
-    print STDERR "Expected format: <num> or <num>.<num> or <num>/<num>/<num>\n";
-    exit 1;
-}
-
-# Resolve task path
-my $result = resolve($task_path);
-
+# Resolve from any accepted identifier form. The reason is input-free (never
+# echoes the raw argument); documented exit codes are preserved:
+# 3 = missing identifier, 1 = malformed, 2 = not found / not uniquely resolvable.
+my ($result, $err) = resolve_arg($num_cand, $path_cand, $positional);
 unless ($result) {
-    print STDERR "Error: Task not found: $task_path\n";
-    exit 2;
+    print STDERR "Error: $err\n";
+    exit($err =~ /missing/ ? 3 : $err =~ /invalid|conflicting/ ? 1 : 2);
 }
 
-# Parent-branch ancestry (strict-linear-history signal): 1 / 0 / undef
-my $anc = parent_branch_ancestry($task_path);
+# Parent-branch ancestry (strict-linear-history signal): 1 / 0 / undef.
+# Fed the resolved canonical num, never the raw argument.
+my $anc = parent_branch_ancestry($result->{num});
 
 # Output result
 if ($format eq "json") {
