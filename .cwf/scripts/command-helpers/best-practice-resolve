@@ -52,7 +52,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint);
-use CWF::TaskPath qw(resolve_num);
+use CWF::TaskPath qw(resolve_arg validate);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use JSON::PP ();
 
@@ -69,19 +69,35 @@ my $ROOT;
 # ---------------------------------------------------------------------------
 # CLI parsing
 # ---------------------------------------------------------------------------
-my %opt = (task_num => undef, phase => undef);
+my %opt = (task_num => undef, task_path => undef, phase => undef);
 for my $arg (@ARGV) {
-    if    ($arg =~ /^--task-num=(.+)$/)  { $opt{task_num}  = $1 }
-    elsif ($arg =~ /^--phase=(.+)$/)     { $opt{phase}     = $1 }
+    if    ($arg =~ /\A--task-num=(.*)\z/s)  { $opt{task_num}  = $1 }
+    elsif ($arg =~ /\A--task-path=(.*)\z/s) { $opt{task_path} = $1 }
+    elsif ($arg =~ /\A--phase=(.+)\z/)      { $opt{phase}     = $1 }
     elsif ($arg eq '--help' || $arg eq '-h') { print_usage(); exit 0 }
     else { warn "$PROG: unknown argument: $arg\n"; exit 1 }
 }
 
-# --task-num is mandatory and becomes a filename component (path-injection guard).
-unless (defined $opt{task_num} && $opt{task_num} =~ /^\d+(?:\.\d+)*$/) {
-    my $got = defined $opt{task_num} ? "'$opt{task_num}'" : '(missing)';
-    warn "$PROG: invalid --task-num $got (expected /^\\d+(\\.\\d+)*\$/)\n";
-    exit 1;
+# The task identifier (--task-num or --task-path, any accepted form) resolves to
+# the CANONICAL num that becomes a filename component (path-injection guard, FR7).
+# Resolution is required to derive that num; a resolved task also supplies its
+# a-task-plan.md path for per-task tags.
+my $resolved_num;
+my $task_full_path;
+{
+    my ($task, $rerr) = resolve_arg($opt{task_num}, $opt{task_path}, undef);
+    if ($task) {
+        $resolved_num   = $task->{num};
+        $task_full_path = $task->{full_path};
+    } elsif (defined $opt{task_num} && !defined $opt{task_path} && validate($opt{task_num})) {
+        # Graceful degradation: a bare task-num that does not (yet) resolve to a
+        # directory still names the scratch file safely; tags fall back to
+        # active-tags only.
+        $resolved_num = $opt{task_num};
+    } else {
+        warn "$PROG: cannot resolve task identifier: $rerr\n";
+        exit 1;
+    }
 }
 # --phase is mandatory + allowlisted; it too becomes a filename component.
 unless (defined $opt{phase} && $PHASE{$opt{phase}}) {
@@ -124,13 +140,12 @@ for my $loc (["$ROOT/.cwf/best-practices.json"],
 # Compute the applicable tag set T = active-tags ∪ per-task **Tags**.
 # ---------------------------------------------------------------------------
 my %T = %active_tags;
-my $task = resolve_num($opt{task_num});
-if ($task && $task->{full_path}) {
-    for my $t (read_task_tags("$task->{full_path}/a-task-plan.md")) {
+if (defined $task_full_path) {
+    for my $t (read_task_tags("$task_full_path/a-task-plan.md")) {
         $T{ lc $t } = $t;
     }
 } else {
-    warn "$PROG: warning: task '$opt{task_num}' not found; using active-tags only\n";
+    warn "$PROG: warning: task not found; using active-tags only\n";
 }
 
 # ---------------------------------------------------------------------------
@@ -161,9 +176,12 @@ their paths (verbatim) for the planning/exec reviewer subagents. Designed to be
 run by an agent — invoke exactly as shown, with no surrounding boilerplate.
 
 Options:
-  --task-num=NUM   REQUIRED. Task number (/^\\d+(\\.\\d+)*\$/). Selects the
-                   task whose a-task-plan.md supplies per-task tags, and names
-                   the per-task scratch dir.
+  --task-num=ID    REQUIRED (or --task-path=ID). Task identifier in any form:
+                   a task-num (1, 1.2), slug, branch (feature/1-slug), or dir
+                   name (1-feature-slug). Resolves to the canonical num that
+                   selects per-task tags and names the per-task scratch dir.
+  --task-path=ID   Synonym for --task-num (same forms); if both are given they
+                   must resolve to the same task.
   --phase=PHASE    REQUIRED. One of: plan, implementation-exec, testing-exec.
                    Becomes a component of the output filename so a planning run
                    and the two exec runs for one task never clobber each other.
@@ -274,7 +292,7 @@ sub entry_matches {
 sub render {
     my ($matched) = @_;
     my @tags = sort values %T;
-    my $out = "# Best-practice sources for task $opt{task_num}"
+    my $out = "# Best-practice sources for task $resolved_num"
             . " (applicable tags: " . (@tags ? join(', ', @tags) : '(none)') . ")\n";
     if (@$matched) {
         for my $e (@$matched) {
@@ -293,7 +311,7 @@ sub render {
 # augmented with scratch_fail_hint so a base-not-writable / planted-symlink cause
 # is named rather than left as a bare kind token.
 sub scratch_out_path {
-    my ($scratch, $kind) = scratch_dir($opt{task_num});
+    my ($scratch, $kind) = scratch_dir($resolved_num);
     unless (defined $scratch) {
         my $hint = scratch_fail_hint($kind);
         warn "$PROG: scratch unavailable ($kind)" . ($hint ? ": $hint" : '') . "\n";

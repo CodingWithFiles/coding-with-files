@@ -22,6 +22,7 @@ BEGIN {
         format_dirname parse_dirname format_branch parse_branch
         find_base_dir resolve_num task_exists branch_exists
         find_parent find_children find_descendants find_ancestors
+        resolve_any resolve_arg enumerate_tasks
     ))
 }
 
@@ -58,6 +59,14 @@ subtest 'validate() - invalid task paths' => sub {
     ok(!validate('1.'),          'trailing dot invalid');
     ok(!validate('.1'),          'leading dot invalid');
     ok(!validate('1.a.2'),       'mixed alpha/num invalid');
+};
+
+subtest 'validate() - anchoring rejects trailing newline and Unicode digits (TC-16)' => sub {
+    plan tests => 3;
+
+    ok(!validate("123\n"),        'trailing newline rejected (\\A…\\z, not ^…$)');
+    ok(!validate("\x{0661}\x{0662}"), 'Arabic-Indic digits rejected (/aa ASCII-only)');
+    ok(validate('1.2'),           '1.2 still valid (regression)');
 };
 
 subtest 'get_parent() - returns parent number' => sub {
@@ -245,5 +254,209 @@ SKIP: {
         ok(@children >= 0, 'find_children returns a list (child dir may not match pattern)');
     };
 }
+
+#==============================================================================
+# TIER B — Flexible identifier resolution (Task 235)
+#
+# resolve_any / resolve_arg / enumerate_tasks take an explicit $base_dir, so
+# these run against a File::Temp fixture with NO git and NO cwd change — the
+# equality set is read straight from the fixture implementation-guide/.
+#==============================================================================
+
+# Build a fixture implementation-guide with the canonical task set:
+#   1-feature-alpha  (with nested 1.1-chore-gamma)
+#   2-bugfix-beta
+#   3-feature-shared / 4-bugfix-shared  (duplicate slug -> ambiguity)
+sub make_fixture_base {
+    my $ig = tempdir(CLEANUP => 1);
+    for my $d (qw(
+        1-feature-alpha
+        1-feature-alpha/1.1-chore-gamma
+        2-bugfix-beta
+        3-feature-shared
+        4-bugfix-shared
+    )) {
+        make_path("$ig/$d");
+        # a marker file so detect_format has something to glob (non-essential)
+        open my $fh, '>', "$ig/$d/a-task-plan.md" or die $!;
+        print $fh "# fixture\n";
+        close $fh;
+    }
+    return $ig;
+}
+
+subtest 'resolve_any() - four forms resolve to task 1 (TC-1)' => sub {
+    plan tests => 8;
+    my $ig = make_fixture_base();
+
+    for my $form (qw(1 alpha 1-alpha 1-feature-alpha)) {
+        my ($t, $err) = resolve_any($form, $ig);
+        ok(defined $t, "form '$form' resolves");
+        # Unconditional: on a resolve failure this shows the reason (!= '1'),
+        # never silently green on the wrong branch.
+        is(($t ? $t->{num} : $err), '1', "form '$form' -> task 1");
+    }
+};
+
+subtest 'resolve_any() - full branch and filesystem path forms (TC-2)' => sub {
+    plan tests => 4;
+    my $ig = make_fixture_base();
+
+    my ($tb) = resolve_any('feature/1-alpha', $ig);
+    is($tb ? $tb->{num} : undef, '1', 'full branch feature/1-alpha -> task 1');
+
+    my ($tp) = resolve_any("$ig/1-feature-alpha/", $ig);
+    is($tp ? $tp->{num} : undef, '1', 'absolute dir path -> task 1');
+
+    # A path to a FILE inside the dir reduces to the filename -> no match
+    my ($tf, $ef) = resolve_any("$ig/1-feature-alpha/a-task-plan.md", $ig);
+    is($tf, undef, 'path to a file inside the dir does not resolve');
+    like($ef, qr/no task matches/, 'file-inside-dir gives no-match');
+};
+
+subtest 'resolve_any() - subtask forms resolve to 1.1 (TC-3)' => sub {
+    plan tests => 4;
+    my $ig = make_fixture_base();
+
+    for my $form ('1.1', 'gamma', '1.1-gamma', '1.1-chore-gamma') {
+        my ($t) = resolve_any($form, $ig);
+        is($t ? $t->{num} : undef, '1.1', "subtask form '$form' -> task 1.1");
+    }
+};
+
+subtest 'resolve_any() - wrong tail and near-miss reject (TC-4, TC-5)' => sub {
+    plan tests => 4;
+    my $ig = make_fixture_base();
+
+    for my $bad ('1-feature-WRONG', '1-WRONG') {
+        my ($t, $err) = resolve_any($bad, $ig);
+        is($t, undef, "wrong tail '$bad' -> no resolve");
+        like($err, qr/no task matches/, "wrong tail '$bad' -> no-match (exact only)");
+    }
+};
+
+subtest 'resolve_any() - near-miss numeric prefix does not match (TC-5)' => sub {
+    plan tests => 2;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/1-feature-only");                 # only task 1 present
+    my ($t, $err) = resolve_any('11', $ig);
+    is($t, undef, "'11' does not prefix-match task 1");
+    like($err, qr/no task matches/, 'near-miss -> no-match');
+};
+
+subtest 'resolve_any() - ambiguous duplicate slug (TC-6)' => sub {
+    plan tests => 4;
+    my $ig = make_fixture_base();
+
+    my ($t, $err) = resolve_any('shared', $ig);
+    is($t, undef, 'ambiguous slug does not resolve');
+    like($err, qr/ambiguous/, 'reason says ambiguous');
+    like($err, qr/\b3\b/, 'names candidate 3');
+    like($err, qr/\b4\b/, 'names candidate 4');
+};
+
+subtest 'resolve_any() - non-existent task (TC-7)' => sub {
+    plan tests => 2;
+    my $ig = make_fixture_base();
+    my ($t, $err) = resolve_any('99', $ig);
+    is($t, undef, 'non-existent num does not resolve');
+    like($err, qr/no task matches/, 'no-match reason');
+};
+
+subtest 'resolve_any() - malformed input, input-free reason (TC-8/security)' => sub {
+    my @bad = ('1; rm -rf', '../etc', "1\n", '');
+    plan tests => 2 * scalar(@bad);
+    my $ig = make_fixture_base();
+
+    for my $bad (@bad) {
+        my ($t, $err) = resolve_any($bad, $ig);
+        is($t, undef, "malformed input rejected");
+        is($err, 'invalid identifier', "malformed -> 'invalid identifier' (no echo)");
+    }
+};
+
+subtest 'resolve_any() - zero enumeration is distinct from no-match (TC-9)' => sub {
+    plan tests => 2;
+    my $empty = tempdir(CLEANUP => 1);          # empty implementation-guide
+    my ($t, $err) = resolve_any('1', $empty);
+    is($t, undef, 'nothing resolves in an empty base');
+    like($err, qr/cannot enumerate/, 'distinct not-in-repo reason');
+};
+
+subtest 'resolve_any() - same-num collision surfaces as ambiguity (TC-10)' => sub {
+    plan tests => 2;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/3-feature-aaa");
+    make_path("$ig/3-bugfix-bbb");              # pathological: two dirs share num 3
+    my ($t, $err) = resolve_any('3', $ig);
+    is($t, undef, 'same-num collision does not first-match');
+    like($err, qr/ambiguous/, 'collision -> ambiguous, not arbitrary pick');
+};
+
+subtest 'resolve_any() - basename reduction precedes the screen (TC-11)' => sub {
+    plan tests => 1;
+    my $ig = make_fixture_base();
+    # A long, mixed-case absolute path whose basename is a valid dir atom must
+    # resolve — the ASCII/length screen runs on the reduced atom, not the path.
+    my $long = "$ig/1-feature-alpha";
+    my ($t) = resolve_any($long, $ig);
+    is($t ? $t->{num} : undef, '1', 'long absolute path resolves via its basename');
+};
+
+subtest 'resolve_arg() - single source from each slot (TC-12)' => sub {
+    plan tests => 3;
+    my $ig = make_fixture_base();
+
+    my ($tn) = resolve_arg('2', undef, undef, $ig);
+    is($tn ? $tn->{num} : undef, '2', 'num_cand only resolves');
+
+    my ($tp) = resolve_arg(undef, '2-beta', undef, $ig);
+    is($tp ? $tp->{num} : undef, '2', 'path_cand only resolves');
+
+    my ($tpos) = resolve_arg(undef, undef, '2-bugfix-beta', $ig);
+    is($tpos ? $tpos->{num} : undef, '2', 'positional only resolves');
+};
+
+subtest 'resolve_arg() - must-agree across all supplied sources (TC-13)' => sub {
+    plan tests => 4;
+    my $ig = make_fixture_base();
+
+    my ($ok) = resolve_arg('1', '1-alpha', '1-feature-alpha', $ig);
+    is($ok ? $ok->{num} : undef, '1', 'all three agreeing -> resolves');
+
+    my (undef, $e1) = resolve_arg('1', '2-beta', undef, $ig);
+    like($e1, qr/conflicting/, 'num vs path conflict errors');
+
+    my (undef, $e2) = resolve_arg('1', undef, '2', $ig);
+    like($e2, qr/conflicting/, 'num vs positional conflict errors');
+
+    my (undef, $e3) = resolve_arg(undef, undef, undef, $ig);
+    like($e3, qr/missing task identifier/, 'none supplied -> missing');
+};
+
+subtest 'resolve_arg()/resolve_any() - list-context-only contract (TC-14)' => sub {
+    plan tests => 2;
+    my $ig = make_fixture_base();
+    # In scalar context a (undef,$reason) return yields the truthy reason, so
+    # callers MUST use my ($t,$e) = ... . Document that with an assertion.
+    my $scalar = resolve_any('99', $ig);
+    is($scalar, 'no task matches identifier (expected a task-num, slug, branch, or dir name)',
+        'scalar context returns the reason string (not a task) — list context required');
+    my $scalar2 = resolve_arg(undef, undef, undef, $ig);
+    is($scalar2, 'missing task identifier', 'resolve_arg scalar context returns the reason');
+};
+
+subtest 'enumerate_tasks() - every task carries num+type+slug (TC-15)' => sub {
+    my $ig = make_fixture_base();
+    my @tasks = enumerate_tasks($ig);
+    plan tests => 1 + 3 * scalar(@tasks);
+
+    ok(@tasks >= 5, 'enumerates top-level and nested tasks');
+    for my $t (@tasks) {
+        ok(defined $t->{num},  "task has num ($t->{num})");
+        ok(defined $t->{type}, "task $t->{num} has type");
+        ok(defined $t->{slug}, "task $t->{num} has slug");
+    }
+};
 
 done_testing();

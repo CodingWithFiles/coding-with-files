@@ -39,7 +39,7 @@ use lib File::Spec->catdir($FindBin::Bin, 'lib');
 use CWF::Common qw(scratch_parent scratch_dir scratch_fail_hint);
 use CWFTest::Fixtures qw(create_git_repo);
 
-plan tests => 13;
+plan tests => 14;
 
 # Only the mechanical /->- transform is factored; the BASE is a hard-coded
 # literal at every call site (never a mirrored base-selection), so an oracle
@@ -319,6 +319,20 @@ subtest 'TC-12: absent base + parent both created at 0700 (two-level)' => sub {
     ok(-d $scratch, 'leaf created');
     is(((stat($sbase))[2]  & 07777), 0700, 'intermediate base mode 0700');
     is(((stat($parent))[2] & 07777), 0700, 'cwf<dash> parent mode 0700');
+};
+
+subtest 'TC-14: bad_num anchoring rejects trailing newline + Unicode digits (Task 235)' => sub {
+    plan tests => 3;
+    # The \A…\z + /aa anchoring must reject a trailing newline and any non-ASCII
+    # digit BEFORE any filesystem work — no git repo needed, bad_num is checked
+    # first. Regression guard for the ^…$ trailing-newline hole.
+    my ($d1, $e1) = scratch_dir("123\n");
+    is($e1, 'bad_num', 'trailing-newline num rejected as bad_num');
+
+    my ($d2, $e2) = scratch_dir("\x{0661}\x{0662}");
+    is($e2, 'bad_num', 'Arabic-Indic digits rejected as bad_num (/aa)');
+
+    is($d1, undef, 'no path returned for a newline-tainted num');
 };
 
 subtest 'TC-13: scratch_fail_hint names the base for base-related kinds only' => sub {

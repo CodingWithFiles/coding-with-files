@@ -1251,6 +1251,8 @@ Worth promoting the primitive into a small `CWF::TaskDir` module exposing a sing
 
 Out of scope for Task 147 — the new scan was intentionally factored only within `Backlog.pm` to avoid scope creep on the user-facing fix.
 
+**Update (Task 235)**: partially advanced. `CWF::TaskContextInference::_enumerate_all_tasks` was promoted into `CWF::TaskPath::enumerate_tasks` (one scanner consolidated; its two callers retargeted). Still outstanding: `CWF::Backlog::_scan_task_dirs`, the top-level `implementation-guide/*-*-*` loops in `find_siblings`/`find_first_free`, and `status-aggregator-v2.{0,1}`'s own `*-*-*` scans. Item remains open.
+
 ## Task: Plan-review or impl-plan should grep existing tests for contract-message strings being changed
 
 ### Task-Type: chore
@@ -1926,3 +1928,54 @@ and whether the anchor→working-tree diff should be the authoritative changeset
 phases regardless of what is committed vs uncommitted.
 
 Identified during Task 231 (scrub private data) while amending the f/g exec phases.
+
+## Task: Standardise command-helpers on CWF::Options for argument parsing
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 235
+
+Standardise all `command-helpers/` scripts on `CWF::Options` for argument parsing.
+Today only a minority use it (e.g. `workflow-manager.d/{gate,control}`,
+`status-aggregator-v2.{0,1}`); the rest hand-parse `@ARGV` (e.g. `context-manager.d/hierarchy`,
+`context-inheritance-v2.{0,1}`, `task-workflow.d/delete`, `best-practice-resolve`,
+`plan-mechanical-check`, `task-stack`), each with its own ad-hoc `--flag`/positional handling,
+`--help`/usage text, and unknown-option behaviour.
+
+Migrating them all to `CWF::Options` gives consistent option syntax, uniform `--help`/usage,
+and uniform unknown-option/`--opt=value` errors, and removes duplicated parse loops.
+
+Identified in Task 235 (flexible task identifiers): the `resolve_arg` coalescer had to take
+plain scalar candidates rather than a `CWF::Options` result hash precisely because most
+in-scope helpers do not use `CWF::Options`. Once this migration lands, a follow-up could
+simplify `resolve_arg` to read the Options hash directly.
+
+Scope: audit every `command-helpers/` entry point; convert hand-parsers to a `CWF::Options`
+spec; preserve each helper's current CLI contract (same flags, positionals, exit codes);
+extend/adjust per-helper tests. No behaviour change beyond parsing uniformity.
+
+## Task: Extend flexible task identifiers to the version-router trampoline helpers
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 235
+
+Task 235 added flexible identifier resolution (`CWF::TaskPath::resolve_any`/`resolve_arg`)
+and migrated the direct-resolver helpers (`workflow-manager.d/{gate,control}`,
+`context-manager.d/hierarchy`, `task-workflow.d/delete`, `best-practice-resolve`,
+`plan-mechanical-check`, `cwf-checkpoint-commit`, `task-stack`). The version-router
+trampoline family was **deferred**: `status-aggregator` (+ `workflow-manager.d/status`) and
+`context-inheritance` (+ `context-manager.d/inheritance`), plus their `-v2.0`/`-v2.1` targets.
+
+Why deferred: `CWF::VersionRouter::detect_version` format-detects **only** a bare-num first
+argument (`/^\d+(\.\d+)*$/`); anything else falls through to the v2.0 default. Accepting a
+flexible form there without canonicalising first would route to the wrong version-specific
+script. Doing it correctly means resolving the identifier to its canonical num **before**
+`detect_version` (in each trampoline) and passing that num through — a coordinated change
+across the trampolines and the router that materially widens the changeset.
+
+Scope: canonicalise the identifier at each trampoline (resolve the first positional /
+`--task-num` / `--task-path` via `resolve_arg`, rewrite it to the canonical num in the args
+passed to `detect_version` + `route_to_version`), so the v2.x targets keep receiving a bare
+num and need no change. Add per-helper flexible-form + backward-compat tests. Preserve the
+optional-positional semantics of `status-aggregator` (no positional = aggregate all).

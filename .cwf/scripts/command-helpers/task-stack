@@ -5,7 +5,7 @@ use utf8;
 use Fcntl qw(:flock :seek O_RDWR O_CREAT O_APPEND);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::TaskPath qw(resolve_num format_dirname parse_dirname);
+use CWF::TaskPath qw(resolve_arg format_dirname parse_dirname);
 
 my $STACK_FILE = '.cwf/task-stack';
 
@@ -24,9 +24,12 @@ sub push_task {
     my ($task_num) = @_;
     my $rel_path = get_script_rel_path();
 
-    my $task_info = resolve_num($task_num);
+    # Accept any identifier form (task-num, slug, branch, dir name). The stack
+    # stores the DIRNAME, derived from the resolved task via format_dirname —
+    # never the raw argument. Reason is input-free.
+    my ($task_info, $err) = resolve_arg(undef, undef, $task_num);
     unless ($task_info) {
-        print STDERR "$rel_path: error: task $task_num not found\n";
+        print STDERR "$rel_path: error: $err\n";
         exit 1;
     }
 

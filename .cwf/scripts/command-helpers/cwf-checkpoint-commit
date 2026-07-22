@@ -5,7 +5,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Basename;
-use CWF::TaskPath qw(resolve);
+use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(status_set);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
 
@@ -20,18 +20,20 @@ my ($task_path, $letter, $why) = @ARGV;
 
 # \A and \z, not ^ and $: `$` also matches before a trailing newline, so /^[a-j]$/
 # would accept "f\n" from @ARGV, and phase_is_gated would then report it ungated —
-# skipping the subtask gate below. /a keeps \d to ASCII digits.
-unless ($task_path =~ /\A\d+(?:\.\d+)*\z/a) {
-    warn "$PROG: invalid task path: $task_path\n";
-    exit 1;
-}
+# skipping the subtask gate below.
 unless ($letter =~ /\A[a-j]\z/) {
     warn "$PROG: invalid phase letter: $letter (expected a-j)\n";
     exit 1;
 }
 
-my $task = resolve($task_path)
-    or do { warn "$PROG: task not found: $task_path\n"; exit 1 };
+# Resolve the task from any accepted identifier form (task-num, slug, branch, or
+# dir name). The reason is input-free; the resolver's \A…\z + /aa anchoring
+# closes the trailing-newline / Unicode-digit hole the old inline regex guarded.
+my ($task, $terr) = resolve_arg(undef, undef, $task_path);
+unless ($task) {
+    warn "$PROG: $terr\n";
+    exit 1;
+}
 
 # A blocked phase must not reach status_set: recording it Finished would mark the
 # parent complete while a child is still open. A die from the gate aborts here.

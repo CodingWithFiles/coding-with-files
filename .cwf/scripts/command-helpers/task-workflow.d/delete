@@ -23,7 +23,7 @@ use File::Basename qw(basename);
 use File::Path qw(remove_tree);
 use CWF::Common  qw(check_perl5opt run_quiet);
 use CWF::TaskPath qw(
-    validate resolve_num find_base_dir find_siblings find_children
+    resolve_arg find_base_dir find_siblings find_children
     format_dirname format_branch branch_exists version_compare
 );
 
@@ -45,31 +45,30 @@ sub usage {
 # ---------------------------------------------------------------------------
 # Argument parsing
 # ---------------------------------------------------------------------------
-my $num;
+my ($positional, $num_cand, $path_cand);
 my $force = 0;
 for my $arg (@ARGV) {
-    if    ($arg eq '--force') { $force = 1 }
-    elsif ($arg =~ /^--/)     { die_err("unknown option: $arg") }
-    elsif (!defined $num)     { $num = $arg }
-    else                      { die_err("unexpected positional argument: $arg") }
+    if    ($arg eq '--force')                { $force = 1 }
+    elsif ($arg =~ /\A--task-num=(.*)\z/s)   { $num_cand  = $1 }
+    elsif ($arg =~ /\A--task-path=(.*)\z/s)  { $path_cand = $1 }
+    elsif ($arg =~ /^--/)                    { die_err("unknown option: $arg") }
+    elsif (!defined $positional)             { $positional = $arg }
+    else                                     { die_err("unexpected positional argument: $arg") }
 }
-usage() unless defined $num;
+usage() unless defined $positional || defined $num_cand || defined $path_cand;
 
 # ---------------------------------------------------------------------------
-# Check 1: argument format
-# ---------------------------------------------------------------------------
-unless (validate($num)) {
-    die_err("invalid task path: $num");
-}
-
-# ---------------------------------------------------------------------------
-# Check 2: resolution
+# Check 1 + 2: resolve the identifier (any accepted form) to the canonical task.
+# The reason is input-free; the resolved num flows into every downstream path,
+# branch name, and the FR6 checkpoint-subject match — never the raw argument.
 # ---------------------------------------------------------------------------
 my $base_dir = find_base_dir()
     or die_err("cannot locate implementation-guide/ from current directory");
 
-my $task = resolve_num($num, $base_dir);
-die_err("task not found: $num") unless $task;
+my ($task, $rerr) = resolve_arg($num_cand, $path_cand, $positional, $base_dir);
+die_err($rerr) unless $task;
+
+my $num = $task->{num};   # canonical num for all downstream use
 
 my $full_path          = $task->{full_path};
 my $dirname            = format_dirname($task->{num}, $task->{type}, $task->{slug});

@@ -39,7 +39,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint);
-use CWF::TaskPath qw(resolve_num);
+use CWF::TaskPath qw(resolve_arg);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 
 check_perl5opt();
@@ -56,19 +56,15 @@ my %PLAN_FILE = (
 # ---------------------------------------------------------------------------
 # CLI parsing
 # ---------------------------------------------------------------------------
-my %opt = (task_num => undef, plan_type => undef);
+my %opt = (task_num => undef, task_path => undef, plan_type => undef);
 for my $arg (@ARGV) {
-    if    ($arg =~ /^--task-num=(.+)$/)   { $opt{task_num}  = $1 }
-    elsif ($arg =~ /^--plan-type=(.+)$/)  { $opt{plan_type} = $1 }
+    if    ($arg =~ /\A--task-num=(.*)\z/s)   { $opt{task_num}  = $1 }
+    elsif ($arg =~ /\A--task-path=(.*)\z/s)  { $opt{task_path} = $1 }
+    elsif ($arg =~ /\A--plan-type=(.+)\z/)   { $opt{plan_type} = $1 }
     elsif ($arg eq '--help' || $arg eq '-h') { print_usage(); exit 0 }
     else { warn "$PROG: unknown argument: $arg\n"; exit 1 }
 }
 
-unless (defined $opt{task_num} && $opt{task_num} =~ /^\d+(?:\.\d+)*$/) {
-    my $got = defined $opt{task_num} ? "'$opt{task_num}'" : '(missing)';
-    warn "$PROG: invalid --task-num $got (expected /^\\d+(\\.\\d+)*\$/)\n";
-    exit 1;
-}
 unless (defined $opt{plan_type} && $PLAN_FILE{$opt{plan_type}}) {
     my $got = defined $opt{plan_type} ? "'$opt{plan_type}'" : '(missing)';
     warn "$PROG: invalid --plan-type $got (expected one of: "
@@ -89,11 +85,15 @@ unless (defined $ROOT && length $ROOT) {
 }
 $ROOT =~ s{/+$}{};
 
-my $task = resolve_num($opt{task_num});
+# Resolve the identifier (any accepted form) to the canonical task. The reason
+# is input-free; a resolved task supplies both the canonical num (scratch/filename
+# component, path-injection guard) and the directory to scan.
+my ($task, $rerr) = resolve_arg($opt{task_num}, $opt{task_path}, undef);
 unless ($task && $task->{full_path}) {
-    warn "$PROG: cannot resolve task '$opt{task_num}'\n";
+    warn "$PROG: cannot resolve task identifier: $rerr\n";
     exit 1;
 }
+my $resolved_num = $task->{num};
 
 # Repo-relative task dir (for the symbol-check self-exclusion pathspec).
 (my $task_rel = $task->{full_path}) =~ s{^\Q$ROOT\E/}{};
@@ -115,7 +115,7 @@ if (-f $plan_file) {
 # ---------------------------------------------------------------------------
 # Write the findings report to the per-task scratch dir.
 # ---------------------------------------------------------------------------
-my ($scratch, $kind) = scratch_dir($opt{task_num});
+my ($scratch, $kind) = scratch_dir($resolved_num);
 unless (defined $scratch) {
     my $hint = scratch_fail_hint($kind);
     warn "$PROG: cannot resolve scratch dir (${\($kind // 'unknown')})"
@@ -144,7 +144,10 @@ deletions that still have live references. Designed to be run by the plan-review
 skill - invoke exactly as shown, with no surrounding boilerplate.
 
 Options:
-  --task-num=NUM    REQUIRED. Task number (/^\\d+(\\.\\d+)*\$/).
+  --task-num=ID     REQUIRED (or --task-path=ID). Task identifier in any form:
+                    task-num (1, 1.2), slug, branch, or dir name.
+  --task-path=ID    Synonym for --task-num (same forms); if both are given they
+                    must resolve to the same task.
   --plan-type=TYPE  REQUIRED. One of: requirements, design, implementation
                     (selects the b-/c-/d- plan file to scan).
   --help            Show this message.
@@ -325,7 +328,7 @@ sub capture_git_z {
 # ---------------------------------------------------------------------------
 sub render {
     my ($findings) = @_;
-    my $body = "# plan-mechanical-check findings for task $opt{task_num}"
+    my $body = "# plan-mechanical-check findings for task $resolved_num"
              . " ($opt{plan_type} plan)\n\n";
 
     unless (@$findings) {

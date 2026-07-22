@@ -132,7 +132,9 @@ sub scratch_parent {
 # $kind ∈ {not_a_repo, bad_num, symlink_parent, mkdir_failed}.
 sub scratch_dir {
     my ($num) = @_;
-    return (undef, 'bad_num') unless defined $num && $num =~ /^[0-9]+(\.[0-9]+)*$/;
+    # Anchored \A…\z (not ^…$) + /aa: reject a trailing newline and any
+    # non-ASCII digit before any filesystem work (mirrors CWF::TaskPath::validate).
+    return (undef, 'bad_num') unless defined $num && $num =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
     my ($parent, $err) = scratch_parent();
     return (undef, $err) unless defined $parent;
     for my $dir ($SCRATCH_BASE, $parent) {              # base BEFORE parent (ordering matters)
