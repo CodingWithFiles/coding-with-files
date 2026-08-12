@@ -1589,7 +1589,7 @@ When a design introduces a new reviewer/agent, the design phase must explicitly 
 ## Task: Hoist shared cwf-review verdict block into agent-shared-rules and de-dup the five changeset reviewers
 
 ### Task-Type: chore
-### Priority: Low
+### Priority: Medium
 ### Identified in: Task 210
 
 The `cwf-review` verdict block is now inlined byte-identically across five
@@ -1979,3 +1979,104 @@ Scope: canonicalise the identifier at each trampoline (resolve the first positio
 passed to `detect_version` + `route_to_version`), so the v2.x targets keep receiving a bare
 num and need no change. Add per-helper flexible-form + backward-compat tests. Preserve the
 optional-positional semantics of `status-aggregator` (no positional = aggregate all).
+
+## Task: Discover a deterministic/stochastic work-allocation framework for CwF
+
+### Task-Type: discovery
+### Priority: Medium
+### Identified in: Session analysis of tool-call logging and work-tier allocation
+
+Discover how to synthesise a work-allocation framework into CwF, so that each unit of
+work is deliberately assigned to the cheapest tier capable of doing it correctly.
+
+**The framework (as stated by the maintainer)**
+
+A strict cascade — each tier receives only what the tier above cannot take:
+
+1. **Deterministic → software.** Any provenance: an existing CLI, a library, an API, a
+   SaaS, a git subcommand, or (as a fallback) a CwF helper script. Never an LLM, never a
+   human. Tier 1 therefore contains its own build-vs-buy decision, with "already exists"
+   as the default.
+2. **Stochastic, and done sufficiently well by an LLM → an LLM.** Never a human.
+3. **Everything remaining → the human.**
+
+**Override — irreversibility.** Actions whose failure is unrecoverable stay human
+regardless of how well a model performs them. CwF already encodes instances (tagging,
+releases, merge-to-main); the framework needs this as an explicit axis rather than
+re-deriving it per case.
+
+**Definition to pin down.** "Sufficiently well" is not a property of the work in
+isolation. It is a function of error probability, error cost, and detection probability —
+which means the same unit of work legitimately changes tier depending on what verification
+sits downstream of it.
+
+**Discovery questions**
+
+1. Where do the tier boundaries actually fall in CwF today? Derive empirically from the
+   corpus of past successes and failures rather than by declaration.
+2. Which current work is misallocated? Two directions matter: stochastic effort spent on
+   deterministic work (an LLM hand-rolling logic an existing tool provides — see the
+   `sha256sum` vs `Digest::SHA` precedent), and human effort spent on work an LLM already
+   does adequately.
+3. How should the framework be represented so it binds at runtime — convention document,
+   wf step guidance, a checklist gate, or a helper — and at which workflow phases?
+4. What, if anything, should be measured on an ongoing basis, and can it be captured
+   deterministically rather than by asking a model to self-report?
+
+**Token/latency/permission dimension**
+
+Where work is deterministic, it should be aggregated — monolithically or by composition —
+to reduce excess tool calls (tokens), round-trip latency, and permission prompts.
+Aggregation has a cost side that must be bounded: it degrades partial-failure granularity
+and debuggability, and premature composition is the bad-abstraction failure mode. The
+defensible form is likely "aggregate along an existing seam" rather than "aggregate".
+Note that the seam is frequently another tool's interface, not a CwF-internal one.
+
+**Available evidence**
+
+- 235+ tasks of `a-`–`j-` workflow files in git (permanent retention), including
+  retrospectives and recorded deviations.
+- `docs/` error-pattern analysis and the accumulated feedback corpus.
+- Harness transcripts: main-agent tool calls in the per-session JSONL; subagent tool calls
+  in the sibling `subagents/agent-<id>.jsonl` with `agent-<id>.meta.json` carrying
+  `agentType` and the parent `toolUseId` for joining. Subagent activity is not inlined
+  into the main transcript.
+- **Constraint**: transcript retention is the default 30 days, so any transcript-derived
+  signal must be captured before it ages out. Workflow files in git are unaffected.
+
+**Out of scope for the discovery**
+
+Implementing the reallocation. This item establishes where the boundaries are and how the
+framework should be expressed; changes follow as separate tasks.
+
+## Task: Make LMM main-versus-subagent distinction explicit
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 236
+
+Task 236 (F6/V9) established that main-loop and subagent traffic are separable in LMM only by an implicit predicate: agent_id IS NULL means main loop, agent_id matching acompact% or aprompt_suggestion% means auxiliary, anything else is a subagent. No column records this. The predicate is undocumented, easy to get wrong, and every future analysis must rediscover it. Add an explicit agent_class column or view. Identified in Task 236 discovery.
+
+## Task: Investigate LMM subagent under-ingest
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 236
+
+Task 236 finding F6: an independent transcript cross-check over 2026-07-01..2026-07-29 found MORE subagent output tokens in the live transcript tree (14,155,441) than LMM recorded for the same window (12,680,229), despite the tree being retention-pruned during the measurement. LMM therefore under-ingests subagent traffic by at least 10.4 percent, and its subagent figures are a floor rather than a total. Root-cause the gap. Evidence in ~/.cwf-analysis/236/ (01a-xcheck.out, 04-xcheck-diag.out).
+
+## Task: Provision a read-only database role for analysis work
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 236
+
+Task 236 finding F1: no read-only role exists for the analysis database, so the discovery connected as the owning role with INSERT/UPDATE/DELETE/TRUNCATE all true. BEGIN READ ONLY was the sole control (it did actively refuse a CREATE TEMP VIEW during the run, so it is not merely nominal). The design calls for two independent read-only mechanisms: a NOSUPERUSER role with no role memberships holding only CONNECT, USAGE ON SCHEMA and SELECT, plus BEGIN READ ONLY. Provisioning is DDL and was barred by the no-change constraint during the discovery.
+
+## Task: Investigate subagent cache-write TTL and prefix sharing
+
+### Task-Type: discovery
+### Priority: High
+### Identified in: Task 236
+
+Task 236 findings F11/F12 — the largest CwF-controllable inefficiency the discovery found. Every subagent cache write uses the 5-minute TTL and every main-loop write uses the 1-hour TTL (100.0 percent versus 0.0 percent, and the same split appears in unrelated projects, so it is a harness property rather than a CwF one). CwF subagents re-read each cache write 3.1 times against the main loop 39.4 times, a 12.7-fold difference. Subagents are 16.8 percent of CwF tokens but write twice the cache the main loop writes, and reviewers are 94.1 percent of mapped subagent tokens. Investigate whether a longer TTL or a shared prompt prefix across a parallel reviewer MAP is settable. Note this is an offensive-margin saving only: it does not touch the weeks where the cap actually bound.
