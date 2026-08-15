@@ -1814,7 +1814,7 @@ doc teaches a shape that code elsewhere enforces.
 ## Task: plan-mechanical-check false-positives on path:line references
 
 ### Task-Type: bugfix
-### Priority: Low
+### Priority: Medium
 ### Identified in: Task 225 design-phase plan review (c-design-plan.md)
 
 `plan-mechanical-check` flags valid `path:line` references as broken paths.
@@ -1839,10 +1839,32 @@ This matters because `path:line` is CWF's own documented cross-doc convention
 expects. The checker systematically false-positives on the most idiomatic way to
 cite a location, and systematically under-checks the other idiomatic form.
 
-**Severity is bounded, deliberately.** The finding is emitted in the `path-advisory`
-tier, the helper's own preamble says findings are "a net, not a proof", and the gate
-never blocks. It is misfiring *inside* its stated contract, not breaking it. That is
-why this is Low rather than higher.
+**Severity was bounded, deliberately — and Task 240 re-argued it upward.** The finding
+is emitted in the `path-advisory` tier, the helper's own preamble says findings are "a
+net, not a proof", and the gate never blocks. It is misfiring *inside* its stated
+contract, not breaking it. That argument set this Low.
+
+Task 240 raised it to **Medium** on evidence of rate rather than severity: across its
+design and implementation plan reviews the class produced **six findings, six of them
+false positives, zero true**. When an advisory class is ~100% false on conformant
+references, a reviewer learns to skim past it — and the class exists to catch genuinely
+wrong paths. A gate that cries wolf is worse than no gate, because it reads as coverage.
+That is a different argument from "the advisory tier bounds the blast radius", and it
+survives the bound.
+
+**Task 240 also pulls the opposite way from defect 2 above, and that tension is the
+open decision.** Defect 2 proposes *widening* the selector so bare `file.ext:NN` becomes
+a candidate. Task 240 observed the backticked literal `` `n/a` `` reported as a missing
+path, and proposes *narrowing* — a token with no `/` and no `.` is unlikely to be a path.
+Both cannot be adopted verbatim. Resolve as one rule: widen to admit `file.ext:NN`
+(has a `.`), while excluding tokens carrying neither `/` nor `.`.
+
+**Correction to a claim Task 240 originally filed here**: it asserted the
+`path:line-range` form was unsanctioned. It is sanctioned —
+`docs/conventions/cross-doc-references.md:19` lists `path:line-range` among the preferred
+intra-repo forms and `:34` names it explicitly. So the "and arguably `:\d+-\d+`" hedge in
+defect 1's fix should be **unhedged**: the range form is the convention's own and must be
+stripped before the existence test, not merely considered.
 
 **Likely fix**: strip `/:\d+$/` from the probe token alongside the existing anchor
 strip, and widen the selector so bare `file.ext:NN` references are candidates too.
@@ -2106,14 +2128,6 @@ Task 236 finding F6: an independent transcript cross-check over 2026-07-01..2026
 
 Task 236 finding F1: no read-only role exists for the analysis database, so the discovery connected as the owning role with INSERT/UPDATE/DELETE/TRUNCATE all true. BEGIN READ ONLY was the sole control (it did actively refuse a CREATE TEMP VIEW during the run, so it is not merely nominal). The design calls for two independent read-only mechanisms: a NOSUPERUSER role with no role memberships holding only CONNECT, USAGE ON SCHEMA and SELECT, plus BEGIN READ ONLY. Provisioning is DDL and was barred by the no-change constraint during the discovery.
 
-## Task: Investigate subagent cache-write TTL and prefix sharing
-
-### Task-Type: discovery
-### Priority: High
-### Identified in: Task 236
-
-Task 236 findings F11/F12 — the largest CwF-controllable inefficiency the discovery found. Every subagent cache write uses the 5-minute TTL and every main-loop write uses the 1-hour TTL (100.0 percent versus 0.0 percent, and the same split appears in unrelated projects, so it is a harness property rather than a CwF one). CwF subagents re-read each cache write 3.1 times against the main loop 39.4 times, a 12.7-fold difference. Subagents are 16.8 percent of CwF tokens but write twice the cache the main loop writes, and reviewers are 94.1 percent of mapped subagent tokens. Investigate whether a longer TTL or a shared prompt prefix across a parallel reviewer MAP is settable. Note this is an offensive-margin saving only: it does not touch the weeks where the cap actually bound.
-
 ## Task: Repoint task-workflow.d/delete at CWF::Common::path_contained
 
 ### Task-Type: chore
@@ -2162,6 +2176,23 @@ Evidence for the decision, not just the deferral:
   rationale does not reach them.
 - The source's own priority ranking puts model/effort selection in band 3 of 4, below
   session length and context contents. Not worth acquiring gate risk for.
+- **New in Task 240 (V2/V4): the non-pinning is load-bearing, not merely unexercised.**
+  Because no definition pins `model:`, the ten reviewers are cache-key-identical to one
+  another, and that is a precondition for the cross-agent prefix sharing Task 240 measured
+  (tool-identical siblings read 4074 tokens of shared `tools` prefix on their first
+  request). Pinning a model on **some** reviewers and not others would give the pinned ones
+  a different cache key and destroy that sharing on top of the existing tool-grant
+  divergence. So if this is ever taken, it must be applied uniformly across a MAP family or
+  not at all — a per-agent pin is the worst case *on cache grounds*.
+  **Counterweight, carried deliberately so this bullet is not read as dispositive**: the
+  same corpus ranks model/effort selection at band **3** and cache breakage at band **4**,
+  and `workflow-patterns-design.md:119-130` recommends model choice be differentiated *per
+  agent role*. So the source ranks the lever this bullet argues against **above** the one it
+  argues from, and explicitly recommends varying it per agent. Cache sharing is a real cost
+  of per-agent pinning, not a veto on it. Task 240 V2 records the tension as an owner
+  decision rather than a reviewer recommendation, and that framing governs. See
+  `implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md`
+  V2 and V4, and the related "Align reviewer tool grants" entry.
 - `cwf-plan-reviewer-security` and `cwf-security-reviewer-changeset` are out of scope for
   pinning under any reading.
 
@@ -3371,3 +3402,233 @@ instrumentation of hash-recorded hooks — with the named alternative (copy to s
 the copy, or probe in a fixture) so the guidance is actionable rather than prohibitive.
 
 Identified in Task 239 g-testing-exec changeset review (security).
+
+## Task: Align reviewer tool grants within each MAP family so the tools prefix caches
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 240
+
+Task 240 verdict V4, recorded at
+`implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md`.
+Cross-subagent prompt-prefix sharing already happens inside a reviewer MAP, but only
+between agents whose **tool grants are identical** — the shared segment is the `tools`
+block and nothing else. Both MAP families are 4:1 splits and in each the odd agent out
+reads exactly **zero** shared prefix:
+
+- plan-review MAP: `cwf-plan-reviewer-best-practice` lacks `Bash`, the other four have it.
+- changeset MAP: `cwf-security-reviewer-changeset` has `Bash`, the other four lack it.
+
+Measured in two same-second MAPs: tool-identical siblings read 4074 tokens (Bash granted)
+or 2407 (not) on their first request; the odd one reads 0. Across 232 runs,
+`cwf-plan-reviewer-security` reads on 28/28 first requests, `cwf-plan-reviewer-best-practice`
+on 4/29. The 1667-token gap between 4074 and 2407 is the `Bash` schema.
+
+### The change
+Align the odd grant in each family. **The default direction is downward — remove `Bash`
+— and the upward direction needs an explicit justification.** Three reasons the two
+directions are not symmetric:
+
+1. Read-only reviewer agents are the house position: a reviewer that cannot write cannot
+   accidentally mutate state, and the configuration enforces that rather than the prompt.
+   `implementation-guide/205-feature-best-practice-reviewer/d-implementation-plan.md:45`
+   records the withholding rationale as "enlarged untrusted surface".
+2. Removing is cheaper on the very metric this entry is about: it deletes 1667 tokens of
+   tool schema from four plan reviewers *and* restores sharing. Adding restores sharing
+   and adds 1667 tokens to one agent.
+3. `.cwf/docs/skills/security-review.md:12` keeps `Bash` for the security reviewer as a
+   guided last resort (the markdown-reader skill, `rg` where the Grep tool cannot express
+   a search). That is a real need for *that* agent, so the changeset family may be the one
+   case where aligning upward loses something — decide it on that need, not on cache.
+4. **Aligning the changeset family upward widens a documented residual threat fourfold.**
+   `.cwf/docs/skills/security-review.md:14` records, as an accepted FR4(c) residual, that
+   granting `Bash` to a reviewer means "the prompt-injection blast radius now includes
+   command execution", mitigated only by tool-tier guidance and the absence of
+   `Edit`/`Write`. The four changeset reviewers consume the **diff**, which is untrusted
+   input carrying task descriptions and `{arguments}`. Granting them `Bash` to recover 2407
+   tokens accepts that residual on four more agents. This is the reason the two directions
+   are not symmetric, and it must not be settled on cache economics plus a general
+   preference for read-only.
+
+**Whichever direction is chosen, two artefacts must move with `tools:`**, and neither is
+caught automatically:
+
+- Five definitions carry a body paragraph "**Bash is intentionally withheld** from this
+  agent" — `.claude/agents/cwf-plan-reviewer-best-practice.md:12` and the four changeset
+  reviewers at `:13`. Granting `Bash` without deleting that paragraph leaves the
+  frontmatter contradicting the body.
+- `t/exec-changeset-reviewers.t:76-77` asserts the paragraph is *present*, not that it
+  agrees with `tools:`. So the add-`Bash` direction completes with the suite still green
+  and the fleet self-contradictory. Fix the assertion to compare the two, not just check
+  for the string.
+
+### Sizing — small but free, and do not let it be sold as large
+Per plan-review MAP the change moves **4074 tokens** from cache-write price to cache-read
+price; per changeset MAP, **2407**. At the documented multipliers (write 1.25x base input,
+read 0.1x) the differential is 1.15x, so ~4685 and ~2768 base-input-token equivalents.
+
+**Why 1.25x and not the "up to 2x" the in-house corpus states.** Both
+`~/analysis/claude-code-best-practice/best-practice-analysis/GLOSSARY.md:49` and
+`.../explainers/session-token-economics.md:57` give cache writes as "up to 2x". That is the
+**1-hour** TTL write price; 1.25x is the **5-minute** price. Task 240 V1 establishes that
+every subagent cache write in the corpus uses the 5-minute TTL (0.0% 1h across 4737
+records), so 1.25x is the applicable figure here and 2x would overstate the saving by ~74%.
+Stated because a reader checking this against the maintainer's own doc otherwise hits a 2x
+against a 1.25x with no bridge.
+Stated against both denominators so neither can be quoted selectively:
+
+- against the MAP's **first-request** cache write (67,936 tokens plan / 69,607 changeset,
+  i.e. 84,920 / 87,009 base-equivalents): **~5.5%** and **~3.2%**;
+- against the MAP's **total** cache write across all turns (~831,000 tokens for a 5-agent
+  MAP, from 38,557,039 subagent write tokens over 232 runs): **~0.5%**.
+
+Task 236's offensive-margin caveat carries: this saves in the weeks the cap did not bind,
+not the weeks it did. Worth doing because it is free and removes a latent inconsistency in
+the fleet's own security posture, **not** because it is large.
+
+### Related, do not race
+`BACKLOG.md` "Hoist shared cwf-review verdict block ..." proposes hoisting shared reviewer
+body text. Two constraints from V4 apply to it — hoisting only helps caching if the shared
+block **leads** the body (today every reviewer body's first line is its own lens-specific
+title, so tool-identical agents still share no body prefix), and it helps nothing at all
+until the grants match, because the divergence is upstream in `tools`. That entry's own
+motive is maintainability and stands independently.
+
+`BACKLOG.md` "Reviewer subagent model pinning — evidence recorded, decision open"
+(Task 238 AR12) is decided *against* by this measurement unless the pinning is applied
+uniformly: pinning `model:` on one reviewer and not its peers changes that agent's cache
+key and destroys the sharing measured here, on top of the grant divergence.
+
+`docs/conventions/design-alignment.md` does not bind on Task 240's own changeset, but it
+**does** bind on this chore — editing `.claude/agents/*.md` meets its applies-when, so its
+audit checklist applies to whoever takes this.
+
+### Open half (Task 240 V4, unresolved with a named next step)
+Whether making the first N lines of every reviewer body byte-identical extends the shared
+segment past the tool block. Not settled in 240 because agent definitions load at session
+start, so an edit is inert in the session that makes it. Next step: in a fresh session,
+align grants, give the five plan reviewers an identical leading body block, run one
+plan-review MAP, and measure the first-request cache reads. A rise above 4074 measures the
+gain directly.
+
+Reconstruction recipe, so this step does not depend on `~/.cwf-analysis/240/` surviving:
+walk `~/.claude/projects/<project>/*/subagents/agent-*.jsonl`; per record project
+`message.usage.{cache_creation_input_tokens,cache_read_input_tokens}` and
+`message.usage.cache_creation.{ephemeral_5m,ephemeral_1h}_input_tokens`, plus `timestamp`,
+`sessionId`, `attributionAgent` and the `agentType` joined from the sibling
+`agent-<id>.meta.json`; group by agent id, take each run's earliest record, and read its
+`cache_read_input_tokens`. A non-zero value on a run's first request is a shared prefix.
+
+Not in scope here: the cache-write **TTL**. Task 240 V1 settled that as not settable by
+CwF for the per-request `cache_control` mechanism (T1 + T2) — see the Task 240 retired
+entry, which also records the one clause left unverified.
+
+## Task: Drop the stale vendor-stated-and-unverified cache-TTL label in session-hygiene.md
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 240
+
+`.cwf/docs/conventions/session-hygiene.md:62` states "Stated lifetimes are an hour on
+subscription plans and five minutes on API-key auth", carrying a
+`vendor-stated-and-unverified` label from Task 238.
+
+Task 240 both **verified** and **refined** that claim, so the label is now stale in two
+different ways and should not simply be dropped:
+
+- **Verified for the main loop.** T1 quote from the vendor prompt-caching page, retrieved
+  2026-08-15, plus T2 over 6,887 main-loop records: 100.0% 1h, on a subscription, with
+  `ENABLE_PROMPT_CACHING_1H` unset.
+- **Refined, because billing mode is not the whole rule.** The sentence reads as though
+  auth type determines the TTL. Task 240 measured, in the same sessions, same process and
+  same subscription, main-loop writes at 100.0% 1h and **subagent** writes at 0.0% 1h
+  across 4,737 records and 232 runs. So the split is main-loop-versus-subagent as well as
+  subscription-versus-API-key, and a reader who knows only the current sentence will infer
+  from "subagent writes are 5m" that an API key was in use — the one thing the run context
+  rules out.
+
+`implementation-guide/238-feature-apply-anthropic-token-efficiency-recommend/i-maintenance.md:45`
+gives the resolution path: "either verify and drop the label, or delete the claim …
+Leaving a stale `vendor-stated-and-unverified` line indefinitely is the failure mode — the
+label is a debt marker, not a permanent disclaimer."
+
+**The same claim appears in a third place, and it is the one most likely to re-propagate.**
+`~/analysis/claude-code-best-practice/best-practice-analysis/GLOSSARY.md:49` carries "1 hour
+on a subscription, 5 minutes on an API key" inside the corpus's **definition** of prompt
+caching — a definition entry gets re-read and quoted forward far more than a prose section.
+Task 240 V1 named only `session-hygiene.md:62` and the two sources `b` FR1 cited
+(`session-token-economics.md:89`, `context-management-implementation.md:51`), so the
+reconciliation was again discharged one site too narrowly. Fix all four together.
+
+Action: drop the `vendor-stated-and-unverified` label from that line and rewrite the
+sentence to name both axes, citing Task 240 V1 at
+`implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md`.
+
+Filed rather than applied in Task 240 because that task's AC7 bars it from touching any
+path under `.cwf/`, and its own mechanical gate asserts exactly that.
+
+## Task: security-review.md's path-canonicalisation guidance names rel2abs, which is lexical only
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 240
+
+`.cwf/docs/skills/security-review.md:141` gives the FR4(d) do-instead as: "any new env var
+feeding `chmod`/`rm`/`open` paths must canonicalise (`File::Spec->rel2abs`, deny `..`)
+before use."
+
+`File::Spec->rel2abs` is **purely lexical**. It prepends the cwd and resolves no symlinks.
+A symlink planted inside an allowed root and pointing outside it passes a
+`rel2abs`-then-prefix check, because the lexically-resolved path still sits under the root.
+Denying `..` does not help — no `..` is involved.
+
+CwF already ships the correct primitive: `CWF::Common::path_contained`
+(`.cwf/lib/CWF/Common.pm:187-196`) resolves both sides with `Cwd::abs_path`, anchors the
+prefix on the separator so a sibling sharing a name prefix cannot match, and returns
+not-contained when either side is unresolvable — fail-closed. The guidance is weaker than
+the helper sitting next to it.
+
+Observed downstream in Task 240: `d-implementation-plan.md:113` and `e-testing-plan.md:64`
+both recorded the instrument's containment check as "re-checks the prefix after `rel2abs`",
+almost certainly inheriting the wording from this guidance. The instrument itself used
+`realpath`, so the test passed — but TC-3's *stated expectation* named a check that its own
+escape vector (a symlink inside the root) defeats. A reader implementing the gate from the
+plan text as written would have shipped the weaker check. Corrected in
+`implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/g-testing-exec.md`
+Deviation 4, but the source of the error is this guidance line, so the fix belongs here.
+
+Change: rewrite `security-review.md:141`'s do-instead to name `path_contained` (or, for
+non-CwF contexts, `Cwd::abs_path` with a separator-anchored prefix test), and say explicitly
+that `rel2abs` is lexical and does not resolve symlinks. Then grep the repo for other sites
+that inherited the `rel2abs` wording.
+
+Why it matters beyond a wording fix: this is guidance in the file the security reviewer
+subagent reads to form its own threat model, so the weaker primitive propagates into every
+future security review that cites it.
+
+## Task: Settle the ENABLE_PROMPT_CACHING_1H clause Task 240 V1 left unverified
+
+### Task-Type: discovery
+### Priority: Medium
+### Status: Follow-up from Task 240
+### Identified in: Task 240 retrospective (j-retrospective.md)
+
+Task 240's V1 concluded that the subagent cache-write TTL is not settable by CwF **for the
+`cache_control` mechanism** — a per-request parameter CwF never composes, evidenced by 4,737
+subagent records at 0.0% one-hour against the main loop's 100.0% in the same process.
+
+One clause is explicitly recorded `unverified` rather than closed: the `ENABLE_PROMPT_CACHING_1H`
+environment variable was **unset on 100% of the corpus**, so the observed invariance says nothing
+about it. Invariance under a variable that was never varied is not evidence.
+
+What settling it costs: one plan-phase MAP run with the variable actually set, then re-running
+`~/.cwf-analysis/240/capture-subagent-usage` and `ttl-mix` (or equivalents) over the resulting
+session and reading `ephemeral_1h_input_tokens` on the subagent records. If any subagent record
+shows a non-zero 1h write, V1's scope narrows and the largest measured CwF-controllable
+inefficiency from Task 236 (F11/F12) reopens; if none does, the clause closes as `inapplicable`
+and V1 stands as written.
+
+Until that run happens, do not cite V1 as "the TTL is not settable" without its qualifier — the
+verdict covers `cache_control` and nothing wider.
+
+Reference: `implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md:305-368` (V1).
