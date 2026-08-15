@@ -1,15 +1,16 @@
 # Shell Hygiene
 
 ## Index Entry
-- **Summary**: Portable, prompt-free shell idioms (no heredocs or inline scripts, chmod-and-execute, NUL-separated git paths) plus the read-only command allowlist CWF seeds at init.
-- **Applies-when**: a change writes, documents or generates a shell command line, or alters the seeded read-only allowlist.
+- **Summary**: Portable, prompt-free, low-output shell idioms (no heredocs or inline scripts, chmod-and-execute, NUL-separated git paths, ask for the output you need) plus the read-only allowlist CWF seeds at init.
+- **Applies-when**: a change writes, documents or generates a shell command line, alters how much output one emits into the conversation, or alters the seeded read-only allowlist.
 
 No `Applies-to` glob: a command line can be authored in a script, a skill, a doc or a
 workflow file, so any honest glob would match essentially the whole repo and buy nothing.
 
 Conventions for running shell commands under the Claude Code harness: prefer
-idioms that neither trip blocking permission prompts nor sacrifice POSIX
-portability, and understand the read-only command allowlist CWF seeds at init.
+idioms that neither trip blocking permission prompts, sacrifice POSIX
+portability, nor spend context on output nobody asked for, and understand the
+read-only command allowlist CWF seeds at init.
 
 This doc owns only the rules not documented elsewhere; it links the surfaces
 that already cover the rest rather than restating them.
@@ -31,6 +32,23 @@ that already cover the rest rather than restating them.
   the outer command is harmless — e.g. `cd "$(git rev-parse --show-toplevel)"`
   when the cwd is already the repo root. Drop the substitution, or split the
   step so the substitution runs where it is actually needed.
+- **Ask for the output you need, not all of it.** Prefer a command's own quiet or
+  summary mode over emitting a full log and reading past it. Output volume is a
+  context cost, not just noise — see
+  `.cwf/docs/workflow/stop-hooks-framework.md` for why it is paid on every later
+  turn rather than once. Record the quiet form **as the invocation**, so the next
+  reader does not spend a turn discovering it:
+  - `prove -r t/` — already summary-only; do **not** add `-v` unless diagnosing a
+    named failure, then scope it to that file (`prove -v t/taskpath.t`).
+  - `cwf-manage validate` — has **no** quiet option, and its output is entirely
+    diagnostic, so it is run as-is. Named here because "add a quiet flag" is the
+    wrong instinct for it, not because one exists.
+  - **Never quiet a diagnostic.** Integrity, hash, permission and version-mismatch
+    warnings must stay reachable. Suppressing a signal to reduce output volume is
+    the "surface security issues, never smooth them" failure in another costume.
+    If a command has no way to trim routine output without also hiding warnings,
+    keep it verbose — and never reach for a pipe or redirect to do what the flag
+    would not.
 - **NUL-separate git path output.** When a `git` subcommand emits paths for
   downstream parsing, pass `-z` and split on `\0` — filenames may contain
   spaces or newlines. (The full maintainer rationale lives outside the shipped

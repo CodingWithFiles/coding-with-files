@@ -2137,3 +2137,299 @@ giving it a `CWF::Common` dependency would load Perl from the very tree it is
 vetting. Its duplication is bootstrap isolation, not debt. It is also a lexical
 check on a `readlink` string, where this is a `realpath` check on a file path —
 a different primitive, not a second copy.
+
+## Task: Reviewer subagent model pinning — evidence recorded, decision open
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 238 (AR12)
+
+Task 238 (AR12) recorded that **no definition in `.claude/agents/` pins a `model:`**, so
+all ten reviewers run on whatever model the main session is using. Anthropic's
+token-efficiency guidance suggests pinning a smaller model on repeatedly-invoked subagent
+definitions.
+
+Task 238 deliberately did **not** act on this. Pinning a model on a reviewer moves a
+quality gate to a model that may not do the job — weakening-in-place, which is the owner's
+call, not an exec agent's (238 FR8/D9).
+
+Evidence for the decision, not just the deferral:
+
+- `.cwf/docs/workflow/workflow-patterns-design.md` § "Model Selection Strategy" states that
+  an agent with no explicit `model:` runs on the main session's model, and makes the
+  pinning case specifically for **noisy, mechanical, high-volume** work — log trawling,
+  output filtering. All ten CWF definitions are judgement gates, so the corpus's own
+  rationale does not reach them.
+- The source's own priority ranking puts model/effort selection in band 3 of 4, below
+  session length and context contents. Not worth acquiring gate risk for.
+- `cwf-plan-reviewer-security` and `cwf-security-reviewer-changeset` are out of scope for
+  pinning under any reading.
+
+If ever taken up: the decision is per-definition with a stated reason, and
+`.cwf/docs/conventions/subagent-tool-selection.md` gains a line recording that reviewers
+deliberately do not pin a model.
+
+## Task: Corpus-sourced context levers outside Task 238's AR set (context: fork, /rewind, /btw)
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 238
+
+Task 238 froze its recommendation set from one Anthropic post. The `claude-code`
+best-practice corpus surfaces three further context levers the post does not mention.
+Recorded here so they read as scoped-out rather than overlooked.
+
+1. **`context: fork` per-skill frontmatter** — runs a skill in an isolated subagent and
+   discards its intermediate reads. CWF controls that frontmatter and ships an ~81KB skill
+   surface, so this is the largest of the three by some margin. Task 236 F14 already
+   measured skill read frequency; that measurement is the input.
+2. **`/rewind`** — free, where `/compact` always costs. A cheaper habit than the one
+   `.cwf/docs/conventions/session-hygiene.md` currently documents, and it belongs in the
+   same section if adopted.
+3. **`/btw`** — absent from the session-hygiene guidance entirely.
+
+Each needs verification against Claude Code's own documentation before being written into
+an installed convention doc, because these corpus sections are community-attributed rather
+than vendor-sourced. Task 238 confirmed the key claim it acted on (`paths:` frontmatter)
+against Anthropic's own documentation before editing anything, and that check materially
+strengthened it.
+
+*(An earlier version of this entry said Task 238 "found the corpus wrong" on
+`BASH_MAX_OUTPUT_LENGTH`. That was backwards and is corrected here: the corpus says
+spill-to-file in three separate places and never says truncate — it was **this task's own
+earlier draft** that wrongly claimed truncation, and the corpus corrected it. The caution
+above stands on the community-attribution point alone.)*
+
+## Task: PreToolUse hook for quiet-command enforcement
+
+### Task-Type: feature
+### Priority: Low
+### Identified in: Task 238 (AR5a)
+
+Task 238 (AR5a) added a quiet-invocation rule to
+`.cwf/docs/conventions/shell-hygiene.md` § "Prompt-free, portable command idioms".
+Documentation advises; it does not enforce.
+
+The `claude-code` best-practice corpus ranks a **PreToolUse hook** above documentation for
+this class of rule, and CWF already owns the hook mechanism (`.claude/settings.json`,
+`.cwf/scripts/hooks/`), so the marginal cost is low.
+
+Scope if taken up:
+
+- Inspect the proposed Bash command; where a known-verbose command has a quiet or summary
+  mode, either rewrite it or warn.
+- **Hard constraint, inherited from 238 D7**: the hook must never suppress a diagnostic.
+  Integrity, hash, permission and version-mismatch warnings stay reachable. A hook that can
+  quiet a security signal is worse than the verbosity it fixes.
+- Start with the commands actually run all day — `prove -r t/`, `cwf-manage validate` —
+  rather than a general rule over every command.
+
+Sequencing note: this overlaps the existing "Retrofit create_skill_symlinks" and hook-related
+items only in mechanism, not in purpose.
+
+## Task: Version-reporting defects: stale 2.0 constants and tasks 27-29 header drift
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 238 (AR5b audit)
+
+Two related version-reporting defects, found during Task 238's helper-output audit and
+deliberately left unfixed there (both sit outside that task's recommendation set).
+
+**1. Stale format constants.** `.cwf/scripts/command-helpers/context-manager.d/version`
+hard-codes `$CIG_SOFTWARE_VERSION = "2.0"` and `$EXPECTED_TEMPLATE_VERSION = "2.0"` while
+the current workflow-file format is **2.1**. The helper therefore reports a stale expected
+format. **Cross-reference**: the same constant is already named in the existing
+"Branding cleanup: CWF to CwF rebrand and retire residual CIG naming" entry, which covers
+the *name*. This entry covers the *value* — they should be fixed in one pass, but the
+rebrand item alone would not catch the wrong number.
+
+**2. Task dirs 27–29 carry `v2.0` headers over v2.1 file sets.**
+`implementation-guide/27-bugfix-standardise-script-naming`,
+`28-feature-enhance-workflow-scope-and-control-instructions` and
+`29-bugfix-fix-order-of-workflow-steps` each declare `Template Version: 2.0` in their
+headers while containing v2.1 files, so `CWF::TaskPath::detect_format` warns on every
+scan. Task 238 fixed the *duplication* of those warnings but not the cause, because the
+cause is three completed historical task records: they are `a-`–`j-` files that
+`.claude/rules/cwf-workflow-files.md` says not to edit directly, `docs/conventions/design-alignment.md`
+excludes `^implementation-guide/` from repo sweeps, and their accuracy is not a later
+task's to relitigate.
+
+Deciding whether to migrate the headers, migrate the files, or record the three as
+knowingly-inconsistent is the point of this entry.
+
+## Task: best-practice-resolve cannot detect an incomplete corpus registration
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 238
+
+`.cwf/scripts/command-helpers/best-practice-resolve` reports how many entries it matched,
+but nothing distinguishes a **complete** corpus registration from a **subset**. Task 238
+ran it three times and every run reported success truthfully; none was complete:
+
+    wrote 3 matched entries   <- the claude-code corpus was not registered at all
+    wrote 4 matched entries   <- registered, but only one of its two consumable roots
+    wrote 5 matched entries   <- complete, and only because a human noticed
+
+Both gaps were found by the owner reading review output and thinking it looked thin, not
+by any check. The failure is silent and it degrades review quality invisibly: reviewers
+run, produce findings, and nobody learns that half the applicable corpus was unreachable.
+
+Why this is now cheaper to fix than when 238 raised it: the `claude-code-best-practice`
+project has since published a **"Published Surface" table in its own CLAUDE.md** naming the
+directories it intends consumers to register. That is a producer-maintained declaration of
+the consumable set — exactly the artefact a resolver could check a registration against, so
+this no longer requires inventing a manifest format and getting a producer to adopt it.
+
+Possible shapes, cheapest first:
+
+- `best-practice-resolve --verify` reads each registered corpus root's declared surface and
+  warns when a registered entry covers only part of it.
+- A convention that a corpus root declares its consumable subdirectories, with the resolver
+  warning on an unregistered one.
+
+Do **not** make this fail closed on a missing declaration — most corpora will not have one,
+and a hard failure would make the resolver unusable. Warn.
+
+## Task: Changeset-review capture hook does not fire for async reviewers
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 238 (implementation-exec MAP)
+
+The Task 234 PostToolUse interceptor
+(`.cwf/scripts/hooks/posttooluse-changeset-review-capture`) **does not fire when the
+changeset reviewers are launched asynchronously**. Observed in Task 238's
+implementation-exec MAP: all five reviewers ran async, the hook is correctly registered
+(`.claude/settings.json:10`) and present on disk, and none of the five was captured.
+
+Three losses, all silent:
+
+1. **No verbatim `.out` capture** — `security-review-classify --dir` found no
+   `*-review-output-<phase>.out` files, so there is no on-disk audit artefact of what any
+   reviewer actually said.
+2. **No redaction** — five full reports entered the parent context instead of two lines
+   each (~597k subagent tokens' worth of reporting). Preventing exactly this is why
+   Task 234 was built.
+3. **The deterministic classifier is unusable**, so the exec skill must fall back to
+   reading each reviewer's `cwf-review` block by eye — the prose rule the skill explicitly
+   forbids.
+
+The skill's absent-disposition rule (`security-review.md` § Classification) says to record
+`error` in this situation. That is right when a review is *broken*, but here five reviews
+completed correctly and a plumbing fault would have buried them. The rule needs a case for
+"reviewer fine, capture path absent" that is distinguishable from both `no findings` and
+`error`.
+
+Scope:
+
+- Establish whether PostToolUse fires at all for async/background Agent completions, or
+  whether the result arrives by a path the hook cannot rewrite.
+- If it cannot be made to fire: either the exec skills launch reviewers synchronously, or
+  the skill gains a documented fallback that writes the `.out` files from the returned
+  results before classifying — with the transcription step stated, since it moves capture
+  from the hook into the model.
+- Add a check that fails loudly when the MAP launches N reviewers and the classifier
+  discovers fewer than N `.out` files. Silence is the current failure mode.
+
+Related: the existing "Fresh-session exec-review-redaction spike and gated --dir
+retirement" entry covers the redaction path from the other side; scope them together.
+
+## Task: validate cannot see under-permissive drift (ceiling model has no floor)
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 238
+
+`cwf-manage validate` treats recorded `permissions` as a **ceiling**: it flags a file only
+when it is *more* permissive than recorded, and `fix-security` repairs by clamping down
+(`actual & recorded`), never by raising a bit. That is correct for the threat it was built
+for — privilege escalation — but it means **restrictive drift is structurally invisible**.
+
+Found in Task 238: `.claude/agents/cwf-misalignment-reviewer-changeset.md` and
+`.claude/agents/cwf-plan-reviewer-misalignment.md` sat at `0400` against a recorded `0444`,
+while all eight sibling definitions were correct. Throughout, `cwf-manage validate`
+reported **OK**. The only thing that caught it was `t/cwf-manage-fix-security.t` TC-8,
+which asserts a provisioning floor during laydown — and it presented as a confusing test
+failure rather than as a permission report.
+
+Why it matters: a `0400` file is not "safely restrictive". These are provisioned artefacts,
+and the installer's laydown expects the recorded mode. An under-permissive file breaks
+install/update rather than exposing anything, so it fails in a different direction from the
+one the ceiling model watches.
+
+Scope:
+
+- Have `validate` report a file whose mode differs from recorded in **either** direction,
+  distinguishing `over-permissive` (a security finding, clamp) from `under-permissive`
+  (a provisioning finding, report — do **not** auto-raise, since raising a bit is exactly
+  what the ceiling model exists to forbid).
+- Decide deliberately whether `fix-security` may ever raise to the recorded value for
+  non-executable data files, or whether that stays a human action. Defaulting to
+  report-only is the conservative choice.
+- The immediate drift is already corrected in Task 238; this entry is about detection.
+
+Supersedes the narrower framing of "Make `.claude/agents/cwf-plan-reviewer-misalignment.md`
+enforced-permission survive git checkout" — that entry asks how the mode survives, this one
+asks why nothing noticed when it did not.
+
+## Task: Sweep for glob() directory enumeration (csh word-splitting class)
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 238 retrospective (j-retrospective.md §Key Learnings)
+
+Perl's `glob()` applies csh-style word-splitting to its pattern. Any path containing a
+space is split into fragments, each expanded separately, and the caller receives a list
+that looks plausible and is wrong.
+
+Found in Task 238 in `next_task_num`: on a checkout path containing a space the fragments
+parsed as no task at all, so the function returned `max(0) + 1` — **1** — while exiting 0,
+which meant the caller's exit-2 guard never fired. That number would have become a branch
+name and a release-tag component. Fixed there with `opendir` plus a fail-closed guard when
+a scan recognises nothing.
+
+The fix was one function. The bug is a class.
+
+Scope:
+
+- Sweep `.cwf/scripts/` and `.cwf/lib/` for `glob()` used to enumerate a directory, as
+  opposed to matching a literal known-safe pattern. Replace with `opendir`/`readdir`.
+- Where a helper derives a value that becomes a branch name, tag, or path, add the
+  fail-closed rule explicitly: recognising nothing must return undef, not a default.
+- Add a regression test per site using a base path containing a space. The Task 238
+  precedent is in `t/taskpath.t` — it asserts the space-containing path yields the real
+  number, not 1.
+
+Related: `.cwf/docs/conventions/perl-git-paths.md` covers the git side of path handling;
+this is the same failure mode reached through a different call.
+
+## Task: Sweep for deterministic work still being done by the model
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 238 retrospective (j-retrospective.md §Recommendations)
+
+Task 238 moved next-task-number allocation out of the skill instructions and into
+`task-workflow next-num`. The operation was arithmetic over a directory listing: fully
+deterministic, done by the model on every `/cwf-new-task`, and — as the glob defect showed
+— capable of being silently wrong in ways a helper can be tested against and a model
+cannot.
+
+That is a template, not a one-off. The same shape is likely elsewhere: a skill instructs
+the model to enumerate, count, compare, or derive something a helper could compute.
+
+Scope:
+
+- Read the skill set for instructions that ask the model to *compute* rather than *decide*.
+  Candidates: version-string derivation, path construction, status aggregation, any
+  "work out the next/highest/matching X".
+- For each, judge whether it is genuinely deterministic. Some look mechanical but carry a
+  judgement call, and moving those into Perl replaces a considered answer with a rigid one.
+- Where it moves, the helper must fail closed and the skill must say "do not work it out
+  yourself" explicitly — Task 238 needed both, because the instruction alone left the
+  model free to helpfully do it anyway.
+
+Benefit is twofold: fewer tokens per invocation, and a testable answer where there was a
+plausible one.

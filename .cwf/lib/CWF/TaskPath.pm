@@ -9,6 +9,7 @@ package CWF::TaskPath;
 use strict;
 use warnings;
 use utf8;
+use feature 'state';
 use Exporter 'import';
 use File::Basename;
 use Cwd 'abs_path';
@@ -21,7 +22,7 @@ our @EXPORT_OK = qw(
     format_dirname parse_dirname format_branch parse_branch
     task_exists branch_exists parent_branch_ancestry
     find_parent find_children find_siblings find_ancestors find_descendants
-    find_first_free version_compare
+    find_first_free next_task_num version_compare
 );
 
 # Find the implementation-guide base directory
@@ -309,7 +310,16 @@ sub resolve_any {
 
     my @distinct = values %hit;
     if (@distinct == 1) {
-        return ($distinct[0], undef);
+        # Return the FULL resolve_num record, not the enumerate_tasks one. Top-level
+        # entries are pushed with only num/type/slug/full_path, while descendants come
+        # back from find_descendants → resolve already carrying format/depth/parent_path.
+        # Callers cannot see which kind they were handed, so consumers interpolating
+        # those keys emitted undef for top-level tasks only — "Format: v" and an
+        # unquoted "depth": in context-manager.d/hierarchy's JSON, which is invalid JSON.
+        # Enriching the single match costs one detect_format, where enriching every
+        # enumerated entry would cost one per task on every enumeration.
+        my $full = resolve_num($distinct[0]{num}, $base_dir);
+        return ($full || $distinct[0], undef);
     }
     if (@distinct == 0) {
         return (undef,
@@ -406,6 +416,10 @@ sub get_depth {
 sub detect_format {
     my ($full_path) = @_;
 
+    # Warn-once memo, scoped to this sub rather than the file: it is read and written
+    # nowhere else, and a file-scoped lexical would be visible to every sub in the module.
+    state %warned_mismatch;
+
     # Step 1: Read header version (authoritative)
     my $header_version = undef;
     for my $file (glob("$full_path/*.md")) {
@@ -433,8 +447,14 @@ sub detect_format {
         $file_version = "1.0";
     }
 
-    # Step 3: Warn if mismatch
-    if ($header_version && $header_version ne $file_version) {
+    # Step 3: Warn if mismatch — once per distinct path per process. detect_format
+    # is called once per enumerated task, and callers such as task-context-inference
+    # enumerate more than once per invocation, so an unguarded warn repeats the same
+    # block verbatim. The condition is a property of the directory, not of the call,
+    # so re-reporting it adds no information. Diagnostic reachability is unchanged:
+    # the first occurrence always emits.
+    if ($header_version && $header_version ne $file_version
+        && !$warned_mismatch{$full_path}++) {
         warn "WARNING: Version mismatch in $full_path\n";
         warn "  Header says: v$header_version\n";
         warn "  Files indicate: v$file_version\n";
@@ -729,6 +749,82 @@ sub parent_branch_ancestry {
 # Args: $depth - relative depth (integer), $num - anchor task (optional, defaults to current from stack)
 # Returns: string task number or undef on error
 #
+# Next task number to allocate, at top level or under a parent.
+#
+# Deliberately NOT find_first_free's gap-filling rule. A task number is not just an
+# index: it becomes the patch component of a `v{major}.{minor}.{task_num}` tag and part
+# of a branch name, so a number freed by deleting a task must never be handed out again
+# — reuse would collide with history that already carries it. This returns max+1, which
+# is monotonic by construction.
+#
+# Unlike find_first_free this needs no anchor and no current-task stack: allocating the
+# next top-level number is a property of the tree, not of where the caller happens to be.
+#
+# Args: $parent - parent task number for a subtask, or undef/empty for top-level
+#       $base_dir - base directory (optional)
+# Returns: string task number, or undef if the base dir is unusable or $parent is unknown
+#
+sub next_task_num {
+    my ($parent, $base_dir) = @_;
+
+    $base_dir //= find_base_dir();
+    return undef unless defined $base_dir && -d $base_dir;
+
+    my ($scan_dir, $prefix);
+    if (defined $parent && length $parent) {
+        # Validate BEFORE normalize: normalize() reduces to the trailing path
+        # component, so a path-shaped argument would otherwise reach validate()
+        # already stripped and pass on its basename alone.
+        return undef if $parent =~ m{/};
+        $parent = normalize($parent);
+        return undef unless validate($parent);
+        my $task = resolve_num($parent, $base_dir);
+        return undef unless $task;
+        ($scan_dir, $prefix) = ($task->{full_path}, "$parent.");
+    } else {
+        ($scan_dir, $prefix) = ($base_dir, "");
+    }
+
+    # opendir, NOT glob. Perl's glob() applies csh word-splitting, so a checkout
+    # path containing a space ("/home/u/my repo/implementation-guide") is split
+    # into fragments; GLOB_NOMAGIC returns the magic-free first fragment
+    # verbatim, it parses as no task, and $max stays 0. Every other glob() site
+    # in this module fails toward "task not found", which is loud and stops the
+    # caller — but this one would return a plausible small integer that is then
+    # consumed as an allocation, defeating the non-reuse invariant above and
+    # handing out a number some tag or branch already carries. readdir has no
+    # metacharacter semantics at all.
+    opendir(my $dh, $scan_dir) or return undef;
+    my @entries = grep { $_ ne '.' && $_ ne '..' } readdir($dh);
+    closedir($dh);
+
+    my ($max, $saw_subdir) = (0, 0);
+    for my $entry (@entries) {
+        next unless -d "$scan_dir/$entry";
+        $saw_subdir = 1;
+        my ($num) = parse_dirname($entry);
+        next unless defined $num;
+        my $entry_parent = get_parent($num);
+        if (length $prefix) {
+            next unless defined $entry_parent && $entry_parent eq $parent;
+        } else {
+            next if defined $entry_parent;      # top-level only
+        }
+        my ($last) = $num =~ /(\d+)\z/;
+        $max = $last if defined $last && $last > $max;
+    }
+
+    # Fail closed rather than allocate 1 from a scan that saw nothing it
+    # recognised. An empty tree ($saw_subdir false) legitimately allocates 1;
+    # a tree with subdirectories none of which parse as tasks means the scan is
+    # not seeing what it should, and the caller's exit-2 path is the safe
+    # outcome. Top level only: a task directory may legitimately hold a
+    # non-task subdirectory, where the base directory should not.
+    return undef if !length $prefix && $saw_subdir && $max == 0;
+
+    return $prefix . ($max + 1);
+}
+
 sub find_first_free {
     my ($depth, $num, $base_dir) = @_;
 

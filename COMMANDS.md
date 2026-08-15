@@ -16,14 +16,17 @@ step where applicable.
 Initialise CWF in the current project: create `implementation-guide/`, generate
 `implementation-guide/cwf-project.json`, and wire up project configuration.
 
-### `/cwf-new-task <num> [<type>] "description"`
+### `/cwf-new-task [<num>] [<type>] "description"`
 Create a new top-level task directory with the template file set for its type, then
 create and check out the task branch. `<type>` is one of `feature`, `bugfix`, `hotfix`,
-`chore`, `discovery`; when omitted it is inferred from the description.
+`chore`, `discovery`; when omitted it is inferred from the description. When `<num>` is
+omitted it is allocated by `task-workflow next-num` — max+1 at the target level, never
+a reused gap, since the number becomes a release-tag and branch-name component.
 
 ```
 /cwf-new-task 1 feature "Add user authentication"
 /cwf-new-task 2 "Migrate Bash helpers to Perl"     # type inferred
+/cwf-new-task "Migrate Bash helpers to Perl"       # number and type both resolved
 ```
 
 ### `/cwf-new-subtask <parent-path> <num> [<type>] "description"`

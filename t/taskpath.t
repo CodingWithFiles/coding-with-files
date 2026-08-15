@@ -22,7 +22,7 @@ BEGIN {
         format_dirname parse_dirname format_branch parse_branch
         find_base_dir resolve_num task_exists branch_exists
         find_parent find_children find_descendants find_ancestors
-        resolve_any resolve_arg enumerate_tasks
+        resolve_any resolve_arg enumerate_tasks next_task_num
     ))
 }
 
@@ -296,6 +296,84 @@ subtest 'resolve_any() - four forms resolve to task 1 (TC-1)' => sub {
         # never silently green on the wrong branch.
         is(($t ? $t->{num} : $err), '1', "form '$form' -> task 1");
     }
+};
+
+subtest 'resolve_any() - returns the COMPLETE record for a top-level task' => sub {
+    plan tests => 6;
+    my $ig = make_fixture_base();
+
+    # Regression: enumerate_tasks pushes top-level entries with only
+    # num/type/slug/full_path, while descendants arrive via find_descendants ->
+    # resolve carrying format/depth/parent_path. Consumers cannot tell the two
+    # apart, so context-manager.d/hierarchy emitted "Format: v" and an unquoted
+    # "depth": (invalid JSON) for top-level tasks only.
+    my ($top) = resolve_any('2', $ig);
+    ok(defined $top, 'top-level task resolves');
+    # The fixture writes only a-task-plan.md, so detect_format falls back to 1.0.
+    # What matters is that the key is populated at all — it was undef before.
+    is($top->{format}, '1.0', 'top-level record carries format (not undef)');
+    is($top->{depth},  1,     'top-level record carries depth');
+
+    # Descendants already carried these; assert they still do.
+    my ($sub) = resolve_any('1.1', $ig);
+    ok(defined $sub, 'descendant resolves');
+    is($sub->{depth},       2,   'descendant record carries depth');
+    is($sub->{parent_path}, '1', 'descendant record carries parent_path');
+};
+
+subtest 'next_task_num() - monotonic max+1, never a reused gap' => sub {
+    plan tests => 7;
+    my $ig = make_fixture_base();   # top-level 1,2,3,4 ; child 1.1
+
+    is(next_task_num(undef, $ig), 5,     'next top-level is max+1');
+    is(next_task_num('',    $ig), 5,     'empty parent is treated as top-level');
+    is(next_task_num('1',   $ig), '1.2', 'next child of a task with children');
+    is(next_task_num('2',   $ig), '2.1', 'first child of a task with none');
+
+    # A gap must NOT be reused: the number becomes a v{major}.{minor}.{task_num}
+    # tag component and a branch name, both of which may already exist.
+    #
+    # Remove task 3, NOT task 4: {1,2,4} is the only shape that discriminates the
+    # two rules. Gap-filling returns 3; max+1 returns 5. Deleting the highest
+    # task instead would leave both rules agreeing, and the case would pass
+    # without testing anything.
+    unlink "$ig/3-feature-shared/a-task-plan.md" or die "unlink: $!";
+    rmdir  "$ig/3-feature-shared"                or die "rmdir: $!";
+    ok(!-d "$ig/3-feature-shared", 'fixture task 3 actually removed');
+
+    is(next_task_num(undef, $ig), 5,
+       'gap at 3 is NOT reused (gap-filling would return 3)');
+
+    # Fail closed rather than allocate 1 from a scan that recognised nothing.
+    my $empty = tempdir(CLEANUP => 1);
+    make_path("$empty/not-a-task-dir");
+    is(next_task_num(undef, $empty), undef,
+       'subdirs present but none parse as tasks -> undef, not 1');
+};
+
+subtest 'next_task_num() - failure contracts and the glob-splitting regression' => sub {
+    plan tests => 6;
+    my $ig = make_fixture_base();
+
+    is(next_task_num('99',           $ig), undef, 'unknown parent -> undef');
+    is(next_task_num('not-a-number', $ig), undef, 'non-numeric parent -> undef');
+    is(next_task_num('../1',         $ig), undef, 'path-shaped parent -> undef');
+    is(next_task_num(undef, "$ig/does-not-exist"), undef, 'missing base dir -> undef');
+
+    # Regression: enumeration must not use glob(), whose csh word-splitting turns
+    # a base path containing a space into fragments that parse as no task at all.
+    # The old code then returned max(0)+1 = 1 and exited 0 — a plausible number,
+    # silently handed out, colliding with whatever tag or branch already used it.
+    my $root  = tempdir(CLEANUP => 1);
+    my $spacy = "$root/my repo/implementation-guide";
+    make_path("$spacy/237-feature-alpha");
+    open my $fh, '>', "$spacy/237-feature-alpha/a-task-plan.md" or die $!;
+    print $fh "# fixture\n";
+    close $fh;
+
+    my $got = next_task_num(undef, $spacy);
+    isnt($got, 1,   'space in base path does not silently allocate 1');
+    is($got,   238, 'space in base path still allocates max+1');
 };
 
 subtest 'resolve_any() - full branch and filesystem path forms (TC-2)' => sub {

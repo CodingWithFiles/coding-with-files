@@ -4,12 +4,13 @@ use warnings;
 use utf8;
 use File::Basename;
 
-my $subcommand = shift @ARGV or die "Usage: task-workflow {create|delete}\n";
+my $subcommand = shift @ARGV or die "Usage: task-workflow {create|delete|next-num}\n";
 my $script_dir = dirname(__FILE__);
 
 my %commands = (
-    create => "$script_dir/task-workflow.d/create",
-    delete => "$script_dir/task-workflow.d/delete",
+    create     => "$script_dir/task-workflow.d/create",
+    delete     => "$script_dir/task-workflow.d/delete",
+    'next-num' => "$script_dir/task-workflow.d/next-num",
 );
 
 die "Unknown subcommand: $subcommand\n" unless exists $commands{$subcommand};
