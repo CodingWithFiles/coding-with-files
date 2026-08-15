@@ -60,62 +60,18 @@ Conventions live in two directories, split by audience:
 When adding a convention, place it by who must follow it: a rule only a CWF maintainer
 needs goes in `docs/`; a rule any CWF-using project must honour goes in `.cwf/docs/`.
 
-**Commit Messages**: Follow Linux kernel conventions with proper AI attribution. See `docs/conventions/commit-messages.md` for:
-- Standard commit message structure (subject, body, trailers)
-- AI attribution using `Co-developed-by:` trailer
-- Proper use of `Signed-off-by:` (human only, legal certification)
-- Examples of AI-assisted commits
+**Read the directories, not a list here.** This section used to enumerate every
+convention by name, which made it a second copy of a fact the files already carried —
+and it had already fallen a file behind. Each convention states its own summary and its
+own applicability in an `## Index Entry` block, and `alignment-resolve` derives the set
+from those blocks at review time, so there is nothing here to keep in step.
 
-**Design Alignment**: Keep CWF skill, helper-script, template, and rule names consistent across the codebase. See `docs/conventions/design-alignment.md` for:
-- Single-source-of-truth locations for each artefact type
-- Naming patterns (`cwf-` prefix, kebab-case, phase-letter, version-suffix scope, `<name>.d/` subcommand pattern)
-- Rename audit checklist
-- Deprecation policy (in-repo vs `cwf-manage`)
-- Cross-document reference conventions
-
-**Perl Conventions**: Universal rules for every Perl file under `.cwf/`. See `docs/conventions/perl.md` for:
-- Shebang: `#!/usr/bin/env perl`
-- `PERL5OPT=-CDSLA` for UTF-8 I/O and `@ARGV` decoding
-- `use utf8;` source pragma (unconditional)
-
-**Git Path Handling**: NUL-separated path output from `git`. See `docs/conventions/git-path-output.md` for:
-- `-z` flag on path-emitting git subcommands
-- `split /\0/` parsing of NUL-separated records
-
-**Cross-Doc References**: Standard for how to reference other documents from CWF docs, templates, skills, and wf step files. See `docs/conventions/cross-doc-references.md` for:
-- Rules table by locality (intra-file, intra-task, intra-repo, external)
-- Rejected alternatives with rationale
-- BACKLOG/CHANGELOG carve-out
-
-**Tmp Paths**: Per-task scratch directories nest under one per-project parent in `/tmp/` to avoid collisions across concurrent agents and collapse per-task permission prompts. See `.cwf/docs/conventions/tmp-paths.md` for:
-- Canonical form: `/tmp/cwf<dashified-absolute-repo-path>/task-<num>/` (the `cwf` prefix abuts the leading dash)
-- Mandatory two-level `mkdir -m 0700` first-use guard (symlink-attack defence) + the helper's parent-symlink reject
-- Derivation snippet, worked examples, the optional user-owned allowlist pattern, and the `-tool-check` carve-out
-
-**Hash Updates**: Hash refreshes to `.cwf/security/script-hashes.json` happen in the same task — and same commit — as the underlying file modification. See `.cwf/docs/conventions/hash-updates.md` for:
-- Plan-time disclosure rule for hashed-file edits
-- Per-file pre-refresh `git log` verification
-- Narrow carve-out (4 invariants) for dedicated hash-fix tasks
-- What NOT to build: any surface that silences `cwf-manage validate` without surfacing first
-- Fix permission drift on sight: clamp via `cwf-manage fix-security` rather than defer (sha256 drift is surfaced, never smoothed)
-
-**Session Hygiene**: When to `/clear`, when to `/compact` and what to preserve, how to keep memory salient across sessions, and how to re-derive workflow state on resume. See `.cwf/docs/conventions/session-hygiene.md` for:
-- Triggering conditions for `/clear` and `/compact` (vs auto-compaction)
-- Preservation list explicitly including standing security rules from CLAUDE.md `## Critical Rules` and MEMORY.md
-- Inline "surface, never smooth" principle covering `/clear`-as-gate-bypass and compaction-induced rule loss
-- On session-resume: re-derive current wf step from on-disk task files, not from the resumed conversation
-
-**Worktree Process**: All worktree use with CWF flows through the harness `EnterWorktree`/`ExitWorktree` tools, never raw `git worktree`. See `.cwf/docs/conventions/worktree-process.md` for:
-- The guarded 5-step procedure (pre-flight allowlist scan, `ToolSearch` load, create via `EnterWorktree`, absolute-path discipline, operator-surfaced teardown)
-- The three hard prohibitions (no raw `git worktree add`, no `remove --force`, no `EnterWorktree(path:)` into a raw-added tree)
-- `worktree.baseRef: head` configuration and the user-global fallback
-- Threat model: request-is-data, no standing teardown permission, dangerous-allowlist-entry detection, tool-load-failure-is-a-stop
-
-**Shell Hygiene**: Portable, prompt-free shell idioms and the read-only command allowlist CWF seeds at init. See `.cwf/docs/conventions/shell-hygiene.md` for:
-- Prompt-free idioms: no heredocs/inline scripts (write to scratch), `chmod +x && ./script` not `perl script`, no `perl -c`/`bash -n`, avoid prompt-tripping command substitution, NUL-separated git paths
-- The read-only allowlist seed: admission criterion (read-only for the whole `:*` glob space), the excluded-near-neighbour table, and the seeded corpus
-- Opting out via a user/`.local`-layer `ask`/`deny` rule (durable; deleting the committed entry is transient)
-- The harness-matching caveat (operators safe; redirection/substitution undocumented, harness-wide)
+Two further classes sit alongside them, same shape, same index block:
+- **`.cwf/docs/abstractions/`** — the load-bearing abstractions, each naming where it is
+  realised **and where it leaks**.
+- **`.cwf/docs/system-metaphors/`** — the shared stories used to name things and predict
+  what should exist. See `.cwf/docs/skills/alignment-review.md` for the contract, the
+  index-entry format, and how a project records its own.
 
 ## Architecture Overview
 

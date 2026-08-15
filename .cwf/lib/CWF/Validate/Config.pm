@@ -130,6 +130,7 @@ sub validate_config_hash {
     push @violations, _validate_versioning_block($config, $file);
     push @violations, _validate_wf_step_config_block($config, $file);
     push @violations, _validate_sandbox_block($config, $file);
+    push @violations, _validate_alignment_block($config, $file);
 
     return @violations;
 }
@@ -290,6 +291,45 @@ sub _validate_sandbox_block {
         }
     }
     return @viol;
+}
+
+# alignment.project-docs-path (Task 237): the repo-relative root under which
+# THIS project records its own conventions, abstractions, system metaphors and
+# glossary. Absent ⇒ the `docs` default (no violation).
+#
+# This validator reports; it does not gate. `alignment-resolve` independently
+# falls back to the default on a bad value rather than aborting, so a config
+# mistake surfaces here as a violation AND degrades safely there — a bad path
+# must never take the whole alignment set down with it.
+sub _validate_alignment_block {
+    my ($config, $file) = @_;
+    return () unless exists $config->{alignment};
+
+    my $a = $config->{alignment};
+    if (ref $a ne 'HASH') {
+        return _violation(
+            $file, 'alignment',
+            ref($a) || 'scalar',
+            'object (JSON object)',
+            'Change alignment to a JSON object',
+        );
+    }
+    return () unless exists $a->{'project-docs-path'};
+
+    my $v = $a->{'project-docs-path'};
+    my $bad;
+    if    (!defined $v || ref $v) { $bad = 1 }
+    elsif ($v !~ /\S/)            { $bad = 1 }
+    elsif ($v =~ m{^/})           { $bad = 1 }   # absolute: not repo-relative
+    elsif (grep { $_ eq '..' } split m{/}, $v) { $bad = 1 }   # escapes the repo
+
+    return () unless $bad;
+    return _violation(
+        $file, 'alignment.project-docs-path',
+        _scalar_repr($v),
+        'non-empty repo-relative path string containing no ".." component (e.g. "docs")',
+        'Set alignment.project-docs-path to a repo-relative directory such as "docs" in ' . $file,
+    );
 }
 
 sub _violation {

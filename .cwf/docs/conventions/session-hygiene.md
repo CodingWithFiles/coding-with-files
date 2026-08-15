@@ -1,5 +1,12 @@
 # Session Hygiene
 
+## Index Entry
+- **Summary**: When to `/clear` versus `/compact`, what must survive either, and re-deriving workflow state from on-disk task files rather than from a resumed conversation.
+- **Applies-when**: a change alters session-lifecycle guidance, what is preserved across a context boundary, or how a resumed session establishes its current workflow step.
+
+No `Applies-to` glob: this convention binds an operating practice, so its violation
+surface is a session rather than a set of paths.
+
 ## Convention
 Sessions accumulate context, drift from standing instructions, and lose
 durable state across boundaries (`/clear`, `/compact`, resume). Treat

@@ -1,5 +1,13 @@
 # Cross-Doc Reference Conventions
 
+## Index Entry
+- **Summary**: How to reference another document, or part of one, from CWF source: rules by locality (intra-file, intra-task, intra-repo, external), with `BACKLOG.md`/`CHANGELOG.md` exempt.
+- **Applies-when**: a change adds or edits a reference from one document to another.
+
+No `Applies-to` glob: the reference could appear in any doc, skill, template or wf-step
+file, so the honest superset is the whole repo and the semantic condition does the work
+instead.
+
 This document governs how to reference other documents (and parts of documents) from CWF source files — skills, agents, helpers, templates, wf-step files, and convention docs. It does not govern external-standard quoting (commit message format, ref naming) which has its own conventions, and it does not govern references inside `BACKLOG.md` or `CHANGELOG.md` (those follow `backlog-manager` format and are exempt).
 
 ## Convention

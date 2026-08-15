@@ -81,6 +81,58 @@ subtest 'TC-2: verdict block present, no {bp_context_file}' => sub {
 };
 
 # ---------------------------------------------------------------------------
+# TC-13: {alignment_set_file} is present for misalignment and ABSENT for the
+# other lenses. The per-lens split matters: an input every lens carries is an
+# input three of them have no use for, and the Task 237 wiring is only correct
+# if exactly one column takes it.
+# ---------------------------------------------------------------------------
+subtest 'TC-13: {alignment_set_file} only where it belongs' => sub {
+    for my $lens (@LENSES) {
+        my $name = "cwf-$lens-reviewer-changeset";
+        my $txt  = slurp($AGENT{$lens});
+        if ($lens eq 'misalignment') {
+            like($txt, qr/\{alignment_set_file\}/, "$name: takes the alignment set");
+        } else {
+            unlike($txt, qr/\{alignment_set_file\}/, "$name: does not take the alignment set");
+        }
+    }
+    # The security and best-practice reviewers are outside @LENSES and must also
+    # be untouched by this wiring.
+    for my $other (qw(security best-practice)) {
+        my $p = "$ROOT/.claude/agents/cwf-$other-reviewer-changeset.md";
+        unlike(slurp($p), qr/\{alignment_set_file\}/,
+               "cwf-$other-reviewer-changeset: does not take the alignment set");
+    }
+    # And the SKILL must hand it to exactly one reviewer.
+    my $skill = slurp($IMPL_EXEC);
+    my ($map) = $skill =~ /\*\*MAP \(launch in parallel\)\*\*(.*?)\*\*Classify/s;
+    ok($map, 'MAP region located');
+    my @with = $map =~ /^- (\w[\w-]*):.*\{alignment_set_file\}/mg;
+    is_deeply(\@with, ['misalignment'],
+              'the SKILL passes {alignment_set_file} to misalignment alone');
+};
+
+# ---------------------------------------------------------------------------
+# TC-14: discovery-by-grep is gone from both misalignment reviewers, and both
+# name the procedure doc rather than restating it.
+# ---------------------------------------------------------------------------
+subtest 'TC-14: conventions are enumerated, not discovered by grep' => sub {
+    my %f = (
+        changeset => "$ROOT/.claude/agents/cwf-misalignment-reviewer-changeset.md",
+        plan      => "$ROOT/.claude/agents/cwf-plan-reviewer-misalignment.md",
+    );
+    for my $which (sort keys %f) {
+        my $txt = slurp($f{$which});
+        unlike($txt, qr/Grep the codebase for existing[^.]*conventions/,
+               "$which: the grep-to-discover-conventions instruction is gone");
+        like($txt, qr/alignment-review\.md/,
+             "$which: names .cwf/docs/skills/alignment-review.md as the procedure");
+        like($txt, qr/applies-when/,
+             "$which: told to discriminate on applies-when");
+    }
+};
+
+# ---------------------------------------------------------------------------
 # TC-3: implementation-exec Step 8 lists five reviewers, no stale 2-reviewer text.
 # ---------------------------------------------------------------------------
 subtest 'TC-3: impl-exec Step 8 names five reviewers' => sub {

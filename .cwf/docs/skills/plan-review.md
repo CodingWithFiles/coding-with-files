@@ -13,7 +13,7 @@ call. Off-root, each resolver and subagent Bash call trips a permission prompt. 
 
 ### 0. Pre-MAP resolvers
 
-Two deterministic helpers run before the MAP. Both are agent-invoked and self-managing — run each **exactly** as shown, with no surrounding redirect / `wc` / `cat` / `grep`.
+Three deterministic helpers run before the MAP. All are agent-invoked and self-managing — run each **exactly** as shown, with no surrounding redirect / `wc` / `cat` / `grep`.
 
 **0a. Best-practice context**
 
@@ -43,9 +43,24 @@ A deterministic scan of the plan file for two defect classes the agent reviewers
 
 These findings are a **net, not a proof**: a `path-high` finding is a likely wrong path, a `path-advisory` may simply be a new file the task creates, and a `symbol` finding lists live references for a declared deletion. The grep/path checks can over- or under-report (substring noise, dynamic dispatch); the reviewer adjudicates. The gate **never blocks** — it surfaces.
 
+**0c. Alignment set**
+
+```
+.cwf/scripts/command-helpers/alignment-resolve --task-num=<num> --phase=plan
+```
+
+The conventions, terminology, abstractions and system metaphors the plan is judged against, derived at read time from the files that record them. No `--changeset` in the plan phase: there is no changeset, and a plan's applicability is inherently semantic, so every entry is emitted and `applies-when` does the discrimination. See `.cwf/docs/skills/alignment-review.md`.
+
+Read its **exit code** and the **entry count** from its confirmation line `alignment-resolve: wrote <N> entries to <abs-path>`:
+
+- **exit 1**: resolution failed — surface the stderr to the user and launch the misalignment reviewer **without** `{alignment_set_file}`, noting in the REDUCE that the alignment set was unavailable. Broken must never read as clean.
+- **exit 0, any count including 0**: pass the `<abs-path>` as `{alignment_set_file}`. **Zero entries does not suppress the reviewer** — that column also covers overlap, reuse and unused abstractions, none of which depend on the set.
+
+Regardless of exit code, surface any `warning:` line from the helper's stderr to the user verbatim.
+
 ### 1. MAP: Launch Subagents
 
-Launch all Agent calls in a single message (parallel execution). Each call uses a distinct CWF agent — one per column. The four core columns' criteria are baked into the agent body, so their SKILL-side prompt only passes `{plan_file_path}` and `{plan_type}`.
+Launch all Agent calls in a single message (parallel execution). Each call uses a distinct CWF agent — one per column. Three of the four core columns' criteria are baked into the agent body, so their SKILL-side prompt only passes `{plan_file_path}` and `{plan_type}`; misalignment takes one extra input and has its own template below.
 
 | Column        | `subagent_type`                       |
 |---------------|---------------------------------------|
@@ -55,7 +70,7 @@ Launch all Agent calls in a single message (parallel execution). Each call uses 
 | Security      | `cwf-plan-reviewer-security`          |
 | Best Practice | `cwf-plan-reviewer-best-practice` (conditional — only when step 0 reports ≥1 match) |
 
-**Core prompt template** (the four always-run columns — substitute `{plan_file_path}` and `{plan_type}`):
+**Core prompt template** (improvements, robustness and security — substitute `{plan_file_path}` and `{plan_type}`). Misalignment does **not** use this template: adding its extra input here would give the other three columns an input none of them uses.
 
 ```
 Review the {plan_type} plan at {plan_file_path}.
@@ -63,6 +78,19 @@ Review the {plan_type} plan at {plan_file_path}.
 Inputs:
 - plan_file_path: {plan_file_path}
 - plan_type: {plan_type}
+
+Follow the procedure in your agent definition.
+```
+
+**Misalignment prompt template** (it needs the extra `{alignment_set_file}` input from step 0c):
+
+```
+Review the {plan_type} plan at {plan_file_path}.
+
+Inputs:
+- plan_file_path: {plan_file_path}
+- plan_type: {plan_type}
+- alignment_set_file: {alignment_set_file}
 
 Follow the procedure in your agent definition.
 ```

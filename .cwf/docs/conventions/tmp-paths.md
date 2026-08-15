@@ -1,5 +1,10 @@
 # Tmp Paths
 
+## Index Entry
+- **Summary**: Per-task scratch directories nest under one per-project `/tmp/` parent, created with the two-level `mkdir -m 0700` guard and a parent-symlink reject.
+- **Applies-to**: .cwf/**, .claude/**, scripts/**, t/**, docs/**
+- **Applies-when**: a change constructs, documents or writes to a temporary or scratch path.
+
 Convention for naming per-task scratch directories under `/tmp/` so that
 concurrent agents working in different repositories do not collide on
 shared task numbers (e.g. two repos each having a task `145`).

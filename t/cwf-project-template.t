@@ -74,4 +74,31 @@ ok(ref $excl eq 'ARRAY' && @$excl > 0,
 ok(ref $review ne 'HASH' || !exists $review->{'max-lines'},
     'template does NOT seed security.review.max-lines (D2)');
 
+# TC-7 (Task 237): the alignment block ships with its default, so a new project
+# gets the key documented rather than having to discover it. The value is `docs`
+# — the same root the resolver falls back to when the key is absent — so the
+# template makes the default visible without changing it.
+my $alignment = defined $cfg ? ($cfg->{alignment} // undef) : undef;
+is(ref $alignment, 'HASH', 'template carries an alignment block');
+is(ref $alignment eq 'HASH' ? $alignment->{'project-docs-path'} : undef, 'docs',
+    'alignment.project-docs-path ships as the `docs` default');
+ok(defined $cfg && exists $cfg->{'_alignment-note'},
+    'the alignment block ships with its explanatory note');
+
+# And the validator must reject the shapes the resolver degrades on, so a bad
+# value is surfaced by `cwf-manage validate` rather than only warned about at
+# review time.
+for my $bad ('', '/etc', '../outside', undef, {}) {
+    my %probe = (%$cfg, alignment => { 'project-docs-path' => $bad });
+    my @v = validate_config_hash(\%probe, 'probe');
+    ok(scalar(grep { $_->{field} eq 'alignment.project-docs-path' } @v),
+        'validator rejects project-docs-path = ' . (defined $bad ? (ref $bad ? 'ref' : "'$bad'") : 'undef'));
+}
+{
+    my %probe = (%$cfg, alignment => { 'project-docs-path' => 'documentation' });
+    my @v = validate_config_hash(\%probe, 'probe');
+    is(scalar(grep { $_->{field} eq 'alignment.project-docs-path' } @v), 0,
+        'validator accepts an alternative repo-relative root');
+}
+
 done_testing;

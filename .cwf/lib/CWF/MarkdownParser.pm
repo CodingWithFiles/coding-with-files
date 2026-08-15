@@ -12,7 +12,31 @@ use warnings;
 use utf8;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(extract_field find_field_line);
+our @EXPORT_OK = qw(extract_field find_field_line has_section);
+
+# Does $file_path contain a section matching $section_re?
+#
+# find_field_line's empty return conflates three states — no such section, no
+# such key, and unopenable file — so a caller that must distinguish "this file
+# is not an index entry at all" from "this index entry is missing a field"
+# cannot do it with find_field_line alone. Same code-block-aware scan, so a
+# `## Heading` inside a fenced example does not count as a section.
+#
+# Returns: 1 if the section header is present, 0 otherwise (including
+# unopenable — the caller is expected to have probed readability separately).
+sub has_section {
+    my ($file_path, $section_re) = @_;
+    open(my $fh, '<', $file_path) or return 0;
+    my $in_code_block = 0;
+    while (my $line = <$fh>) {
+        chomp $line;
+        if ($line =~ /^```/) { $in_code_block = !$in_code_block; next }
+        next if $in_code_block;
+        if ($line =~ $section_re) { close $fh; return 1 }
+    }
+    close $fh;
+    return 0;
+}
 
 # Find a **Key**: Value line within a specific ## section.
 # Code-block-aware, section-scoped, returns position info for read+write.

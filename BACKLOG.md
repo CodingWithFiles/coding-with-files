@@ -24,6 +24,39 @@ the `security-review-classify --dir` discovery mode (open decision D2) and drop 
 fallback wording; if not, keep `--dir` as the documented fallback and lead the SKILL
 happy-path with it. Full run instructions are in Task 234's `g-testing-exec.md`.
 
+**Partial evidence from Task 237 (2026-08-15), incidental — S1 appears to FAIL.** Three
+misalignment reviewers were launched in a fresh session with the hook registered in
+`settings.json` and present on disk, and all three results came back as **full reports**,
+not the two-line `disposition:`/`report:` shape. The session-cache explanation is ruled
+out (the observation is post-restart). Cause unknown; this was noticed while doing
+something else and is not a run of TC-S1–S5. Treat it as a reason to run the spike, not
+as its result. See Task 237 `g-testing-exec.md` and `i-maintenance.md`.
+**Sequencing hazard**: fixing the redaction activates the output-path collision described
+in the next item. Fix both in one change.
+
+## Task: Make the exec-review capture path unique per concurrent run
+
+### Task-Type: bugfix
+### Priority: Medium
+### Status: Follow-up from Task 237
+### Identified in: Task 237 retrospective (j-retrospective.md §Future Work)
+
+`posttooluse-changeset-review-capture` writes each report to a **fixed** per-reviewer path,
+`<scratch>/<reviewer>-review-output-<phase>.out`. The reviewer name and phase are the only
+varying components, so two concurrent runs of the **same** reviewer at the **same** phase
+overwrite each other's report — and CwF launches its review MAP in parallel by convention,
+so this is reachable, not theoretical. Task 237 launched three misalignment reviewers at
+once and would have lost two reports had redaction been operative.
+
+Currently **latent**: redaction is not taking effect (see the preceding item), so the
+parent still receives every full result and nothing is lost. That is exactly the hazard —
+whoever fixes the redaction activates this bug in the same change, and the resulting
+"missing report" will look like it came from nowhere. The two items must be fixed together.
+
+The fix needs a discriminator that does not reintroduce the injection surface D5 closed:
+the path must stay derived **solely from `tool_input`**, never from reviewer text. A
+launch-ordinal or a PID component satisfies both.
+
 ## Task: Add write-outcome checks at the two exec-review-capture write sites
 
 ### Task-Type: chore
@@ -2080,3 +2113,27 @@ Task 236 finding F1: no read-only role exists for the analysis database, so the 
 ### Identified in: Task 236
 
 Task 236 findings F11/F12 — the largest CwF-controllable inefficiency the discovery found. Every subagent cache write uses the 5-minute TTL and every main-loop write uses the 1-hour TTL (100.0 percent versus 0.0 percent, and the same split appears in unrelated projects, so it is a harness property rather than a CwF one). CwF subagents re-read each cache write 3.1 times against the main loop 39.4 times, a 12.7-fold difference. Subagents are 16.8 percent of CwF tokens but write twice the cache the main loop writes, and reviewers are 94.1 percent of mapped subagent tokens. Investigate whether a longer TTL or a shared prompt prefix across a parallel reviewer MAP is settable. Note this is an offensive-margin saving only: it does not touch the weeks where the cap actually bound.
+
+## Task: Repoint task-workflow.d/delete at CWF::Common::path_contained
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 237
+
+Task 237 added `path_contained()` to `CWF::Common` but deliberately repointed no
+existing call site, to keep that task scoped to the alignment set.
+
+`task-workflow.d/delete:81-90` still carries `check_realpath_contained`, which is
+the same algorithm — `abs_path` on both sides, then `$rp eq $rb || index($rp,
+"$rb/") == 0`. Repointing is a three-line delegation that keeps `delete`'s
+`($ok, $err)` return shape, since the library sub is a bare boolean by design.
+
+Two containment implementations in one repo is exactly the drift the alignment
+set exists to surface, and it was surfaced by the Task 237 improvements review.
+
+**Not a candidate**: `cwf-check-tree-symlinks:45-55`. It executes from the
+untrusted upstream clone *before laydown* and is deliberately dependency-free;
+giving it a `CWF::Common` dependency would load Perl from the very tree it is
+vetting. Its duplication is bootstrap isolation, not debt. It is also a lexical
+check on a `readlink` string, where this is a `realpath` check on a file path —
+a different primitive, not a second copy.

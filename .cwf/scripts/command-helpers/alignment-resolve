@@ -1,0 +1,672 @@
+#!/usr/bin/env perl
+#
+# alignment-resolve - Derive the alignment set (conventions, terminology,
+# abstractions and system metaphors) that a review should be judged against.
+#
+# The set is DERIVED AT READ TIME from the files it indexes. There is no stored
+# index artefact, so there is nothing to go stale: every emitted `path` is the
+# file the entry was read from, and the source file is the only location the
+# fact lives in. See .cwf/docs/skills/alignment-review.md for the contract.
+#
+# Sources — the SAME four globs under each of two roots, so the shape is
+# identical on both sides and only the root differs (which is also what sets
+# `provenance`):
+#
+#   <root>/conventions/*.md        <root>/abstractions/*.md
+#   <root>/system-metaphors/*.md   <root>/glossary.md
+#
+#   root = .cwf/docs   -> provenance: cwf      (shipped AND hash-recorded)
+#   root = <P>         -> provenance: project  (project-owned, untrusted)
+#
+#   <P> is `alignment.project-docs-path` from cwf-project.json, default `docs`.
+#   One key, three derived directories plus one file: a project that moves its
+#   docs moves all of them together.
+#
+# Index entry — each source carries a fixed `## Index Entry` section holding
+# `**Key**: Value` lines, the repo's own idiom, read with CWF::MarkdownParser.
+# There is no new parser and no YAML: a hand-written parser pointed at
+# project-owned files is exactly the attack surface this design closes.
+#
+#   ## Index Entry
+#   - **Summary**: <one line>
+#   - **Applies-to**: <comma-separated repo-relative globs>   (optional)
+#   - **Applies-when**: <condition, or "always">
+#
+# Two filters, neither replacing the other:
+#   - `Applies-to` is DETERMINISTIC and runs here (exec phase only): entries no
+#     changed path matches are omitted from the .out entirely. An entry the
+#     reviewer never sees is an entry it cannot fire on.
+#   - `Applies-when` is SEMANTIC and is evaluated by the reviewer over whatever
+#     survives.
+#
+# Git does both hard parts of the path filter; this helper does neither. The
+# changed-path list comes from `git apply --numstat` on the changeset artefact
+# (which handles renames, deletions, binary and MODE-ONLY changes that a
+# `+++ b/` scan drops, and cannot ingest phantom paths out of diff bodies), and
+# glob matching is git's own `:(top,glob)` pathspec. No glob is ever translated
+# to a regex, so there is no injection or backtracking surface here at all.
+#
+# FAIL OPEN TOWARD INCLUSION, ON BOTH SIDES. A filter fault that shows a spare
+# entry is visible and self-correcting; one that HIDES an entry is silent and
+# permanent. So:
+#   - glob side: no `Applies-to` -> never filtered; malformed or over-cap glob
+#     -> entry KEPT, defect recorded.
+#   - path side: no --changeset, an unusable one, a git failure, or a non-empty
+#     changeset yielding zero paths -> filtering is disabled WHOLESALE, never
+#     narrowed. A silent full filter would empty the set and read to the
+#     reviewer as "no convention applies here".
+# Withholding is disclosed: the header carries `filtered: K` and the withheld
+# entry NAMES, so a mis-scoped glob is visible rather than quietly disabling a
+# convention for good.
+#
+# Usage:
+#   alignment-resolve --task-num=NUM --phase=PHASE [--changeset=PATH]
+#   PHASE is one of plan, implementation-exec, testing-exec (it becomes a
+#   component of the output filename, so it is allowlist-validated). The plan
+#   phase does not filter: no changeset exists and a plan's applicability is
+#   inherently semantic.
+#
+# Output:
+#   File:   <scratch>/task-<num>/alignment-set-<phase>.out  (mode 0600)
+#   stdout: exactly one confirmation line —
+#           `alignment-resolve: wrote <N> entries to <abs-path>`.
+#   stderr: `warning:` diagnostics — surfaced, never fatal.
+#
+# Exit:
+#   0 ok (including 0 entries — a valid input, distinguishable from failure via
+#     `sources:`)
+#   1 resolution failure (bad args, unresolvable git root, unusable scratch dir,
+#     .out write failure)
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint path_contained);
+use CWF::TaskPath qw(resolve_arg validate);
+use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::MarkdownParser qw(find_field_line has_section);
+use CWF::Options ();
+use Encode qw(decode encode);
+use File::Basename qw(basename dirname);
+
+check_perl5opt();
+
+my $PROG = 'alignment-resolve';
+
+# --phase allowlist: the value becomes a filename component, so it is validated
+# against this fixed literal set before reaching any filesystem path.
+my %PHASE = map { $_ => 1 } qw(plan implementation-exec testing-exec);
+
+# Constants fixed here rather than left to the call site, so the contract is one
+# thing and not a family of near-identical ones.
+my $FIELD_CAP      = 200;             # characters, post-decode
+my $TRUNC_MARKER    = '…[truncated]';
+my $ENTRY_CEILING  = 200;             # report-and-keep, never a silent drop
+my $GLOB_LEN_CAP   = 200;             # characters, per glob
+my $GLOB_COUNT_CAP = 20;              # globs per entry
+
+my $SECTION_RE = qr/^##\s+Index Entry\s*$/i;
+sub key_re { my ($k) = @_; return qr/^\s*(?:[-*]\s+)?\*\*\Q$k\E\*\*:\s*(.+?)\s*$/i }
+
+# The four source globs, applied identically under each root.
+my @SOURCE_GLOBS = ('conventions/*.md', 'abstractions/*.md',
+                    'system-metaphors/*.md', 'glossary.md');
+
+my @dropped;   # "<path> (<reason>)"
+my @defects;   # "<name> (<reason>)" — reason codes only, never content
+my @filtered;  # withheld entry names
+my @skipped;   # paths that are not index entries at all (not a fault)
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+my $opts = CWF::Options::parse({
+    description => "$PROG - derive the alignment set for a review",
+    options => [
+        { short => 'h', long => 'help', type => 'flag',
+          desc => 'Show this message' },
+        { long => 'task-num', type => 'value',
+          desc => 'REQUIRED (or --task-path). Task identifier in any form; resolves to the canonical num that names the per-task scratch dir' },
+        { long => 'task-path', type => 'value',
+          desc => 'Synonym for --task-num (same forms)' },
+        { long => 'phase', type => 'value',
+          desc => 'REQUIRED. One of: plan, implementation-exec, testing-exec. Becomes a filename component so the plan run and the exec runs never clobber each other' },
+        { long => 'changeset', type => 'value',
+          desc => 'Exec phase only. The changeset artefact to derive changed paths from; enables the deterministic Applies-to filter. Omit in the plan phase (no filtering)' },
+    ],
+}, @ARGV);
+
+my $phase = $opts->{phase};
+unless (defined $phase && $PHASE{$phase}) {
+    my $got = defined $phase ? "'$phase'" : '(missing)';
+    warn "$PROG: invalid --phase $got (expected one of: "
+       . join(', ', sort keys %PHASE) . ")\n";
+    exit 1;
+}
+
+# The task identifier resolves to the CANONICAL num that becomes a filename
+# component (path-injection guard), and to the task dir the baseline commit is
+# read from.
+my ($resolved_num, $task_dir);
+{
+    my ($task, $rerr) = resolve_arg($opts->{'task-num'}, $opts->{'task-path'}, undef);
+    if ($task) {
+        $resolved_num = $task->{num};
+        $task_dir     = $task->{full_path};
+    } elsif (defined $opts->{'task-num'} && !defined $opts->{'task-path'}
+             && validate($opts->{'task-num'})) {
+        # A bare task-num that does not (yet) resolve to a directory still names
+        # the scratch file safely; only the baseline anchor is lost, and that
+        # degrades to "no filtering" rather than to a wrong filter.
+        $resolved_num = $opts->{'task-num'};
+    } else {
+        warn "$PROG: cannot resolve task identifier: " . ($rerr // 'no identifier given') . "\n";
+        exit 1;
+    }
+}
+
+my $ROOT = find_git_root();
+unless (defined $ROOT && length $ROOT) {
+    warn "$PROG: cannot resolve git repository root\n";
+    exit 1;
+}
+$ROOT =~ s{/+$}{};
+
+# ---------------------------------------------------------------------------
+# Roots. The project root is configurable (one key, four derived paths) because
+# `docs/` is OUR layout: hardcoding it would leave the project-owned half of the
+# feature inert in any consumer repo that names its docs anything else.
+# ---------------------------------------------------------------------------
+my $project_root = resolve_project_docs_root();
+
+my @ROOTS = (
+    { provenance => 'cwf',     dir => "$ROOT/.cwf/docs" },
+    { provenance => 'project', dir => "$ROOT/$project_root" },
+);
+
+# ---------------------------------------------------------------------------
+# Collect sources, then build one record per readable, contained source.
+# ---------------------------------------------------------------------------
+my @sources;
+for my $r (@ROOTS) {
+    for my $g (@SOURCE_GLOBS) {
+        # Parenthesised: `sort NAME(...)` would parse NAME as a comparator.
+        for my $path (sort(glob_quoted("$r->{dir}/$g"))) {
+            push @sources, { path => $path, provenance => $r->{provenance} };
+        }
+    }
+}
+
+my @entries;
+my %by_name;
+for my $s (@sources) {
+    # EVERY emitted value is sanitised, not just the content-derived ones. A
+    # POSIX filename may contain a newline, and `path:`, the `dropped:` list and
+    # the `filtered:` names are all filename-derived — so a file planted in the
+    # project-owned docs root could otherwise emit a fence-initial line by the
+    # back door that normalise() closes at the front.
+    my $rel = sanitise_label(rel_path($s->{path}));
+
+    # Containment BEFORE opening. abs_path follows every component, so a
+    # symlinked PARENT directory is caught too — the case a leaf-only check
+    # misses. A source that fails is reported, never followed.
+    # Two distinct causes, two distinct codes. `path_contained` is fail-closed
+    # for an unresolvable path, which is right — but reporting a dangling
+    # symlink or a vanished file as a *containment breach* would tell the reader
+    # somebody tried to escape the repository when nothing of the sort happened.
+    # The recipient is a program and a reviewer; one token for two causes makes
+    # the reason code unusable for either.
+    unless (-e $s->{path}) {
+        push @dropped, "$rel (unresolvable)";
+        next;
+    }
+    unless (path_contained($s->{path}, $ROOT)) {
+        push @dropped, "$rel (containment)";
+        next;
+    }
+    # Readability probe. find_field_line cannot distinguish "unopenable" from
+    # "field absent" (both are an empty return) and extract_field answers
+    # "Unknown" to both, so the probe is what keeps an unreadable source out of
+    # the entry list instead of in it wearing a sentinel.
+    unless (-f $s->{path} && open(my $probe, '<', $s->{path})) {
+        push @dropped, "$rel (unreadable)";
+        next;
+    }
+    # A markdown file with no `## Index Entry` section is not an index entry —
+    # it is ordinary documentation that happens to live here, which is the
+    # NORMAL case in any repo whose docs root predates CWF. Emitting it with
+    # `unstated` fields would put one permanent defect per unrelated doc into
+    # every review, and the degradation disclosure would cry wolf for good.
+    # Counted separately from `dropped:` so "not an index entry" stays
+    # distinguishable from "broken index entry".
+    unless (has_section($s->{path}, $SECTION_RE)) {
+        push @skipped, $rel;
+        next;
+    }
+
+    my $summary     = read_field($s->{path}, 'Summary');
+    my $applies_to  = read_field($s->{path}, 'Applies-to');
+    my $applies_when= read_field($s->{path}, 'Applies-when');
+
+    my $name = sanitise_label(basename($rel));
+    $name =~ s/\.md$//;
+
+    # The glossary is the one source with no applicability condition: "what does
+    # *wf* mean" is not something a changeset can violate, so there is nothing
+    # for Applies-when to discriminate on. The exemption is explicit here rather
+    # than incidental, so it reads as the decision it is.
+    my $is_glossary = ($name eq 'glossary');
+
+    my $e = {
+        name        => $name,
+        path        => $rel,
+        provenance  => $s->{provenance},
+        summary     => defined $summary ? normalise($summary, $name, 'summary') : '(unstated)',
+        applies_when=> defined $applies_when ? normalise($applies_when, $name, 'applies-when')
+                     : ($is_glossary ? 'n/a (terminology)' : 'unstated'),
+        globs       => undef,
+    };
+    push @defects, "$name (summary-unstated)" unless defined $summary;
+    push @defects, "$name (applies-when-unstated)"
+        unless defined $applies_when || $is_glossary;
+    $e->{globs} = split_globs($applies_to, $name) if defined $applies_to;
+
+    # A name appearing under both provenances is kept twice — one may be the
+    # project's deliberate variant of a shipped rule — but the collision is
+    # surfaced so it cannot be mistaken for an accident nobody noticed.
+    push @defects, "$name (name-collision)" if $by_name{$name}++;
+    push @entries, $e;
+}
+
+if (@entries > $ENTRY_CEILING) {
+    push @defects, sprintf('(set) (entry-ceiling-exceeded: %d > %d — all kept)',
+                           scalar(@entries), $ENTRY_CEILING);
+}
+
+# ---------------------------------------------------------------------------
+# Deterministic path pre-filter (exec phase only).
+# ---------------------------------------------------------------------------
+@entries = apply_path_filter(\@entries) if defined $opts->{changeset};
+
+# ---------------------------------------------------------------------------
+# Emit
+# ---------------------------------------------------------------------------
+my $out = scratch_out_path();
+eval { atomic_write_text($out, encode('UTF-8', render()), mode => 0600); 1 } or do {
+    my $e = $@;
+    $e =~ s/\s+\z//;
+    warn "$PROG: cannot write $out: $e\n";
+    exit 1;
+};
+
+print "$PROG: wrote " . scalar(@entries) . " entries to $out\n";
+exit 0;
+
+# ===========================================================================
+# Subroutines
+# ===========================================================================
+
+# glob() splits on whitespace and honours shell metacharacters, so a directory
+# name containing a space would silently fragment into wrong patterns. Only the
+# ROOT portion is attacker-adjacent (it comes from config), so quote it and
+# leave the fixed trailing pattern to expand.
+sub glob_quoted {
+    my ($pattern) = @_;
+    my ($dir, $leaf) = ($pattern =~ m{^(.*)/([^/]+)$});
+    return () unless defined $dir;
+    # `-e || -l`: a DANGLING symlink fails -e but must still enter the source
+    # list, so that it is reported as unresolvable rather than vanishing
+    # silently at glob time. An unexpanded pattern matches neither and is
+    # dropped here, which is what filters a no-match glob.
+    return grep { -e $_ || -l $_ } glob(quote_glob($dir) . "/$leaf");
+}
+sub quote_glob { my ($s) = @_; $s =~ s/([ \t\\'"?*\[\]{}\$`~()|&;<>])/\\$1/g; return $s }
+
+# Force a filesystem-derived label onto one line. Same structural defence as
+# normalise(), but for values the resolver derives rather than reads: paths and
+# entry names. Decoded leniently so an undecodable byte in a filename cannot
+# abort the run.
+sub sanitise_label {
+    my ($v) = @_;
+    $v = decode('UTF-8', $v) unless utf8::is_utf8($v);
+    $v =~ s/[\x00-\x1f\x7f]+/ /g;
+    $v =~ s/\s+/ /g;
+    $v =~ s/^\s+|\s+$//g;
+    if (length($v) > $FIELD_CAP) {
+        $v = substr($v, 0, $FIELD_CAP) . $TRUNC_MARKER;
+    }
+    return length($v) ? $v : '(unnamed)';
+}
+
+sub rel_path {
+    my ($p) = @_;
+    return $p unless index($p, "$ROOT/") == 0;
+    return substr($p, length("$ROOT/"));
+}
+
+# Read one `**Key**: Value` line from the `## Index Entry` section.
+# Returns the RAW BYTES of the value, or undef when the field is absent.
+# find_field_line opens layer-less, so decoding is the caller's job and must
+# happen before any length work — truncating bytes would split a codepoint.
+sub read_field {
+    my ($path, $key) = @_;
+    my ($idx, $val) = find_field_line($path, $SECTION_RE, key_re($key));
+    return defined $idx ? $val : undef;
+}
+
+# Force a content-derived value onto ONE line and cap it.
+#
+# This is the whole NFR4 defence and it is structural, not a blocklist: with
+# every newline and control character gone, no emitted value can begin a line at
+# all, so it cannot open a ```cwf-review fence that security-review-classify
+# matches whole-line. Nothing is escaped, because nothing needs to be.
+sub normalise {
+    my ($bytes, $name, $field) = @_;
+    my $v = decode('UTF-8', $bytes);      # invalid sequences -> U+FFFD, never a die
+    $v =~ s/[\x00-\x1f\x7f]+/ /g;         # newlines, tabs, control chars -> space
+    $v =~ s/\s+/ /g;
+    $v =~ s/^\s+|\s+$//g;
+    if (length($v) > $FIELD_CAP) {
+        $v = substr($v, 0, $FIELD_CAP) . $TRUNC_MARKER;   # character-wise: no split codepoint
+        push @defects, "$name ($field-truncated)";
+    }
+    return length($v) ? $v : '(empty)';
+}
+
+# Split an `Applies-to` value into globs, applying the sanity caps.
+# Returns an arrayref, or undef meaning "do not filter this entry".
+#
+# Every breach KEEPS the entry unfiltered. `Applies-to` is a third
+# content-derived field, so a defect names the entry and a reason code and never
+# echoes the glob text — echoing it unnormalised would reopen the vector
+# normalise() closes for the other two.
+sub split_globs {
+    my ($bytes, $name) = @_;
+    my $raw = decode('UTF-8', $bytes);
+    $raw =~ s/[\x00-\x1f\x7f]+/ /g;
+    my @g = grep { length } map { s/^\s+|\s+$//gr } split /,/, $raw;
+    unless (@g) {
+        push @defects, "$name (applies-to-empty)";
+        return undef;
+    }
+    if (@g > $GLOB_COUNT_CAP) {
+        push @defects, "$name (applies-to-count-cap)";
+        return undef;
+    }
+    for my $g (@g) {
+        if (length($g) > $GLOB_LEN_CAP) {
+            push @defects, "$name (applies-to-length-cap)";
+            return undef;
+        }
+        # A typo'd character class matches nothing yet exits 0, so git cannot
+        # tell us it was malformed — and "matches nothing" is indistinguishable
+        # from a correct glob that legitimately matches nothing. Catch the one
+        # construct where that silence is a bug, not an answer.
+        if (unbalanced_brackets($g)) {
+            push @defects, "$name (applies-to-malformed)";
+            return undef;
+        }
+    }
+    return \@g;
+}
+
+sub unbalanced_brackets {
+    my ($g) = @_;
+    my $depth = 0;
+    for my $c (split //, $g) {
+        $depth++ if $c eq '[';
+        $depth-- if $c eq ']';
+        return 1 if $depth < 0;
+    }
+    return $depth != 0 ? 1 : 0;
+}
+
+# The deterministic Applies-to filter. Returns the surviving entries.
+#
+# EVERY path-side failure returns the entry list UNCHANGED. Narrowing on a
+# failure would withhold conventions silently and permanently; showing a spare
+# entry is merely noise a reviewer can see.
+sub apply_path_filter {
+    my ($all) = @_;
+
+    my $cs = $opts->{changeset};
+    unless (usable_changeset($cs)) {
+        return @$all;
+    }
+    # The entry ceiling is report-and-keep for LISTING, deliberately — a hidden
+    # convention is the failure this design exists to prevent. But filtering
+    # spawns one git process per glob-bearing entry, so an unbounded entry count
+    # is an unbounded process count. Listing is not optional; filtering is. Past
+    # the ceiling, stop filtering and say so.
+    if (@$all > $ENTRY_CEILING) {
+        push @defects, '(filter) (entry-ceiling-exceeded: filtering disabled)';
+        return @$all;
+    }
+    my $anchor = resolve_anchor();
+    unless (defined $anchor) {
+        push @defects, '(filter) (no-baseline-anchor: filtering disabled)';
+        return @$all;
+    }
+
+    my ($numstat, $rc) = capture_git('apply', '--numstat', '-z', '--', $cs);
+    if ($rc != 0) {
+        push @defects, '(filter) (numstat-failed: filtering disabled)';
+        return @$all;
+    }
+    my %changed = map { $_ => 1 } parse_numstat($numstat);
+
+    # A path list that is non-empty but WRONG is the failure the zero-paths rule
+    # does not catch. `git apply` strips one leading component by default, so a
+    # producer running under `diff.noprefix` yields plausible-looking paths
+    # shifted by one segment — every intersection then misses and every
+    # glob-bearing entry is withheld, silently and permanently. Cross-check the
+    # derived list against the anchor's own diff: if NOTHING agrees, the list
+    # cannot be trusted to filter with.
+    if (%changed) {
+        my ($universe, $urc) = capture_git('diff', '--name-only', '-z', $anchor);
+        if ($urc != 0) {
+            push @defects, '(filter) (path-universe-failed: filtering disabled)';
+            return @$all;
+        }
+        my %known = map { $_ => 1 } grep { length } split /\0/, $universe;
+        unless (grep { $known{$_} } keys %changed) {
+            push @defects, '(filter) (path-list-disagrees-with-anchor: filtering disabled)';
+            return @$all;
+        }
+    }
+
+    unless (%changed) {
+        # An empty changeset file has nothing to filter against and is not a
+        # fault; a NON-empty one yielding no paths is, and it is the case that
+        # would otherwise withhold everything.
+        push @defects, '(filter) (zero-paths: filtering disabled)'
+            if -s $cs;
+        return @$all;
+    }
+
+    my @kept;
+    ENTRY: for my $e (@$all) {
+        unless (defined $e->{globs}) { push @kept, $e; next }    # never filtered
+        for my $g (@{ $e->{globs} }) {
+            my ($outp, $grc) = capture_git('diff', '--name-only', '-z', $anchor,
+                                           '--', ":(top,glob)$g");
+            if ($grc != 0) {
+                push @defects, "$e->{name} (applies-to-unmatchable)";
+                push @kept, $e;
+                next ENTRY;
+            }
+            for my $p (grep { length } split /\0/, $outp) {
+                if ($changed{$p}) { push @kept, $e; next ENTRY }
+            }
+        }
+        push @filtered, $e->{name};
+    }
+    return @kept;
+}
+
+# The changeset lives in the shared /tmp scratch tree, OUTSIDE the git root by
+# construction, so D7 containment does not apply to it — asserting it would
+# reject the file every run and disable filtering forever. It gets the
+# tmp-paths guard instead.
+sub usable_changeset {
+    my ($cs) = @_;
+    unless (defined $cs && length $cs) {
+        push @defects, '(filter) (changeset-empty-arg: filtering disabled)';
+        return 0;
+    }
+    if (-l $cs || -l dirname($cs)) {
+        push @defects, '(filter) (changeset-symlink: filtering disabled)';
+        return 0;
+    }
+    unless (-f $cs) {
+        push @defects, '(filter) (changeset-not-regular-file: filtering disabled)';
+        return 0;
+    }
+    unless (open(my $fh, '<', $cs)) {
+        push @defects, '(filter) (changeset-unreadable: filtering disabled)';
+        return 0;
+    }
+    return 1;
+}
+
+# `git apply --numstat -z` emits `<added>\t<deleted>\t<path>\0` per file, with
+# `-` counts for binaries and a real record for a mode-only change. Renames
+# collapse to their destination path, which is the one that now exists.
+sub parse_numstat {
+    my ($blob) = @_;
+    my @paths;
+    for my $rec (split /\0/, $blob) {
+        next unless length $rec;
+        next unless $rec =~ /^[^\t]*\t[^\t]*\t(.+)$/s;
+        push @paths, $1;
+    }
+    return @paths;
+}
+
+# Anchor for glob matching: the task's recorded baseline commit.
+#
+# DELIBERATELY no merge-base fallback tier. The sibling needs one because a
+# wrong anchor there means a wrong REVIEW; here a missing anchor means no
+# filtering, which is the safe direction anyway — so guessing would add a
+# failure mode to buy nothing.
+sub resolve_anchor {
+    return undef unless defined $task_dir;
+    my $plan = "$task_dir/a-task-plan.md";
+    return undef unless -f $plan;
+    open(my $fh, '<:encoding(UTF-8)', $plan) or return undef;
+    my $sha;
+    while (my $line = <$fh>) {
+        next unless $line =~ /^- \*\*Baseline Commit\*\*:\s+([0-9a-f]{40})\s*$/;
+        $sha = $1;
+        last;
+    }
+    close $fh;
+    return undef unless defined $sha;
+    my (undef, $rc) = capture_git('rev-parse', '--verify', '--quiet', "${sha}^{commit}");
+    return $rc == 0 ? $sha : undef;
+}
+
+# List form (no shell), so a project-authored glob reaches git as an ARGUMENT
+# and its metacharacters have nowhere to escape to. Non-fatal by design: every
+# caller here treats a failure as "disable filtering", not as an abort.
+sub capture_git {
+    my @args = @_;
+    my $pid = open(my $fh, '-|', 'git', @args);
+    return ('', -1) unless $pid;
+    binmode $fh, ':raw';
+    local $/;
+    my $out = <$fh>;
+    $out //= '';
+    close $fh;
+    return ($out, $? == 0 ? 0 : (($? >> 8) || 1));
+}
+
+# `alignment.project-docs-path`, defaulting to `docs`.
+#
+# A bad setting must never take the whole alignment set down with it: every
+# rejection falls back to the default with a warning and a defect, and the
+# CwF-side entries are unaffected. A configured root that simply does not exist
+# is NOT a fault — that is the ordinary consumer case, and it globs to zero.
+sub resolve_project_docs_root {
+    my $default = 'docs';
+    my $cfg_path = "$ROOT/implementation-guide/cwf-project.json";
+    unless (-f $cfg_path) {
+        $cfg_path = "$ROOT/.cwf/cwf-project.json";
+        return $default unless -f $cfg_path;
+    }
+    my $cfg = eval {
+        require JSON::PP;
+        open(my $fh, '<:raw', $cfg_path) or die "unreadable\n";
+        local $/;
+        my $blob = <$fh>;
+        close $fh;
+        JSON::PP->new->utf8->decode($blob);
+    };
+    return $default unless $cfg && ref $cfg eq 'HASH';
+    my $block = $cfg->{alignment};
+    return $default unless ref $block eq 'HASH' && exists $block->{'project-docs-path'};
+
+    my $v = $block->{'project-docs-path'};
+    my $reject = sub {
+        my ($why) = @_;
+        warn "$PROG: warning: alignment.project-docs-path $why; using '$default'\n";
+        push @defects, "(config) (project-docs-path-$why)";
+        return $default;
+    };
+    return $reject->('is-not-a-string')  if !defined $v || ref $v;
+    $v =~ s{/+$}{};
+    return $reject->('is-empty')         unless length $v;
+    return $reject->('is-absolute')      if $v =~ m{^/};
+    return $reject->('escapes-the-repo') if grep { $_ eq '..' } split m{/}, $v;
+    # Pointing the PROJECT root at the shipped tree would glob the hash-tracked
+    # CwF sources a second time and label them `provenance: project` — the
+    # untrusted label — inverting the meaning the whole provenance split rests
+    # on, and doubling the set with a collision per file.
+    return $reject->('overlaps-the-shipped-tree')
+        if $v eq '.cwf' || $v eq '.cwf/docs' || index("$v/", '.cwf/') == 0;
+    # A path that exists must also resolve inside the repo — the syntactic
+    # checks above cannot see a symlink.
+    return $reject->('escapes-the-repo')
+        if -e "$ROOT/$v" && !path_contained("$ROOT/$v", $ROOT);
+    return $v;
+}
+
+# The .out. The header is first because the reviewer is a program reading a
+# stream: a truncated corpus must announce itself where it cannot be missed,
+# or the review confidently reports `no findings` against a set it never had.
+sub render {
+    my $o = "# Alignment set for task $resolved_num (phase: $phase)\n";
+    $o .= sprintf("sources: %d  entries: %d  dropped: %d  skipped: %d  defects: %d  filtered: %d\n",
+                  scalar(@sources), scalar(@entries), scalar(@dropped),
+                  scalar(@skipped), scalar(@defects), scalar(@filtered));
+    $o .= "dropped: $_\n"  for @dropped;
+    $o .= "skipped: $_\n"  for @skipped;
+    $o .= "defects: $_\n"  for @defects;
+    $o .= "filtered: " . join(', ', @filtered) . "\n" if @filtered;
+    if (@entries) {
+        for my $e (@entries) {
+            $o .= "- provenance: $e->{provenance}\n";
+            $o .= "  applies-when: $e->{applies_when}\n";
+            $o .= "  summary: $e->{summary}\n";
+            $o .= "  path: $e->{path}\n";
+        }
+    } else {
+        $o .= "(no alignment entries)\n";
+    }
+    return $o;
+}
+
+# Canonical per-task scratch .out path. Delegates to the shared scratch_dir
+# helper — EUID-derived base + the two-level 0700 first-use guard + symlink
+# reject — so this script shares one derivation point with every other writer.
+sub scratch_out_path {
+    my ($scratch, $kind) = scratch_dir($resolved_num);
+    unless (defined $scratch) {
+        my $hint = scratch_fail_hint($kind);
+        warn "$PROG: scratch unavailable ($kind)" . ($hint ? ": $hint" : '') . "\n";
+        exit 1;
+    }
+    return "$scratch/alignment-set-$phase.out";
+}

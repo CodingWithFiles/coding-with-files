@@ -1,5 +1,14 @@
 # Git path output
 
+## Index Entry
+- **Summary**: Pass `-z` to every path-emitting git subcommand and parse the result by splitting on NUL, so paths containing spaces, quotes or non-ASCII bytes survive intact.
+- **Applies-to**: .cwf/**, scripts/**
+- **Applies-when**: a change invokes `git` for a list of paths.
+
+The glob includes `scripts/**` as well as the Perl surface because `scripts/install.bash`
+also consumes git path output; pinning it to `.cwf/**` alone would hide the convention
+exactly where a shell implementation is most likely to get it wrong.
+
 Rules for Perl scripts that consume path output from `git`.
 
 **Prerequisite reading**: `docs/conventions/perl.md` (universal Perl rules).

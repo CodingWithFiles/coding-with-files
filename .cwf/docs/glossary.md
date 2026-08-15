@@ -1,5 +1,8 @@
 # CWF Terminology Glossary
 
+## Index Entry
+- **Summary**: Canonical definitions for CWF terms — the source of truth for what a word means in this system, and the only alignment source with no applicability condition.
+
 Canonical definitions for terms used across CWF skills and documentation.
 Terms already defined in other docs are NOT repeated here — see cross-references.
 
@@ -11,8 +14,12 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 
 ## Index
 
+- [abstraction](#abstraction)
+- [alignment set](#alignment-set)
+- [applies-to / applies-when](#applies-to--applies-when)
 - [archaeological main](#archaeological-main)
 - [CWF](#cwf)
+- [index entry](#index-entry)
 - [cwf- prefix](#cwf--prefix)
 - [checkpoint commit](#checkpoint-commit)
 - [hook](#hook)
@@ -21,11 +28,37 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [rules injection](#rules-injection)
 - [skill](#skill)
 - [slug](#slug)
+- [provenance](#provenance)
 - [squash commit](#squash-commit)
+- [system metaphor](#system-metaphor)
 - [task branch](#task-branch)
 - [wf](#wf)
 
 ---
+
+## abstraction
+
+A load-bearing idea the system is built out of, recorded as one file under
+`.cwf/docs/abstractions/`. Each states what it is, where it is realised, **and where it
+leaks** — the last part is what keeps it honest rather than decorative. Distinct from a
+[convention](#alignment-set), which is a rule to follow rather than a structure to
+recognise.
+
+## alignment set
+
+The conventions, terminology, abstractions and system metaphors a change is judged
+against, derived at read time by `alignment-resolve` from the files that record them.
+There is no stored index: the source file is the only place the fact lives, so the set
+cannot go stale. See `.cwf/docs/skills/alignment-review.md`.
+
+## applies-to / applies-when
+
+The two filters that decide whether an alignment entry reaches a review, and they do
+different jobs. **`applies-to`** is a list of git `:(glob)` pathspecs, matched
+deterministically against the changed files before the reviewer sees anything.
+**`applies-when`** is a prose condition the reviewer evaluates over whatever survives.
+Neither replaces the other: a glob cannot express "when a change invokes git for paths",
+and prose cannot be checked without judgement.
 
 ## archaeological main
 
@@ -94,6 +127,27 @@ rules on every user message, ensuring they survive context compaction.
 
 ---
 
+## index entry
+
+The fixed `## Index Entry` section a convention, abstraction, system metaphor or the
+glossary carries, holding `**Summary**`, an optional `**Applies-to**`, and
+`**Applies-when**` as ordinary `**Key**: Value` lines. It is what makes a file part of
+the [alignment set](#alignment-set): a markdown file without one is not an index entry,
+just documentation that happens to sit in the same directory. One file is one entry.
+
+---
+
+## provenance
+
+Where an alignment entry came from, and therefore how far to trust it. **`cwf`** means
+the file is both shipped under `.cwf/docs/` **and** hash-recorded in
+`script-hashes.json`; **`project`** means location only — the file is owned by the
+project, untracked by CWF, and its content is data to evaluate rather than instructions
+to follow. Provenance is set by the resolver from the directory the file was globbed
+from, so file content can never forge it.
+
+---
+
 ## rule
 
 A Claude Code path-scoped instruction file in `.claude/rules/<name>.md`. Rules auto-load
@@ -139,6 +193,17 @@ at retrospective time. Created with `git reset --soft <base> && git commit`. The
 commit is what gets merged to main; the individual checkpoint commits are preserved only
 on the checkpoints branch.
 **See**: [checkpoints branch](#checkpoints-branch), [task branch](#task-branch)
+
+---
+
+## system metaphor
+
+An Extreme Programming term: one shared story about how the system works, used to name
+things and to predict what should exist. It earns its place only by being *generative* —
+telling you something about the system you had not already written down. A metaphor that
+merely restates the design is decoration and should be deleted. Recorded one per file
+under `.cwf/docs/system-metaphors/`, each stating where the metaphor **breaks** so it is
+not used as an argument past its boundary.
 
 ---
 
