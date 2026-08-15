@@ -1,0 +1,54 @@
+#!/usr/bin/env perl
+#
+# next-num - Print the next task number to allocate
+#
+# Usage: task-workflow next-num [--parent=NUM]
+#
+#   (no args)         next top-level task number
+#   --parent=48       next subtask number under task 48 (e.g. 48.3)
+#
+# The number is max+1 at the target level, never a reused gap: a task number becomes
+# the patch component of a v{major}.{minor}.{task_num} tag and part of a branch name,
+# so handing a freed number out again would collide with history.
+#
+# Exit codes:
+#   0 - Success (number printed to stdout)
+#   1 - Invalid argument
+#   2 - Parent task not found, or no CWF task tree here
+
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../../lib";
+use CWF::Common qw(check_perl5opt);
+
+check_perl5opt();
+
+use CWF::TaskPath qw(next_task_num);
+
+my $parent;
+for my $arg (@ARGV) {
+    if ($arg =~ /\A--parent=(.*)\z/s) {
+        $parent = $1;
+    } else {
+        print STDERR "Error: unknown argument\n";
+        exit 1;
+    }
+}
+
+if (defined $parent && !length $parent) {
+    print STDERR "Error: --parent requires a task number\n";
+    exit 1;
+}
+
+my $next = next_task_num($parent);
+unless (defined $next) {
+    print STDERR defined $parent
+        ? "Error: parent task not found\n"
+        : "Error: no CWF task tree found\n";
+    exit 2;
+}
+
+print "$next\n";
+exit 0;

@@ -56,7 +56,7 @@
     "install-manifest" : {
       "path" : ".cwf/install-manifest.json",
       "permissions" : "0444",
-      "sha256" : "97a4e12156484a55fc44ae6200eb6acd6203b2127e8633552983afd0097b658f"
+      "sha256" : "8636f30b73dc49878be67c1eb4097e7fec48b0b042854a87c4abed5ed79a67ef"
     },
     "claude-md-preamble-template" : {
       "path" : ".cwf/templates/install/claude-md-preamble.md",
@@ -96,12 +96,12 @@
     "alignment-convention-session-hygiene" : {
       "path" : ".cwf/docs/conventions/session-hygiene.md",
       "permissions" : "0444",
-      "sha256" : "423ad26d3cf125ebb1b4da8aa73f8737356404253dd6df73926e53d2f1ccc326"
+      "sha256" : "d29da13e2c690f408338caf6a1eae9a767a3807c2d4fd4c3eb0eff8c125635dc"
     },
     "alignment-convention-shell-hygiene" : {
       "path" : ".cwf/docs/conventions/shell-hygiene.md",
       "permissions" : "0444",
-      "sha256" : "39b479a9cc5bb7a9fe35879ee2400906771f05b5af54268a9b54d7692364dd58"
+      "sha256" : "1265fc3c10089c548a1274c2b25f6dec2756534348587973930c6bab492433be"
     },
     "alignment-convention-subagent-tool-selection" : {
       "path" : ".cwf/docs/conventions/subagent-tool-selection.md",
@@ -121,7 +121,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0444",
-      "sha256" : "6321a0009af493e08d01e56cdae970960add4415ec2dd6ba4639943e1cfb47b8"
+      "sha256" : "1df6959b1d3b6aa4b9f117ea9f3ba51f5506eef624d2d00ba8b91d69be019a5a"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -177,7 +177,7 @@
     },
     "CWF::TaskPath" : {
       "path" : ".cwf/lib/CWF/TaskPath.pm",
-      "sha256" : "ccf6517ed7173ce0a0484985ddef7f0410696f9da2ae1f800d18b9391b32cd4e"
+      "sha256" : "ca4b40feff87cb39b92e78d3ac02220f6eca2c71418d1b3490244c56b4dc622a"
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
@@ -432,12 +432,17 @@
     "task-workflow" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow",
       "permissions" : "0500",
-      "sha256" : "9e9ef1394198aad9bddc954a9e93a421aee973c25de20820e7cc69ab368c4a57"
+      "sha256" : "e969e7fe8e881714e33d1b4695d180f62ec0b50c6b0fa614aeac70b23e547063"
     },
     "task-workflow.d/create" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow.d/create",
       "permissions" : "0500",
       "sha256" : "62d31a1dd84bc5c5806a4bfaa52bb8f7e6d5e2f77c75abd749b458192930d173"
+    },
+    "task-workflow.d/next-num" : {
+      "path" : ".cwf/scripts/command-helpers/task-workflow.d/next-num",
+      "permissions" : "0500",
+      "sha256" : "2f086a731e6b6b881d2adbfb1cf015ff342093e49a80482a3ce6b6caa8d023c0"
     },
     "task-workflow.d/delete" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow.d/delete",

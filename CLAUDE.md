@@ -5,13 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Status
 
 The Coding with Files (CWF) system is **implemented and operational** (released under
-`v1.1.x` tags; workflow-file format v2.1). Core functionality includes:
-- Hierarchical workflow system with 10 lettered phases (a-task-plan through j-retrospective)
-- Infinite task nesting via decimal numbering (1, 1.1, 1.1.1, ...)
-- Token-efficient context inheritance (~90% reduction via structural maps)
-- A suite of helper scripts for deterministic operations (hierarchy resolution, format detection, status aggregation, version parsing, context inheritance, and more)
-- Central template pool with task-type-specific symlinks (DRY principle)
-- Progressive disclosure pattern (skills reference docs, don't duplicate)
+`v1.1.x` tags; workflow-file format v2.1). `## Architecture Overview` covers the core
+mechanisms.
 
 ## Development Commands
 
@@ -22,32 +17,9 @@ The Coding with Files (CWF) system is **implemented and operational** (released 
 
 ### Available CWF Skills
 
-**Core Skills**:
-- `/cwf-init` - Initialize CWF system
-- `/cwf-new-task <num> <type> "description"` - Create hierarchical implementation guide (breaking change from v1.0)
-- `/cwf-new-subtask <parent-path> <num> <type> "description"` - Create subtask with context inheritance (breaking change)
-- `/cwf-delete-task <task-path> [--force]` - Delete the most-recent task (reverse of `/cwf-new-task`)
-- `/cwf-status [task-path]` - Show hierarchical progress
-- `/cwf-extract <task-path> <section-name>` - Extract sections (task-based, backward compatible)
-- `/cwf-current-task [push|pop|list|clear] [task]` - Manage the current-task stack (LIFO context tracking)
-
-**Workflow Skills**:
-- `/cwf-task-plan <task-path>` - Planning phase
-- `/cwf-requirements-plan <task-path>` - Requirements phase
-- `/cwf-design-plan <task-path>` - Design phase
-- `/cwf-implementation-plan <task-path>` - Implementation plan phase
-- `/cwf-implementation-exec <task-path>` - Implementation execution phase
-- `/cwf-testing-plan <task-path>` - Testing plan phase
-- `/cwf-testing-exec <task-path>` - Testing execution phase
-- `/cwf-rollout <task-path>` - Rollout phase
-- `/cwf-maintenance <task-path>` - Maintenance phase
-- `/cwf-retrospective <task-path>` - Retrospective phase
-
-**Utility Skills**:
-- `/cwf-security-check [verify|report]` - Verify system integrity
-- `/cwf-config [init|list|reset]` - Configure CWF system
-- `/cwf-backlog-manager [list|add|modify|retire|delete|normalise|validate]` - Show or manipulate the project backlog
-- `.cwf/scripts/cwf-manage` - Manage CWF installation (status, update, rollback, list-releases)
+**Read `COMMANDS.md`, not a list here** — the curated reference for every skill, its
+arguments and its phase ordering. Reference it by path, never as an `@` import: an
+import is loaded into every turn.
 
 ## Conventions
 
@@ -79,7 +51,7 @@ Two further classes sit alongside them, same shape, same index block:
 
 **Token-Efficient Context Inheritance**: Parent context via structural maps (~50-100 tokens per parent) instead of full file reads (~500-1000 tokens). LLM receives headers, line ranges, and Read tool parameters, then decides what to read in detail. Status markers indicate parent context reliability.
 
-**Central Template Pool with Symlinks**: Single source of truth in `.cwf/templates/pool/` with task-type-specific symlinks. Feature tasks get 10 files (a–j), bugfixes get 7 (a,c,d,e,f,g,j), hotfixes get 7 (a,d,e,f,g,h,j), chores get 6 (a,d,e,f,g,j), discovery gets 8 (a,b,c,d,e,f,g,j). DRY principle eliminates duplication.
+**Central Template Pool with Symlinks**: Single source of truth in `.cwf/templates/pool/`, with a per-task-type symlink set selecting which of the a–j files that type gets. Read the symlinks for the current per-type sets.
 
 **Script-Based Helper System**: A suite of helper scripts encapsulates deterministic operations - hierarchy resolution, format detection, status aggregation, version parsing, context inheritance, and more (Perl-based). LLM focuses on intelligence, scripts handle file system traversal.
 
@@ -121,3 +93,25 @@ must not `git tag`, `git push --tags`, create releases, or suggest merging to ma
 
 **This convention is internal to CWF development.** Do not reference this section from
 any installed file (`.cwf/docs/`, `.cwf/templates/`, `.cwf/scripts/`, or skills).
+
+## Compact instructions
+
+Applies to auto-compaction as well as `/compact`. Carry forward:
+
+- Every prohibition above — the tagging/merge ban, the file-protection rules, and the
+  "surface security signals, never smooth them" position. Summarising these away is a
+  session-scoped weakening that leaves no diff to review.
+- In-flight workflow state: current task path, current wf step, and any decision taken
+  but not yet written to a task file.
+- Whatever the user has just corrected that is not yet recorded.
+- **Any unresolved diagnostic or failing gate** — a `cwf-manage validate` violation, a
+  sha256 or permission mismatch, a failing `prove -r t/`, a reviewer `findings` verdict.
+  These live only in tool output, so the drop rule below would erase the single record
+  that a gate is red. Losing one is how a session resumes believing it is green.
+
+Drop tool output other than the above, superseded approaches, and file contents that
+can be re-read.
+
+`.cwf/docs/conventions/session-hygiene.md` owns the full preservation list and the
+"do not propose `recompute-hashes` / `validate --fix` / `/clear`-as-gate-bypass" rule;
+this section names what must survive, that file explains why.

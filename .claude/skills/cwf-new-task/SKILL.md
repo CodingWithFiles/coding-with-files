@@ -21,10 +21,30 @@ allowed-tools:
 
 ## Workflow
 
-**Parse arguments**: `<num> [<type>] "description"`
-- num: Task number in decimal notation (1, 1.1, 1.1.1, etc.)
+**Parse arguments**: `[<num>] [<type>] "description"`
+- num: Task number in decimal notation (1, 1.1, 1.1.1, etc.) — **optional**, see
+  Number Allocation
 - type: feature|bugfix|hotfix|chore|discovery (optional — see Type Inference)
 - description: Brief task description (will be slugified)
+
+### Number Allocation (when `<num>` is omitted)
+
+A leading token consisting only of digits and dots is `<num>`. If there is none,
+**do not work the number out yourself** — scanning `implementation-guide/` and
+reasoning about the maximum is deterministic work that belongs in code, and doing
+it in-context reads a directory listing into the conversation for no benefit. Run:
+
+```bash
+.cwf/scripts/command-helpers/task-workflow next-num
+```
+
+for a top-level task, or `next-num --parent=<parent-num>` for a subtask. It prints
+one number on stdout. Exit 2 means the parent does not exist or there is no task
+tree — report it, do not guess a number.
+
+The helper returns **max+1 at the target level and never reuses a gap**: a task
+number becomes the patch component of a `v{major}.{minor}.{task_num}` tag and part
+of a branch name, so a number freed by deleting a task must not be handed out again.
 
 **Disambiguation rule**: if a token between `<num>` and the quoted
 description matches a value in `cwf-project.json:supported-task-types`,
@@ -37,6 +57,7 @@ explicitly.
 - `/cwf-new-task 1 feature "Add user authentication"` (explicit type)
 - `/cwf-new-task 1.1 chore "Setup database schema"` (explicit type)
 - `/cwf-new-task 2 "Migrate Bash helpers to Perl"` (type inferred)
+- `/cwf-new-task "Migrate Bash helpers to Perl"` (number and type both resolved)
 
 ### Type Inference (only when `<type>` is omitted)
 
@@ -63,7 +84,8 @@ rerun with explicit `<type>`. No directory creation, no branch
 checkout in either failure path.
 
 ### 1. Validate Arguments
-- Verify `num` is valid decimal notation (numbers and dots only)
+- Verify `num` is valid decimal notation (numbers and dots only), or was obtained
+  from `task-workflow next-num` per Number Allocation above
 - Verify `type` is in supported-task-types from `cwf-project.json`
   (either supplied explicitly or resolved by Type Inference above)
 - Verify `description` is provided

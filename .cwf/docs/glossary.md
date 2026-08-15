@@ -151,9 +151,14 @@ from, so file content can never forge it.
 ## rule
 
 A Claude Code path-scoped instruction file in `.claude/rules/<name>.md`. Rules auto-load
-into the agent's context when it operates on files matching the glob pattern in the rule's
-YAML frontmatter. CWF rules use the `cwf-` prefix (e.g. `cwf-workflow-files.md`) to avoid
-namespace clashes. Rules are advisory — they guide the agent but cannot enforce compliance.
+into the agent's context when it operates on files matching a glob in the rule's YAML
+frontmatter. **The frontmatter key is `paths:`** — a rule with any other key, or none, is
+loaded *unconditionally into every session*, at the same priority as `.claude/CLAUDE.md`.
+That failure is silent: the rule still works, it just costs every turn. A `paths:`-scoped
+rule is also **not** re-injected after `/compact` until a matching file is read again, so
+a prohibition that must always hold does not belong in one alone. CWF rules use the `cwf-`
+prefix (e.g. `cwf-workflow-files.md`) to avoid namespace clashes. Rules are advisory —
+they guide the agent but cannot enforce compliance.
 **See**: [cwf- prefix](#cwf--prefix), [skill](#skill)
 
 ---

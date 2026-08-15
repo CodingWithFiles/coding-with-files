@@ -18,6 +18,14 @@ scratchpad
 .cig/migration-backup/
 .cig/migration-state.json
 
+# Editor swap/backup files. A vim swap file mirrors its buffer's contents, so
+# without this an editor session on the gitignored settings.local.json leaves a
+# committable blob carrying exactly the content that file is ignored for.
+.*.sw[a-p]
+*.sw[a-p]
+*~
+\#*\#
+
 # Silly files left around by macOS
 .DS_Store
 Thumbs.db

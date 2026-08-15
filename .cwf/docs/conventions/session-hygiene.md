@@ -1,8 +1,8 @@
 # Session Hygiene
 
 ## Index Entry
-- **Summary**: When to `/clear` versus `/compact`, what must survive either, and re-deriving workflow state from on-disk task files rather than from a resumed conversation.
-- **Applies-when**: a change alters session-lifecycle guidance, what is preserved across a context boundary, or how a resumed session establishes its current workflow step.
+- **Summary**: When to `/clear` versus `/compact`, what survives either, what a session loads and the settings it starts with, and re-deriving workflow state from on-disk task files.
+- **Applies-when**: a change alters session-lifecycle guidance, what a session loads or preserves across a context boundary, its start-up model/effort/env settings, or how a resume re-derives the workflow step.
 
 No `Applies-to` glob: this convention binds an operating practice, so its violation
 surface is a session rather than a set of paths.
@@ -47,6 +47,54 @@ patterns (P1–P5 in the Task 150 audit) and the defender-side response.
   the feature — surface security signals; never smooth them. The same
   principle is inlined in `.cwf/docs/conventions/hash-updates.md`
   `## What NOT to build`, applied here to session boundaries.
+
+## Timing a `/compact`
+*Vendor-stated and unverified: the mechanics below come from Anthropic's published
+guidance, not from measurement in this repo. The habits are cheap and the reasoning is
+consistent, but no CWF test demonstrates them.*
+
+- `/compact` **before** stepping away, not after coming back. A session's prompt prefix is
+  cached; summarising while it is still cached is far cheaper than summarising after the
+  cache has expired, because expiry forces the whole conversation to be re-sent at full
+  price first.
+- The cache clock **resets on every turn**, so an active session stays cached indefinitely.
+  What costs is the gap — a long break, then a `/compact` as the first action back.
+- Stated lifetimes are an hour on subscription plans and five minutes on API-key auth.
+
+## What a session has loaded
+*Vendor-stated and unverified, as above: attachment and MCP-loading semantics are
+harness behaviour asserted by the vendor, not measured here. `/context` is the one
+item you can check for yourself, which is why it comes first.*
+
+Efficiency here is not "use fewer tokens". It is that the tokens you spend go towards the
+thing you asked for — under-reading a file to save context usually costs more than it saves.
+The target is what is loaded *without* being asked for.
+
+- Run **`/context` once in a fresh session, before typing anything**. It reports what is
+  actually in context — memory files, rules, MCP tool definitions, system prompt — which is
+  the only way to tell "this rules file exists" from "this rules file is loaded right now".
+  Reading files on disk cannot answer that question.
+- Prefer **`@`-mentioning** a file to describing it and letting the agent search for it.
+  Mention it **once**: re-mentioning generally attaches a second full copy rather than
+  reusing the first, so a large file mentioned twice is likely to be carried twice.
+- Turn off MCP servers this project does not use (**`/mcp`**). Their tool definitions load
+  every turn whether or not a tool is ever called.
+- Run `/loop` from its own fresh session rather than appending it to a working one.
+
+## Settings chosen at session start
+- Choose **model and effort deliberately at the start** and leave them alone. Both persist
+  between sessions, so a setting raised for one hard task silently applies to everything
+  after it — and a mid-session change re-sends the conversation at full price rather than
+  cached. If a change is needed, session start or immediately after `/clear` is the cheap
+  moment. *Vendor-stated and unverified.* Note that `opusplan` switches model on **every**
+  entry to and exit from plan mode.
+- Do **not** tune these down on sessions running `implementation-exec` or `testing-exec`:
+  - `MAX_THINKING_TOKENS` lowers reviewer reasoning, and the review MAP is a quality gate.
+  - `BASH_MAX_OUTPUT_LENGTH` does **not** truncate: past the threshold, output is written
+    to a file and a preview plus the path enters the conversation. The failure mode is
+    spill-and-not-followed — an agent reads the preview, never opens the path, and reports
+    a `cwf-manage validate` or `prove -r t/` run as clean on partial evidence.
+  - *Vendor-stated and unverified*; the gate consequences are this project's reasoning.
 
 ## Session boundaries: memory + workflow-state on resume
 - Read MEMORY.md at session start (addresses P1 — entries exist but go

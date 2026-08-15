@@ -20,7 +20,7 @@
       "source": ".claude/rules/",
       "dest": ".cwf-rules/",
       "files": {
-        "cwf-workflow-files.md": "05d3e1e76cfb82acf35d399d158a5e1a947209f167485f55e84c260656df7240"
+        "cwf-workflow-files.md": "53e0d4db0224b00b3b86035d405c97ed55575cf78179d9c2960c9a36a66f40d7"
       }
     },
     {
