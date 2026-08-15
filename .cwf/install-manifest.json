@@ -11,6 +11,7 @@
         ".cwf/task-stack",
         ".cwf/.update.lock",
         ".cwf/sandbox-violations.log",
+        ".cwf/changeset-review-capture.log",
         ".cwf/tool-check/*/settings.local.json"
       ]
     },

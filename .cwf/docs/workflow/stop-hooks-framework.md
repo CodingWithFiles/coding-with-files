@@ -112,13 +112,32 @@ supports a **matcher** that scopes the hook to a single subagent by its
 harness's loop guard, capped at a small number of consecutive blocks).
 
 CWF ships one such hook:
-`.cwf/scripts/hooks/subagentstop-security-verdict-guard`, scoped to
-`cwf-security-reviewer-changeset`. It is the backstop for the exec-phase
-security review (Task 162): if the subagent's response carries no valid
-`cwf-review` verdict block, the hook returns `{"decision":"block","reason":…}`
-to force a re-emit. It reuses the deterministic
-`security-review-classify` helper rather than reimplementing block detection,
-so there is one parse authority.
+`.cwf/scripts/hooks/subagentstop-changeset-review-capture`, matched against all
+five `cwf-*-reviewer-changeset` reviewers. It does two jobs, in this order:
+
+1. **Capture (all five reviewers, Task 239)** — writes
+   `last_assistant_message` verbatim to
+   `<scratch>/<reviewer>-review-output-<phase>.out`, the same path the
+   PostToolUse interceptor uses. This is the only capture path when the harness
+   launches the reviewer asynchronously, because PostToolUse then fires on the
+   launch stub rather than the report. The scratch dir and phase come from a
+   **run marker** written by `security-review-changeset`, never from the
+   reviewer's text.
+2. **Guard (security reviewer only, Task 162)** — the backstop for the
+   exec-phase security review: if the response carries no valid `cwf-review`
+   verdict block, the hook returns `{"decision":"block","reason":…}` to force a
+   re-emit. It reuses the deterministic `security-review-classify` helper rather
+   than reimplementing block detection, so there is one parse authority.
+
+**Capture runs above every block gate.** A re-emitted stop
+(`stop_hook_active`) and a stop the guard is about to block both still write
+their report, and the four non-security reviewers are captured without ever
+being eligible to block. Ordering it the other way would lose exactly the
+reports the guard exists to protect.
+
+The hook was renamed from `subagentstop-security-verdict-guard` in Task 239;
+the old name registers nothing and is superseded on the next
+`cwf-claude-settings-merge` run.
 
 ### Fail-open discipline (security-critical)
 
@@ -142,12 +161,13 @@ header-comment lines:
 
 ```
 # cwf-hook-event: SubagentStop
-# cwf-hook-matcher: cwf-security-reviewer-changeset
+# cwf-hook-matcher: cwf-security-reviewer-changeset|cwf-improvements-reviewer-changeset
 ```
 
 The merge helper validates both values before they reach a settings key —
 `event` must be exactly `Stop` or `SubagentStop`; `matcher` must match
-`^[A-Za-z0-9_-]+$`. An invalid or absent directive falls back to the
+`^[A-Za-z0-9_-]+(?:\|[A-Za-z0-9_-]+)*$`, i.e. one token or a `|`-alternation
+of them. An invalid or absent directive falls back to the
 Stop / no-matcher default, so an unvalidated parsed string is never written
 into `.claude/settings.json`. The directive read refuses symlinks and
 non-regular files (`-f && !-l`).
@@ -158,15 +178,24 @@ The resulting `.claude/settings.json` shape is a `{matcher, hooks}` group under
 ```json
 "SubagentStop": [
   {
-    "matcher": "cwf-security-reviewer-changeset",
+    "matcher": "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset",
     "hooks": [
       { "type": "command",
-        "command": "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/subagentstop-security-verdict-guard",
+        "command": "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/subagentstop-changeset-review-capture",
         "timeout": 5 }
     ]
   }
 ]
 ```
+
+**Widening a matcher supersedes the old registration.** The merge keys a
+registration on `(command, matcher)`, so changing a hook's matcher would
+otherwise leave the previous group in place and fire the hook twice. The helper
+therefore evicts any earlier registration of the same command under a different
+matcher, and prunes entries — in `hooks` and in `permissions.allow` — whose
+`.cwf/scripts/hooks/` command no longer exists on disk, which is how a *renamed*
+hook's stale registration is cleared. Third-party entries and CWF entries whose
+script still exists are never touched.
 
 Matcher-less Stop hooks keep their existing shape — a `{hooks: […]}` group under
 `hooks.Stop` with no `matcher` key — registered byte-for-byte as before.

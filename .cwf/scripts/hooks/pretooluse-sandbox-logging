@@ -27,8 +27,10 @@ use strict;
 use warnings;
 use utf8;
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
 use POSIX ();
+use CWF::Common qw(append_diagnostic);
 
 eval {
     my $raw = do { local $/; <STDIN> };
@@ -55,9 +57,8 @@ eval {
 
     # Persistent, gitignored, never re-fed into LLM context. FindBin gives the
     # absolute hook dir, so the path is cwd-independent: .cwf/sandbox-violations.log
-    my $log = "$FindBin::Bin/../../sandbox-violations.log";
-    open(my $fh, '>>', $log) or return;   # unwritable → swallow (fail-open)
-    print {$fh} $rec, "\n";
-    close $fh;
+    # Shared appender (Task 239): creates 0600, refuses to follow a symlink, and
+    # swallows failure — the same fail-open contract this site already had.
+    append_diagnostic("$FindBin::Bin/../../sandbox-violations.log", $rec);
 };
 exit 0;

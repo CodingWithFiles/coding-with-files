@@ -56,7 +56,7 @@
     "install-manifest" : {
       "path" : ".cwf/install-manifest.json",
       "permissions" : "0444",
-      "sha256" : "8636f30b73dc49878be67c1eb4097e7fec48b0b042854a87c4abed5ed79a67ef"
+      "sha256" : "ab4d138573a9314958906be1cf2d2e70a20c550263489f125e97f037fd91107e"
     },
     "claude-md-preamble-template" : {
       "path" : ".cwf/templates/install/claude-md-preamble.md",
@@ -121,7 +121,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0444",
-      "sha256" : "1df6959b1d3b6aa4b9f117ea9f3ba51f5506eef624d2d00ba8b91d69be019a5a"
+      "sha256" : "fab8914c56e61aa37f4ad7025dba9c6e720f174f909b232869acca5a62f64bed"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -141,7 +141,7 @@
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
-      "sha256" : "9d79fd993ae79dc26bc1f5de2a132c9ca8b198a042e022848f3a2cddcca8b957"
+      "sha256" : "fcca8c74641d5c005c30dbadc567e7f6ae411c380d79917ce8ab8108a227d303"
     },
     "CWF::ContextInheritance::Core" : {
       "path" : ".cwf/lib/CWF/ContextInheritance/Core.pm",
@@ -332,7 +332,7 @@
     "cwf-claude-settings-merge" : {
       "path" : ".cwf/scripts/command-helpers/cwf-claude-settings-merge",
       "permissions" : "0500",
-      "sha256" : "c9b1c1532c4c672159150afed04e7f5174f0689d250623ab4d9c7982726cdfdc"
+      "sha256" : "65bada350d9aac88a4697b0e4d3947266a19163e1950a693b5ec2ae989177939"
     },
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
@@ -387,7 +387,7 @@
     "posttooluse-changeset-review-capture" : {
       "path" : ".cwf/scripts/hooks/posttooluse-changeset-review-capture",
       "permissions" : "0500",
-      "sha256" : "db8ab59e8de44cf92611ab5bd4dcc245735cede974090e82247f193b8a5a812d"
+      "sha256" : "e5229f85ec4fcd3ce9cbb4dc0d3e85026bf973b833c1febb898cac9a43e11a7a"
     },
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",
@@ -397,12 +397,12 @@
     "pretooluse-planning-write-guard" : {
       "path" : ".cwf/scripts/hooks/pretooluse-planning-write-guard",
       "permissions" : "0500",
-      "sha256" : "d6651e72788196a91536005e12eca12aee283acb43e18d7aa54d4fe0bc1d0f40"
+      "sha256" : "19e41b53413bb887fa73f8bdb8ec56dac6acd70d93420f61873febeeb4efc368"
     },
     "pretooluse-sandbox-logging" : {
       "path" : ".cwf/scripts/hooks/pretooluse-sandbox-logging",
       "permissions" : "0500",
-      "sha256" : "a0d970ac36a20b451cda482600c4672fc8275f250003c075373bac05f94a98cd"
+      "sha256" : "3e68a973e1e8787e7e16b827eea6ef0d82dfe686db962221c6bc784effee5027"
     },
     "stop-stale-status-detector" : {
       "path" : ".cwf/scripts/hooks/stop-stale-status-detector",
@@ -414,10 +414,10 @@
       "permissions" : "0500",
       "sha256" : "e5d1fc7212a43ea0406e3450b4f25bc4028a814bf2ec1acc4c07888fc468b051"
     },
-    "subagentstop-security-verdict-guard" : {
-      "path" : ".cwf/scripts/hooks/subagentstop-security-verdict-guard",
+    "subagentstop-changeset-review-capture" : {
+      "path" : ".cwf/scripts/hooks/subagentstop-changeset-review-capture",
       "permissions" : "0500",
-      "sha256" : "d65d541fee5071782864d1499b9111beb84b66ac35e414e2b06763f9d5745ea3"
+      "sha256" : "b482688b81bf7b117cd2820dd79ea3131215b694c4bf83061350507cbcaaeaf9"
     },
     "task-context-inference" : {
       "path" : ".cwf/scripts/command-helpers/task-context-inference",
@@ -462,12 +462,12 @@
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",
       "permissions" : "0500",
-      "sha256" : "4e32c62bf9767a8da9ee5519f2acd633ecd1a826129323e440941c1a8b40e273"
+      "sha256" : "6e1c9428e715775e15d4918c86bbcee4daad0b95b2680a803de59b589bc04f10"
     },
     "security-review-classify" : {
       "path" : ".cwf/scripts/command-helpers/security-review-classify",
       "permissions" : "0500",
-      "sha256" : "c009ac8d1becd636002a8eb708ead9b29970a847a31464a4ba0ff6b919274c4e"
+      "sha256" : "bfadc2c6ab9fc2846ec00ae618ce8779d6250ca500aa8df4064e4bd24f43a7f2"
     },
     "template-copier-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/template-copier-v2.1",

@@ -36,6 +36,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
+use Scalar::Util ();
 use CWF::ArtefactHelpers qw(read_json_file atomic_write_text validate_write_path_allowlist);
 use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
 
@@ -266,6 +267,100 @@ sub find_or_make_group {
     return $g;
 }
 
+# A (command, matcher) identity key. "\0" cannot occur in either value, so it is
+# an unambiguous separator, and a matcher-less group is distinct from one whose
+# matcher happens to be the empty string.
+sub pair_key {
+    my ($cmd, $matcher) = @_;
+    return join "\0", $cmd, (defined $matcher ? "m:$matcher" : 'nomatcher');
+}
+
+# Drop matcher-bearing groups that THIS RUN emptied — a group whose only hook
+# was superseded to another matcher, or whose only hook pointed at a removed
+# script. $emptied is a set of group refs (keyed by refaddr) that were non-empty
+# before the operation and are empty after.
+#
+# Scoped to those groups on purpose. A pre-existing empty group is a USER's
+# group and must survive: find_or_make_group's matcher-less contract is
+# positional (it appends into $groups[0] whatever that group is), so deleting an
+# empty index-0 group would silently relocate the next matcher-less hook into a
+# newly created group instead of the user's one.
+sub prune_empty_groups {
+    my ($groups, $emptied) = @_;
+    return unless $emptied && %$emptied;
+    @$groups = grep {
+        !(ref($_) eq 'HASH' && defined $_->{matcher}
+          && ref($_->{hooks}) eq 'ARRAY' && !@{ $_->{hooks} }
+          && $emptied->{ Scalar::Util::refaddr($_) })
+    } @$groups;
+    return;
+}
+
+# Is this a CWF-owned hook command whose script no longer exists?
+#
+# Deliberately narrow: only `${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/<name>`.
+# A third-party entry, a differently-shaped CWF path, or a CWF hook that still
+# exists on disk all answer no. Absence of the file is the ONLY trigger, so a
+# hook that is merely not registered this run (an opted-out R3/guard hook) is
+# untouched — it exists, so it is not dead.
+sub is_dead_cwf_hook_command {
+    my ($cmd) = @_;
+    return 0 unless defined $cmd && !ref $cmd;
+    return 0 unless $cmd =~ m{\A\$\{CLAUDE_PROJECT_DIR\}/(\.cwf/scripts/hooks/[^/]+)\z};
+    return -e $1 ? 0 : 1;
+}
+
+# The permissions.allow twin: `Bash(.cwf/scripts/hooks/<name>)`, script gone.
+sub is_dead_cwf_allow_entry {
+    my ($e) = @_;
+    return 0 unless defined $e && !ref $e;
+    return 0 unless $e =~ m{\ABash\((\.cwf/scripts/hooks/[^/]+)\)\z};
+    return -e $1 ? 0 : 1;
+}
+
+# Remove registrations of CWF hook scripts that no longer exist (Task 239).
+#
+# Without this, renaming a hook leaves the old registration behind forever:
+# merge_allow only ever ADDS, and merge_hooks only ever adds. The harness then
+# carries a hooks entry pointing at a missing script, and permissions.allow
+# grows an entry for a file that will never run again. Both are invisible until
+# something goes looking.
+#
+# Returns the number of entries removed.
+sub prune_dead_cwf_entries {
+    my ($settings) = @_;
+    my $removed = 0;
+
+    my $hooks = $settings->{hooks};
+    if (ref $hooks eq 'HASH') {
+        for my $event (sort keys %$hooks) {
+            my $groups = $hooks->{$event};
+            next unless ref $groups eq 'ARRAY';
+            my %emptied;
+            for my $g (@$groups) {
+                next unless ref($g) eq 'HASH' && ref($g->{hooks}) eq 'ARRAY';
+                my $before = scalar @{ $g->{hooks} };
+                next unless $before;
+                @{ $g->{hooks} } = grep {
+                    !(ref($_) eq 'HASH' && is_dead_cwf_hook_command($_->{command}))
+                } @{ $g->{hooks} };
+                $removed += $before - scalar @{ $g->{hooks} };
+                $emptied{ Scalar::Util::refaddr($g) } = 1 unless @{ $g->{hooks} };
+            }
+            prune_empty_groups($groups, \%emptied);
+        }
+    }
+
+    my $allow = $settings->{permissions} && $settings->{permissions}{allow};
+    if (ref $allow eq 'ARRAY') {
+        my $before = scalar @$allow;
+        @$allow = grep { !is_dead_cwf_allow_entry($_) } @$allow;
+        $removed += $before - scalar @$allow;
+    }
+
+    return $removed;
+}
+
 sub merge_hooks {
     my ($settings, $entries) = @_;
     $settings->{hooks} ||= {};
@@ -280,23 +375,71 @@ sub merge_hooks {
         $settings->{hooks}{$event} ||= [];
         my $groups = $settings->{hooks}{$event};
 
-        # Existing commands across ALL groups for this event (cross-group
-        # dedupe — a command lives under exactly one group per event).
-        my %seen;
+        # SUPERSESSION (Task 239). The manifest directive is authoritative for
+        # WHICH MATCHER a CWF-owned hook is registered under, not merely for
+        # whether it is registered at all.
+        #
+        # This used to dedupe on the command alone, across all groups. That made
+        # a matcher change a silent no-op: the command was already present under
+        # its old matcher, so the widened entry was skipped and the file kept the
+        # stale matcher forever. Task 239's own fix — widening the SubagentStop
+        # matcher from one reviewer to five — could not have taken effect.
+        #
+        # So: for each entry, first drop that command from every group of this
+        # event whose matcher differs from the intended one. A CWF-owned command
+        # lives under exactly one matcher per event; the survivor is whichever
+        # the directive names.
+        # Scoped DELIBERATELY to entries that name a matcher. A matcher-less
+        # entry's placement contract is POSITIONAL — find_or_make_group puts it
+        # in $groups[0] whatever that group's matcher happens to be — so there is
+        # no "intended matcher" for it to supersede toward, and treating a
+        # mismatch as staleness would evict it from a group it legitimately
+        # shares (the rules-inject UserPromptSubmit hook does exactly this).
+        my %emptied;
+        for my $e (grep { defined $_->{matcher} } @{ $by_event{$event} }) {
+            my $cmd  = $e->{entry}{command};
+            my $want = $e->{matcher};
+            for my $g (@$groups) {
+                next unless ref($g) eq 'HASH' && ref($g->{hooks}) eq 'ARRAY';
+                next if defined $g->{matcher} && $g->{matcher} eq $want;
+                next unless @{ $g->{hooks} };
+                @{ $g->{hooks} } = grep {
+                    !(ref($_) eq 'HASH' && defined $_->{command} && $_->{command} eq $cmd)
+                } @{ $g->{hooks} };
+                $emptied{ Scalar::Util::refaddr($g) } = 1 unless @{ $g->{hooks} };
+            }
+        }
+        prune_empty_groups($groups, \%emptied);
+
+        # Existing commands, and existing (command, matcher) pairs, across ALL
+        # groups for this event. A matcher-bearing entry dedupes on the PAIR, so
+        # a matcher change is a real change rather than a skipped duplicate; a
+        # matcher-less entry keeps the original command-only dedupe, matching its
+        # positional placement contract.
+        my (%seen_cmd, %seen_pair);
         for my $g (@$groups) {
             next unless ref($g) eq 'HASH' && ref($g->{hooks}) eq 'ARRAY';
             for my $h (@{ $g->{hooks} }) {
                 next unless ref($h) eq 'HASH' && defined $h->{command};
-                $seen{ $h->{command} } = 1;
+                $seen_cmd{ $h->{command} } = 1;
+                $seen_pair{ pair_key($h->{command}, $g->{matcher}) } = 1;
             }
         }
 
         for my $e (@{ $by_event{$event} }) {
             my $cmd = $e->{entry}{command};
-            next if $seen{$cmd};
+            if (defined $e->{matcher}) {
+                my $key = pair_key($cmd, $e->{matcher});
+                next if $seen_pair{$key};
+                $seen_pair{$key} = 1;
+            }
+            else {
+                next if $seen_cmd{$cmd};
+            }
             my $group = find_or_make_group($groups, $e->{matcher});
             push @{ $group->{hooks} }, $e->{entry};
-            $seen{$cmd} = 1;
+            $seen_cmd{$cmd} = 1;
+            $seen_pair{ pair_key($cmd, $group->{matcher}) } = 1;
             $added++;
         }
     }
@@ -674,6 +817,11 @@ push @$hook_entries, {
     matcher => undef,
 };
 
+# Prune BEFORE merging (Task 239): a renamed hook's old registration must be
+# gone before the new one is placed, or the two coexist and the harness runs a
+# command whose script no longer exists.
+my $dead_pruned = prune_dead_cwf_entries($settings);
+
 my $allow_added = merge_allow($settings, $allow_entries);
 my $hook_added  = merge_hooks($settings, $hook_entries);
 my $env_added   = merge_env($settings);
@@ -696,6 +844,11 @@ my $migrate_note = $pruned
       . ($pruned == 1 ? 'y' : 'ies') . ')'
     : '';
 
+my $dead_note = $dead_pruned
+    ? " (pruned $dead_pruned registration"
+      . ($dead_pruned == 1 ? '' : 's') . ' of removed CWF hook scripts)'
+    : '';
+
 my $relink_note = $pruned_stale
     ? " (re-linked $pruned_stale stale relative CWF hook command"
       . ($pruned_stale == 1 ? '' : 's') . ' to ${CLAUDE_PROJECT_DIR})'
@@ -703,12 +856,12 @@ my $relink_note = $pruned_stale
 
 if ($dry_run) {
     print $blob;
-    print "[CWF] settings: would add $allow_added allowlist entries, $hook_added hook entries, $env_added env keys$migrate_note$relink_note (dry-run)\n";
+    print "[CWF] settings: would add $allow_added allowlist entries, $hook_added hook entries, $env_added env keys$migrate_note$relink_note$dead_note (dry-run)\n";
     print "$sandbox_note (dry-run)\n" if $sandbox_on;
     exit 0;
 }
 
 atomic_write($blob);
-print "[CWF] settings: added $allow_added allowlist entries, $hook_added hook entries, $env_added env keys$migrate_note$relink_note\n";
+print "[CWF] settings: added $allow_added allowlist entries, $hook_added hook entries, $env_added env keys$migrate_note$relink_note$dead_note\n";
 print "$sandbox_note\n" if $sandbox_on;
 exit 0;

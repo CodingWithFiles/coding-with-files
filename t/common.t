@@ -173,4 +173,109 @@ subtest 'generate_slug() - non-ASCII characters dropped' => sub {
     is(generate_slug('foo — bar'),        'foo-bar',         'em-dash dropped, surrounding hyphens collapsed');
 };
 
+#==============================================================================
+# Changeset-review roster, validator, path formula, diagnostics (Task 239)
+#==============================================================================
+
+subtest 'changeset_reviewers() - the roster' => sub {
+    plan tests => 2;
+    my @r = CWF::Common::changeset_reviewers();
+    is(scalar @r, 5, 'five changeset reviewers');
+    is_deeply([@r], [qw(best-practice improvements misalignment robustness security)],
+              'lexical order, matching security-review-classify output order');
+};
+
+subtest 'is_changeset_reviewer() - exact membership, not a pattern' => sub {
+    plan tests => 9;
+    ok(CWF::Common::is_changeset_reviewer($_), "$_ validates")
+        for CWF::Common::changeset_reviewers();
+    ok(!CWF::Common::is_changeset_reviewer(''),        'empty name rejected');
+    ok(!CWF::Common::is_changeset_reviewer(undef),     'undef rejected');
+    ok(!CWF::Common::is_changeset_reviewer('../etc'),  'traversal rejected');
+    ok(!CWF::Common::is_changeset_reviewer('sec/urity'), 'slash rejected');
+};
+
+subtest 'reviewer_from_agent_type() - the lazy-quantifier hole is closed' => sub {
+    plan tests => 7;
+    is(CWF::Common::reviewer_from_agent_type('cwf-security-reviewer-changeset'),
+       'security', 'security agent_type maps to bare name');
+    is(CWF::Common::reviewer_from_agent_type('cwf-best-practice-reviewer-changeset'),
+       'best-practice', 'a hyphenated reviewer name round-trips');
+    # The defect this replaces: `\Acwf-([a-z-]+?)-reviewer-changeset\z` matched
+    # this string, capturing `a` — a name that is not a reviewer at all.
+    is(CWF::Common::reviewer_from_agent_type('cwf-a-reviewer-changeset-reviewer-changeset'),
+       undef, 'doubled infix rejected (was accepted by the lazy-quantifier pattern)');
+    is(CWF::Common::reviewer_from_agent_type('cwf-../etc-reviewer-changeset'),
+       undef, 'traversal in the name rejected');
+    is(CWF::Common::reviewer_from_agent_type('cwf-explore-reviewer-changeset'),
+       undef, 'well-formed shape but not on the roster');
+    is(CWF::Common::reviewer_from_agent_type('general-purpose'), undef, 'non-reviewer type');
+    is(CWF::Common::reviewer_from_agent_type(undef), undef, 'undef rejected');
+};
+
+subtest 'review_report_path() - one spelling of the report filename' => sub {
+    plan tests => 5;
+    is(CWF::Common::review_report_path('/s', 'security', 'implementation-exec'),
+       '/s/security-review-output-implementation-exec.out', 'formula');
+    # Must match what security-review-classify's discovery regex parses back out.
+    # The classifier applies its regex to a readdir BASENAME, so compare on that.
+    my $p = CWF::Common::review_report_path('/s', 'best-practice', 'testing-exec');
+    (my $base = $p) =~ s{\A.*/}{};
+    my ($back) = $base =~ /^(.+)-review-output-testing-exec\.out$/;
+    is($back, 'best-practice', 'round-trips through the classifier discovery regex');
+    is(CWF::Common::review_report_path('/s', 'bogus', 'implementation-exec'),
+       undef, 'unvalidated reviewer forms no path');
+    is(CWF::Common::review_report_path('/s', 'security', '../..'),
+       undef, 'traversal in phase forms no path');
+    is(CWF::Common::review_report_path('', 'security', 'implementation-exec'),
+       undef, 'empty dir forms no path');
+};
+
+subtest 'append_diagnostic() - 0600, no symlink, fail-open' => sub {
+    plan tests => 6;
+    require File::Temp;
+    my $dir = File::Temp->newdir();
+    my $log = "$dir/diag.log";
+
+    ok(CWF::Common::append_diagnostic($log, 'first'),  'writes a line');
+    ok(CWF::Common::append_diagnostic($log, "second\n"), 'appends, trailing newline tolerated');
+    open my $fh, '<', $log or die $!;
+    my @lines = <$fh>;
+    close $fh;
+    is_deeply([@lines], ["first\n", "second\n"], 'one line each, appended in order');
+    is(sprintf('%04o', (stat $log)[2] & 07777), '0600', 'created 0600');
+
+    my $link = "$dir/link.log";
+    symlink "$dir/target", $link or die $!;
+    is(CWF::Common::append_diagnostic($link, 'nope'), 0, 'refuses to follow a symlink');
+    ok(!-e "$dir/target", 'symlink target not created');
+};
+
+# The appender declares :encoding(UTF-8) rather than inheriting an ambient
+# layer: callers interpolate repo-derived paths, so a non-ASCII path would put
+# wide characters on a raw handle and warn — breaching the sub's documented
+# "never dies, never warns" contract. Hooks are harness-launched and do not call
+# check_perl5opt, so nothing in-process guarantees a default layer.
+subtest 'append_diagnostic() - wide characters are encoded, not warned about' => sub {
+    plan tests => 3;
+    require File::Temp;
+    my $dir = File::Temp->newdir();
+    my $log = "$dir/diag.log";
+
+    my @warnings;
+    my $ok = do {
+        local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+        CWF::Common::append_diagnostic($log, "capture skipped: /tmp/caf\x{e9}/task-1");
+    };
+
+    ok($ok, 'writes a line containing wide characters');
+    is_deeply(\@warnings, [], 'no "Wide character in print" warning');
+
+    open my $fh, '<:encoding(UTF-8)', $log or die $!;
+    my $got = do { local $/; <$fh> };
+    close $fh;
+    is($got, "capture skipped: /tmp/caf\x{e9}/task-1\n",
+       'round-trips as UTF-8, so the byte stream is well-formed');
+};
+
 done_testing();

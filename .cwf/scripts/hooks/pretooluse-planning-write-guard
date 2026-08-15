@@ -36,7 +36,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
 use POSIX ();
-use CWF::Common qw(find_git_root);
+use CWF::Common qw(find_git_root append_diagnostic);
 use CWF::TaskContextInference qw(infer_task_context);
 use CWF::PlanningGuard qw(classify_path decide PLANNING_GUARD_VALUES);
 
@@ -92,10 +92,9 @@ sub log_observe {
         });
     };
     return unless defined $rec;
-    my $log = "$FindBin::Bin/../../sandbox-violations.log";
-    open(my $fh, '>>', $log) or return;    # unwritable → swallow (fail-open)
-    print {$fh} $rec, "\n";
-    close $fh;
+    # Shared appender (Task 239): creates 0600, refuses to follow a symlink, and
+    # swallows failure — the same fail-open contract this site already had.
+    append_diagnostic("$FindBin::Bin/../../sandbox-violations.log", $rec);
 }
 
 # Derive the repo roots to classify against: the MAIN root (find_git_root, which

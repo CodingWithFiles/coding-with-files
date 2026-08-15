@@ -40,7 +40,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
-use CWF::Common qw(scratch_dir);
+use CWF::Common qw(scratch_dir reviewer_from_agent_type review_report_path);
 use CWF::SecurityReview qw(classify_message);
 
 my $output;   # undef => passthrough (emit nothing); defined => redaction JSON
@@ -62,12 +62,12 @@ eval {
     return unless ref $ti eq 'HASH';
 
     # --- Scope: only the five changeset reviewers ------------------------
-    # Strict [a-z-] charset: the captured reviewer feeds a filesystem path, so it
-    # is validated to a known charset, never an open .+ (FR4(e)).
-    my $sub = $ti->{subagent_type};
-    return unless defined $sub && !ref $sub
-              && $sub =~ /\Acwf-([a-z-]+?)-reviewer-changeset\z/a;
-    my $reviewer = $1;
+    # Membership against the CWF::Common roster, not a pattern. The pattern this
+    # replaces (`\Acwf-([a-z-]+?)-reviewer-changeset\z`) accepted
+    # `cwf-a-reviewer-changeset-reviewer-changeset` — the lazy quantifier lets
+    # the infix appear twice — and the captured name fed a filesystem path.
+    my $reviewer = reviewer_from_agent_type($ti->{subagent_type});
+    return unless defined $reviewer;
 
     # --- Derive write target from tool_input ONLY (never tool_response) ---
     my $prompt = $ti->{prompt};
@@ -91,7 +91,8 @@ eval {
     my ($scratch, $err) = scratch_dir($num);
     return unless defined $scratch;
 
-    my $target = "$scratch/$reviewer-review-output-$phase.out";
+    my $target = review_report_path($scratch, $reviewer, $phase);
+    return unless defined $target;
 
     # --- Join the reviewer text (payload; never steers the path) ---------
     my $content = $tr->{content};

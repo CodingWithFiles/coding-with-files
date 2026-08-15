@@ -47,12 +47,12 @@
       {
         "hooks" : [
           {
-            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/subagentstop-security-verdict-guard",
+            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/subagentstop-changeset-review-capture",
             "timeout" : 5,
             "type" : "command"
           }
         ],
-        "matcher" : "cwf-security-reviewer-changeset"
+        "matcher" : "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset"
       }
     ],
     "UserPromptSubmit" : [
@@ -95,7 +95,6 @@
       "Bash(.cwf/scripts/command-helpers/status-aggregator-v2.1:*)",
       "Bash(.cwf/scripts/hooks/stop-stale-status-detector)",
       "Bash(.cwf/scripts/hooks/stop-uncommitted-changes-warning)",
-      "Bash(.cwf/scripts/hooks/subagentstop-security-verdict-guard)",
       "Bash(.cwf/scripts/command-helpers/task-context-inference:*)",
       "Bash(.cwf/scripts/command-helpers/task-stack:*)",
       "Bash(.cwf/scripts/command-helpers/task-workflow:*)",
@@ -111,7 +110,9 @@
       "Bash(pwd:*)",
       "Bash(git status:*)",
       "Bash(git rev-parse:*)",
-      "Bash(git branch --show-current)"
+      "Bash(git branch --show-current)",
+      "Bash(.cwf/scripts/command-helpers/alignment-resolve:*)",
+      "Bash(.cwf/scripts/hooks/subagentstop-changeset-review-capture)"
     ]
   },
   "worktree" : {

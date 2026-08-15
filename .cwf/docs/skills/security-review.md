@@ -197,12 +197,17 @@ lead with a sentinel.
 
 ### Classification (deterministic, single source of truth)
 
-The exec SKILL does **not** apply a prose rule, and on the happy path it
-runs **no** classify/write shell command at all. Classification is done
-**for it** by the PostToolUse interceptor hook
-(`.cwf/scripts/hooks/posttooluse-changeset-review-capture`, Task 234),
-which fires in the parent when each `cwf-*-reviewer-changeset` Agent call
-returns. For those five reviewers only, the hook:
+The exec SKILL does **not** apply a prose rule, and it runs no
+classify/write shell command while the reviewers are being captured.
+Capture is done **for it** by one of two hooks, depending on how the
+Agent call returns.
+
+#### Path A — synchronous return (PostToolUse)
+
+The interceptor hook
+(`.cwf/scripts/hooks/posttooluse-changeset-review-capture`, Task 234)
+fires in the parent when each `cwf-*-reviewer-changeset` Agent call
+returns with its report. For those five reviewers only, the hook:
 
 1. writes the reviewer's full response **verbatim** to
    `<reviewer>-review-output-<phase>.out` in the per-task scratch dir
@@ -220,6 +225,39 @@ pointer, and Reads the `.out` only on demand. This both removes the
 prompt-tripping shell plumbing and stops flooding the parent context with
 the full report.
 
+#### Path B — async return (SubagentStop)
+
+When the harness launches a reviewer asynchronously, the Agent call
+returns an `async_launched` stub immediately and the report arrives much
+later as a task notification. PostToolUse fires on the *stub*, so there is
+no report for it to capture and nothing it can usefully redact — this is
+the defect Task 239 fixed.
+
+On that path
+`.cwf/scripts/hooks/subagentstop-changeset-review-capture` captures
+instead. It fires on the subagent's own stop event, matched by
+`agent_type` against the same five reviewer names, and writes the
+reviewer's `last_assistant_message` verbatim to the **same**
+`<reviewer>-review-output-<phase>.out` path — so downstream classification
+is identical whichever hook ran. The target directory comes from a **run
+marker** written by `security-review-changeset` (see the glossary), never
+from the reviewer's text.
+
+**Stated cost: no redaction on this path.** SubagentStop has no
+`updatedToolOutput` field, so the hook cannot replace the parent-visible
+result. On an async return the SKILL sees the reviewer's full report
+rather than the two-line shape, and uses the `--dir` fallback below. The
+context saving is lost; the *capture* is not, which is the property that
+matters. Making the parent-visible result uniform across both paths would
+need a harness capability that does not exist.
+
+Capture runs on every matched stop, **above** the security guard's block
+gates: a re-emitted or blocked stop still writes its report, and the four
+non-security reviewers are captured without ever being blocked. The hook
+is fail-open — a write failure is appended to a diagnostics log and the
+hook still exits 0, because trapping a subagent is worse than losing a
+report.
+
 **Absent-disposition ⇒ error (D5).** A failed Agent call fires
 PostToolUseFailure, not PostToolUse, so the hook never sees it. The
 invariant is therefore enforced at the SKILL level: any launched reviewer
@@ -227,18 +265,36 @@ whose returned result lacks a well-formed `disposition:` line — hook not
 honoured, tool-level failure, leaked/partial result — is recorded
 `**State**: error`, never `no findings`, never silently dropped.
 
-**Fallback — `--dir` discovery mode.** If the redaction is not in effect
-(a reviewer result is the full report rather than the two-line shape), the
-hook still wrote each `.out`, so the SKILL classifies them all in one
-discovery-mode invocation (no shell loop — matches the allowlist, raises
-no prompt):
+**Fallback — `--dir` discovery mode.** Whenever a reviewer result is the
+full report rather than the two-line shape — always on Path B, and on
+Path A if the redaction was not honoured — a hook still wrote each
+`.out`, so the SKILL classifies them all in one discovery-mode invocation
+(no shell loop — matches the allowlist, raises no prompt):
 
 ```
-.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase>
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase> --expect <r1,r2,...>
 ```
 
 This prints one `<reviewer>: <token>` line per discovered file (lexical
-order). The single-file stdin form is unchanged and still used by
+order).
+
+**`--expect` is mandatory in discovery mode.** It names exactly the
+reviewers that were launched, comma-separated, each matching
+`[a-z-]+`; anything else is a usage error and **exit 1**. For each
+expected reviewer with no `.out`, the helper prints one
+`missing: <reviewer>` line and the SKILL records `**State**:
+capture-absent` for it — a distinct state from `deferred`, and never
+`no findings`. Without `--expect` an uncaptured reviewer is simply an
+absent line, indistinguishable from a reviewer that was never launched,
+which is exactly how a silent capture failure reads as a clean review.
+
+Shortfall is not itself an error: `missing:` lines are reported with
+**exit 0**, because a missing report is a finding to record rather than a
+broken invocation. Exit 1 means the *call* was wrong (bad or absent
+`--expect`), and **stops the line** — the SKILL fixes the invocation and
+re-runs rather than treating the failure as "no reports found".
+
+The single-file stdin form is unchanged and still used by
 `CWF::SecurityReview` (the shared classifier module behind both hooks)
 and any single-file caller:
 
@@ -249,8 +305,9 @@ and any single-file caller:
 Each token is one canonical value (`no findings` | `findings` | `error`)
 per the parse rule the helper owns: exactly one valid `cwf-review` block
 → that state; zero or more than one valid block → `error`. All paths
-share one parser — the interceptor, the SubagentStop guard hook
-(`.cwf/scripts/hooks/subagentstop-security-verdict-guard`), and the
+share one parser — the PostToolUse interceptor, the SubagentStop
+capture-and-guard hook
+(`.cwf/scripts/hooks/subagentstop-changeset-review-capture`), and the
 `--dir` fallback all route through `security-review-classify` — so there
 is no classifier drift.
 

@@ -12,7 +12,7 @@ use utf8;
 use Exporter 'import';
 use POSIX ();
 
-our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained);
+our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained changeset_reviewers is_changeset_reviewer reviewer_from_agent_type review_report_path append_diagnostic);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -285,6 +285,94 @@ sub version_cmp {
         return $cmp if $cmp;
     }
     return 0;
+}
+
+# --- Changeset-review reviewer roster and report paths (Task 239) -----------
+#
+# ONE owner for three facts that were previously re-derived at each site: which
+# reviewers exist, how an agent_type maps to a reviewer name, and where that
+# reviewer's report lands. Two hooks and the exec SKILLs all depend on these
+# agreeing; when they were separate copies, widening one silently left the
+# others behind.
+#
+# The roster is the authority. Validation is a HASH LOOKUP against it, never a
+# pattern: the previous `\Acwf-([a-z-]+?)-reviewer-changeset\z` accepted
+# `cwf-a-reviewer-changeset-reviewer-changeset` (the lazy quantifier lets the
+# infix appear twice), and the captured name fed a filesystem path.
+my @CHANGESET_REVIEWERS = qw(best-practice improvements misalignment robustness security);
+my %IS_CHANGESET_REVIEWER = map { $_ => 1 } @CHANGESET_REVIEWERS;
+
+# The five changeset-review reviewer names, in lexical order (the same order
+# security-review-classify emits, so callers can compare listings directly).
+sub changeset_reviewers { return @CHANGESET_REVIEWERS }
+
+# Is $name one of the five reviewer names? Exact membership — no pattern, so
+# `..`, `/`, an empty string and a doubled infix all fail by construction.
+sub is_changeset_reviewer {
+    my ($name) = @_;
+    return 0 unless defined $name && !ref $name;
+    return $IS_CHANGESET_REVIEWER{$name} ? 1 : 0;
+}
+
+# Map a subagent/agent type (`cwf-<reviewer>-reviewer-changeset`) to its bare
+# reviewer name, or undef if it is not one of the five. Both hooks call this on
+# harness-supplied input before any path is formed.
+sub reviewer_from_agent_type {
+    my ($type) = @_;
+    return undef unless defined $type && !ref $type;
+    return undef unless $type =~ /\Acwf-(.+)-reviewer-changeset\z/a;
+    my $name = $1;
+    return is_changeset_reviewer($name) ? $name : undef;
+}
+
+# The one place the report filename is spelled. $reviewer MUST already have been
+# validated (is_changeset_reviewer / reviewer_from_agent_type); this returns
+# undef rather than forming a path from an unvalidated name, so a caller that
+# forgets cannot silently write outside $dir.
+sub review_report_path {
+    my ($dir, $reviewer, $phase) = @_;
+    return undef unless defined $dir && length $dir;
+    return undef unless is_changeset_reviewer($reviewer);
+    return undef unless defined $phase && $phase =~ /\A[a-z-]+\z/a;
+    return "$dir/$reviewer-review-output-$phase.out";
+}
+
+# Append one diagnostic line to $file, creating it 0600 and refusing to follow a
+# symlink.
+#
+# FAILURE IS SWALLOWED BY DESIGN — a considered exception, not an oversight.
+# Every caller is a hook on a fail-open path: a hook that dies while recording
+# why it bailed would trap the subagent it was trying to let through, turning a
+# diagnostic into an outage. The trace is best-effort; the fail-open invariant
+# is not.
+#
+# Args: $file (absolute path), $line (text, no trailing newline needed)
+# Returns: 1 if the line was written, 0 otherwise. Never dies, never warns.
+sub append_diagnostic {
+    my ($file, $line) = @_;
+    return 0 unless defined $file && length $file;
+    return 0 unless defined $line && !ref $line;
+    require Fcntl;
+    chomp(my $text = $line);
+    sysopen(my $fh, $file,
+            Fcntl::O_WRONLY() | Fcntl::O_APPEND() | Fcntl::O_CREAT() | Fcntl::O_NOFOLLOW(),
+            0600) or return 0;
+    # Declare the encoding rather than inheriting an ambient default. Callers
+    # interpolate repo-derived paths, so a non-ASCII path would put wide
+    # characters on a raw handle and warn — breaching this sub's documented
+    # "never dies, never warns" contract. Hooks are harness-launched and do not
+    # call check_perl5opt, and -CDSLA's `L` makes the default locale-conditional
+    # anyway, so nothing in-process guarantees a layer. Matches the marker
+    # reader in subagentstop-changeset-review-capture.
+    binmode($fh, ':encoding(UTF-8)') or do { close $fh; return 0 };
+    # One print => one write() => atomic append for a line this short (O_APPEND).
+    my $ok = print { $fh } "$text\n";
+    # close is part of the write, not cleanup: print only reports the buffered
+    # write, so a flush failure (disk-full, NFS) surfaces here and nowhere else.
+    # Discarding it would let this sub return 1 — "the line was written" per the
+    # contract above — for a line that never reached the file.
+    $ok = 0 unless close $fh;
+    return $ok ? 1 : 0;
 }
 
 1;

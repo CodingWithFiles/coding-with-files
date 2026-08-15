@@ -26,6 +26,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [checkpoints branch](#checkpoints-branch)
 - [rule](#rule)
 - [rules injection](#rules-injection)
+- [run marker](#run-marker)
 - [skill](#skill)
 - [slug](#slug)
 - [provenance](#provenance)
@@ -170,6 +171,20 @@ every user message. A PreToolUse hook on `UserPromptSubmit` runs
 `cat .cwf/rules-inject.txt`, whose output becomes a system reminder visible to the agent
 but not the user. This ensures rules survive context compaction in long sessions.
 **See**: [hook](#hook), [rule](#rule)
+
+---
+
+## run marker
+
+A small file a command-helper writes to record the parameters of the run it just
+started, so that a [hook](#hook) firing later — in a process that shares no state with
+the helper and cannot be passed arguments — can recover them. CWF has one:
+`<scratch-parent>/changeset-review-run`, written by `security-review-changeset` with the
+task number and phase, and read by `subagentstop-changeset-review-capture` to work out
+where a reviewer's report belongs. The marker is the *only* source of that path — never
+the reviewer's own text, which is untrusted payload.
+
+**See**: [hook](#hook)
 
 ---
 

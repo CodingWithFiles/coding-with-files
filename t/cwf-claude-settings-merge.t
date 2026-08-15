@@ -1354,4 +1354,101 @@ subtest 'TC-RO5: re-running the merge adds no duplicate corpus entries' => sub {
     ok((!grep { $_ > 1 } values %uniq), 'no allow entry is duplicated');
 };
 
+#==============================================================================
+# Supersession + dead-entry pruning (Task 239)
+#==============================================================================
+
+# Write a hook stub carrying a matcher directive, so the helper's directive
+# reader produces the matcher under test.
+sub write_hook_with_matcher {
+    my ($tmp, $rel, $event, $matcher) = @_;
+    my $abs = "$tmp/$rel";
+    my ($vol, $dir, undef) = File::Spec->splitpath($abs);
+    make_path($dir) unless -d $dir;
+    open(my $fh, '>', $abs) or die "hook $abs: $!";
+    print $fh "#!/usr/bin/env perl\n#\n# stub\n#\n"
+            . "# cwf-hook-event: $event\n"
+            . "# cwf-hook-matcher: $matcher\n"
+            . "#\nexit 0;\n";
+    close $fh;
+    return;
+}
+
+# ----- TC-MATCHER-SUPERSEDE: a matcher change actually takes effect ---------
+# Named, not numbered. This file already had a TC-17 (line ~1213) and a duplicate
+# ID inside one file cannot carry a pass/fail claim in g-testing-exec's results
+# table. A free number was no better: e-testing-plan.md numbers TC globally across
+# five t/ files while each t/ file numbers its own, so every spare integer is
+# claimed on one side or the other. A name collides with neither scheme, matching
+# the existing TC-SYMLINK / TC-ROUNDTRIP-LIVE-CHANGELOG idiom.
+# e-testing-plan.md calls this case TC-17 in its global sequence.
+# This is the defect that made Task 239's own fix ineffective: the old
+# dedupe-by-command saw the command already present under its stale matcher and
+# skipped the widened entry, so the matcher never changed.
+subtest 'TC-MATCHER-SUPERSEDE: widened matcher supersedes the stale registration' => sub {
+    plan tests => 5;
+    my $rel = '.cwf/scripts/hooks/a-hook';
+    my $tmp = build_fixture(manifest => standard_manifest());
+    write_hook_with_matcher($tmp, $rel, 'SubagentStop', 'agent-one|agent-two');
+
+    my $cmd = "\${CLAUDE_PROJECT_DIR}/$rel";
+    write_settings($tmp, {
+        hooks => { SubagentStop => [
+            { matcher => 'agent-one',
+              hooks   => [ { type => 'command', command => $cmd, timeout => 5 } ] },
+        ] },
+    });
+
+    my ($exit) = run_helper($tmp);
+    is($exit, 0, 'exit 0');
+    my $grp = read_settings($tmp)->{hooks}{SubagentStop};
+
+    my @with = grep { grep { ($_->{command} // '') eq $cmd } @{ $_->{hooks} || [] } } @$grp;
+    is(scalar @with, 1, 'the command is registered exactly once');
+    is($with[0]{matcher}, 'agent-one|agent-two',
+       'the emitted matcher is the WIDENED one, not the stale single name');
+    ok(!grep({ ($_->{matcher} // '') eq 'agent-one' } @$grp),
+       'the stale single-name group is gone');
+
+    # Idempotence: a second run must not re-add or re-widen.
+    run_helper($tmp);
+    my $n = grep { ($_->{command} // '') eq $cmd }
+            map { @{ $_->{hooks} || [] } } @{ read_settings($tmp)->{hooks}{SubagentStop} };
+    is($n, 1, 're-run dedupes on (command, matcher) — still exactly one');
+};
+
+# ----- TC-18: registrations of removed scripts are pruned -------------------
+subtest 'TC-18: dead CWF hook registrations pruned from hooks AND allow' => sub {
+    plan tests => 5;
+    my $tmp = build_fixture(manifest => standard_manifest());
+    my $gone = '.cwf/scripts/hooks/renamed-away';
+    my $gone_cmd = "\${CLAUDE_PROJECT_DIR}/$gone";
+
+    write_settings($tmp, {
+        hooks => { SubagentStop => [
+            { matcher => 'old-matcher',
+              hooks   => [ { type => 'command', command => $gone_cmd, timeout => 5 } ] },
+        ] },
+        permissions => { allow => [
+            "Bash($gone)",
+            'Bash(.cwf/scripts/hooks/a-hook)',      # still exists — must survive
+            'Bash(some-third-party-tool:*)',        # not ours — must survive
+        ] },
+    });
+
+    my ($exit) = run_helper($tmp);
+    is($exit, 0, 'exit 0');
+    my $s = read_settings($tmp);
+
+    my $still = grep { ($_->{command} // '') eq $gone_cmd }
+                map { @{ $_->{hooks} || [] } } @{ $s->{hooks}{SubagentStop} || [] };
+    is($still, 0, 'hooks entry for the removed script is gone');
+    ok(!grep({ $_ eq "Bash($gone)" } @{ $s->{permissions}{allow} }),
+       'permissions.allow entry for the removed script is gone (merge_allow never pruned)');
+    ok(scalar(grep { $_ eq 'Bash(some-third-party-tool:*)' } @{ $s->{permissions}{allow} }),
+       'unrelated third-party allow entry untouched');
+    ok(scalar(grep { $_ eq 'Bash(.cwf/scripts/hooks/a-hook)' } @{ $s->{permissions}{allow} }),
+       'allow entry for a CWF hook that still exists is untouched');
+};
+
 done_testing();
