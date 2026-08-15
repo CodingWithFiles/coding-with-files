@@ -113,13 +113,28 @@ Reads the `.out` only on demand. A launched reviewer whose result lacks a
 well-formed `disposition:` line is recorded `error` (the same absent-disposition
 rule as the security review) — broken must never read as clean.
 
+Capture also has a second path: when the Agent call returns asynchronously,
+PostToolUse sees only the launch stub and
+`.cwf/scripts/hooks/subagentstop-changeset-review-capture` writes the report
+instead. `best-practice` is one of the five matched reviewer names, so its
+report is captured on both paths. The async path cannot redact the
+parent-visible result, so the exec SKILL falls back to `--dir` discovery there.
+
 The `--dir` discovery-mode fallback and the single-file stdin form both remain
 available and route through the same `security-review-classify` parser:
 
 ```
-.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase>
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase> --expect <r1,r2,...>
 .cwf/scripts/command-helpers/security-review-classify < <subagent-output-file>
 ```
+
+The exec SKILLs **do** pass `--expect` here, and include `best-practice` in it
+whenever the best-practice reviewer was launched — it is mandatory in discovery
+mode. Its purpose is exactly this reviewer's failure mode: without it, a
+best-practice report that no hook captured is an absent line, which cannot be
+told apart from the (common and legitimate) case where no bp agent was launched
+at all. With it, the uncaptured case prints `missing: best-practice` and is
+recorded `**State**: capture-absent`.
 
 One canonical token (`no findings` | `findings` | `error`) results. `error` is
 the conservative default for an absent, malformed, or duplicated verdict, and

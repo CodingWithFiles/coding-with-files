@@ -1,0 +1,197 @@
+#!/usr/bin/env perl
+#
+# subagentstop-changeset-review-capture — SubagentStop event hook for CWF
+#
+# Two jobs, deliberately in one hook because both need the same stop payload:
+#
+#   1. CAPTURE (Task 239, all five changeset reviewers). Writes the reviewer's
+#      full report verbatim to <scratch>/<reviewer>-review-output-<phase>.out.
+#      This is the ONLY capture path that works for a backgrounded reviewer: the
+#      Task 234 PostToolUse interceptor fires on the Agent tool call, which for
+#      an async launch returns an `async_launched` stub carrying no report, so
+#      it correctly declines to classify and nothing is ever written. The report
+#      arrives later, out of band, and SubagentStop is where it becomes visible
+#      to a hook. Confirmed by probe (Task 239 f-implementation-exec): the event
+#      DOES fire for a backgrounded subagent, and `agent_type` carries the same
+#      string the launcher passed as `subagent_type`.
+#
+#   2. BLOCK (Task 162, security reviewer ONLY). If the deterministic classifier
+#      cleanly reports `error` (no valid `cwf-review` block) and this is not
+#      already a re-emit loop, return {"decision":"block"} to force a re-emit.
+#
+# The two are INDEPENDENT and must stay so. Capture runs on every matched stop;
+# only the block decision consults stop_hook_active, the message's classification
+# and the reviewer's identity. Putting capture below the `stop_hook_active`
+# early return would mean a re-emitted report — the corrected one — was never
+# captured, so the file on disk would be the verdict-less first attempt.
+# "Last stop wins" is the intended semantics: the re-emit overwrites.
+#
+# Registration directives (read by cwf-claude-settings-merge):
+# cwf-hook-event: SubagentStop
+# cwf-hook-matcher: cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset
+#
+# The matcher is ROUTING, not validation — it decides which stops reach this
+# hook, and a registration can drift from this file. `agent_type` is therefore
+# re-validated in-file against the CWF::Common roster before any path is formed.
+#
+# FAIL-OPEN INVARIANT (security-critical): this hook must never trap the
+# subagent. The whole body runs in eval; on malformed stdin, a missing message,
+# an unreachable/failed classifier, a re-emit loop (stop_hook_active), an
+# unusable run marker, a failed write, or any exception, it ALLOWS the stop
+# (empty stdout) and leaves the SKILL-side classifier as the authority. It
+# blocks ONLY on an affirmative `error` verdict from a cleanly-run classifier
+# for the security reviewer. It never blocks on its own failure, and never lets
+# a verdict-less response through as a non-error state.
+#
+# Must always exit 0 — a non-zero exit surfaces an error to the user.
+
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use Fcntl ();
+use JSON::PP;
+use CWF::SecurityReview qw(classify_message);
+use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::Common qw(scratch_parent scratch_dir reviewer_from_agent_type
+                   review_report_path append_diagnostic);
+
+# The reviewer whose stop the block decision applies to. Widening the matcher
+# widened what this hook SEES; it deliberately did not widen what it blocks.
+# The other four reviewers are advisory — a missing verdict from one is recorded
+# by the SKILL-side classifier, never forced.
+my $BLOCKING_AGENT_TYPE = 'cwf-security-reviewer-changeset';
+
+# Diagnostics live OUTSIDE the scratch tree, so the run-boundary sweep in
+# security-review-changeset can never eat the record of why a capture failed.
+my $DIAG_LOG = "$FindBin::Bin/../../changeset-review-capture.log";
+
+# Fixed re-emit instruction. A literal — never interpolates stdin-derived data
+# into harness-visible output (the JSON is built via JSON::PP->encode, not
+# string concatenation).
+my $REEMIT_REASON =
+    "Your previous response did not end with a valid cwf-review verdict block. "
+  . "Re-run the review and finish your response with exactly one fenced block:\n\n"
+  . "```cwf-review\nstate: <no findings|findings|error>\n```\n\n"
+  . "Replace <…> with one of the literal tokens: no findings, findings, error.";
+
+# Read the run marker written by security-review-changeset at the start of the
+# MAP. Returns ($task, $phase) or () if the marker is absent or unusable.
+#
+# Every field is validated: the marker sits at a predictable path under
+# world-writable /tmp, so it is treated as untrusted input even though CWF
+# writes it. An unusable marker is a fail-open no-op, never a guessed default —
+# guessing a phase would write a report under the wrong name and the
+# reconciliation would then read a stale file as this run's result.
+sub read_run_marker {
+    my ($parent) = @_;
+    my $marker = "$parent/changeset-review-run";
+    # O_NOFOLLOW, not a -l test then open: an `-l` check followed by `open` is
+    # check-then-use — a same-uid process can swap the marker for a symlink in
+    # the gap. The kernel refuses the symlink atomically instead. This matches
+    # the marker's own writer in security-review-changeset and append_diagnostic;
+    # a -l test here would have made the reader the odd one out.
+    sysopen(my $fh, $marker, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW()) or return ();
+    binmode($fh, ':encoding(UTF-8)') or return ();
+    my %kv;
+    while (my $line = <$fh>) {
+        chomp $line;
+        $kv{$1} = $2 if $line =~ /\A([a-z]+)=(.*)\z/a;
+    }
+    close $fh;
+    my ($task, $phase) = @kv{qw(task phase)};
+    return () unless defined $task && $task =~ /\A[0-9]+(?:\.[0-9]+)*\z/a;
+    return () unless defined $phase && $phase =~ /\A(?:implementation|testing)-exec\z/a;
+    return ($task, $phase);
+}
+
+# Capture the report. Returns nothing; every failure is swallowed after leaving
+# a diagnostics line, because a die here would skip the block decision below and
+# surface a hook error on every reviewer stop.
+sub capture_report {
+    my ($agent_type, $msg) = @_;
+
+    my $reviewer = reviewer_from_agent_type($agent_type);
+    unless (defined $reviewer) {
+        # Not one of the five. No diagnostics line: the matcher routes other
+        # subagents here only if a registration has drifted, and logging every
+        # unrelated subagent stop would make the log useless.
+        return;
+    }
+
+    my ($parent, $perr) = scratch_parent();
+    unless (defined $parent) {
+        append_diagnostic($DIAG_LOG, "capture skipped: scratch parent unavailable ($perr) for $reviewer");
+        return;
+    }
+
+    my ($task, $phase) = read_run_marker($parent);
+    unless (defined $task) {
+        append_diagnostic($DIAG_LOG,
+            "capture skipped: no usable run marker at $parent/changeset-review-run for $reviewer");
+        return;
+    }
+
+    # scratch_dir re-validates the task number and applies the two-level
+    # symlink-attack guard on a freshly-formed path.
+    my ($scratch, $serr) = scratch_dir($task);
+    unless (defined $scratch) {
+        append_diagnostic($DIAG_LOG, "capture skipped: scratch unavailable ($serr) for $reviewer task $task");
+        return;
+    }
+
+    my $target = review_report_path($scratch, $reviewer, $phase);
+    unless (defined $target) {
+        append_diagnostic($DIAG_LOG, "capture skipped: no path formed for $reviewer phase $phase");
+        return;
+    }
+
+    # atomic_write_text writes :raw and DIES on failure, so encode to UTF-8
+    # octets first and wrap the call. Its same-dir temp + rename REPLACES a
+    # pre-planted symlink rather than writing through it, and overwrites the
+    # previous stop's report — which is what makes "last stop wins" true.
+    my $octets = $msg;
+    utf8::encode($octets) if utf8::is_utf8($octets);
+    eval { atomic_write_text($target, $octets, mode => 0600); 1 }
+        or append_diagnostic($DIAG_LOG, "capture failed: cannot write $target for $reviewer");
+    return;
+}
+
+my $decision;   # undef => allow the stop; defined => block-JSON to emit
+eval {
+    my $raw = do { local $/; <STDIN> };
+    return unless defined $raw && length $raw;
+
+    my $data = JSON::PP->new->decode($raw);
+    return unless ref $data eq 'HASH';
+
+    my $msg = $data->{last_assistant_message};
+    return unless defined $msg && !ref $msg;    # no usable message → nothing to capture or judge
+
+    my $agent_type = $data->{agent_type};
+
+    # --- 1. CAPTURE — runs on EVERY matched stop -------------------------
+    # Deliberately above every block-path gate. A re-emit (stop_hook_active)
+    # carries the CORRECTED report; capturing it is the whole point.
+    capture_report($agent_type, $msg);
+
+    # --- 2. BLOCK — security reviewer only, first stop only --------------
+    return unless defined $agent_type && !ref $agent_type
+              && $agent_type eq $BLOCKING_AGENT_TYPE;
+    return if $data->{stop_hook_active};        # already looping → allow
+
+    my $token = classify_message($msg);
+    return unless defined $token;               # classifier failed → fail-open
+    return unless $token eq 'error';            # valid verdict → allow
+
+    # Affirmative: a cleanly-run classifier reports no valid verdict block,
+    # and this is the first stop. Block to force a re-emit.
+    $decision = JSON::PP->new->canonical->encode({
+        decision => 'block',
+        reason   => $REEMIT_REASON,
+    });
+};
+
+print "$decision\n" if defined $decision;
+exit 0;

@@ -40,6 +40,11 @@ sub run_hook {
     my $so  = "$dir/.stdout";
     open(my $fh, '>:raw', $in) or die $!;
     print $fh $stdin; close $fh;
+    # The hook `use`s CWF::Common (Task 239) but is installed alone under the
+    # tempdir, so its FindBin-relative lib dir does not exist there. Put the real
+    # .cwf/lib on PERL5LIB, exactly as pretooluse-planning-write-guard.t does.
+    local $ENV{PERL5LIB} =
+        "$REPO/.cwf/lib" . (defined $ENV{PERL5LIB} ? ":$ENV{PERL5LIB}" : '');
     my $rc = system("$hook <'$in' >'$so' 2>/dev/null");
     open(my $oh, '<:raw', $so) or die $!;
     my $out = do { local $/; <$oh> }; close $oh;

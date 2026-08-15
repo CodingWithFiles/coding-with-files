@@ -95,7 +95,8 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(check_perl5opt scratch_dir scratch_fail_hint);
+use Errno ();
+use CWF::Common qw(check_perl5opt scratch_dir scratch_fail_hint scratch_parent);
 use CWF::TaskPath qw(parse_branch resolve_num);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 
@@ -289,6 +290,73 @@ unless (defined $scratch) {
     warn "$PROG: scratch unavailable ($kind)" . ($hint ? ": $hint" : '') . "\n";   # not_a_repo|bad_num|symlink_parent|mkdir_failed
     exit 1;
 }
+
+# --- Run boundary (Task 239) ------------------------------------------------
+# This script is the one thing that runs exactly once per changeset-review MAP,
+# so it owns the run boundary. Two jobs, both here:
+#
+#   1. Sweep the previous run's reports for THIS phase. Without it, a reviewer
+#      that fails to produce a report leaves the prior run's file in place and
+#      the reconciliation reads a stale success as a fresh one.
+#   2. Write the run marker naming this task and phase, so the SubagentStop
+#      capture hook can derive its write target. The hook sees only the stop
+#      payload — no task number, no phase — so something must record them, and
+#      a marker written by the run's own opening move is that something.
+#
+# Stated limitation: last-run-wins. Two concurrent exec MAPs in one checkout
+# would interleave markers. CWF runs one exec phase per checkout at a time.
+#
+# The sweep is deliberately NARROW — only `<reviewer>-review-output-<phase>.out`
+# for this exact phase. It must not touch the other phase's reports, the
+# changeset .out itself, or the diagnostics log. `readdir` rather than `glob`:
+# glob word-splits on whitespace (csh semantics), and this is a deleter.
+{
+    opendir(my $dh, $scratch) or do {
+        warn "$PROG: cannot read scratch dir $scratch: $!\n";
+        exit 1;
+    };
+    my @stale = grep { /\A[a-z-]+-review-output-\Q$opt{wf_step}\E\.out\z/a } readdir $dh;
+    closedir $dh;
+    for my $name (@stale) {
+        next if -l "$scratch/$name";        # never unlink through a planted symlink
+        next if unlink "$scratch/$name";
+        next if $!{ENOENT};                 # already gone — the desired end state
+        warn "$PROG: cannot remove stale report $scratch/$name: $!\n";
+        exit 1;                             # any other errno: do not proceed as if swept
+    }
+}
+
+# The marker lives in the scratch PARENT, not the task leaf: the hook knows
+# neither the task number nor the phase, so it cannot form the leaf path to look
+# in. scratch_dir() above has already forced the 0700 creation of the base and
+# parent with the symlink-attack guard — scratch_parent() is pure string
+# arithmetic with no filesystem defences, and $SCRATCH_BASE sits under
+# world-writable /tmp, so the ordering here is load-bearing.
+{
+    my ($parent, $perr) = scratch_parent();
+    unless (defined $parent) {
+        warn "$PROG: scratch parent unavailable ($perr)\n";
+        exit 1;
+    }
+    my $marker = "$parent/changeset-review-run";
+    # atomic_write_text, not a hand-rolled sysopen: this script already uses it
+    # for both .out files below, and its same-dir temp + rename REPLACES a
+    # pre-planted symlink rather than writing through one — the same defence
+    # O_NOFOLLOW gives, plus atomicity a sysopen+print cannot. That last part is
+    # what decides it: a partial write here leaves a truncated marker that the
+    # hook's reader would then parse, so the marker must appear whole or not at
+    # all. Mode 0600 is carried through.
+    eval {
+        atomic_write_text($marker, "task=$task_num\nphase=$opt{wf_step}\n", mode => 0600);
+        1;
+    } or do {
+        my $e = $@ || 'unknown error';
+        chomp $e;
+        warn "$PROG: cannot write run marker $marker: $e\n";
+        exit 1;
+    };
+}
+
 my $out = "$scratch/security-review-changeset-$opt{wf_step}.out";
 
 # Unified path for empty and non-empty changesets: compute the diff ('' when no

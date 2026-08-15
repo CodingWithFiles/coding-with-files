@@ -85,22 +85,35 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 - security: `subagent_type="cwf-security-reviewer-changeset"`, `{wf_step}` = `"testing-exec"`, `{changeset_file}`.
 - best-practice: `subagent_type="cwf-best-practice-reviewer-changeset"`, `{wf_step}` = `"testing-exec"`, `{changeset_file}`, `{bp_context_file}`.
 
-**Classify + record**: each reviewer's verdict is captured **for you** by the PostToolUse interceptor hook (`.cwf/scripts/hooks/posttooluse-changeset-review-capture`) — you run **no** classify/write shell command on the happy path. When each `cwf-*-reviewer-changeset` Agent call returns, the hook writes the reviewer's full report verbatim to `<scratch>/<reviewer>-review-output-testing-exec.out` and **replaces the parent-visible result** with exactly two lines:
+**Classify + record**: each reviewer's report is captured **for you** by a hook — you run **no** classify/write shell command on the happy path. Which hook depends on how the Agent call returned:
+
+- **Synchronous return** — `.cwf/scripts/hooks/posttooluse-changeset-review-capture` (PostToolUse) writes the report and redacts the parent-visible result to the two-line shape below.
+- **Async return** — when the Agent call returns an `async_launched` stub and the report arrives later as a task notification, PostToolUse sees no report to capture. `.cwf/scripts/hooks/subagentstop-changeset-review-capture` (SubagentStop) writes the same `.out` from the subagent's own stop event instead. It **cannot** redact the parent-visible result — SubagentStop has no `updatedToolOutput` — so on this path you will see the reviewer's full report rather than two lines. That is expected, not a failure; use the Fallback below.
+
+Both hooks write to the same path, `<scratch>/<reviewer>-review-output-testing-exec.out`. The redacted shape is exactly two lines:
 
 ```
 disposition: <no findings|findings|error>
 report: <abs-path>
 ```
 
-For each reviewer you launched, read those two lines and record `**State**: <disposition>` above a pointer to the `report:` path (`security` → `## Security Review`, `best-practice` → `## Best-Practice Review`). **Do NOT inline the full report** — Read the `.out` only if you need the reviewer's reasoning. The disposition read is **exact-shape**: only a result that is exactly one `disposition: <token>` line (token ∈ {`no findings`, `findings`, `error`}) plus one `report: <path>` line counts. **Any launched reviewer whose result lacks a well-formed `disposition:` line** — hook not honoured, tool-level Agent failure, leaked/partial result — **is recorded `**State**: error`**, never `no findings`, never silently dropped.
+For each reviewer you launched, read those two lines and record `**State**: <disposition>` above a pointer to the `report:` path (`security` → `## Security Review`, `best-practice` → `## Best-Practice Review`). **Do NOT inline the full report** — Read the `.out` only if you need the reviewer's reasoning. The disposition read is **exact-shape**: only a result that is exactly one `disposition: <token>` line (token ∈ {`no findings`, `findings`, `error`}) plus one `report: <path>` line counts.
 
-**Fallback (only if the redaction is not in effect** — a returned result is the full report rather than the two-line shape): the hook still wrote each `.out`, so classify them all in ONE invocation — no shell loop, no `< <file>` redirect (this single literal argv matches the allowlist and raises no prompt):
+**On the synchronous path**, any launched reviewer whose result lacks a well-formed `disposition:` line — hook not honoured, tool-level Agent failure, leaked/partial result — **is recorded `**State**: error`**, never `no findings`, never silently dropped. **On the async path this rule does not apply**: SubagentStop cannot redact, so a full report *is* the expected shape there and is not an error — use the Fallback below.
+
+**Fallback (whenever a returned result is the full report rather than the two-line shape** — the async path always, and any case where PostToolUse redaction was not honoured): the SubagentStop hook still wrote each `.out`, so classify them all in ONE invocation — no shell loop, no `< <file>` redirect (this single literal argv matches the allowlist and raises no prompt). Pass `--expect` naming **exactly the reviewers you launched**, comma-separated, so a report that was never written is reported rather than inferred from an absent line:
 
 ```
-.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase testing-exec
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase testing-exec --expect <r1,r2,...>
 ```
 
-It prints one `<reviewer>: <token>` line per discovered `.out`; map each prefix to its heading as above. The helper is the sole classifier — do NOT apply any prose/heuristic rule. A reviewer you launched whose line is absent is recorded `error`.
+`<r1,r2,...>` is **the reviewers the Prep actually selected**, not both by default — a bp agent is legitimately not launched on a zero-count or failed resolve. Naming a reviewer that never launched produces a spurious `missing:` line and a `capture-absent` state over a section already correctly recorded, which is how a new state gets learned as noise and then ignored.
+
+It prints one `<reviewer>: <token>` line per discovered `.out`, then one `missing: <reviewer>` line for each expected reviewer whose `.out` is absent. Map each `<reviewer>:` prefix to its heading as above and record `**State**: <token>`; record `**State**: capture-absent` for each `missing:` line, naming the reviewer and noting that neither hook wrote its report. The helper is the sole classifier — do NOT apply any prose/heuristic rule, and do NOT read an absent report as `no findings`.
+
+**A non-zero exit stops the line**: exit 1 is a usage error (bad or absent `--expect`), not "no reports found". Fix the invocation and re-run; never proceed as though the reviewers were clean.
+
+**Catch-all — a launched reviewer in neither list is `error`.** The two rules above cover the two line shapes the helper emits. A reviewer you launched that appears in *neither* — no `<reviewer>:` line and no `missing:` line — has no disposition at all, which can happen if stdout was truncated or its name was left out of `--expect`. Record it `**State**: error`, never `no findings`. Absence of evidence is never evidence of a clean review.
 
 Do NOT block on `findings` from either reviewer. Surface them; the user decides whether to fix-and-re-run or accept-and-record before Step 9.
 

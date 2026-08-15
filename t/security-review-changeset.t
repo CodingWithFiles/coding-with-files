@@ -57,7 +57,9 @@ sub git_capture {
 sub make_synthetic_repo {
     my (%opt) = @_;
     my $base = tempdir(CLEANUP => 1);
-    my $repo = "$base/repo";
+    # dir_suffix (Task 239) lets a case put awkward characters — notably a space
+    # — into the repo path, which propagates into the dashified scratch path.
+    my $repo = "$base/" . ($opt{dir_suffix} // 'repo');
     make_path($repo);
 
     # Initialise with --initial-branch=main so we have a deterministic trunk.
@@ -2151,6 +2153,143 @@ subtest 'TC-223-6: present-0 doc line vs absent doc line are distinguishable' =>
     is($rcb, 2, '(b) exit 2');
     is(doc_out_path($ob), undef,
        '(b) unconfigured base-path → NO doc line (docs not separable, not mislabelled "no docs")');
+};
+
+#==============================================================================
+# Run boundary: marker + stale-report sweep (Task 239)
+#==============================================================================
+
+# Given a reported .out path, return its scratch leaf and parent.
+sub scratch_of {
+    my ($p) = @_;
+    (my $leaf   = $p)    =~ s{/[^/]+$}{};
+    (my $parent = $leaf) =~ s{/[^/]+$}{};
+    return ($leaf, $parent);
+}
+
+sub touch_report {
+    my ($leaf, $name, $body) = @_;
+    open my $fh, '>', "$leaf/$name" or die "touch $leaf/$name: $!";
+    print $fh ($body // "stale\n");
+    close $fh;
+    return "$leaf/$name";
+}
+
+# ----- TC-8: the run marker is written with the run ------------------------
+subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run' => sub {
+    my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
+    make_path("$repo/.cwf/scripts");
+    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
+    print $fh "#!/usr/bin/perl\nprint 'x';\n";
+    close $fh;
+    git_in($repo, 'add', '.cwf/scripts/foo');
+    git_in($repo, 'commit', '-q', '-m', 'foo');
+
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'helper exits 0');
+    my $p = out_path($out);
+    my ($leaf, $parent) = scratch_of($p);
+    my $marker = "$parent/changeset-review-run";
+    push @CLEANUP_OUT, $marker;   # so the parent rmdir in END still succeeds
+
+    ok(-f $marker, 'run marker exists in the scratch PARENT (where the hook looks)');
+    is(((stat($marker))[2] & 07777), 0600, 'marker mode is 0600');
+    my $body = do { open my $m, '<', $marker or die; local $/; <$m> };
+    like($body, qr/^task=\d+(?:\.\d+)*$/m, 'marker carries a task token');
+    like($body, qr/^phase=implementation-exec$/m, 'marker carries the phase token');
+
+    # A second run for another phase REPLACES it (last-run-wins). The writer uses
+    # atomic_write_text, so replacement is a same-dir temp + rename — the marker
+    # is never observable half-written, which matters because the hook parses it.
+    my ($out2, $err2, $rc2) = run_helper($repo, '--wf-step=testing-exec');
+    is($rc2, 0, 'second run exits 0');
+    my $body2 = do { open my $m, '<', $marker or die; local $/; <$m> };
+    like($body2, qr/^phase=testing-exec$/m, 'marker replaced, not appended');
+    unlike($body2, qr/implementation-exec/, 'no residue of the previous phase');
+};
+
+# ----- TC-9/TC-10: stale reports for THIS phase are swept ------------------
+subtest 'TC-9/TC-10: stale reports for the phase swept; other phase and log kept' => sub {
+    my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
+    make_path("$repo/.cwf/scripts");
+    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
+    print $fh "#!/usr/bin/perl\nprint 'x';\n";
+    close $fh;
+    git_in($repo, 'add', '.cwf/scripts/foo');
+    git_in($repo, 'commit', '-q', '-m', 'foo');
+
+    # First run creates the leaf; plant stale reports into it.
+    my ($out0) = run_helper($repo);
+    my $p0 = out_path($out0);
+    my ($leaf, $parent) = scratch_of($p0);
+    push @CLEANUP_OUT, "$parent/changeset-review-run";
+
+    my @stale = map { touch_report($leaf, "$_-review-output-implementation-exec.out") }
+                qw(security improvements robustness);
+    my $other = touch_report($leaf, 'security-review-output-testing-exec.out');
+    my $keep  = touch_report($leaf, 'not-a-report.txt');
+    push @CLEANUP_OUT, $other, $keep;
+
+    my ($out1, $err1, $rc1) = run_helper($repo);
+    is($rc1, 0, 'helper exits 0');
+    is(scalar(grep { -e $_ } @stale), 0,
+       'TC-9: every stale report for THIS phase is gone');
+    ok(-e $other, 'TC-9: the other phase\'s report is untouched');
+    ok(-e $keep,  'TC-9: a non-report file in the same dir is untouched');
+    ok(-e $p0,    'TC-9: the changeset .out itself is not swept');
+};
+
+# TC-10 is the space-in-path case: the sweep must use readdir, not glob (which
+# word-splits on whitespace). make_synthetic_repo controls the repo path, and the
+# scratch path is derived from it, so a space in the repo dir puts a space in the
+# dashified scratch path.
+subtest 'TC-10: sweep works when the scratch path contains a space' => sub {
+    my ($repo) = make_synthetic_repo(baseline => '__MAIN__', dir_suffix => 'has space');
+    make_path("$repo/.cwf/scripts");
+    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
+    print $fh "#!/usr/bin/perl\nprint 'x';\n";
+    close $fh;
+    git_in($repo, 'add', '.cwf/scripts/foo');
+    git_in($repo, 'commit', '-q', '-m', 'foo');
+
+    my ($out0, $err0, $rc0) = run_helper($repo);
+  SKIP: {
+        skip 'fixture does not support a space in the repo path', 2 unless $rc0 == 0;
+        my $p0 = out_path($out0);
+        my ($leaf, $parent) = scratch_of($p0);
+        push @CLEANUP_OUT, "$parent/changeset-review-run";
+        my $stale = touch_report($leaf, 'security-review-output-implementation-exec.out');
+        like($leaf, qr/ /, 'the scratch path really does contain a space');
+        my ($out1, $err1, $rc1) = run_helper($repo);
+        ok(!-e $stale, 'stale report removed despite the space (readdir, not glob)');
+    }
+};
+
+# ----- TC-11: a non-ENOENT unlink failure is loud --------------------------
+subtest 'TC-11: unlink failure other than ENOENT is fatal, not silently swept' => sub {
+    SKIP: {
+        skip 'running as root: a read-only dir does not deny unlink', 2 if $> == 0;
+        my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
+        make_path("$repo/.cwf/scripts");
+        open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
+        print $fh "#!/usr/bin/perl\nprint 'x';\n";
+        close $fh;
+        git_in($repo, 'add', '.cwf/scripts/foo');
+        git_in($repo, 'commit', '-q', '-m', 'foo');
+
+        my ($out0) = run_helper($repo);
+        my $p0 = out_path($out0);
+        my ($leaf, $parent) = scratch_of($p0);
+        push @CLEANUP_OUT, "$parent/changeset-review-run";
+        touch_report($leaf, 'security-review-output-implementation-exec.out');
+
+        chmod 0500, $leaf;    # readable + traversable, but no unlink
+        my ($out1, $err1, $rc1) = run_helper($repo);
+        chmod 0700, $leaf;    # restore so END cleanup can proceed
+
+        is($rc1, 1, 'helper exits 1 rather than proceeding as if swept');
+        like($err1, qr/cannot remove stale report/, 'stderr names the failure');
+    }
 };
 
 done_testing();

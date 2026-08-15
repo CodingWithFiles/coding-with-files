@@ -40,11 +40,34 @@ sub writef {
 }
 
 # Run the classifier in discovery mode. Returns ($stdout, $stderr, $exit).
+#
+# $expect (Task 239) is the --expect roster. It is REQUIRED by the helper, so
+# when a caller does not supply one this derives it from the reports actually
+# present — which yields no `missing:` lines and therefore preserves the exact
+# stdout the pre-239 classification cases assert. Cases that are ABOUT the
+# reconciliation pass an explicit roster; cases about classification do not.
 sub discover {
-    my ($dir, $phase) = @_;
+    my ($dir, $phase, $expect) = @_;
+    unless (defined $expect) {
+        opendir(my $dh, $dir) or die "opendir $dir: $!";
+        # Mirror the helper's own filter (regular, non-symlink), so a fixture
+        # that deliberately plants a symlink or subdir does not land in the
+        # derived roster and produce a spurious `missing:` line.
+        my @who = sort
+                  grep { defined }
+                  map  { /^(.+)-review-output-\Q$phase\E\.out$/
+                             && -f "$dir/$_" && ! -l "$dir/$_" ? $1 : undef }
+                  readdir $dh;
+        closedir $dh;
+        $expect = join ',', @who;
+        # No reports at all: pass a roster naming nobody who could be missing is
+        # impossible (the flag requires a name), so use a placeholder and let the
+        # caller assert on the classification lines rather than raw emptiness.
+        $expect = 'nobody' unless length $expect;
+    }
     my ($efh, $epath) = tempfile(UNLINK => 1);
     close $efh;
-    my $out = `'$HELPER' --dir '$dir' --phase '$phase' 2>'$epath'`;
+    my $out = `'$HELPER' --dir '$dir' --phase '$phase' --expect '$expect' 2>'$epath'`;
     my $exit = $? >> 8;
     open my $e, '<', $epath or die "read stderr: $!";
     my $err = do { local $/; <$e> };
@@ -193,12 +216,18 @@ sub block {
        'TC-D2: other-phase and -changeset- files contribute nothing');
 }
 
-# ----- TC-D3: zero matches — empty stdout, stderr warning, exit 0 ----------
+# ----- TC-D3: zero matches — no classification lines, stderr warning, exit 0 -
+# Task 239 changed what "nothing matched" looks like on stdout: with --expect now
+# mandatory, a zero-match run reports each expected reviewer as `missing:` rather
+# than printing nothing. Silence is exactly what this task removed, so the
+# assertion is on the absence of CLASSIFICATION lines, not on empty output.
 {
     my $dir = tempdir(CLEANUP => 1);
     writef("$dir/unrelated.txt", "noise\n");
     my ($out, $err, $exit) = discover($dir, 'implementation-exec');
-    is($out, '', 'TC-D3: empty stdout when nothing matches');
+    is(scalar(grep { !/^missing: / && /\S/ } split /\n/, $out), 0,
+       'TC-D3: no classification lines when nothing matches');
+    is($out, "missing: nobody\n", 'TC-D3: the expected reviewer is reported missing');
     like($err,
          qr/\[CWF\] WARNING:.*no \*-review-output-implementation-exec\.out files/,
          'TC-D3: stderr warning names dir and phase');
@@ -247,6 +276,119 @@ sub block {
     is($? >> 8, 1, 'TC-D6b: --phase without --dir -> exit 1');
     `'$HELPER' --bogus 2>/dev/null`;
     is($? >> 8, 1, 'TC-D6c: unknown flag -> exit 1');
+}
+
+#==============================================================================
+# --expect / reconciliation (Task 239)
+#==============================================================================
+
+# Run with an explicit argv, bypassing discover()'s roster derivation.
+# Returns ($stdout, $stderr, $exit).
+sub run_argv {
+    my (@args) = @_;
+    my ($efh, $epath) = tempfile(UNLINK => 1);
+    close $efh;
+    my $cmd = join ' ', map { "'$_'" } ($HELPER, @args);
+    my $out = `$cmd 2>'$epath'`;
+    my $exit = $? >> 8;
+    open my $e, '<', $epath or die $!;
+    my $err = do { local $/; <$e> };
+    close $e;
+    return ($out // '', $err // '', $exit);
+}
+
+# ----- TC-12: shortfall is reported ---------------------------------------
+{
+    my $dir = tempdir(CLEANUP => 1);
+    writef("$dir/security-review-output-implementation-exec.out",     block('no findings'));
+    writef("$dir/improvements-review-output-implementation-exec.out", block('findings'));
+    writef("$dir/robustness-review-output-implementation-exec.out",   block('no findings'));
+
+    my ($out, $err, $exit) = discover($dir, 'implementation-exec',
+        'best-practice,improvements,misalignment,robustness,security');
+    is($exit, 0, 'TC-12: exit 0 — the lines are the signal, not the exit code');
+    my @lines = split /\n/, $out;
+    is_deeply([grep { /^missing: / } @lines],
+              ['missing: best-practice', 'missing: misalignment'],
+              'TC-12: one missing: line per expected reviewer with no report');
+    is(scalar(grep { /^(security|improvements|robustness): / } @lines), 3,
+       'TC-12: the three present reviewers still classify normally');
+}
+
+# ----- TC-13: --expect is mandatory in discovery mode ---------------------
+{
+    my $dir = tempdir(CLEANUP => 1);
+    writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
+    my ($out, $err, $exit) = run_argv('--dir', $dir, '--phase', 'implementation-exec');
+    is($exit, 1, 'TC-13: exit 1 without --expect');
+    is($out, '', 'TC-13: no token lines — NOT a silent revert to the old behaviour');
+    like($err, qr/--expect is required/, 'TC-13: names the missing flag');
+    like($err, qr/Usage:/, 'TC-13: usage on stderr');
+}
+
+# ----- TC-14: --expect grammar --------------------------------------------
+{
+    my $dir = tempdir(CLEANUP => 1);
+    writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
+
+    my ($o1, $e1, $x1) = run_argv('--dir', $dir, '--phase', 'implementation-exec',
+                                  '--expect=security,improvements');
+    is($x1, 0, 'TC-14: --expect=a,b accepted');
+    like($o1, qr/^missing: improvements$/m, 'TC-14: =form reconciles');
+
+    my ($o2, $e2, $x2) = run_argv('--dir', $dir, '--phase', 'implementation-exec',
+                                  '--expect', 'security,improvements');
+    is($x2, 0, 'TC-14: --expect a,b (separate argv) accepted');
+    like($o2, qr/^missing: improvements$/m, 'TC-14: separate-argv form reconciles');
+
+    for my $bad ('a,,b', 'a,', 'sec urity', 'sec/urity', '../etc', 'Security') {
+        my ($o, $e, $x) = run_argv('--dir', $dir, '--phase', 'implementation-exec',
+                                   "--expect=$bad");
+        is($x, 1, "TC-14: '$bad' rejected");
+        is($o, '', "TC-14: '$bad' forms no output");
+    }
+
+    my ($o3, $e3, $x3) = run_argv('--dir', $dir, '--phase', 'implementation-exec', '--expect');
+    is($x3, 1, 'TC-14: --expect with no value is a usage error');
+}
+
+# ----- TC-15: usage() names --expect --------------------------------------
+{
+    my ($out, $err, $exit) = run_argv('--help');
+    is($exit, 0, 'TC-15: --help exits 0');
+    like($out, qr/--expect/, 'TC-15: help names --expect (interface and help cannot drift)');
+}
+
+# ----- TC-16: stdin mode is unchanged, and rejects --expect ---------------
+{
+    my ($tok, $exit) = classify(block('findings'));
+    is($tok, 'findings', 'TC-16: stdin mode unchanged (regression)');
+    is($exit, 0, 'TC-16: stdin mode exit 0');
+
+    my ($o, $e, $x) = run_argv('--expect=security');
+    is($x, 1, 'TC-16: --expect without --dir is a usage error');
+}
+
+# ----- TC-17: an unreadable --dir still reconciles -------------------------
+# The opendir-failure branch is the one input where NOTHING can be read, so it
+# is where silence is most dangerous: the caller keys on printed lines and on a
+# non-zero exit, and a bare `exit 0` with empty stdout gives it neither. Every
+# expected reviewer must still be reported missing.
+{
+    my $gone = tempdir(CLEANUP => 1) . '/no-such-dir';
+    ok(! -e $gone, 'TC-17: precondition — dir does not exist');
+
+    my ($o, $e, $x) = run_argv('--dir', $gone, '--phase', 'implementation-exec',
+                               '--expect', 'security,improvements,robustness');
+
+    is($x, 0, 'TC-17: exit stays 0 (shortfall is a reportable state, not a usage error)');
+    like($e, qr/cannot open dir/, 'TC-17: the failure itself is still warned about');
+
+    my @missing = sort ($o =~ /^missing: (\S+)$/mg);
+    is_deeply(\@missing, [qw(improvements robustness security)],
+              'TC-17: every expected reviewer is reported missing, not silently dropped');
+    unlike($o, qr/^\S+: (?:no findings|findings|error)$/m,
+           'TC-17: no classification lines invented for reports that could not be read');
 }
 
 done_testing();

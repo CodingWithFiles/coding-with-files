@@ -39,7 +39,7 @@ my %AGENT = map {
 my $PRECEDENT = "$ROOT/.claude/agents/cwf-best-practice-reviewer-changeset.md";
 my $IMPL_EXEC = "$ROOT/.claude/skills/cwf-implementation-exec/SKILL.md";
 my $TEST_EXEC = "$ROOT/.claude/skills/cwf-testing-exec/SKILL.md";
-my $GUARD     = "$ROOT/.cwf/scripts/hooks/subagentstop-security-verdict-guard";
+my $GUARD     = "$ROOT/.cwf/scripts/hooks/subagentstop-changeset-review-capture";
 my $CLASSIFY  = "$ROOT/.cwf/scripts/command-helpers/security-review-classify";
 
 # Expected tool grant derived from the cloned precedent, not hand-authored.
@@ -173,15 +173,23 @@ subtest 'TC-4: testing-exec stays two reviewers, no lens names' => sub {
 # TC-5: SubagentStop guard matcher directive still scopes only the security
 # reviewer (the three new advisory reviewers were not added to its allowlist).
 # ---------------------------------------------------------------------------
-subtest 'TC-5: guard matcher unchanged (security reviewer only)' => sub {
+# Task 239 inverted this case. The hook now CAPTURES for all five reviewers, so
+# its matcher must name all five — but it must still BLOCK only the security
+# reviewer. The original assertion (matcher names security alone) was a proxy for
+# "the lens reviewers are advisory"; that property now lives in the hook body, so
+# it is asserted there instead of in the registration directive.
+subtest 'TC-5: matcher covers all five; block stays security-only' => sub {
     my $txt = slurp($GUARD);
     my ($matcher) = $txt =~ /^#\s*cwf-hook-matcher:\s*(.+?)\s*$/m;
-    is($matcher, 'cwf-security-reviewer-changeset',
-       'matcher directive names only the security reviewer');
-    for my $lens (@LENSES) {
-        unlike($txt, qr/cwf-$lens-reviewer-changeset/,
-               "guard does not reference cwf-$lens-reviewer-changeset");
+    ok(defined $matcher, 'matcher directive present');
+    my @named = split /\|/, ($matcher // '');
+    is(scalar @named, 5, 'matcher names five reviewers');
+    for my $lens (@LENSES, 'security', 'best-practice') {
+        ok(scalar(grep { $_ eq "cwf-$lens-reviewer-changeset" } @named),
+           "matcher covers cwf-$lens-reviewer-changeset (capture is for all five)");
     }
+    like($txt, qr/\$BLOCKING_AGENT_TYPE\s*=\s*'cwf-security-reviewer-changeset'/,
+         'the block decision is gated on the security reviewer alone');
 };
 
 # ---------------------------------------------------------------------------

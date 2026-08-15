@@ -54,13 +54,13 @@ JSON
 }
 
 my $ROOTED   = '${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/pretooluse-bash-tool-check';
-my $UNROOTED = '.cwf/scripts/hooks/subagentstop-security-verdict-guard';
+my $UNROOTED = '.cwf/scripts/hooks/subagentstop-changeset-review-capture';
 
 # --- unit: the pure predicate ------------------------------------------------
 
 # TC-1: a bare relative .cwf/ command is unrooted
 ok(!CWF::Validate::Hooks::command_is_rooted(
-        '.cwf/scripts/hooks/subagentstop-security-verdict-guard'),
+        '.cwf/scripts/hooks/subagentstop-changeset-review-capture'),
    'TC-1: bare relative .cwf/ command is unrooted');
 
 # TC-2: the canonical generated form is rooted

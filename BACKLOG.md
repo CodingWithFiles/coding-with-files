@@ -2292,50 +2292,6 @@ Possible shapes, cheapest first:
 Do **not** make this fail closed on a missing declaration — most corpora will not have one,
 and a hard failure would make the resolver unusable. Warn.
 
-## Task: Changeset-review capture hook does not fire for async reviewers
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 238 (implementation-exec MAP)
-
-The Task 234 PostToolUse interceptor
-(`.cwf/scripts/hooks/posttooluse-changeset-review-capture`) **does not fire when the
-changeset reviewers are launched asynchronously**. Observed in Task 238's
-implementation-exec MAP: all five reviewers ran async, the hook is correctly registered
-(`.claude/settings.json:10`) and present on disk, and none of the five was captured.
-
-Three losses, all silent:
-
-1. **No verbatim `.out` capture** — `security-review-classify --dir` found no
-   `*-review-output-<phase>.out` files, so there is no on-disk audit artefact of what any
-   reviewer actually said.
-2. **No redaction** — five full reports entered the parent context instead of two lines
-   each (~597k subagent tokens' worth of reporting). Preventing exactly this is why
-   Task 234 was built.
-3. **The deterministic classifier is unusable**, so the exec skill must fall back to
-   reading each reviewer's `cwf-review` block by eye — the prose rule the skill explicitly
-   forbids.
-
-The skill's absent-disposition rule (`security-review.md` § Classification) says to record
-`error` in this situation. That is right when a review is *broken*, but here five reviews
-completed correctly and a plumbing fault would have buried them. The rule needs a case for
-"reviewer fine, capture path absent" that is distinguishable from both `no findings` and
-`error`.
-
-Scope:
-
-- Establish whether PostToolUse fires at all for async/background Agent completions, or
-  whether the result arrives by a path the hook cannot rewrite.
-- If it cannot be made to fire: either the exec skills launch reviewers synchronously, or
-  the skill gains a documented fallback that writes the `.out` files from the returned
-  results before classifying — with the transcription step stated, since it moves capture
-  from the hook into the model.
-- Add a check that fails loudly when the MAP launches N reviewers and the classifier
-  discovers fewer than N `.out` files. Silence is the current failure mode.
-
-Related: the existing "Fresh-session exec-review-redaction spike and gated --dir
-retirement" entry covers the redaction path from the other side; scope them together.
-
 ## Task: validate cannot see under-permissive drift (ceiling model has no floor)
 
 ### Task-Type: bugfix
@@ -2433,3 +2389,985 @@ Scope:
 
 Benefit is twofold: fewer tokens per invocation, and a testable answer where there was a
 plausible one.
+
+## Task: Alignment provenance 'cwf' is assigned by path, not by hash-recording
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 239 (diagnosing a CWF user's metaphor placement)
+
+`alignment-resolve` assigns `provenance: cwf` by **directory alone**
+(`.cwf/scripts/command-helpers/alignment-resolve:185`), while the contract that label
+carries (`:18`, and `.cwf/docs/skills/alignment-review.md`) is "shipped **AND**
+hash-recorded". Nothing verifies the second half.
+
+A project that authors its own convention/abstraction/metaphor file under
+`.cwf/docs/` — rather than under `<project-docs-path>` — therefore has that file
+presented to every misalignment reviewer as trusted, shipped, integrity-checked CWF
+methodology. It is none of those things. `cwf-manage validate` cannot catch it either:
+validation is allowlist-based, so an unrecorded extra file under `.cwf/` is invisible
+to it.
+
+The guard for the mirror-image case already exists and is explicit: `alignment-resolve:628`
+rejects a `project-docs-path` that resolves inside `.cwf/`, with the comment that doing so
+would "invert the meaning the whole provenance split rests on". The same inversion in the
+other direction is unguarded.
+
+Note the deletion risk is the *lesser* half of this: `scripts/install.bash:204-205` clears
+the prefix (`git rm -r --cached` then `rm -rf -- "$dest"`) before every read-tree laydown,
+so such a file is destroyed on the next `cwf-manage update` — but until then it has been
+silently steering reviews under a trust label it never earned.
+
+Scope: make the `cwf` provenance label conditional on the file actually appearing in
+`.cwf/security/script-hashes.json`, rather than on its path. A file found under `.cwf/docs/`
+that is not hash-recorded should be surfaced (a `defects:` line naming it), never emitted as
+`provenance: cwf`. Decide whether it is dropped or re-labelled — dropping is the safer
+default, but either beats the current silent trust promotion.
+
+Identified while diagnosing a CWF user whose agent placed project-authored system metaphors
+in `.cwf/docs/system-metaphors/`. The agent independently reached the correct placement from
+the durability argument alone; the trust-label consequence went unnoticed by it.
+
+## Task: CLAUDE.md names .cwf/docs paths for doc classes without the audience split
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239 (diagnosing a CWF user's metaphor placement)
+
+This repo's `CLAUDE.md` introduces conventions, abstractions and system metaphors by naming
+their `.cwf/docs/…` directories, because *this repo is CWF* and those are the shipped set.
+For a project **using** CWF the correct location is `<project-docs-path>/…` (default `docs/`),
+and `.cwf/docs/` is explicitly disallowed as a project root.
+
+The `CLAUDE.md` text does point at `.cwf/docs/skills/alignment-review.md` for "how a project
+records its own", but the first sentence a reader meets names the `.cwf/` path, and that is
+the sentence that travels. Observed in the wild: a CWF user carried the phrasing "the shared
+stories used to name things and predict what should exist" — verbatim from this repo's
+`CLAUDE.md` — into a consuming project, and their agent duly proposed
+`.cwf/docs/system-metaphors/`. It then had to re-derive the correct answer from first
+principles (the read-tree laydown destroying the directory) instead of reading the spec.
+
+Scope: make the audience split unmissable at the point of first contact.
+- `CLAUDE.md`: state, where the three doc classes are introduced, that those paths are the
+  *shipped* set because this repo is CWF, and that a consuming project records its own under
+  `<project-docs-path>` — with the pointer to `alignment-review.md` attached to that sentence
+  rather than trailing the section.
+- Check the same failure mode in the installed surface: whether any file a consuming project
+  actually reads (installed skills, `.cwf/docs/skills/*.md` headers, the install README)
+  names a `.cwf/docs/` path without the audience qualifier.
+
+Pairs with the provenance-labelling bugfix; that one stops the mistake being silent, this one
+stops it being made.
+
+## Task: Changeset-review run marker has no run identity or lifetime bound
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 239
+
+The changeset-review run marker (`<scratch-parent>/changeset-review-run`, Task 239) records
+`task=` and `phase=` but carries **no run identity and no lifetime bound**. It persists in the
+scratch parent after its phase ends, so any later `SubagentStop` from a matching agent type
+writes its report into whatever task/phase the stale marker still names.
+
+Two reviewers reached this independently from different directions in the Task 239 exec review,
+which is what raises it above a theoretical concern:
+
+- **Robustness**: an ad-hoc re-review, or a reviewer launched before that task's
+  `security-review-changeset` has run, captures against a stale marker and overwrites a
+  completed run's artefact.
+- **Security**: a reviewer from run N that stops during a re-run of the *same* phase writes its
+  older report under run N+1's filename — **past** the start-of-run sweep, which is precisely
+  the stale-success read the sweep exists to prevent. The changeset documents last-run-wins as a
+  limitation for concurrent MAPs; this is the sequential variant of the same hole.
+
+Both observed live: Task 239's own exec phase ran two review rounds against one marker.
+
+Scope:
+- Add a per-run nonce to the marker, and have the report filename or a sidecar carry it, so a
+  report can be attributed to the run that requested it. A staleness cutoff in `read_run_marker`
+  is the cheaper half-measure — it bounds the window without making attribution possible.
+- Resolve the **phase-enum divergence** while in here: the writer accepts all ten `%WF_STEP`
+  values (`security-review-changeset:151-153`), the reader accepts only
+  `(?:implementation|testing)-exec`. A marker written by a planning-phase invocation is
+  silently unusable, and the divergence is visible only by reading both files.
+- Resolve the **duplicated name and grammar**: `changeset-review-run` and the `task=`/`phase=`
+  key format are spelled independently in the writer and in `read_run_marker`. Task 239
+  centralised three sibling facts in `CWF::Common` with the explicit rationale that separate
+  copies let one site be widened while the others silently lag; the marker is a fourth fact of
+  the same shape and was left out. A `run_marker_path()` + format pair belongs next to
+  `review_report_path()`.
+
+Identified in Task 239 f-implementation-exec changeset review (robustness + security, round 2).
+
+## Task: security-review-classify does not check its own stdout
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 239
+
+`security-review-classify` never checks its own output. Every `print` in discovery mode
+discards its return value and `STDOUT` is never explicitly closed with a checked result before
+`exit 0`.
+
+On `ENOSPC`, a full pipe buffer, or a closed pipe, the helper emits **truncated stdout with
+exit 0** — fewer lines than there were reviewers — while the exec SKILLs' own prose tells the
+caller that exit 0 means classification was performed and exit 1 is a usage error. A reviewer
+whose line was lost to a short write is then indistinguishable from one that was never
+launched.
+
+This is the exact "silence reads as success" failure Task 239 exists to remove, still present
+in the **signal-carrying stream**. The irony is worth recording: Task 239 fixed precisely this
+class of bug in `CWF::Common::append_diagnostic` (folding `close`'s return into the result) for
+a *best-effort diagnostic log*, while the stream that actually carries the verdicts stayed
+unchecked. `.cwf/docs/` best-practice corpus io.md #129 ("never open, close, or print without
+checking the result") and #130 ("an implicit close discards its return value, so a flush
+failure is lost — the rule matters most for writes") both bite here.
+
+Scope:
+- Check the prints, or add a checked `close STDOUT` before exit, and fail **loudly** on a short
+  write.
+- Requires an owner decision on the exit-code taxonomy: `1` is already spoken for by usage
+  errors, and the whole point is that the caller must be able to tell "output incomplete" from
+  "usage wrong" from "shortfall reported". A third code, or a sentinel final line, are the two
+  obvious shapes.
+- Task 239's `--expect` reconciliation partially mitigates this (a *totally* empty run is now a
+  hard exit 1 rather than empty stdout) but does not close it: a partial write still passes.
+
+Identified in Task 239 f-implementation-exec changeset review (best-practice, round 2).
+
+## Task: --expect is validated by pattern, not against the CWF::Common roster
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239
+
+`security-review-classify --expect` (Task 239) validates each name by **charset** (`[a-z-]+`),
+not against the reviewer roster `CWF::Common` now owns. Consequences:
+
+- `--expect securty` yields a phantom `missing: securty` line while the real report classifies
+  normally, so a typo becomes a spurious `capture-absent` rather than a loud exit 1.
+- **Omitting** a launched reviewer from `--expect` makes its shortfall invisible again — the
+  original failure mode, moved one level up. The reconciliation's authority is the caller's own
+  claim, and the caller is the same agent whose accounting is being checked.
+
+Task 239 introduced `is_changeset_reviewer` precisely because *pattern-matching reviewer names
+was the original bug* (the lazy-quantifier hole that accepted
+`cwf-a-reviewer-changeset-reviewer-changeset`), then validated `--expect` by pattern. The
+inconsistency is the finding.
+
+The trade is real, which is why this is a backlog item and not a fix-in-phase: adopting the
+roster would give `security-review-classify` a `CWF::Common` dependency it deliberately does
+not have — it is the one helper with no `use lib`, which is what keeps its allowlisted
+invocation cheap and prompt-free. The security reviewer judged the current state strictly
+better than what preceded it and explicitly declined to raise it as a finding.
+
+Scope:
+- Decide between (a) importing the roster and accepting the dependency, or (b) a literal roster
+  in the helper **plus a test asserting it equals `CWF::Common::changeset_reviewers()`**, so the
+  duplication cannot drift. Option (b) was the reviewer's suggested cheap version.
+- Fix the overstated comment either way: the header claims each name is charset-validated
+  "before it is used to form a filename", but `@expected` entries are only ever used as hash
+  keys and printed — they never form a path. The check is worth keeping; the stated rationale
+  is not the one operating.
+
+Identified in Task 239 f-implementation-exec changeset review (robustness + security +
+best-practice, round 2).
+
+## Task: Dead-hook pruning should use the manifest, not an -e probe
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239
+
+`cwf-claude-settings-merge`'s dead-hook pruning (Task 239) decides "this hook was renamed away"
+from a bare `-e` filesystem probe against a **relative** `.cwf/scripts/hooks/<name>`. The
+manifest — the authority for what CWF actually ships — is already parsed in the same function
+and already passed to the analogous `prune_stale_relative_cwf_hooks($settings, $manifest)`, but
+not to this one.
+
+Note what this is **not**: the wrong-cwd scenario is already closed, and a reviewer's claim that
+it was live was checked and refuted. `$manifest_path` is relative and `read_json_file` *dies* on
+a missing file, so a wrong cwd aborts the helper long before the prune runs.
+
+What remains is a correctness-of-signal problem: "absent from disk" is being used to mean
+"renamed away", when it can equally mean **broken install** — a partially laid-down or
+interrupted `.cwf/` tree. In that state one merge run silently unregisters live security hooks
+and their `permissions.allow` entries, leaving only a count in the summary line.
+"Absent from disk **and** absent from the manifest" is the predicate that actually means
+renamed away; "in the manifest but missing from disk" deserves a warning, not a prune.
+
+Scope:
+- Take the shipped-hook set from `$manifest->{scripts}` (the set
+  `prune_stale_relative_cwf_hooks` already builds) and define dead as its complement. This also
+  removes the filesystem probe and preserves "exists but unregistered ≠ dead" for free.
+- `is_dead_cwf_hook_command` matches only the `${CLAUDE_PROJECT_DIR}/…` rooted form while its
+  allow-side twin `is_dead_cwf_allow_entry` also matches the bare `Bash(.cwf/scripts/hooks/…)`
+  legacy form. A consumer whose settings predate the Task 224 rooting therefore keeps a dead
+  registration indefinitely. This repo is unaffected (its entries are rooted).
+- Consider folding `prune_dead_cwf_entries` into `prune_stale_relative_cwf_hooks`: with the
+  above applied they differ only in predicate, and the new one also omits the
+  `delete $hooks->{$event} unless @$groups` cleanup both existing prunes do.
+
+Identified in Task 239 f-implementation-exec changeset review (improvements + robustness +
+misalignment).
+
+## Task: Two-capture-path protocol prose is duplicated across five files
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+The two-capture-path protocol is now written out **five times**: near-verbatim in
+`.claude/skills/cwf-implementation-exec/SKILL.md` and `.claude/skills/cwf-testing-exec/SKILL.md`
+(identical but for the phase name), and again in `.cwf/docs/skills/security-review.md`,
+`.cwf/docs/skills/best-practice-review.md` and `.cwf/docs/workflow/stop-hooks-framework.md`.
+
+`.cwf/docs/skills/security-review.md` § "Classification (deterministic, single source of truth)"
+already owns every part the SKILLs restate: Path A / Path B, the no-redaction cost, the
+`--expect <r1,r2,...>` exemplar, the mandatory-in-discovery-mode rule with the
+`missing:` → `capture-absent` mapping, and the exit-1-stops-the-line rule.
+
+Both SKILLs already use the pointer idiom for exactly this class of contract — e.g.
+`cwf-implementation-exec/SKILL.md:55` and `:72` read "Read … § X of
+`.cwf/docs/skills/security-review.md`" — so the reuse pattern exists two lines from the
+duplication.
+
+Honest note on provenance: Task 239 **made this worse**, twice. The original round of edits
+added the Path A/B explanation inline in both SKILLs, and the round-two fix for the `--expect`
+exemplar added a further ~12 prose lines to each rather than citing the doc. Nothing
+contradicts the doc yet — that is precisely the drift window, and this task already produced one
+in-file contradiction of the same kind (the absent-disposition rule at `:129` reading as absolute
+while the async bullet at `:112` said the opposite), which had to be fixed in a third round.
+
+Scope:
+- Replace the duplicated blocks in both SKILLs with a one-line reference to
+  `security-review.md § "Classification (deterministic, single source of truth)"`, keeping
+  inline only what is genuinely SKILL-local: the fallback command itself, and the
+  Prep-specific sentence naming which reviewers can legitimately be absent (five-reviewer vs
+  two-reviewer cases differ per SKILL).
+- Add the regression guard robustness asked for and Task 239 did not add: `t/exec-changeset-reviewers.t`
+  already asserts SKILL prose (TC-3/TC-4), so a `like(... qr/--expect <r1,r2,\.\.\.>/)` plus an
+  `unlike` on a comma-joined five-name literal would stop the exemplar silently re-hardcoding.
+
+Identified in Task 239 f-implementation-exec changeset review (improvements + robustness, round 2).
+
+## Task: tmp-paths.md does not admit the parent-level run marker
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+`.cwf/docs/conventions/tmp-paths.md` says "Use the leaf — `/tmp/claude-<euid>/cwf<dashed>/task-<num>/`
+— for every scratch artefact produced during the task", and describes the parent as the
+operator-facing unit where "the `task-<num>/` leaves beneath it show what is live vs. deletable".
+
+Task 239's run marker (`<scratch-parent>/changeset-review-run`) is the first non-leaf artefact
+placed there, and the convention was not updated to admit it.
+
+The forcing constraint is real and argued in the code: the SubagentStop hook knows neither the
+task number nor the phase — it is *reading the marker to learn them* — so it cannot form the
+leaf path to look in. The convention also already has the idiom for this: its "Out of scope"
+section names the `pretooluse-bash-tool-check` state dir as a deliberate exception. The
+exception belongs there rather than only in a helper's comment block.
+
+Note also that Task 239's own `d-implementation-plan.md` constraint says "any sidecar,
+diagnostics file or marker is placed via `CWF::Common::scratch_dir`", which the marker does not
+satisfy literally — so the plan and the implementation disagree on paper even though the
+implementation is right.
+
+Scope:
+- Add the run marker to `tmp-paths.md`'s exception list with its forcing constraint, alongside
+  the existing `pretooluse-bash-tool-check` precedent.
+- While there: `.cwf/docs/skills/security-review.md`'s Path B text refers to the marker as
+  "(see the glossary)" in plain prose with no path or anchor, where
+  `docs/conventions/cross-doc-references.md` prefers `` `.cwf/docs/glossary.md#run-marker` ``.
+  The glossary entry itself is correctly formed and indexed.
+
+Identified in Task 239 f-implementation-exec changeset review (misalignment, rounds 1 and 2).
+
+## Task: Changeset-review capture hardening (FIFO stall, marker parent, tampering signal)
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+Small hardening items on the changeset-review capture path, each raised in the Task 239 exec
+review and each bounded enough that fixing it in-phase was not warranted. Grouped because they
+sit in the same two files and would be one sitting's work.
+
+**1. A FIFO at the marker path stalls the fail-open hook.**
+`sysopen($fh, $marker, O_RDONLY|O_NOFOLLOW)` in `subagentstop-changeset-review-capture` blocks
+indefinitely on a planted FIFO, hanging the hook until the harness timeout. This is the one way
+the hook's declared FAIL-OPEN invariant degrades into a stall rather than a pass-through. Not
+introduced by Task 239's `O_NOFOLLOW` change — the prior `-l`-then-`open` form blocked
+identically — but that change is where the guard now belongs. An `-f $fh` fstat immediately
+after the sysopen closes it.
+
+**2. The marker is read through an unvalidated parent.**
+`capture_report` reaches the marker via `scratch_parent()` — pure string arithmetic with no
+filesystem defences — *before* `scratch_dir()` applies the base/parent symlink guard.
+`O_NOFOLLOW` protects only the final component, so intermediate directories under
+world-writable `/tmp` are traversed unchecked. Blast radius is closed downstream (the write
+target is re-derived through `scratch_dir`, which re-runs the mkdir/lstat triad and returns
+`symlink_parent`), so a forged marker can at worst divert a report into another *valid* task's
+leaf — surfacing as `capture-absent`, the fail-safe direction. The reader cannot reproduce the
+writer's ordering because the task number comes *from* the marker; an explicit `lstat` on base
+and parent before the read is the available equivalent.
+
+**3. The marker writer no longer leaves a tampering signal.**
+Task 239 moved the write to `atomic_write_text` for atomicity. `rename` *replaces* a pre-planted
+symlink where the previous `sysopen ... O_NOFOLLOW` would have failed loudly with
+`cannot write run marker` + exit 1. Both are safe — neither writes through the link — but the
+signal is gone, and the reader (which refuses and logs) and the writer now disagree about
+whether tampering is worth reporting. Given the standing "surface security signals, never
+smooth them" position this deserves an explicit decision, not silence. The sweep loop above it
+behaves the same way (`next if -l …` skips without warning), so the file is at least internally
+consistent.
+
+**4. No test pins the marker writer's symlink-replacement property.**
+`TC-SYMLINK` pins it for the `.out` and `TC-6d` pins the reader's refusal, but the marker writer
+has no equivalent, so a regression in `atomic_write_text` would be silent here.
+
+**5. `append_diagnostic` does not neutralise embedded newlines.**
+`chomp` strips only one *trailing* newline, so an interior one yields multiple log records from
+one call. Safe at all current callers (single-line JSON or validated tokens), but the capture
+diagnostics interpolate repo-derived paths and a POSIX directory name may legally contain a
+newline. A `s/\n/\\n/g` in the shared appender closes it once for every caller — which is the
+argument Task 239 itself made for centralising the appender.
+
+**6. Latent hazard for future callers of `atomic_write_text`.**
+It calls `File::Path::make_path` when the target directory is absent, at umask defaults with no
+symlink guard. Both Task 239 call sites are safe *only* because `scratch_dir()` has already
+forced 0700 creation of base and parent. A future caller writing to a scratch path without that
+prior call would silently create the level at umask perms under world-writable `/tmp`. Worth a
+comment on the helper at minimum.
+
+Identified in Task 239 f-implementation-exec changeset review (security + robustness +
+best-practice, rounds 1 and 2).
+
+## Task: Perl house style vs corpus: return undef, and undocumented public subs
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+Two standing divergences between the repo's Perl house style and the best-practice corpus,
+surfaced (and deliberately **accepted-and-recorded** rather than fixed) during Task 239's exec
+review. Recorded so the decision is revisitable rather than merely forgotten.
+
+**1. `return undef` vs bare `return`.**
+The corpus rule (`perl-best-practices/.../subroutines.md` #124) is unambiguous and marked
+"Timeless and frequently cited": bare `return;`, never `return undef`, because in list context
+the latter yields the one-element list `(undef)`, which is **true**. Task 239 added two more
+exported subs using `return undef` (`reviewer_from_agent_type`, `review_report_path`).
+
+Counter-weight, which is why it was accepted: `return undef` is the standing repo convention at
+**82 occurrences across 16 files** under `.cwf/`, and every current caller of both new subs is
+scalar-context, so there is no live bug. This is "corpus rule vs established house style", and
+consistency has its own value. Note the changeset was not even internally consistent — the third
+new failure-returning sub added in the same task, `read_run_marker`, correctly uses `return ()`.
+
+Decision needed: either adopt the rule and sweep all 82 sites (mechanical, testable, one task),
+or record the deviation explicitly in `docs/conventions/perl.md` so future reviews stop
+re-raising it. Doing neither is the current state and guarantees it is raised again.
+
+**2. Undocumented public subs.**
+Task 239 added five subs to `CWF::Common`'s `@EXPORT_OK` (`changeset_reviewers`,
+`is_changeset_reviewer`, `reviewer_from_agent_type`, `review_report_path`, `append_diagnostic`)
+while the module's `=head1 FUNCTIONS` still documents only `check_perl5opt()` and
+`format_error()`. `documentation.md` #85 draws the line by audience — POD answers "how do I use
+this?", comments answer "why is it like this?" — and #98 names undocumented public subs as the
+gap `Test::Pod::Coverage` exists to catch.
+
+The new subs have good *maintainer* comments; nothing on the user side of the split. The gap is
+pre-existing (13 of 15 exported subs were already undocumented), so Task 239 widened it rather
+than creating it — which is exactly why it should be closed once for the module rather than
+per-task.
+
+Identified in Task 239 f-implementation-exec changeset review (best-practice, round 1).
+
+## Task: A phase can close with every reviewer capture-absent
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 239
+
+`capture-absent` is a State with no gate. Nothing in `.cwf/docs/skills/security-review.md`
+§ Classification, nor either exec SKILL, stops a phase closing when **every** launched
+reviewer was uncaptured. Task 239 phases f closed Finished with 5-of-5 `capture-absent` in
+round 1 and again in round 2.
+
+This is a softer form of the exact failure Task 239 exists to close: a quality gate that has
+quietly stopped producing evidence still reports green. It was safe there only because the
+owner read all five reports from task notifications in-context and eight findings were
+backlogged from them — i.e. safe by human attention, not by contract.
+
+The residue is that **no verbatim report exists on disk** for rounds 1 or 2, so every
+disposition recorded for them is unverifiable. Task 239's Pass 2 had to retract five of them
+for precisely this reason.
+
+Scope: a phase in which every launched reviewer is `capture-absent` must surface that at
+closure rather than only per-section. The contract owner is
+`.cwf/docs/skills/security-review.md`; both exec SKILLs consume it.
+
+Note the interaction with the `--expect` work already shipped: `--expect` makes the shortfall
+*visible per reviewer*; this entry is about making an all-absent round *consequential at
+phase level*.
+
+Identified in Task 239 f-implementation-exec changeset review (security, round 4).
+
+## Task: t/backlog-roundtrip-live.t CHANGELOG round-trip fails
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 239
+
+`t/backlog-roundtrip-live.t` TC-ROUNDTRIP-LIVE-CHANGELOG fails on the current tree.
+
+Attribution evidence gathered during Task 239 (not re-verified since): `CHANGELOG.md` is
+byte-identical to HEAD (`git diff HEAD` empty), and neither the test file nor `CWF::Backlog`
+is modified by that task. So this is very probably **not** Task 239's defect.
+
+It is recorded here because "not ours" is not "green", and until this entry existed the single
+record that a suite was red lived only in `239-.../f-implementation-exec.md` — a task file
+marked Finished, after which nothing tracked it. Task 239's Deferral Check had ticked "all
+success criteria met" while `e-testing-plan.md` required "`prove -r t/` green overall".
+
+Scope: reproduce, attribute properly (a live CHANGELOG round-trip touching the real file is
+the obvious suspect for environment sensitivity), and either fix or record why it is expected
+to fail outside a specific setup. Do not close by relaxing the test.
+
+Identified in Task 239 f-implementation-exec changeset review (robustness, round 4).
+
+## Task: Over-cap review defers the code a re-review exists to check
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 239
+
+`security-review-changeset`'s over-cap path (exit 2) reviews the **docs** and defers the
+**code** — which is precisely the code the re-review exists to check. The deferred-docs
+contract in `.cwf/docs/skills/security-review.md` § "Deferred code review (over-cap)" is
+sound for a first review of a large changeset, but inverts on a *re-review of fixes*.
+
+Task 239 hit this twice on one task:
+- Round 2: exit 2 at **1014** production lines (14 over). Following the contract would have
+  reviewed 1766 doc lines and skipped the six code fixes under review. The owner overrode it
+  with a scoped 849-line fix diff.
+- Round 4: exit 2 at **1381** production lines. Docs reviewed, code deferred again.
+
+Net effect: the full code changeset of a task whose entire subject is review integrity was
+**never reviewed as a whole**. Both breaches are recorded rather than suppressed, but the
+contract produced the wrong behaviour both times and was overridden by hand once.
+
+Options worth weighing (not a decision): a scoped-diff mode as a first-class contract path
+rather than an ad-hoc owner override; counting a re-review's diff against the *previous
+reviewed state* instead of the task baseline; or making an over-cap re-review split the code
+into cap-sized chunks rather than dropping it.
+
+Identified in Task 239 f-implementation-exec changeset review (misalignment, round 4;
+owner-surfaced in round 2).
+
+## Task: Hook registration vs script caching is unrecorded in any convention
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239
+
+Task 239 established a session-lifecycle fact first-hand, and it currently survives only in
+that task's `f-implementation-exec.md`:
+
+**Hook *registrations* are session-cached (loaded at session start); hook *scripts* are
+re-read from disk at execution time.** Agent definitions and `.claude/settings.json` hook
+registrations fall on the cached side.
+
+This mattered concretely: `a-task-plan.md` carried the opposite belief as a hard **Dependency**
+and it gated the whole plan. Because the asymmetry holds, the Step 1 probe could instrument an
+*already-registered* hook and needed no session boundary at all — removing a blocker the plan
+had treated as immovable.
+
+No shipped doc records it. Grepped and confirmed absent from both plausible owners:
+- `.cwf/docs/conventions/session-hygiene.md` — says nothing about hook or agent-definition
+  caching, though its `applies-when` ("a change alters what a session loads or preserves
+  across a context boundary") covers this squarely.
+- `.cwf/docs/workflow/stop-hooks-framework.md` — no match for session-start / re-read
+  semantics, despite Task 239 having edited this file.
+
+Consequence if left: the next task planning a hook change re-derives it, or repeats the false
+blocker and pays for a session boundary it does not need.
+
+Scope: state the registration-vs-script asymmetry in `session-hygiene.md`, and cross-reference
+from `stop-hooks-framework.md` where hook registration is described.
+
+Identified in Task 239 f-implementation-exec changeset review (misalignment, round 4).
+
+## Task: A manifest entry is a blanket permission grant, unstated
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239
+
+`cwf-claude-settings-merge`'s `partition_manifest` emits `Bash(<path>:*)` — a blanket
+any-argument permission grant — for **every** `.cwf/scripts/command-helpers/*` entry in
+`.cwf/security/script-hashes.json` (`cwf-claude-settings-merge:161-163`).
+
+The consequence is not stated anywhere: **adding a helper to the integrity manifest is itself
+proposing a `permissions.allow` grant**, and running the merge is a *permission edit*, not
+housekeeping. Task 239's D8 dead-entry prune makes the merge a fuller re-derivation of the
+allowlist from the manifest, which tightens the coupling rather than loosening it.
+
+Surfaced by a real instance: a Task 239 merge run added
+`Bash(.cwf/scripts/command-helpers/alignment-resolve:*)`, an entry belonging to Task 237, and
+Task 239's write-up initially recorded it as picked up "for free" — framing a permission
+widening as a bonus. Safe in that instance (CWF-authored, hash-recorded, owner-run), which is
+exactly why it is worth naming for the cases where those invariants do not hold.
+
+Scope: state the manifest → `permissions.allow` coupling where D8 lives and in the merge
+helper's own header contract; note that an unrelated entry appearing in a merge is a signal to
+check rather than a bonus.
+
+Identified in Task 239 f-implementation-exec changeset review (security, round 4).
+
+## Task: Task 239 code vs Perl corpus: option parsing and error capture
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239
+
+Two divergences between code added by Task 239 and the Perl best-practice corpus, both
+recorded rather than fixed in-phase. Distinct from the existing `return undef` / undocumented-
+exports entry, which is about standing house style; these are about new code.
+
+**1. Hand-parsed `@ARGV` for `--expect`, vs `command-line.md` #189.**
+The corpus rule is "parse options with one standard module; use core `Getopt::Long` rather
+than hand-rolled `@ARGV` munging", and notes that GNU grammar (`--opt=value` vs `--opt value`,
+`--` termination, repeatability) falls out of that choice. `Getopt::Long` is core, so CWF's
+core-only constraint does not exclude it.
+
+`c-design-plan.md` chose hand-parsing explicitly, for local consistency with the two options
+the script already hand-parses. The price is itemised in the task's own test plan: TC-14
+hand-writes five grammar cases the module would give for free, and TC-15 asserts `usage()`
+names `--expect` — a manual guard against the interface/help drift that #190 says should be
+handled structurally (POD + `Pod::Usage`), not by audit.
+
+**2. Raw `eval` prescribed without the `$@` capture discipline, vs `error-handling.md` #184.**
+`c-design-plan.md` D2 and `d-implementation-plan.md` Step 4 both require `atomic_write_text`
+to be "wrapped in `eval` because it dies". `eval` is the right mechanism here — core-only
+rules out `Try::Tiny`, system-Perl portability rules out `feature 'try'`. But #184's mitigation
+(`if (my $err = $@) { … }`, capturing into a lexical immediately) costs nothing, needs no
+module, and is absent from documents that otherwise specify `O_NOFOLLOW`, explicit 0600,
+`\A…\z` and `/a` by name.
+
+The two traps it guards are `$@` clobbering by an intervening `eval` or destructor, and the
+falsy-error false negative (a die of `''` or `0` reading as success). The failure direction
+matters specifically on this path: a swallowed or clobbered error on the marker/report write
+means no `.out` **and** no diagnostics line — the silent-success class Task 239 exists to close.
+
+Identified in Task 239 f-implementation-exec changeset review (best-practice, round 4).
+
+## Task: Async review path context cost is unsized
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+Path B (async capture via SubagentStop) cannot redact the parent-visible result, because
+SubagentStop has no `updatedToolOutput`. Task 239 records this as a stated cost — correctly —
+but never **sizes** it, and it is now the common case rather than the exception: in all four
+Task 239 review rounds, all five reviewers returned asynchronously. Path B is every path.
+
+Rough size, using Task 239's own measurement (E3: sync reviewer results of 6.6k–13.8k
+characters): **five unredacted reports ≈ 40–60k characters resident per MAP**, for the
+remainder of the session. `session-token-economics.md` ranks "too much in the context" second
+of four cost drivers precisely because nothing is sent once — every one of those characters is
+re-sent on every subsequent turn. `workflow-patterns-design.md` rests the whole subagent case
+on "leaves behind: only its report", which the redaction was what delivered.
+
+Two gaps: the cost is unsized in the docs, and it had no backlog entry at all (the pre-existing
+"exec-review-redaction spike" item asks whether `updatedToolOutput` was ever honoured on the
+sync path — a different question).
+
+Also worth revisiting: `c-design-plan.md` E2 says redaction is "unreachable on the async path
+regardless of mechanism". That is established for *hook-level* redaction, which is what E2
+examined. The **agent-contract** level — what the reviewer is instructed to return, versus
+what the hook captures — was never examined, and the design does not say why it was excluded.
+A reviewer that returned only a pointer, with the hook capturing the full report from
+`last_assistant_message`, would recover the saving without any harness capability. That may
+fail for other reasons; the point is it was not considered.
+
+Identified in Task 239 f-implementation-exec changeset review (best-practice, round 4).
+
+## Task: Feed SubagentStop probe findings back to the best-practice corpus
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+The curated `claude-code-best-practice` corpus documents four hook events (PreToolUse,
+PostToolUse, Stop, Notification) and **does not mention SubagentStop at all** — confirmed:
+`hooks-design.md`'s event table omits it and `hooks-implementation.md` carries no SubagentStop
+example or payload description.
+
+Task 239's entire fix now rests on that undocumented event, and its Step 1 probe produced
+first-hand answers to exactly what the corpus lacks:
+- SubagentStop **does** fire for a subagent launched asynchronously (backgrounded).
+- `agent_type` carries the launcher's `subagent_type` string **verbatim** — which is what makes
+  a name-matched matcher and reviewer-name derivation sound.
+- `last_assistant_message` carries the **full** report, not a summary or truncation.
+- It has **no** `updatedToolOutput`, so a SubagentStop hook can capture but cannot rewrite the
+  parent-visible tool result.
+
+`c-design-plan.md`'s round-1 disposition already said this should become a backlog item
+("feeding the probe's findings back into the external corpus… a backlog item, not this task's
+edit") and then no entry was written — the disposition recorded the intent and the intent
+evaporated, which is the failure mode the "backlog is asynchronous" rule exists to prevent.
+
+The corpus is a separate repo, so this is a cross-repo contribution, not a CWF edit. Until it
+lands, the evidence exists only inside one task's `f-` file, where nobody consulting the corpus
+for hook-event semantics will find it.
+
+Identified in Task 239 f-implementation-exec changeset review (best-practice, round 4).
+
+## Task: design-alignment.md has no canonical-location row for hooks
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+`docs/conventions/design-alignment.md` §1's canonical-location table covers Skill, Helper
+script, Top-level CLI, Template, Rule, Workflow doc, Convention, Abstraction and System
+metaphor — but has **no row for `.cwf/scripts/hooks/<name>`**.
+
+Task 239 renamed a hook (`subagentstop-security-verdict-guard` →
+`subagentstop-changeset-review-capture`) and had to reason from the convention's spirit rather
+than a row: it cited §4 ("in-repo renames carry no deprecation cost") for the rename, matched
+the sibling `<event>-<purpose>` kebab-case idiom of `posttooluse-changeset-review-capture`, and
+correctly omitted the `cwf-` prefix that §2 requires only of skills/helpers/CLIs/rules.
+
+That reasoning reached the right answer, so this is a **coverage gap the change surfaced**, not
+a divergence it committed. Worth one row so the next hook rename does not re-derive it — and so
+the `cwf-`-prefix carve-out for hooks is written down rather than inferred.
+
+Identified in Task 239 f-implementation-exec changeset review (misalignment, round 4).
+
+## Task: Plan and t/ file TC numbering schemes collide
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+Test-case IDs are numbered in **two incompatible schemes** and they collide.
+
+- `e-testing-plan.md` numbers TC-1…TC-N in one **global** sequence spanning every `t/` file the
+  task touches.
+- Each `t/*.t` file numbers TC-1…TC-N **per file**.
+
+So a plan's "TC-17" and a file's "TC-17" are unrelated, and `g-testing-exec.md` records results
+by Test ID. Task 239 produced a live instance: `TC-17` resolved four ways — two of them
+*inside the same file* (`t/cwf-claude-settings-merge.t` had a pre-existing TC-17 and the task
+added another), plus `t/security-review-classify.t:372` and `t/subtask-gate.t:352`. A duplicate
+ID inside one file cannot carry a pass/fail claim.
+
+Task 239 worked around it by naming its new subtest `TC-MATCHER-SUPERSEDE` rather than
+renumbering: every spare integer is claimed by one scheme or the other, so only a name collides
+with neither. That is a workaround, not a fix, and it leaves the two schemes in place.
+
+Options: qualify plan IDs by file (`cwf-claude-settings-merge.t:TC-3`); or drop the plan's
+global sequence in favour of names; or have the plan cite the subtest name it expects and let
+`t/` own numbering entirely. Whichever is chosen, `g-testing-exec.md`'s results table needs an
+ID that resolves to exactly one subtest.
+
+Identified in Task 239 f-implementation-exec changeset review (robustness, round 4).
+
+## Task: Task-doc phases restate the same design three times
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+Task-doc phases restate the same design three times, and the template pool is part of why.
+
+Measured on Task 239 (~100–120 lines of pure restatement across `c-` and `d-`):
+
+1. **`c-design-plan.md` `## Plan Review Disposition`** re-narrates decisions already recorded
+   in the D-blocks above it in the same file — each D-block already cites the finding that
+   drove it inline. A terser precedent exists at
+   `implementation-guide/211-bugfix-tc-validate-in-flight-false-failure/c-design-plan.md`
+   (`## Plan Review Notes`: three bullets, eight lines, each *reviewer → what was folded in →
+   where*). Adopting that shape drops ~60 lines with nothing lost.
+2. **`d-implementation-plan.md` `## Files to Modify`** restates `c-`'s `## Component Overview`
+   file-by-file including mechanism, which then appears a third time in Implementation Steps.
+   The template's own shape for the section is one line per file
+   (`.cwf/templates/pool/d-implementation-plan.md.template`: `` `path/to/file1.ext` -
+   Description of changes ``), not a mechanism restatement.
+3. **Three copies of the acceptance list** — `c-`'s `## Validation`, `d-`'s final step, and
+   `e-`'s TC list. `d-` already carries the correct pointer (`**See e-testing-plan.md for
+   complete test plan**`) and then contradicts it eleven lines earlier by re-listing cases.
+   The `c-` template's `## Validation` is three generic boxes; expanding it into a test plan
+   that `e-` then supersedes is the design doc doing the testing plan's job.
+
+**Upstream cause for (1)**: `## Plan Review Disposition` is not a template section, so every
+task invents a name. The corpus already carries at least nine spellings — `Plan Review Notes`,
+`Plan Review`, `Plan Review Summary`, `Plan Review Synthesis`, `Plan Review Outcomes (Step 8)`,
+`Plan Review (5 reviewers + 2 resolvers)` — across tasks 116, 144, 163, 164, 204, 211, 223, 224.
+Naming it in `c-design-plan.md.template`, with the 211 shape as the example, fixes the class.
+
+Identified in Task 239 f-implementation-exec changeset review (improvements, round 4).
+
+## Task: g-testing-exec template ships a placeholder row reading PASS
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 239
+
+`.cwf/templates/pool/g-testing-exec.md.template` ships a results-table placeholder row whose
+Status cell reads a literal **`PASS`**:
+
+```
+| FT1 | ... | ... | ... | PASS | ... |
+```
+
+So a freshly created task commits a testing-execution artefact that says `PASS` while naming no
+test and while the file's own Status is `Backlog`. Task 239's `g-testing-exec.md` is currently
+in exactly that state.
+
+Low severity — it is obviously placeholder text and is overwritten at `/cwf-testing-exec`. It
+is worth fixing anyway because it is the same false-green shape CWF keeps legislating against
+elsewhere (`capture-absent` over "no findings", `missing:` lines over silence, NOT EXERCISED
+over a tick): a default that reads as a pass costs nothing to change and removes a class of
+misreading, including by a model summarising the file.
+
+Scope: blank the Status cell in the template (or set it to a non-verdict placeholder such as
+`—`). Check the sibling templates for the same pattern while there.
+
+Identified in Task 239 f-implementation-exec changeset review (robustness, round 4).
+
+## Task: Test the capture hook's fail-open write-failure branch (planned TC-5, never implemented)
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 239
+
+`.cwf/scripts/hooks/subagentstop-changeset-review-capture` has **no test for its write-failure
+branch**, which is the branch that matters most for a hook.
+
+Task 239's `e-testing-plan.md` planned it as TC-5:
+
+> **TC-5**: Write failure is fail-open and traced — given a non-writable scratch dir, then
+> exit 0, stdout empty, exactly one line appended to the diagnostics log, no die-through.
+
+It was never implemented. `t/subagentstop-changeset-review-capture.t` contains no `0500`, no
+`non-writable`, and no assertion against the diagnostics log; the file passes because the test
+is absent, not because the case was proven. Confirmed by grep during Task 239's g-phase.
+
+Partial cover exists but does not close it: `t/common.t` proves `append_diagnostic()` is itself
+fail-open and swallows a failed open. What is untested is that the **hook calls it** when the
+report write fails, and still exits 0 with empty stdout.
+
+Why it matters more than a typical coverage gap: a SubagentStop hook that dies on an unwritable
+scratch dir **traps the subagent**. The whole of Task 239 exists because this hook silently did
+nothing; the opposite failure — it loudly does too much — is uncovered by any assertion. The
+fail-open invariant is currently a comment plus a code path, which is the state the testing plan
+explicitly said it should not be left in ("the fail-open invariant is a test target, not a
+comment").
+
+**The gap is sharper than "fail-open evidence"** (added after the g-phase security review).
+`c-design-plan.md` D2 names a second consequence of the same die-through: it would *skip the
+block decision*. `atomic_write_text` dies on failure, and capture is ordered **above** the block
+gates, so the `eval` wrapper is the only thing between a failed write and the security guard's
+re-emit never firing for `cwf-security-reviewer-changeset`. That wrapper has no hook-level test.
+So the untested branch does not merely risk trapping a subagent — it can silently disarm the
+security verdict guard, which is a gate, not a convenience.
+
+Scope: add the planned TC-5 to `t/subagentstop-changeset-review-capture.t` — drive the hook with
+a valid marker and payload against a 0500 scratch dir; assert exit 0, empty stdout, exactly one
+new diagnostics line, no report file, **and that the block decision still fires for the security
+reviewer**. `t/security-review-changeset.t:2269` (TC-11) already builds the 0500-directory
+fixture this needs. Check the sibling hook `posttooluse-changeset-review-capture` for the same
+hole while there.
+
+Identified in Task 239 g-testing-exec.
+
+## Task: Contract/skill prose is deferred by the review cap every round and has never been reviewed
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 239
+
+The runtime contract text that tells the exec model how to classify a security gate has been
+changed by Task 239 and **never seen by any changeset reviewer**.
+
+Mechanism: the review cap's base-path discount (`<base-path>/**/*.md`) means a "docs" changeset
+is *task-process* markdown only. `.cwf/docs/skills/security-review.md`, both exec `SKILL.md`
+files, `stop-hooks-framework.md`, `glossary.md` and `best-practice-review.md` all count as
+**production**, so they land in the deferred *code* portion every time the cap fires.
+
+Task 239 breached the cap three times:
+
+| Round | Production lines | What was actually reviewed |
+|-------|-----------------|----------------------------|
+| 2 | 1014 | a scoped 849-line fix diff |
+| 4 | 1381 | task docs only |
+| g (testing-exec) | 1737 | task docs only |
+
+Net effect: the new `capture-absent` rule, the Path A/B split, and the `exit 1` stop-the-line
+rule are prose changes to a runtime contract that are **both unreviewed and untested** —
+`f-implementation-exec.md` § Changeset Reviews already records "fixes 2 and 3 are unreviewed
+prose changes to a runtime contract". Nothing in the workflow notices that the *contract* half
+of a changeset can be deferred indefinitely while the task-doc half is reviewed every round and
+reads as coverage.
+
+Remedy (cheap, does not touch the cap debate): run a scoped changeset of `.cwf/docs/` +
+`.claude/skills/` only — a few hundred lines — as its own review. Longer term, consider whether
+contract/skill prose should be its own review class rather than sharing the code budget with
+implementation, since it is the text that steers every future exec run.
+
+Identified in Task 239 g-testing-exec changeset review (security).
+
+## Task: Correct D7's run-marker threat model — scratch_dir asserts 0700 only on creation
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239
+
+`c-design-plan.md` D7 records a **narrower run-marker threat model than the one that holds**, and
+the recorded model is what the next task will read.
+
+D7 states "Predictable path plus plantable symlink is the whole risk here", resting on
+`scratch_dir($task)` "forcing the base+parent triad and the 0700 creation".
+
+Verified against `.cwf/lib/CWF/Common.pm:141`:
+
+```perl
+mkdir($dir, 0700) unless -d $dir;   # Deliberately NO chmod-clamp
+```
+
+The mode is asserted **only on creation**. On a pre-existing base or `cwf<dashed>` parent with a
+permissive mode, the marker's directory is not 0700. The residual exposure is therefore marker
+**substitution with a regular file** after the writer's `rename` — which neither `rename`
+(replaces, but only at write time) nor the reader's `O_NOFOLLOW` (refuses links, not regular
+files) closes.
+
+Damage is bounded — strict token validation (`\A[0-9]+(?:\.[0-9]+)*\z` plus a two-value phase
+enum) limits the outcome to a report landing under the wrong task's scratch dir, and
+`$SCRATCH_BASE` is per-EUID. Not exploitable as shipped. The defect is the **record**: D7
+attributes this direction solely to concurrent exec MAPs and calls the symlink case "the whole
+risk", which is not true.
+
+Two actions, and they are different:
+1. Correct D7's residual sentence so the recorded threat model matches the verified behaviour.
+2. The already-backlogged High item "run marker has no run identity or lifetime bound" is the
+   real carrier — a run nonce makes substitution **detectable**, which is the property currently
+   missing. Cross-reference the two.
+
+Identified in Task 239 g-testing-exec changeset review (security).
+
+## Task: Path B redaction loss is an injection-surface widening, not only a context cost
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239
+
+Path B's lost redaction is recorded as a **context cost only**. It is also an FR4(c)
+injection-surface widening, and that half is missing from the record.
+
+Task 239's D2 trade-off and the Path B "Stated cost" both frame it as: "the context saving is
+lost; the *capture* is not, which is the property that matters." True as far as it goes. But
+`.cwf/docs/skills/security-review.md` § Residual threat already declares reviewed content
+untrusted, and Path A's `updatedToolOutput` rewrite was incidentally a **firebreak** — the
+reviewer's prose, which quotes the diff under review, never reached the parent context. On
+Path B it reaches the parent verbatim.
+
+Task 239 carries its own evidence: round 4's security and improvements reports were flagged as
+matching instruction-shaped patterns (`settings-json`, `permissions-allow-deny`) and had control
+tags neutralised. The task docs read that as "the mechanism working" and never connect it to the
+redaction loss six paragraphs earlier.
+
+Also unstated: **there are two channels into parent context, and protection was observed on one.**
+The notification channel was observed being neutralised. The `.out` artefact is written by the
+SubagentStop hook from `last_assistant_message` on a *different* channel, and the contract tells
+the SKILL to read it on demand. Nothing in the design states whether the same protection applies.
+Safe today by provenance — the reviewers are CWF-authored agents reviewing CWF's own diff — but
+that is an argument about who wrote the content, not about the channel.
+
+Scope:
+- Name the injection-surface widening alongside the token cost in the Path B stated-cost text.
+- State explicitly which protections apply to the `.out` channel, or record that it is unknown.
+- Flag for audit: any future use where a `.out` is read wholesale, or where a reviewer's
+  changeset carries third-party content, since provenance is doing the load-bearing work.
+
+**Related re-prioritisation**: the existing Low/chore item "async review path context cost is
+unsized" was sized on the token cost alone. Per the matched best-practice corpus, context is the
+measurable budget for Claude Code work ("Nothing is sent once" — every read is re-sent each turn),
+and this is five unredacted reports of 6.6k–13.8k characters landing in the parent on **every**
+exec MAP, permanently. Both reviewers independently flagged the sizing. Re-assess as Medium.
+
+Identified in Task 239 g-testing-exec changeset review (security + best-practice).
+
+## Task: Exec skills suggest a Next Action the task type has no phase for
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 239 (retrospective)
+
+`g-testing-exec.md` recorded `**Next Action**: /cwf-rollout 239`, but the `bugfix` task
+type's symlink set has no `h-rollout.md` — the real next phase was `/cwf-retrospective`.
+The wrong pointer came from `cwf-testing-exec/SKILL.md` Step 10, whose **Primary** next
+step is the fixed string `/cwf-rollout <task-path>` regardless of which files the task
+type actually gets.
+
+This is quiet rather than harmful: the retrospective's own status sweep catches the
+resulting gap, and Task 233's retrospective records the same class of bookkeeping snag
+from the other direction. But a wf file that names a phase which cannot exist is a small
+false statement in the durable record, and an agent that follows it invokes a skill with
+nothing to write.
+
+Scope:
+- Derive each exec skill's Primary next step from the task's resolved symlink set (the
+  same source `workflow-manager status --workflow` already enumerates) rather than from
+  fixed prose.
+- Audit the other phase skills for the same fixed-string assumption — `f-`'s
+  `/cwf-testing-exec` is safe only because every type happens to have an `e`/`g` pair.
+- Cheapest acceptable fallback if derivation is unwanted: have the skill name the next
+  phase conditionally ("`/cwf-rollout` if this type has an `h-` phase, otherwise
+  `/cwf-retrospective`").
+
+## Task: Live-mutable hook scripts: record as a threat property, not a convenience
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 239
+
+**Hook scripts are live-mutable and this is recorded as a convenience, not as a threat property.**
+
+Task 239 Step 1 discovered that hook *registrations* are session-cached but hook *scripts* are
+re-read from disk at execution time, and used that to instrument the already-registered,
+hash-recorded **0500** `subagentstop-security-verdict-guard` in place. Pass 2 honourably recorded
+both costs (a hash-recorded security control ran modified, so `validate` would have been red on a
+security control; and the guard's block behaviour was never re-verified afterwards), and round 4
+confirmed the instrumentation was deleted.
+
+What is **not** recorded is the general property:
+
+> Any hash-tracked security hook takes effect from disk on its next invocation — no session
+> boundary, no re-registration, no restart. `cwf-manage validate` is the sole detector, and it is
+> discretionary.
+
+That is a standing property of the hook system, not a fact about one task, and it belongs in a
+convention rather than in one task's exec file.
+
+Two framing problems in the current record:
+1. The Step 1 bullet **leads with** "the evidence is stronger than planned" and only then gives
+   the costs. Future models mine exec files for precedent, and the ordering reads as
+   endorsement of in-place instrumentation of a live security control.
+2. Safe *here* because the owner was present, the window was short, and the artefact was
+   read-once-then-deleted. None of those conditions are stated as conditions, so nothing signals
+   when the precedent stops applying.
+
+Scope: fold the security framing into the already-backlogged "hook registration vs script caching
+unrecorded in any convention" item, and add an explicit **do-not-reuse** note for in-place
+instrumentation of hash-recorded hooks — with the named alternative (copy to scratch, register
+the copy, or probe in a fixture) so the guidance is actionable rather than prohibitive.
+
+Identified in Task 239 g-testing-exec changeset review (security).

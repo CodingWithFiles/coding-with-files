@@ -33,7 +33,8 @@
 #
 # Usage:
 #   security-review-classify < subagent-output.txt          # stdin mode
-#   security-review-classify --dir <DIR> --phase <PHASE>    # discovery mode
+#   security-review-classify --dir <DIR> --phase <PHASE> --expect <A,B,...>
+#                                                           # discovery mode
 #
 # stdin mode (default): slurp stdin, print one canonical token.
 # discovery mode: classify every `*-review-output-<PHASE>.out` regular file in
@@ -44,14 +45,29 @@
 #   the `security-review-classify:*` allowlist and raises no permission prompt —
 #   the reason this mode exists. <DIR> is a trusted per-task scratch path.
 #
+#   `--expect <A,B,...>` is REQUIRED in discovery mode (Task 239): the
+#   comma-separated names of the reviewers that were launched. Each expected
+#   reviewer with no report on disk gets a `missing: <reviewer>` line. Without
+#   it, "three reviewers returned clean" and "three returned clean and two never
+#   wrote anything" produced identical output, and the caller read the second as
+#   the first. Names are charset-validated (`[a-z-]+`) before use.
+#
 # Output:
 #   stdin mode:     stdout: one canonical token (`no findings`|`findings`|`error`).
 #   discovery mode: stdout: one `<reviewer>: <token>` line per discovered file
-#                   (empty if none); a `[CWF] WARNING:` to stderr on zero matches
-#                   or a per-file read failure (that file's line is `error`).
+#                   (empty if none), then one `missing: <reviewer>` line per
+#                   expected reviewer with no report; a `[CWF] WARNING:` to
+#                   stderr on zero matches or a per-file read failure (that
+#                   file's line is `error`).
 #
 # Exit:
-#   0 always. The token (including `error`) is the signal, not the exit code.
+#   0 on any successful run. The token (including `error`) and the `missing:`
+#   lines are the signal, not the exit code — a shortfall is a reportable state,
+#   not a helper failure.
+#   1 on a usage error (unknown argument, --dir/--phase not paired, --expect
+#   absent or malformed in discovery mode). A usage error means NO classification
+#   was performed, so a caller must stop rather than read the empty stdout as
+#   "no reports".
 #
 use strict;
 use warnings;
@@ -67,21 +83,27 @@ sub usage {
          . "    Exactly one valid cwf-review block -> its state; zero or many -> error.\n"
          . "  discovery mode: classifies every *-review-output-<PHASE>.out regular\n"
          . "    file in <DIR>, printing one '<reviewer>: <token>' line each (lexical\n"
-         . "    order). --dir and --phase must be given together. <DIR> is trusted.\n";
+         . "    order). --dir and --phase must be given together. <DIR> is trusted.\n"
+         . "    --expect is REQUIRED: a comma-separated list of the reviewer names\n"
+         . "    that were launched (e.g. --expect security,improvements). Each\n"
+         . "    expected reviewer with no report gets a 'missing: <reviewer>' line,\n"
+         . "    so a reviewer that never wrote one cannot read as silence.\n";
 }
 
 # ---- Argument parsing --------------------------------------------------------
 # No flags                -> stdin mode (default).
 # --dir <D> --phase <P>   -> discovery mode (both required together).
 # Exactly one of the two  -> usage error. `=`-forms (--dir=<D>) also accepted.
-my ($dir, $phase);
+my ($dir, $phase, $expect);
 while (@ARGV) {
     my $arg = shift @ARGV;
     if    ($arg eq '--help' || $arg eq '-h') { print usage(); exit 0 }
     elsif ($arg eq '--dir')                  { $dir   = shift @ARGV }
     elsif ($arg eq '--phase')                { $phase = shift @ARGV }
+    elsif ($arg eq '--expect')               { $expect = shift @ARGV }
     elsif ($arg =~ /^--dir=(.*)$/s)          { $dir   = $1 }
     elsif ($arg =~ /^--phase=(.*)$/s)        { $phase = $1 }
+    elsif ($arg =~ /^--expect=(.*)$/s)       { $expect = $1 }
     else {
         warn "[CWF] ERROR: $PROG: unknown argument: $arg\n", usage();
         exit 1;
@@ -91,6 +113,39 @@ while (@ARGV) {
 if (defined($dir) xor defined($phase)) {
     warn "[CWF] ERROR: $PROG: --dir and --phase must be given together\n", usage();
     exit 1;
+}
+
+if (defined($expect) && !defined($dir)) {
+    warn "[CWF] ERROR: $PROG: --expect is only meaningful in discovery mode\n", usage();
+    exit 1;
+}
+
+# --expect is REQUIRED in discovery mode (Task 239). Discovery alone can only
+# report what it found; it cannot tell "all five reviewers returned clean" from
+# "three reviewers never wrote a report at all". Both printed the same three
+# lines, and the caller read silence as success. Making the expected roster
+# mandatory means the shortfall is always computable — a caller cannot opt out
+# of the check by omitting the flag, because omitting it is now an error rather
+# than a quiet revert to the old behaviour.
+my @expected;
+if (defined $dir) {
+    unless (defined $expect && length $expect) {
+        warn "[CWF] ERROR: $PROG: --expect is required in discovery mode "
+           . "(comma-separated reviewer names)\n", usage();
+        exit 1;
+    }
+    # Comma-separated ONLY — no whitespace-separated form, so there is exactly
+    # one grammar to get right. Each name is charset-validated before it is used
+    # to form a filename: `/`, `..`, spaces and the empty string are all
+    # rejected, so a malformed roster can never become a path.
+    for my $name (split /,/, $expect, -1) {
+        unless ($name =~ /\A[a-z-]+\z/a) {
+            warn "[CWF] ERROR: $PROG: invalid --expect entry '$name' "
+               . "(expected /[a-z-]+/, comma-separated)\n", usage();
+            exit 1;
+        }
+        push @expected, $name;
+    }
 }
 
 my %VALID = ('no findings' => 1, 'findings' => 1, 'error' => 1);
@@ -152,6 +207,13 @@ sub classify_text {
 if (defined $dir) {
     opendir(my $dh, $dir) or do {
         warn "[CWF] WARNING: $PROG: cannot open dir $dir: $!\n";
+        # RECONCILE BEFORE EXITING (Task 239). An unreadable dir is the one input
+        # where nothing at all could be read, so it is the input where silence is
+        # most dangerous — exiting 0 with empty stdout satisfies neither of the
+        # caller's two signals (printed lines, non-zero exit) and reproduces
+        # exactly the silence --expect exists to remove. Every expected reviewer
+        # is unreadable here, so every one of them is missing.
+        print "missing: $_\n" for @expected;
         exit 0;
     };
     # One pass: capture reviewer + canonical filename from a single match, then
@@ -161,15 +223,23 @@ if (defined $dir) {
     my @pairs =
         sort { $a->[1] cmp $b->[1] }
         grep { -f "$dir/$_->[1]" && ! -l "$dir/$_->[1]" }
-        map  { /^(.+)-review-output-\Q$phase\E\.out$/ ? [$1, $_] : () }
+        # \A...\z, not ^...$: `$` also matches before a trailing newline, so a
+        # file literally named "...-<phase>.out\n" would classify here while the
+        # sweep in security-review-changeset (which anchors \A...\z) would never
+        # delete it — a stale report surviving every run AND suppressing this
+        # reviewer's `missing:` line. The deleter and the classifier must agree
+        # on exactly which names are reports.
+        map  { /\A(.+)-review-output-\Q$phase\E\.out\z/ ? [$1, $_] : () }
         readdir $dh;
     closedir $dh;
 
     warn "[CWF] WARNING: $PROG: no *-review-output-$phase.out files in $dir\n"
         unless @pairs;
 
+    my %found;
     for my $p (@pairs) {
         my ($who, $file) = @$p;
+        $found{$who} = 1;
         if (open my $rfh, '<', "$dir/$file") {
             my $in = do { local $/; <$rfh> };
             close $rfh;
@@ -178,6 +248,20 @@ if (defined $dir) {
             warn "[CWF] WARNING: $PROG: cannot read $dir/$file: $!\n";
             print "$who: error\n";
         }
+    }
+
+    # RECONCILIATION (Task 239). Every expected reviewer with no report gets an
+    # explicit `missing:` line. This is the whole point of --expect: an absent
+    # report is now a positive statement on stdout, not an absence the caller has
+    # to notice. The caller records each as `capture-absent` — never as
+    # `no findings`, which is what silence used to be read as.
+    #
+    # Exit code stays 0. This helper's contract is that the LINES are the signal,
+    # not the exit code (see the Exit section in the header); a shortfall is a
+    # reportable state, not a helper failure.
+    for my $who (@expected) {
+        next if $found{$who};
+        print "missing: $who\n";
     }
     exit 0;
 }

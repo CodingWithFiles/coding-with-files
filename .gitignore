@@ -10,6 +10,11 @@
 # CWF sandbox violation log (R3, runtime-only, operator-facing)
 .cwf/sandbox-violations.log
 
+# CWF changeset-review capture diagnostics (runtime-only, operator-facing;
+# the SubagentStop capture hook is fail-open, so its write failures land here
+# rather than surfacing to the user)
+.cwf/changeset-review-capture.log
+
 # Scratchpad - working notes not to be committed
 scratchpad.md
 scratchpad
