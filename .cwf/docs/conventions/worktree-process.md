@@ -1,5 +1,12 @@
 # Worktree Process
 
+## Index Entry
+- **Summary**: All worktree use flows through the harness `EnterWorktree`/`ExitWorktree` tools with a pre-flight allowlist scan; raw `git worktree` is prohibited.
+- **Applies-when**: a change creates, enters, tears down or documents a git worktree, or alters the allowlist that governs one.
+
+No `Applies-to` glob: the prohibition binds an action taken during a session, and the
+file surface that could express it is not enumerable in advance.
+
 The defined, guarded process for creating and tearing down scratch worktrees
 during CWF work. All worktree use with CWF flows through the harness
 `EnterWorktree`/`ExitWorktree` tools, never raw `git worktree`. This closes the

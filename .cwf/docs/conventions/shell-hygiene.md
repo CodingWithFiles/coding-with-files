@@ -1,5 +1,12 @@
 # Shell Hygiene
 
+## Index Entry
+- **Summary**: Portable, prompt-free shell idioms (no heredocs or inline scripts, chmod-and-execute, NUL-separated git paths) plus the read-only command allowlist CWF seeds at init.
+- **Applies-when**: a change writes, documents or generates a shell command line, or alters the seeded read-only allowlist.
+
+No `Applies-to` glob: a command line can be authored in a script, a skill, a doc or a
+workflow file, so any honest glob would match essentially the whole repo and buy nothing.
+
 Conventions for running shell commands under the Claude Code harness: prefer
 idioms that neither trip blocking permission prompts nor sacrifice POSIX
 portability, and understand the read-only command allowlist CWF seeds at init.

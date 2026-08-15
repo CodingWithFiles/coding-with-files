@@ -1,5 +1,13 @@
 # Commit Message Conventions
 
+## Index Entry
+- **Summary**: Linux-kernel commit message structure, with `Co-developed-by:` for AI attribution and `Signed-off-by:` reserved for a human's legal certification.
+- **Applies-when**: a commit is being written.
+
+No `Applies-to` glob, deliberately: this convention binds the commit message, which is
+not a file in the changeset — a glob would have to match something, and anything it
+matched would be wrong.
+
 This document describes the commit message format used in this project, following Linux kernel conventions.
 
 ## Format Structure

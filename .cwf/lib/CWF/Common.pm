@@ -12,7 +12,7 @@ use utf8;
 use Exporter 'import';
 use POSIX ();
 
-our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint);
+our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -167,6 +167,32 @@ sub scratch_fail_hint {
              . "cwf<root> parent — refusing to write through it (surface, never smooth)";
     }
     return '';
+}
+
+# Positive containment assertion: does $path resolve INSIDE $base?
+#
+# Resolves both with Cwd::abs_path (which follows every symlink in the path,
+# including intermediate directories — the case a leaf-only check misses) and
+# asserts descendancy by prefix. Stated as a whitelist rather than a reject-list
+# of `..`/symlink cases, so it does not depend on having enumerated every escape.
+#
+# Caller owns policy: this returns a boolean and NEVER dies or warns, so a
+# library consumer can report-and-skip (alignment-resolve) or abort (a deleter)
+# as its own contract requires. An unresolvable path — nonexistent, dangling
+# symlink, or a component that cannot be traversed — is NOT contained: absence
+# of proof is treated as failure, not as permission.
+#
+# Args: $path, $base
+# Returns: 1 if $path resolves to $base or a descendant of it, 0 otherwise.
+sub path_contained {
+    my ($path, $base) = @_;
+    return 0 unless defined $path && length $path && defined $base && length $base;
+    require Cwd;
+    my $rp = Cwd::abs_path($path);
+    my $rb = Cwd::abs_path($base);
+    return 0 unless defined $rp && defined $rb;
+    $rb =~ s{/+$}{};
+    return ($rp eq $rb || index($rp, "$rb/") == 0) ? 1 : 0;
 }
 
 # Resolve the SHA of HEAD in the current git repository.

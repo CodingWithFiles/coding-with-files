@@ -1,5 +1,12 @@
 # Design Alignment
 
+## Index Entry
+- **Summary**: Single-source-of-truth locations and naming patterns for CWF skills, helper scripts, templates and rules, plus the audit checklist for renaming or removing any of them.
+- **Applies-when**: a change renames, removes, or adds a skill, helper script, template, rule or agent — anything with a name that other artefacts refer to.
+
+No `Applies-to` glob: the violation is a reference left behind somewhere else, so the
+files that matter are precisely the ones the changeset does *not* contain.
+
 This document describes the conventions that keep CWF skill, helper-script,
 template, and rule names consistent across the codebase, and the audit
 procedure to follow when renaming or removing any of them.
@@ -25,6 +32,9 @@ mentions are *references*.
 | Template      | `.cwf/templates/pool/<file>.template`         |
 | Rule          | `.claude/rules/<name>.md`                     |
 | Workflow doc  | `.cwf/docs/workflow/<name>.md`                |
+| Convention    | `.cwf/docs/conventions/<name>.md` (shipped) or `docs/conventions/<name>.md` (CWF-development only) |
+| Abstraction   | `.cwf/docs/abstractions/<name>.md`            |
+| System metaphor | `.cwf/docs/system-metaphors/<name>.md`      |
 
 A rename means moving the canonical file; everything else is a reference
 update (Step 3 below).
@@ -132,10 +142,14 @@ rename.
   `.cwf/docs/`; docs do not duplicate skill content. A skill that
   needs deep procedural detail links into a doc; the doc owns
   the prose.
-- **CLAUDE.md§Conventions** is the discovery surface for top-level
-  conventions. When adding a new convention doc, add a bullet
-  matching the existing `**Commit Messages**` style:
-  `**<Title>**: <one-line summary>. See \`docs/conventions/<file>.md\` for: ...`
+- **The convention directories are the discovery surface**, not a list
+  in `CLAUDE.md`. That enumeration was removed in Task 237 precisely
+  because it was a second copy that had already gone stale. When adding
+  a convention, abstraction or system metaphor, give the new file an
+  `## Index Entry` block (`**Summary**`, optional `**Applies-to**`,
+  `**Applies-when**`) and it is discovered automatically —
+  `alignment-resolve` derives the set from those blocks at review time.
+  Add it to no list. See `.cwf/docs/skills/alignment-review.md`.
 - **Glossary**: if the convention introduces a new term, add it to
   `.cwf/docs/glossary.md` so other docs can refer to it without
   redefining it.

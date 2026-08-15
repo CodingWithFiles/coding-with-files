@@ -1,5 +1,13 @@
 # Perl
 
+## Index Entry
+- **Summary**: Every Perl file under `.cwf/` uses `#!/usr/bin/env perl`, relies on `PERL5OPT=-CDSLA` for UTF-8 I/O, declares `use utf8;` unconditionally, and uses core modules only.
+- **Applies-to**: .cwf/**
+- **Applies-when**: a change adds or edits a Perl script or module under `.cwf/`.
+
+The glob is the whole tree, not `**/*.pm`, because the command-helpers are extensionless
+— a glob pinned to an extension would miss every one of them.
+
 Universal rules for every Perl file (script or module) under `.cwf/`.
 
 ## Convention

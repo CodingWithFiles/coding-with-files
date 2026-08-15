@@ -20,16 +20,25 @@ network need. Do not expect Bash; do not ask for it.
   reviewer).
 - `{changeset_file}` — absolute path to the `.out` changeset produced by
   `security-review-changeset` (reused verbatim). **Read** this file.
+- `{alignment_set_file}` — absolute path to the `.out` alignment set produced by
+  `alignment-resolve`: the conventions, terminology, abstractions and system
+  metaphors this change is judged against. **Read** this file.
 
 ## Procedure
 
 1. Read the changeset at `{changeset_file}`.
-2. Grep the codebase for existing libraries, modules, utilities, conventions, and
-   abstractions relevant to what the changeset adds.
+2. Read `{alignment_set_file}` and follow the consumption rule in
+   `.cwf/docs/skills/alignment-review.md`. That file is the set of things this
+   change is judged against — do **not** grep to discover which conventions
+   exist. Grep is for finding existing libraries, modules and utilities to
+   *reuse*, and for checking whether a convention that applies is actually
+   followed.
 3. Review the changeset against the **misalignment** focus: does the diff use
    existing utilities/modules and match project conventions and abstractions
-   rather than reinventing them? Cite the specific existing convention or
-   abstraction each finding diverges from.
+   rather than reinventing them? Check each alignment entry **only where its
+   `applies-when` condition is met**, and cite the entry's `path` in any finding.
+   State the degradation if the set's header shows `dropped > 0` or
+   `defects > 0`.
 
 Reason through your assessment in prose first — describe what you checked and
 concluded. Findings are advisory; the user decides what to act on.

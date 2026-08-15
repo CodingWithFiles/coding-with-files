@@ -59,7 +59,7 @@ Five independent reviewers assess the exec changeset: the **security** reviewer 
 your cwd is the working-tree root; if not, `cd` there in a single standalone call. See
 `.cwf/docs/conventions/shell-hygiene.md#launch-subagents-from-the-project-root`.
 
-**Prep (deterministic helpers — fast, run both before launching any agent):**
+**Prep (deterministic helpers — fast, run all three before launching any agent):**
 
 1. Security changeset — run **exactly** as below (agent-invoked, self-managing; no redirects, `wc`, `cat`, `grep`):
    ```
@@ -87,6 +87,16 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
    - **exit 0, count ≥1**: a bp agent will be launched **iff** helper #1 produced a usable changeset — either an exit-0 changeset (count > 0) OR, on an exit-2 breach, a deferred doc `.out` with `D` > 0 (Task 223: the docs are reviewed, so best-practice reviews them too, keeping the MAP 5-reviewer). `{changeset_file}` = whichever applies, `{bp_context_file}` = this resolver's `<abs-path>`. If there is no changeset to review (empty exit-0 changeset, or an over-cap breach with no doc line or `D` == 0), record `## Best-Practice Review` `no findings` (`no findings: no changeset to review`); no bp agent.
    - **Regardless of exit code**: surface any stderr `warning:` line verbatim and note it under `## Best-Practice Review`.
 
+3. Alignment set — run **exactly** as below (same no-boilerplate rule), **after** helper #1, because it takes that helper's `.out` as its `--changeset`:
+   ```
+   .cwf/scripts/command-helpers/alignment-resolve --task-num=<num> --phase=implementation-exec --changeset=<changeset-abs-path>
+   ```
+   `<changeset-abs-path>` is whichever `.out` the reviewers are actually being given — the exit-0 changeset, or on an exit-2 breach the **docs** `.out` — so the deterministic filter matches what is really under review. On the branches where no reviewer launches at all (empty exit-0 changeset, helper error, an over-cap breach with no doc line or `D` == 0) there is nothing to filter, so **skip this helper entirely**. Capture stdout/stderr/exit. It prints `alignment-resolve: wrote <N> entries to <abs-path>`. Branch on the **exit code first**, then the count, to decide the **misalignment agent's extra input**:
+   - **exit 1**: record `## Misalignment Review` `error` (`error: alignment-resolve failed (<helper stderr>)`); no misalignment agent (a broken alignment set must never read as clean). The other lens agents are unaffected — this failure is recorded independently, per the per-section rule below.
+   - **exit 0, count ≥1**: launch the misalignment agent with `{alignment_set_file}` = this resolver's `<abs-path>`.
+   - **exit 0, count 0**: launch the misalignment agent **anyway**, with the same `<abs-path>`. Do **not** copy helper #2's "count 0 → no findings, no agent" branch: zero entries means no `Applies-to` glob matched, not that there is nothing to review — the lens also covers overlap, reuse and unused abstractions, none of which depend on the set. Suppressing it would be strictly worse than the pre-Task-237 behaviour, where the reviewer always ran.
+   - **Regardless of exit code**: surface any stderr `warning:` line verbatim and note it under `## Misalignment Review`.
+
 **Invariant**: *every one of the five sections is always emitted* — by the classifier when its agent launched, or by a direct verdict-or-agent record when it did not (on-main, empty changeset, helper error). No section is ever silently absent.
 
 **MAP (launch in parallel)**: in ONE message, issue the Agent calls for whichever reviewers the Prep selected (0 to 5 calls):
@@ -94,7 +104,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 - best-practice: `subagent_type="cwf-best-practice-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`, `{bp_context_file}`.
 - improvements: `subagent_type="cwf-improvements-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`.
 - robustness: `subagent_type="cwf-robustness-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`.
-- misalignment: `subagent_type="cwf-misalignment-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`.
+- misalignment: `subagent_type="cwf-misalignment-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`, `{alignment_set_file}` (from Prep #3 — this is the only lens that takes it).
 
 **Classify + record**: each reviewer's verdict is captured **for you** by the PostToolUse interceptor hook (`.cwf/scripts/hooks/posttooluse-changeset-review-capture`) — you run **no** classify/write shell command on the happy path. When each `cwf-*-reviewer-changeset` Agent call returns, the hook writes the reviewer's full report verbatim to `<scratch>/<reviewer>-review-output-implementation-exec.out` and **replaces the parent-visible result** with exactly two lines:
 

@@ -1,5 +1,10 @@
 # Subagent Tool Selection
 
+## Index Entry
+- **Summary**: How a subagent should select and compose file-reading tools within its grant, and which tool grants a subagent definition should carry.
+- **Applies-to**: .claude/agents/**, .claude/skills/**, .cwf/docs/skills/**
+- **Applies-when**: a change adds or alters a subagent definition, the tools granted to one, or the instructions telling a subagent how to read, search or list files.
+
 This document describes the convention for selecting and composing tools when a
 subagent (launched via the Agent tool) reads, searches, or lists files. It
 applies within whatever tool grant the subagent has — if a tier is unavailable,

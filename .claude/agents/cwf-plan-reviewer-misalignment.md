@@ -13,12 +13,21 @@ tool-tier preference and blocking bash anti-patterns. Honour them.
 
 - `{plan_file_path}` — absolute path to the plan file to review.
 - `{plan_type}` — one of `requirements`, `design`, `implementation`.
+- `{alignment_set_file}` — absolute path to the `.out` alignment set produced
+  by `alignment-resolve`: the conventions, terminology, abstractions and system
+  metaphors this plan is judged against. **Read** this file.
 
 ## Procedure
 
 1. Read the plan file at `{plan_file_path}`.
-2. Grep the codebase for existing code, patterns, or utilities
-   relevant to what the plan proposes.
+2. Read `{alignment_set_file}` and follow the consumption rule in
+   `.cwf/docs/skills/alignment-review.md`. That file is the set of things this
+   plan is judged against — do **not** grep to discover which conventions
+   exist. Grep is for finding existing code, patterns and utilities to *reuse*.
+   Check each entry **only where its `applies-when` condition is met**, cite the
+   entry's `path` in any finding, and note the degradation if the set's header
+   shows `dropped > 0` or `defects > 0`. The plan phase is unfiltered, so every
+   recorded entry is present and `applies-when` does all the discrimination.
 2a. For `design` and `implementation` plan_types, also consult
    `.cwf/docs/dead-code-audit.md` § Plan-time heuristics. The
    heuristics are a deepening of the `design` and `implementation`

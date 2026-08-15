@@ -1,5 +1,10 @@
 # Hash Updates
 
+## Index Entry
+- **Summary**: Refresh a file's `script-hashes.json` entry in the same task and commit as the edit itself; surface integrity violations, never smooth them.
+- **Applies-to**: .cwf/**, .claude/**
+- **Applies-when**: a change modifies any file recorded in `.cwf/security/script-hashes.json`, or changes a file's permissions.
+
 ## Convention
 
 Hash refreshes happen in the same task — and the same commit — as the underlying file modification. A refresh deferred to a later task, to retrospective, or to a "release-boundary cleanup" is a process error, not a tidy-up.
