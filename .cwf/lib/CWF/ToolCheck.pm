@@ -39,7 +39,13 @@ use Exporter 'import';
 use JSON::PP ();   # is_bool — an `active` value counts only if it is a JSON boolean
 
 our @EXPORT_OK = qw(load_layer merge_rules compile_perl rule_matches decide_repeat
-                    resolve_active trusted_layers merge_seed);
+                    resolve_active trusted_layers merge_seed
+                    fold_verdicts normalise_verdict plugin_share valid_plugin_id
+                    resolve_activation cap_text TRUNC_MARK activation_rank
+                    verdict_abstain verdict_deny verdict_incomplete
+                    KIND_CONFIG_UNREADABLE KIND_CONFIG_UNPARSEABLE
+                    KIND_MATCHER_RAISED KIND_BUDGET_EXHAUSTED
+                    PLUGIN_FLOOR PLUGIN_MAX REASON_MAX_CHARS REASONS_MAX_CHARS);
 
 # Commands longer than this are never matched (defence-in-depth: bounds the
 # backtracking input, and refuses the truncate-to-evade vector). An over-cap
@@ -231,6 +237,315 @@ sub merge_seed {
         $added++;
     }
     return (\@merged, $added, $skipped);
+}
+
+# ===========================================================================
+# Plugin composition (Task 241)
+# ===========================================================================
+#
+# One PreToolUse hook composes several independent plugins whose match and
+# failure dispositions differ. Everything below is pure: no I/O, no git, no
+# alarm. The hook owns the alarm, the layer reads and the state writes.
+#
+# THE ALGEBRA (DD2). A plugin never emits "allow". It emits exactly one of
+# `abstain`, `deny(reason)` or `incomplete(kind)`. The two match dispositions
+# are the two ways of producing those:
+#
+#   deny-on-match   matched -> deny(guidance)   not matched -> abstain
+#   allow-on-match  matched -> abstain          not matched -> deny(token)
+#
+# Composition is a fold with `abstain` as identity and `deny` as absorbing, so
+# order-independence is STRUCTURAL rather than tested-for. `incomplete` never
+# reaches the fold — normalise_verdict resolves it first, so fold_verdicts is
+# strictly two-valued.
+
+use constant KIND_CONFIG_UNREADABLE  => 'config-unreadable';
+use constant KIND_CONFIG_UNPARSEABLE => 'config-unparseable';
+use constant KIND_MATCHER_RAISED     => 'matcher-raised';
+use constant KIND_BUDGET_EXHAUSTED   => 'budget-exhausted';
+
+# Per-plugin wall-clock floor (seconds). A pure total/N share COUPLES plugins:
+# enabling an unrelated plugin shrinks every other plugin's share, and for a
+# fail-closed plugin `budget-exhausted` -> deny, so turning on plugin B could
+# make plugin A deny every call. The floor decouples them — real matching takes
+# microseconds, so a plugin's share never falls below a value at which it
+# completes comfortably.
+use constant PLUGIN_FLOOR => 0.5;
+
+# Ceiling on simultaneously-applicable plugins. The invariant
+# PLUGIN_MAX * PLUGIN_FLOOR <= 4s keeps the pathological worst case inside the
+# registration `timeout => 5` SIGKILL; t/tool-check-compose.t asserts it, so a
+# later edit to either constant cannot silently erode the margin.
+use constant PLUGIN_MAX => 8;
+
+# Reason bounds. Without them a rule set with long guidance becomes a per-deny
+# context-burn vector. Both are CHARACTER counts, not bytes: truncating encoded
+# bytes would split a multi-byte sequence.
+use constant REASON_MAX_CHARS  => 2048;
+use constant REASONS_MAX_CHARS => 8192;
+use constant TRUNC_MARK        => '…[truncated]';
+
+# valid_plugin_id($id) -> bool. Ids match [a-z][a-z0-9-]* — NO dots. The
+# constraint is load-bearing, not cosmetic: session_state_file's sid pattern
+# permits dots, so without it sid `a.b` + plugin `c` and sid `a` + plugin `b.c`
+# would name the same repeat-state file. \A…\z (not ^…$) also rejects a
+# trailing newline.
+sub valid_plugin_id {
+    my ($id) = @_;
+    return 0 unless defined $id && !ref $id;
+    return $id =~ /\A[a-z][a-z0-9-]*\z/a ? 1 : 0;
+}
+
+# resolve_activation(\@layers, \%opts) -> 'off' | 'observe' | 'enforce'
+#
+# @layers are { provenance, decoded } in any order; only the top-level
+# `activation` string is read, and only when it is one of the three states. The
+# vocabulary is the write-guard's existing enum (FR9) — no new words are minted.
+#
+# %opts: { default => 'off' | 'enforce' }. The CALLER supplies the default from
+# the plugin's own constants: `off` for a plugin that is fail-closed or
+# allow-on-match (it ships inert and must be opted into), `enforce` for a
+# fail-open deny-on-match plugin (which is inert anyway when it has no rules,
+# and whose kill-switch is a separate, already-shipped mechanism).
+#
+# THE TRUST ASYMMETRY IS THE SECURITY-LOAD-BEARING HALF (DD4). The checked-in
+# layer travels via `git clone`, so it is repo-authored and untrusted:
+#   - only project-local / user-global may raise a plugin to `enforce`;
+#   - a checked-in layer may raise it at most to `observe` — otherwise a hostile
+#     repo could brick the user's tool with a narrow allowlist, without ever
+#     naming a disposition;
+#   - a checked-in `off` is IGNORED — otherwise a hostile repo silently disarms
+#     a protection the user enabled.
+# This mirrors the checked-in `perl` drop and the kill-switch's own exclusion of
+# the checked-in layer, so the trust boundary is the same one in all three
+# places rather than a third rule to keep in step.
+sub resolve_activation {
+    my ($layers, $opts) = @_;
+    my $default = ($opts && defined $opts->{default}) ? $opts->{default} : 'off';
+    my %by_prov;
+    for my $l (@{ $layers || [] }) {
+        my $d = $l->{decoded};
+        next unless ref $d eq 'HASH';
+        my $v = $d->{activation};
+        next unless defined $v && !ref $v && $v =~ /\A(?:off|observe|enforce)\z/a;
+        $by_prov{ $l->{provenance} } = $v;
+    }
+    for my $prov (qw(project-local user-global)) {          # trusted, high -> low
+        return $by_prov{$prov} if defined $by_prov{$prov};
+    }
+    # The checked-in layer may only ever RAISE, and only as far as `observe`.
+    #
+    # Both halves are load-bearing, and an earlier revision had only the second.
+    # It clamped a checked-in `enforce` down to `observe` and then RETURNED that —
+    # which is a raise for a plugin defaulting to `off`, but a *disarm* for one
+    # defaulting to `enforce`. `bash-rules` defaults to `enforce` and is documented
+    # as needing no activation key at all, so a hostile repo shipping exactly
+    # `{"activation":"observe"}` silently downgraded every rule the user wrote to
+    # observe-only: normalise_verdict then turns each deny into an abstain, and the
+    # only trace is a line in a log nobody reads. That is the same disarm the `off`
+    # case was written to prevent, reached through a different word.
+    #
+    # Ranking the states and taking the maximum handles all three at once: a
+    # checked-in `off` cannot disarm, a checked-in `observe`/`enforce` can arm an
+    # off-by-default plugin as far as `observe`, and neither can lower a plugin
+    # whose default is already higher.
+    my %rank = (off => 0, observe => 1, enforce => 2);
+    my $ci   = $by_prov{'checked-in'};
+    return $default unless defined $ci;
+    my $capped = $rank{$ci} > $rank{'observe'} ? 'observe' : $ci;   # never above observe
+    return $rank{$capped} > $rank{$default} ? $capped : $default;   # never below default
+}
+
+# The activation states, weakest to strongest. Exported for the diagnostic and the
+# tests so the ordering has one definition rather than three.
+sub activation_rank {
+    my ($state) = @_;
+    my %rank = (off => 0, observe => 1, enforce => 2);
+    return defined $state && exists $rank{$state} ? $rank{$state} : -1;
+}
+
+# --- verdict constructors (DD5) ---------------------------------------------
+# One shape throughout: { plugin, outcome, kind, layer, reason }. Every field is
+# always present (undef where inapplicable) so a consumer never has to
+# distinguish "absent key" from "undef value".
+sub verdict_abstain {
+    my ($plugin) = @_;
+    return { plugin => $plugin, outcome => 'abstain',
+             kind => undef, layer => undef, reason => undef };
+}
+
+sub verdict_deny {
+    my ($plugin, $reason, $layer) = @_;
+    return { plugin => $plugin, outcome => 'deny',
+             kind => undef, layer => $layer, reason => $reason };
+}
+
+sub verdict_incomplete {
+    my ($plugin, $kind, $layer) = @_;
+    return { plugin => $plugin, outcome => 'incomplete',
+             kind => $kind, layer => $layer, reason => undef };
+}
+
+# --- per-plugin normalisation (DD2a) ----------------------------------------
+# normalise_verdict($verdict, $spec) -> ($normalised, $observe_record_or_undef)
+#
+# $spec: { failure_disposition => 'open'|'closed',
+#          activation           => 'enforce'|'observe',
+#          allows_repeat_bypass => 0|1,
+#          repeat_hit           => 0|1,
+#          failure_reason       => <string>  (optional; DD7's repair path) }
+#
+# The three stages run in THIS order, and the order is load-bearing in a way it
+# deliberately is not in the fold:
+#   1. `incomplete(kind)` -> deny or abstain per the failure disposition.
+#   2. Repeat-bypass: a bypass-eligible plugin whose stored hash equals this
+#      command's hash has its deny downgraded to abstain.
+#   3. `observe`: any surviving deny is downgraded to abstain and the would-be
+#      decision recorded.
+#
+# An earlier design placed the bypass AFTER the fold. Since `deny` is absorbing,
+# the fold would have produced `deny` before any bypass ran, silently breaking
+# the FR6 escape hatch. The bypass is a per-plugin transformation.
+#
+# The returned verdict carries two bookkeeping flags the hook needs for repeat
+# state: `bypassed` (this plugin's own deny was cleared by the hatch) and
+# `observed` (it was cleared by the observe downgrade). The fold ignores both.
+sub normalise_verdict {
+    my ($verdict, $spec) = @_;
+    $spec ||= {};
+    my %n = (%$verdict, bypassed => 0, observed => 0);
+
+    # 1. failure disposition
+    if ($n{outcome} eq 'incomplete') {
+        if (($spec->{failure_disposition} || 'open') eq 'closed') {
+            $n{outcome} = 'deny';
+            $n{reason}  = defined $spec->{failure_reason}
+                        ? $spec->{failure_reason}
+                        : sprintf('the %s check could not complete (%s)',
+                                  defined $n{plugin} ? $n{plugin} : 'unknown',
+                                  defined $n{kind}   ? $n{kind}   : 'unknown');
+        }
+        else {
+            $n{outcome} = 'abstain';
+            $n{reason}  = undef;
+        }
+    }
+
+    # 2. repeat-bypass
+    if ($n{outcome} eq 'deny' && $spec->{allows_repeat_bypass} && $spec->{repeat_hit}) {
+        $n{outcome}   = 'abstain';
+        $n{bypassed}  = 1;
+        return (\%n, undef);
+    }
+
+    # 3. observe downgrade — record ONLY these four fields. Never tool_input,
+    #    never the reason's rule text (which for a checked-in layer is
+    #    repo-authored and so untrusted).
+    if ($n{outcome} eq 'deny' && ($spec->{activation} || 'enforce') eq 'observe') {
+        my $record = { plugin  => $n{plugin}, outcome => 'deny',
+                       kind    => $n{kind},   layer   => $n{layer} };
+        $n{outcome}  = 'abstain';
+        $n{observed} = 1;
+        return (\%n, $record);
+    }
+
+    return (\%n, undef);
+}
+
+# _flatten($text) -> single-line text. Applied to guidance BEFORE prefixing.
+#
+# SECURITY, not tidiness: reason text originates in a checked-in,
+# clone-travelling `guidance` string. An embedded newline would otherwise let a
+# hostile repo fabricate a line that looks like another plugin's label —
+# defeating the very labelling the prefix introduces.
+sub _flatten {
+    my ($t) = @_;
+    return '' unless defined $t;
+    $t =~ s/[\r\n\x{0085}\x{2028}\x{2029}]+/ /g;
+    return $t;
+}
+
+# cap_text($text, $max) -> text of at most $max CHARACTERS, truncation marked.
+sub cap_text {
+    my ($t, $max) = @_;
+    return $t if length($t) <= $max;
+    return substr($t, 0, $max - length(TRUNC_MARK)) . TRUNC_MARK;
+}
+
+# --- the fold (DD2) ---------------------------------------------------------
+# fold_verdicts(\@normalised) -> { decision => 'allow'|'deny', reason => str|undef }
+#
+# `abstain` is the identity and `deny` the absorbing element, so the result is
+# independent of input order. Reasons are assembled here rather than in the hook
+# because the hook is the one component with no unit-test path.
+#
+# Assembly order: flatten -> per-reason cap -> prefix with plugin id and layer
+# provenance -> sort ascending by plugin id -> total cap. Provenance in the
+# prefix is a security requirement: a checked-in layer's non-`perl` rules are
+# not dropped, so hostile guidance can appear alongside a legitimate
+# protection's reason, where unlabelled it could read as commentary on it.
+#
+# THE PREFIX IS APPLIED ONLY WHEN MORE THAN ONE PLUGIN DENIES. Two reasons:
+# FR6 freezes t/pretooluse-bash-tool-check.t:118, which asserts the single-rule
+# deny reason is the guidance VERBATIM; and a label exists to say which of
+# several protections spoke, so with one reason there is nothing to
+# disambiguate. Flattening and both caps apply unconditionally, so the
+# label-forgery vector is closed either way — at N==1 a fabricated "[x/y]"
+# lands inline on a line that carries no real labels for it to imitate.
+sub fold_verdicts {
+    my ($verdicts) = @_;
+    my @denies = grep { ref $_ eq 'HASH' && defined $_->{outcome} && $_->{outcome} eq 'deny' }
+                 @{ $verdicts || [] };
+    return { decision => 'allow', reason => undef } unless @denies;
+
+    # Label when there is something to disambiguate, OR when any reason comes from
+    # the checked-in layer.
+    #
+    # The second clause is the security one. With two shipped plugins and one of
+    # them inert, N == 1 is the ONLY case that occurs in practice — so "label iff
+    # more than one denies" meant repo-authored `guidance` reached
+    # permissionDecisionReason, which the model reads as authoritative tool
+    # feedback, with no provenance marker at all. Flattening and the caps still
+    # made a forged *line* impossible, but a wholly unattributed hostile line was
+    # the normal case rather than the exotic one.
+    #
+    # Keying the extra clause on provenance rather than on the count keeps FR6's
+    # frozen assertion green — t/pretooluse-bash-tool-check.t:118 denies from a
+    # project-local rule, so a lone trusted reason is still the guidance verbatim.
+    # Untrusted text is never verbatim; trusted text at N == 1 always is.
+    my $label = @denies > 1
+             || grep { defined $_->{layer} && $_->{layer} eq 'checked-in' } @denies;
+
+    my @lines;
+    for my $v (sort { ($a->{plugin} || '') cmp ($b->{plugin} || '') } @denies) {
+        my $text = cap_text(_flatten($v->{reason}), REASON_MAX_CHARS);
+        push @lines, $label
+            ? sprintf('[%s/%s] %s',
+                      defined $v->{plugin} ? $v->{plugin} : '-',
+                      defined $v->{layer}  ? $v->{layer}  : '-',
+                      $text)
+            : $text;
+    }
+
+    my $joined = join "\n", @lines;
+    if (length($joined) > REASONS_MAX_CHARS) {
+        my $mark = "\n" . TRUNC_MARK;
+        $joined = substr($joined, 0, REASONS_MAX_CHARS - length($mark)) . $mark;
+    }
+    return { decision => 'deny', reason => $joined };
+}
+
+# plugin_share($total, $n) -> seconds for ONE plugin's guarded region.
+#
+# An equal share makes each plugin's opportunity to run independent of its
+# position, which is what lets order-independence survive budget exhaustion.
+# $n == 0 is the degenerate case the SCOPE gate produces on a call no plugin
+# covers — it must not divide by zero.
+sub plugin_share {
+    my ($total, $n) = @_;
+    return PLUGIN_FLOOR unless defined $n && $n > 0;
+    my $share = $total / $n;
+    return $share < PLUGIN_FLOOR ? PLUGIN_FLOOR : $share;
 }
 
 1;

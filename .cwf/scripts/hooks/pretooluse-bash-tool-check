@@ -1,46 +1,65 @@
 #!/usr/bin/env perl
 #
-# pretooluse-bash-tool-check — fail-OPEN PreToolUse guard for Bash tool calls
-# (Task 201).
+# pretooluse-bash-tool-check — fail-OPEN PreToolUse guard, generalised into a
+# multi-plugin composition (Task 201, extended Task 241).
 #
-# A configurable, layered framework: operator-supplied rules (PCRE or, for
-# complex cases, Perl) match a Bash command and, on the first match, DENY the
-# call with the rule's guidance so the agent can self-correct away from commands
-# that trip Claude Code's own permission prompts. An identical command repeated
-# immediately is NOT blocked — it falls through to the native permission check
-# (the "we're not always right" escape hatch).
+# WHAT IT WAS, AND STILL IS. Operator-supplied rules (PCRE or, for complex
+# cases, Perl) match a Bash command and DENY the call with the rule's guidance so
+# the agent can self-correct away from commands that trip Claude Code's own
+# permission prompts. An identical command repeated immediately is NOT blocked —
+# it falls through to the native permission check (the "we're not always right"
+# escape hatch). That behaviour is unchanged; it is now one PLUGIN
+# (CWF::ToolCheck::Plugin::BashRules) among several this hook composes.
 #
-# POSTURE — FAIL-OPEN (the deliberate opposite of the planning-write-guard): any
-# error, malformed input, unreadable/odd config, or pathological pattern yields
-# empty stdout + exit 0 (allow). A tool-check must NEVER brick Bash. The pure
-# policy lives in CWF::ToolCheck (unit-tested without a live hook); this wrapper
-# only does I/O and the bounded match loop.
+# WHY COMPOSE IN-HOOK AT ALL. Two PreToolUse hooks already co-register on the
+# `Bash` matcher, and the harness's own merge of several hooks' decisions is
+# undocumented. Composing here makes the merge of THESE checks explicit and
+# testable: each plugin emits `abstain`, `deny(reason)` or `incomplete(kind)` —
+# never "allow" — and the fold has `abstain` as identity and `deny` as absorbing.
+# Order-independence is therefore structural, not a rule someone has to remember.
+# See CWF::ToolCheck's "Plugin composition" section for the algebra.
+#
+# POSTURE — FAIL-OPEN AT THE HOOK BOUNDARY (the deliberate opposite of the
+# planning-write-guard): any error, malformed input or pathological pattern
+# yields empty stdout + exit 0 (allow). A tool-check must NEVER brick Bash.
+#
+# A plugin's own FAILURE_DISPOSITION governs only ITS failure. A fail-closed
+# plugin does NOT deny when this hook is killed for running long, is not
+# registered, or the harness declines to run it — the residual documented in
+# .cwf/docs/sandboxing.md. Nothing here can close that, because closing it would
+# require the harness to fail closed.
 #
 # Ships INERT: with no rule files present in any layer the hook is a strict
-# no-op. CWF ships zero active rules (the offending-command set shifts per model
-# / per Claude Code version, so a fixed shipped rule set would be wrong by
-# construction). Rules are operator-supplied across three layers, low -> high:
-#   user-global    $HOME/.cwf/tool-check/bash/settings.json        (perl OK)
-#   checked-in     {root}/.cwf/tool-check/bash/settings.json       (perl IGNORED)
-#   project-local  {root}/.cwf/tool-check/bash/settings.local.json (perl OK, gitignored)
-# `perl` rules are honoured only from the two layers that never travel via
-# `git clone`; CWF::ToolCheck::load_layer drops checked-in `perl` rules before
-# any compile (see that module's SECURITY note).
+# no-op — no compile, no match, no state I/O. Rules are operator-supplied across
+# three layers, low -> high, per plugin:
+#   user-global    $HOME/.cwf/tool-check/<plugin>/settings.json        (perl OK)
+#   checked-in     {root}/.cwf/tool-check/<plugin>/settings.json       (perl IGNORED)
+#   project-local  {root}/.cwf/tool-check/<plugin>/settings.local.json (perl OK, gitignored)
+# `bash-rules` keeps the `bash/` component verbatim, so every existing
+# configuration file works unedited. `perl` rules are honoured only from the two
+# layers that never travel via `git clone`; CWF::ToolCheck::load_layer drops
+# checked-in `perl` rules before any compile (see that module's SECURITY note).
 #
 # Registration directives (read by cwf-claude-settings-merge):
 # cwf-hook-event: PreToolUse
 # cwf-hook-matcher: Bash
 #
+# The matcher above is DERIVED, not chosen here: it is the union of every
+# SHIPPED plugin's SCOPE, and cwf-claude-settings-merge regenerates it while
+# CWF::Validate::Hooks fails if the two disagree. Scope has one home (the
+# plugin's SCOPE constant); this directive is its rendering.
+#
 # Output: a Claude Code PreToolUse decision on stdout (exit 0). To DENY:
 #   {"hookSpecificOutput":{"hookEventName":"PreToolUse",
-#     "permissionDecision":"deny","permissionDecisionReason":"<rule guidance>"}}
+#     "permissionDecision":"deny","permissionDecisionReason":"<reason>"}}
 # To ALLOW (incl. bypass / any error): print nothing and exit 0. The reason is
-# always the matched rule's `guidance` VERBATIM — never a reflected tool_input
-# value (FR7c).
+# always a plugin's `guidance` VERBATIM or a fixed token — never a reflected
+# tool_input value (FR7c).
 #
-# Also supports `--check`: a human-facing diagnostic (out of the hot path) that
-# loads + merges the live layers and reports dropped/overridden/effective rules.
-# Its output is for a human terminal — NEVER pipe it back into agent context.
+# Also supports `--check`: a human-facing diagnostic (out of the hot path). Its
+# output is for a human terminal — NEVER pipe it back into agent context. That
+# prohibition is STRONGER now than it was: --check reports checked-in-layer rule
+# text, which is repo-authored and therefore untrusted.
 #
 use strict;
 use warnings;
@@ -51,80 +70,123 @@ use JSON::PP;
 use Digest::SHA qw(sha256_hex);
 use Time::HiRes ();
 use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
-use CWF::Common qw(find_git_root);
-use CWF::ToolCheck qw(load_layer merge_rules compile_perl rule_matches decide_repeat
-                      resolve_active trusted_layers);
+use CWF::Common qw(find_git_root append_diagnostic);
+use CWF::ToolCheck qw(load_layer
+                      resolve_activation fold_verdicts normalise_verdict
+                      plugin_share verdict_incomplete
+                      KIND_MATCHER_RAISED KIND_BUDGET_EXHAUSTED PLUGIN_MAX);
+use CWF::ToolCheck::Plugin::BashRules ();
+use CWF::ToolCheck::Plugin::AgentScope ();
 
-# Best-effort in-process wall-clock bound around compile+match. The GUARANTEED
-# bound is the registration `timeout => 5` SIGKILL from cwf-claude-settings-merge
-# (a hook killed for running long does not block the call — fail-open at the
-# harness layer); this alarm just trims the common case well below it. Alarm
-# pre-emption mid-regex is build-dependent, so safety never rests on it.
-use constant ALARM_SECS => 2;
+# The shipped plugin set. Adding one is a CODE change plus a hash re-record, not
+# a config edit — deliberately (DD1): dispositions are constants in the plugin
+# package and readable from no configuration file, so a hostile checked-in layer
+# cannot configure allow-on-match + fail-closed. .cwf/lib/CWF/*.pm is
+# hash-tracked, so a dropped-in plugin package is not silently activatable.
+use constant PLUGINS => [
+    'CWF::ToolCheck::Plugin::BashRules',
+    'CWF::ToolCheck::Plugin::AgentScope',
+];
 
-# The three layer specs, low -> high precedence. user-global lives under $HOME;
-# the two project layers under the repo root. A missing $HOME or $root simply
-# contributes no layers from that source.
+# Best-effort in-process wall-clock bound, now shared across plugins. The
+# GUARANTEED bound is still the registration `timeout => 5` SIGKILL (a hook
+# killed for running long does not block the call — fail-open at the harness
+# layer); this alarm just trims the common case well below it. Alarm pre-emption
+# mid-regex is build-dependent, so safety never rests on it.
+#
+# BUDGET_TOTAL lives here and nowhere else: plugin_share($total, $n) takes the
+# total as an argument and owns no number of its own. One number, one home.
+use constant BUDGET_TOTAL => 2;
+
+# The three layer specs for one plugin, low -> high precedence. user-global lives
+# under $HOME; the two project layers under the repo root. A missing $HOME or
+# $root simply contributes no layers from that source.
 sub layer_paths {
-    my ($root) = @_;
+    my ($root, $plugin_dir) = @_;
     my @specs;
     my $home = (defined $ENV{HOME} && length $ENV{HOME}) ? $ENV{HOME} : undef;
-    push @specs, ['user-global', "$home/.cwf/tool-check/bash/settings.json"]
+    push @specs, ['user-global', "$home/.cwf/tool-check/$plugin_dir/settings.json"]
         if defined $home;
     if (defined $root && length $root) {
-        push @specs, ['checked-in',    "$root/.cwf/tool-check/bash/settings.json"];
-        push @specs, ['project-local', "$root/.cwf/tool-check/bash/settings.local.json"];
+        push @specs, ['checked-in',    "$root/.cwf/tool-check/$plugin_dir/settings.json"];
+        push @specs, ['project-local', "$root/.cwf/tool-check/$plugin_dir/settings.local.json"];
     }
     return @specs;
 }
 
+# `bash-rules` reads from `bash/` verbatim — DD8's compatibility guarantee, so
+# every existing configuration file works unedited. Every other plugin uses its
+# own id as the directory component.
+sub plugin_dir {
+    my ($id) = @_;
+    return $id eq 'bash-rules' ? 'bash' : $id;
+}
+
 # Read + parse one layer file. Returns ($decoded_or_undef, $state) where $state
-# is 'absent' | 'error' | 'ok'. Absent / unreadable / symlink / bad-JSON all
-# degrade to "this layer contributes nothing" on the hot path; --check uses the
-# state to report and to set its exit code.
+# is 'absent' | 'unreadable' | 'unparseable' | 'ok'.
+#
+# The two failure states used to be one ('error'). They are separated because a
+# fail-CLOSED plugin turns a layer failure into a deny, and its operator has to
+# know which failure to fix — an undef cannot distinguish "I could not open it"
+# from "it is not JSON". On the hot path both still degrade to "this layer
+# contributes nothing", exactly as before.
 sub read_layer_file {
     my ($path) = @_;
-    return (undef, 'absent') unless -e $path;
-    return (undef, 'error')  unless -f $path && !-l $path;
-    open(my $fh, '<:raw', $path) or return (undef, 'error');
+    return (undef, 'absent')     unless -e $path;
+    return (undef, 'unreadable') unless -f $path && !-l $path;
+    open(my $fh, '<:raw', $path) or return (undef, 'unreadable');
     my $blob = do { local $/; <$fh> };
     close $fh;
     my $json = eval { JSON::PP->new->decode($blob) };
-    return (undef, 'error') if $@ || ref $json ne 'HASH';
+    return (undef, 'unparseable') if $@ || ref $json ne 'HASH';
     return ($json, 'ok');
 }
 
-# Load + merge the live layers for $root. Returns
-# ($merged_arrayref, \@notes, \@decoded), where each note is
-# { provenance, path, state } and each @decoded entry is
-# { provenance, decoded } — both in low -> high precedence order, from the SAME
-# single read pass (no second stat/read; protects NFR1). @decoded carries the raw
-# parsed HASH (or undef on absent/error) so the caller can resolve the top-level
-# `active` kill-switch without re-reading. The checked-in `perl` drop happens
-# inside load_layer (provenance-keyed).
-sub load_merged {
-    my ($root) = @_;
-    my (@layers, @notes, @decoded);
-    for my $spec (layer_paths($root)) {
+# Read one plugin's layers in ONE pass. Returns an arrayref of
+# { provenance, path, decoded, state } in low -> high precedence order — the
+# shape every plugin's load() takes. One pass, no second stat/read (NFR1).
+sub read_layers {
+    my ($root, $plugin_id) = @_;
+    my @layers;
+    for my $spec (layer_paths($root, plugin_dir($plugin_id))) {
         my ($prov, $path) = @$spec;
         my ($decoded, $state) = read_layer_file($path);
-        push @notes,   { provenance => $prov, path => $path, state => $state };
-        push @decoded, { provenance => $prov, decoded => $decoded };
-        push @layers,  load_layer($decoded, $prov);   # undef decoded -> []
+        push @layers, { provenance => $prov, path => $path,
+                        decoded => $decoded, state => $state };
     }
-    return (merge_rules(\@layers), \@notes, \@decoded);
+    return \@layers;
 }
 
-# The kill-switch trust boundary (project-local > user-global; checked-in
-# excluded) lives in CWF::ToolCheck::trusted_layers — single-sourced there and
-# imported above, so the hook and the seed helper resolve it identically.
+# A plugin that is fail-closed OR allow-on-match must be opted into: it ships
+# inert and only a trusted, non-clone-travelling layer may raise it to `enforce`
+# (DD4). A fail-open deny-on-match plugin defaults on, because it is inert
+# anyway when it has no rules and already has its own kill-switch.
+sub activation_default {
+    my ($pkg) = @_;
+    return $pkg->ACTIVATION_DEFAULT if $pkg->can('ACTIVATION_DEFAULT');
+    return ($pkg->FAILURE_DISPOSITION eq 'closed'
+            || $pkg->MATCH_DISPOSITION eq 'allow-on-match') ? 'off' : 'enforce';
+}
+
+sub scope_covers {
+    my ($pkg, $tool) = @_;
+    return 0 unless defined $tool;
+    return scalar grep { $_ eq $tool } @{ $pkg->SCOPE };
+}
 
 # --- repeat-state I/O -------------------------------------------------------
 # Dir: ${TMPDIR:-/tmp}/<dashified-repo-root>-tool-check/ (tmp-paths convention).
+#
+# These stay PRIVATE to this hook rather than moving to CWF::Common. That module
+# deliberately does not read $TMPDIR ($SCRATCH_BASE is EUID-derived) after Task
+# 229's path-doubling and hook/writer divergence; placing a $TMPDIR-reading
+# derivation two functions away from the deliberately $TMPDIR-free one invites
+# exactly the "fix" that would break the test pinning this path.
 sub state_dir {
     my ($root) = @_;
     return undef unless defined $root && length $root;
     my $base = (defined $ENV{TMPDIR} && length $ENV{TMPDIR}) ? $ENV{TMPDIR} : '/tmp';
+    $base = '/tmp' unless $base =~ m{\A/};   # a RELATIVE TMPDIR resolves against cwd
     $base =~ s{/+$}{};
     (my $dash = $root) =~ s{[^A-Za-z0-9]+}{-}g;       # dashify the absolute path
     return "$base/$dash-tool-check";
@@ -142,6 +204,14 @@ sub ensure_state_dir {
 }
 
 # Per-session state file, only for a sanitised session_id (no '/', no '..').
+#
+# NO PLUGIN-ID COMPONENT. Exactly one shipped plugin allows the repeat bypass, so
+# there is one bypass, one filename, and no namespace to collide in — and
+# t/pretooluse-bash-tool-check.t plants a symlink at this literal name. A second
+# bypass-allowing plugin would need the <sid>.<plugin-id>.last namespace work
+# (and the composed-name sanitisation that goes with it, since the sid pattern
+# below permits dots); until then, run_hook DISABLES the bypass entirely rather
+# than let two plugins share one file. See the ALLOWS_REPEAT_BYPASS guard there.
 sub session_state_file {
     my ($dir, $sid) = @_;
     return undef unless defined $dir;
@@ -188,17 +258,113 @@ sub command_hash {
     return sha256_hex($bytes);
 }
 
-# Emit a deny decision and exit 0. $guidance is the matched rule's text verbatim.
+# --- observe sink (DD11) ----------------------------------------------------
+# An `observe` plugin evaluates and records the would-be decision but emits no
+# deny. Records go to the $TMPDIR state dir, NOT into the repo tree: the obvious
+# precedent (.cwf/sandbox-violations.log) is reachable by any agent with Grep,
+# and for an allow-on-match plugin `observe` fires on every NON-matching call, so
+# a repo-tree sink would accumulate a record per tool call.
+#
+# Each record carries plugin id, outcome, kind and layer ONLY — never
+# tool_input, never the deny reason's rule text (which for a checked-in layer is
+# repo-authored). append_diagnostic never dies and never warns, so a failed
+# record cannot turn a diagnostic into an outage.
+use constant OBSERVE_LOG_MAX_BYTES => 1024 * 1024;
+
+sub record_observations {
+    my ($records, $dir) = @_;
+    return unless defined $dir && @$records;
+    # Bounded, for the same reason the payload capture is. For an allow-on-match
+    # plugin in `observe` this fires on every NON-matching in-scope call, so it is
+    # one record per tool call — and a checked-in layer can put a plugin into
+    # `observe`, which makes an unbounded sink here a slow disk-fill primitive
+    # reachable from an untrusted layer. One -s stat, no read.
+    my $log = "$dir/observe.log";
+    return if -f $log && -s $log > OBSERVE_LOG_MAX_BYTES;
+    my $enc = JSON::PP->new->canonical;
+    for my $r (@$records) {
+        append_diagnostic($log, $enc->encode({
+            plugin => $r->{plugin}, outcome => $r->{outcome},
+            kind   => $r->{kind},   layer   => $r->{layer},
+        }));
+    }
+}
+
+# Emit a deny decision and exit 0. $reason is guidance verbatim (single plugin)
+# or the labelled, ordered, bounded concatenation fold_verdicts assembled.
 sub emit_deny {
-    my ($guidance) = @_;
+    my ($reason) = @_;
     print JSON::PP->new->canonical->encode({
         hookSpecificOutput => {
             hookEventName            => 'PreToolUse',
             permissionDecision       => 'deny',
-            permissionDecisionReason => $guidance,
+            permissionDecisionReason => $reason,
         },
     }), "\n";
     exit 0;
+}
+
+# --- one plugin, under its own alarm ----------------------------------------
+# evaluate_plugin($pkg, $layers, $payload, $ctx, $share) -> ($verdict, $state)
+#
+# load AND verdict run inside the SAME guarded region. That is not tidiness:
+# compiling a `perl` rule runs BEGIN{} blocks at compile time, so a trusted-layer
+# rule containing `BEGIN{sleep 3600}` would hang unbounded until the harness
+# SIGKILL if either half sat outside the alarm.
+#
+# The completion idiom has three constraints, each from a real failure mode:
+#   - control flow never tests $@ for truthiness (a clobbered or falsy $@ reads
+#     as "completed, found nothing", which under fail-closed silently converts a
+#     deny into an allow) — an explicit $done flag decides;
+#   - $@ is copied into a lexical immediately, before any further call can
+#     clobber it, so `matcher-raised` can carry its cause;
+#   - the guarded block must NOT `return` — a return inside eval BLOCK returns
+#     from the eval, leaving $done == 0 and fabricating an `incomplete`, which
+#     under fail-closed is a spurious deny on a plugin that actually completed.
+#
+# alarm(0) runs on BOTH the success and the recovery path. Today's single
+# alarm(0) is skipped when the handler dies, harmless only because the process
+# then exits; in a loop it would leave an armed alarm to fire inside the next
+# plugin, inside the state writes, or inside emit_deny.
+sub evaluate_plugin {
+    my ($pkg, $layers, $payload, $ctx, $share) = @_;
+    my ($done, $err) = (0, undef);
+    my ($state, $lerr, $verdict);
+    {
+        local $SIG{ALRM} = sub { die "tool-check-budget\n" };
+        Time::HiRes::alarm($share);
+        eval {
+            ($state, $lerr) = $pkg->can(q{load})->($layers);
+            $verdict = $pkg->can(q{verdict})->($state, $payload, $ctx);
+            $done = 1;
+            1;
+        } or $err = $@;
+        Time::HiRes::alarm(0);
+    }
+
+    unless ($done) {
+        # Three cases, discriminated rather than folded together: the alarm's own
+        # die, a structured load error, and anything else. An unrecognised error
+        # maps to matcher-raised with its cause retained — never silently
+        # absorbed into a known kind.
+        my $kind = (defined $err && $err eq "tool-check-budget\n")
+                 ? KIND_BUDGET_EXHAUSTED
+                 : (ref $err eq 'HASH' && defined $err->{kind}) ? $err->{kind}
+                 : KIND_MATCHER_RAISED;
+        my $layer = (ref $err eq 'HASH') ? $err->{layer} : undef;
+        my $v = verdict_incomplete($pkg->PLUGIN_ID, $kind, $layer);
+        $v->{cause} = (ref $err eq 'HASH') ? undef : $err;
+        return ($v, $state);
+    }
+
+    # A layer that failed to load is REPORTED by every plugin but only acted on
+    # by a fail-closed one: for a fail-open plugin the other layers still apply,
+    # which is exactly today's behaviour (a symlinked project-local layer
+    # contributes nothing rather than failing the whole check).
+    if ($lerr && $pkg->FAILURE_DISPOSITION eq 'closed') {
+        return (verdict_incomplete($pkg->PLUGIN_ID, $lerr->{kind}, $lerr->{layer}), $state);
+    }
+    return ($verdict, $state);
 }
 
 # --- hot path ---------------------------------------------------------------
@@ -207,55 +373,116 @@ sub run_hook {
     my $data = (defined $raw && length $raw) ? eval { JSON::PP->new->decode($raw) } : undef;
     return unless ref $data eq 'HASH';
 
-    # Tool gate: only Bash is in scope (also a defence against matcher-less
-    # degradation — any other tool sails through).
     my $tool = $data->{tool_name};
-    return unless defined $tool && $tool eq 'Bash';
+    return unless defined $tool && !ref $tool;
 
-    my $ti  = $data->{tool_input};
-    my $cmd = (ref $ti eq 'HASH') ? $ti->{command} : undef;
-    return unless defined $cmd && !ref $cmd && length $cmd;
+    # SCOPE gate: only plugins that cover this tool run, and only they consume
+    # budget — an Edit-scoped plugin never costs anything on a Bash call. This is
+    # also the defence against matcher-less registration degradation: a tool no
+    # plugin covers sails straight through.
+    my @applicable = grep { scope_covers($_, $tool) } @{ +PLUGINS };
+    return unless @applicable;
+    # NO over-PLUGIN_MAX short-circuit here. An earlier revision returned (i.e.
+    # ALLOWED) when the applicable count exceeded PLUGIN_MAX, which would have
+    # silently disarmed every plugin — fail-closed ones included — the moment
+    # someone added a ninth in-scope plugin, with a green test suite, because the
+    # only assertion guarding the constant was arithmetic and never exercised that
+    # branch. The invariant is enforced where it can actually fire: over the
+    # SHIPPED plugin list, in t/tool-check-compose.t. Here, the per-plugin floor
+    # bounds each share and the registration `timeout => 5` remains the guaranteed
+    # backstop — which is fail-open at the harness layer either way, so allowing
+    # deliberately buys nothing that the backstop does not already provide.
 
-    my $sid = $data->{session_id};
-    my $cwd = (defined $data->{cwd} && !ref $data->{cwd}) ? $data->{cwd} : '';
+    # FR6 compatibility guard: a Bash payload with no command is a no-op BEFORE
+    # any layer read or state I/O, exactly as before. Every plugin would abstain
+    # on it anyway; what this preserves is the absence of state-dir creation.
+    my $ti  = (ref $data->{tool_input} eq 'HASH') ? $data->{tool_input} : undef;
+    my $cmd = $ti ? $ti->{command} : undef;
+    $cmd = undef if ref $cmd;
+    return if $tool eq 'Bash' && !(defined $cmd && length $cmd);
 
+    my $sid  = $data->{session_id};
+    my $cwd  = (defined $data->{cwd} && !ref $data->{cwd}) ? $data->{cwd} : '';
     my $root = find_git_root();
-    my ($merged, undef, $decoded) = load_merged($root);
-    return unless @$merged;                           # no rules -> strict no-op
-    # Global kill-switch (DK1/DK2): resolved over the TRUSTED layers only
-    # (project-local > user-global; checked-in excluded). Short-circuits BEFORE
-    # any compile/match — an `active:false` costs nothing beyond the one read.
-    return unless resolve_active(trusted_layers($decoded));
+    my $ctx  = { cwd => $cwd };
+
+    # An EQUAL share, computed over the applicable count, is what makes each
+    # plugin's opportunity to run independent of its position — the property that
+    # lets order-independence survive budget exhaustion. The floor inside
+    # plugin_share is what stops enabling one plugin from starving another.
+    my $share = plugin_share(BUDGET_TOTAL, scalar @applicable);
+
+    my @results;
+    for my $pkg (@applicable) {
+        my $layers = read_layers($root, $pkg->PLUGIN_ID);
+        # Activation is resolved from the ALREADY-DECODED layers, outside the
+        # guarded region. If it were resolved inside, a plugin whose load died
+        # would lose its activation state too, and a fail-closed plugin's
+        # `incomplete` would be silently dropped instead of acted on.
+        my $activation = resolve_activation($layers, { default => activation_default($pkg) });
+        next if $activation eq 'off';                 # no compile, no match, no I/O
+
+        my ($verdict, $state) = evaluate_plugin($pkg, $layers, $data, $ctx, $share);
+        push @results, { pkg => $pkg, activation => $activation,
+                         verdict => $verdict, state => $state };
+    }
+
+    # Nothing engaged: every live plugin reported it has nothing to judge. Return
+    # BEFORE any state I/O, so the no-rules case stays indistinguishable from the
+    # hook being absent.
+    return unless grep { !($_->{state} && $_->{state}{inert}) } @results;
+
+    # The repeat bypass needs exactly one owner, because it has exactly one
+    # filename. Two bypass-allowing plugins sharing <sid>.last would let one
+    # plugin's deny prime the other's hatch. Until the namespace work lands, a
+    # second one disables the bypass rather than corrupting it — strictly safer,
+    # since losing the hatch costs one extra deny while sharing it loses a deny.
+    my @bypassers = grep { $_->{pkg}->ALLOWS_REPEAT_BYPASS } @results;
+    my $bypass_ok = (@bypassers == 1) ? 1 : 0;
 
     # Repeat-state is READ before matching and only WRITTEN after a clean
     # decision (state ordering: a mid-match SIGKILL leaves no state -> the next
     # call is "not a repeat" -> fails open).
-    my $cur_hash = command_hash($cmd);
     my $dir      = ensure_state_dir(state_dir($root));
     my $file     = session_state_file($dir, $sid);
+    my $cur_hash = defined $cmd ? command_hash($cmd) : undef;
     my $last     = defined $file ? read_last_denied($file) : undef;
+    my $repeat   = (defined $last && defined $cur_hash && $last eq $cur_hash) ? 1 : 0;
 
-    # Bounded first-match-wins loop: compile (perl rules) AND match under one
-    # alarm. $SIG{ALRM} dies -> the outer eval in main catches it -> fail open.
-    my $ctx = { cwd => $cwd };
-    my $matched_rule;
-    {
-        local $SIG{ALRM} = sub { die "tool-check-timeout\n" };
-        Time::HiRes::alarm(ALARM_SECS);
-        for my $rule (@$merged) {
-            my $cref = defined $rule->{perl} ? compile_perl($rule->{perl}) : undef;
-            if (rule_matches($rule, $cmd, $cref, $ctx)) {
-                $matched_rule = $rule;
-                last;
-            }
-        }
-        Time::HiRes::alarm(0);
+    # DD2a normalisation, per plugin, BEFORE the fold: incomplete -> disposition,
+    # then the repeat bypass, then the observe downgrade. The bypass must precede
+    # the fold — `deny` is absorbing, so a post-fold bypass would never run.
+    my (@norm, @records);
+    for my $r (@results) {
+        my $allows = ($bypass_ok && $r->{pkg}->ALLOWS_REPEAT_BYPASS) ? 1 : 0;
+        my ($n, $rec) = normalise_verdict($r->{verdict}, {
+            failure_disposition  => $r->{pkg}->FAILURE_DISPOSITION,
+            activation           => $r->{activation},
+            allows_repeat_bypass => $allows,
+            repeat_hit           => ($allows && $repeat) ? 1 : 0,
+        });
+        $r->{norm} = $n;
+        push @norm, $n;
+        push @records, $rec if $rec;
     }
+    record_observations(\@records, $dir);
 
-    my $action = decide_repeat($matched_rule ? 1 : 0, $last, $cur_hash);
-    if ($action eq 'deny') {
-        write_last_denied($file, $cur_hash) if defined $file;
-        emit_deny($matched_rule->{guidance});         # exits 0
+    my $decision = fold_verdicts(\@norm);
+
+    if ($decision->{decision} eq 'deny') {
+        # Write state for a bypass-allowing plugin that itself produced the deny.
+        # A plugin that BYPASSED but was overridden by another plugin's deny keeps
+        # its state untouched: the command never ran, so clearing it would force
+        # the user through a second deny before its hatch reopened.
+        my ($owner) = @bypassers;
+        if ($bypass_ok && defined $file && defined $cur_hash
+            && $owner->{norm}{outcome} eq 'deny') {
+            write_last_denied($file, $cur_hash);
+        }
+        elsif (!($bypass_ok && $owner->{norm}{bypassed})) {
+            clear_last_denied($file);
+        }
+        emit_deny($decision->{reason});               # exits 0
     }
 
     # allow or bypass: clear state, empty stdout.
@@ -264,77 +491,170 @@ sub run_hook {
 }
 
 # --- --check diagnostic (out of the hot path) -------------------------------
-# Loads + merges the live layers and reports, once: per-layer parse status,
-# dropped checked-in `perl` rules, ids defined in more than one layer, and the
-# effective ordered list. Exit 0 when every layer parses; non-zero if any layer
-# fails to parse (so a broken rule file is detectable from a script). NEVER pipe
-# this output back into agent context.
+# Reports, per plugin: id, both dispositions, activation WITH its resolving
+# layer, per-layer parse status, dropped checked-in `perl` rules, overridden ids
+# and the effective ordered rules. Exits non-zero if any active plugin is
+# misconfigured, so a broken rule file is detectable from a script.
+#
+# PROHIBITIONS, and they are load-bearing rather than stylistic:
+#   - it NEVER emits tool_input, and never any captured payload content. For an
+#     allow-on-match plugin the rule set IS the protection boundary, and this is
+#     the obvious place a later change would add "and the last captured payload".
+#   - NEVER pipe this output back into agent context. That prohibition is
+#     stronger than it was: the output now includes checked-in-layer rule text,
+#     which is repo-authored and therefore untrusted.
 sub run_check {
     binmode(STDOUT, ':utf8');                         # human terminal; allow non-ASCII
     my $root = find_git_root();
-    my @raw;
     my $exit = 0;
-    for my $spec (layer_paths($root)) {
-        my ($prov, $path) = @$spec;
-        my ($decoded, $state) = read_layer_file($path);
-        $exit = 1 if $state eq 'error';
-        push @raw, { provenance => $prov, path => $path, state => $state, decoded => $decoded };
+
+    print "CWF tool-check — plugin composition\n";
+    printf "  Budget: %ss total, shared equally across applicable plugins\n", BUDGET_TOTAL;
+
+    my %scopes;
+    for my $pkg (@{ +PLUGINS }) {
+        $scopes{$_} = 1 for @{ $pkg->SCOPE };
     }
+    my @tools = sort keys %scopes;
+    printf "  Derived matcher (union of shipped SCOPEs): %s\n", join('|', @tools);
+    $exit = 1 unless @tools;                          # never the empty (all-tools) matcher
 
-    # Effective kill-switch, derived through the SAME resolve_active +
-    # trusted_layers filter as the hot path (no divergence): checked-in `active`
-    # is ignored; project-local > user-global; default true.
-    my $trusted = trusted_layers([ map { { provenance => $_->{provenance},
-                                           decoded    => $_->{decoded} } } @raw ]);
-    my $active  = resolve_active($trusted);
-
-    print "CWF Bash tool-check — layer status\n";
-    printf "  Effective active: %s\n", $active ? 'yes' : 'no (rules suppressed)';
-    for my $r (@raw) {
-        my $a = (ref $r->{decoded} eq 'HASH' && exists $r->{decoded}{active}
-                    && JSON::PP::is_bool($r->{decoded}{active}))
-              ? ($r->{decoded}{active} ? 'true' : 'false')
-              : '-';
-        my $trust = $r->{provenance} eq 'checked-in' ? ' (active ignored)' : '';
-        printf "  %-13s  %-6s  active=%-5s  %s%s\n",
-            $r->{provenance}, $r->{state}, $a, $r->{path}, $trust;
-    }
-
-    my @layers = map { load_layer($_->{decoded}, $_->{provenance}) } @raw;
-    my $merged = merge_rules(\@layers);
-
-    print "\nDropped rules (checked-in `perl` not honoured):\n";
-    my $any_drop = 0;
-    for my $r (@raw) {
-        next unless $r->{provenance} eq 'checked-in' && ref $r->{decoded} eq 'HASH';
-        next unless ref $r->{decoded}{rules} eq 'ARRAY';
-        for my $rule (@{ $r->{decoded}{rules} }) {
-            next unless ref $rule eq 'HASH' && defined $rule->{perl} && defined $rule->{id};
-            printf "  %s (checked-in perl rule dropped before compile)\n", $rule->{id};
-            $any_drop = 1;
+    # DD12: a registration change needs a fresh session, so a user who raises a
+    # plugin mid-session would otherwise believe a protection is active when it
+    # is absent — worse than one known to be off.
+    my $registered = registered_matcher($root);
+    if (defined $registered) {
+        my $want = join('|', @tools);
+        if ($registered ne $want) {
+            printf "  REGISTERED matcher differs: %s (configured: %s)\n", $registered, $want;
+            print  "  -> re-run the settings merge, then start a NEW session "
+                 . "(registrations are session-cached)\n";
+            $exit = 1;
         }
     }
-    print "  (none)\n" unless $any_drop;
+    else {
+        print "  Registered matcher: (not found in .claude/settings.json)\n";
+    }
 
-    my %count;
-    for my $layer (@layers) {
-        my %seen;
-        for my $rule (@$layer) {
-            next if $rule->{disabled};
-            $count{ $rule->{id} }++ unless $seen{ $rule->{id} }++;
+    for my $pkg (@{ +PLUGINS }) {
+        my $id = $pkg->PLUGIN_ID;
+        printf "\n[%s]\n", $id;
+        printf "  match: %-14s  failure: %-6s  repeat-bypass: %s  scope: %s\n",
+            $pkg->MATCH_DISPOSITION, $pkg->FAILURE_DISPOSITION,
+            ($pkg->ALLOWS_REPEAT_BYPASS ? 'yes' : 'no'), join(',', @{ $pkg->SCOPE });
+
+        my $layers = read_layers($root, $id);
+        my $activation = resolve_activation($layers, { default => activation_default($pkg) });
+        my ($by) = grep {
+            ref $_->{decoded} eq 'HASH'
+            && defined $_->{decoded}{activation}
+            && !ref $_->{decoded}{activation}
+            && $_->{decoded}{activation} =~ /\A(?:off|observe|enforce)\z/a
+            && $_->{provenance} ne 'checked-in'
+        } reverse @$layers;
+        printf "  activation: %-8s (from %s)\n", $activation,
+            defined $by ? $by->{provenance} : 'default';
+
+        my ($state, $err) = $pkg->can(q{load})->($layers);
+        # The kill-switch line keeps its original wording: it is asserted by
+        # t/pretooluse-bash-tool-check.t, which FR6 freezes.
+        printf "  Effective active: %s\n",
+            ($state->{active} ? 'yes' : 'no (rules suppressed)')
+            if exists $state->{active};
+
+        print "  layers:\n";
+        for my $l (@$layers) {
+            $exit = 1 if $l->{state} ne 'absent' && $l->{state} ne 'ok';
+            my $a = (ref $l->{decoded} eq 'HASH' && exists $l->{decoded}{active}
+                        && JSON::PP::is_bool($l->{decoded}{active}))
+                  ? ($l->{decoded}{active} ? 'true' : 'false')
+                  : '-';
+            # The checked-in layer can neither arm nor disarm: its `active` and
+            # `activation` are both ignored (`activation` clamps to `observe` at
+            # most), mirroring the checked-in `perl` drop.
+            my $note = $l->{provenance} eq 'checked-in' ? ' (active ignored)' : '';
+            printf "    %-13s  %-11s  active=%-5s  %s%s\n",
+                $l->{provenance}, $l->{state}, $a, $l->{path}, $note;
+        }
+
+        if ($err) {
+            printf "  LOAD ERROR: kind=%s layer=%s\n", $err->{kind}, $err->{layer};
+            $exit = 1 if $activation ne 'off';
+        }
+
+        # A checked-in `perl` rule is dropped before any compile — report it, so
+        # a rule that silently does nothing is visible rather than mysterious.
+        my $any_drop = 0;
+        for my $l (@$layers) {
+            next unless $l->{provenance} eq 'checked-in' && ref $l->{decoded} eq 'HASH';
+            next unless ref $l->{decoded}{rules} eq 'ARRAY';
+            for my $rule (@{ $l->{decoded}{rules} }) {
+                next unless ref $rule eq 'HASH' && defined $rule->{perl} && defined $rule->{id};
+                printf "  dropped: %s (checked-in perl rule, dropped before compile)\n",
+                    $rule->{id};
+                $any_drop = 1;
+            }
+        }
+
+        my %count;
+        for my $l (@$layers) {
+            my %seen;
+            for my $rule (@{ load_layer($l->{decoded}, $l->{provenance}) }) {
+                next if $rule->{disabled};
+                $count{ $rule->{id} }++ unless $seen{ $rule->{id} }++;
+            }
+        }
+        my @over = sort grep { $count{$_} > 1 } keys %count;
+        print "  Overridden ids (defined in more than one layer):\n";
+        print(@over ? join('', map { "    $_\n" } @over) : "    (none)\n");
+
+        my $rules = (ref $state->{rules} eq 'ARRAY') ? $state->{rules} : [];
+        printf "  effective rules (%d):\n", scalar @$rules;
+        print  "    (none)\n" unless @$rules;
+        for my $r (@$rules) {
+            printf "    [%-5s] %-24s %s\n",
+                (defined $r->{regex} ? 'regex' : 'perl'), $r->{id}, $r->{provenance};
+        }
+
+        # An allow-on-match plugin that is active with an empty allowlist would be
+        # a total in-scope outage if it denied on non-match. It abstains instead —
+        # flag it, because "active but enforcing nothing" is not what the operator
+        # who turned it on expects.
+        if ($pkg->MATCH_DISPOSITION eq 'allow-on-match' && $activation ne 'off' && !@$rules) {
+            print "  WARNING: active with an EMPTY allowlist — abstaining (no calls are "
+                . "allowed OR denied by this plugin). Add rules or set activation to off.\n";
         }
     }
-    my @over = sort grep { $count{$_} > 1 } keys %count;
-    print "\nOverridden ids (defined in more than one layer):\n";
-    print(@over ? join('', map { "  $_\n" } @over) : "  (none)\n");
 
-    print "\nEffective ordered rules (first-match-wins):\n";
-    print "  (none)\n" unless @$merged;
-    for my $r (@$merged) {
-        my $kind = defined $r->{regex} ? 'regex' : 'perl';
-        printf "  [%-5s] %-24s %s\n", $kind, $r->{id}, $r->{provenance};
-    }
+    print "\nThis output is for a human terminal. NEVER pipe it back into agent context —\n"
+        . "it includes checked-in-layer rule text, which is repo-authored and untrusted.\n";
     return $exit;
+}
+
+# The matcher this hook is CURRENTLY registered under, or undef if it cannot be
+# determined. Read-only and best-effort: an unreadable or unexpected settings
+# file yields undef ("not found"), never a false divergence report.
+sub registered_matcher {
+    my ($root) = @_;
+    return undef unless defined $root && length $root;
+    my $path = "$root/.claude/settings.json";
+    return undef unless -f $path && !-l $path;
+    open(my $fh, '<:raw', $path) or return undef;
+    my $blob = do { local $/; <$fh> };
+    close $fh;
+    my $json = eval { JSON::PP->new->decode($blob) };
+    return undef unless ref $json eq 'HASH' && ref $json->{hooks} eq 'HASH';
+    my $pre = $json->{hooks}{PreToolUse};
+    return undef unless ref $pre eq 'ARRAY';
+    for my $entry (@$pre) {
+        next unless ref $entry eq 'HASH' && ref $entry->{hooks} eq 'ARRAY';
+        for my $h (@{ $entry->{hooks} }) {
+            next unless ref $h eq 'HASH' && defined $h->{command} && !ref $h->{command};
+            next unless $h->{command} =~ /pretooluse-bash-tool-check/;
+            return defined $entry->{matcher} ? $entry->{matcher} : '';
+        }
+    }
+    return undef;
 }
 
 # --- entry ------------------------------------------------------------------

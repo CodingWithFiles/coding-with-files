@@ -1,0 +1,209 @@
+#!/usr/bin/env perl
+#
+# pretooluse-payload-capture — opt-in, observe-only PreToolUse payload recorder
+# (Task 241).
+#
+# WHY IT EXISTS. Composing several checks in one hook is only useful if a plugin
+# can see what it needs to judge — and which caller-identity fields (agent id,
+# agent type, subagent markers) a given Claude Code build actually supplies in
+# the PreToolUse payload is not documented and shifts between versions. This
+# records the payload so the question can be answered by evidence rather than
+# assumption. It makes no decision and is not part of the composition.
+#
+# Opt-in via cwf-project.json `tool-check.payload-capture: true`, DEFAULTING
+# FALSE. Registered by cwf-claude-settings-merge only when that knob is true.
+#
+# The knob is NOT in the `sandbox` block: every existing sandbox gate is
+# `$sandbox_on && <knob>`, and tool-check works today with the sandbox feature
+# off — inheriting that coupling would be a regression, and a sandbox-block knob
+# that ignored `sandbox.enabled` would be a silent inconsistency.
+#
+# THE OPERATOR WARNING, which is what justifies the default. CAPTURED PAYLOADS
+# ROUTINELY CONTAIN CREDENTIALS — `export TOKEN=…`, `curl -H "Authorization: …"`,
+# connection strings. This is the inversion from pretooluse-sandbox-logging,
+# whose structure this clones: that hook deliberately records a presence FLAG and
+# never the raw command. This records the whole payload. The reuse is of
+# structure, not of risk profile.
+#
+# Hence the sink is the $TMPDIR tool-check state dir — outside the repo tree,
+# already 0700, and not on any agent's search path. Both alternatives are
+# rejected for stated reasons: sandbox-logging's own .cwf/sandbox-violations.log
+# is inside the tree and reachable by any agent with Grep, and the per-task
+# scratch dir is worse still, being exactly where reviewer agents are pointed.
+#
+# Registration directives (read by cwf-claude-settings-merge):
+# cwf-hook-event: PreToolUse
+# cwf-hook-matcher: Bash
+#
+# The `Bash` matcher is stated explicitly and deliberately. A matcher-less
+# registration would capture every tool — dumping Read/Write/WebFetch payloads
+# (file contents, URLs, patch bodies) into a plaintext sink. Widening it is a
+# separate decision needing its own analysis.
+#
+# FAIL-OPEN INVARIANT (security-critical): observe-only. The whole body runs in
+# eval; on malformed stdin, an unwritable sink, or any exception it does nothing
+# and ALLOWS the call (empty stdout). Nothing on stdout or stderr on ANY path —
+# a per-call confirmation line would be re-sent on every subsequent turn for the
+# rest of the session. Always exits 0.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use JSON::PP;
+use POSIX ();
+use CWF::Common qw(find_git_root append_diagnostic);
+# cap_text/TRUNC_MARK are shared with the composition rather than re-implemented.
+# An earlier revision hand-rolled the truncation here and had already drifted —
+# it reserved 14 characters for a 12-character marker, and hardcoded the marker
+# string itself. Two truncators is one too many when both bound the same class of
+# untrusted text.
+use CWF::ToolCheck qw(cap_text);
+
+# Per-record character cap. Applied to the payload BEFORE JSON encoding, on
+# CHARACTERS: byte-truncating after encoding would split a multi-byte UTF-8
+# sequence and yield a line that is no longer valid JSON — defeating the gate
+# whose whole purpose is to parse the record.
+use constant CAPTURE_RECORD_MAX_CHARS => 8192;
+
+# Sink ceiling. Checked with a single -s stat rather than by counting records,
+# which would mean reading the whole file on every Bash call.
+use constant CAPTURE_FILE_MAX_BYTES => 1024 * 1024;
+
+# The tool-check state dir, derived exactly as pretooluse-bash-tool-check derives
+# it (${TMPDIR:-/tmp}/<dashified-repo-root>-tool-check). Duplicated rather than
+# shared through CWF::Common because that module deliberately does not read
+# $TMPDIR — see the note on state_dir in the tool-check hook.
+sub state_dir {
+    my ($root) = @_;
+    return undef unless defined $root && length $root;
+    my $base = (defined $ENV{TMPDIR} && length $ENV{TMPDIR}) ? $ENV{TMPDIR} : '/tmp';
+    $base = '/tmp' unless $base =~ m{\A/};   # a RELATIVE TMPDIR resolves against cwd
+    $base =~ s{/+$}{};
+    (my $dash = $root) =~ s{[^A-Za-z0-9]+}{-}g;
+    return "$base/$dash-tool-check";
+}
+
+# owned_and_private($path, $want_dir) -> bool. True iff $path is a non-symlink of
+# the expected type, owned by THIS euid, carrying no group or other permission
+# bits. Anything else -> false -> the capture silently does nothing.
+#
+# WHY THIS EXISTS, given that tmp-paths.md rejects "a TOCTOU stat masquerading as
+# the boundary" — and an earlier revision of this file cited that rule to leave
+# the check out. The rule is about the ORDINARY state-dir case, whose content is
+# opaque 64-hex command hashes and whose containment really is the atomic 0700
+# create plus the fail-closed write. This sink inverts the content: it holds every
+# Bash command the user ran, credentials included. Two concrete gaps remain in a
+# world-writable /tmp with a fully predictable, repo-derived path:
+#
+#   - the state dir may ALREADY exist, created by another local uid with
+#     permissive modes, in which case `mkdir ... unless -d` never fires and the
+#     best-effort chmod fails silently;
+#   - the sink may already exist as a regular file owned by another uid, which
+#     O_NOFOLLOW does not catch because it is not a symlink.
+#
+# So this is not the boundary and is not offered as one — the atomic create and
+# the fail-closed write still are. It is a second gate on the one path where the
+# cost of being wrong is disclosing credentials rather than a hash. It is checked
+# before every write, not cached, so it is also not a check-once-use-later race.
+sub owned_and_private {
+    my ($path, $want_dir) = @_;
+    my @st = lstat($path);
+    return 0 unless @st;
+    my ($mode, $uid) = @st[2, 4];
+    return 0 unless $uid == $>;                 # ours, not merely reachable
+    return 0 if     ($mode & 07777) & 077;      # no group/other bits at all
+    # Type from the mode bits rather than -d/-f, so a symlink (S_IFLNK) fails
+    # both branches by construction instead of relying on a separate -l test
+    # against a shared stat cache.
+    my $type = $mode & 0170000;
+    return $want_dir ? ($type == 0040000 ? 1 : 0)    # S_IFDIR
+                     : ($type == 0100000 ? 1 : 0);   # S_IFREG
+}
+
+eval {
+    my $root = find_git_root();
+    return unless defined $root && length $root;
+
+    # The knob. Absent, unreadable or not exactly JSON `true` -> do nothing. A
+    # capture that turns itself on by accident is the failure that matters here.
+    # Same path the merge helper and the planning-write guard read — the config
+    # lives under implementation-guide/, not at the repo root.
+    my $cfg = "$root/implementation-guide/cwf-project.json";
+    return unless -f $cfg && !-l $cfg;
+    open(my $cf, '<:raw', $cfg) or return;
+    my $blob = do { local $/; <$cf> };
+    close $cf;
+    my $conf = JSON::PP->new->decode($blob);
+    return unless ref $conf eq 'HASH';
+    my $tc = $conf->{'tool-check'};
+    return unless ref $tc eq 'HASH';
+    my $on = $tc->{'payload-capture'};
+    return unless defined $on && JSON::PP::is_bool($on) && $on;
+
+    my $raw = do { local $/; <STDIN> };
+    return unless defined $raw && length $raw;
+    my $data = JSON::PP->new->decode($raw);
+    return unless ref $data eq 'HASH';
+
+    my $dir = state_dir($root);
+    return unless defined $dir;
+    mkdir($dir, 0700) unless -d $dir;
+    return unless owned_and_private($dir, 1);
+
+    my $sink   = "$dir/payload-capture.jsonl";
+    my $capped = "$dir/payload-capture.capped";
+    # The sink itself must also be ours. O_NOFOLLOW in append_diagnostic defeats a
+    # symlink, but not a pre-created REGULAR file owned by someone else: appending
+    # to that would hand them every command instead of merely exposing it.
+    return if -e $sink && !owned_and_private($sink, 0);
+
+    # The stop is recorded by a sentinel FILE, not by inspecting the sink's last
+    # line. One extra stat per call; reading the sink to find out whether it had
+    # already been closed off would reintroduce exactly the per-call whole-file
+    # read the -s ceiling exists to avoid.
+    #
+    # THE SENTINEL IS STALE ONCE THE SINK IS GONE. Without this, an operator who
+    # hits the ceiling, removes the sink as documented, and re-enables the knob
+    # gets a capture that is registered, armed and permanently silent — and this
+    # hook is silent by design, so nothing would say so. The evidence gate would
+    # then read "this build supplies no such fields", which is the false-green
+    # class the whole restart discipline exists to prevent. Clearing the sink is
+    # therefore a full reset, which is also what an operator would expect it to be.
+    if (-e $capped) {
+        return if -e $sink;
+        unlink($capped);
+    }
+
+    my $enc = JSON::PP->new->canonical;
+    my $size = -f $sink ? (-s $sink) : 0;
+    if ($size >= CAPTURE_FILE_MAX_BYTES) {
+        # One final cap-reached record, then nothing further. Announcing the stop
+        # is the point: a silently truncated capture looks like a complete one.
+        append_diagnostic($sink, $enc->encode({
+            ts    => POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime),
+            event => 'capture-cap-reached',
+            note  => 'size ceiling reached; capture stopped',
+        }));
+        append_diagnostic($capped, 'capped');
+        return;
+    }
+
+    # Truncate the payload BEFORE encoding (see CAPTURE_RECORD_MAX_CHARS), then
+    # emit ONE JSON-encoded line. Encoding is not cosmetic: Bash commands
+    # routinely contain embedded newlines, so an unencoded payload would let
+    # attacker-influenceable text inject additional apparent records and make the
+    # cap uncountable. One line also keeps append_diagnostic's single-write
+    # atomicity premise true.
+    my $flat = cap_text($enc->encode($data), CAPTURE_RECORD_MAX_CHARS);
+    append_diagnostic($sink, $enc->encode({
+        ts      => POSIX::strftime('%Y-%m-%dT%H:%M:%SZ', gmtime),
+        event   => 'pretooluse',
+        payload => $flat,
+    }));
+};
+# Deliberate divergence from "always check open/print": every write above is
+# best-effort and its failure is swallowed, because a capture that dies would
+# trap the call it was only meant to observe. Do not "fix" this silence.
+exit 0;

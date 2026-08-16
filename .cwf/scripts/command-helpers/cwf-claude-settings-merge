@@ -39,6 +39,10 @@ use JSON::PP;
 use Scalar::Util ();
 use CWF::ArtefactHelpers qw(read_json_file atomic_write_text validate_write_path_allowlist);
 use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
+# Task 241: the plugin-SCOPE matcher derivation is shared with cwf-manage
+# validate, so the generator and the checker cannot disagree about what the
+# matcher should be — which is the whole point of deriving it.
+use CWF::Validate::Hooks ();
 
 my $PROG = 'cwf-claude-settings-merge';
 
@@ -81,6 +85,15 @@ my $R3_HOOK_PATH = '.cwf/scripts/hooks/pretooluse-sandbox-logging';
 # sandbox.planning-write-guard is not 'off'. Compile-time literal, same as
 # $R3_HOOK_PATH, so the gate can never be redirected by manifest content.
 my $GUARD_HOOK_PATH = '.cwf/scripts/hooks/pretooluse-planning-write-guard';
+# The Task 241 payload-capture hook, registered ONLY when
+# tool-check.payload-capture is true. Its gate's precondition is deliberately NOT
+# $sandbox_on, unlike every gate above it: tool-check works with the sandbox
+# feature off, so inheriting that coupling would make the knob a no-op for most
+# users. Compile-time literal, same reason as the two above.
+my $CAPTURE_HOOK_PATH = '.cwf/scripts/hooks/pretooluse-payload-capture';
+# The tool-check hook, whose matcher is DERIVED from the shipped plugins' SCOPE
+# rather than taken from its own directive (DD13 — scope is declared once).
+my $TOOLCHECK_HOOK_PATH = '.cwf/scripts/hooks/pretooluse-bash-tool-check';
 # dep → package, compile-time literals (FR4(e)): never sourced from probe output.
 my %SANDBOX_DEPS = ( bwrap => 'bubblewrap', socat => 'socat' );
 
@@ -138,9 +151,16 @@ sub read_hook_directives {
 #  - allow_entries: list of strings like 'Bash(<path>:*)' or 'Bash(<path>)'
 #  - hook_entries:  list of { entry => { type, command, timeout }, event,
 #                             matcher } where matcher may be undef.
+#
+# $gates is a { path => bool } map of conditionally-registered hooks: a path
+# present with a false value is skipped. A MAP rather than one positional boolean
+# per gated hook — the positional form made the signature grow with every new
+# gate, and made the call site a row of bare booleans whose order was the only
+# thing binding them to their hooks.
 sub partition_manifest {
-    my ($json, $register_r3, $register_guard) = @_;
+    my ($json, $gates) = @_;
     my (@allow, @hooks);
+    $gates ||= {};
 
     my $scripts = $json->{scripts} || {};
     for my $key (sort keys %$scripts) {
@@ -166,15 +186,21 @@ sub partition_manifest {
             next;
         }
         elsif ($path =~ m{^\.cwf/scripts/hooks/[^/]+$}) {
-            # R3 logging hook: registered only when opted in (sandbox on +
-            # violation-logging true). Skipped entirely otherwise, so the
-            # sandbox-OFF output is byte-for-byte today's behaviour.
-            next if $path eq $R3_HOOK_PATH && !$register_r3;
-            # R1 planning-write guard: registered only when opted in (sandbox on
-            # + planning-write-guard ne 'off'). Independent of the R3 gate.
-            next if $path eq $GUARD_HOOK_PATH && !$register_guard;
+            # Conditionally-registered hooks. A path absent from %$gates is
+            # unconditional; a path present and false is skipped entirely, so the
+            # opted-out output is byte-for-byte today's behaviour.
+            next if exists $gates->{$path} && !$gates->{$path};
             push @allow, "Bash($path)";
             my ($event, $matcher) = read_hook_directives($path);
+            # DD13: the tool-check hook's matcher is DERIVED from the union of
+            # the shipped plugins' SCOPE, not read from its directive. The
+            # directive is the rendering; the plugin SCOPE constants are the
+            # source. A derivation failure leaves the directive standing rather
+            # than degrading to the empty (all-tools) matcher, which FR7 forbids.
+            if ($path eq $TOOLCHECK_HOOK_PATH) {
+                my ($derived) = CWF::Validate::Hooks::derive_plugin_matcher('.');
+                $matcher = $derived if defined $derived && length $derived;
+            }
             push @hooks, {
                 entry   => {
                     type    => 'command',
@@ -665,6 +691,43 @@ sub read_sandbox_config {
     return $s;
 }
 
+# --- tool-check config (Task 241) ------------------------------------------
+# A NEW top-level block, with its OWN key allowlist. The existing allowlist in
+# validate_sandbox_block_or_die is sandbox-specific, so reusing it would have
+# accepted `tool-check.violation-logging` and rejected nothing that matters here.
+#
+# An unknown key is an ERROR, not a warning: this block gates a capture that
+# writes every Bash command to disk, and a typo'd key that silently reads as
+# "off" is the benign failure — but a typo'd key that silently reads as "on"
+# would be the other kind, and only an allowlist tells them apart at all.
+sub validate_tool_check_block_or_die {
+    my ($t) = @_;
+    my %allowed = map { $_ => 1 } qw(payload-capture);
+    for my $k (sort keys %$t) {
+        die "[CWF] ERROR: $config_path: unknown key tool-check.$k "
+          . '(allowed: ' . join(', ', sort keys %allowed) . ")\n"
+            unless $allowed{$k};
+        die "[CWF] ERROR: $config_path: tool-check.$k must be a boolean\n"
+            unless _cfg_is_bool($t->{$k});
+    }
+    return;
+}
+
+# Read the optional tool-check block. undef ⇒ every knob off (today's behaviour):
+# config absent, or no `tool-check` block. A present-but-malformed block dies —
+# a corrupt gate on a payload capture must surface, never silently degrade.
+sub read_tool_check_config {
+    return undef unless -f $config_path && !-l $config_path;
+    my $config = read_json_file($config_path);
+    return undef unless ref $config eq 'HASH';
+    my $t = $config->{'tool-check'};
+    return undef unless defined $t;
+    die "[CWF] ERROR: $config_path: tool-check must be a JSON object\n"
+        unless ref $t eq 'HASH';
+    validate_tool_check_block_or_die($t);
+    return $t;
+}
+
 # A permissions.deny entry is CWF-owned iff it is a Read(...) rule — the only
 # deny shape CWF emits (R2). In the generated settings.json the whole Read(...)
 # deny region is therefore CWF-owned (ownership-by-shape, c-design D2): user
@@ -793,9 +856,19 @@ my $planning_write_guard = ($sandbox && defined $sandbox->{'planning-write-guard
                          ? $sandbox->{'planning-write-guard'} : 'off';
 my $register_guard = ($sandbox_on && $planning_write_guard ne 'off') ? 1 : 0;
 
+# Task 241 — the payload-capture knob, in its own top-level `tool-check` block.
+# NOT gated on $sandbox_on: tool-check works with the sandbox feature off, so
+# every gate above's `$sandbox_on && <knob>` shape would make this a no-op for
+# most users. Defaults false — captured payloads routinely contain credentials.
+my $tool_check = read_tool_check_config();
+my $register_capture = ($tool_check && $tool_check->{'payload-capture'}) ? 1 : 0;
+
 my $manifest = read_manifest();
-my ($allow_entries, $hook_entries) =
-    partition_manifest($manifest, $register_r3, $register_guard);
+my ($allow_entries, $hook_entries) = partition_manifest($manifest, {
+    $R3_HOOK_PATH      => $register_r3,
+    $GUARD_HOOK_PATH   => $register_guard,
+    $CAPTURE_HOOK_PATH => $register_capture,
+});
 # Task 227: append the read-only generic-command corpus to the manifest-derived
 # entries, so the single existing merge_allow call below adds both in one pass.
 push @$allow_entries, @READ_ONLY_ALLOWLIST;

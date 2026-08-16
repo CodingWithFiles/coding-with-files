@@ -65,6 +65,16 @@ re-adds it.
   subprocesses regardless of any path deny-list. To strip those, use Claude
   Code's `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` — it is orthogonal to this deny-list
   and CWF does not manage it.
+- **A fail-closed PreToolUse check is not a boundary.** A tool-check plugin may
+  declare that its own failure denies the call, and that holds for *its* failure
+  only. It does not deny when the hook is killed for running long, is not
+  registered, or the harness declines to run it — the hook boundary is fail-open,
+  and closing this would require the harness to fail closed. Additionally,
+  plugin activation state is **not integrity-checked**, so a silent downgrade
+  from `enforce` to `off` leaves no `cwf-manage validate` signal; the tool-check
+  `--check` diagnostic reports each plugin's activation *with its resolving
+  layer*, which surfaces the state but does not protect it. See
+  `.cwf/docs/tool-check-rules.md`.
 - **Platform.** The Linux backend needs `bubblewrap` (`bwrap`) and `socat`; CWF
   warns (never blocks) if they are missing while sandboxing is on. macOS uses
   Seatbelt and needs neither. Native Windows / WSL1 have no sandbox — with

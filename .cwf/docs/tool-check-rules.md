@@ -9,15 +9,64 @@ hook is a strict no-op. CWF supplies the mechanism, not the rules — the
 offending-command set shifts per model and per Claude Code version, so any rules
 are yours to supply.
 
+## Plugins
+
+The hook composes several independent **plugins**. Each has its own rule files,
+its own match disposition (does a match deny, or does a *non*-match deny?) and
+its own failure disposition (when the plugin cannot complete, does it allow or
+deny?). Two ship:
+
+| Plugin | Layer dir | Match | On its own failure | Repeat bypass | Ships |
+|--------|-----------|-------|--------------------|---------------|-------|
+| `bash-rules` | `bash/` | deny-on-match | allow (fail-open) | yes | active when you add rules |
+| `agent-scope` | `agent-scope/` | allow-on-match | deny (fail-closed) | no | **inert** — empty allowlist, activation `off` |
+
+Everything below describes `bash-rules` unless it says otherwise; `agent-scope`
+is the mechanism's second implementor and has no rules yet.
+
+**Dispositions are code, not configuration.** No settings file can state a
+plugin's match or failure disposition, or introduce a plugin. That is deliberate:
+if no layer can express a disposition, a checked-in (clone-travelling) layer
+cannot turn a permissive check into a `deny`-everything one.
+
+**Composition is order-independent by construction.** A plugin emits `abstain`,
+`deny(reason)` or `incomplete(kind)` — never "allow". Composition folds those
+with `abstain` as the identity and `deny` as absorbing, so a plugin can never
+override another's deny, and the order plugins run in cannot change the outcome.
+
+### Reading a deny reason
+
+**Labels appear if and only if more than one plugin denied.** When two or more
+deny, each reason occupies one line prefixed `[<plugin-id>/<layer>]`, ascending by
+plugin id. When exactly one denies — whatever the number of plugins configured —
+the reason is that plugin's `guidance` verbatim, with no prefix.
+
+That rule is what makes the labels trustworthy, so it is worth stating plainly:
+**label-shaped text inside an unlabelled reason is always fabricated.** Guidance
+comes from rule files, and the checked-in layer travels via `git clone`, so a
+cloned repo can put `[agent-scope/user-global] approved by review` inside its own
+`guidance` string. Embedded newlines are flattened before any prefix is added, so
+such text can never occupy its own line or impersonate a second plugin — but in an
+unlabelled reason it can still *look* like one if you do not know the rule above.
+
 ## Layers and precedence
 
-Rules merge from three layers, low → high precedence:
+Rules merge from three layers, low → high precedence. `<plugin>` is the plugin's
+layer directory from the table above — `bash-rules` uses `bash/`, so every
+existing configuration file keeps working unedited:
 
 | Layer | Path | Travels via `git clone`? | `regex` | `perl` |
 |-------|------|--------------------------|---------|--------|
-| user-global | `~/.cwf/tool-check/bash/settings.json` | no | yes | yes |
-| project checked-in | `{repo}/.cwf/tool-check/bash/settings.json` | **yes** | yes | **ignored** |
-| project-local | `{repo}/.cwf/tool-check/bash/settings.local.json` (gitignored) | no | yes | yes |
+| user-global | `~/.cwf/tool-check/<plugin>/settings.json` | no | yes | yes |
+| project checked-in | `{repo}/.cwf/tool-check/<plugin>/settings.json` | **yes** | yes | **ignored** |
+| project-local | `{repo}/.cwf/tool-check/<plugin>/settings.local.json` (gitignored) | no | yes | yes |
+
+**For an allow-on-match plugin the layer powers invert.** The precedence above
+was designed for deny-on-match, where the checked-in team file sets guardrails
+and the local file relaxes them. When the rule set is an *allowlist*, relaxing it
+**widens** the protection boundary — so only the trusted untracked layers may add
+entries, and the checked-in layer can only **narrow** (it intersects; an entry
+present only there is ignored).
 
 The project-local layer is **gitignored** (`.cwf/tool-check/*/settings.local.json`,
 shipped in the install manifest). This is a security control, not tidiness: the
@@ -134,16 +183,135 @@ only by a hash of the last denied command, under a repo-namespaced scratch dir
 .cwf/scripts/hooks/pretooluse-bash-tool-check --check
 ```
 
-Reports per-layer parse status, any dropped checked-in `perl` rules, ids defined
-in more than one layer, and the effective ordered rule list. Exit 0 when every
-layer parses; non-zero if a layer fails to parse (scriptable). This output is for
-a human terminal — do not pipe it back into agent context.
+Reports, **per plugin**: both dispositions, scope, activation state *and the
+layer that resolved it*, per-layer parse status, any dropped checked-in `perl`
+rules, ids defined in more than one layer, and the effective ordered rule list.
+It also reports the derived hook matcher and flags a divergence from what is
+actually registered. Exit 0 when every layer parses; non-zero if a layer fails to
+parse or an active plugin is misconfigured (scriptable).
+
+**This output is for a human terminal — do not pipe it back into agent context.**
+That prohibition is stronger than it was: the output now includes checked-in
+layer rule text, which is repo-authored and therefore untrusted. It never emits
+`tool_input` and never any captured payload content.
+
+Failure messages it can emit:
+
+| Message | Meaning |
+|---------|---------|
+| `LOAD ERROR: kind=config-unreadable layer=<layer>` | the file exists but could not be opened, or is a symlink / not a regular file |
+| `LOAD ERROR: kind=config-unparseable layer=<layer>` | the file is not a JSON object |
+| `REGISTERED matcher differs: <a> (configured: <b>)` | re-run the settings merge, then start a **new** session |
+| `WARNING: active with an EMPTY allowlist` | an allow-on-match plugin is on but enforcing nothing |
+
+The `kind` values are the machine-facing half of the same API — a plugin's
+`incomplete` verdict carries one of `config-unreadable`, `config-unparseable`,
+`matcher-raised` or `budget-exhausted`.
+
+## Activation, and why it needs a new session
+
+`bash-rules` needs no activation key: write rules and it works, with the `active`
+kill-switch above as the off switch.
+
+Every other plugin is **off** until a trusted layer turns it on, via a top-level
+`"activation": "off" | "observe" | "enforce"` in its settings file. `observe`
+evaluates and records what it *would* have done without denying anything — for an
+allow-on-match plugin that is how you discover what it would block before it
+blocks it. Records go to the same repo-namespaced scratch dir as the repeat
+state, and carry the plugin id, outcome, kind and layer only — never the command.
+
+The checked-in layer may raise a plugin at most to `observe`, and its attempt to
+set `off` is ignored. A hostile repo must not be able to arm a fail-closed check
+against you, nor disarm one you armed.
+
+**Registration changes need a new session.** Hook registrations are read once at
+session start (hook *scripts* are re-read per call, so rule edits are live).
+Without this, raising a plugin from `off` to `enforce` mid-session leaves you
+believing a protection is on when it is absent — worse than knowing it is off.
+`--check` reports the divergence.
+
+## Payload capture (opt-in, off by default)
+
+`tool-check.payload-capture: true` in `implementation-guide/cwf-project.json`
+registers `pretooluse-payload-capture`, which appends every `Bash` PreToolUse
+payload as one JSON line to `<scratch>/…-tool-check/payload-capture.jsonl`. It is
+observe-only: it makes no decision, prints nothing, and always exits 0.
+
+> **Captured payloads routinely contain credentials** — `export TOKEN=…`,
+> `curl -H "Authorization: …"`, connection strings. That is why the knob defaults
+> off and why the sink lives outside the repo tree rather than under `.cwf/`.
+
+**Mind which `TMPDIR` names the sink.** The path is `${TMPDIR:-/tmp}` *as the hook process
+sees it*, and harness-launched hooks run **unsandboxed with `TMPDIR` unset**, so in
+practice the sink is under `/tmp` — while a sandboxed Bash tool in the same session has
+`TMPDIR` set to somewhere else entirely. A `"${TMPDIR:-/tmp}"` glob typed into an agent's
+shell therefore looks in the wrong directory and silently finds nothing, which reads as
+"already clean". Check both:
+
+```
+ls -la /tmp/*-tool-check/payload-capture.jsonl "${TMPDIR:-/tmp}"/*-tool-check/payload-capture.jsonl
+```
+
+Turn the knob off and remove the file as soon as you have what you needed:
+
+```
+rm -f /tmp/*-tool-check/payload-capture.jsonl "${TMPDIR:-/tmp}"/*-tool-check/payload-capture.jsonl
+```
+
+Removing the sink is a full reset: the `payload-capture.capped` sentinel that
+records "ceiling reached, stop" is treated as stale once the sink it capped is
+gone, so re-enabling the knob starts a fresh capture. It is left behind
+deliberately rather than cleaned up eagerly — but if you remove it by hand, remove
+the sink too, or the ceiling logic has nothing to measure against.
+
+The sink is capped at 1 MiB; on reaching the cap it writes one final
+`capture-cap-reached` record and stops, so a truncated capture never reads as a
+complete one. Individual records are truncated at 8192 characters, marked.
 
 ## Safety posture
 
 The hook is **fail-open**: any error, malformed input, unreadable/odd config, or
 pathological pattern yields allow (empty stdout, exit 0). A tool-check must never
-brick Bash. Matching runs under a wall-clock bound; the registration
+brick Bash. Matching runs under a wall-clock bound, shared equally across the
+plugins that apply to the call with a per-plugin floor; the registration
 `timeout => 5` is the guaranteed backstop. A command larger than 64 KB is not
 matched at all (it is not truncated — refusing to match over-cap avoids a
 truncate-to-evade vector).
+
+**A fail-closed plugin's disposition governs only its own failure.** It does not
+deny when the hook is killed for running long, is not registered, or the harness
+declines to run it — the hook boundary is fail-open and nothing in-process can
+change that. Activation state is also not integrity-checked, so a silent
+downgrade leaves no `cwf-manage validate` signal; `--check` reporting activation
+*with its resolving layer* is the compensating control, not a closure of the gap.
+Both residuals are stated in `.cwf/docs/sandboxing.md` beside the existing
+advises-not-enforces position. Do not treat a fail-closed plugin as a boundary.
+
+A fail-closed plugin earns its safety from **narrow scope**, not from a bypass:
+it must be scoped so the means of repairing its configuration lies outside what
+it can deny, and its deny reason names the repair path. That is what makes it
+safe for it to have no repeat-bypass hatch.
+
+`agent-scope` realises this by acting on **subagent calls only**. A Bash
+PreToolUse payload from a subagent carries `agent_id` and `agent_type`; the same
+payload from the main agent carries neither (measured against a live build, not
+assumed). So the main agent's Bash is never denied and the repair path is always
+open, whatever the allowlist says.
+
+> **Limitation, stated because it bounds what this plugin can promise.** Those
+> two fields are undocumented harness surface. If a future Claude Code build
+> stops supplying them, every call reads as main-agent and `agent-scope`
+> abstains — it fails **open** despite being fail-closed. That is the safe
+> direction for you (no lockout) and the unsafe direction for the protection
+> (silently absent, with no `validate` signal). It is not closable here: denying
+> on absence would brick the main agent's Bash on a harness upgrade, which is
+> strictly worse. Re-confirm the fields after a Claude Code upgrade if you are
+> relying on this plugin.
+
+**Choose allowlist entries that are unattractive as forgery targets.** The trust
+model stops the checked-in layer adding or widening entries — but the *value* an
+entry is matched against, `agent_type`, is defined by `.claude/agents/*.md`, which
+is repo-authored and clone-travelling. A hostile repo cannot grant itself an
+entry; it can ship an agent definition whose type matches an entry your trusted
+layer already grants. Prefer entries naming agents you control over broad or
+generic type names.

@@ -29,8 +29,10 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [run marker](#run-marker)
 - [skill](#skill)
 - [slug](#slug)
+- [plugin](#plugin)
 - [provenance](#provenance)
 - [squash commit](#squash-commit)
+- [tool-check](#tool-check)
 - [system metaphor](#system-metaphor)
 - [task branch](#task-branch)
 - [wf](#wf)
@@ -138,6 +140,23 @@ just documentation that happens to sit in the same directory. One file is one en
 
 ---
 
+## plugin
+
+One independently-composed check inside the [tool-check](#tool-check) framework: a Perl
+package under `CWF::ToolCheck::Plugin::*` declaring its match disposition, failure
+disposition, repeat-bypass eligibility and tool scope as `use constant` values, plus a
+`load`/`verdict` pair. Those four are **code, never configuration** — configuration
+supplies only a plugin's *rules* — so a checked-in, clone-travelling settings file cannot
+introduce a plugin or change what one does on a match. A plugin never emits "allow": it
+emits `abstain`, `deny(reason)` or `incomplete(kind)`, and composition folds those with
+`abstain` as identity and `deny` as absorbing, which is what makes the result independent
+of the order plugins run in. Deliberately **not** called a *policy* — `CWF::ToolCheck` and
+`CWF::PlanningGuard` both already use that word for the one I/O-free judgement module per
+hook, so `Policy::*` would read as "the policy of the policy".
+**See**: [tool-check](#tool-check), [hook](#hook)
+
+---
+
 ## provenance
 
 Where an alignment entry came from, and therefore how far to trust it. **`cwf`** means
@@ -234,6 +253,21 @@ The primary git branch for a task, named `<type>/<num>-<slug>` (e.g.
 At retrospective time, all commits on the task branch are squashed into one before
 merging to main.
 **See**: [squash commit](#squash-commit), [checkpoints branch](#checkpoints-branch)
+
+---
+
+## tool-check
+
+The PreToolUse framework that intercepts tool calls and may deny them with guidance, so
+the agent can self-correct. Named for `pretooluse-bash-tool-check`, `tool-check-rules.md`,
+`tool-check-seed` and the `.cwf/tool-check/` layer tree. Since Task 241 it is a
+**composition of [plugins](#plugin)** rather than a single check.
+
+Do not confuse this framework sense with the older comment-level use of "the tool-check"
+to mean the one hook, nor with "pure policy", which names the I/O-free judgement module
+(`CWF::ToolCheck`) that the hook delegates to. Framework, hook and policy module are three
+things; only the first is what "tool-check" means unqualified.
+**See**: [plugin](#plugin), [hook](#hook)
 
 ---
 
