@@ -24,7 +24,7 @@
     "cwf-plan-reviewer-improvements" : {
       "path" : ".claude/agents/cwf-plan-reviewer-improvements.md",
       "permissions" : "0444",
-      "sha256" : "ca7f82dfe53fc34912c9c82ad2f832bd149c0f8d25775d1e593bfeaf84b3da38"
+      "sha256" : "49a7285f2e4ceb691b036e5326fd30bdcdee3abb204c82dfdf177fd9ea4ed39e"
     },
     "cwf-plan-reviewer-misalignment" : {
       "path" : ".claude/agents/cwf-plan-reviewer-misalignment.md",

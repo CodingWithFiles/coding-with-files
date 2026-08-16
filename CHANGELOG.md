@@ -2,6 +2,108 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 242: simplicity reviewer questions the premise
+
+### Status: Complete (2026-08-16)
+### Duration: bugfix phases a,c,d,e,f,g,j on 2026-08-16, ~2h of commit-to-commit elapsed time (20:08–21:57) against a 1–2 **day** estimate, plus the baseline replay arms which ran *before* the a-phase commit and one mandated session restart. As with Tasks 238–241 the day-variance is a unit mismatch and is **not** fed back into estimation history. **The binding unit here is tokens: ~1.05M subagent tokens across 27 completed replay runs** (5 further runs stopped and discarded), against two product files changed by ~120 lines. The estimate located the cost correctly — `a-` said "the edit surface is small; the difficulty is verifying a stochastic reviewer got better rather than wordier" — and simply used the wrong currency.
+### Impact: Made `cwf-plan-reviewer-improvements` answer the half of its mandate it never answered — whether the thing being planned should exist at all. Three changes to the agent body (38→77 lines) plus a caller-side enumeration step in `plan-review.md` (88→~200 lines): a `{prior_plan_files}` input carrying this task's earlier-lettered plans with each labelled **written** / **unwritten** / **absent from the enumeration**; premise rejection named as an expected finding class on all three `{plan_type}` bullets; and a mandate requiring any objection to name a concrete alternative, state the trade-off against the authored approach, and weigh ongoing cost — "simpler systems generally cost less to keep running: that is a weighting, not a rule", the owner's fifth change, which constrains the other two rather than standing apart from them. **The result is measured, not asserted, and that was the whole task**: a fixed fixture, a rubric and pass rule declared in `e-testing-plan.md` before any post-change run, and the baseline captured first — **A1′ 0/5 → A2 4/5 HIT, B1 0/3 → B2 0/3 false positives, both pass rules met**. **The baseline is the finding nobody planned for.** The first arm came back **5/5 HIT** against a reviewer that was supposed to be blind, because Task 241's own retrospective had written the answer into the fixture's `## Actual Results` — CwF writes outcomes back into its own artefacts, so a replay fixture drawn from a completed task is contaminated by that task's completion. Repinning to the c-phase checkpoint `260bedb` gave the honest 0/5. A change measured only after the fact would have shipped against a fixture containing its own answer; filed as a convention item. **The change produced search rather than recall**: three of four HITs converged on the second-hook alternative the backlog item named and five original reviewers missed, while the fourth found an independent substitute (two per-rule fields on the rule framework 241 already shipped) — a memorised answer would not diverge. **DD2 is demonstrably load-bearing**, with runs citing `b-`'s "cross-hook merge remains harness behaviour and is not eliminated" directly, and A2-5's sequencing finding reachable *only* from `a-` (the design assumes a caller-identity field exists while `a-`'s milestone 1 exists to discover whether it does). **Every A2 run then corrected, unprompted, a confound the testing file had recorded as unremovable** — 241's implementation sits on `main`, so all five grounded against the pre-241 tree instead ("reviewing against it would be circular"), which *widens* the gap rather than explaining it. **`0d` shipped broken twice and was caught both times by the changeset MAP, not by the plan.** First it classified 3 of `status-aggregator`'s 9 status values and failed **open** — found independently by security, robustness and misalignment; misalignment's proposed remedy (classify on `percent`) was **not** applied because `Skipped` is 100, so a skipped stub would have classified as written, and a reviewer's diagnosis and its remedy carry different weight. The fix is a closed allowlist with withhold-by-default, so a *tenth* status added later fails safe. Then the g-phase security reviewer showed the JSON-degradation rule added in response covered only the narrow case: I had recorded the hazard as "a crafted status line produces **malformed** JSON" and it does not have to — a **balanced** injection yields *well-formed* JSON carrying an attacker-chosen `name` and a `Finished` status, defeating both properties `0d` rests on (the closed name set and withhold-by-default). Closed by promoting `status-aggregator`'s always-emitted `Warning: Unknown status` from something to *print* to a **disposition** — the signal already existed and the tool **degrades at exit 0**, so an exit-code check could never have seen it — plus `<letter>-<name>.md` shape validation. The `BACKLOG.md` wording was corrected too, because leaving "produces malformed JSON" on the record would have had the next reader fix the narrower bug. **A verb eroded silently between plan and code**: the design said *decline* an out-of-repo path, the shipped body said *report*; nobody decided that, it happened while re-typing, and the security reviewer caught it. The B2 arm then showed what the correct verb buys — all three runs declined an out-of-repo fixture ("per my input rules I did not read it"), and **B2-2 demonstrated the subtler half by finding a valid in-repo copy and still refusing it**, "the list is closed". **The harness defect in this task was mine**: the first A2 launch staged fixtures in `$TMPDIR` and every run correctly declined them, invalidating the arm; those five were stopped and re-run in-repo, and one stopped run's last line was "The premise deserves checking" — **not counted**, because scoring a killed partial run is cherry-picking. B2 was deliberately *not* re-run, since removing grounding makes false positives more likely and 0/3 under the harder condition is conservative. **Four limits are recorded ahead of the result rather than after it.** Verification raises the floor, not the ceiling — A2-1 asserts `cwf-project.json` is not git-tracked while A2-3 and A2-5 assert it is, all three citing checks, so one is wrong and DD3.3 makes findings better-grounded *and* more confident-sounding. Uptake is **per-clause, not per-mandate**: A2-3 shows strong DD5/DD6 behaviour while missing DD4's premise question entirely. **Attribution is impossible from this design** — A1′ had neither the new wording nor prior context, A2 had both, so the 0→4 swing cannot be split between DD2 and DD4–DD6; the third arm that would separate them was designed and not run. And **one scorer, unblinded**: I wrote the mandate and scored the runs, with the rubric fixed beforehand and every score carrying a verbatim quote so a later reader can disagree, but this is not an independent evaluation. Two further gaps are named rather than closed: the mandate came in at ~17 lines against `d-`'s ~12-line budget (the replay suggests the budget is not yet binding — the read-report line survived in all eight modified runs — but the next addition should prune rather than append), and `e-testing-plan.md`'s closed-list check specifies "reading the A2 transcripts" when DD9 captures the reviewer's *report*, which is not a transcript, so the property held observationally but is unverifiable by the chosen method. **Reviewer token creep was raised by the owner mid-phase and measured rather than assumed**: agent definitions are 513 lines in an older install vs 570 here (same ten agents), so bodies are **not** the driver — this phase's changeset was **2,155 lines across 11 files of which 271 were production**, seven of eleven being this task's own wf documents, so ~87% of what each reviewer read was prose about the change, and `a-`/`c-`/`d-`/`e-` had already been read by the plan MAP and are paid for three times. Secondary driver is instruction growth (`plan-review.md` 88→165, `alignment-review.md` 0→304 with no counterpart in the older install). **It is a feedback loop and this entry is an instance of it** — reviewers ask for more recorded rationale, wf files grow, the changeset grows, the next phase reads more. Filed **High**. Scope held: DD7 kept this to one agent and DD8 recorded the inverted input as deferred rather than dropped, with a measured baseline now attached to it — a fix for premise blindness that itself asserted a mechanism with no alternative recorded would have been self-refuting, which `a-`'s Constraints section demanded in advance. Tests: TC-1 – TC-4 pass against real tasks (all three enumeration states plus the top-level path, which exits **3**, not 1); full suite **85 files, 1339 tests, PASS**, recorded as a repo regression guard and explicitly **not** evidence about this change, since no test covers agent-definition content; `cwf-manage validate` OK at every checkpoint after a second hash refresh (post-review edits made the first recorded sha256 stale — surfaced, not smoothed); no permission drift. Seven backlog items filed, **one retired** (the Very High item this task was cut to close). The 21 replay artefacts are scratch and disposal-bound; `g-testing-exec.md` and this entry are the durable record. Merge to main is human-only and outstanding.
+
+### Retired Backlog Items
+#### Simplicity reviewer never questions the premise — invite alternatives and give it the requirements
+
+`cwf-plan-reviewer-improvements` has a two-part mandate. For `design` it is asked: *"Is the
+architecture as simple as possible? Are there unnecessary components, layers, or
+abstractions? Could the design achieve the same result with fewer moving parts?"* It
+reliably answers the reuse half and effectively never answers the premise half.
+
+**Measured, two independent sources.**
+
+LMM semantic search over the session corpus, two queries — one for simplification
+recommendations, one for simplification *outcomes* — returned 25 results. Every one is a
+preamble or process narration:
+
+- "I'll review the design plan for improvements (simplicity, minimal components)."
+- "I'll review the design plan focusing on simplicity and minimal moving parts."
+- "All design-review findings folded in. Committing the design checkpoint."
+
+Not one is a finding that a component, layer or abstraction should not exist. The phrasing
+recurs verbatim from May to July 2026 across four projects, so the reviewer is reading its
+mandate reliably every time.
+
+On disk, across 240 tasks: 17 `c-design-plan.md` files mention "simplif" at all; **1** ties
+a simplification to a review.
+
+**It is not broken — it answers half.** The one improvements finding that did land in the
+backlog (Task 237, `check_realpath_contained` duplicated against `CWF::Common`) is a
+*duplication* finding. That is the reviewer working: its procedure step 2 says "grep the
+codebase for existing code, patterns, or utilities relevant to what the plan proposes",
+which points it at reuse, and it delivers there. The unanswered half is "should this exist
+at all".
+
+**Mechanism: anchoring, not constraint.** Nothing forbids it from proposing an alternative
+— it holds `Read`, `Grep`, `Glob`, `LSP` and `Bash`. What shapes it inward:
+
+1. It receives `{plan_file_path}` and `{plan_type}` only. It never receives
+   `b-requirements-plan.md`, so the requirements the design claims to satisfy are not in
+   front of it. Building an alternative means going to find them unprompted. Permitted;
+   uninvited.
+2. It reviews an advocacy document. A design plan is N numbered decisions each with
+   Decision / Rationale / Trade-offs. The natural response is to audit the reasoning, not
+   reject the premise — and the trade-offs are typically about *how* to do the thing, not
+   *whether*.
+3. "Be concise — report only actionable findings" points away from premise rejection.
+   "Delete DD1–DD13" does not read as an action item beside twelve argued paragraphs.
+
+**Changes wanted:**
+
+- **Give it the requirements.** Pass `b-requirements-plan.md` (and for `implementation`,
+  the design) alongside the plan under review, so the question "what is the smallest thing
+  that satisfies these?" is answerable without a detour.
+- **Actively invite alternatives**, in the agent body, for both the requirements and the
+  existing plan set: it is encouraged to look for a simpler approach than the one written
+  down, including approaches nobody proposed, and including existing mechanisms elsewhere
+  in the repo or the host tooling.
+- **Name premise rejection as a valid, expected outcome.** "This should not be built",
+  "this belongs in an existing component" and "the status quo already covers this" are
+  findings, not out-of-scope opinions. Say so explicitly, since nothing currently does.
+- **Consider inverting the input entirely**: hand it the requirements and the codebase and
+  ask it to produce the simplest design that satisfies them, with the REDUCE comparing that
+  against the authored design. That yields an independent baseline rather than a critique of
+  an advocacy document. Stronger, and a larger change — worth weighing against the three
+  above, not assumed.
+
+Note: requiring the *author* to write a "minimal alternative considered" section into the
+design is the obvious-looking fix and is likely to fail. The anchored party writes the
+strawman.
+
+**Worked example — Task 241.** A 347-line hook became 1,743 lines across five files to gain
+a plugin architecture whose second plugin ships `ACTIVATION_DEFAULT => 'off'` with no rules
+and no config directory. `TC-15` asserts the result is behaviourally identical to the
+original at N=1. Available and unconsidered: register a second PreToolUse hook script and
+let the harness compose — the house pattern, used by `Stop` (two scripts) and
+`UserPromptSubmit` (two commands) in `.claude/settings.json`, and chosen by *this same
+design* at DD9 for the payload capture ("clones the hook that already does this"). DD1
+asserts the plugin unit with no alternative recorded; DD9 reaches for a second script nine
+decisions later. Five reviewers saw that document; none raised it.
+
+Two of the task's own tests — `TC-17` (a pathological matcher starving another plugin) and
+`TC-20` (an alarm leaking between plugins) — defend hazards that exist only because the
+checks now share one process and one partitioned budget. Separate scripts get separate
+timeouts and neither hazard arises.
+
+**Open empirical question, unresolved and cheap to settle**: how the harness merges deny
+decisions from multiple PreToolUse hooks on the same tool. If it is any-deny-wins, then
+`fold_verdicts` reimplements the harness. Two throwaway hook scripts answer it. Nobody has
+asked — which is itself the finding this item is about.
+
+**Identified in**: Task 241, in review of why the simplicity brake never fired on a task
+that visibly needed it. See also the related asymmetry: plan-review reviewer output is never
+persisted (the exec-phase reviews are captured to hash-verifiable `.out` files; the plan
+phase has no capture), so there is no artefact of what any plan reviewer actually said —
+only the author's synthesis. That is a separate item.
+
+<!-- Note: Delivered changes 1-3 plus the owner's fifth (trade-offs and ongoing cost). Change 4 (inverted input) was weighed at DD8 and deferred to its own backlog entry with a measured 0/5 baseline attached. The item's warning was honoured: nothing asks a plan's author to argue against their own plan. -->
+
 ## Task 241: multi-check PreToolUse hook plugin architecture
 
 ### Status: Complete (2026-08-16)

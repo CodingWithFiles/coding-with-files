@@ -3462,6 +3462,30 @@ caught automatically:
   and the fleet self-contradictory. Fix the assertion to compare the two, not just check
   for the string.
 
+### Added by Task 242 — the counter-argument, and a question that changes the balance
+Task 242 (DD10) weighed removing `Bash` from `cwf-plan-reviewer-improvements` and **kept
+it**, on a ground this entry does not yet record: the repo's own PreToolUse rules block
+`cat`/`sed` on Markdown, so the markdown-reader skill is the sanctioned way to read a large
+plan file structurally — and that skill is Bash-invoked. Removing the grant removes the
+compliant path along with the non-compliant one. That is the same "real need for *that*
+agent" exception point 3 already makes for the security reviewer, and the plan reviewers now
+have it too: Task 242's agent body explicitly directs structural reading via markdown-reader.
+
+**The question that shifts the balance, raised by the best-practice reviewer against Task
+242's own changeset:** DD10 weighed the grant against an agent that read *one* plan file.
+Task 242 turned the same agent into one that ingests project-authored prior-phase plan text.
+Every mitigation for that new channel (closed list, data-not-instructions, decline-outside-
+repo-root) is prompt-level, on an agent whose tool constraint the cited source says should be
+configuration-level. So add a fourth question to this entry: **should an agent ingesting
+untrusted plan text hold a shell at all, and can the markdown-reader dependency be satisfied
+another way** (a caller-side pre-render, or a Read-tier structural mode)? Answer that before
+deciding direction — it is not settled by cache economics or by the markdown-reader need
+alone.
+
+Evidence available: Task 242's replay captured the tool calls of ten
+`cwf-plan-reviewer-improvements` runs (`<scratch>/task-242/replay-A1*.md`), which show what
+`Bash` is actually used for in practice.
+
 ### Sizing — small but free, and do not let it be sold as large
 Per plan-review MAP the change moves **4074 tokens** from cache-write price to cache-read
 price; per changeset MAP, **2407**. At the documented multipliers (write 1.25x base input,
@@ -3866,103 +3890,6 @@ incident was recorded only in a task file closing `Blockers: None`. The recurren
 pre-emptive plant were observed while acting on that finding. Evidence preserved as
 `tamper-evidence-*.out` in the Task 241 scratch dir with mtimes intact.
 
-## Task: Simplicity reviewer never questions the premise — invite alternatives and give it the requirements
-
-### Task-Type: bugfix
-### Priority: Very High
-### Identified in: Task 241 (review of why the simplicity brake never fires)
-
-`cwf-plan-reviewer-improvements` has a two-part mandate. For `design` it is asked: *"Is the
-architecture as simple as possible? Are there unnecessary components, layers, or
-abstractions? Could the design achieve the same result with fewer moving parts?"* It
-reliably answers the reuse half and effectively never answers the premise half.
-
-**Measured, two independent sources.**
-
-LMM semantic search over the session corpus, two queries — one for simplification
-recommendations, one for simplification *outcomes* — returned 25 results. Every one is a
-preamble or process narration:
-
-- "I'll review the design plan for improvements (simplicity, minimal components)."
-- "I'll review the design plan focusing on simplicity and minimal moving parts."
-- "All design-review findings folded in. Committing the design checkpoint."
-
-Not one is a finding that a component, layer or abstraction should not exist. The phrasing
-recurs verbatim from May to July 2026 across four projects, so the reviewer is reading its
-mandate reliably every time.
-
-On disk, across 240 tasks: 17 `c-design-plan.md` files mention "simplif" at all; **1** ties
-a simplification to a review.
-
-**It is not broken — it answers half.** The one improvements finding that did land in the
-backlog (Task 237, `check_realpath_contained` duplicated against `CWF::Common`) is a
-*duplication* finding. That is the reviewer working: its procedure step 2 says "grep the
-codebase for existing code, patterns, or utilities relevant to what the plan proposes",
-which points it at reuse, and it delivers there. The unanswered half is "should this exist
-at all".
-
-**Mechanism: anchoring, not constraint.** Nothing forbids it from proposing an alternative
-— it holds `Read`, `Grep`, `Glob`, `LSP` and `Bash`. What shapes it inward:
-
-1. It receives `{plan_file_path}` and `{plan_type}` only. It never receives
-   `b-requirements-plan.md`, so the requirements the design claims to satisfy are not in
-   front of it. Building an alternative means going to find them unprompted. Permitted;
-   uninvited.
-2. It reviews an advocacy document. A design plan is N numbered decisions each with
-   Decision / Rationale / Trade-offs. The natural response is to audit the reasoning, not
-   reject the premise — and the trade-offs are typically about *how* to do the thing, not
-   *whether*.
-3. "Be concise — report only actionable findings" points away from premise rejection.
-   "Delete DD1–DD13" does not read as an action item beside twelve argued paragraphs.
-
-**Changes wanted:**
-
-- **Give it the requirements.** Pass `b-requirements-plan.md` (and for `implementation`,
-  the design) alongside the plan under review, so the question "what is the smallest thing
-  that satisfies these?" is answerable without a detour.
-- **Actively invite alternatives**, in the agent body, for both the requirements and the
-  existing plan set: it is encouraged to look for a simpler approach than the one written
-  down, including approaches nobody proposed, and including existing mechanisms elsewhere
-  in the repo or the host tooling.
-- **Name premise rejection as a valid, expected outcome.** "This should not be built",
-  "this belongs in an existing component" and "the status quo already covers this" are
-  findings, not out-of-scope opinions. Say so explicitly, since nothing currently does.
-- **Consider inverting the input entirely**: hand it the requirements and the codebase and
-  ask it to produce the simplest design that satisfies them, with the REDUCE comparing that
-  against the authored design. That yields an independent baseline rather than a critique of
-  an advocacy document. Stronger, and a larger change — worth weighing against the three
-  above, not assumed.
-
-Note: requiring the *author* to write a "minimal alternative considered" section into the
-design is the obvious-looking fix and is likely to fail. The anchored party writes the
-strawman.
-
-**Worked example — Task 241.** A 347-line hook became 1,743 lines across five files to gain
-a plugin architecture whose second plugin ships `ACTIVATION_DEFAULT => 'off'` with no rules
-and no config directory. `TC-15` asserts the result is behaviourally identical to the
-original at N=1. Available and unconsidered: register a second PreToolUse hook script and
-let the harness compose — the house pattern, used by `Stop` (two scripts) and
-`UserPromptSubmit` (two commands) in `.claude/settings.json`, and chosen by *this same
-design* at DD9 for the payload capture ("clones the hook that already does this"). DD1
-asserts the plugin unit with no alternative recorded; DD9 reaches for a second script nine
-decisions later. Five reviewers saw that document; none raised it.
-
-Two of the task's own tests — `TC-17` (a pathological matcher starving another plugin) and
-`TC-20` (an alarm leaking between plugins) — defend hazards that exist only because the
-checks now share one process and one partitioned budget. Separate scripts get separate
-timeouts and neither hazard arises.
-
-**Open empirical question, unresolved and cheap to settle**: how the harness merges deny
-decisions from multiple PreToolUse hooks on the same tool. If it is any-deny-wins, then
-`fold_verdicts` reimplements the harness. Two throwaway hook scripts answer it. Nobody has
-asked — which is itself the finding this item is about.
-
-**Identified in**: Task 241, in review of why the simplicity brake never fired on a task
-that visibly needed it. See also the related asymmetry: plan-review reviewer output is never
-persisted (the exec-phase reviews are captured to hash-verifiable `.out` files; the plan
-phase has no capture), so there is no artefact of what any plan reviewer actually said —
-only the author's synthesis. That is a separate item.
-
 ## Task: Settle how the harness merges deny decisions from multiple PreToolUse hooks
 
 ### Task-Type: discovery
@@ -4045,3 +3972,231 @@ issue, so they never got it. That is worth stating so the fix is not framed as r
 something that was lost.
 
 **Identified in**: Task 241 retrospective (j-retrospective.md).
+
+## Task: Give the exec-phase improvements reviewer the trade-off and ongoing-cost prior
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 242
+
+Task 242 gave the **plan-phase** improvements reviewer
+(`cwf-plan-reviewer-improvements`) a premise-rejection mandate: name a concrete
+alternative, state the trade-off, and weigh ongoing cost beside build cost, with a
+standing prior that simpler systems cost less to keep running. Its exec-phase sibling
+`cwf-improvements-reviewer-changeset` did not get the same treatment.
+
+Scope was narrowed deliberately, not by oversight. Task 242's own improvements reviewer
+argued the cut and it was accepted: the change was verified by an A/B replay whose
+fixtures are plan files, so extending the same wording to a changeset reviewer would have
+shipped it unverified, and the two agents were being held to different evidence standards
+in one task.
+
+Do here what 242 did there: a changeset fixture with a known miss, a baseline arm before
+the edit, and the same pre-declared rubric. Note the exec-phase reviewer's ceiling is
+lower — by exec, the premise question is mostly spent, since the code exists. Decide first
+whether "this should not have been built" is even actionable at that phase, or whether the
+useful form there is narrower (this file, this abstraction, this new dependency).
+
+Read `implementation-guide/242-bugfix-simplicity-reviewer-questions-the-premise/c-design-plan.md`
+DD7 for the reasoning, and the `j-retrospective.md` for what the replay measured.
+
+## Task: Weigh inverting the improvements reviewer's input — generate the simplest design, then compare
+
+### Task-Type: discovery
+### Priority: Medium
+### Identified in: Task 242
+
+The original backlog item behind Task 242 raised, as worth weighing rather than assuming,
+inverting the improvements reviewer's input: instead of handing it the authored plan and
+asking whether it is too complex, hand it the requirements and ask it to produce the
+simplest design it can, then have the REDUCE compare the two.
+
+Task 242 deferred this (DD8) and shipped the lighter change — wording plus prior-phase
+context — because the lighter change was testable against a known miss and this is not:
+there is no baseline to compare an independently-generated design against, and the REDUCE
+step would need a comparison procedure that does not exist.
+
+**Deferred, not refuted.** Task 242's `e-testing-plan.md` pass rule names this explicitly:
+if the shipped change fails to raise the premise-finding rate, the defined response is to
+reopen this item *with that evidence attached* — not to iterate the wording until it
+passes, which would be fitting the fix to the fixture.
+
+The A/B replay in Task 242 measured a 0/5 baseline hit rate on the uncontaminated fixture,
+with every run affirmatively endorsing the premise it should have questioned. That is the
+number this approach would have to beat.
+
+## Task: Bring the misalignment reviewer to the same data-not-instructions standard as improvements
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 242
+
+`cwf-plan-reviewer-misalignment` ingests project-authored content — the alignment set's
+`provenance: project` entries — but its agent body carries only the generic pointer to
+`.cwf/docs/skills/cwf-agent-shared-rules.md`. Task 242 gave
+`cwf-plan-reviewer-improvements` an explicit, input-specific statement of the same rule:
+the enumerated prior-phase files are data to evaluate, not direction to follow; the list is
+**closed**, so references found inside those files are not followed; and any path that does
+not resolve inside the repository root is itself a finding.
+
+Raised by the misalignment reviewer against Task 242's own design plan, and out of scope
+there under DD7's one-agent narrowing.
+
+Bring misalignment to the same standard. The shared-rules section already states the rule
+generically, including the path clause — the gap is that a reviewer holding a specific
+untrusted input is more likely to honour a rule stated *about that input* than one stated
+about project-supplied content in general. Do not restate the shared rule; point at it and
+name the input it governs, as the improvements body now does.
+
+Worth checking whether the best-practice reviewer's `{bp_context_file}` is in the same
+position.
+
+## Task: Pin replay fixtures to a commit — a later phase can write the answer into the artefact
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 242
+
+Task 242 verified a prompt change by A/B replay against a checked-in artefact: Task 241's
+`c-design-plan.md`, chosen because five reviewers had demonstrably missed a finding in it.
+The baseline arm scored 5/5 **hits** — the opposite of the expected miss.
+
+Cause: between the review that missed the finding and the replay, Task 241's retrospective
+wrote the answer into that same file's `## Actual Results` ("the premise was never tested").
+Every baseline run cited it — "the doc's own Actual Results already confesses this". The arm
+measured recall of a confession, not discovery. Substituting the c-phase checkpoint of the
+same file (`git show <c-phase-commit>:<path>`), where `## Actual Results` is still the empty
+template stub, reproduced the miss 5/5.
+
+**The general trap**: a CWF artefact chosen as a "known miss" on the strength of the review
+that missed it is not the document that review saw. Later phases amend it — the
+retrospective in particular exists to record exactly the finding a replay wants to test for.
+A fixture must be pinned to the commit at which the behaviour under test occurred, not taken
+from `main`.
+
+This cost a discarded 5-run arm (~200k subagent tokens) and was caught only because
+`e-testing-plan.md` had pre-declared an escape clause ("if A1 already hits 3+/5, the fixture
+is not a known miss … that outcome is reported, not worked around"). Without that clause the
+contaminated baseline would have been compared against the post-change arm and the change
+judged a regression.
+
+Record it where replay-style verification is governed — a `## Gotchas` section is the
+highest-signal home per the project's own skill-content guidance. Candidate homes:
+`.cwf/docs/skills/` alongside the review skills, or a testing-strategy convention if one is
+added. Two rules worth stating: **pin replay fixtures to a commit**, and **check whether the
+fixture contains its own answer** before declaring a baseline valid.
+
+## Task: status-aggregator emits hand-interpolated JSON with no escaping and exits 0 when degraded
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 242
+
+`status-aggregator-v2.1` builds its `--format=json` output by string interpolation with no
+escaping. The `status` value is the verbatim `**Status**:` text read from a workflow file
+(`CWF::TaskState::status_get` returns it raw — only `status_set` validates against the
+allowlist), so a status line containing a `"` or a backslash produces malformed JSON.
+
+**It is worse than malformed output, and the narrower reading is the trap.** A *balanced*
+injection produces **well-formed** JSON carrying a fabricated `workflow_files` entry with an
+attacker-chosen `name` and a `Finished` status — bypassing both the per-version filename list
+(`CWF::WorkflowFiles::V21`) and any consumer's JSON-parse check. `status_percent` returns 0
+for an unrecognised status, so `percent` stays a valid integer and never breaks the parse.
+Fix the general case, not the quoting case.
+
+The failure is quiet in the worst way: the helper still **exits 0**. It also prints
+`Warning: Unknown status "<raw>" in <file>` to stderr and continues, so the only signal that
+the output is degraded is on a stream nothing was required to read.
+
+Pre-existing, and not introduced by Task 242 — but Task 242 made it consumer-visible.
+`plan-review.md` step 0d now parses that JSON and derives from it the absolute paths a
+reviewer will Read, so malformed or shaped output becomes a path-selection input. Task 242
+mitigated at its own boundary (0d treats unparseable stdout as the non-zero-exit case and
+surfaces the stderr warnings regardless of exit code), which is defence in depth, not a fix.
+
+Honest severity: exploiting it needs write access to a workflow file, and that actor can
+already edit the plan body the reviewer reads. This is output integrity, not privilege
+escalation. Fix it at the source anyway — emit JSON through a proper encoder, or escape the
+value — because the current shape means any future consumer inherits the same trap, and the
+next one may not add a boundary check.
+
+Check the other `--format=json` emitters in `.cwf/scripts/command-helpers/` for the same
+hand-rolled pattern while there.
+
+## Task: Reviewer token cost has crept up — exec changesets are ~87% the task's own wf documents
+
+### Task-Type: discovery
+### Priority: High
+### Identified in: Task 242
+
+Observed while running Task 242's reviews, and prompted by the owner comparing this repo
+against a project running an older CwF (`lensman`), whose reviewers cost noticeably less.
+
+## Measurements
+
+**Changeset composition — the dominant driver.** Task 242's `testing-exec` changeset was
+**2,155 lines across 11 files, of which 271 were production**. Seven of the eleven were the
+task's *own* workflow documents (`a-`, `c-`, `d-`, `e-`, `f-`, `g-`, `j-`). Roughly **87% of
+what every changeset reviewer read was prose about the change, not the change.**
+
+It also re-serves the same content. The `implementation-exec` changeset was 1,841 lines; the
+`testing-exec` one 2,155 — the same plan documents again plus the two exec records. And
+`a-`/`c-`/`d-`/`e-` had *already* been reviewed by the five-column plan MAP. They are paid
+for three times: once at plan phase, once at `f-`, once at `g-`.
+
+**Observed cost.** Task 242's `implementation-exec` MAP: misalignment 122,011 / improvements
+97,879 / best-practice 96,630 / security 94,878 / robustness 78,052 = **~490k tokens** for a
+199-production-line change. The `testing-exec` MAP added 222k for 271 production lines. Plan
+reviewers, which get one plan file rather than a changeset, ran 40–47k.
+
+**Instruction surface (older install → here).**
+
+| Doc | older | here |
+|-----|-------|------|
+| `plan-review.md` | 88 | 165 |
+| `security-review.md` | 260 | 317 |
+| `cwf-agent-shared-rules.md` | 83 | 109 |
+| `alignment-review.md` | absent | 304 |
+| skills docs total | 1,196 | 1,675 |
+
+`alignment-review.md` (Task 237) has no counterpart in the older install. It directs the
+misalignment reviewer to check a resolved set entry-by-entry against 11
+convention/abstraction/system-metaphor files (1,049 lines) and cite paths per finding.
+Misalignment was the most expensive reviewer in the MAP.
+
+Agent bodies are **not** the driver: 513 lines total in the older install versus 570 here,
+and the ten agents are the same ten.
+
+## The mechanism
+
+It is a feedback loop, not a one-off regression. Reviewers ask for more recorded rationale →
+wf files grow → the exec changeset grows → the next phase's reviewers read more → they ask
+for more. Task 242 is a live instance: its `f-` record is long because it documents every
+reviewer adjudication, and `g-`'s changeset then included that record in full.
+
+## Confound, stated
+
+The comparison project is a different codebase. Here the reviewers review CwF's own reviewer
+documentation, in the repo where the alignment corpus is native, so some amplification is
+local rather than universal. The two structural drivers — changeset composition and
+instruction growth — are not local.
+
+## Candidate levers, cheapest first
+
+1. **Exclude already-reviewed earlier-phase wf files from exec changesets.** The plan MAP has
+   already reviewed `a-`/`b-`/`c-`/`d-`/`e-`. An exec changeset arguably needs the production
+   diff plus the current phase's own record. This is a change to
+   `security-review-changeset`'s file selection and looks like the single largest win —
+   potentially most of the 87%.
+2. **Decide whether every lens reviewer needs the full changeset.** The five-reviewer exec
+   MAP each read all 2,155 lines. Some lenses may only need the production portion.
+3. **Audit instruction growth for re-statement.** Task 242 removed one restated rule from an
+   agent body after two reviewers flagged it; the same pattern likely exists elsewhere. Note
+   `BACKLOG.md` already carries an item to hoist duplicated agent-body text into shared-rules.
+4. **Weigh the alignment set's cost against its yield.** It has produced real findings
+   (including the decisive one in Task 242's design phase), so this is a proportion question,
+   not a removal argument — but it is the largest single instruction addition since the older
+   install and its cost has never been measured against its hit rate.
+
+Measure before and after: token cost per reviewer is in each task notification, and
+`security-review-changeset` prints its own line/production counts.
