@@ -121,7 +121,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0444",
-      "sha256" : "fab8914c56e61aa37f4ad7025dba9c6e720f174f909b232869acca5a62f64bed"
+      "sha256" : "6ff704e4456f6a7ef72be0aea8be64b7675f8533c67b8fa0156bd49ff9a0d22c"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -189,7 +189,15 @@
     },
     "CWF::ToolCheck" : {
       "path" : ".cwf/lib/CWF/ToolCheck.pm",
-      "sha256" : "d66157c7cbc8488e218e3cd05a41ac99df726aa37b07ae481c99189d7a29f11a"
+      "sha256" : "b676ae33b342c2faa6bdc113731d0166f785a2f1263b09283b5b7625680f5e73"
+    },
+    "CWF::ToolCheck::Plugin::AgentScope" : {
+      "path" : ".cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm",
+      "sha256" : "6b6bd424cb10b0e912f13eca3aa9fd1e34c91f4df3cdfa0e6c27210d5c91c497"
+    },
+    "CWF::ToolCheck::Plugin::BashRules" : {
+      "path" : ".cwf/lib/CWF/ToolCheck/Plugin/BashRules.pm",
+      "sha256" : "c141806534d464b6463c05ff3d7f2e0a5aa8450eb9e69fae58e3069a91e5caa2"
     },
     "CWF::Validate::Agents" : {
       "path" : ".cwf/lib/CWF/Validate/Agents.pm",
@@ -205,7 +213,7 @@
     },
     "CWF::Validate::Hooks" : {
       "path" : ".cwf/lib/CWF/Validate/Hooks.pm",
-      "sha256" : "f9133ffdac546666becc8e8d5edbf1c99a1c4c233cb3527ef4bd4a1145ed93f9"
+      "sha256" : "c9fb453f3b352820e6748ca51845c0fa41e6127cfdaa5b48907d22c732a5c74e"
     },
     "CWF::Validate::PerlConventions" : {
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
@@ -332,7 +340,7 @@
     "cwf-claude-settings-merge" : {
       "path" : ".cwf/scripts/command-helpers/cwf-claude-settings-merge",
       "permissions" : "0500",
-      "sha256" : "65bada350d9aac88a4697b0e4d3947266a19163e1950a693b5ec2ae989177939"
+      "sha256" : "93a6df23f4bf93f38f07a19ef9ff0b5a9be9f66ced73224628c24ecc39e64a4c"
     },
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
@@ -392,7 +400,12 @@
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",
       "permissions" : "0500",
-      "sha256" : "18faec015c6384e1b41eb05a5c3a2d6f03e3cbf668d36b8f7190efcca6e599e7"
+      "sha256" : "6230efe807955d2d1d3ccf344b83a3730fd355f8571a40b4213966148a02f1ea"
+    },
+    "pretooluse-payload-capture" : {
+      "path" : ".cwf/scripts/hooks/pretooluse-payload-capture",
+      "permissions" : "0500",
+      "sha256" : "64d861c88da0317df179db7d844ac2376e10838d800f0e38c0ab29fc8560e078"
     },
     "pretooluse-planning-write-guard" : {
       "path" : ".cwf/scripts/hooks/pretooluse-planning-write-guard",

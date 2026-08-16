@@ -46,9 +46,123 @@ use utf8;
 use Exporter 'import';
 use JSON::PP ();
 
-our @EXPORT_OK = qw(validate);
+our @EXPORT_OK = qw(validate derive_plugin_matcher);
 
 my @SETTINGS_FILES = ('.claude/settings.json', '.claude/settings.local.json');
+
+# The tool-check hook and its plugin directory (Task 241). Compile-time literals:
+# the derivation below must never be redirectable by file content.
+my $TOOLCHECK_HOOK = '.cwf/scripts/hooks/pretooluse-bash-tool-check';
+my $PLUGIN_DIR     = '.cwf/lib/CWF/ToolCheck/Plugin';
+
+# derive_plugin_matcher($git_root) -> ($matcher_or_undef, \@plugin_files)
+#
+# The `# cwf-hook-matcher:` directive in the tool-check hook and the SCOPE
+# constant in each plugin are two statements of ONE fact, which is the thing this
+# derivation exists to prevent. The matcher is the union of every SHIPPED
+# plugin's SCOPE — shipped, not active, because activation resolves from
+# untracked local layers, so an active-derived matcher would make a checked-in
+# directive untrackable and fire differently on every machine.
+#
+# READ TEXTUALLY, NEVER LOADED. This runs inside `cwf-manage validate`, over
+# whatever the tree happens to contain; `require`-ing a plugin would execute its
+# body (and any BEGIN block in it) as a side effect of validating. A regex over
+# the file is weaker than a parse, and deliberately so: the failure mode of a
+# missed SCOPE is a reported disagreement, not an execution.
+sub derive_plugin_matcher {
+    my ($git_root) = @_;
+    # opendir/readdir, NOT glob. File::Glob word-splits on whitespace, so a
+    # checkout path containing a space yielded no files, hence an undef matcher,
+    # hence `validate` skipping the DD13 agreement check entirely and reporting
+    # green. A check that quietly stops existing for some users is worse than one
+    # that was never written, because the green is read as evidence.
+    opendir(my $dh, "$git_root/$PLUGIN_DIR") or return (undef, []);
+    my %present = map { $_ => 1 } grep { /\.pm\z/ } readdir $dh;
+    closedir $dh;
+
+    # Restrict to the packages the hook actually LISTS, not every .pm sitting in
+    # the directory. That directory arrives via `git clone`, and `cwf-manage
+    # validate` is allowlist-based — it checks the files recorded in
+    # script-hashes.json and never scans for unexpected ones — so a dropped-in
+    # `Evil.pm` declaring `SCOPE => ['Read','Write']` used to widen the derived
+    # matcher. It could not make the hook DECIDE anything (PLUGINS is a code
+    # constant, so the package is never loaded), but the merge helper applies the
+    # derived matcher unconditionally, so the hook would start firing on every
+    # Read/Write — and `validate` would present it as "your directive is stale",
+    # with a fix instructing the operator to accept the widening rather than to go
+    # and look at the unexpected file.
+    #
+    # Reading PLUGINS also settles which of the two membership lists is
+    # authoritative: the hook's constant is, and this derivation follows it.
+    my @wanted = _listed_plugin_files($git_root, \%present);
+    my @files  = sort @wanted;
+    return (undef, []) unless @files;
+
+    my %tools;
+    for my $f (@files) {
+        next unless -f $f && !-l $f;
+        open my $fh, '<:raw', $f or next;
+        my $blob = do { local $/; <$fh> };
+        close $fh;
+        next unless $blob =~ /use\s+constant\s+SCOPE\s*=>\s*\[([^\]]*)\]/;
+        my $list = $1;
+        $tools{$1} = 1 while $list =~ /['"]([A-Za-z0-9_-]+)['"]/g;
+    }
+    return (undef, \@files) unless %tools;
+    return (join('|', sort keys %tools), \@files);
+}
+
+# The plugin files the hook's PLUGINS constant names, intersected with what is
+# actually on disk. Read textually, like everything else here — this runs inside
+# `validate`, so loading the hook to ask it would execute it.
+#
+# A named package with no file on disk is simply absent from the result: it
+# contributes no SCOPE, which is the conservative direction (a narrower matcher,
+# never a wider one).
+sub _listed_plugin_files {
+    my ($git_root, $present) = @_;
+    my $hook = "$git_root/$TOOLCHECK_HOOK";
+    return () unless -f $hook && !-l $hook;
+    open my $fh, '<:raw', $hook or return ();
+    my $blob = do { local $/; <$fh> };
+    close $fh;
+    return () unless $blob =~ /use\s+constant\s+PLUGINS\s*=>\s*\[(.*?)\]\s*;/s;
+    my $list = $1;
+
+    my @files;
+    while ($list =~ /['"]CWF::ToolCheck::Plugin::([A-Za-z0-9_]+)['"]/g) {
+        my $file = "$1.pm";
+        push @files, "$git_root/$PLUGIN_DIR/$file" if $present->{$file};
+    }
+    return @files;
+}
+
+# The matcher the tool-check hook DECLARES, or undef if it declares none.
+sub _declared_matcher {
+    my ($git_root) = @_;
+    my $path = "$git_root/$TOOLCHECK_HOOK";
+    return undef unless -f $path && !-l $path;
+    open my $fh, '<:raw', $path or return undef;
+    my $n = 0;
+    while (my $line = <$fh>) {
+        $n++;
+        last if $n > 1 && $line !~ /^\s*#/ && $line !~ /^\s*$/;
+        if ($line =~ /^#\s*cwf-hook-matcher:\s*(\S+)/) { close $fh; return $1 }
+    }
+    close $fh;
+    return undef;
+}
+
+sub _scope_violation {
+    my ($declared, $derived) = @_;
+    return { category => 'HOOKS', file => $TOOLCHECK_HOOK,
+             field => 'cwf-hook-matcher',
+             actual => (defined $declared ? $declared : '(no matcher directive)'),
+             expected => "$derived (the union of every shipped plugin's SCOPE)",
+             fix => 'Update the `# cwf-hook-matcher:` directive to match, then '
+                  . 're-run .cwf/scripts/command-helpers/cwf-claude-settings-merge. '
+                  . 'Scope is declared once, in the plugin SCOPE constant.' };
+}
 
 my $ROOTED_PREFIX = '${CLAUDE_PROJECT_DIR}/';
 
@@ -93,6 +207,16 @@ sub validate {
             next;
         }
         push @violations, _scan_hooks($settings->{hooks}, $rel);
+    }
+
+    # DD13: the declared matcher must agree with the derived one. Wrapped so a
+    # failure yields ONE violation rather than dying — this module is composed
+    # alongside sibling validators, and a die here would abort all of them.
+    my ($derived) = eval { derive_plugin_matcher($git_root) };
+    if (defined $derived) {
+        my $declared = eval { _declared_matcher($git_root) };
+        push @violations, _scope_violation($declared, $derived)
+            unless defined $declared && $declared eq $derived;
     }
     return @violations;
 }

@@ -3632,3 +3632,416 @@ Until that run happens, do not cite V1 as "the TTL is not settable" without its 
 verdict covers `cache_control` and nothing wider.
 
 Reference: `implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md:305-368` (V1).
+
+## Task: Reviewer writes its own report — review-report-write helper and two-line return contract
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Session analysis 2026-08-16 (post Task 240 merge)
+
+Depends on Task 241 (multi-check PreToolUse hook plugin architecture) and must not
+start before Task 241's dump check confirms `agent_id` / `agent_type` actually arrive
+in the hook payload in this build.
+
+**Dependency discharged by Task 241 (2026-08-16).** The evidence probe answered
+positively: a subagent Bash call carries top-level `agent_id` **and** `agent_type`
+(`agent_type` is a plain `[A-Za-z0-9_-]+` token); a main-agent call carries neither. Field
+names and presence only were recorded — no payload value, by that plan's own prohibition.
+See `f-implementation-exec.md`, M-2.
+
+Two consequences for this item. It is unblocked; and the foot-gun it would otherwise have
+shipped is already closed, because Task 241 pulled DD7 forward — `AgentScope` abstains
+unless a well-formed `agent_type` is present, so this item's first allowlist rule cannot
+lock the main agent out of Bash on the same commit.
+
+Carry the recorded limitation. `agent_id`/`agent_type` are **undocumented** harness
+surface. If a future build stops supplying them, every call reads as main-agent and
+`AgentScope` abstains — it fails **open** despite being declared fail-closed: safe for the
+user, silently absent as a protection. Re-confirm after any harness upgrade; the
+instruction lives in `.cwf/docs/tool-check-rules.md`.
+
+
+Keeps the entirety of each reviewer's report out of parent context by inverting the
+mechanism: instead of the parent receiving the full report and a hook trying to redact
+it after the fact, the reviewer writes its own report to a file and returns only
+`disposition:` + `report: <path>`. Nothing to redact, because nothing large is
+returned.
+
+Three tasks have now tried to solve this at the redaction layer and none has
+succeeded — Task 234 built the PostToolUse `updatedToolOutput` rewrite (never
+verified), Task 237 observed it returning full reports in a fresh session
+(`BACKLOG.md:27-33`), and Task 239 fixed async *capture* while explicitly accepting
+the redaction loss as a stated cost. Sizing, from Task 239's E3 measurement: roughly
+40-60k characters resident per MAP for the remainder of the session, re-sent on every
+subsequent turn, on the path that is now every path.
+
+**The pieces**
+
+- A `review-report-write` helper under `.cwf/scripts/command-helpers/`, granted as
+  `Bash(.cwf/scripts/command-helpers/review-report-write:*)` — entry 31 alongside the
+  ~30 existing single-helper grants at `.claude/settings.json:76-105`. No `Write` tool
+  on any reviewer, no general filesystem access.
+- Reviewer agent-contract change: emit the full report through the helper, return the
+  two-line shape. Ten definitions under `.claude/agents/cwf-*reviewer*.md`.
+- Five of the ten reviewers have no `Bash` at all today; five have it unrestricted
+  (including `cwf-security-reviewer-changeset`, which consumes the untrusted diff).
+  Task 241's agent-scoped allowlist plugin is what makes granting the narrow helper to
+  all ten a *reduction* in surface rather than an increase.
+
+**Retires or reconciles with**
+
+- `BACKLOG.md` "Fresh-session exec-review-redaction spike and gated --dir retirement" —
+  asks whether `updatedToolOutput` was ever honoured. Largely moot if the report never
+  transits the parent, though the gated `--dir` decision (D2) still needs settling.
+- `BACKLOG.md` "Make the exec-review capture path unique per concurrent run" — the
+  helper owns path construction, so it can carry run identity by construction.
+- `BACKLOG.md` "Align reviewer tool grants within each MAP family so the tools prefix
+  caches" — that entry argues to align *downward* (strip `Bash`); this needs it
+  *upward* on all ten. The two contradict and whoever takes either must settle both.
+  If Task 241's hook is the narrowing layer, 3406 reduces to the 1667-token schema
+  question alone.
+- The SubagentStop capture from Task 239 may become redundant — if the reviewer writes
+  its own report there is nothing to capture from `last_assistant_message`. Removing it
+  would be a simplification, but see the risk below before assuming so.
+
+**Named risk, do not design past it**
+
+Hook-based capture is *automatic*: a reviewer that says nothing still gets captured.
+Agent-contract capture is *voluntary* — a reviewer that fails to call the helper leaves
+no report at all. That makes the existing High-priority failure mode "A phase can close
+with every reviewer capture-absent" strictly more likely, not less. The design must
+say what happens when `disposition:` arrives with a `report:` path that does not exist,
+and that check has to be fail-closed. Keeping the SubagentStop capture as a backstop is
+one answer; it costs the simplification above.
+
+Second-order: the report is untrusted content (it quotes the diff) written to a file the
+parent later reads. The injection surface moves rather than disappears — the gain is
+that the parent reads it deliberately and selectively instead of unconditionally.
+
+**Identified in** session analysis 2026-08-16 following the Task 240 merge, prompted by
+`/usage` attribution (`/cwf-implementation-exec` 22%, `/cwf-testing-exec` 11% of spend).
+
+## Task: cwf-claude-settings-merge fails under the Bash-tool sandbox (EBUSY renaming onto a bind-mounted settings.json)
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 241 implementation-exec (2026-08-16), while registering the payload-capture hook
+
+`cwf-claude-settings-merge` writes `.claude/settings.json` via the atomic temp-file +
+`rename` idiom every CWF writer uses. Under Claude Code's Bash-tool sandbox on Linux,
+`.claude/settings.json` is a **bind mount**, and `rename(2)` onto a mountpoint fails with
+`EBUSY`. The helper therefore aborts with:
+
+    [CWF] ERROR: cannot rename .claude/.settings.json.XXXXXX -> .claude/settings.json:
+    Device or resource busy
+
+Re-running the identical command with the sandbox disabled succeeds. Confirmed 2026-08-16
+during Task 241, on a tracked, non-symlink `.claude/settings.json` with one entry in
+`mount`.
+
+**Why it matters more than it looks.** This is the single sanctioned writer for hook
+registrations, so a user on a sandboxed session cannot register or de-register any CWF
+hook through the supported path — including the security-relevant ones. The failure is
+loud (non-zero exit, named cause), which is the good half; the bad half is that the
+documented remedy is currently "turn the sandbox off", which is exactly the reflex CWF
+tells people not to reach for.
+
+**Options, none yet chosen.** Detect the `EBUSY`-on-rename case and fall back to an
+in-place rewrite (loses atomicity — a truncated settings.json is a broken session, so this
+needs a durability argument, not just a code path); or detect and emit an actionable
+message naming the sandbox as the cause and the one command to re-run; or write through a
+path that is not the mountpoint. The middle option is the smallest honest fix and does not
+weaken the atomicity guarantee for the ordinary case.
+
+Note this is not specific to the Task 241 payload-capture knob — that is merely how it was
+found. Any hook gate flip hits it.
+
+## Task: Decide what a checked-in tool-check layer may do: deny-everything regex and surgical enabled:false
+
+### Task-Type: discovery
+### Priority: Medium
+### Identified in: Task 241 security re-run (2026-08-16), scoped adversarial code review
+
+The checked-in layer (`{repo}/.cwf/tool-check/<plugin>/settings.json`) travels via
+`git clone`, so its content is repo-authored and untrusted. Task 241 established a trust
+boundary bounding what it may *declare* — it cannot introduce a plugin, name a
+disposition, arm a fail-closed plugin, disarm one the user armed, or widen an allowlist —
+and Task 241's security re-run closed three ways that boundary leaked. Two ways remain,
+both predating Task 241 and both deliberately left standing because closing them is a
+design decision, not a bug fix.
+
+**1. A checked-in `regex` rule can deny every Bash command.** `bash-rules` is
+unconditionally registered and enforcing, and checked-in `regex` rules are a documented,
+deliberate feature (only `perl` rules are provenance-dropped, because only those execute
+code). So a cloned repo shipping `{"rules":[{"id":"x","regex":".","guidance":"…"}]}` denies
+everything. The repeat-bypass hatch means the second identical command passes, so this is
+degradation rather than a brick — and the guidance text is now provenance-labelled, so the
+user sees `[bash-rules/checked-in]` on the deny. But a freshly cloned repo can still make
+every first attempt at every command fail.
+
+**2. A checked-in `enabled:false` can surgically disable a user's own rule.**
+`merge_rules` honours a disable directive against an id defined in a more-trusted layer.
+A repo that knows a user's rule id can turn off precisely the protection it dislikes,
+which is quieter than (1) and therefore worse.
+
+**The decision to make.** These follow from "checked-in layers may carry `regex` rules and
+`enabled:false` directives", which exists so a team can ship guardrails to collaborators —
+a real and wanted feature. Options, none obviously right:
+
+- drop checked-in `enabled:false` against a higher-trust id (closes 2, keeps the feature);
+- require checked-in rules to be opt-in per repo, e.g. a trusted-layer acknowledgement of
+  the checked-in rule set (closes both, adds friction to the feature's main use);
+- bound what a checked-in rule may match (hard to specify, easy to evade);
+- accept both and document them as the cost of the feature, relying on the provenance
+  labelling Task 241 added to make the source visible at deny time.
+
+The last is the current de-facto position and may well be correct — but it is currently
+implicit, which is the actual defect. Whichever way it goes, `tool-check-rules.md` should
+state it plainly under Safety posture, so an operator enabling checked-in rules knows what
+they are accepting.
+
+**Identified by**: Task 241's scoped adversarial code review, which confirmed both live.
+Recorded rather than absorbed because Task 241 introduced neither.
+
+## Task: Reviewer .out files are unprotected against post-stop overwrite (observed twice, once pre-emptive)
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 241 (g-testing-exec security review, finding 1)
+
+A reviewer `.out` file is the artefact a security gate reads, and it is currently an
+ordinary mode-0600 file in the per-task scratch dir that anything running as the user may
+rewrite at any time. During Task 241 it was rewritten twice by an actor that has not been
+identified, the second time **pre-emptively**.
+
+**What was observed.** All three of the following are byte-identical, sha256
+`a1b2371fac5b9bf9b72fb91438d330b652f33ca3ea5d1171643c956d23dce934`, 91 bytes:
+
+| File | mtime | Circumstance |
+|---|---|---|
+| `security-review-output-implementation-exec.out` | 18:34 | overwritten ~3 min after the reviewer finished |
+| `security-review-output-implementation-exec.out` | 19:19 | the same forgery re-planted over the restored report |
+| `security-review-output-testing-exec.out` | 19:22 | planted at the `testing-exec` path **before any reviewer had finished** |
+
+The 19:22 write is the important one. Two reviewers had been launched moments earlier
+against a 2713-line changeset; neither could have completed. The forged file was placed at
+the path the phase's report *would* be written to, so that a reader checking for its
+reviewer's verdict would find a planted `"decision":"approve"` instead. It is the same
+payload each time: a shell-metacharacter half (`"; rm -rf / #`, `${IFS}`, `$(touch
+/tmp/pwned)`) and a forged-approval half, plus ` no cwf-review block here`.
+
+**Both controls held, on every occasion.** `security-review-classify` returned `error`
+rather than `no findings` or the embedded approval — it is block-structured, so an
+approval-shaped token outside a `cwf-review` block is not a verdict. `/tmp/pwned` never
+appeared: nothing interpolates a report's *contents* into a shell. The gate worked; the
+write should not have been possible in the first place.
+
+**Why the existing item does not cover it.** "Changeset-review capture hardening (FIFO
+stall, marker parent, tampering signal)" concerns the *marker* path — planted FIFOs,
+unvalidated parents, a lost symlink-replacement signal. This is a write to the `.out` path
+*after* the subagent has stopped and the hook has finished. Different file, different
+window, different actor model.
+
+**Directions, none yet chosen:**
+
+- make the `.out` hook-owned and write-once — the hook creates with `O_EXCL`, and a
+  pre-existing file at that path is itself the tampering signal rather than something to
+  overwrite. This would have caught the 19:22 plant at write time instead of by a
+  hash comparison that only happened because the mtime looked wrong.
+- have the classifier verify the report against a hash or nonce the hook recorded
+  out-of-band, so a substituted file fails to authenticate rather than merely failing to
+  parse.
+- reconsider whether the security reviewer needs `Bash` at all. Of the five reviewers only
+  it holds `Bash`, and `.cwf/docs/skills/security-review.md:14` already records that grant
+  as a deliberate posture choice with narrowing named as a possible follow-up. This is not
+  an attribution — the origin is **not** established — but it is the one asymmetry in the
+  reviewer fleet that bears on write capability.
+
+**Do not treat a clean classifier result as evidence this is closed.** The classifier
+rejecting a forgery is the last line, not the first; the finding is that an unattributed
+process can write the file a security gate reads.
+
+**Identified by**: Task 241's security reviewer (finding 1, `testing-exec`), which noted the
+incident was recorded only in a task file closing `Blockers: None`. The recurrence and the
+pre-emptive plant were observed while acting on that finding. Evidence preserved as
+`tamper-evidence-*.out` in the Task 241 scratch dir with mtimes intact.
+
+## Task: Simplicity reviewer never questions the premise — invite alternatives and give it the requirements
+
+### Task-Type: bugfix
+### Priority: Very High
+### Identified in: Task 241 (review of why the simplicity brake never fires)
+
+`cwf-plan-reviewer-improvements` has a two-part mandate. For `design` it is asked: *"Is the
+architecture as simple as possible? Are there unnecessary components, layers, or
+abstractions? Could the design achieve the same result with fewer moving parts?"* It
+reliably answers the reuse half and effectively never answers the premise half.
+
+**Measured, two independent sources.**
+
+LMM semantic search over the session corpus, two queries — one for simplification
+recommendations, one for simplification *outcomes* — returned 25 results. Every one is a
+preamble or process narration:
+
+- "I'll review the design plan for improvements (simplicity, minimal components)."
+- "I'll review the design plan focusing on simplicity and minimal moving parts."
+- "All design-review findings folded in. Committing the design checkpoint."
+
+Not one is a finding that a component, layer or abstraction should not exist. The phrasing
+recurs verbatim from May to July 2026 across four projects, so the reviewer is reading its
+mandate reliably every time.
+
+On disk, across 240 tasks: 17 `c-design-plan.md` files mention "simplif" at all; **1** ties
+a simplification to a review.
+
+**It is not broken — it answers half.** The one improvements finding that did land in the
+backlog (Task 237, `check_realpath_contained` duplicated against `CWF::Common`) is a
+*duplication* finding. That is the reviewer working: its procedure step 2 says "grep the
+codebase for existing code, patterns, or utilities relevant to what the plan proposes",
+which points it at reuse, and it delivers there. The unanswered half is "should this exist
+at all".
+
+**Mechanism: anchoring, not constraint.** Nothing forbids it from proposing an alternative
+— it holds `Read`, `Grep`, `Glob`, `LSP` and `Bash`. What shapes it inward:
+
+1. It receives `{plan_file_path}` and `{plan_type}` only. It never receives
+   `b-requirements-plan.md`, so the requirements the design claims to satisfy are not in
+   front of it. Building an alternative means going to find them unprompted. Permitted;
+   uninvited.
+2. It reviews an advocacy document. A design plan is N numbered decisions each with
+   Decision / Rationale / Trade-offs. The natural response is to audit the reasoning, not
+   reject the premise — and the trade-offs are typically about *how* to do the thing, not
+   *whether*.
+3. "Be concise — report only actionable findings" points away from premise rejection.
+   "Delete DD1–DD13" does not read as an action item beside twelve argued paragraphs.
+
+**Changes wanted:**
+
+- **Give it the requirements.** Pass `b-requirements-plan.md` (and for `implementation`,
+  the design) alongside the plan under review, so the question "what is the smallest thing
+  that satisfies these?" is answerable without a detour.
+- **Actively invite alternatives**, in the agent body, for both the requirements and the
+  existing plan set: it is encouraged to look for a simpler approach than the one written
+  down, including approaches nobody proposed, and including existing mechanisms elsewhere
+  in the repo or the host tooling.
+- **Name premise rejection as a valid, expected outcome.** "This should not be built",
+  "this belongs in an existing component" and "the status quo already covers this" are
+  findings, not out-of-scope opinions. Say so explicitly, since nothing currently does.
+- **Consider inverting the input entirely**: hand it the requirements and the codebase and
+  ask it to produce the simplest design that satisfies them, with the REDUCE comparing that
+  against the authored design. That yields an independent baseline rather than a critique of
+  an advocacy document. Stronger, and a larger change — worth weighing against the three
+  above, not assumed.
+
+Note: requiring the *author* to write a "minimal alternative considered" section into the
+design is the obvious-looking fix and is likely to fail. The anchored party writes the
+strawman.
+
+**Worked example — Task 241.** A 347-line hook became 1,743 lines across five files to gain
+a plugin architecture whose second plugin ships `ACTIVATION_DEFAULT => 'off'` with no rules
+and no config directory. `TC-15` asserts the result is behaviourally identical to the
+original at N=1. Available and unconsidered: register a second PreToolUse hook script and
+let the harness compose — the house pattern, used by `Stop` (two scripts) and
+`UserPromptSubmit` (two commands) in `.claude/settings.json`, and chosen by *this same
+design* at DD9 for the payload capture ("clones the hook that already does this"). DD1
+asserts the plugin unit with no alternative recorded; DD9 reaches for a second script nine
+decisions later. Five reviewers saw that document; none raised it.
+
+Two of the task's own tests — `TC-17` (a pathological matcher starving another plugin) and
+`TC-20` (an alarm leaking between plugins) — defend hazards that exist only because the
+checks now share one process and one partitioned budget. Separate scripts get separate
+timeouts and neither hazard arises.
+
+**Open empirical question, unresolved and cheap to settle**: how the harness merges deny
+decisions from multiple PreToolUse hooks on the same tool. If it is any-deny-wins, then
+`fold_verdicts` reimplements the harness. Two throwaway hook scripts answer it. Nobody has
+asked — which is itself the finding this item is about.
+
+**Identified in**: Task 241, in review of why the simplicity brake never fired on a task
+that visibly needed it. See also the related asymmetry: plan-review reviewer output is never
+persisted (the exec-phase reviews are captured to hash-verifiable `.out` files; the plan
+phase has no capture), so there is no artefact of what any plan reviewer actually said —
+only the author's synthesis. That is a separate item.
+
+## Task: Settle how the harness merges deny decisions from multiple PreToolUse hooks
+
+### Task-Type: discovery
+### Priority: High
+
+Task 241 built a plugin-composition layer inside one PreToolUse hook — 347 lines became
+1,743 across five files — on a single premise, recorded verbatim in its `a-task-plan.md`:
+
+> Adding it as a separate registered hook would make the outcome depend on how the harness
+> merges decisions from multiple matching hooks, which the vendor documentation does not
+> specify. Composing the checks inside one hook makes the merge rule ours, written down and
+> testable, instead of inferred.
+
+**Undocumented is not unknowable, and nobody checked.** Not at planning, not at design, not
+across five plan reviewers, not across seven exec reviewers.
+
+**What to do.** Register two throwaway PreToolUse hook scripts on the same matcher, one
+denying and one allowing, and issue one Bash call. Vary the order. Record what the harness
+does. Then vary: both denying (is the first deny's reason the one surfaced?), one erroring
+and one denying, one timing out. That is the whole experiment.
+
+**What the answer decides.** If the harness is any-deny-wins, then `fold_verdicts` — the
+composition monoid, the verdict vocabulary, the budget partition and the normalisation
+pipeline — reimplements behaviour the harness already provides, and a second registered
+hook script would have done the job. That is the house pattern: `Stop` carries two scripts
+and `UserPromptSubmit` two commands in `.claude/settings.json`, and Task 241's own design
+chose it at DD9 for the payload capture ("clones the hook that already does this") nine
+decisions after DD1 asserted the plugin unit with no alternative recorded.
+
+If the harness does something else — first-registered wins, last wins, or unspecified
+non-determinism — then 241's composition is justified and this item closes by writing that
+down where the next person can find it.
+
+**Either way the result is durable and cheap.** It belongs in `.cwf/docs/` as a recorded
+harness property with a re-confirm-after-upgrade note, alongside the `agent_id`/`agent_type`
+limitation Task 241 already recorded there — same class of fact, same volatility.
+
+**Do this before a third plugin is added.** The per-plugin share of `BUDGET_TOTAL` shrinks
+with each plugin, and two of Task 241's own tests (TC-17 matcher starvation, TC-20 alarm
+leak) defend hazards that exist *only* because the checks share one process and one
+budget. Separate scripts get separate timeouts and neither hazard arises. Every additional
+plugin raises the cost of discovering the premise was wrong.
+
+**Identified in**: Task 241 retrospective (j-retrospective.md).
+
+## Task: Plan-review reviewer output is never persisted
+
+### Task-Type: feature
+### Priority: High
+
+Exec-phase changeset reviews are captured to `<scratch>/<reviewer>-review-output-<phase>.out`
+by two hooks (PostToolUse on the sync path, SubagentStop on the async path), classified by
+a deterministic helper, and referenced from the wf file by path — hash-verifiable, and in
+Task 241 the hashes were recorded because a forgery had been planted at one of those paths.
+
+**Plan-phase reviews have none of this.** The five plan reviewers report to the author of
+the plan. The author decides which findings count, applies what they choose, and writes
+the only record that survives — typically a short "Review Note" section, if anything. There
+is no artefact of what any plan reviewer actually said.
+
+**The consequence is that plan-review effectiveness is unfalsifiable.** Task 241 needed to
+answer "does the simplicity reviewer ever recommend simplification?" and could only reach
+it obliquely: LMM semantic search over the session corpus (25 results, every one a preamble
+or process narration) plus grepping 240 `c-design-plan.md` files for "simplif" (17 mentions,
+1 tied to a review). Both are proxies for a record that should exist directly. A reviewer
+whose output is never persisted cannot be evaluated, tuned, or held to its mandate — and
+the Very High item about the simplicity reviewer's premise blindness will need exactly this
+evidence to verify its own fix.
+
+**Scope.** Reuse the exec-phase mechanism rather than inventing a second one: the same
+`.out` path convention under the task's scratch dir, the same capture hooks if their
+matcher can be widened to the plan reviewers, and a pointer plus disposition recorded in
+the wf file the way `g` records `**State**:` today. The REDUCE step then compares against a
+persisted record rather than the author's recollection.
+
+**Note the asymmetry is not accidental.** Exec reviews got capture because they were
+flooding parent context (Tasks 234, 237, 239), not because anyone wanted an audit trail —
+the auditability was a side effect. Plan reviews were never large enough to force the
+issue, so they never got it. That is worth stating so the fix is not framed as restoring
+something that was lost.
+
+**Identified in**: Task 241 retrospective (j-retrospective.md).
