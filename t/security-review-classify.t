@@ -234,7 +234,14 @@ sub block {
     is($exit, 0, 'TC-D3: exit 0');
 }
 
-# ----- TC-D4: symlink / non-regular skip (pins -f && ! -l) -----------------
+# ----- TC-D4: symlink / non-regular -> `error`, never followed (Task 243) ---
+#
+# These used to be SKIPPED by an `-f && ! -l` filter, which then produced a
+# `missing:` line — reporting a planted symlink as "this reviewer never wrote a
+# report". It is the opposite: something IS at the report path, and swapping a
+# report for a symlink is the substitution this helper is the last reader
+# before. The symlink here points at a `findings` report; the assertion is that
+# the token is `error` and NOT `findings`, i.e. the link was never followed.
 {
     my $dir = tempdir(CLEANUP => 1);
     writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
@@ -242,12 +249,38 @@ sub block {
     my $sym = "$dir/improvements-review-output-implementation-exec.out";
     my $symok = eval { symlink("$dir/target.txt", $sym); 1 };
     mkdir "$dir/robustness-review-output-implementation-exec.out";   # matching subdir
-    my ($out) = discover($dir, 'implementation-exec');
+    my ($out) = discover($dir, 'implementation-exec',
+                         'security,improvements,robustness');
   SKIP: {
-        skip "symlink unsupported on this platform", 1 unless $symok && -l $sym;
-        is($out, "security: no findings\n",
-           'TC-D4: matching symlink and subdir both skipped');
+        skip "symlink unsupported on this platform", 3 unless $symok && -l $sym;
+        like($out, qr/^improvements: error$/m,
+             'TC-D4: symlinked report classifies error, never followed');
+        unlike($out, qr/^improvements: findings$/m,
+               'TC-D4: the symlink referent was NOT read');
+        like($out, qr/^robustness: error$/m,
+             'TC-D4: matching subdir classifies error, not silently skipped');
     }
+}
+
+# ----- TC-D4b: last valid block wins in FILE mode, stdin stays strict -------
+#
+# A captured report may legitimately quote a cwf-review block in its prose (a
+# reviewer reviewing this very changeset does exactly that). Under the strict
+# rule the quoted block turned a real verdict into `error`. File mode takes the
+# LAST block — the contract puts the verdict last. stdin mode is unchanged.
+{
+    my $dir = tempdir(CLEANUP => 1);
+    my $two = "Prose that quotes an example:\n\n"
+            . block('error') . "\n...and then the real verdict:\n\n"
+            . block('findings');
+    writef("$dir/security-review-output-implementation-exec.out", $two);
+    my ($out) = discover($dir, 'implementation-exec', 'security');
+    is($out, "security: findings\n",
+       'TC-D4b: file mode takes the last valid block');
+
+    my ($sout) = classify($two);
+    is($sout, 'error',
+       'TC-D4b: stdin mode stays strict — two blocks are still error');
 }
 
 # ----- TC-D5: per-file open failure -> error line, not dropped -------------

@@ -37,9 +37,11 @@ Regardless of exit code, surface any `warning:` line from the helper's stderr to
 
 A deterministic scan of the plan file for two defect classes the agent reviewers structurally miss: referenced helper/script paths that do not resolve, and symbols a `- **Deletes**:` line declares whose references still exist repo-wide. Read its confirmation line `plan-mechanical-check: wrote <N> findings to <abs-path>`:
 
-- **exit 1**: resolution failed — surface stderr; proceed with the MAP unaffected (this gate is advisory).
+- **exit 1**: the helper failed — surface stderr. The scan half is advisory, but this helper **also owns the plan-family run boundary** (Task 243): it sweeps the previous run's reports for this plan type and writes the `plan-review-run` marker the capture hook reads. On exit 1 neither happened, so reviewer reports will **not** be captured and step 2's disk reconcile has nothing to read. Proceed with the MAP — the reviewers still run and still return their reports directly — but say in the REDUCE that capture was unavailable, and do not read an absent report as a clean one.
 - **exit 0, count 0**: no mechanical findings — nothing to fold in.
 - **exit 0, count ≥1**: read the `<abs-path>` and carry its findings into the REDUCE (step 2).
+
+**All of step 0 completes before the MAP launches**, and that ordering is load-bearing here rather than merely tidy: the sweep deletes the previous run's reports for this plan type, so running it once agents were in flight would delete reports from the run in progress.
 
 These findings are a **net, not a proof**: a `path-high` finding is a likely wrong path, a `path-advisory` may simply be a new file the task creates, and a `symbol` finding lists live references for a declared deletion. The grep/path checks can over- or under-report (substring noise, dynamic dispatch); the reviewer adjudicates. The gate **never blocks** — it surfaces.
 
@@ -150,18 +152,34 @@ Follow the procedure in your agent definition.
 
 So the MAP launches **4 agents, or 5 when best-practices match**.
 
-### 2. REDUCE: Synthesise Findings
+### 2. REDUCE: Reconcile from disk, then synthesise
 
-After all subagents complete (skip any that failed):
+Each reviewer's report is written to `<scratch>/task-<num>/<reviewer>-review-output-<plan_type>.out` by `.cwf/scripts/hooks/subagentstop-changeset-review-capture`, whichever way its Agent call returned. **Reconcile the roster against disk before synthesising** — this is mandatory, not a fallback:
 
-1. Collect findings from all subagents (the best-practice reviewer reports prose, like the others), **plus** the mechanical findings from step 0b (if any) — treat each as an additional finding to weigh
-2. Identify tradeoffs between competing suggestions
-3. Use your judgement to decide which findings to apply
-4. Apply chosen changes to the plan file using the Edit tool
-5. Present a summary to the user: what was changed and any unapplied suggestions
-6. If no actionable findings: output "Plan review: no changes needed"
+```
+.cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <plan_type> --expect <r1,r2,...>
+```
+
+`<r1,r2,...>` names **exactly the reviewers you launched** — four, or five when step 0a matched. Naming one you did not launch produces a spurious `missing:` line.
+
+It prints one `<reviewer>: <token>` line per report found, then one `missing: <reviewer>` line per expected reviewer with no report. A non-zero exit is a **usage error**, not "no reports": fix the invocation and re-run, never proceed as though the reviewers were clean.
+
+Then:
+
+1. Read the **findings section** of every reviewer whose token is `findings`, and of any whose token is `error` (to see why). A `no findings` report needs no read at all — you already have its verdict from the classifier. Use the **markdown-reader** skill (when available) — `sections <report>` to list headings, then `section "<Findings>" <report>` — in preference to reading whole files, and in preference to `grep`/`sed`, which mistake a `#` inside a fenced ```` ```cwf-review ```` block for a heading. **Dig into a finding's supporting detail only when there is a contradiction**: two reviewers disagreeing, a finding that contradicts the plan or the tree, or a finding you are about to reject. Otherwise the finding as stated is what you weigh in step 3.
+2. Collect their findings, **plus** the mechanical findings from step 0b (if any) — treat each as an additional finding to weigh
+3. Identify tradeoffs between competing suggestions
+4. Use your judgement to decide which findings to apply
+5. Apply chosen changes to the plan file using the Edit tool
+6. Present a summary to the user: what was changed, any unapplied suggestions, and **every reviewer that reported `error` or `missing:`, named**
+7. If no actionable findings and no reviewer shortfall: output "Plan review: no changes needed"
 
 ## Failure Handling
 
-- If some subagents fail (but not all): synthesise the remaining results normally
-- If all subagents fail: log a warning and proceed to checkpoint commit without review
+**Fail closed. A review that did not happen is never recorded as a review that found nothing** — that is the one rule this section exists for, and it previously said the opposite.
+
+- **Some reviewers fail, or are `missing:`/`error`**: synthesise the remaining results, and **name each failed reviewer and its state in the step-2 summary**. Do not describe the review as clean; it is a partial review, and the user decides whether a partial review is enough.
+- **All reviewers fail**: report that to the user and say plainly that the plan is **unreviewed**. Do not proceed to the checkpoint commit on your own judgement — an unreviewed plan reaching a commit as though it had passed is the failure this rule prevents. The user may choose to commit anyway; that is their call to make explicitly, not a default.
+- **Capture unavailable** (step 0b exited 1, so no marker was written): the reviewers still return their reports directly. Synthesise from what they returned and say the disk reconcile could not run — so a reviewer that produced nothing at all cannot be distinguished from one that did.
+
+**When a reviewer is `missing:`, or `error` for no reason its report shows, read `.cwf/changeset-review-capture.log`** — the last few lines. The capture hook writes one line for every skipped, refused or failed capture, naming the cause. It is the only record of why a capture did not happen, and without reading it a degraded run looks identical to a quiet one.

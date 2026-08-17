@@ -1,6 +1,6 @@
 ---
 name: cwf-best-practice-reviewer-changeset
-description: Review an exec-phase CWF changeset against the user's tag-matched best-practice documentation. Ends with a machine-parseable cwf-review verdict block.
+description: Review an exec-phase CWF changeset against the user's tag-matched best-practice documentation.
 effort: high
 tools: Read, Grep, Glob, LSP
 ---
@@ -39,29 +39,18 @@ network need. Do not expect Bash; do not ask for it.
 Reason through your assessment in prose first — describe what you checked and
 concluded. Findings are advisory; the user decides what to act on.
 
-## Verdict block (required)
+## Report contract
 
-**End your response with a single fenced `cwf-review` block** carrying the
-machine verdict. Reasoning prose precedes it; the block is the last thing you
-emit. The deterministic `security-review-classify` helper parses this block —
-your prose is recorded verbatim but is not parsed for the verdict.
+Follow `.cwf/docs/skills/cwf-agent-shared-rules.md` § "Report contract"
+for the layout, the `cwf-review` verdict block, what happens to your
+report, and how to answer a re-emit instruction.
 
-```cwf-review
-state: <no findings|findings|error>
-summary: <optional one-line note>
-```
+Choosing your `state:` token for this lens:
 
-- `state:` is required and MUST be exactly one of `no findings`, `findings`, or
-  `error` (the angle-bracket form above is a placeholder, not a literal value —
-  replace the whole `<…>` with your chosen token).
-- Use `findings` when the changeset diverges from an applicable best practice;
-  put the numbered specifics (what diverges, where in the diff, which cited
-  source) in your prose above the block.
-- Use `no findings` when the changeset is consistent with the applicable best
-  practices.
-- Use `error` if you could not perform the review — e.g. the source list or
-  changeset was unreadable, or a listed best-practice source could not be read
-  (broken must never read as clean); state why in your prose.
-- Emit exactly one such block. Two blocks, a missing block, or a non-token
-  `state:` value are all treated as `error` by the parser, so do not echo the
-  placeholder example as a second block.
+- `findings` — the changeset diverges from an applicable best practice. Put the
+  numbered specifics (what diverges, where in the diff, which cited source) in
+  your prose above the block.
+- `no findings` — the changeset is consistent with the applicable best practices.
+- `error` — in addition to the shared rule, use it when a listed best-practice
+  source could not be read. A source you could not consult is not a source you
+  reviewed against.

@@ -113,27 +113,34 @@ harness's loop guard, capped at a small number of consecutive blocks).
 
 CWF ships one such hook:
 `.cwf/scripts/hooks/subagentstop-changeset-review-capture`, matched against all
-five `cwf-*-reviewer-changeset` reviewers. It does two jobs, in this order:
+**ten** reviewers — the five `cwf-*-reviewer-changeset` and, since Task 243, the
+five `cwf-plan-reviewer-*`. It does two jobs, in this order:
 
-1. **Capture (all five reviewers, Task 239)** — writes
-   `last_assistant_message` verbatim to
-   `<scratch>/<reviewer>-review-output-<phase>.out`, the same path the
-   PostToolUse interceptor uses. This is the only capture path when the harness
-   launches the reviewer asynchronously, because PostToolUse then fires on the
-   launch stub rather than the report. The scratch dir and phase come from a
-   **run marker** written by `security-review-changeset`, never from the
-   reviewer's text.
-2. **Guard (security reviewer only, Task 162)** — the backstop for the
-   exec-phase security review: if the response carries no valid `cwf-review`
-   verdict block, the hook returns `{"decision":"block","reason":…}` to force a
-   re-emit. It reuses the deterministic `security-review-classify` helper rather
-   than reimplementing block detection, so there is one parse authority.
+1. **Capture (all ten reviewers)** — writes `last_assistant_message` verbatim
+   to `<scratch>/<reviewer>-review-output-<phase>.out`. It is the only capture
+   path, because this build launches every reviewer asynchronously and Task
+   234's PostToolUse interceptor fired on the launch stub rather than the
+   report; Task 243 retired it. The scratch dir and phase come from a
+   **run marker** — one per family, written by `security-review-changeset` and
+   `plan-mechanical-check` respectively — never from the reviewer's text.
+2. **Re-emit (changeset family only, Task 162 + Task 243)** — after a
+   successful capture, on the first stop, the hook returns
+   `{"decision":"block","reason":…}` once. A report with no valid `cwf-review`
+   block gets a correction request; a report with one gets an acknowledgement
+   request, so the parent's tool result is a line rather than the whole report.
+   It reuses the deterministic `security-review-classify` parser rather than
+   reimplementing block detection, so there is one parse authority.
 
-**Capture runs above every block gate.** A re-emitted stop
-(`stop_hook_active`) and a stop the guard is about to block both still write
-their report, and the four non-security reviewers are captured without ever
-being eligible to block. Ordering it the other way would lose exactly the
-reports the guard exists to protect.
+**Capture is monotonic, and runs above every block gate.** Attempting the write
+first is what lets a re-emit be judged at all: a corrected report is accepted as
+an upgrade over a verdict-less one, and a short or malformed re-emit is refused
+rather than allowed to destroy a complete report. The previous "last stop wins"
+rule had no such refusal, and lost exactly the reports the guard exists to
+protect.
+
+**The block is gated on the capture having written.** The acknowledgement names
+the report's path, so blocking after a failed capture would tell a reviewer to
+acknowledge a file that does not exist.
 
 The hook was renamed from `subagentstop-security-verdict-guard` in Task 239;
 the old name registers nothing and is superseded on the next
@@ -142,13 +149,18 @@ the old name registers nothing and is superseded on the next
 ### Fail-open discipline (security-critical)
 
 A SubagentStop guard must never trap the subagent. The whole body runs in
-`eval`; it **blocks only** when the classifier ran cleanly AND returned exactly
-`error` AND `stop_hook_active` is false. In every other case — a valid verdict,
-an already-looping stop, an unreachable or failing classifier, malformed stdin
-JSON, or any exception — it **allows the stop** (empty stdout, exit 0). It never
-blocks on its own failure, and the `reason` it emits is a fixed literal built
-via `JSON::PP->encode`, so no `last_assistant_message`-derived data is ever
-interpolated into harness-visible output. The hook always exits 0; a non-zero
+`eval`; it **blocks only** when the capture actually wrote, the reviewer is in
+the changeset family, and `stop_hook_active` is false. In every other case — an
+already-looping stop, a refused or failed capture, an unusable run marker,
+malformed stdin JSON, or any exception — it **allows the stop** (empty stdout,
+exit 0). It never blocks on its own failure.
+
+The `reason` it emits is built via `JSON::PP->encode`, and the **only**
+interpolated value is the report path — itself composed entirely of
+hook-derived parts (the EUID-derived scratch base, a marker-validated task
+number, a closed-roster reviewer name, a per-family phase enum). No field of
+the stop payload reaches harness-visible output, and the composed path is
+rejected if it contains a newline. The hook always exits 0; a non-zero
 exit would surface as an error to the user.
 
 ### Registration: header directives + settings shape

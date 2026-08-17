@@ -38,5 +38,18 @@ with (cite the source), and what to do about it. Be concise — report only
 actionable findings. If the plan is consistent with the applicable best
 practices, say so briefly.
 
-Report **prose only** — no verdict block. Your findings fold into the
-plan-review reduce.
+## Report contract
+
+Follow `.cwf/docs/skills/cwf-agent-shared-rules.md` § "Report contract"
+for the layout, the `cwf-review` verdict block, and what happens to your
+report. Your findings prose is what the REDUCE synthesises; the verdict
+block is what lets the caller tell a clean review from a reviewer that
+never ran.
+
+Choosing your `state:` token for this lens:
+
+- `findings` — the plan conflicts with an applicable best practice.
+- `no findings` — the plan is consistent with the applicable best practices.
+- `error` — in addition to the shared rule, use it when a listed
+  best-practice source could not be read. A source you could not consult is
+  not a source you reviewed against.

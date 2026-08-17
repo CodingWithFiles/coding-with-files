@@ -3,18 +3,6 @@
     "PERL5OPT" : "-CDSLA"
   },
   "hooks" : {
-    "PostToolUse" : [
-      {
-        "hooks" : [
-          {
-            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/posttooluse-changeset-review-capture",
-            "timeout" : 5,
-            "type" : "command"
-          }
-        ],
-        "matcher" : "Agent|Task"
-      }
-    ],
     "PreToolUse" : [
       {
         "hooks" : [
@@ -52,7 +40,7 @@
             "type" : "command"
           }
         ],
-        "matcher" : "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset"
+        "matcher" : "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security"
       }
     ],
     "UserPromptSubmit" : [
@@ -104,7 +92,6 @@
       "Bash(.cwf/scripts/command-helpers/best-practice-resolve:*)",
       "Bash(.cwf/scripts/command-helpers/plan-mechanical-check:*)",
       "Bash(.cwf/scripts/hooks/userpromptsubmit-context-inject)",
-      "Bash(.cwf/scripts/hooks/posttooluse-changeset-review-capture)",
       "Bash(.cwf/scripts/command-helpers/tool-check-seed:*)",
       "Bash(ls:*)",
       "Bash(pwd:*)",

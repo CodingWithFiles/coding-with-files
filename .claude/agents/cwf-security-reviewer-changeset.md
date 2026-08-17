@@ -1,6 +1,6 @@
 ---
 name: cwf-security-reviewer-changeset
-description: Review an exec-phase CWF changeset for FR4(a–e) security concerns. Ends with a machine-parseable cwf-review verdict block.
+description: Review an exec-phase CWF changeset for FR4(a–e) security concerns.
 effort: high
 tools: Read, Grep, Glob, LSP, Bash
 ---
@@ -33,27 +33,15 @@ reported with the framing "safe here because X; audit future uses
 where X might not hold." Aspirational suggestions with no concrete
 CWF surface are out of scope.
 
-## Verdict block (required)
+## Report contract
 
-**End your response with a single fenced `cwf-review` block** carrying
-the machine verdict. Reasoning prose precedes it; the block is the last
-thing you emit. A deterministic helper parses this block — your prose is
-recorded verbatim but is not parsed for the verdict.
+Follow `.cwf/docs/skills/cwf-agent-shared-rules.md` § "Report contract"
+for the layout, the `cwf-review` verdict block, what happens to your
+report, and how to answer a re-emit instruction.
 
-```cwf-review
-state: <no findings|findings|error>
-summary: <optional one-line note>
-```
+Choosing your `state:` token for this lens:
 
-- `state:` is required and MUST be exactly one of `no findings`,
-  `findings`, or `error` (the angle-bracket form above is a placeholder,
-  not a literal value — replace the whole `<…>` with your chosen token).
-- Use `findings` when the diff has actionable security concerns; put the
+- `findings` — the diff has actionable security concerns. Put the
   numbered specifics (what is wrong, where in the diff, what to do) in
   your prose above the block.
-- Use `no findings` when the diff is clean.
-- Use `error` only if you could not perform the review; state why in your
-  prose.
-- Emit exactly one such block. Two blocks, a missing block, or a
-  non-token `state:` value are all treated as `error` by the parser, so
-  do not echo the placeholder example as a second block.
+- `no findings` — the diff is clean.

@@ -197,13 +197,61 @@ but not the user. This ensures rules survive context compaction in long sessions
 
 A small file a command-helper writes to record the parameters of the run it just
 started, so that a [hook](#hook) firing later — in a process that shares no state with
-the helper and cannot be passed arguments — can recover them. CWF has one:
-`<scratch-parent>/changeset-review-run`, written by `security-review-changeset` with the
-task number and phase, and read by `subagentstop-changeset-review-capture` to work out
-where a reviewer's report belongs. The marker is the *only* source of that path — never
-the reviewer's own text, which is untrusted payload.
+the helper and cannot be passed arguments — can recover them. CWF has **one per
+reviewer family**, both read by `subagentstop-changeset-review-capture` to work out where
+a reviewer's report belongs:
 
-**See**: [hook](#hook)
+- `<scratch-parent>/changeset-review-run` — written by `security-review-changeset` with
+  the task number and the exec phase.
+- `<scratch-parent>/plan-review-run` — written by `plan-mechanical-check` with the task
+  number and the plan type.
+
+They are separate files rather than one shared marker on purpose: the two families name
+different phases, and a single marker would let whichever MAP ran last retarget the
+other's reports. Each family's marker is written by the one helper that runs exactly once
+per MAP, which is also what makes that helper the owner of the run boundary — the same
+call sweeps the previous run's reports for its phase.
+
+A marker is the *only* source of a report's path — never the reviewer's own text, which
+is untrusted payload.
+
+**See**: [hook](#hook), [writer marker](#writer-marker)
+
+---
+
+## acknowledgement
+
+The single line a changeset reviewer sends **in place of** repeating its report, once
+`subagentstop-changeset-review-capture` has captured that report to disk and asked for one. It
+names the report's path and carries **no verdict** — deliberately, because a disposition typed by
+the reviewer would make the party under review the author of its own verdict. The parent takes
+every verdict from `security-review-classify` reading the file.
+
+An acknowledgement is a *reply to a specific instruction*, never a reviewer's opening move. Sent
+unprompted it is simply a report with no verdict block, and is captured and classified `error`.
+
+Named here rather than left to each site because it is quoted from ten agent definitions and two
+exec SKILLs, and a second name for it in any one of them is how a contract drifts.
+
+**See**: [run marker](#run-marker), [hook](#hook)
+
+---
+
+## writer marker
+
+A marker whose purpose is to say *where a later writer should write*, as distinct from
+one that records provenance (what produced a file, and from what). CWF's two
+[run markers](#run-marker) are writer markers: they carry a task number and a phase so a
+hook can **form a path**, and they carry nothing about the report's origin — the report
+does not exist yet when the marker is written.
+
+The distinction is worth a name because the two are easy to conflate and fail in opposite
+directions. A stale *provenance* record mislabels a file; a stale *writer* marker sends a
+live write to the wrong path, which is destructive. That is why every field of a writer
+marker is re-validated on read, and why a marker that cannot be validated disables the
+write rather than falling back to a guess.
+
+**See**: [run marker](#run-marker), [hook](#hook)
 
 ---
 

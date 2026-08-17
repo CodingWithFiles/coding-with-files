@@ -4,31 +4,41 @@
 #
 # Two jobs, deliberately in one hook because both need the same stop payload:
 #
-#   1. CAPTURE (Task 239, all five changeset reviewers). Writes the reviewer's
-#      full report verbatim to <scratch>/<reviewer>-review-output-<phase>.out.
-#      This is the ONLY capture path that works for a backgrounded reviewer: the
-#      Task 234 PostToolUse interceptor fires on the Agent tool call, which for
-#      an async launch returns an `async_launched` stub carrying no report, so
-#      it correctly declines to classify and nothing is ever written. The report
-#      arrives later, out of band, and SubagentStop is where it becomes visible
-#      to a hook. Confirmed by probe (Task 239 f-implementation-exec): the event
-#      DOES fire for a backgrounded subagent, and `agent_type` carries the same
-#      string the launcher passed as `subagent_type`.
+#   1. CAPTURE (Task 239; both reviewer families since Task 243). Writes the
+#      reviewer's full report verbatim to
+#      <scratch>/<reviewer>-review-output-<phase>.out. This is the ONLY capture
+#      path that works for a backgrounded reviewer: the Task 234 PostToolUse
+#      interceptor fired on the Agent tool call, which for an async launch
+#      returns an `async_launched` stub carrying no report. Task 243 confirmed
+#      this build backgrounds every Agent call and retired that hook; SubagentStop
+#      is now the sole capture path, whichever way the parent's call returned.
 #
-#   2. BLOCK (Task 162, security reviewer ONLY). If the deterministic classifier
-#      cleanly reports `error` (no valid `cwf-review` block) and this is not
-#      already a re-emit loop, return {"decision":"block"} to force a re-emit.
+#   2. BLOCK (Task 162, extended by Task 243). After a SUCCESSFUL capture of a
+#      CHANGESET-family report, and only on the first stop, return
+#      {"decision":"block"} to force one re-emit. See $BLOCK_FAMILY for why the
+#      plan family is captured but not blocked.
+#      Two reasons, chosen by classifying what was just captured: a verdict-less
+#      report is asked for a correction (the Task 162 behaviour); a report
+#      carrying a verdict is asked for a short acknowledgement, so the parent's
+#      tool result is one line instead of the whole report (Task 243, the point
+#      of the feature).
 #
-# The two are INDEPENDENT and must stay so. Capture runs on every matched stop;
-# only the block decision consults stop_hook_active, the message's classification
-# and the reviewer's identity. Putting capture below the `stop_hook_active`
-# early return would mean a re-emitted report — the corrected one — was never
-# captured, so the file on disk would be the verdict-less first attempt.
-# "Last stop wins" is the intended semantics: the re-emit overwrites.
+# CAPTURE IS MONOTONIC (Task 243). A write may only IMPROVE what is on disk:
+#
+#   - target absent                                  -> write
+#   - target classifies `error` AND the new message
+#     classifies non-`error`                         -> write (a real correction)
+#   - anything else                                  -> refuse, and log why
+#
+# This replaced "last stop wins", which was destructive in exactly the case that
+# matters: a short or malformed second message overwrote a complete report. The
+# rule needs no message-shape predicate, no sentinel and no `stop_hook_active`
+# — a refusal is decided by comparing two classifications, both from the one
+# shared parser. Task 162's forced correction survives as the upgrade case.
 #
 # Registration directives (read by cwf-claude-settings-merge):
 # cwf-hook-event: SubagentStop
-# cwf-hook-matcher: cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset
+# cwf-hook-matcher: cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security
 #
 # The matcher is ROUTING, not validation — it decides which stops reach this
 # hook, and a registration can drift from this file. `agent_type` is therefore
@@ -37,11 +47,29 @@
 # FAIL-OPEN INVARIANT (security-critical): this hook must never trap the
 # subagent. The whole body runs in eval; on malformed stdin, a missing message,
 # an unreachable/failed classifier, a re-emit loop (stop_hook_active), an
-# unusable run marker, a failed write, or any exception, it ALLOWS the stop
-# (empty stdout) and leaves the SKILL-side classifier as the authority. It
-# blocks ONLY on an affirmative `error` verdict from a cleanly-run classifier
-# for the security reviewer. It never blocks on its own failure, and never lets
-# a verdict-less response through as a non-error state.
+# unusable run marker, a refused or failed capture, or any exception, it ALLOWS
+# the stop (empty stdout) and leaves the SKILL-side classifier as the authority.
+#
+# It blocks ONLY after a capture that actually wrote. That gate is not cosmetic:
+# the acknowledgement reason names the path the reviewer is told the report is
+# at, so blocking on a failed capture would instruct a reviewer to acknowledge a
+# file that does not exist, and the parent would then read `capture-absent`
+# against a reviewer that reported success.
+#
+# LOOP SAFETY HAS TWO INDEPENDENT GUARANTEES, and the second one is easy to
+# break by accident. `stop_hook_active` is the documented guard. The monotonic
+# rule is the other: because the block fires only behind a capture that WROTE,
+# the chain ends as soon as capture starts refusing. Measured: with
+# `stop_hook_active` never set at all, a reviewer chain terminates after at most
+# two blocks (t/subagentstop-changeset-review-capture.t TC-M5).
+#
+# The two are COUPLED. Making capture unconditional again (the old
+# "last stop wins") while keeping "block on capture success" yields an UNBOUNDED
+# chain: the acknowledgement is captured, classifies `error`, earns a correction
+# block, the re-sent report is captured, classifies a verdict, earns an
+# acknowledgement block, and round it goes. If you ever relax the monotonic
+# rule, you must re-derive this bound — do not assume `stop_hook_active` alone
+# still carries it.
 #
 # Must always exit 0 — a non-zero exit surfaces an error to the user.
 
@@ -54,30 +82,78 @@ use Fcntl ();
 use JSON::PP;
 use CWF::SecurityReview qw(classify_message);
 use CWF::ArtefactHelpers qw(atomic_write_text);
-use CWF::Common qw(scratch_parent scratch_dir reviewer_from_agent_type
+use CWF::Common qw(scratch_parent scratch_dir reviewer_and_family_from_agent_type
                    review_report_path append_diagnostic);
-
-# The reviewer whose stop the block decision applies to. Widening the matcher
-# widened what this hook SEES; it deliberately did not widen what it blocks.
-# The other four reviewers are advisory — a missing verdict from one is recorded
-# by the SKILL-side classifier, never forced.
-my $BLOCKING_AGENT_TYPE = 'cwf-security-reviewer-changeset';
 
 # Diagnostics live OUTSIDE the scratch tree, so the run-boundary sweep in
 # security-review-changeset can never eat the record of why a capture failed.
 my $DIAG_LOG = "$FindBin::Bin/../../changeset-review-capture.log";
 
-# Fixed re-emit instruction. A literal — never interpolates stdin-derived data
-# into harness-visible output (the JSON is built via JSON::PP->encode, not
-# string concatenation).
+# Per-family run marker (Task 243, D6). The two families are NOT sharing one
+# file: a plan MAP and an exec MAP name different phases, and a shared marker
+# would let whichever ran last retarget the other's reports. The phase enum is
+# per-family for the same reason — `implementation` and `implementation-exec`
+# are different phases that would otherwise be interchangeable.
+# The family the BLOCK applies to. Capture runs for both; only the changeset
+# family is asked to re-emit an acknowledgement (Task 243).
+#
+# This is a narrower gate than the `$BLOCKING_AGENT_TYPE` it replaces, and
+# unlike that one it has a reason that can be checked. The acknowledgement pays
+# for its extra sampled turn only when the parent does not need the report's
+# BODY: the exec REDUCE needs a disposition and nothing else, so replacing a
+# 40-60k-character report with one line is most of the saving. The plan REDUCE
+# synthesises the findings themselves, so it must Read every report either way —
+# an acknowledgement there costs a turn and saves nothing, because the prose
+# enters the parent's context through the Read instead of through the result.
+#
+# The plan family still gets everything else this task builds: its reports are
+# captured, swept at the run boundary, and reconciled from disk, which is what
+# closes plan-review's fail-open "skip any that failed".
+my $BLOCK_FAMILY = 'changeset';
+
+my %FAMILY = (
+    changeset => {
+        marker   => 'changeset-review-run',
+        phase_re => qr/\A(?:implementation|testing)-exec\z/a,
+    },
+    plan => {
+        marker   => 'plan-review-run',
+        phase_re => qr/\A(?:requirements|design|implementation)\z/a,
+    },
+);
+
+# Fixed correction instruction (Task 162). A literal — never interpolates
+# stdin-derived data.
 my $REEMIT_REASON =
     "Your previous response did not end with a valid cwf-review verdict block. "
   . "Re-run the review and finish your response with exactly one fenced block:\n\n"
   . "```cwf-review\nstate: <no findings|findings|error>\n```\n\n"
   . "Replace <…> with one of the literal tokens: no findings, findings, error.";
 
-# Read the run marker written by security-review-changeset at the start of the
-# MAP. Returns ($task, $phase) or () if the marker is absent or unusable.
+# Acknowledgement instruction (Task 243). UNLIKE $REEMIT_REASON this one
+# interpolates — so the invariant it must hold is narrower and stated here
+# rather than assumed: the ONLY interpolated value is $target, and every
+# component of $target is hook-derived — the EUID-derived scratch base, a task
+# number the marker reader validated against \A[0-9]+(\.[0-9]+)*\z, a reviewer
+# name that survived a closed-roster lookup, and a phase matched against a
+# per-family enum. No field of the stop payload reaches it. The caller asserts
+# the absence of a newline before calling, so a path can never forge extra
+# instruction lines even if one of those guards is later loosened.
+#
+# The reply carries NO verdict token. An earlier design had the reviewer return
+# `disposition: <token>`, which would have made the party under review the
+# author of its own verdict; the parent classifies the file on disk instead.
+sub ack_reason {
+    my ($target) = @_;
+    return "Your full report has been captured to $target. It is already on "
+         . "disk; do not repeat it.\n\n"
+         . "Reply with exactly this one line and nothing else:\n\n"
+         . "report written to $target";
+}
+
+# Read the run marker written by this family's run-boundary owner
+# (security-review-changeset for changeset, plan-mechanical-check for plan).
+# Returns ($task, $phase) or () if the marker is absent or unusable.
 #
 # Every field is validated: the marker sits at a predictable path under
 # world-writable /tmp, so it is treated as untrusted input even though CWF
@@ -85,13 +161,14 @@ my $REEMIT_REASON =
 # guessing a phase would write a report under the wrong name and the
 # reconciliation would then read a stale file as this run's result.
 sub read_run_marker {
-    my ($parent) = @_;
-    my $marker = "$parent/changeset-review-run";
+    my ($parent, $family) = @_;
+    my $spec = $FAMILY{$family} or return ();
+    my $marker = "$parent/$spec->{marker}";
     # O_NOFOLLOW, not a -l test then open: an `-l` check followed by `open` is
     # check-then-use — a same-uid process can swap the marker for a symlink in
     # the gap. The kernel refuses the symlink atomically instead. This matches
-    # the marker's own writer in security-review-changeset and append_diagnostic;
-    # a -l test here would have made the reader the odd one out.
+    # the marker's own writer and append_diagnostic; a -l test here would have
+    # made the reader the odd one out.
     sysopen(my $fh, $marker, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW()) or return ();
     binmode($fh, ':encoding(UTF-8)') or return ();
     my %kv;
@@ -102,35 +179,66 @@ sub read_run_marker {
     close $fh;
     my ($task, $phase) = @kv{qw(task phase)};
     return () unless defined $task && $task =~ /\A[0-9]+(?:\.[0-9]+)*\z/a;
-    return () unless defined $phase && $phase =~ /\A(?:implementation|testing)-exec\z/a;
+    return () unless defined $phase && $phase =~ $spec->{phase_re};
     return ($task, $phase);
 }
 
-# Capture the report. Returns nothing; every failure is swallowed after leaving
-# a diagnostics line, because a die here would skip the block decision below and
-# surface a hook error on every reviewer stop.
+# Read $target for the monotonic comparison. Returns:
+#   (1, $text)  the file exists and was read
+#   (0, undef)  the file is definitely absent (ENOENT)
+#   (-1, $why)  the file could not be read for any other reason
+#
+# The three-way return matters. "Absent" is the only state that licenses a
+# write, so "could not tell" must NOT collapse into it — a symlinked target
+# (ELOOP under O_NOFOLLOW) and an unreadable one would otherwise both read as
+# absent and license an overwrite, which is precisely the destruction the
+# monotonic rule exists to prevent.
+sub read_existing {
+    my ($target) = @_;
+    if (sysopen(my $fh, $target, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
+        binmode($fh, ':encoding(UTF-8)') or do { close $fh; return (-1, 'no utf8 layer') };
+        # Slurp mode returns '' (not undef) for a zero-byte file, so an empty
+        # report classifies `error` and stays UPGRADEABLE rather than jamming
+        # this reviewer's slot for the run. Verified, not assumed.
+        my $text = do { local $/; <$fh> };
+        close $fh;
+        return (-1, 'unreadable') unless defined $text;   # e.g. target is a directory
+        return (1, $text);
+    }
+    return (0, undef) if $!{ENOENT};
+    return (-1, "$!");                                    # ELOOP for a symlink, EACCES, …
+}
+
+# Capture the report, monotonically.
+#
+# Returns the written target on success, or undef if nothing was written — for
+# ANY reason, refusal and failure alike. The caller blocks only on a defined
+# return, so an undef here is what keeps the hook from promising a path it did
+# not write. Every non-write leaves a diagnostics line; a die is never allowed
+# to escape, because it would skip the block decision and surface a hook error
+# on every reviewer stop.
 sub capture_report {
     my ($agent_type, $msg) = @_;
 
-    my $reviewer = reviewer_from_agent_type($agent_type);
+    my ($reviewer, $family) = reviewer_and_family_from_agent_type($agent_type);
     unless (defined $reviewer) {
-        # Not one of the five. No diagnostics line: the matcher routes other
+        # Neither family's. No diagnostics line: the matcher routes other
         # subagents here only if a registration has drifted, and logging every
         # unrelated subagent stop would make the log useless.
-        return;
+        return undef;
     }
 
     my ($parent, $perr) = scratch_parent();
     unless (defined $parent) {
         append_diagnostic($DIAG_LOG, "capture skipped: scratch parent unavailable ($perr) for $reviewer");
-        return;
+        return undef;
     }
 
-    my ($task, $phase) = read_run_marker($parent);
+    my ($task, $phase) = read_run_marker($parent, $family);
     unless (defined $task) {
         append_diagnostic($DIAG_LOG,
-            "capture skipped: no usable run marker at $parent/changeset-review-run for $reviewer");
-        return;
+            "capture skipped: no usable $family run marker at $parent/$FAMILY{$family}{marker} for $reviewer");
+        return undef;
     }
 
     # scratch_dir re-validates the task number and applies the two-level
@@ -138,24 +246,57 @@ sub capture_report {
     my ($scratch, $serr) = scratch_dir($task);
     unless (defined $scratch) {
         append_diagnostic($DIAG_LOG, "capture skipped: scratch unavailable ($serr) for $reviewer task $task");
-        return;
+        return undef;
     }
 
     my $target = review_report_path($scratch, $reviewer, $phase);
     unless (defined $target) {
         append_diagnostic($DIAG_LOG, "capture skipped: no path formed for $reviewer phase $phase");
-        return;
+        return undef;
+    }
+
+    # Defence in depth for ack_reason's sole interpolation. Every component of
+    # $target is already validated above; this asserts the composed result
+    # rather than trusting that composition preserved it.
+    if ($target =~ /[\r\n]/) {
+        append_diagnostic($DIAG_LOG, "capture skipped: target path contains a newline for $reviewer");
+        return undef;
+    }
+
+    # --- The monotonic gate ---------------------------------------------
+    my ($state, $existing) = read_existing($target);
+    if ($state == -1) {
+        append_diagnostic($DIAG_LOG,
+            "capture refused: cannot read existing $target ($existing) for $reviewer — refusing to overwrite");
+        return undef;
+    }
+    if ($state == 1) {
+        my $on_disk  = classify_message($existing);
+        my $incoming = classify_message($msg);
+        # Write ONLY to upgrade a verdict-less report to one with a verdict.
+        # A classifier that returns undef is not an `error` verdict, it is no
+        # verdict at all, so it cannot license the upgrade either.
+        my $upgrade = defined $on_disk  && $on_disk  eq 'error'
+                   && defined $incoming && $incoming ne 'error';
+        unless ($upgrade) {
+            my $od = defined $on_disk  ? $on_disk  : 'unclassifiable';
+            my $in = defined $incoming ? $incoming : 'unclassifiable';
+            append_diagnostic($DIAG_LOG,
+                "capture refused: $target already holds '$od', incoming '$in' is not an upgrade for $reviewer");
+            return undef;
+        }
     }
 
     # atomic_write_text writes :raw and DIES on failure, so encode to UTF-8
     # octets first and wrap the call. Its same-dir temp + rename REPLACES a
-    # pre-planted symlink rather than writing through it, and overwrites the
-    # previous stop's report — which is what makes "last stop wins" true.
+    # pre-planted symlink rather than writing through it.
     my $octets = $msg;
     utf8::encode($octets) if utf8::is_utf8($octets);
-    eval { atomic_write_text($target, $octets, mode => 0600); 1 }
-        or append_diagnostic($DIAG_LOG, "capture failed: cannot write $target for $reviewer");
-    return;
+    unless (eval { atomic_write_text($target, $octets, mode => 0600); 1 }) {
+        append_diagnostic($DIAG_LOG, "capture failed: cannot write $target for $reviewer");
+        return undef;
+    }
+    return ($target, $family);
 }
 
 my $decision;   # undef => allow the stop; defined => block-JSON to emit
@@ -169,27 +310,28 @@ eval {
     my $msg = $data->{last_assistant_message};
     return unless defined $msg && !ref $msg;    # no usable message → nothing to capture or judge
 
-    my $agent_type = $data->{agent_type};
+    # --- 1. CAPTURE — attempted on EVERY matched stop --------------------
+    # Deliberately above the block gates. A re-emit carries either the
+    # CORRECTED report (which the upgrade rule accepts) or the acknowledgement
+    # line (which the refusal rule rejects), and only capture_report can tell
+    # them apart — it is the one place both classifications are available.
+    my ($target, $family) = capture_report($data->{agent_type}, $msg);
 
-    # --- 1. CAPTURE — runs on EVERY matched stop -------------------------
-    # Deliberately above every block-path gate. A re-emit (stop_hook_active)
-    # carries the CORRECTED report; capturing it is the whole point.
-    capture_report($agent_type, $msg);
-
-    # --- 2. BLOCK — security reviewer only, first stop only --------------
-    return unless defined $agent_type && !ref $agent_type
-              && $agent_type eq $BLOCKING_AGENT_TYPE;
+    # --- 2. BLOCK — once, and only behind a real write -------------------
+    return unless defined $target;              # nothing written → never block
+    return unless $family eq $BLOCK_FAMILY;     # plan family: capture only
     return if $data->{stop_hook_active};        # already looping → allow
 
+    # Classify what was just captured. On this line the message and the file
+    # are the same bytes, so classifying the message is classifying the report.
     my $token = classify_message($msg);
-    return unless defined $token;               # classifier failed → fail-open
-    return unless $token eq 'error';            # valid verdict → allow
+    my $reason = (defined $token && $token ne 'error')
+               ? ack_reason($target)            # verdict present → short reply
+               : $REEMIT_REASON;                # verdict absent  → Task 162 correction
 
-    # Affirmative: a cleanly-run classifier reports no valid verdict block,
-    # and this is the first stop. Block to force a re-emit.
     $decision = JSON::PP->new->canonical->encode({
         decision => 'block',
-        reason   => $REEMIT_REASON,
+        reason   => $reason,
     });
 };
 

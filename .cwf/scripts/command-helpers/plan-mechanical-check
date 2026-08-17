@@ -18,6 +18,13 @@
 # a resolution failure (bad args, unresolvable task/root, unwritable scratch)
 # exits 1.
 #
+# It also owns the PLAN-FAMILY RUN BOUNDARY (Task 243) - it is the one helper
+# that runs exactly once per plan-review MAP, so it sweeps the previous run's
+# reports for this plan type and writes the `plan-review-run` marker the
+# SubagentStop capture hook reads. That half is NOT advisory: a failed sweep
+# leaves stale reports and a missing marker silently disables capture for the
+# whole MAP, so both exit 1.
+#
 # Usage:
 #   plan-mechanical-check --task-num=NUM --plan-type=TYPE
 #   TYPE is one of requirements, design, implementation (-> b-/c-/d- plan file).
@@ -25,20 +32,22 @@
 # Output:
 #   File:   <scratch>/task-<num>/plan-mechanical-check-<plan-type>.out (mode 0600)
 #           A human-readable findings report, one section per check.
+#   File:   <scratch-parent>/plan-review-run (mode 0600) - task + plan type.
 #   stdout: exactly one confirmation line -
 #           `plan-mechanical-check: wrote <N> findings to <abs-path>`.
 #   stderr: diagnostics (plan file absent, scan degradation) - never fatal.
 #
 # Exit:
 #   0 ok (including 0 findings; absent plan file; fail-open scan errors)
-#   1 resolution failure (bad args, unresolvable task/root, scratch/write failure)
+#   1 resolution failure (bad args, unresolvable task/root, scratch/write
+#     failure), or a run-boundary failure (sweep or marker write)
 #
 use strict;
 use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint);
+use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 
@@ -127,6 +136,76 @@ eval { atomic_write_text($out, render(\@findings), mode => 0600); 1 } or do {
     warn "$PROG: cannot write $out: $@";
     exit 1;
 };
+
+# --- Plan-family run boundary (Task 243) ------------------------------------
+# This helper is the one thing that runs exactly once per plan-review MAP, so it
+# owns the run boundary for the plan family — the same role
+# security-review-changeset plays for the changeset family. Two jobs:
+#
+#   1. Sweep the previous run's reports for THIS plan type. Without it, a
+#      reviewer that fails to produce a report leaves the prior run's file in
+#      place and the reconciliation reads a stale success as a fresh one.
+#   2. Write the plan run marker naming this task and plan type, so the
+#      SubagentStop capture hook can derive its write target. The hook sees only
+#      the stop payload — no task number, no phase — so something must record
+#      them.
+#
+# A SEPARATE marker file from the changeset family's, not a shared one: the two
+# name different phases, and one file would let whichever MAP ran last retarget
+# the other's reports.
+#
+# The failure posture differs from the scan above, and deliberately. The scan is
+# advisory and degrades to "0 findings"; the run boundary is not, because a
+# missing sweep leaves stale reports and a missing marker silently disables
+# capture for the whole MAP. Both therefore exit 1, as the changeset owner does.
+#
+# The sweep is deliberately NARROW — only `<reviewer>-review-output-<type>.out`
+# for this exact plan type. `readdir` rather than `glob`: glob word-splits on
+# whitespace (csh semantics), and this is a deleter.
+{
+    opendir(my $dh, $scratch) or do {
+        warn "$PROG: cannot read scratch dir $scratch: $!\n";
+        exit 1;
+    };
+    my @stale = grep { /\A[a-z-]+-review-output-\Q$opt{plan_type}\E\.out\z/a } readdir $dh;
+    closedir $dh;
+    for my $name (@stale) {
+        next if -l "$scratch/$name";        # never unlink through a planted symlink
+        next if unlink "$scratch/$name";
+        next if $!{ENOENT};                 # already gone — the desired end state
+        warn "$PROG: cannot remove stale report $scratch/$name: $!\n";
+        exit 1;                             # any other errno: do not proceed as if swept
+    }
+}
+
+# The marker lives in the scratch PARENT, not the task leaf: the hook knows
+# neither the task number nor the plan type, so it cannot form the leaf path to
+# look in. scratch_dir() above has already forced the 0700 creation of the base
+# and parent with the symlink-attack guard — scratch_parent() is pure string
+# arithmetic with no filesystem defences, and the scratch base sits under
+# world-writable /tmp, so the ordering here is load-bearing.
+{
+    my ($parent, $perr) = scratch_parent();
+    unless (defined $parent) {
+        warn "$PROG: scratch parent unavailable ($perr)\n";
+        exit 1;
+    }
+    my $marker = "$parent/plan-review-run";
+    # atomic_write_text, not a hand-rolled sysopen: its same-dir temp + rename
+    # REPLACES a pre-planted symlink rather than writing through one, plus
+    # atomicity a sysopen+print cannot give. That last part decides it: a partial
+    # write leaves a truncated marker the hook's reader would then parse, so the
+    # marker must appear whole or not at all.
+    eval {
+        atomic_write_text($marker, "task=$resolved_num\nphase=$opt{plan_type}\n", mode => 0600);
+        1;
+    } or do {
+        my $e = $@ || 'unknown error';
+        chomp $e;
+        warn "$PROG: cannot write run marker $marker: $e\n";
+        exit 1;
+    };
+}
 
 print "$PROG: wrote " . scalar(@findings) . " findings to $out\n";
 exit 0;
