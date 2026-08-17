@@ -169,6 +169,27 @@ directory even with the `0700` guard — the directory is intended for
 diffs, generated scripts, and similar inputs/outputs that are not
 sensitive on their own.
 
+**Never site an executable the harness invokes under the scratch root.** No hook
+`command`, no `settings.json` entry, and nothing else the harness runs on its own
+initiative may resolve to a path under `/tmp/claude-<euid>`. A harness-invoked
+executable there is code the integrity manifest cannot cover — `cwf-manage validate`
+is allowlist-based over `.cwf/security/script-hashes.json` and structurally cannot
+see a file outside the repo — and it is also, by construction, invisible to every
+changeset review.
+
+The guard above does not close this. `scratch_dir` is a **symlink** guard, not a
+**hijack** guard: it rejects a symlinked level and creates absent levels `0700`, but
+it neither tightens a pre-existing directory's mode nor asserts its ownership, and
+the base sits under world-writable `/tmp`. On a single-user host that is contained
+by the fail-closed write; on a shared scratch root or a multi-user host it is not,
+and the difference decides whether a predictable path is a place to keep a diff or a
+place to keep an executable. It is the former.
+
+Recorded from Task 243, where a one-session probe hook was sited under scratch
+precisely to avoid a manifest entry — which was also what made it unreviewable. If
+the reason for putting an executable there is to avoid recording it, that is the
+argument against, not for.
+
 ## Why
 
 Without namespacing, two concurrent agents in two different repos both

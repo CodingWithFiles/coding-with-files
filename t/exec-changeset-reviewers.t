@@ -66,13 +66,21 @@ subtest 'TC-1: three lens agents exist and are Bash-free' => sub {
 };
 
 # ---------------------------------------------------------------------------
-# TC-2: verdict-block contract present, bp-input absent.
+# TC-2: report contract delegated, bp-input absent.
+#
+# Task 243 moved the verdict-block mechanics into
+# .cwf/docs/skills/cwf-agent-shared-rules.md § "Report contract" — one copy for
+# all ten reviewers instead of ten near-identical ones. What each definition
+# must still carry is the POINTER; a fenced block of its own would mean the
+# reviewer is following a local copy that can drift from the shared one.
 # ---------------------------------------------------------------------------
-subtest 'TC-2: verdict block present, no {bp_context_file}' => sub {
+subtest 'TC-2: report contract delegated, no {bp_context_file}' => sub {
     for my $lens (@LENSES) {
         my $name = "cwf-$lens-reviewer-changeset";
         my $txt  = slurp($AGENT{$lens});
-        like($txt, qr/```cwf-review/, "$name: cwf-review fenced block present");
+        like($txt, qr/Report contract/, "$name: report-contract section present");
+        unlike($txt, qr/```cwf-review/,
+               "$name: no local copy of the verdict block (shared rules own it)");
         like($txt, qr/Bash is intentionally withheld/,
              "$name: carries the Bash-withheld paragraph");
         unlike($txt, qr/\{bp_context_file\}/,
@@ -173,23 +181,31 @@ subtest 'TC-4: testing-exec stays two reviewers, no lens names' => sub {
 # TC-5: SubagentStop guard matcher directive still scopes only the security
 # reviewer (the three new advisory reviewers were not added to its allowlist).
 # ---------------------------------------------------------------------------
-# Task 239 inverted this case. The hook now CAPTURES for all five reviewers, so
-# its matcher must name all five — but it must still BLOCK only the security
-# reviewer. The original assertion (matcher names security alone) was a proxy for
-# "the lens reviewers are advisory"; that property now lives in the hook body, so
-# it is asserted there instead of in the registration directive.
-subtest 'TC-5: matcher covers all five; block stays security-only' => sub {
+# Task 239 inverted this case: the hook CAPTURES for all five changeset
+# reviewers, so its matcher names all five. Task 243 widened it again to the
+# five plan reviewers, and moved the block gate from a single agent type to a
+# FAMILY — capture serves both families, the re-emit serves only the changeset
+# one (the plan REDUCE reads every report's prose either way, so an
+# acknowledgement there would cost a turn and save nothing).
+subtest 'TC-5: matcher covers all ten; block stays changeset-family' => sub {
     my $txt = slurp($GUARD);
     my ($matcher) = $txt =~ /^#\s*cwf-hook-matcher:\s*(.+?)\s*$/m;
     ok(defined $matcher, 'matcher directive present');
     my @named = split /\|/, ($matcher // '');
-    is(scalar @named, 5, 'matcher names five reviewers');
+    is(scalar @named, 10, 'matcher names all ten reviewers');
     for my $lens (@LENSES, 'security', 'best-practice') {
         ok(scalar(grep { $_ eq "cwf-$lens-reviewer-changeset" } @named),
-           "matcher covers cwf-$lens-reviewer-changeset (capture is for all five)");
+           "matcher covers cwf-$lens-reviewer-changeset (changeset family)");
+        ok(scalar(grep { $_ eq "cwf-plan-reviewer-$lens" } @named),
+           "matcher covers cwf-plan-reviewer-$lens (plan family)");
     }
-    like($txt, qr/\$BLOCKING_AGENT_TYPE\s*=\s*'cwf-security-reviewer-changeset'/,
-         'the block decision is gated on the security reviewer alone');
+    like($txt, qr/\$BLOCK_FAMILY\s*=\s*'changeset'/,
+         'the block decision is gated on the changeset family alone');
+    # An ASSIGNMENT, not a mention: the hook's comment names the retired
+    # constant to explain what replaced it and why, which is worth keeping.
+    # What must not survive is a live second gate alongside the family one.
+    unlike($txt, qr/\$BLOCKING_AGENT_TYPE\s*=/,
+           'the retired single-agent block gate is gone, not left alongside');
 };
 
 # ---------------------------------------------------------------------------

@@ -26,10 +26,21 @@
 #   - Collect every closed `cwf-review` fenced block whose single `state:`
 #     value (trimmed, whitespace-collapsed, lower-cased) is exactly one of
 #     the three canonical tokens.
-#   - Exactly one such valid block  -> print that token.
-#   - Zero, or more than one        -> print `error`.
+#   - stdin mode:  exactly one such valid block -> that token; zero or more
+#     than one -> `error`. STRICT, and deliberately unchanged.
+#   - file mode:   the LAST valid block wins; zero -> `error` (Task 243, D4).
 #   An echoed worked example using the non-token placeholder
 #   `state: <no findings|findings|error>` never validates, so it never counts.
+#
+# Why the two modes differ (Task 243). A captured report is a whole document
+# that may legitimately QUOTE a cwf-review block — a reviewer reviewing this
+# very changeset does exactly that — and under the strict rule a second block
+# turned a real verdict into `error`. The contract has always been "the verdict
+# block is the report's last element", so in file mode the last one is the
+# verdict and the earlier ones are prose. stdin mode keeps the strict rule: its
+# input is a message, not a document, and loosening both would let a reviewer
+# append a second block to overwrite its own earlier verdict in the one mode
+# where nothing else re-reads the file.
 #
 # Usage:
 #   security-review-classify < subagent-output.txt          # stdin mode
@@ -37,8 +48,9 @@
 #                                                           # discovery mode
 #
 # stdin mode (default): slurp stdin, print one canonical token.
-# discovery mode: classify every `*-review-output-<PHASE>.out` regular file in
-#   <DIR> (symlinks/non-regular skipped), printing one `<reviewer>: <token>`
+# discovery mode: classify every `*-review-output-<PHASE>.out` entry in
+#   <DIR> (a symlink or other unreadable entry classifies `error`, never
+#   `missing:` and never `no findings`), printing one `<reviewer>: <token>`
 #   line per file in lexical filename order. The `-review-output-` infix
 #   excludes the larger `*-review-changeset-<PHASE>.out` diff inputs sharing the
 #   dir. A single literal argv (no shell loop, no `$var` redirect) so it matches
@@ -72,6 +84,7 @@
 use strict;
 use warnings;
 use utf8;
+use Fcntl ();
 
 my $PROG = 'security-review-classify';
 
@@ -150,10 +163,12 @@ if (defined $dir) {
 
 my %VALID = ('no findings' => 1, 'findings' => 1, 'error' => 1);
 
-# classify_text($input) -> one canonical token. The single parse authority
-# (Task 162): both modes call it, so there is one parser and no drift.
+# classify_text($input, $last_wins) -> one canonical token. The single parse
+# authority (Task 162): both modes call it, so there is one parser and no drift.
+# $last_wins is set by file mode only (Task 243) and changes nothing about which
+# blocks are VALID — only which of several valid ones is returned.
 sub classify_text {
-    my ($input) = @_;
+    my ($input, $last_wins) = @_;
     $input = '' unless defined $input;
 
     # Walk lines, extracting closed cwf-review fenced blocks. A block opens with
@@ -200,6 +215,8 @@ sub classify_text {
     }
     # An unterminated block (opened, never closed) contributes nothing.
 
+    return 'error' unless @valid_states;
+    return $valid_states[-1] if $last_wins;
     return (@valid_states == 1) ? $valid_states[0] : 'error';
 }
 
@@ -216,13 +233,17 @@ if (defined $dir) {
         print "missing: $_\n" for @expected;
         exit 0;
     };
-    # One pass: capture reviewer + canonical filename from a single match, then
-    # lstat-filter to regular non-symlink files (a matching symlink/subdir is
-    # anomalous and skipped). The `-review-output-` infix excludes the larger
-    # `-review-changeset-` diffs; the `\Q$phase\E` suffix scopes to this phase.
+    # One pass: capture reviewer + canonical filename from a single match. NO
+    # lstat filter (Task 243, D9): a matching symlink or subdir used to be
+    # silently skipped, which then produced a `missing:` line — reporting a
+    # planted symlink as "this reviewer never wrote a report". It is the
+    # opposite: something IS sitting at the report path, and swapping a report
+    # for a symlink is the attack this helper is the last reader before. Every
+    # matching name is now classified, and an unreadable one classifies `error`.
+    # The `-review-output-` infix excludes the larger `-review-changeset-`
+    # diffs; the `\Q$phase\E` suffix scopes to this phase.
     my @pairs =
         sort { $a->[1] cmp $b->[1] }
-        grep { -f "$dir/$_->[1]" && ! -l "$dir/$_->[1]" }
         # \A...\z, not ^...$: `$` also matches before a trailing newline, so a
         # file literally named "...-<phase>.out\n" would classify here while the
         # sweep in security-review-changeset (which anchors \A...\z) would never
@@ -240,10 +261,17 @@ if (defined $dir) {
     for my $p (@pairs) {
         my ($who, $file) = @$p;
         $found{$who} = 1;
-        if (open my $rfh, '<', "$dir/$file") {
+        # O_NOFOLLOW, not `-l` then open: an lstat followed by an open is
+        # check-then-use, and a same-uid process can swap the file for a symlink
+        # in the gap. The kernel refuses the symlink atomically instead (ELOOP),
+        # and the refusal lands in the same branch as any other read failure —
+        # `error`. A symlinked report is NEVER followed, never read, and never
+        # reported as `no findings`.
+        if (sysopen(my $rfh, "$dir/$file", Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
+            binmode($rfh, ':encoding(UTF-8)');
             my $in = do { local $/; <$rfh> };
             close $rfh;
-            print "$who: ", classify_text($in), "\n";
+            print "$who: ", classify_text($in, 1), "\n";   # file mode: last block wins
         } else {
             warn "[CWF] WARNING: $PROG: cannot read $dir/$file: $!\n";
             print "$who: error\n";

@@ -74,3 +74,17 @@ of the next change — beside the build cost the plan shows you. Simpler
 systems generally cost less to keep running: that is a weighting, not a
 rule. A simpler alternative with a worse trade-off should lose, and you
 should say why.
+
+## Report contract
+
+Follow `.cwf/docs/skills/cwf-agent-shared-rules.md` § "Report contract"
+for the layout, the `cwf-review` verdict block, and what happens to your
+report. Your findings prose is what the REDUCE synthesises; the verdict
+block is what lets the caller tell a clean review from a reviewer that
+never ran.
+
+Choosing your `state:` token for this lens:
+
+- `findings` — the plan builds more than it needs, or a named simpler
+  alternative exists.
+- `no findings` — the plan is already the smaller of the options you weighed.

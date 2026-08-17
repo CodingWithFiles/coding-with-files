@@ -103,24 +103,23 @@ Follow the procedure in your agent definition.
 
 ### Classification
 
-Identical to the security review (Task 234): the `cwf-best-practice-reviewer-changeset`
-result is captured by the PostToolUse interceptor hook, which writes the verbatim
-report to `best-practice-review-output-<phase>.out` in the per-task scratch dir,
-classifies it, and replaces the parent-visible result with a two-line
-`disposition: <token>` + `report: <abs-path>`. The exec SKILL records
-`**State**: <disposition>` under `## Best-Practice Review` from that result and
-Reads the `.out` only on demand. A launched reviewer whose result lacks a
-well-formed `disposition:` line is recorded `error` (the same absent-disposition
-rule as the security review) — broken must never read as clean.
+Identical to the security review, and `best-practice` is on the reviewer roster,
+so nothing here is special-cased. `.cwf/scripts/hooks/subagentstop-changeset-review-capture`
+writes the verbatim report to `best-practice-review-output-<phase>.out` in the
+per-task scratch dir; the reviewer is then asked to reply with a short
+acknowledgement, so the parent's tool result is one line rather than the report.
 
-Capture also has a second path: when the Agent call returns asynchronously,
-PostToolUse sees only the launch stub and
-`.cwf/scripts/hooks/subagentstop-changeset-review-capture` writes the report
-instead. `best-practice` is one of the five matched reviewer names, so its
-report is captured on both paths. The async path cannot redact the
-parent-visible result, so the exec SKILL falls back to `--dir` discovery there.
+**The exec SKILL takes the verdict from disk, never from that line.** It runs
+`security-review-classify --dir … --expect …` on every run and records
+`**State**: <token>` under `## Best-Practice Review`, reading the `.out` only
+when it needs the reasoning. A reviewer with no report on disk is recorded
+`capture-absent`, never `no findings` — broken must never read as clean.
 
-The `--dir` discovery-mode fallback and the single-file stdin form both remain
+See `.cwf/docs/skills/security-review.md` § "Classification" for the capture
+rule (monotonic), the two re-emit instructions, and why the acknowledgement
+carries no verdict token.
+
+The `--dir` discovery mode and the single-file stdin form both remain
 available and route through the same `security-review-classify` parser:
 
 ```

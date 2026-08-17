@@ -197,79 +197,65 @@ lead with a sentinel.
 
 ### Classification (deterministic, single source of truth)
 
-The exec SKILL does **not** apply a prose rule, and it runs no
-classify/write shell command while the reviewers are being captured.
-Capture is done **for it** by one of two hooks, depending on how the
-Agent call returns.
+The exec SKILL does **not** apply a prose rule, and it never takes a
+verdict from anything a reviewer says. Capture is done **for it** by
+`.cwf/scripts/hooks/subagentstop-changeset-review-capture`; the SKILL's
+only classify command is the discovery-mode reconcile below.
 
-#### Path A — synchronous return (PostToolUse)
+#### Capture — SubagentStop, one path
 
-The interceptor hook
-(`.cwf/scripts/hooks/posttooluse-changeset-review-capture`, Task 234)
-fires in the parent when each `cwf-*-reviewer-changeset` Agent call
-returns with its report. For those five reviewers only, the hook:
+The hook fires on the subagent's own stop event, matched by `agent_type`
+against the reviewer roster, and writes the reviewer's
+`last_assistant_message` verbatim to
+`<reviewer>-review-output-<phase>.out` in the per-task scratch dir. The
+target directory comes from a **run marker** written by
+`security-review-changeset` (see the glossary), never from the reviewer's
+text.
 
-1. writes the reviewer's full response **verbatim** to
-   `<reviewer>-review-output-<phase>.out` in the per-task scratch dir
-   (the write target is derived solely from `tool_input` — the reviewer
-   text is payload, never steers the path);
-2. classifies it via the shared `CWF::SecurityReview::classify_message`
-   (same parser as below); and
-3. **replaces the parent-visible tool result** with a schema-matching
-   `updatedToolOutput` carrying only two lines —
-   `disposition: <token>` and `report: <abs .out path>`.
+SubagentStop is the only capture path because it works however the Agent
+call returned. Task 234's PostToolUse interceptor fired on the *stub* of
+an async launch, so it captured nothing; Task 243 established that this
+build backgrounds every Agent call and retired it.
 
-The SKILL therefore records `**State**: <disposition>` under `## Security
-Review` from the returned two-line result, with the `report:` path as a
-pointer, and Reads the `.out` only on demand. This both removes the
-prompt-tripping shell plumbing and stops flooding the parent context with
-the full report.
+**Capture is monotonic (Task 243).** A write may only improve what is on
+disk: an absent target is written; a stored report carrying no valid
+verdict may be replaced by one that has a verdict; **nothing else is
+written at all**, and each refusal is logged. This is what makes a
+reviewer's completed report safe from anything it sends afterwards — the
+previous "last stop wins" rule let a short or malformed second message
+destroy a complete report.
 
-#### Path B — async return (SubagentStop)
+#### Re-emit — one block, two instructions
 
-When the harness launches a reviewer asynchronously, the Agent call
-returns an `async_launched` stub immediately and the report arrives much
-later as a task notification. PostToolUse fires on the *stub*, so there is
-no report for it to capture and nothing it can usefully redact — this is
-the defect Task 239 fixed.
+After a successful capture, on the first stop only, the hook blocks once
+to send the reviewer one of two instructions:
 
-On that path
-`.cwf/scripts/hooks/subagentstop-changeset-review-capture` captures
-instead. It fires on the subagent's own stop event, matched by
-`agent_type` against the same five reviewer names, and writes the
-reviewer's `last_assistant_message` verbatim to the **same**
-`<reviewer>-review-output-<phase>.out` path — so downstream classification
-is identical whichever hook ran. The target directory comes from a **run
-marker** written by `security-review-changeset` (see the glossary), never
-from the reviewer's text.
+- the captured report has **no valid verdict** → the Task 162 correction
+  request. The corrected report is then accepted by the upgrade rule
+  above.
+- the captured report **has a verdict** → an acknowledgement request
+  naming the report's path. The reviewer replies with that one line, so
+  the parent's tool result is a line instead of a 40–60k-character
+  report.
 
-**Stated cost: no redaction on this path.** SubagentStop has no
-`updatedToolOutput` field, so the hook cannot replace the parent-visible
-result. On an async return the SKILL sees the reviewer's full report
-rather than the two-line shape, and uses the `--dir` fallback below. The
-context saving is lost; the *capture* is not, which is the property that
-matters. Making the parent-visible result uniform across both paths would
-need a harness capability that does not exist.
+**The acknowledgement carries no verdict token**, deliberately. A
+disposition typed by the reviewer would make the party under review the
+author of its own verdict; the parent classifies the file on disk
+instead. A reviewer that ignores the instruction and returns its full
+report degrades to the old behaviour and changes nothing downstream.
 
-Capture runs on every matched stop, **above** the security guard's block
-gates: a re-emitted or blocked stop still writes its report, and the four
-non-security reviewers are captured without ever being blocked. The hook
-is fail-open — a write failure is appended to a diagnostics log and the
-hook still exits 0, because trapping a subagent is worse than losing a
-report.
+The block fires **only behind a write that actually happened**. Blocking
+after a failed capture would instruct a reviewer to acknowledge a file
+that does not exist. The hook is otherwise fail-open — every failure
+appends a diagnostics line and still exits 0, because trapping a subagent
+is worse than losing a report.
 
-**Absent-disposition ⇒ error (D5).** A failed Agent call fires
-PostToolUseFailure, not PostToolUse, so the hook never sees it. The
-invariant is therefore enforced at the SKILL level: any launched reviewer
-whose returned result lacks a well-formed `disposition:` line — hook not
-honoured, tool-level failure, leaked/partial result — is recorded
-`**State**: error`, never `no findings`, never silently dropped.
-
-**Fallback — `--dir` discovery mode.** Whenever a reviewer result is the
-full report rather than the two-line shape — always on Path B, and on
-Path A if the redaction was not honoured — a hook still wrote each
-`.out`, so the SKILL classifies them all in one discovery-mode invocation
-(no shell loop — matches the allowlist, raises no prompt):
+**Reconcile — `--dir` discovery mode, mandatory on every run.** Under this
+design the parent normally receives an acknowledgement rather than a
+report, so a check that ran only "when the full report arrives" would
+never run — silently retiring the `capture-absent` detector. The SKILL
+classifies every report in one discovery-mode invocation (no shell loop —
+matches the allowlist, raises no prompt):
 
 ```
 .cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <phase> --expect <r1,r2,...>
@@ -303,8 +289,14 @@ and any single-file caller:
 ```
 
 Each token is one canonical value (`no findings` | `findings` | `error`)
-per the parse rule the helper owns: exactly one valid `cwf-review` block
-→ that state; zero or more than one valid block → `error`. All paths
+per the parse rule the helper owns. The two modes differ in one respect,
+and only one (Task 243): in **stdin** mode exactly one valid `cwf-review`
+block yields that state and zero-or-many yields `error`; in **file** mode
+the **last** valid block wins, because a captured report is a whole
+document that may legitimately quote a block in its prose, and the
+contract puts the verdict last. Zero valid blocks is `error` in both. A
+report path that is a symlink is never followed and classifies `error`.
+All paths
 share one parser — the PostToolUse interceptor, the SubagentStop
 capture-and-guard hook
 (`.cwf/scripts/hooks/subagentstop-changeset-review-capture`), and the

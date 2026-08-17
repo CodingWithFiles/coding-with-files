@@ -34,6 +34,18 @@ as its result. See Task 237 `g-testing-exec.md` and `i-maintenance.md`.
 **Sequencing hazard**: fixing the redaction activates the output-path collision described
 in the next item. Fix both in one change.
 
+**RESOLVED by Task 243 (2026-08-17) — do not run this spike.** Both halves are answered.
+S1 fails permanently on this build, not intermittently: it backgrounds **every** `Agent`
+call, so PostToolUse always fires on the `async_launched` stub and never sees a report to
+capture or redact. The Task 237 observation above was the correct reading. The hook
+`posttooluse-changeset-review-capture` is therefore **deleted** — file, test, manifest entry
+and registration — and `subagentstop-changeset-review-capture` is the sole capture path.
+The gated outcome resolves the opposite way to the one written above: `--dir` discovery mode
+is **not** retired, it is promoted from fallback to the **mandatory** reduce on every run,
+because under Task 243's design the parent normally receives a short acknowledgement, so a
+check that ran only "when the full report arrives" would never run and would silently retire
+the `capture-absent` detector.
+
 ## Task: Make the exec-review capture path unique per concurrent run
 
 ### Task-Type: bugfix
@@ -57,6 +69,21 @@ The fix needs a discriminator that does not reintroduce the injection surface D5
 the path must stay derived **solely from `tool_input`**, never from reviewer text. A
 launch-ordinal or a PID component satisfies both.
 
+**Amended by Task 243 (2026-08-17) — still open, but no longer destructive, and the named
+hook is gone.** `posttooluse-changeset-review-capture` is deleted; the fixed path is now
+written by `subagentstop-changeset-review-capture`, and the marker it derives the path from
+is written per-family (`changeset-review-run`, `plan-review-run`) — which separates the two
+FAMILIES but not two concurrent runs of the same family, so the collision described above
+survives unchanged in shape.
+
+What changed is the outcome. Capture is now **monotonic**: the first run's report is written,
+and a second concurrent run of the same reviewer at the same phase is **refused** rather than
+allowed to overwrite. So the failure mode is a *lost second report* that leaves a line in
+`.cwf/changeset-review-capture.log`, not a silently clobbered first one. The "sequencing
+hazard" in the preceding entry is discharged with it: there is no redaction fix left to
+activate this bug. Priority is arguably lower now; the discriminator requirement above still
+stands, and note that the marker — not `tool_input` — is now the path's sole source.
+
 ## Task: Add write-outcome checks at the two exec-review-capture write sites
 
 ### Task-Type: chore
@@ -73,6 +100,13 @@ passthrough (the parent keeps the full result and the fallback classifies it); (
 pre-existing unchecked `print`/`close` on the classifier pipe write-end in
 `CWF::SecurityReview.pm` (behaviour-preserving extraction of the old guard hook, not a
 regression). Both are hash-tracked — refresh the matching sha256 entries in the same commit.
+
+**Amended by Task 243 (2026-08-17) — item (1) is moot, item (2) stands.** The hook named in
+(1) is deleted, and with it the unchecked `print { $fh } $text`; the surviving capture path
+writes through `CWF::ArtefactHelpers::atomic_write_text`, which dies on failure and is
+wrapped, so its write outcome is checked by construction. Item (2), the unchecked
+`print`/`close` on the classifier pipe write-end in `CWF::SecurityReview.pm`, is untouched by
+Task 243 and remains the whole of this entry.
 Neither weakens the security model (the security reviewer cleared the change independently);
 purely a robustness/quality gain.
 
@@ -2361,6 +2395,34 @@ Supersedes the narrower framing of "Make `.claude/agents/cwf-plan-reviewer-misal
 enforced-permission survive git checkout" — that entry asks how the mode survives, this one
 asks why nothing noticed when it did not.
 
+**Origin of the drift, added in Task 243.** The clamp does not merely fail to notice
+under-permissive drift — in the common case it *manufactures* it. Editing a `0444`-recorded
+file leaves it `0600`; the fix-on-sight repair then computes `actual & recorded` = `0400`, i.e.
+strictly below the recorded mode. So the sanctioned repair is itself a cause, and running it
+turns `t/cwf-manage-fix-security.t` TC-8 red while `validate` still reports OK. Observed on
+`.claude/agents/cwf-plan-reviewer-improvements.md`; restored to `0444` by hand.
+
+Note when scoping: "make `fix-security` raise to the recorded value" is **not** a free fix. It
+would contradict `.cwf/docs/conventions/hash-updates.md:37`, whose justification for letting an
+agent run the repair unprompted is precisely that clamping can only clear bits, never raise
+them; and `t/cwf-manage-fix-security.t:315` already asserts `file left at 0400 (not raised to
+recorded)`. The `exact` mode that would raise already exists in `_apply_recorded_perms`
+(`.cwf/scripts/cwf-manage:762-764`), deliberately reserved for install-time laydown. If raising
+is ever adopted it should stay a human action, not an agent-runnable one.
+
+**But do not simply relax TC-8 either.** Its floor assertion
+(`t/cwf-manage-fix-security.t:326-361`) is currently the *only* detector that has ever fired for
+under-permissive drift — it is how both the Task 238 and Task 243 instances were caught, in each
+case while `validate` reported OK. Relaxing it to a ceiling would answer "why did nothing
+notice?" by removing the one thing that did. Any change to TC-8 is therefore conditional on a
+replacement detector landing in the same change — most naturally the bidirectional `validate`
+reporting this entry already asks for.
+
+**Whichever option wins, it needs a reproducing test first.** Both instances so far were closed
+by `chmod`-ing the data back, which greens the gate and leaves the code defect armed for the
+next edit of any `0444`-recorded file. A test over the clamp's behaviour on a `0444`-recorded,
+`0600`-drifted file would turn three prose records into one gate.
+
 ## Task: Sweep for glob() directory enumeration (csh word-splitting class)
 
 ### Task-Type: bugfix
@@ -3220,6 +3282,21 @@ hole while there.
 
 Identified in Task 239 g-testing-exec.
 
+**Amended by Task 243 (2026-08-17) — partly discharged, and the assertion above is now
+INVERTED.** Two changes. The sibling hook `posttooluse-changeset-review-capture` is deleted, so
+that half of the scope is gone. More importantly, the block is now gated on the capture having
+written, so after a failed write the correct behaviour is **no block at all** — a block would
+name a report path the hook never wrote. `t/subagentstop-changeset-review-capture.t` TC-H2b
+covers exactly that (no marker → nothing written → no block, stop allowed).
+
+What remains open is the narrower case this entry actually named: a marker that IS usable with a
+scratch dir that is not writable, i.e. `atomic_write_text` dying rather than the path never being
+formed. TC-H2b reaches the no-block outcome by the absent-marker route; the die-through route is
+still untested, and the `eval` wrapper around the write is still the only thing keeping a disk
+failure from surfacing as a hook error on every reviewer stop. Reuse `t/security-review-changeset.t`
+TC-11's 0500-directory fixture as planned — but assert **exit 0, empty stdout, one diagnostics
+line, no report file**, not a surviving block.
+
 ## Task: Contract/skill prose is deferred by the review cap every round and has never been reviewed
 
 ### Task-Type: chore
@@ -3241,6 +3318,31 @@ Task 239 breached the cap three times:
 | 2 | 1014 | a scoped 849-line fix diff |
 | 4 | 1381 | task docs only |
 | g (testing-exec) | 1737 | task docs only |
+
+Task 243 breached it a fourth time, and this is the sharpest instance yet:
+
+| Round | Production lines | What was actually reviewed |
+|-------|-----------------|----------------------------|
+| 243 f (implementation-exec) | 1331 | task docs only (2329 doc lines) |
+
+Task 243 rewrote `subagentstop-changeset-review-capture` wholesale — the capture rule, the block
+gate, a new three-state `read_existing` — hardened `security-review-classify`, added a run
+boundary to `plan-mechanical-check`, and changed the contract in all ten agent definitions. Every
+one of those landed in the deferred half. The five reviewers saw the task's own a–j files.
+
+It also shows the entry's diagnosis is *understated*. This is not only "the contract half is
+never reviewed": here the **security-critical Perl** was deferred too, on a task whose whole
+subject is a security gate. And the deferral is terminal rather than a postponement — the
+contract says "deferred to a smaller changeset", but no smaller changeset was ever going to
+follow inside the task, so nothing reviews it at all. Three of the five reviewers independently
+worked around this by reading the tree directly to test doc claims, which is evidence the split
+does not match how a review actually proceeds.
+
+The remedy below still applies, and needs one addition: `security-review-changeset` has **no path
+scoping flag** — only `--max-lines` — so "run a scoped changeset of `.cwf/docs/` + `.claude/skills/`
+only" is not currently expressible as a command. Either add a `--paths`/`--only` selector, or
+accept that the only lever available is raising the cap, which reviews everything together and is
+what the cap exists to prevent.
 
 Net effect: the new `capture-absent` rule, the Path A/B split, and the `exit 1` stop-the-line
 rule are prose changes to a runtime contract that are **both unreviewed and untested** —
@@ -3486,6 +3588,27 @@ Evidence available: Task 242's replay captured the tool calls of ten
 `cwf-plan-reviewer-improvements` runs (`<scratch>/task-242/replay-A1*.md`), which show what
 `Bash` is actually used for in practice.
 
+### Amended by Task 243 (2026-08-17) — left standing, but the upward pressure is gone
+Task 243's plan named this entry as one it would have to settle, because its own design
+needed grants aligned **upward**: a `review-report-write` helper granted to all ten
+reviewers would have forced `Bash` onto the five that lack it, contradicting this entry's
+"default direction is downward" outright.
+
+That contradiction is **dissolved, not resolved**. Task 243 built no helper and granted no
+tool — the SubagentStop hook writes each report, so reviewers gained nothing and the five
+Bash-less definitions stayed Bash-less. There is now no in-flight design pushing upward,
+which means this entry can be decided on its own merits whenever someone takes it.
+
+Two things it should carry forward:
+- **The fourth question above is now the live one**, and Task 243 widens it: all ten
+  reviewers ingest untrusted text (diff or plan), and every mitigation remains
+  prompt-level. Nothing here changed that.
+- **Point 3's markdown-reader need got stronger, on the reader side.** Task 243 made both
+  exec skills direct the *parent* to read reports via markdown-reader, because a report can
+  contain a fenced ```` ```cwf-review ```` block that line-based tools mis-parse. That
+  argues the dependency is real, and reinforces the fourth question's "can it be satisfied
+  another way" — a Read-tier structural mode would now serve two callers, not one.
+
 ### Sizing — small but free, and do not let it be sold as large
 Per plan-review MAP the change moves **4074 tokens** from cache-write price to cache-read
 price; per changeset MAP, **2407**. At the documented multipliers (write 1.25x base input,
@@ -3657,94 +3780,6 @@ verdict covers `cache_control` and nothing wider.
 
 Reference: `implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md:305-368` (V1).
 
-## Task: Reviewer writes its own report — review-report-write helper and two-line return contract
-
-### Task-Type: feature
-### Priority: High
-### Identified in: Session analysis 2026-08-16 (post Task 240 merge)
-
-Depends on Task 241 (multi-check PreToolUse hook plugin architecture) and must not
-start before Task 241's dump check confirms `agent_id` / `agent_type` actually arrive
-in the hook payload in this build.
-
-**Dependency discharged by Task 241 (2026-08-16).** The evidence probe answered
-positively: a subagent Bash call carries top-level `agent_id` **and** `agent_type`
-(`agent_type` is a plain `[A-Za-z0-9_-]+` token); a main-agent call carries neither. Field
-names and presence only were recorded — no payload value, by that plan's own prohibition.
-See `f-implementation-exec.md`, M-2.
-
-Two consequences for this item. It is unblocked; and the foot-gun it would otherwise have
-shipped is already closed, because Task 241 pulled DD7 forward — `AgentScope` abstains
-unless a well-formed `agent_type` is present, so this item's first allowlist rule cannot
-lock the main agent out of Bash on the same commit.
-
-Carry the recorded limitation. `agent_id`/`agent_type` are **undocumented** harness
-surface. If a future build stops supplying them, every call reads as main-agent and
-`AgentScope` abstains — it fails **open** despite being declared fail-closed: safe for the
-user, silently absent as a protection. Re-confirm after any harness upgrade; the
-instruction lives in `.cwf/docs/tool-check-rules.md`.
-
-
-Keeps the entirety of each reviewer's report out of parent context by inverting the
-mechanism: instead of the parent receiving the full report and a hook trying to redact
-it after the fact, the reviewer writes its own report to a file and returns only
-`disposition:` + `report: <path>`. Nothing to redact, because nothing large is
-returned.
-
-Three tasks have now tried to solve this at the redaction layer and none has
-succeeded — Task 234 built the PostToolUse `updatedToolOutput` rewrite (never
-verified), Task 237 observed it returning full reports in a fresh session
-(`BACKLOG.md:27-33`), and Task 239 fixed async *capture* while explicitly accepting
-the redaction loss as a stated cost. Sizing, from Task 239's E3 measurement: roughly
-40-60k characters resident per MAP for the remainder of the session, re-sent on every
-subsequent turn, on the path that is now every path.
-
-**The pieces**
-
-- A `review-report-write` helper under `.cwf/scripts/command-helpers/`, granted as
-  `Bash(.cwf/scripts/command-helpers/review-report-write:*)` — entry 31 alongside the
-  ~30 existing single-helper grants at `.claude/settings.json:76-105`. No `Write` tool
-  on any reviewer, no general filesystem access.
-- Reviewer agent-contract change: emit the full report through the helper, return the
-  two-line shape. Ten definitions under `.claude/agents/cwf-*reviewer*.md`.
-- Five of the ten reviewers have no `Bash` at all today; five have it unrestricted
-  (including `cwf-security-reviewer-changeset`, which consumes the untrusted diff).
-  Task 241's agent-scoped allowlist plugin is what makes granting the narrow helper to
-  all ten a *reduction* in surface rather than an increase.
-
-**Retires or reconciles with**
-
-- `BACKLOG.md` "Fresh-session exec-review-redaction spike and gated --dir retirement" —
-  asks whether `updatedToolOutput` was ever honoured. Largely moot if the report never
-  transits the parent, though the gated `--dir` decision (D2) still needs settling.
-- `BACKLOG.md` "Make the exec-review capture path unique per concurrent run" — the
-  helper owns path construction, so it can carry run identity by construction.
-- `BACKLOG.md` "Align reviewer tool grants within each MAP family so the tools prefix
-  caches" — that entry argues to align *downward* (strip `Bash`); this needs it
-  *upward* on all ten. The two contradict and whoever takes either must settle both.
-  If Task 241's hook is the narrowing layer, 3406 reduces to the 1667-token schema
-  question alone.
-- The SubagentStop capture from Task 239 may become redundant — if the reviewer writes
-  its own report there is nothing to capture from `last_assistant_message`. Removing it
-  would be a simplification, but see the risk below before assuming so.
-
-**Named risk, do not design past it**
-
-Hook-based capture is *automatic*: a reviewer that says nothing still gets captured.
-Agent-contract capture is *voluntary* — a reviewer that fails to call the helper leaves
-no report at all. That makes the existing High-priority failure mode "A phase can close
-with every reviewer capture-absent" strictly more likely, not less. The design must
-say what happens when `disposition:` arrives with a `report:` path that does not exist,
-and that check has to be fail-closed. Keeping the SubagentStop capture as a backstop is
-one answer; it costs the simplification above.
-
-Second-order: the report is untrusted content (it quotes the diff) written to a file the
-parent later reads. The injection surface moves rather than disappears — the gain is
-that the parent reads it deliberately and selectively instead of unconditionally.
-
-**Identified in** session analysis 2026-08-16 following the Task 240 merge, prompted by
-`/usage` attribution (`/cwf-implementation-exec` 22%, `/cwf-testing-exec` 11% of spend).
-
 ## Task: cwf-claude-settings-merge fails under the Bash-tool sandbox (EBUSY renaming onto a bind-mounted settings.json)
 
 ### Task-Type: bugfix
@@ -3884,6 +3919,76 @@ window, different actor model.
 **Do not treat a clean classifier result as evidence this is closed.** The classifier
 rejecting a forgery is the last line, not the first; the finding is that an unattributed
 process can write the file a security gate reads.
+
+**ATTRIBUTION ESTABLISHED — Task 243 (2026-08-17). There was no attacker. The writer was this
+repo's own test suite, and the entry's threat framing above is wrong.**
+
+The payload is `t/subagentstop-changeset-review-capture.t` TC-H7's fixture, reconstructed and
+hashed: 91 bytes, sha256 `a1b2371fac5b9bf9b72fb91438d330b652f33ca3ea5d1171643c956d23dce934` —
+byte-identical to the file recorded above, including the shell-metacharacter half and the
+` no cwf-review block here` tail. That is not a coincidence a forger could arrange; it is a
+literal in a tracked test file.
+
+**Mechanism.** The test helper `run_hook` took an optional `$cwd` and, when none was passed, ran
+the hook with the harness's own cwd — inside this repo. The hook derives its scratch path from
+`find_git_root()`, so those calls resolved to the **real** per-task scratch dir. With a live
+`changeset-review-run` marker present — i.e. any time a review MAP is in flight — running
+`prove` captured the fixture over the real report. That also explains the detail the entry
+called decisive: the 19:22 file appeared "before any reviewer had finished" because it was never
+a reviewer's file at all.
+
+**Measured, in this repo, 2026-08-17.** With a live marker present, one `prove` run of that file
+made **three** capture attempts against the real report paths (log lines mentioning the live
+task dir: 55 → 58). With the fix below: 55 → 55.
+
+**Fixed in Task 243**: `run_hook` now defaults `$cwd` to an isolated, marker-less throwaway repo,
+so a test cannot reach the real scratch dir by forgetting an argument. Structural, not per-case.
+
+**Two things this does not excuse.** The gate's own defences did hold, as recorded. And the
+finding that "an unattributed process can write the file a security gate reads" was *correct* —
+it was simply our process. Whether to harden the `.out` beyond test isolation is now a much
+weaker case: see the threat-model note below.
+
+**Threat model, stated plainly rather than left implied.** The residual attacker here needs code
+execution as the developer's own user account. Someone with that already has the source tree,
+`.git` and its hooks, `~/.ssh`, cloud credentials and every token on the box. Forging a code
+review verdict — a verdict whose only consumer is the developer sitting at the machine — is a
+strikingly poor use of that access, and the code could simply be edited after review anyway.
+Directions 1–3 below should be weighed against that, not adopted on momentum. The realistic
+failure this entry actually documents was **self-inflicted contamination**, and that is fixed.
+
+**Superseded framing (kept for the record) — from a manual review of the deferred code, written
+before the attribution above was established:**
+
+Two clarifications and one regression.
+
+1. **Monotonic capture does not protect the `.out` from external writes at all.** It constrains
+   only the *hook's own* writes. The 18:34 and 19:19 observations above are writes made after the
+   hook had finished; the hook is not involved and nothing in Task 243 touches them. Do not read
+   "capture is monotonic" as coverage for this entry.
+2. **The observed payload is still handled, but only by luck of its shape.** It carried
+   ` no cwf-review block here`, so it classifies `error`; a genuine report arriving afterwards is
+   therefore an *upgrade* and overwrites it. That is the correct outcome, and it is why this was
+   not caught as a live failure.
+3. **A well-formed pre-emptive forgery is now strictly more effective than it was.** Replace the
+   observed payload with one carrying a valid ```` ```cwf-review ```` block (`state: no findings`)
+   and the arithmetic inverts: the plant classifies as a valid verdict, the genuine report is
+   "not an upgrade", and **monotonic capture refuses it**. The parent then reads the planted
+   verdict. Under the previous last-stop-wins rule the genuine reviewer's later write displaced
+   the plant. So the 19:22 attack — the pre-emptive one, the one the entry calls "the important
+   one" — is now *protected by the very rule that exists to protect genuine reports*.
+
+**This sharpens the choice between the directions above rather than adding a new one.** Direction 1
+(`O_EXCL`, write-once, a pre-existing file is itself the tampering signal) is the one that closes
+both timings, and it is now clearly the strongest — but note it is **incompatible with Task 162's
+forced correction**, which depends on the hook being able to replace a verdict-less report with a
+corrected one. Whoever takes direction 1 must reconcile the two: probably by making write-once
+apply to *valid* reports only, i.e. exactly the monotonic rule plus an "was this file written by
+us?" test, which is direction 2 (a hook-recorded nonce or hash). Directions 1 and 2 are therefore
+better treated as one piece of work than as alternatives.
+
+Until then the exposure is unchanged in kind — a same-uid process writing into a 0700 scratch dir
+on a single-user host — but the *outcome* of a competent pre-emptive plant is worse than before.
 
 **Identified by**: Task 241's security reviewer (finding 1, `testing-exec`), which noted the
 incident was recorded only in a task file closing `Blockers: None`. The recurrence and the
@@ -4200,3 +4305,278 @@ instruction growth — are not local.
 
 Measure before and after: token cost per reviewer is in each task notification, and
 `security-review-changeset` prints its own line/production counts.
+
+## Task: Add a minimum deny baseline to settings.json, then re-weigh the five reviewer Bash grants
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 243 implementation-exec (security + best-practice reviewers, independently)
+
+`.claude/settings.json` has an `allow` list and **no `deny` key at all**. The documented
+baseline for any project settings file is: allow build/test/lint, allow safe read-only git,
+deny destructive commands, deny secret files. CwF has the first two and neither of the last two.
+
+This is not a new idea — it was argued and then lost by accident. Task 243's `c-design-plan.md`
+D9 identified session-global deny rules as worth adopting "at no cost", but scoped them as
+*"adopt under Alternative B"*. Alternative B lost, and the hardening vanished with the design
+it had been attached to. Task 243's `f-implementation-exec.md` caught this at the time — "the
+hardening is design-independent and was argued as costless; it should not have been contingent"
+— and then carried it forward twice without restoring it. Recording it here is what stops a
+third round of the same.
+
+It matters more in this repo than the generic case because of what the agents are. Five reviewer
+agents hold unrestricted `Bash`, including `cwf-security-reviewer-changeset` — the one agent that
+by design ingests an untrusted diff. The documented role mapping for a reviewer/auditor is
+`Read, Grep, Glob`, on the grounds that a security auditor with write access defeats the purpose.
+Task 243 D9 recorded the existing grants as a deliberate posture and left them alone, which is
+defensible on its own; what is not defensible is that posture sitting over a settings file with
+no deny floor beneath it.
+
+Scope:
+
+1. Add a minimum `deny` list to `.claude/settings.json` — destructive command classes and secret
+   file patterns. This is the part that is costless and unconditional.
+2. Separately, and only after (1), re-weigh the five `Bash` grants
+   (`cwf-security-reviewer-changeset`, `cwf-plan-reviewer-{improvements,misalignment,robustness,security}`)
+   against the read-only reviewer default. Decide it explicitly rather than inheriting it.
+
+Note the near-miss that should have triggered this already: during Task 243's probe round the
+harness permission classifier refused a hook `command` resolving under `/tmp`. That was recorded
+as a pattern note rather than converted into a rule, which is the reflex this entry exists to
+correct — a near-miss is the documented moment to add a deny rule.
+
+## Task: Weigh a per-agent model: for the ten reviewer definitions
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 243 implementation-exec (best-practice reviewer)
+
+None of the ten reviewer agent definitions carries a `model:` key, so every reviewer runs on the
+main session's model. Ten reviewers fire on every exec phase and every plan phase of every task —
+high-volume, repetitive, largely mechanical work, which is the documented case for pinning a
+cheaper model in the definition rather than paying the session rate for it.
+
+Task 243 makes this due rather than merely available. Its S6 rewrote the frontmatter and body of
+all ten definitions in a single commit — the one moment where adding a key to ten files was
+free — and none acquired one. It was raised in Task 243's round-one exec record ("per-agent
+`model:` was never weighed... belongs in the second round's framing"), carried forward through
+the testing phase, and then not weighed in round two either, which *was* the second round.
+
+It is also the cheapest offset for a cost Task 243 knowingly introduced: the capture-then-block
+design adds one extra sampled turn per changeset reviewer per run, at the main session's rate.
+
+Scope: weigh a per-definition `model:` for each of the ten, and record the decision either way.
+"Weigh" is the deliverable — a reasoned "no, they all need the main model because a review is
+judgement work" is a valid outcome and closes this entry; leaving the key absent by default a
+third time is not. The two families may well split: the plan reviewers produce prose the REDUCE
+synthesises, while the changeset reviewers now produce a verdict the parent reads from disk.
+
+Related, and worth deciding at the same time: `effort:` is set to `high` on the five changeset
+reviewers and absent on the five plan reviewers, which is an existing asymmetry nobody has
+argued.
+
+## Task: Verdict-forgery chain: last-block-wins composes with the implementation-guide contract-check exclusion
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 243 testing-exec (security reviewer)
+
+Two changes that are individually defensible compose into a verdict-forgery chain. Neither Task
+243's design docs nor its f-phase reviewers joined them; the g-phase security reviewer did.
+
+**The two halves.**
+
+1. `security-review-classify` classifies file-mode input with **last-valid-block-wins**
+   (`:219`, `$valid_states[-1]` under `$last_wins`, set only by file mode at `:274`). Task 243's
+   `c-design-plan.md` D4 justified this as "it surrenders ambiguity-is-error only in file mode,
+   where the writer controls block placement". That was true of the alternative design D4 was
+   written for, whose helper appended the authoritative block. Under the design that shipped the
+   writer is the SubagentStop hook writing `last_assistant_message` **verbatim** — it appends
+   nothing and controls no placement. Task 243 recorded this correction (`f-implementation-exec.md`
+   C-1) but kept the behaviour.
+2. `t/reviewer-report-contract.t` TC-C4 checks that no live doc carries a fenced `cwf-review`
+   block with a literal state token, but **excludes `implementation-guide/**`** (`:114`) on the
+   grounds that completed task records are an audit trail and must not be rewritten.
+
+**The chain.** Text under `implementation-guide/**` carrying a fenced block with a literal token
+re-enters the review input on the *next phase of the same task* — every phase's changeset is
+anchored at the task baseline, so it re-includes every doc the task has already written. A
+reviewer quotes it in its report. If the quote lands after the reviewer's own block, the
+classifier returns the **quoted** token as that reviewer's verdict.
+
+**Why the existing counter-argument does not hold.** Task 243 accepted the residue on the basis
+that it "does not raise the ceiling — a subverted reviewer could always emit one forged clean
+block". True for a *subverted* reviewer; false for a *content-manipulated* one, which is the case
+the relaxation actually enables. Under the strict rule an honest reviewer that reproduced injected
+content emitted two valid blocks and failed closed to `error`. Under last-wins the same honest
+reviewer silently yields the attacker's token. Those are different threat models and the
+acceptance substituted one for the other.
+
+**Remedy, and why it is cheap.** The compensating control does not have to be authoring
+discipline, and D4's writer-side option was rejected for a reason that does not apply here. D4
+rejected info-string rewriting because it "mutates the body and breaks byte-identity with what the
+reviewer emitted" — but the `.out` changeset file is a **derived** artefact, not a reviewer's
+report, and `security-review-changeset` already owns those bytes as the single source of truth for
+changeset construction. Neutralise the info string of any fenced `cwf-review` block as it is
+written into the `.out` (or, minimally, emit a warning line naming the offending diff line). That
+closes the chain at the one point where byte-identity is owed to nobody.
+
+Consider also whether last-block-wins should simply be reverted now that its stated rationale is
+void. It was kept because a captured report may legitimately quote a block in its prose; weigh
+that convenience against a fail-closed ambiguity detector.
+
+**Pattern note to carry with it.** `security-review-changeset` is now the writer of a derived
+artefact fed verbatim into a model whose output is then machine-classified for a gate token. That
+is safe today because the diff source is operator-controlled and the token grammar is narrow.
+Audit any change that widens the classifier's accepted grammar, or any future changeset source
+that is not operator-controlled (a vendored dependency diff, a fetched patch, a submodule) —
+either turns this from a discipline problem into an external-input problem.
+
+## Task: Test isolation guard: a test must not be able to write into the live scratch dir
+
+### Task-Type: bugfix
+### Priority: High
+### Status: Follow-up from Task 243
+### Identified in: Task 243 f-implementation-exec.md (F8), j-retrospective.md
+
+`t/subagentstop-changeset-review-capture.t` was able to write into the **live** scratch
+directory, over real reviewer reports, for as long as that test file has existed. Task 243
+fixed the mechanism (`run_hook` now defaults to an isolated marker-less repo via
+`isolated_repo()`), but nothing stops the next test — in this file or another — from
+reintroducing it, and the failure is silent.
+
+**This is not hypothetical and it was mis-diagnosed as an attack.** The "unattributed
+forgery, observed twice, once pre-emptive" carried as a High-priority security finding
+across Tasks 241 and 243 was this fixture. Reconstructed and hashed: 91 bytes, sha256
+`a1b2371fac5b9bf9b72fb91438d330b652f33ca3ea5d1171643c956d23dce934` — byte-identical to
+TC-H7's literal. `run_hook` called with no `$cwd` inherited the harness cwd inside the
+repo, so `find_git_root()` resolved the real scratch path. Measured contamination: one
+`prove` run made three capture attempts against real report paths (55 → 58 log lines);
+after the fix, 55 → 55.
+
+**The scratch script that proved it should become a standing guard.** Task 243 wrote
+`probe-isolation.pl`: plant a live `changeset-review-run` marker at the real scratch parent,
+run the hook test file, assert nothing was written into the live scratch dir, remove the
+marker. It refuses to run if a real marker already exists. That is a ~40-line test and it
+catches the entire class, not just the one instance.
+
+### Scope
+- Promote `probe-isolation.pl` into `t/` (core Perl only, `use utf8;`).
+- Consider generalising: any test that invokes a hook or helper which calls
+  `find_git_root()` is exposed. A shared `CWFTest` helper that forces an isolated repo, and
+  a guard asserting no test reaches the real scratch base, would cover future cases.
+
+### Why High
+It wrote into live state, it destroyed real reviewer reports, and the resulting artefacts
+were read as evidence of tampering — costing two tasks' worth of security reasoning. The
+generalisable lesson (attribute before hardening) is recorded in Task 243's
+`j-retrospective.md`; this entry is the mechanical guard.
+
+## Task: Measure the report-capture context saving on a run with clean reviewers
+
+### Task-Type: discovery
+### Priority: Medium
+### Status: Follow-up from Task 243
+### Identified in: Task 243 g-testing-exec.md, j-retrospective.md
+
+Task 243 built the capture path whose entire purpose is keeping reviewer reports out of
+parent context. Its own measurement came back **net ≈ zero, and confounded** — recorded as
+such in `g-testing-exec.md` rather than rounded up.
+
+The confound: all five reviewers returned `findings`, so the parent read all five reports
+anyway. The saving only materialises when a reviewer comes back `no findings` and the
+skill's rule — "`no findings` → do not read it at all" — actually applies. That case did
+not occur, and cannot be arranged on demand.
+
+So the headline benefit of the feature is **unproven at n=1 worst case**, against Task
+239's E3 baseline of 40–60k characters per MAP.
+
+### What would settle it
+Nothing needs building. The next several tasks that run a review MAP produce the data as a
+side effect. What is needed is that someone *records* it:
+
+- per reviewer, per phase: the classifier token, and whether the parent read the report;
+- the size of what the parent's context actually gained (acknowledgement line vs report);
+- specifically capture a run where at least one reviewer returns `no findings`.
+
+Aggregate across ~5 MAPs and compare against 40–60k. If the saving is real it will be
+obvious; if reviewers essentially always return `findings`, then the feature's benefit is
+structurally near zero and that is worth knowing — it would mean the read rule, not the
+capture path, is where the remaining work is.
+
+### Note on the read rule
+Task 243 also tightened when a report may be read in detail ("dig into a report's detail
+only when there is a contradiction"). That rule is newer than the measurement and may move
+the number on its own. Measure after it has been in force for a few tasks, not before.
+
+## Task: Verify the plan-family report capture live in a fresh session
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Follow-up from Task 243 (h-rollout Phase 2)
+### Identified in: Task 243 h-rollout.md, i-maintenance.md §Known Gaps
+
+Task 243 extended the report-capture path to **both** reviewer families — the five
+changeset reviewers and the five plan reviewers — but only the changeset family has ever
+run live.
+
+The changeset family got real exercise by accident: hook *scripts* are re-read from disk
+per execution (only *registrations* are session-cached), so the feature went live in its
+authoring session. Seven genuine reports were captured intact, 7111–11634 bytes.
+
+The plan family cannot do the same. Its matcher lives in `.claude/settings.json`, which
+**is** session-cached, so the registration that would fire it was not active in the session
+that wrote it. It is covered by tests (TC-P1–P3 exercise the `plan-review-run` marker and
+its phase enum) but has no live evidence.
+
+### Verification (cheap — one fresh session)
+1. Start a fresh session.
+2. Run any `/cwf-*-plan` phase that launches the plan-review MAP.
+3. Confirm `<scratch>/<reviewer>-review-output-<plan_type>.out` exists per launched
+   reviewer.
+4. Confirm the reviewers returned short acknowledgements, not full reports.
+5. Check `.cwf/changeset-review-capture.log` for the plan-family lines.
+
+Failure mode to watch for: `plan-mechanical-check` writes the `plan-review-run` marker and
+exits 1 on failure. If the marker is not written, every plan reviewer logs `no run marker`
+and nothing is captured — which looks identical to the feature being absent.
+
+### Also worth recording
+This is the second time a session-cached registration has blocked same-session
+verification. It will recur for any change touching `.claude/settings.json`. There is a
+related backlog entry on hook registration vs script caching being unrecorded in any
+convention; this is a concrete instance of the cost.
+
+Recorded as h-rollout Phase 2 in Task 243.
+
+## Task: changeset-review-capture.log is append-only and unbounded
+
+### Task-Type: chore
+### Priority: Low
+### Status: Follow-up from Task 243
+### Identified in: Task 243 i-maintenance.md §Known Gaps
+
+`.cwf/changeset-review-capture.log` is append-only with no rotation, size cap, or
+truncation anywhere in `subagentstop-changeset-review-capture`. It is gitignored
+(`.gitignore:16`), so it grows silently and forever in every installed project.
+
+Currently 441 lines in this repo. At ~100 bytes a line that is trivial today, which is why
+this is Low — but it is unbounded, and it is the only diagnostic surface the capture path
+has. A log that eventually becomes unwieldy is a log people stop reading, and Task 243
+made both exec skills instruct the reader to consult it on `capture-absent` or an
+unexplained `error`.
+
+### Scope
+- Cap by line count or size, keeping the **tail** (recent captures are what diagnose a
+  current phase; ancient ones are not).
+- Consider whether rotation belongs in the hook itself or in a periodic maintenance step —
+  the hook runs on every reviewer stop, so a cheap check (stat, truncate when over) is
+  probably right; a rename-based rotation adds a failure mode to a path that must not fail.
+- Whatever is chosen must not lose lines mid-phase: the reconcile may need to read lines
+  written earlier in the same run.
+
+### Do not
+Do not make truncation silent-on-error in a way that could mask a write failure — the
+hook's fail-open write-failure branch is already an open test gap (separate entry).
+
+Identified in Task 243 `i-maintenance.md` §Known Gaps.

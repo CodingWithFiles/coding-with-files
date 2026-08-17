@@ -36,3 +36,17 @@ tool-tier preference and blocking bash anti-patterns. Honour them.
 For each finding, state: what is wrong, where it is in the plan, and
 what to do about it. Be concise — report only actionable findings. If
 the plan is sound for your focus area, say so briefly.
+
+## Report contract
+
+Follow `.cwf/docs/skills/cwf-agent-shared-rules.md` § "Report contract"
+for the layout, the `cwf-review` verdict block, and what happens to your
+report. Your findings prose is what the REDUCE synthesises; the verdict
+block is what lets the caller tell a clean review from a reviewer that
+never ran.
+
+Choosing your `state:` token for this lens:
+
+- `findings` — the plan has untestable criteria, unhandled edge cases, or
+  undefined failure modes.
+- `no findings` — the plan is sound for robustness.

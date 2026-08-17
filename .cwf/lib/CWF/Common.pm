@@ -12,7 +12,7 @@ use utf8;
 use Exporter 'import';
 use POSIX ();
 
-our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained changeset_reviewers is_changeset_reviewer reviewer_from_agent_type review_report_path append_diagnostic);
+our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -323,6 +323,35 @@ sub reviewer_from_agent_type {
     return undef unless $type =~ /\Acwf-(.+)-reviewer-changeset\z/a;
     my $name = $1;
     return is_changeset_reviewer($name) ? $name : undef;
+}
+
+# Map a PLAN-family agent type (`cwf-plan-reviewer-<reviewer>`) to its bare
+# reviewer name, or undef (Task 243, D7).
+#
+# A SECOND anchored grammar, not a widened one. The two families spell the same
+# five names in opposite orders, so a single pattern loose enough to accept both
+# would also accept `cwf-plan-reviewer-changeset` and `cwf-plan-reviewer-reviewer`
+# — and the captured name feeds a filesystem path. Two exact patterns, each
+# followed by the same roster lookup, cannot.
+sub reviewer_from_plan_agent_type {
+    my ($type) = @_;
+    return undef unless defined $type && !ref $type;
+    return undef unless $type =~ /\Acwf-plan-reviewer-(.+)\z/a;
+    my $name = $1;
+    return is_changeset_reviewer($name) ? $name : undef;
+}
+
+# Resolve any reviewer agent type to ($reviewer, $family), or () if it is
+# neither family's. $family is 'changeset' or 'plan' and selects the run marker;
+# the two families write to different marker files, so a caller that resolved the
+# name but not the family could read the wrong run's task and phase.
+sub reviewer_and_family_from_agent_type {
+    my ($type) = @_;
+    my $name = reviewer_from_agent_type($type);
+    return ($name, 'changeset') if defined $name;
+    $name = reviewer_from_plan_agent_type($type);
+    return ($name, 'plan') if defined $name;
+    return ();
 }
 
 # The one place the report filename is spelled. $reviewer MUST already have been

@@ -2,6 +2,133 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 243: reviewer writes its own report
+
+### Status: In Progress
+### Impact: Task in progress.
+
+### Retired Backlog Items
+#### Reviewer writes its own report — review-report-write helper and two-line return contract
+
+Depends on Task 241 (multi-check PreToolUse hook plugin architecture) and must not
+start before Task 241's dump check confirms `agent_id` / `agent_type` actually arrive
+in the hook payload in this build.
+
+**Dependency discharged by Task 241 (2026-08-16).** The evidence probe answered
+positively: a subagent Bash call carries top-level `agent_id` **and** `agent_type`
+(`agent_type` is a plain `[A-Za-z0-9_-]+` token); a main-agent call carries neither. Field
+names and presence only were recorded — no payload value, by that plan's own prohibition.
+See `f-implementation-exec.md`, M-2.
+
+Two consequences for this item. It is unblocked; and the foot-gun it would otherwise have
+shipped is already closed, because Task 241 pulled DD7 forward — `AgentScope` abstains
+unless a well-formed `agent_type` is present, so this item's first allowlist rule cannot
+lock the main agent out of Bash on the same commit.
+
+Carry the recorded limitation. `agent_id`/`agent_type` are **undocumented** harness
+surface. If a future build stops supplying them, every call reads as main-agent and
+`AgentScope` abstains — it fails **open** despite being declared fail-closed: safe for the
+user, silently absent as a protection. Re-confirm after any harness upgrade; the
+instruction lives in `.cwf/docs/tool-check-rules.md`.
+
+
+Keeps the entirety of each reviewer's report out of parent context by inverting the
+mechanism: instead of the parent receiving the full report and a hook trying to redact
+it after the fact, the reviewer writes its own report to a file and returns only
+`disposition:` + `report: <path>`. Nothing to redact, because nothing large is
+returned.
+
+Three tasks have now tried to solve this at the redaction layer and none has
+succeeded — Task 234 built the PostToolUse `updatedToolOutput` rewrite (never
+verified), Task 237 observed it returning full reports in a fresh session
+(`BACKLOG.md:27-33`), and Task 239 fixed async *capture* while explicitly accepting
+the redaction loss as a stated cost. Sizing, from Task 239's E3 measurement: roughly
+40-60k characters resident per MAP for the remainder of the session, re-sent on every
+subsequent turn, on the path that is now every path.
+
+**The pieces**
+
+- A `review-report-write` helper under `.cwf/scripts/command-helpers/`, granted as
+  `Bash(.cwf/scripts/command-helpers/review-report-write:*)` — entry 31 alongside the
+  ~30 existing single-helper grants at `.claude/settings.json:76-105`. No `Write` tool
+  on any reviewer, no general filesystem access.
+- Reviewer agent-contract change: emit the full report through the helper, return the
+  two-line shape. Ten definitions under `.claude/agents/cwf-*reviewer*.md`.
+- Five of the ten reviewers have no `Bash` at all today; five have it unrestricted
+  (including `cwf-security-reviewer-changeset`, which consumes the untrusted diff).
+  Task 241's agent-scoped allowlist plugin is what makes granting the narrow helper to
+  all ten a *reduction* in surface rather than an increase.
+
+**Retires or reconciles with**
+
+- `BACKLOG.md` "Fresh-session exec-review-redaction spike and gated --dir retirement" —
+  asks whether `updatedToolOutput` was ever honoured. Largely moot if the report never
+  transits the parent, though the gated `--dir` decision (D2) still needs settling.
+- `BACKLOG.md` "Make the exec-review capture path unique per concurrent run" — the
+  helper owns path construction, so it can carry run identity by construction.
+- `BACKLOG.md` "Align reviewer tool grants within each MAP family so the tools prefix
+  caches" — that entry argues to align *downward* (strip `Bash`); this needs it
+  *upward* on all ten. The two contradict and whoever takes either must settle both.
+  If Task 241's hook is the narrowing layer, 3406 reduces to the 1667-token schema
+  question alone.
+- The SubagentStop capture from Task 239 may become redundant — if the reviewer writes
+  its own report there is nothing to capture from `last_assistant_message`. Removing it
+  would be a simplification, but see the risk below before assuming so.
+
+**Named risk, do not design past it**
+
+Hook-based capture is *automatic*: a reviewer that says nothing still gets captured.
+Agent-contract capture is *voluntary* — a reviewer that fails to call the helper leaves
+no report at all. That makes the existing High-priority failure mode "A phase can close
+with every reviewer capture-absent" strictly more likely, not less. The design must
+say what happens when `disposition:` arrives with a `report:` path that does not exist,
+and that check has to be fail-closed. Keeping the SubagentStop capture as a backstop is
+one answer; it costs the simplification above.
+
+Second-order: the report is untrusted content (it quotes the diff) written to a file the
+parent later reads. The injection surface moves rather than disappears — the gain is
+that the parent reads it deliberately and selectively instead of unconditionally.
+
+**Identified in** session analysis 2026-08-16 following the Task 240 merge, prompted by
+`/usage` attribution (`/cwf-implementation-exec` 22%, `/cwf-testing-exec` 11% of spend).
+
+<!-- Note: Goal delivered by a different mechanism: no review-report-write helper, no settings grant, no two-line return contract. The SubagentStop hook already held the full report at stop time, so capture-then-block re-emit (Alternative A) achieves the same end with no new tool grant to any reviewer. -->
+
+## Task 243: reviewer writes its own report
+
+### Status: Complete (2026-08-17)
+### Duration: feature phases a–j on 2026-08-17, 17 checkpoint commits in one working day against a 2–3 **day** estimate. **The variance is not a productivity signal and must not be fed back into estimation history**: the estimate priced three named deliverables — a `review-report-write` helper, its `.claude/settings.json` grant, and a two-line reviewer return contract — plus the `cwf-claude-settings-merge` sandbox friction the plan flagged as a constraint. None was built. The estimate was beaten by not building the thing that was estimated.
+### Impact: Kept reviewer reports out of parent context by **inverting the mechanism the request named**. The backlog entry asked for a helper the reviewer would call; the `SubagentStop` hook already holds the full report at stop time, so the reviewer never needed a write path at all. Delivered as **capture-then-block re-emit** (Alternative A): message 1 is the full report, which the hook captures to disk and blocks; message 2 is a short acknowledgement, which becomes the parent's tool result. **The dropped grant is the better security outcome, not a shortcut** — the plan's own risk register said "reviewer tool grants must widen before they narrow", and they never widened; the five Bash-less reviewer definitions stayed Bash-less and no reviewer gained any tool. 41 files, +4636/−810. **`posttooluse-changeset-review-capture` is deleted** — file, test, manifest entry and registration — because this build backgrounds **every** `Agent` call, so PostToolUse always fires on the `async_launched` stub and never sees a report; that answers the Task 234 spike permanently rather than intermittently, and confirms Task 237's incidental observation was the correct reading. Three tasks (234, 237, 239) fought this at the redaction layer; not putting the report on the transport is what worked. **One constraint absorbed four planned mechanisms**: *monotonic capture* — write only if the target is absent, or if on-disk classifies `error` and incoming does not — replaced the designed collision-avoidance, re-emit guard, tampering signal, and half of loop safety. **Loop safety is now two guarantees that must move together** (`stop_hook_active` **and** monotonic capture: the block only fires behind a write that happened); either alone looks sufficient and is not, and reverting to last-stop-wins while keeping block-on-capture-success makes the re-emit chain unbounded. Recorded in the hook header and in `i-maintenance.md`'s invariants list, which is the phase's real artefact — four of its five couplings exist nowhere as an enforced constraint, only as comments and tests. `read_existing` is deliberately **three-state** (present / definitely-absent via ENOENT / could-not-tell); only ENOENT licenses a write, and collapsing `ELOOP` under `O_NOFOLLOW` into "absent" would be exactly the overwrite the design prevents. Extended to both reviewer families via per-family run markers (`changeset-review-run`, `plan-review-run`) with distinct phase enums, and `security-review-classify --dir` was **promoted from documented fallback to the mandatory reduce on every run** — the opposite of the retirement its backlog entry had gated, because under this design the parent normally receives an acknowledgement, so a check that ran only "when the full report arrives" would silently retire the `capture-absent` detector. **The headline benefit is unproven and recorded as such**: measured **net ≈ zero and confounded**, because all five reviewers returned `findings` so all five reports were read anyway — n=1 worst case against Task 239's E3 baseline of 40–60k characters. **The most valuable finding was that a two-task security incident had no attacker.** The "unattributed forgery, observed twice, once pre-emptive" carried as High priority since Task 241 was **this repo's own test suite**: `run_hook` took an optional `$cwd` and, omitted, inherited the harness cwd inside the repo, so `find_git_root()` resolved the **real** scratch dir and `prove` wrote fixtures over real reports. Settled by one hash comparison — 91 bytes, sha256 `a1b2371f…dce934`, byte-identical to TC-H7's literal — after the owner challenged the threat model ("are we trying to run faster than the bear?"), which was correct: the residual attacker needs same-uid code execution, at which point they hold the source tree, `.git` hooks, `~/.ssh` and every token, so forging a developer-only verdict is a poor use of that access. **It was still live in a worse form** — TC-H1, TC-H3 and TC-H6 also ran without a cwd, and TC-H1's fixture is a *valid* `no findings` verdict, which under monotonic capture causes the genuine report to be **refused**; measured 55→58 log lines before the fix, 55→55 after, with all seven real reports verified intact and 110 `capture refused` lines showing monotonic capture had been absorbing the contamination all along. Fixed structurally (`isolated_repo()` default) so no test can reach the real scratch dir by forgetting an argument. **A design decision was withdrawn, not deferred**: D8's bounded read-back is un-implementable as specified — `c-design-plan.md:206` wants verdict-first, `cwf-agent-shared-rules.md:95` requires verdict-last, load-bearing for Task 162's classifier and last-block-wins — and that contradiction was readable at design time. **Two h-rollout checkboxes were left unticked with reasons attached** rather than smoothed: the security scan (reviewers returned `findings`, and the *code* was never agent-reviewed) and performance validation. **Both exec phases breached the review cap** (1331 then 1521 production lines vs 1000), so under the Task 223 contract docs were reviewed and code was **deferred**; a manual self-review closed the coverage gap but cannot close the independence gap, and this is the second consecutive task where the largest changesets get the least independent review — the cap is inverted with respect to risk. **A parallel-launch convention was violated and left uncorrected** (security launched alone, then the other four together). Owner-driven corrections shaped the shipped read rule: the exec skills now say **"dig into a report's detail only when there is a contradiction"** — two reviewers disagreeing, a finding contradicting the code or record, or a finding about to be rejected — with markdown-reader named as the navigation tool, because a report can legitimately contain a fenced `cwf-review` block that line-based tools mis-parse. Tests: nine cases added (TC-M1–M5 monotonic capture, TC-P1–P3 plan family, TC-H2b) plus a new `t/reviewer-report-contract.t` (TC-C1–C4); full suite **85 files, 1326 tests, PASS**; `cwf-manage validate` OK, no permission drift. Four backlog items filed, **one retired**, and all four entries the plan named as needing reconciliation were dispositioned — two amended in-task, the redaction spike marked RESOLVED–do-not-run, and the tool-grants entry left standing with a reason (its upward pressure is **dissolved**, since no grant was made). The plan family has never run live — its matcher is session-cached in `.claude/settings.json` — and is filed for a fresh session. Merge to main is human-only and outstanding.
+
+### Retired Backlog Items
+#### Reviewer writes its own report — review-report-write helper and two-line return contract
+
+Retired by Task 243. The goal was delivered; the three named deliverables were not built,
+because none was needed.
+
+**What was asked for**: a `review-report-write` helper under
+`.cwf/scripts/command-helpers/`, granted as `Bash(.cwf/scripts/command-helpers/review-report-write:*)`
+to all ten reviewer definitions, with each reviewer emitting its full report through the
+helper and returning a two-line shape (`disposition:` + `report: <path>`).
+
+**Why it was not built**: the `SubagentStop` hook already receives the reviewer's full
+report at stop time. Asking the reviewer to write it separately adds a script, a settings
+grant, and ten agent-contract rewrites to accomplish what an existing hook already does.
+
+**What was built instead**: capture-then-block re-emit (Alternative A). The hook captures
+the report and blocks; the reviewer's second message is a short acknowledgement, which is
+what reaches the parent.
+
+**The security outcome is better than the plan's.** This entry's own framing required
+widening tool grants before any narrowing could happen — five of the ten reviewers hold no
+`Bash` at all. Under Alternative A nothing widened: reviewers write nothing and gained no
+tools. The related "align reviewer tool grants within each MAP family" entry is left
+standing, with its contradiction against this one dissolved rather than resolved.
+
+**Not delivered**: the context saving this entry existed to produce is **unproven** — net
+≈ zero and confounded at n=1, because every reviewer returned `findings` and every report
+was read. Filed as a separate measurement item rather than claimed here.
+
 ## Task 242: simplicity reviewer questions the premise
 
 ### Status: Complete (2026-08-16)
