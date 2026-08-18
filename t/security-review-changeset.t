@@ -19,6 +19,7 @@ use FindBin;
 use Cwd qw(cwd);
 use POSIX ();
 use JSON::PP;
+use lib "$FindBin::Bin/../.cwf/lib";
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset";
 
@@ -138,6 +139,17 @@ END {
 # (stdout, stderr, exit). Any .out the helper reports is queued for cleanup.
 sub run_helper_raw {
     my ($cwd, @args) = @_;
+    return run_helper_binary($HELPER, $cwd, @args);
+}
+
+# Same as run_helper_raw, with the binary named explicitly. TC-244-3 uses it to
+# run the PRE-change helper fetched out of git — as an ARGUMENT rather than by
+# localising a package global: `local` is dynamic scoping and only makes sense
+# for a variable that already exists elsewhere, and $HELPER could stay `my`.
+# Threading it through keeps $HELPER a file lexical no other subtest can see
+# change underneath it.
+sub run_helper_binary {
+    my ($binary, $cwd, @args) = @_;
     $CAPTURE_SEQ++;
     my $stdout_file = "$CAPTURE_DIR/helper-stdout.$CAPTURE_SEQ";
     my $stderr_file = "$CAPTURE_DIR/helper-stderr.$CAPTURE_SEQ";
@@ -150,7 +162,7 @@ sub run_helper_raw {
         if ($pid == 0) {
             open(STDOUT, '>', $stdout_file) or POSIX::_exit(127);
             open(STDERR, '>', $stderr_file) or POSIX::_exit(127);
-            exec($HELPER, @args) or POSIX::_exit(127);
+            exec($binary, @args) or POSIX::_exit(127);
         }
         waitpid($pid, 0);
         $rc = $? >> 8;
@@ -2290,6 +2302,415 @@ subtest 'TC-11: unlink failure other than ENOENT is fatal, not silently swept' =
         is($rc1, 1, 'helper exits 1 rather than proceeding as if swept');
         like($err1, qr/cannot remove stale report/, 'stderr names the failure');
     }
+};
+
+# ===========================================================================
+# Task 244 — changeset reduction.
+#
+# The classifier itself is table-tested in t/changeset-reduction.t. What is
+# under test HERE is the wiring: that real git and filesystem facts reach that
+# classifier intact, and that its verdicts reach the artefact.
+# ===========================================================================
+
+# v2.1 file set, in letter order. expected_files() detects v2.1 by probing for
+# f-implementation-exec.md, so a fixture that omits it routes to v2.0 — where
+# `implementation-exec` is not a phase at all and no reduction can happen.
+my @WF_V21 = qw(
+    a-task-plan.md b-requirements-plan.md c-design-plan.md d-implementation-plan.md
+    e-testing-plan.md f-implementation-exec.md g-testing-exec.md h-rollout.md
+    i-maintenance.md j-retrospective.md
+);
+
+sub put {
+    my ($path, $text) = @_;
+    open my $fh, '>', $path or die "open $path: $!";
+    print $fh $text;
+    close $fh;
+}
+
+# Mirror what /cwf-new-task does: one commit creating every template. That is
+# what makes |L| == 1 for an untouched phase and |L| == 2 for a written one.
+sub seed_templates {
+    my ($repo, $task_dir) = @_;
+    put("$task_dir/$_", "# template $_\n") for grep { $_ ne 'a-task-plan.md' } @WF_V21;
+    git_in($repo, 'add', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '-m', 'templates');
+}
+
+# Author one phase in its own commit: created (seed) + authored (here) => |L|==2.
+sub author_wf {
+    my ($repo, $task_dir, $name, $body) = @_;
+    put("$task_dir/$name", $body // "# $name\n\nauthored body line\n");
+    git_in($repo, 'add', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '-m', "author $name");
+}
+
+# The leading block, taken from the opening marker to the closing one WITHOUT
+# filtering by prefix — a well-formedness assertion has to be able to see a line
+# that is not a comment line, which a `grep /^#/` would hide.
+sub block_of {
+    my ($stdout) = @_;
+    my $c = changeset_of($stdout);
+    return '' unless $c =~ /\A(\# changeset-reduction: v.*?^\# changeset-reduction: end$)/ms;
+    return $1;
+}
+
+sub touches {
+    my ($changeset, $name) = @_;
+    return scalar($changeset =~ m{^diff --git a/\S*\Q$name\E }m);
+}
+
+subtest 'TC-244-1: a phase written once is omitted and declared' => sub {
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md');
+    author_wf($repo, $task_dir, 'c-design-plan.md');
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=implementation-exec');
+    is($rc, 0, 'exit 0');
+    my $c = changeset_of($out);
+
+    ok(!touches($c, 'b-requirements-plan.md'), 'b- is absent from the diff');
+    ok(!touches($c, 'c-design-plan.md'),       'c- is absent from the diff');
+    like(block_of($out), qr/^# omitted b-requirements-plan\.md unchanged-since [0-9a-f]{40}$/m,
+         'and the block declares it by name, with its review point');
+    like($err, qr/reduced 2 wf files/, 'the stderr summary states the narrowing');
+
+    # The bound: only earlier-lettered files of THIS task are omittable.
+    ok(touches($c, 'f-implementation-exec.md'), 'the current phase is still supplied');
+    ok(touches($c, 'g-testing-exec.md'),        'a later phase is still supplied');
+};
+
+subtest 'TC-244-2: a phase changed after its authoring commit is supplied from W(f)' => sub {
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md', "# b\n\nORIGINAL\n");
+    my $w = git_capture($repo, 'rev-parse', 'HEAD');
+    author_wf($repo, $task_dir, 'b-requirements-plan.md', "# b\n\nORIGINAL\nLATER EDIT\n");
+
+    my ($out) = run_helper($repo, '--wf-step=implementation-exec');
+    my $c = changeset_of($out);
+
+    ok(touches($c, 'b-requirements-plan.md'), 'b- is supplied');
+    like(block_of($out), qr/^# supplied b-requirements-plan\.md changed-after \Q$w\E$/m,
+         'anchored at the authoring commit, not at the latest one');
+    like($c, qr/^\+LATER EDIT$/m, 'the unreviewed part is in the diff');
+    unlike($c, qr/^\+ORIGINAL$/m, 'the already-reviewed part is not');
+};
+
+subtest 'TC-244-3: the non-workflow portion is byte-identical to the pre-change helper' => sub {
+    # An unstated golden is not a test: fetch the pre-change helper from git
+    # rather than describing what it used to emit.
+    # NOT `HEAD:<path>` — once this change is committed, that IS the changed
+    # helper and the test would compare a run against itself and pass while
+    # proving nothing. Walk the helper's own history for the newest revision
+    # that predates the reduction. Self-maintaining: no sha to update, and it
+    # keeps working as later commits touch the helper.
+    my $repo_root = "$FindBin::Bin/..";
+    my $path = '.cwf/scripts/command-helpers/security-review-changeset';
+    my $prev;
+    for my $sha (split /\n/, git_capture($repo_root, 'log', '--format=%H', '--', $path)) {
+        my $blob = git_capture($repo_root, 'show', "$sha:$path");
+        next if $blob =~ /ChangesetReduction/;
+        $prev = $blob;
+        last;
+    }
+    plan skip_all => 'no pre-reduction revision of the helper in history'
+        unless defined $prev && length $prev > 1000;
+
+    # The helper does `use lib "$FindBin::Bin/../../lib"`, so it only runs from
+    # a <root>/scripts/command-helpers/ shape. Build that shape and point its
+    # lib at the real one — dropping the old binary in a flat tempdir would
+    # make it die on `use CWF::Common`, and a helper that dies produces an
+    # empty changeset that would compare equal to anything.
+    my $root = "$CAPTURE_DIR/oldhelper";
+    make_path("$root/scripts/command-helpers");
+    symlink "$FindBin::Bin/../.cwf/lib", "$root/lib" unless -e "$root/lib";
+    my $old = "$root/scripts/command-helpers/security-review-changeset";
+    put($old, $prev);
+    chmod 0700, $old;
+
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md');
+    make_path("$repo/src");
+    put("$repo/src/app.pl", "print 1;\n" x 20);
+    git_in($repo, 'add', 'src');
+    git_in($repo, 'commit', '-q', '-m', 'src');
+
+    # Both helpers write to the SAME .out path, so the new artefact must be
+    # read before the old run overwrites it.
+    my ($new_out, $new_err) = run_helper($repo, '--wf-step=implementation-exec');
+    my $new_c = changeset_of($new_out);
+
+    my ($o, $old_err, $rc) =
+        run_helper_binary($old, $repo, '--wf-step=implementation-exec');
+    my $old_c = changeset_of($o);
+    # Sanity: the two runs really do differ over the task prose, so the
+    # equality assertion below is not comparing a run against itself.
+    ok(touches($old_c, 'b-requirements-plan.md'),  'the pre-change helper shipped b-');
+    ok(!touches($new_c, 'b-requirements-plan.md'), 'the current one does not');
+
+    # Everything outside the task directory must be untouched, byte for byte.
+    my $strip = sub {
+        my ($t) = @_;
+        my @keep;
+        my $on = 0;
+        for my $line (split /\n/, $t, -1) {
+            $on = ($line !~ m{^diff --git a/implementation-guide/}) if $line =~ /^diff --git /;
+            next if $line =~ /^# /;
+            push @keep, $line if $on;
+        }
+        return join "\n", @keep;
+    };
+    is($strip->($new_c), $strip->($old_c), 'production portion unchanged');
+
+    # NFR5: the cap must not be able to move in either direction. The
+    # production count runs over the UNREDUCED file set for exactly this
+    # reason, so both helpers must report the same figure.
+    my ($new_p) = $new_err =~ /\((\d+) production\)/;
+    my ($old_p) = $old_err =~ /\((\d+) production\)/;
+    is($new_p, $old_p, "production count unchanged ($new_p)");
+};
+
+subtest 'TC-244-4: line count, production count and exit code survive a reduction' => sub {
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    # The config file itself is not markdown, so it would otherwise be the one
+    # production line in an all-prose changeset; discount it so the assertion
+    # below is about the reduction and nothing else.
+    put("$repo/implementation-guide/cwf-project.json",
+        cfg_basepath(base_path => 'implementation-guide',
+                     exclude   => ['implementation-guide/cwf-project.json']));
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md', "# b\n" . ("body\n" x 200));
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=implementation-exec');
+    is($rc, 0, 'exit 0');
+
+    my $p = out_path($out);
+    open my $fh, '<:raw', $p or die;
+    my $bytes = do { local $/; <$fh> };
+    close $fh;
+    my $wc = ($bytes =~ tr/\n//);
+    is(confirm_count($out), $wc, 'the reported count still equals wc -l of the file');
+
+    # The 200-line b- body is omitted from the diff but must still be counted
+    # the same way it was before: the production count runs over the unreduced
+    # set, and task markdown under base-path is discounted (Task 223).
+    my ($prod) = $err =~ /\((\d+) production\)/;
+    is($prod, 0, 'task markdown still contributes no production lines');
+};
+
+subtest 'TC-244-5: the doc-scoped artefact omits the same set and carries the block' => sub {
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    put("$repo/implementation-guide/cwf-project.json",
+        cfg_basepath(base_path => 'implementation-guide'));
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md');
+    make_path("$repo/src");
+    write_script("$repo/src/big.pl", 60);
+    git_in($repo, 'add', 'src');
+    git_in($repo, 'commit', '-q', '-m', 'big');
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=implementation-exec', '--max-lines=10');
+    is($rc, 2, 'cap breached on the code portion');
+    my $doc = doc_changeset_of($out);
+    ok(length $doc, 'a doc-scoped artefact was written');
+    like($doc, qr/^# changeset-reduction: v1 /m, 'it carries the block');
+    unlike($doc, qr{^diff --git a/\S*b-requirements-plan\.md }m, 'and omits the same file');
+};
+
+subtest 'TC-244-6: a symlinked and a deleted candidate both reach the block' => sub {
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+
+    # Move the anchor to the template commit, so the candidates EXIST at the
+    # anchor. A file created and deleted entirely after the anchor is simply
+    # not in the changeset — there is nothing for the reduction to say about it.
+    my $base = git_capture($repo, 'rev-parse', 'HEAD');
+    put("$task_dir/a-task-plan.md",
+        "# Plan\n\n## Task Reference\n- **Baseline Commit**: $base\n- **Template Version**: 2.1\n");
+    git_in($repo, 'add', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '-m', 'anchor at templates');
+
+    author_wf($repo, $task_dir, 'b-requirements-plan.md');
+    author_wf($repo, $task_dir, 'c-design-plan.md');
+
+    # c- becomes a symlink; d- (a seeded template) is deleted from the tree.
+    unlink "$task_dir/c-design-plan.md";
+    symlink 'b-requirements-plan.md', "$task_dir/c-design-plan.md"
+        or plan skip_all => 'symlink unsupported here';
+    unlink "$task_dir/d-implementation-plan.md";
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=implementation-exec');
+    is($rc, 0, 'exit 0');
+    my $b = block_of($out);
+    like($b, qr/^# supplied c-design-plan\.md not-regular-file$/m, 'symlink is supplied');
+    like($b, qr/^# supplied d-implementation-plan\.md deleted$/m,  'deletion is supplied');
+    unlike($b, qr/^# omitted (?:c-design|d-implementation)/m, 'neither is omitted');
+};
+
+subtest 'TC-244-7: the -z log parser survives awkward paths in the task directory' => sub {
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md');
+
+    # A sibling file whose name contains a newline, committed inside the task
+    # directory so it lands in the same `git log --name-only -z` stream that
+    # produces the candidates' commit lists.
+    my $weird = "$task_dir/we\nird.md";
+    my $ok = eval { put($weird, "x\n"); 1 };
+    plan skip_all => 'filesystem rejects a newline in a filename' unless $ok;
+    git_in($repo, 'add', '-A', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '-m', 'weird');
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=implementation-exec');
+    is($rc, 0, 'the parser does not derail');
+    like(block_of($out), qr/^# omitted b-requirements-plan\.md unchanged-since [0-9a-f]{40}$/m,
+         'and still classifies its neighbours correctly');
+    # Every block line stays a comment line — a newline-bearing path can never
+    # open a second, forged record line.
+    is(scalar(grep { !/^#/ } split /\n/, block_of($out)), 0, 'block stays well-formed');
+};
+
+subtest 'TC-244-8: the review point may predate the diff anchor' => sub {
+    # This is what reading history UNBOUNDED buys, and it is checkable: a file
+    # authored BEFORE the anchor and drifted after it must still be anchored at
+    # its own authoring commit. A `<anchor>..HEAD` read cannot name that commit
+    # at all — it would see one commit, call the file never-authored, and ship
+    # the whole file from the anchor.
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md', "# b\n\nORIGINAL\n");
+    my $w = git_capture($repo, 'rev-parse', 'HEAD');
+
+    # Anchor sits here — after b- was authored and reviewed.
+    put("$task_dir/a-task-plan.md",
+        "# Plan\n\n## Task Reference\n- **Baseline Commit**: $w\n- **Template Version**: 2.1\n");
+    git_in($repo, 'add', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '-m', 'advance baseline');
+
+    author_wf($repo, $task_dir, 'b-requirements-plan.md', "# b\n\nORIGINAL\nLATER EDIT\n");
+
+    my ($out, $err) = run_helper($repo, '--wf-step=implementation-exec');
+    like($err, qr/anchor=\Q${\ substr($w, 0, 7) }\E/, 'the advanced anchor is in force');
+    like(block_of($out), qr/^\# supplied b-requirements-plan\.md changed-after \Q$w\E$/m,
+         'the review point is the pre-anchor authoring commit');
+    my $c = changeset_of($out);
+    like($c, qr/^\+LATER EDIT$/m, 'the drift is supplied');
+    unlike($c, qr/^\+ORIGINAL$/m, 'the reviewed part is not re-shipped');
+};
+
+subtest 'TC-C2: the working-tree probe runs before `git add -N`' => sub {
+    # e- TC-C2. The ordering is observable exactly here: `git add -N` makes an
+    # untracked file look tracked-and-modified, so a probe running after it
+    # would report `uncommitted-modification` for a candidate that is in fact
+    # `untracked`. Both are supplied, so this cannot be caught by looking at
+    # the diff — only the block records which one the collector saw.
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    unlink "$task_dir/c-design-plan.md";
+    git_in($repo, 'rm', '-q', '--cached', 'implementation-guide/1-feature-fix-thing/c-design-plan.md');
+    git_in($repo, 'commit', '-q', '-m', 'untrack c-');
+    put("$task_dir/c-design-plan.md", "# c\n\nuntracked again\n");
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=implementation-exec');
+    is($rc, 0, 'exit 0');
+    like(block_of($out), qr/^\# supplied c-design-plan\.md untracked$/m,
+         'reported untracked, not uncommitted-modification');
+};
+
+subtest 'TC-244-9b: an unknown task type falls back and cannot widen the omitted set' => sub {
+    # e- TC-244-9. get_workflow_files returns the `feature` list for an
+    # unrecognised type rather than nothing, so an earlier draft's "unknown
+    # type => no candidates" fail-safe rested on an unreachable branch. The
+    # true direction: a wrong type can only widen the CANDIDATE list, and every
+    # widened name still has to appear in the changeset and pass all seven
+    # guards. `discovery` has no h-rollout.md; `feature` does.
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'discovery');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md');
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=implementation-exec');
+    is($rc, 0, 'exit 0');
+    like(block_of($out), qr/^\# omitted b-requirements-plan\.md unchanged-since /m,
+         'a type outside the fixture default still classifies its own files');
+    unlike(block_of($out), qr/h-rollout\.md/, 'and no later-lettered file enters the set');
+};
+
+subtest 'TC-244-14: a file changed BY a merge commit is not omitted' => sub {
+    # Every other TC-244 fixture builds linear history, so nothing exercised
+    # merge diff emission. `git log --name-only` emits no paths at all for a
+    # merge by default, and --full-history does not change that (it governs
+    # history simplification, not merge diffs). Without
+    # --diff-merges=first-parent, a file whose content arrives IN the merge —
+    # present in neither parent — keeps |L| == 2 and a clean tree, and is
+    # OMITTED with content no review has seen.
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md', "# b\n\nREVIEWED\n");
+
+    git_in($repo, 'checkout', '-q', '-b', 'side');
+    put("$task_dir/c-design-plan.md", "# c\n\nside\n");
+    git_in($repo, 'add', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '-m', 'side');
+    git_in($repo, 'checkout', '-q', $branch);
+    put("$task_dir/d-implementation-plan.md", "# d\n\nmain\n");
+    git_in($repo, 'add', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '-m', 'main');
+    plan skip_all => 'merge unavailable in fixture'
+        if git_in($repo, 'merge', '-q', '--no-ff', 'side', '-m', 'merge') != 0;
+
+    # The evil bit: amend the merge so it also changes b-, which neither parent
+    # touched after its authoring commit.
+    put("$task_dir/b-requirements-plan.md", "# b\n\nREVIEWED\nSMUGGLED\n");
+    git_in($repo, 'add', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '--amend', '--no-edit');
+
+    my ($out) = run_helper($repo, '--wf-step=implementation-exec');
+    unlike(block_of($out), qr/^\# omitted b-requirements-plan\.md/m,
+           'b- is NOT omitted');
+    like(changeset_of($out), qr/^\+SMUGGLED$/m,
+         'and the smuggled line reaches the reviewer');
+};
+
+subtest 'TC-244-9: an unreadable history supplies everything (collector unit)' => sub {
+    # At the collector level, not end-to-end: c- ruled a corrupt object store
+    # untestable, which is exactly why the classifier was made pure.
+    require CWF::ChangesetReduction;
+    my @r = CWF::ChangesetReduction::classify_wf_files(
+        history    => { ok => 0, commits => {} },
+        state      => { kind => { 'd/b.md' => 'regular' }, dirty => {}, untracked => {} },
+        candidates => ['d/b.md'],
+    );
+    is($r[0]{verdict}, 'supplied', 'supplied');
+    is($r[0]{reason_code}, 'unresolvable-history', 'and says why');
+};
+
+subtest 'TC-244-10: a task type without the phase reduces nothing' => sub {
+    # `rollout` is not in the BUGFIX file set, so "strictly earlier" is
+    # undefined — the helper must fall back to the unreduced changeset rather
+    # than guess which phases were reviewed.
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'bugfix');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'c-design-plan.md');
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=rollout');
+    is($rc, 0, 'exit 0');
+    ok(touches(changeset_of($out), 'c-design-plan.md'), 'nothing omitted');
+    unlike($err, qr/reduced \d+ wf files/, 'and the summary claims no narrowing');
+};
+
+subtest 'TC-244-11: an uncommitted modification is supplied from the review point' => sub {
+    my ($repo, $main, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__', type => 'feature');
+    seed_templates($repo, $task_dir);
+    author_wf($repo, $task_dir, 'b-requirements-plan.md', "# b\n\nCOMMITTED\n");
+    put("$task_dir/b-requirements-plan.md", "# b\n\nCOMMITTED\nUNCOMMITTED\n");
+
+    my ($out) = run_helper($repo, '--wf-step=implementation-exec');
+    like(block_of($out), qr/^# supplied b-requirements-plan\.md uncommitted-modification /m,
+         'declared as drift, not omitted');
+    like(changeset_of($out), qr/^\+UNCOMMITTED$/m, 'and the new content is in the diff');
 };
 
 done_testing();

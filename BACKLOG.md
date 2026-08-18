@@ -2,6 +2,84 @@
 
 Future tasks and improvements for the Coding with Files system.
 
+## Task: Bind changeset reduction to reviewed CONTENT, not to a commit count
+
+### Task-Type: feature
+### Priority: Low
+### Status: Follow-up from Task 244
+### Identified in: Task 244 f-implementation-exec.md (security + robustness changeset reviewers, independently)
+
+**Priority corrected from High at Task 244's retrospective.** The original entry adopted
+the reviewers' threat framing without weighing the blast radius in this repo. See
+"Proportion" at the end of this item — the realistic consequence is one planning document
+not re-read during an exec review, not content reaching `main` unreviewed.
+
+Task 244 omits an earlier-phase workflow file from an exec changeset when its full commit
+list has exactly two entries and the tree is clean (`|L(f)| == 2`). That counts **commits**;
+nothing binds the omission to the bytes a review actually consumed. Any history rewrite that
+preserves the count replaces reviewed content with unreviewed content and the file is still
+omitted. Three instances of one defect:
+
+1. **`git commit --amend`** on the authoring commit. Recorded as a Known Gap in Task 244's
+   `d-implementation-plan.md`; `|L|` stays 2 with a clean tree.
+2. **Interactive rebase** — same shape, same reason.
+3. **A merge commit that changes a file neither parent changed.** `git log --name-only`
+   emits no paths for a merge by default, and `--full-history` governs simplification, not
+   merge diff emission. **This one is CLOSED** in Task 244 by
+   `--diff-merges=first-parent` (verified on a fixture: without it the smuggled line is
+   omitted; with it `|L|` becomes 3 and the file is supplied). Ordinary conflict resolution
+   was never affected — both parents touch the file, so `|L| >= 3` regardless.
+
+The task-end squash is safe: `|L|` collapses to 1, so `never-authored` supplies the file.
+The exposure is **mid-task history rewriting**, which is routine.
+
+Fix direction: record the reviewed blob sha at review time and compare *that*, rather than
+counting commits. That is the "recorded review marker" Task 244's `b-requirements-plan.md`
+rejected as new state — the trade should be revisited now that the count-based proxy has
+three demonstrated instances rather than one hypothesised one.
+
+### Proportion
+
+The sentence that used to stand here — "a review-evasion vector whose failure mode is
+content reaching `main` that no reviewer ever saw" — is the reviewers' framing, and it
+does not survive contact with what is actually omittable:
+
+- The omittable set is `a-`–`e-` **markdown in one task directory**. No code can ever be
+  omitted; Task 244's `g-` measured production lines as byte-identical either side.
+- Anyone able to rewrite this repo's commits can edit `security-review-changeset` itself,
+  so the mechanism defends against nobody it does not already trust.
+- The realistic consequence is one planning document not re-read during an exec review.
+
+Worth fixing when the reduction is next touched — recording the reviewed blob sha is
+cheap once the caller already collects history — but not worth a task of its own ahead of
+work with a user-visible effect.
+
+## Task: Teach the exec SKILLs the third `security-review-classify` line shape
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Follow-up from Task 244
+### Identified in: Task 244 f-implementation-exec.md (misalignment + improvements changeset reviewers)
+
+Task 244 added a third stdout line shape to `security-review-classify` discovery mode:
+`reduction: present | absent | unreadable`. Both
+`.claude/skills/cwf-implementation-exec/SKILL.md` and
+`.claude/skills/cwf-testing-exec/SKILL.md` still state "The two rules above cover the two
+line shapes the helper emits", and instruct the agent to map each `<reviewer>:` prefix to a
+review heading — which `reduction:` matches in shape but has no heading for, and which the
+catch-all would then record as `error`.
+
+The helper's own `# Output:` block and `.cwf/docs/skills/security-review.md` were both
+updated in Task 244 (the doc carries the full act-on-it contract), so a reader who follows
+the pointer is correct today. What is missing is the instruction in the two SKILL bodies
+themselves.
+
+**Not done in Task 244 because `.claude/skills/` is a read-only mount in that session's
+sandbox** — the edit could not be made, not deferred by choice. It needs one sentence in
+each SKILL naming the third shape and pointing at `security-review.md` § "Changeset
+reduction". Both files are hash-recorded, so the same commit must refresh
+`script-hashes.json`.
+
 ## Task: Fresh-session exec-review-redaction spike and gated --dir retirement
 
 ### Task-Type: discovery
@@ -4228,16 +4306,65 @@ next one may not add a boundary check.
 Check the other `--format=json` emitters in `.cwf/scripts/command-helpers/` for the same
 hand-rolled pattern while there.
 
-## Task: Reviewer token cost has crept up — exec changesets are ~87% the task's own wf documents
+## Task: Audit reviewer instruction growth for re-statement
 
 ### Task-Type: discovery
-### Priority: High
-### Identified in: Task 242
+### Priority: Medium
+### Status: Follow-up from Task 244 (lever 3 of a retired parent item)
+### Identified in: Task 242, carried through Task 244's retrospective
 
-Observed while running Task 242's reviews, and prompted by the owner comparing this repo
-against a project running an older CwF (`lensman`), whose reviewers cost noticeably less.
+Lever 3 of the retired "Reviewer token cost has crept up" item. Task 244 took levers 1
+and 2 and discharged lever 4 into its maintenance phase; this is the one lever with
+nothing recorded against it, and `a-task-plan.md` promised it would be re-seeded rather
+than retired silently with its parent.
 
-## Measurements
+Instruction surface has grown against an older CwF install: `plan-review.md` 88 → 165,
+`security-review.md` 260 → 317, `cwf-agent-shared-rules.md` 83 → 109, `alignment-review.md`
+absent → 304, skills docs total 1,196 → 1,675. Agent bodies are **not** the driver (513 →
+570 across the same ten agents).
+
+Task 242 removed one restated rule from an agent body after two reviewers flagged it; the
+same pattern likely exists elsewhere. `BACKLOG.md` already carries a separate item to
+hoist duplicated agent-body text into shared-rules — check for overlap before starting.
+
+Note the confound stated in the parent item: here the reviewers review CwF's own reviewer
+documentation, so some amplification is local rather than universal.
+
+## Task: Pin the single-commit template copy that changeset reduction depends on
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Follow-up from Task 244
+### Identified in: Task 244 i-maintenance.md
+
+Task 244's `|L(f)| == 2` rule reads as "created by the template copy, authored once". That
+holds only because `/cwf-new-task` copies all ten a–j templates in a **single** commit,
+making `L[0]` content-free. If `task-workflow create` is ever changed to commit templates
+separately, or a task's files come to be created across more than one commit, `L[0]` stops
+being content-free and the count no longer means what the rule assumes — earlier-phase
+files would then be supplied when they should be omitted (fail-safe, but the feature
+quietly stops working).
+
+Nothing enforces the invariant and no test spans both files. Wanted: one integration test
+that creates a task via the real helper and asserts the template copy lands in exactly one
+commit, referencing the rule it protects.
+
+Fail direction is safe, so this is Medium: the cost of the invariant breaking is a lost
+optimisation, not a lost review.
+
+## Retired: Reviewer token cost has crept up — exec changesets are ~87% the task's own wf documents
+
+**Retired by Task 244 (2026-08-18).** Lever 1 built and measured: earlier-phase wf prose in
+an exec changeset fell 1802 → 19 lines (−98.9%) against a 60% bar, total changeset 4424 →
+2283 lines (−48.4%), with production lines unchanged at 855. Lever 2 (per-lens payload)
+deferred as unnecessary once lever 1 cleared the bar alone; the reversal is one line. Lever
+3 re-seeded above. Lever 4 (alignment-set cost vs yield) discharged as a standing
+measurement in Task 244's `i-maintenance.md` rather than as build work.
+
+Original text retained below for the measurements, which are the baseline any future
+comparison is made against.
+
+### Measurements
 
 **Changeset composition — the dominant driver.** Task 242's `testing-exec` changeset was
 **2,155 lines across 11 files, of which 271 were production**. Seven of the eleven were the
@@ -4272,21 +4399,21 @@ Misalignment was the most expensive reviewer in the MAP.
 Agent bodies are **not** the driver: 513 lines total in the older install versus 570 here,
 and the ten agents are the same ten.
 
-## The mechanism
+### The mechanism
 
 It is a feedback loop, not a one-off regression. Reviewers ask for more recorded rationale →
 wf files grow → the exec changeset grows → the next phase's reviewers read more → they ask
 for more. Task 242 is a live instance: its `f-` record is long because it documents every
 reviewer adjudication, and `g-`'s changeset then included that record in full.
 
-## Confound, stated
+### Confound, stated
 
 The comparison project is a different codebase. Here the reviewers review CwF's own reviewer
 documentation, in the repo where the alignment corpus is native, so some amplification is
 local rather than universal. The two structural drivers — changeset composition and
 instruction growth — are not local.
 
-## Candidate levers, cheapest first
+### Candidate levers, cheapest first
 
 1. **Exclude already-reviewed earlier-phase wf files from exec changesets.** The plan MAP has
    already reviewed `a-`/`b-`/`c-`/`d-`/`e-`. An exec changeset arguably needs the production

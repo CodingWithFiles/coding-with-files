@@ -211,9 +211,14 @@ sub block {
     writef("$dir/security-review-output-testing-exec.out",             block('findings'));
     writef("$dir/security-review-changeset-implementation-exec.out",   block('findings'));
     my ($out) = discover($dir, 'implementation-exec');
+    # Task 244 appends a `reduction:` line. This fixture's changeset artefact is
+    # non-empty and carries no reduction block, so `absent` is the correct
+    # report — the -changeset- file still contributes no CLASSIFICATION line,
+    # which is what this case is about.
     is($out,
-       "best-practice: findings\nimprovements: error\nsecurity: no findings\n",
-       'TC-D2: other-phase and -changeset- files contribute nothing');
+       "best-practice: findings\nimprovements: error\nsecurity: no findings\n"
+       . "reduction: absent\n",
+       'TC-D2: other-phase and -changeset- files contribute no classification line');
 }
 
 # ----- TC-D3: zero matches — no classification lines, stderr warning, exit 0 -
@@ -422,6 +427,87 @@ sub run_argv {
               'TC-17: every expected reviewer is reported missing, not silently dropped');
     unlike($o, qr/^\S+: (?:no findings|findings|error)$/m,
            'TC-17: no classification lines invented for reports that could not be read');
+}
+
+# ----- TC-244-13: the reduction block is detected, or its absence reported --
+# Task 244. The changeset handed to the reviewers may omit earlier-phase
+# workflow files, and the block at its head is the only evidence the reduction
+# ran. An absent block on a NON-EMPTY changeset means the reviewers saw the
+# unreduced changeset — coverage is fine, the cross-phase consistency answer is
+# not. This detector lives here, in the one helper that runs exactly once per
+# REDUCE, rather than in session-cached SKILL prose.
+{
+    my $mk = sub {
+        my ($body) = @_;
+        my $dir = tempdir(CLEANUP => 1);
+        writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
+        writef("$dir/security-review-changeset-implementation-exec.out", $body) if defined $body;
+        return $dir;
+    };
+
+    my $diff = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1 @@\n+x\n";
+
+    my ($o) = discover($mk->("# changeset-reduction: v1 d\n# changeset-reduction: end\n$diff"),
+                       'implementation-exec', 'security');
+    like($o, qr/^reduction: present$/m, 'TC-244-13: a block present is reported present');
+
+    ($o) = discover($mk->($diff), 'implementation-exec', 'security');
+    like($o, qr/^reduction: absent$/m,
+         'TC-244-13: a non-empty changeset with no block is reported absent');
+
+    # No artefact, or an empty one: nothing to describe, so no line at all.
+    # Printing one unconditionally would change stdout for every caller that
+    # never had a changeset — six existing cases assert exactly that.
+    ($o) = discover($mk->(''), 'implementation-exec', 'security');
+    unlike($o, qr/^reduction:/m, 'TC-244-13: an empty changeset says nothing');
+
+    ($o) = discover($mk->(undef), 'implementation-exec', 'security');
+    unlike($o, qr/^reduction:/m, 'TC-244-13: an absent artefact says nothing');
+
+    # A marker anywhere but the head is not a block. Position is part of the
+    # contract; matching anywhere would rest on the incidental fact that a
+    # unified diff cannot put a '#' at column 0.
+    ($o) = discover($mk->("$diff# changeset-reduction: v1 d\n"),
+                    'implementation-exec', 'security');
+    like($o, qr/^reduction: absent$/m, 'TC-244-13: the marker must be at the head');
+
+    # An unreadable artefact must NOT degrade to the one state that prints
+    # nothing — that would make a planted symlink remove the disclosure.
+    SKIP: {
+        skip 'running as root: chmod 0 does not deny read', 1 if $> == 0;
+        my $d = $mk->($diff);
+        chmod 0, "$d/security-review-changeset-implementation-exec.out";
+        my ($u) = discover($d, 'implementation-exec', 'security');
+        chmod 0600, "$d/security-review-changeset-implementation-exec.out";
+        like($u, qr/^reduction: unreadable$/m,
+             'TC-244-13: an unreadable artefact escalates rather than vanishing');
+    }
+
+    # A DANGLING symlink is the case `-e` alone misses: -e follows symlinks, so
+    # a missing target fails it, the loop falls through, and the state becomes
+    # the one that prints nothing. The chmod-0 row above never reaches this
+    # branch, because that file exists.
+    {
+        my $d = $mk->(undef);
+        symlink "$d/nonexistent-target",
+                "$d/security-review-changeset-implementation-exec.out"
+            or skip_dangling();
+        my ($s) = discover($d, 'implementation-exec', 'security');
+        like($s, qr/^reduction: unreadable$/m,
+             'TC-244-13: a dangling symlink is reported, not silently skipped');
+    }
+    sub skip_dangling { }
+
+    # Over-cap: the reviewers are handed the doc-scoped artefact, so THAT is the
+    # file to inspect. Reporting on the primary would describe a file nobody read.
+    my $dir = tempdir(CLEANUP => 1);
+    writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
+    writef("$dir/security-review-changeset-implementation-exec.out", $diff);
+    writef("$dir/security-review-changeset-implementation-exec-docs.out",
+           "# changeset-reduction: v1 d\n# changeset-reduction: end\n$diff");
+    ($o) = discover($dir, 'implementation-exec', 'security');
+    like($o, qr/^reduction: present$/m,
+         'TC-244-13: on an over-cap run the doc-scoped artefact is the one inspected');
 }
 
 done_testing();

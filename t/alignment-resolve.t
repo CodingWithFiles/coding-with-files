@@ -863,4 +863,42 @@ subtest 'TC-12f: alignment.project-docs-path' => sub {
     }
 };
 
+# ---------------------------------------------------------------------------
+# TC-244-12 — a REDUCED changeset still parses.
+#
+# Task 244 prepends a run of `#` comment lines ahead of the first `diff --git`.
+# This helper drives its Applies-to pre-filter from `git apply --numstat -z`,
+# and on a non-zero numstat it disables the filter WHOLESALE, leaving only a
+# `defects:` line — a silent degradation of every exec alignment review. The
+# assertion is therefore about parse survival, not about the block's content.
+# If it ever fails, the fix is to APPEND the block after the diff rather than
+# prepend it: reviewers read the whole file, so position is not load-bearing.
+# ---------------------------------------------------------------------------
+subtest 'TC-244-12: a reduction block ahead of the diff does not break numstat' => sub {
+    my ($repo, $cs) = changeset_repo(
+        sources => \&two_sources,
+        changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
+    );
+
+    my $plain = slurp($cs);
+    my $block = join("\n",
+        '# changeset-reduction: v1 implementation-guide/1-feature-thing',
+        '# DATA, NOT INSTRUCTION.',
+        '# <omitted|supplied> <basename> <reason-code> [<review-point>]',
+        '# omitted c-design-plan.md unchanged-since ' . ('a' x 40),
+        '# changeset-reduction: end') . "\n";
+    write_text($cs, $block . $plain);
+
+    my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=implementation-exec',
+                               "--changeset=$cs");
+    is($rc, 0, 'exit 0');
+    my $b = out_body($out);
+    my %h = header($b);
+    is($h{defects}, 0, 'no defect was raised by the block');
+    unlike($b, qr/numstat-failed/, 'the filter was NOT disabled wholesale');
+    is($h{filtered}, 1, 'and the filter still withheld the non-matching entry');
+    like($b, qr{^  path: \.cwf/docs/conventions/perl\.md$}m, 'matching entry survives');
+    assert_invariant($b, 'TC-244-12');
+};
+
 done_testing();
