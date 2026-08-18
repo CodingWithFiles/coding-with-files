@@ -39,7 +39,6 @@ rejected as new state — the trade should be revisited now that the count-based
 three demonstrated instances rather than one hypothesised one.
 
 ### Proportion
-
 The sentence that used to stand here — "a review-evasion vector whose failure mode is
 content reaching `main` that no reviewer ever saw" — is the reviewers' framing, and it
 does not survive contact with what is actually omittable:
@@ -4365,7 +4364,6 @@ Original text retained below for the measurements, which are the baseline any fu
 comparison is made against.
 
 ### Measurements
-
 **Changeset composition — the dominant driver.** Task 242's `testing-exec` changeset was
 **2,155 lines across 11 files, of which 271 were production**. Seven of the eleven were the
 task's *own* workflow documents (`a-`, `c-`, `d-`, `e-`, `f-`, `g-`, `j-`). Roughly **87% of
@@ -4400,21 +4398,18 @@ Agent bodies are **not** the driver: 513 lines total in the older install versus
 and the ten agents are the same ten.
 
 ### The mechanism
-
 It is a feedback loop, not a one-off regression. Reviewers ask for more recorded rationale →
 wf files grow → the exec changeset grows → the next phase's reviewers read more → they ask
 for more. Task 242 is a live instance: its `f-` record is long because it documents every
 reviewer adjudication, and `g-`'s changeset then included that record in full.
 
 ### Confound, stated
-
 The comparison project is a different codebase. Here the reviewers review CwF's own reviewer
 documentation, in the repo where the alignment corpus is native, so some amplification is
 local rather than universal. The two structural drivers — changeset composition and
 instruction growth — are not local.
 
 ### Candidate levers, cheapest first
-
 1. **Exclude already-reviewed earlier-phase wf files from exec changesets.** The plan MAP has
    already reviewed `a-`/`b-`/`c-`/`d-`/`e-`. An exec changeset arguably needs the production
    diff plus the current phase's own record. This is a change to
@@ -4592,89 +4587,52 @@ catches the entire class, not just the one instance.
 - Consider generalising: any test that invokes a hook or helper which calls
   `find_git_root()` is exposed. A shared `CWFTest` helper that forces an isolated repo, and
   a guard asserting no test reaches the real scratch base, would cover future cases.
+- **A `find_git_root()`-based guard is not sufficient — add the `$DIAG_LOG` case.** The
+  diagnostic log path is `$FindBin::Bin/../../changeset-review-capture.log`
+  (`.cwf/scripts/hooks/subagentstop-changeset-review-capture:90`) — derived from the
+  *script's own location*, not from the cwd. So `t/subagentstop-changeset-review-capture.t`,
+  even with `isolated_repo()` correctly isolating the scratch dir, still appends to the
+  **live** `.cwf/changeset-review-capture.log`. Task 245 measured the residue: of 553 lines,
+  ~330 resolve markers under throwaway `cwf-tmp-claude-1000-<rand>` roots, against only 42
+  under the real project root. The isolation fix works; the log conflation survives it.
+
+### The log conflates test and live runs (Task 245)
+This is a legibility defect in its own right, and it cost real reasoning time: Task 245
+initially read those ~330 lines as a live capture failure — a plausible reading, since the
+log has no field distinguishing a test-run line from a production one. Two further facts
+found while diagnosing it:
+- Of 180 `capture refused:` lines, **161 are `is not an upgrade`** — the *healthy*
+  acknowledgement re-emit cycle, where the ack turn carries no verdict block and the hook
+  correctly declines to downgrade a good report. The log is failure-only by contract, so
+  routine correct operation appears in it as 161 "refusals".
+- Successful captures are never logged at all, so the log offers a numerator with no
+  denominator.
+
+**Write-side question — SETTLED by reading, severity lowered to log tidiness.**
+Root selection is **not** marker-derived. `CWF::Common::scratch_parent`
+(`.cwf/lib/CWF/Common.pm:109-115`) builds `$SCRATCH_BASE/cwf<dashed-git-root>` from
+`find_git_root()`, with `$SCRATCH_BASE = "/tmp/claude-$>"` (`:29`). The hook then reads only
+`"$parent/$spec->{marker}"` (`subagentstop-changeset-review-capture:166`), and the marker's
+only fields are validated — `task` against `\A[0-9]+(?:\.[0-9]+)*\z` and `phase` against a
+per-family closed enum (`:177-182`). The report path is `scratch_dir($task)` under that same
+parent.
+
+So a marker planted under a foreign root **cannot** be honoured for a real run: the hook would
+already have to be running with its cwd inside that foreign repo. This is **log tidiness, not a
+cross-root trust boundary**, and the ~330 throwaway-root lines are exactly what they look like —
+test residue.
+
+**Residual worth recording in its place**: within the *correct* root, a same-uid process can
+pre-create the marker carrying a different valid task number and retarget a genuine report into
+the wrong task's scratch dir. `scratch_dir`'s symlink triad covers a symlinked parent, not a
+plain same-uid file. Same-uid only, consistent with the existing tmp-paths posture — and it is
+why "do not plant a marker to find out" was the right instruction.
 
 ### Why High
 It wrote into live state, it destroyed real reviewer reports, and the resulting artefacts
 were read as evidence of tampering — costing two tasks' worth of security reasoning. The
 generalisable lesson (attribute before hardening) is recorded in Task 243's
 `j-retrospective.md`; this entry is the mechanical guard.
-
-## Task: Measure the report-capture context saving on a run with clean reviewers
-
-### Task-Type: discovery
-### Priority: Medium
-### Status: Follow-up from Task 243
-### Identified in: Task 243 g-testing-exec.md, j-retrospective.md
-
-Task 243 built the capture path whose entire purpose is keeping reviewer reports out of
-parent context. Its own measurement came back **net ≈ zero, and confounded** — recorded as
-such in `g-testing-exec.md` rather than rounded up.
-
-The confound: all five reviewers returned `findings`, so the parent read all five reports
-anyway. The saving only materialises when a reviewer comes back `no findings` and the
-skill's rule — "`no findings` → do not read it at all" — actually applies. That case did
-not occur, and cannot be arranged on demand.
-
-So the headline benefit of the feature is **unproven at n=1 worst case**, against Task
-239's E3 baseline of 40–60k characters per MAP.
-
-### What would settle it
-Nothing needs building. The next several tasks that run a review MAP produce the data as a
-side effect. What is needed is that someone *records* it:
-
-- per reviewer, per phase: the classifier token, and whether the parent read the report;
-- the size of what the parent's context actually gained (acknowledgement line vs report);
-- specifically capture a run where at least one reviewer returns `no findings`.
-
-Aggregate across ~5 MAPs and compare against 40–60k. If the saving is real it will be
-obvious; if reviewers essentially always return `findings`, then the feature's benefit is
-structurally near zero and that is worth knowing — it would mean the read rule, not the
-capture path, is where the remaining work is.
-
-### Note on the read rule
-Task 243 also tightened when a report may be read in detail ("dig into a report's detail
-only when there is a contradiction"). That rule is newer than the measurement and may move
-the number on its own. Measure after it has been in force for a few tasks, not before.
-
-## Task: Verify the plan-family report capture live in a fresh session
-
-### Task-Type: chore
-### Priority: Medium
-### Status: Follow-up from Task 243 (h-rollout Phase 2)
-### Identified in: Task 243 h-rollout.md, i-maintenance.md §Known Gaps
-
-Task 243 extended the report-capture path to **both** reviewer families — the five
-changeset reviewers and the five plan reviewers — but only the changeset family has ever
-run live.
-
-The changeset family got real exercise by accident: hook *scripts* are re-read from disk
-per execution (only *registrations* are session-cached), so the feature went live in its
-authoring session. Seven genuine reports were captured intact, 7111–11634 bytes.
-
-The plan family cannot do the same. Its matcher lives in `.claude/settings.json`, which
-**is** session-cached, so the registration that would fire it was not active in the session
-that wrote it. It is covered by tests (TC-P1–P3 exercise the `plan-review-run` marker and
-its phase enum) but has no live evidence.
-
-### Verification (cheap — one fresh session)
-1. Start a fresh session.
-2. Run any `/cwf-*-plan` phase that launches the plan-review MAP.
-3. Confirm `<scratch>/<reviewer>-review-output-<plan_type>.out` exists per launched
-   reviewer.
-4. Confirm the reviewers returned short acknowledgements, not full reports.
-5. Check `.cwf/changeset-review-capture.log` for the plan-family lines.
-
-Failure mode to watch for: `plan-mechanical-check` writes the `plan-review-run` marker and
-exits 1 on failure. If the marker is not written, every plan reviewer logs `no run marker`
-and nothing is captured — which looks identical to the feature being absent.
-
-### Also worth recording
-This is the second time a session-cached registration has blocked same-session
-verification. It will recur for any change touching `.claude/settings.json`. There is a
-related backlog entry on hook registration vs script caching being unrecorded in any
-convention; this is a concrete instance of the cost.
-
-Recorded as h-rollout Phase 2 in Task 243.
 
 ## Task: changeset-review-capture.log is append-only and unbounded
 
@@ -4706,4 +4664,173 @@ unexplained `error`.
 Do not make truncation silent-on-error in a way that could mask a write failure — the
 hook's fail-open write-failure branch is already an open test gap (separate entry).
 
+**Do not truncate without leaving a durable record of what was dropped** — an oldest-retained
+timestamp or a dropped-line count. Added by Task 245, which relied on an **absence-based
+attestation**: it attested that plan-family capture succeeded by showing the log contains *zero*
+`capture skipped:`/`capture failed:` lines naming tasks 244 or 245
+(`g-testing-exec.md` TC-6). Tail-keeping truncation silently converts "no failures for task N"
+into "task N's lines were rotated out", and the two become indistinguishable. The existing
+"must not lose lines mid-phase" guard covers the same-run case only, not this retrospective one,
+and nothing else records the drop: the log is gitignored and has no `script-hashes.json` entry.
+
+Note the contamination direction is currently benign for such attestations: test residue *adds*
+lines, so it cannot manufacture a false absence. Truncation is the operation that would.
+
 Identified in Task 243 `i-maintenance.md` §Known Gaps.
+
+## Task: Stale 40-60k-per-report figure justifies the capture block gate
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 245 f-implementation-exec.md
+
+Two sites assert that a single reviewer report runs 40–60k characters. Task 245 measured
+the real figure and it is roughly 4.5–6.7× smaller.
+
+### The two sites
+- `.cwf/scripts/hooks/subagentstop-changeset-review-capture:104` — "replacing a
+  40-60k-character report with one line is most of the saving". This is the **stated
+  rationale for `$BLOCK_FAMILY = 'changeset'`**, i.e. a stale number is justifying a live
+  design decision.
+- `.cwf/docs/skills/security-review.md:310` — "the parent's tool result is a line instead of
+  a 40–60k-character report". This one ships to users as skill documentation.
+
+### What was measured (Task 245 f-implementation-exec.md)
+- Post-Task-239 changeset reports, n=28 real artefacts: **mean 8906 characters**, max 12619.
+- Task 245's own implementation-exec MAP, 5 reviewers: 36,711 characters total, **mean 7342**.
+- Task 239's E3 recorded 6.6k–13.8k per report
+  (`implementation-guide/239-bugfix-fix-async-reviewer-changeset-capture-hook/c-design-plan.md:48-58`).
+
+### The precise defect
+40–60k is **defensible per MAP** — five reviewers at ~8.9k each is ~44.5k, squarely inside the
+range. Both sites assert it **per report**. The magnitude is not wrong; the granularity is.
+A later reader must not simply delete the number: it is correct one level up.
+
+### A conjecture that does NOT support this entry (recorded so it is not re-derived)
+An earlier draft argued that the harness's 30,000-character output spill is independent
+evidence the reports sit under the threshold — reasoning that a genuine 40–60k report would
+already have been spilled to a file, so a bespoke capture path would not have been needed.
+**That inference is unsupported.** The sources scope that mechanism to *command* output
+specifically (`BASH_MAX_OUTPUT_LENGTH`, "past which command output is written to a file"); a
+reviewer report reaches the parent as a Task tool result, not as command output, and nothing
+establishes that the spill path covers subagent returns. Retained here as an untested
+conjecture with its scope named, not as evidence.
+
+The measurement carries this entry on its own: n=28, mean 8906, max 12619.
+
+### Why this was not fixed in Task 245
+Task 245 is a read-only discovery (its NFR4 forbids writing to hooks or hash-recorded files),
+and D8 in its `c-design-plan.md` dispositioned the remedy as this entry. The fix is a one-line
+edit at each site plus a hash refresh for the hook — small, but it is a code/doc change with
+evidence now attached rather than a measurement.
+
+## Task: security-review-classify --expect has no valid retrospective use
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 245 f-implementation-exec.md
+
+`security-review-classify` discovery mode requires `--expect`, whose only contribution is to
+emit `missing: <reviewer>` for an expected reviewer with no report on disk — so a review that
+never happened cannot read as silence. That is exactly right for a **live** MAP, where the
+parent knows the roster it launched.
+
+It has **no valid retrospective use**. Surveying historical scratch directories, the launched
+roster is unrecoverable (successful captures are never logged — `$DIAG_LOG` at
+`.cwf/scripts/hooks/subagentstop-changeset-review-capture:90` is written only on skip, refusal
+or failure). That leaves two options, both bad:
+
+- **Derive the roster from the filenames on disk** — then `%found` covers every expected name
+  by construction, no `missing:` line is reachable, and the flag contributes no signal at all.
+- **Assume the standard five** — then every reviewer a MAP legitimately did not launch becomes
+  a manufactured `missing:`, i.e. a fabricated capture failure.
+
+Task 245 hit both. It used the first for 23 calls (recording that historical capture-failure
+is therefore unobservable in that corpus), and hit the second once by mistake against
+`task-244 --phase implementation-exec`, a pair that does not exist because task 244's only
+changeset phase is `testing-exec` — manufacturing five phantom `missing:` rows that had to be
+discarded.
+
+### Options
+1. A `--survey` / `--no-expect` mode that omits shortfall detection and says so in its output,
+   so the caller cannot mistake the result for a complete roster check.
+2. Record the launched roster at capture time so retrospective work has a real denominator.
+   This is the larger change and would also fix the "successful captures are never logged"
+   gap that makes the log failure-only.
+3. Document that discovery mode is live-only, and that retrospective surveys must state the
+   unobservability explicitly.
+
+Option 3 is the cheapest and is what Task 245 did by hand. Option 2 is the one that would make
+capture-failure rates measurable at all.
+
+## Task: Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 245 g-testing-exec.md
+
+`t/cwf-manage-fix-security.t` TC-8 asserts recorded permissions are a **floor**;
+`cwf-manage validate` and `fix-security` treat them as a **ceiling**. Both cannot be right,
+and today the test fails.
+
+### The contradiction
+- **Ceiling (documented model)**: `CLAUDE.md` § Security Model — "recorded per-file
+  `permissions` are an **upper bound** — `cwf-manage validate` flags a file only when it is
+  *more* permissive than recorded and `fix-security` clamps it back down (`actual & recorded`),
+  never raising a bit". Task 170 established this.
+- **Floor (the test)**: `t/cwf-manage-fix-security.t:357-359` —
+  `is(file_perms($dst) & $floor, $floor, "... perms satisfy recorded floor ...")`. This passes
+  only when the file carries *at least* every recorded bit.
+
+### Current failure
+`.claude/agents/*.md` record `"permissions": "0444"`. Under umask 077 a checkout produces
+`0600`; `cwf-manage fix-security` then correctly clamps to `0400` (`0600 & 0444`). Both states
+fail the floor assertion (`0400 & 0444 = 0400 != 0444`), so `prove -r t/` is RED:
+
+```
+t/cwf-manage-fix-security.t   (Wstat: 256 Tests: 13 Failed: 1)
+  Failed test: 10   TC-8: fixture provisions non-.cwf/ manifest paths (drift pin)
+```
+
+10 subtests fail, one per `.claude/agents/*.md`.
+
+**This is environment-dependent, which is why it is not always seen** — and the environment
+where the test is **green is the unsafe one**. Under umask 022 a checkout gives `0644`, and
+`0644 & 0444 = 0444` passes the floor. But `0644` against a recorded `0444` has excess `0200`,
+so `CWF::Validate::Security` (`.cwf/lib/CWF/Validate/Security.pm:122`,
+`my $excess = $actual_perms & ~$expected & oct('07777');`) flags it as a **violation**. Under
+umask 077 the test cannot pass before or after `fix-security`, but the file is compliant.
+
+So the test rewards the configuration the security model rejects. Anyone reaching for the cheap
+green will be making the tree less safe, not more. It is not caused by any content change —
+Task 245's branch touched zero agent files.
+
+### The only value satisfying both
+`0444` exactly: it is `<=` the ceiling (so `validate` passes) and carries every recorded bit
+(so the floor passes). But `fix-security` will never produce it from `0600`, because it never
+raises a bit — by design.
+
+### Options
+1. **Make the test use the ceiling semantic** (`file_perms & ~$recorded == 0`) so it matches
+   the documented model. Cheapest, and arguably what "drift pin" meant.
+2. **Have `fix-security` set recorded exactly** for non-executable data files rather than
+   clamping. This contradicts "never raises a bit" and needs care — that rule exists so a
+   tampered-permissive file is never made *more* permissive by the repair path.
+3. **Record `0400`** for these entries instead of `0444`, matching what the repair path
+   actually produces on a private checkout. **Green but still blind** — see below.
+
+**Option 1 is the fix.** The floor form `file_perms & $recorded == $recorded` can never detect
+excess bits *for any recorded value*: `0644` satisfies a `0400` floor exactly as it satisfies a
+`0444` one. So Option 3 makes the suite pass under both umasks while leaving an assertion that
+still encodes the wrong semantic — it silences the symptom and preserves the trap this entry
+exists to name. Option 3 is at most a supplement to Option 1, never an alternative to it.
+Option 2 needs a security argument first.
+
+A green suite is necessary, not sufficient: it catches mechanical faults, not a wrong
+specification.
+
+### Why this matters beyond a red test
+A test that encodes the opposite of the documented security model is a live trap: the obvious
+"fix" is to chmod ten agent files world-readable to make the gate green, which is exactly the
+smoothing the project's own conventions forbid. Task 245 declined to do that and raised this
+instead.
