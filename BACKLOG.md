@@ -4834,3 +4834,53 @@ A test that encodes the opposite of the documented security model is a live trap
 "fix" is to chmod ten agent files world-readable to make the gate green, which is exactly the
 smoothing the project's own conventions forbid. Task 245 declined to do that and raised this
 instead.
+
+## Task: Exec changesets supply template stubs and already-reviewed plan files
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 245 f-implementation-exec.md (improvements reviewer)
+
+About 60% of a task's exec changeset can be content carrying no review surface: pristine
+template stubs and files a plan reviewer already read.
+
+Measured on Task 245's implementation-exec changeset — of ~524 added lines:
+- `a-task-plan.md` (151 lines) — already read by the plan improvements reviewer three times,
+  since `.cwf/docs/skills/plan-review.md:71-73` passes every earlier-lettered file whose status
+  is on the written allowlist, and it carries `**Status**: Finished`.
+- `g-testing-exec.md` (53 lines) and `j-retrospective.md` (111 lines) — byte-identical to
+  `.cwf/templates/pool/*.template` after `{{…}}` substitution, down to the stock
+  `| FT1 | ... | PASS |` row and `YYYY-MM-DD` placeholders.
+
+315 of 524 lines, all supplied by the `|L| < 2` rule at
+`.cwf/lib/CWF/ChangesetReduction.pm:195`, which classifies a file with one commit as
+`never-authored`. The reduction machinery works correctly for `b-`–`e-` (four `unchanged-since`
+omissions); `a-` is supplied in full only because it happened to be created and authored in a
+single checkpoint commit.
+
+### This is the inverse of the existing `|L(f)| == 2` entry
+That entry concerns content wrongly **omitted** from review (under-supply, a review-evasion
+shape). This is content wrongly **supplied** (over-supply, a context-cost shape). Same module,
+opposite direction — do not merge them without noticing that.
+
+### Fix directions
+- **`a-task-plan.md`, zero new code**: if `/cwf-new-task` commits the instantiated templates in
+  their own creation commit, the authoring commit becomes `L->[1]` and `unchanged-since` fires
+  for `a-` exactly as it already does for `b-`–`e-`. Task 245's own creation commit bundled the
+  templates with the a-phase content, which is what produced `|L| == 1`.
+- **`g-`/`j-` stubs**: the ordering change does not help — they are never authored at all. But
+  the doctrine already exists on the plan side: `plan-review.md:74` states outright that "an
+  on-disk file is not a written one" and that a template stub must be kept out of a reviewer's
+  context. The changeset family has no equivalent rule. The concept is written down and simply
+  not applied here.
+
+### Do not
+Do not add a template-identity content check inside `ChangesetReduction.pm`. That module is
+documented as pure (`:77-81`, no filesystem access); a content comparison would push new I/O
+into the collector and cost more than it saves. Prefer the commit-ordering fix and a
+status-based rule mirroring `plan-review.md:74`.
+
+### Why this matters
+Task 245 measured that the report-capture path removes 98.2% of reviewer output from the
+parent's context. Supplying 315 lines of already-reviewed and stub content *into* every exec
+review is the same cost reappearing on the input side of the same MAP.
