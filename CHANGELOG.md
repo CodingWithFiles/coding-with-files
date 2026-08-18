@@ -2,6 +2,83 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 245: measure report capture context saving
+
+### Status: In Progress
+### Impact: Task in progress.
+
+### Retired Backlog Items
+#### Measure the report-capture context saving on a run with clean reviewers
+
+Task 243 built the capture path whose entire purpose is keeping reviewer reports out of
+parent context. Its own measurement came back **net ≈ zero, and confounded** — recorded as
+such in `g-testing-exec.md` rather than rounded up.
+
+The confound: all five reviewers returned `findings`, so the parent read all five reports
+anyway. The saving only materialises when a reviewer comes back `no findings` and the
+skill's rule — "`no findings` → do not read it at all" — actually applies. That case did
+not occur, and cannot be arranged on demand.
+
+So the headline benefit of the feature is **unproven at n=1 worst case**, against Task
+239's E3 baseline of 40–60k characters per MAP.
+
+#### Verify the plan-family report capture live in a fresh session
+
+Task 243 extended the report-capture path to **both** reviewer families — the five
+changeset reviewers and the five plan reviewers — but only the changeset family has ever
+run live.
+
+The changeset family got real exercise by accident: hook *scripts* are re-read from disk
+per execution (only *registrations* are session-cached), so the feature went live in its
+authoring session. Seven genuine reports were captured intact, 7111–11634 bytes.
+
+The plan family cannot do the same. Its matcher lives in `.claude/settings.json`, which
+**is** session-cached, so the registration that would fire it was not active in the session
+that wrote it. It is covered by tests (TC-P1–P3 exercise the `plan-review-run` marker and
+its phase enum) but has no live evidence.
+
+### Verification (cheap — one fresh session)
+1. Start a fresh session.
+2. Run any `/cwf-*-plan` phase that launches the plan-review MAP.
+3. Confirm `<scratch>/<reviewer>-review-output-<plan_type>.out` exists per launched
+   reviewer.
+4. Confirm the reviewers returned short acknowledgements, not full reports.
+5. Check `.cwf/changeset-review-capture.log` for the plan-family lines.
+
+Failure mode to watch for: `plan-mechanical-check` writes the `plan-review-run` marker and
+exits 1 on failure. If the marker is not written, every plan reviewer logs `no run marker`
+and nothing is captured — which looks identical to the feature being absent.
+
+### Also worth recording
+This is the second time a session-cached registration has blocked same-session
+verification. It will recur for any change touching `.claude/settings.json`. There is a
+related backlog entry on hook registration vs script caching being unrecorded in any
+convention; this is a concrete instance of the cost.
+
+Recorded as h-rollout Phase 2 in Task 243.
+
+<!-- Note: No fresh session needed: Task 244 had already exercised the plan family live (15 artefacts, 4271-10511 bytes). Capture attested per the plan definition - zero capture skipped/failed lines naming tasks 244 or 245. Plan reviewers return full reports by design (BLOCK_FAMILY=changeset), which is expected behaviour, not a defect. -->
+
+### What would settle it
+Nothing needs building. The next several tasks that run a review MAP produce the data as a
+side effect. What is needed is that someone *records* it:
+
+- per reviewer, per phase: the classifier token, and whether the parent read the report;
+- the size of what the parent's context actually gained (acknowledgement line vs report);
+- specifically capture a run where at least one reviewer returns `no findings`.
+
+Aggregate across ~5 MAPs and compare against 40–60k. If the saving is real it will be
+obvious; if reviewers essentially always return `findings`, then the feature's benefit is
+structurally near zero and that is worth knowing — it would mean the read rule, not the
+capture path, is where the remaining work is.
+
+### Note on the read rule
+Task 243 also tightened when a report may be read in detail ("dig into a report's detail
+only when there is a contradiction"). That rule is newer than the measurement and may move
+the number on its own. Measure after it has been in force for a few tasks, not before.
+
+<!-- Note: Premise falsified: the acknowledgement is verdict-independent (hook:328-330), so a clean-reviewer run was never required. Measured on a full-findings MAP: 36711 chars of report -> 650 chars of acknowledgement, 98.2% gross saving; read rule returns 61.3%; net 36.9%. QUALIFIER (carry this with the number): these are CHARACTERS RETURNED ON ONE TURN, not tokens, and not turns-resident. Context cost is tokens x turns resident x parallel contexts; this measures one factor of three. Task 245 deliberately asserted no chars-to-tokens conversion, so the figure cannot be read as "36.9% of context saved". -->
+
 ## Task 244: exec changesets omit earlier-phase wf files a review already saw
 
 ### Status: Complete (2026-08-18)
@@ -10,7 +87,6 @@ All notable changes to the Coding with Files (CWF) project are documented in thi
 Duration 2 days against a 1–2 day estimate.
 
 ### Problem
-
 An exec changeset re-shipped every earlier-phase workflow file the task had written, and
 those files were already reviewed when written. Task 242's `testing-exec` changeset was
 2,155 lines across 11 files, of which 271 were production — ~87% prose about the change
@@ -19,7 +95,6 @@ rather than the change. `a-`–`e-` were paid for three times: once at the plan 
 rationale, the wf files grow, the next changeset grows.
 
 ### Key Changes
-
 - **New `CWF::ChangesetReduction`** — a pure classifier. A file is omitted iff its full
   commit list has exactly two entries (template copy, then one authoring commit) and the
   tree is clean. Nine reason codes, exactly one of which omits; every ambiguity supplies
@@ -41,7 +116,6 @@ rationale, the wf files grow, the next changeset grows.
   three glossary entries added.
 
 ### Measurement
-
 Both helper versions run over the **same** repo state — the pre-change helper is
 retrievable from git and deterministic — which removes session position, cache, model and
 effort as variables rather than controlling for them.
@@ -62,7 +136,6 @@ red identically before and after, from ten pre-existing `.claude/agents` permiss
 violations the session's sandbox could not clamp.
 
 ### Retired Backlog Items
-
 **"Reviewer token cost has crept up — exec changesets are ~87% the task's own wf
 documents"** (High, discovery, Task 242). Lever 1 built and measured; lever 2 (per-lens
 payload) deferred as unnecessary once lever 1 cleared the bar alone; lever 3 re-seeded as
@@ -70,7 +143,6 @@ its own entry; lever 4 discharged as a standing measurement in `i-maintenance.md
 original measurements are retained in `BACKLOG.md` as the baseline for future comparison.
 
 ### Follow-ups Recorded
-
 - Audit reviewer instruction growth for re-statement (lever 3, re-seeded).
 - Pin the single-commit template copy the `|L| == 2` rule silently depends on.
 - Teach both exec SKILLs the third `security-review-classify` line shape — blocked only by
@@ -81,7 +153,6 @@ original measurements are retained in `BACKLOG.md` as the baseline for future co
   the helper itself.
 
 ### Recorded Against Ourselves
-
 The task produced 701 lines of runnable code, 846 of tests, 128 of shipped documentation —
 and 2,586 lines of process prose. 3.7 lines of prose per line of work, in a task whose
 subject was the cost of process prose. The retrospective carries this as its primary
