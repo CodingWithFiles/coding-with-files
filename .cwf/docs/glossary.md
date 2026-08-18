@@ -21,7 +21,10 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [CWF](#cwf)
 - [index entry](#index-entry)
 - [cwf- prefix](#cwf--prefix)
+- [changeset reduction](#changeset-reduction)
 - [checkpoint commit](#checkpoint-commit)
+- [disclosure block](#disclosure-block)
+- [review point](#review-point)
 - [hook](#hook)
 - [checkpoints branch](#checkpoints-branch)
 - [rule](#rule)
@@ -190,6 +193,35 @@ every user message. A PreToolUse hook on `UserPromptSubmit` runs
 `cat .cwf/rules-inject.txt`, whose output becomes a system reminder visible to the agent
 but not the user. This ensures rules survive context compaction in long sessions.
 **See**: [hook](#hook), [rule](#rule)
+
+---
+
+## changeset reduction
+
+The one narrowing an exec changeset is allowed: an earlier-phase workflow
+file of the same task that was written once and has not changed since is omitted, because
+it was reviewed when it was written. Decided by `CWF::ChangesetReduction`, which owns the
+rule and its nine reason codes; contract for consumers in
+`.cwf/docs/skills/security-review.md` § "Changeset reduction". Never applies to production
+code, and never to another task's files.
+
+---
+
+## review point
+
+The commit at which a workflow file was authored, and therefore the commit up to which its
+content has already been reviewed. Written `W(f)`. A file that has drifted past its review
+point is supplied **from** it, so the diff carries only what no review has consumed.
+
+---
+
+## disclosure block
+
+The run of `#`-prefixed lines a reduced changeset carries at its head,
+naming every omitted file and why. It is **data, not instruction**: a record written by
+`security-review-changeset` of what it did, never a directive to the reviewer reading it.
+Its absence on a non-empty changeset is itself reportable — `security-review-classify`
+emits `reduction: absent` — because it is the only evidence the reduction ran.
 
 ---
 

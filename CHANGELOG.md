@@ -2,6 +2,91 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 244: exec changesets omit earlier-phase wf files a review already saw
+
+### Status: Complete (2026-08-18)
+### Impact: Exec-phase changeset reviewers stop re-reading earlier-phase workflow prose that has not changed since it was reviewed. Measured −48.4% changeset lines, −98.9% earlier-phase prose, with the production diff byte-identical.
+
+Duration 2 days against a 1–2 day estimate.
+
+### Problem
+
+An exec changeset re-shipped every earlier-phase workflow file the task had written, and
+those files were already reviewed when written. Task 242's `testing-exec` changeset was
+2,155 lines across 11 files, of which 271 were production — ~87% prose about the change
+rather than the change. `a-`–`e-` were paid for three times: once at the plan MAP, once at
+`f-`, once at `g-`. It is a feedback loop, not a one-off: reviewers ask for more recorded
+rationale, the wf files grow, the next changeset grows.
+
+### Key Changes
+
+- **New `CWF::ChangesetReduction`** — a pure classifier. A file is omitted iff its full
+  commit list has exactly two entries (template copy, then one authoring commit) and the
+  tree is clean. Nine reason codes, exactly one of which omits; every ambiguity supplies
+  the file. No git, no filesystem, no config — the caller collects the facts.
+- **Ordered guard ladder**, load-bearing rather than cosmetic: `|L| == 2` plus a clean
+  tree plus a newline in the path would otherwise satisfy the omitting rule.
+- **Drift is supplied from the review point**, not from the anchor, so only the unreviewed
+  portion enters the changeset.
+- **Disclosure block** at the head of every artefact — `#`-prefixed, declared DATA NOT
+  INSTRUCTION — recording each omission and its reason so a reviewer can see what it is
+  not being shown.
+- **`--diff-merges=first-parent`** on the history read. Found by two reviewers
+  independently: `git log --name-only` emits no paths for merge commits at all, so a file
+  changed *by* a merge kept `|L| == 2` and was omitted unreviewed.
+- **`security-review-classify` gained a `reduction:` line** (`present | absent |
+  unreadable`), so a changeset produced without a block is visible rather than silent.
+- **Docs**: `.cwf/docs/skills/security-review.md` gained the block contract and the reason
+  codes, and its "no path or directory filtering" invariant now names the one narrowing;
+  three glossary entries added.
+
+### Measurement
+
+Both helper versions run over the **same** repo state — the pre-change helper is
+retrievable from git and deterministic — which removes session position, cache, model and
+effort as variables rather than controlling for them.
+
+| | before | after |
+|---|---|---|
+| changeset lines | 4424 | 2283 (−48.4%) |
+| changeset bytes | 235K | 110K (−53.3%) |
+| earlier-phase wf prose | 1802 | 19 (−98.9%, bar 60%) |
+| production lines | 855 | 855 |
+
+NFR3 ("no existing test modified") **failed** and is recorded as a failure: `TC-D2`'s
+exact-stdout assertion changed, because `reduction: absent` is the correct report for its
+fixture. NFR1's predicted cost was corrected — `2 + |drift|` git processes, not two.
+
+Tests: 1375 total; 26 new unit subtests plus 14 integration cases. Three test files stay
+red identically before and after, from ten pre-existing `.claude/agents` permission
+violations the session's sandbox could not clamp.
+
+### Retired Backlog Items
+
+**"Reviewer token cost has crept up — exec changesets are ~87% the task's own wf
+documents"** (High, discovery, Task 242). Lever 1 built and measured; lever 2 (per-lens
+payload) deferred as unnecessary once lever 1 cleared the bar alone; lever 3 re-seeded as
+its own entry; lever 4 discharged as a standing measurement in `i-maintenance.md`. The
+original measurements are retained in `BACKLOG.md` as the baseline for future comparison.
+
+### Follow-ups Recorded
+
+- Audit reviewer instruction growth for re-statement (lever 3, re-seeded).
+- Pin the single-commit template copy the `|L| == 2` rule silently depends on.
+- Teach both exec SKILLs the third `security-review-classify` line shape — blocked only by
+  a read-only `.claude/skills/` mount.
+- Bind the reduction to reviewed content rather than a commit count. Filed High during
+  execution and **corrected to Low at retrospective**: the omittable set is markdown in one
+  task directory, no code can ever be omitted, and anyone who can rewrite commits can edit
+  the helper itself.
+
+### Recorded Against Ourselves
+
+The task produced 701 lines of runnable code, 846 of tests, 128 of shipped documentation —
+and 2,586 lines of process prose. 3.7 lines of prose per line of work, in a task whose
+subject was the cost of process prose. The retrospective carries this as its primary
+finding.
+
 ## Task 243: reviewer writes its own report
 
 ### Status: In Progress

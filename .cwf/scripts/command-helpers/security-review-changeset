@@ -22,8 +22,22 @@
 #   checkpoint commit is still reviewed). Untracked files are made diff-visible
 #   via a transient `git add -N` (intent-to-add) and the index is restored on
 #   every non-SIGKILL exit (END block + INT/TERM handlers). Ignored files are
-#   excluded via git's --exclude-standard. No path, directory, or language
-#   filtering — the security review must see every line the task ships.
+#   excluded via git's --exclude-standard.
+#
+#   ONE narrowing, and one only (Task 244): an earlier-phase workflow file of
+#   THIS task that was written once and has not changed since is omitted, and
+#   every omission is declared in-band in a `# changeset-reduction:` block at
+#   the head of the .out file. The rule, the nine reason codes and their
+#   precedence are defined ONCE, in CWF::ChangesetReduction's POD
+#   (.cwf/lib/CWF/ChangesetReduction.pm); the contract for consumers is in
+#   .cwf/docs/skills/security-review.md § "Changeset reduction". Do not restate
+#   either here — the "no path filtering" sentence this replaced had to be
+#   corrected in two places precisely because it had been duplicated.
+#   The omittable set is bounded by name to this task's own expected_files
+#   entries lettered before --wf-step, so no production file and no file of any
+#   other task can enter it. Beyond that narrowing there is no path, directory,
+#   or language filtering — the security review must see every line of
+#   production code the task ships.
 #   Test-vs-production weighting applies only to the cap below.
 #
 # Production-weighted cap (--max-lines):
@@ -96,9 +110,11 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use Errno ();
-use CWF::Common qw(check_perl5opt scratch_dir scratch_fail_hint scratch_parent);
+use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent);
 use CWF::TaskPath qw(parse_branch resolve_num);
+use CWF::TaskState qw(expected_files);
 use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::ChangesetReduction qw(classify_wf_files render_block);
 
 check_perl5opt();
 
@@ -258,6 +274,31 @@ my $dirty_rc = git_check('diff', '--quiet', 'HEAD');
 # unchanged diff/numstat code paths below render and count them. The index is
 # restored by the END block (and signal handlers) on every non-SIGKILL exit.
 my @untracked = list_untracked_files();
+
+# --- Changeset reduction (Task 244) ----------------------------------------
+# Ordering here is load-bearing and there is exactly one window that satisfies
+# both constraints. The working-tree probe must run BEFORE `git add -N` (which
+# would otherwise make every untracked candidate look tracked-and-modified),
+# and candidate derivation needs the changed+untracked sets, which are both in
+# hand only from this line onward. @included is not assembled until after the
+# intent-to-add below, so use (@changed, @untracked) directly rather than
+# waiting for it.
+#
+# Everything below fails toward inclusion: an unreadable history, an
+# unresolvable task directory, or a --wf-step this task type does not have all
+# yield an empty omission set and therefore the pre-Task-244 changeset.
+my ($rel_task_dir, @wf_candidates) =
+    wf_candidates($task_dir, $task_info->{type}, $opt{wf_step}, [@changed, @untracked]);
+my @reduction;
+if (@wf_candidates) {
+    my ($commits, $hist_ok) = collect_wf_history($rel_task_dir);
+    @reduction = classify_wf_files(
+        history    => { ok => $hist_ok, commits => $commits },
+        state      => collect_wf_state($task_dir, $rel_task_dir, \@wf_candidates, \@untracked),
+        candidates => \@wf_candidates,
+    );
+}
+
 if (@untracked) {
     @UNTRACKED_TO_RESET = @untracked;   # END block resets exactly these paths
     # Install handlers BEFORE the index mutation: exit() runs the END block,
@@ -317,6 +358,14 @@ unless (defined $scratch) {
     };
     my @stale = grep { /\A[a-z-]+-review-output-\Q$opt{wf_step}\E\.out\z/a } readdir $dh;
     closedir $dh;
+    # Task 244: the doc-scoped artefact is written ONLY on the over-cap branch
+    # and, unlike the primary .out, is never rewritten — so an over-cap run
+    # followed by an under-cap one leaves last run's file on disk. That matters
+    # because security-review-classify reads the doc artefact in preference to
+    # the primary when deciding whether the reduction ran: a stale file carrying
+    # a block would report `present` while this run's primary carries none,
+    # swallowing the exact signal the detector exists to raise.
+    push @stale, "security-review-changeset-$opt{wf_step}-docs.out";
     for my $name (@stale) {
         next if -l "$scratch/$name";        # never unlink through a planted symlink
         next if unlink "$scratch/$name";
@@ -365,8 +414,62 @@ my $out = "$scratch/security-review-changeset-$opt{wf_step}.out";
 # rename, which REPLACES a pre-planted symlink rather than writing through it
 # (referent untouched), and truncates any prior .out. It dies on failure; map
 # that to this script's warn+exit-1 convention.
-my $diff = @included ? capture_git('diff', "$anchor", '--', @included) : '';
+# Partition @included by the reduction verdict (Task 244). Omitted files leave
+# the diff entirely; drifted files leave the anchor-wide diff and come back as
+# a hunk taken from their own review point, so the reviewer sees exactly the
+# part no earlier review consumed. Everything else is untouched.
+my %omit  = map { $_->{path} => 1 } grep { $_->{verdict} eq 'omitted' } @reduction;
+my @drift = grep { $_->{verdict} eq 'supplied' && defined $_->{review_point} } @reduction;
+my %drift = map { $_->{path} => 1 } @drift;
+
+my @primary = grep { !$omit{$_} && !$drift{$_} } @included;
+
+# Drift hunks first, because a failure here MUST return the file to the primary
+# diff (FR8) and that decision has to be made before the block is rendered —
+# otherwise the block would claim a review point for content actually supplied
+# in full. capture_git is fatal, so this uses the soft variant: a drifted file
+# whose own diff fails would otherwise turn a working run into exit 1 with that
+# file's content dropped, which is the one direction the design forbids.
+my $drift_hunks = '';
+for my $d (@drift) {
+    # :(literal) for the same reason the doc-scoped excludes below carry it:
+    # git pathspecs are fnmatch patterns by default and these paths are git
+    # OUTPUT, not an allowlist. A task directory containing `[`, `*` or `?`
+    # would make the pathspec fail to match its own file — git exits 0 with
+    # empty output, $ok is true, and the file lands in neither @primary (it was
+    # removed as drift) nor the hunks, while the block asserts it was supplied
+    # from its review point.
+    my ($hunk, $ok) = capture_git_soft(
+        'diff', $d->{review_point}, '--', ':(literal)' . $d->{path});
+    if ($ok) {
+        $drift_hunks .= $hunk;
+        next;
+    }
+    warn "$PROG: warning: diff from review point failed for $d->{path}; "
+       . "supplying it in full\n";
+    delete $drift{$d->{path}};
+    $d->{review_point} = undef;      # the block must say what actually happened
+    push @primary, $d->{path};
+}
+
+# The block is emitted whenever the reduction RAN, even with zero records —
+# that is what lets security-review-classify tell "nothing was omittable" from
+# "the reduction did not run at all". It is skipped when the task directory
+# could not be resolved, which is exactly the degraded run the absent-block
+# detector exists to report.
+my $block = defined $rel_task_dir ? render_block($rel_task_dir, \@reduction) : '';
+
+# ...and skipped again when there is no diff to annotate. An empty artefact is
+# a contract, not an accident: the exec SKILLs read a 0-line count as "empty
+# changeset", and alignment-resolve treats a 0-byte changeset as "not a fault"
+# while a non-empty one with no parseable paths raises a defect. A block-only
+# file would break the first and trip the second, both to describe a review
+# with nothing in it.
+my $body = (@primary ? capture_git('diff', "$anchor", '--', @primary) : '') . $drift_hunks;
+my $diff = length $body ? $block . $body : '';
 $diff .= "\n" if length $diff && $diff !~ /\n\z/;
+# tr/\n// runs LAST, over the fully assembled artefact, so the reported count
+# still equals `wc -l` of the file the agent reads.
 my $line_count = ($diff =~ tr/\n//);
 
 eval { atomic_write_text($out, $diff, mode => 0600); 1 } or do {
@@ -393,10 +496,17 @@ my $doc = doc_pathspec();
 my @exclude = (max_lines_exclude_paths(), (defined $doc ? $doc->{exclude} : ()));
 my $production = count_production_lines($anchor, \@included, \@exclude);
 
-warn sprintf("reviewed %d files, %d lines (%d production), anchor=%s%s\n",
-             scalar @included, $line_count, $production, $short, $dirty_suffix);
+# File count reports @included, not @primary: the omitted files are still part
+# of what this run considered, and the block discloses them by name. Reporting
+# the reduced count here would hide the narrowing from the one line a human
+# reads.
+my $reduced_suffix = %omit ? sprintf(', reduced %d wf files', scalar keys %omit) : '';
+warn sprintf("reviewed %d files, %d lines (%d production), anchor=%s%s%s\n",
+             scalar @included, $line_count, $production, $short,
+             $dirty_suffix, $reduced_suffix);
 if ($opt{verbose}) {
-    warn "  $_\n" for @included;
+    my %why = map { $_->{path} => "$_->{verdict} ($_->{reason_code})" } @reduction;
+    warn '  ' . $_ . (exists $why{$_} ? "  [$why{$_}]" : '') . "\n" for @included;
 }
 
 # Cap on production-weighted lines. The .out file is already written and the
@@ -418,7 +528,18 @@ if ($production > $opt{max_lines}) {
     # A failing doc diff makes capture_git exit 1 (safe collapse exit-2->exit-1;
     # do not rescue it into a pass).
     if (defined $doc) {
-        my $doc_diff = capture_git('diff', "$anchor", '--', $doc->{include});
+        # Task 244: the same reduction applies here, at the call site only —
+        # doc_pathspec() itself is untouched, so the cap count provably cannot
+        # move. `literal` is load-bearing: these paths are git output, not an
+        # allowlist, so a bare :(exclude) would fnmatch-expand a `*`/`?`/`[` in
+        # a path and over-exclude, silently dropping content.
+        my @omit_specs = map { ":(exclude,literal)$_" } sort ((keys %omit), (keys %drift));
+        my $doc_body = capture_git('diff', "$anchor", '--', $doc->{include}, @omit_specs)
+                     . $drift_hunks;
+        # Same rule as the primary artefact: no block on an empty body, so
+        # `wrote 0 doc lines` keeps meaning "no docs in this changeset" — the
+        # distinction both exec SKILLs branch on (Task 223).
+        my $doc_diff = length $doc_body ? $block . $doc_body : '';
         $doc_diff .= "\n" if length $doc_diff && $doc_diff !~ /\n\z/;
         my $doc_lines = ($doc_diff =~ tr/\n//);
         my $doc_out = "$scratch/security-review-changeset-$opt{wf_step}-docs.out";
@@ -501,6 +622,188 @@ sub capture_git {
         exit 1;
     }
     return $out;
+}
+
+# ---------------------------------------------------------------------------
+# Non-fatal sibling of capture_git: returns ($stdout, $ok). Used only by the
+# Task 244 reduction paths, where a git failure must degrade to "supply
+# everything" rather than to exit 1 — an unreadable history producing NO
+# changeset would be smaller than smaller, the one direction NFR5 forbids.
+#
+# The two-value shape is total: on failure it returns ('', 0), never a bare
+# `return`, which would yield the empty list and bind $ok to undef at a caller
+# written as `my ($out, $ok) = ...`.
+# ---------------------------------------------------------------------------
+sub capture_git_soft {
+    my @args = @_;
+    my $pid = open(my $fh, '-|', 'git', @args);
+    return ('', 0) unless $pid;
+    binmode $fh, ':raw';
+    my $out = do { local $/; <$fh> };
+    $out //= '';
+    close $fh;
+    return $? == 0 ? ($out, 1) : ('', 0);
+}
+
+# ---------------------------------------------------------------------------
+# Task 244 — candidate derivation.
+#
+# Returns ($rel_task_dir, @candidates): this task's own workflow files lettered
+# strictly EARLIER than --wf-step, intersected with what the changeset already
+# contains. Repo-relative, so the names match git's output directly.
+#
+# Letter ordering IS the array index — expected_files returns the a..j list in
+# order, so there is no second step->letter map to drift out of step with
+# %WF_STEP.
+#
+# Every early return yields no candidates, i.e. the pre-Task-244 changeset:
+#   - the task directory is not under this worktree (nothing to relativise);
+#   - --wf-step names a phase this task TYPE does not have (e.g. rollout on a
+#     bugfix), so "strictly earlier" is undefined and inventing an answer would
+#     be guessing about which files were reviewed.
+#
+# An unknown or empty task type does NOT yield nothing: get_workflow_files
+# falls back to the `feature` list. That is safe here, and the reason is worth
+# stating because it is not the usual fail-safe argument: a wrong type can only
+# WIDEN the candidate list, and every widened name still has to appear in the
+# changeset and pass all seven guards before it can be omitted.
+# ---------------------------------------------------------------------------
+sub wf_candidates {
+    my ($task_dir, $type, $step, $included) = @_;
+
+    # find_git_root, NOT `rev-parse --show-toplevel`. The root stripped here MUST
+    # be the one $task_dir was built from, and $task_dir comes from
+    # CWF::TaskPath::resolve_num -> find_base_dir -> find_git_root(), which
+    # resolves --git-common-dir and returns the MAIN tree root. Inside a linked
+    # worktree the two roots differ, --show-toplevel strips the wrong prefix, the
+    # containment test fails, and the reduction silently never runs. The relative
+    # path this yields is still a valid pathspec in the current worktree, because
+    # the same tracked path exists in both trees.
+    my $top = find_git_root();
+    return () unless defined $top && length $top && index($task_dir, "$top/") == 0;
+    my $rel = substr($task_dir, length($top) + 1);
+
+    my $files = expected_files($task_dir, $type);
+    return ($rel) unless ref $files eq 'ARRAY' && @$files;
+
+    # No entry for this step means the task TYPE does not have this phase
+    # (`rollout` on a bugfix), so "strictly earlier" is undefined. $rel is still
+    # returned: that makes the caller emit a zero-record block, which is how a
+    # healthy "nothing was omittable" run stays distinguishable from a run where
+    # the reduction did not happen at all. Only an unresolvable task directory
+    # yields no block, and that IS a degraded run.
+    my ($idx) = grep { $files->[$_] =~ /\A[a-j]-\Q$step\E\.md\z/ } 0 .. $#$files;
+    return ($rel) unless $idx;          # undef, or 0 (--wf-step=task-plan)
+
+    my %inc = map { $_ => 1 } @$included;
+    return ($rel, grep { $inc{$_} } map { "$rel/$_" } @{$files}[0 .. $idx - 1]);
+}
+
+# ---------------------------------------------------------------------------
+# Task 244 — one pass over the task directory's commit history, parsed into
+# { path => [shas, oldest first] } plus an ok flag.
+#
+# TWO flags, covering two different undercounts. Both are required, and an
+# earlier revision of this comment claimed --full-history covered both — it does
+# not, and the gap was a live wrongly-omit vector.
+#
+#   --full-history          history SIMPLIFICATION. Without it, a pathspec-
+#                           limited log can prune a commit that touched the
+#                           path. A pruned intermediate modification leaves
+#                           exactly 2 entries for a file modified three times.
+#
+#   --diff-merges=first-parent   merge DIFF EMISSION, which simplification does
+#                           not touch. `git log --name-only` emits no paths at
+#                           all for a merge commit by default, so a file changed
+#                           BY THE MERGE ITSELF — content in neither parent — is
+#                           invisible here. |L| stays 2, the tree is clean, and
+#                           the file is OMITTED with content no review has seen.
+#                           Ordinary conflict resolution is unaffected (both
+#                           parents touched the file, so |L| >= 3 regardless);
+#                           the reachable case is a merge that changes a file
+#                           neither parent changed, i.e. deliberate concealment.
+#
+# Most undercounts are fail-safe (|L| < 2 => supplied). These two are not: they
+# land on exactly 2, which is the omitting value.
+#
+# Read UNBOUNDED, deliberately not <anchor>..HEAD: the anchor is read from
+# inside a-task-plan.md, which is itself a candidate for omission, so bounding
+# by it would let a tampered a- conceal its own tampering.
+#
+# %x1e prefixes each commit header so a sha token is unambiguous. Without it a
+# bare 40-hex token could be either the next commit or another path in the
+# current one, and misreading a path as a sha would hand a later file a review
+# point that is not a commit.
+#
+# Note: `git log --name-only` reports only the post-rename path, so a renamed
+# workflow file reads as never-authored and is supplied. That is the safe
+# direction; recorded here so it is not later mistaken for a bug.
+# ---------------------------------------------------------------------------
+sub collect_wf_history {
+    my ($rel_dir) = @_;
+    my ($out, $ok) = capture_git_soft(
+        'log', '--full-history', '--diff-merges=first-parent',
+        '--format=%x1e%H', '--name-only', '-z', '--', $rel_dir);
+    return ({}, 0) unless $ok;
+
+    my %commits;
+    my $cur;
+    for my $tok (split /\0/, $out, -1) {
+        if ($tok =~ s/\A\x1e//) {
+            # A commit-header token that is not a sha means the stream is not
+            # what this parser thinks it is. Fail the whole pass rather than
+            # setting $cur = undef: that would silently DISCARD every remaining
+            # path in the record, and a discard is an undercount, and an
+            # undercount from 3 to 2 flips a file from changed-after (supplied
+            # from W) to unchanged-since (omitted). This was the one place in
+            # the reduction that answered an anomaly by removing information
+            # instead of supplying it.
+            return ({}, 0) unless $tok =~ /\A[0-9a-f]{40}\z/a;
+            $cur = $tok;
+            next;
+        }
+        $tok =~ s/\A\n//;                      # first path of a commit record
+        next unless length $tok && defined $cur;
+        unshift @{ $commits{$tok} }, $cur;     # git log is newest-first
+    }
+    return (\%commits, 1);
+}
+
+# ---------------------------------------------------------------------------
+# Task 244 — working-tree facts for the classifier. ONE git process for the
+# whole task directory, not a fork per candidate.
+#
+# `git diff --name-only HEAD` covers staged and unstaged modifications and
+# surfaces working-tree deletions in the same pass. The path-type loop is
+# lstat-only (no fork). MUST be called before `git add -N`, which would
+# otherwise report every untracked candidate as modified.
+# ---------------------------------------------------------------------------
+# The candidate paths are repo-root-relative (they must be, to match git's
+# output), but this process's cwd need not be the repo root, so the filesystem
+# probe uses the absolute task directory and the git probe uses the relative
+# one. Conflating the two is how the path-type guards would silently degrade to
+# "missing" for every candidate whenever the helper is run from a subdirectory.
+sub collect_wf_state {
+    my ($abs_dir, $rel_dir, $candidates, $untracked) = @_;
+
+    my %dirty;
+    my ($out, $ok) = capture_git_soft('diff', '--name-only', '-z', 'HEAD', '--', $rel_dir);
+    $dirty{$_} = 1 for grep { length } split /\0/, ($ok ? $out : '');
+
+    my %kind;
+    for my $p (@$candidates) {
+        (my $base = $p) =~ s{.*/}{};
+        my $abs = "$abs_dir/$base";
+        # -l first: -f follows symlinks, so a symlink to a regular file would
+        # otherwise classify as regular and become omittable on its link text.
+        $kind{$p} = -l $abs ? 'other'
+                  : -f $abs ? 'regular'
+                  : -e $abs ? 'other'
+                  :           'missing';
+    }
+
+    return { kind => \%kind, dirty => \%dirty,
+             untracked => { map { $_ => 1 } @$untracked } };
 }
 
 # ---------------------------------------------------------------------------
