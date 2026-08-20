@@ -2,6 +2,82 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 246: why changeset verdicts are always findings
+
+### Status: Complete (2026-08-20)
+### Impact: The changeset reviewer set is thorough, not under-calibrated — measured, pre-registered, and answered "no reviewer change". The defect that remains belongs to the verdict shape, not the reviewers. Read-only discovery; no shipped behaviour change.
+
+Duration 1 session against a 1-session estimate.
+
+### Problem
+Task 245's retrospective named the highest-value follow-up: post-239 changeset verdicts
+were 100% `findings`, and a reviewer set that never returns clean is either very thorough
+or under-calibrated. Context economy was the lesser stake — the read rule's claw-back
+scales with the `findings` rate — but a verdict that is always the same value carries no
+information at all, and every downstream consumer of one had been branching on a constant.
+
+### What was found
+- **The premise did not survive re-derivation.** The live corpus is **42 of 42 `findings`,
+  zero `no findings` in either stratum**. The pre/post-239 contrast rested entirely on
+  tasks 233 and 234, both evicted from the scratch namespace, so pre-239 is 13/13 too.
+  On survivors there is no regime change left to explain: "why are *post-239* verdicts
+  always findings" is, on the live corpus, "why are *all* verdicts always findings".
+- **The answer is thorough, on both criteria.** D1.1 judged each reviewer against the clean
+  condition its own agent definition states — five of five thorough, every verdict quoting a
+  source line. D1.2's independent acceptance proxy (what the author actually did with each
+  finding) corroborated at 92.9–100%, so D1.1's stated precedence was never exercised.
+  D1.4's refutation condition was met in full, and its **pre-registered** consequence binds:
+  no reviewer change.
+- **The rate is structural, not behavioural.** Clean conditions are stated over "the
+  changeset", and a CwF exec changeset is mostly the task's own prose. Task 242 measured
+  271 production lines of 2,155 (~87% prose); this task's own implementation changeset
+  measured **83 of 1,283 — 6.5% production**, *after* Task 244's reduction. `no findings`
+  requires both halves clean at once.
+- **The obvious remedy was already tried.** The census dates Task 244's changeset reduction
+  precisely: `reduction: present` first appears at `244/testing-exec` and holds through both
+  `245` phases — nine verdict rows, all nine `findings`. Reduction landed and the rate did
+  not move. "Trim the input" is refuted by the record rather than by argument.
+- **The five `error` rows are not verdicts.** All five are byte-identical Task 243 test
+  fixtures, sha256-verified *this phase* rather than carried on citation. The classifier
+  returned `error` because none contains a `cwf-review` block — fail-closed working.
+
+### Artefacts
+- `verdict-census.sh` — the method record. Treats the classifier's stdout vocabulary as a
+  **closed set**: anything outside it becomes a visible `kind=unknown` row that enters no
+  denominator, because a fail-open catch-all would silently inflate the number the whole
+  conclusion rests on. That row count came out zero.
+- `verdict-census.tsv` — 81 data rows: 47 `verdict`, 15 `reduction`, 15 `frame`,
+  4 `missing`, 0 `unknown`. Achieved counts live *inside* the artefact as `frame` rows, so
+  a summary cannot drift from what it summarises.
+- `acceptance-census.tsv` — 49 rows, one per review block across tasks 240–245.
+
+### Pre-registration
+The decision rules (D1.1–D1.4) were committed at `85535a5`, **before** any gated figure
+existed, and `git merge-base --is-ancestor` verified that anchor against the f-phase commit
+afterwards. That is why "no change warranted" is a weighed outcome — the alternative,
+raising each reviewer's finding threshold, would suppress exactly the class of finding that
+is landing: a live merge-commit omission, a balanced-JSON injection, a fail-open guard.
+
+### Backlog
+Two entries raised, one raised and **withdrawn**:
+- *Changeset review verdicts carry no information: 42 of 42 are findings* (Medium) — the
+  defect, located in the verdict shape rather than in the reviewers.
+- *Plan files can restate a shared agent rule more strictly and drop its qualifier* (Low) —
+  this task's `c-design-plan.md` D7 did exactly that, and a correct action was recorded as a
+  breach until a reviewer pointed at the shared rule.
+- Withdrawn: an entry on reconciling fixture attribution, found by the improvements reviewer
+  to duplicate an already-answered entry at `BACKLOG.md:4000-4022`. A cross-reference was
+  appended there instead.
+
+### Testing
+19 cases, 19 pass, 0 fail, 0 not exercised. TC-3 induced a mid-list abort and confirmed the
+truncate-first design restores byte-identical output — and surfaced a live defect in this
+task's *own* review fix, which had traded a hardcoded repo root for a cwd-relative
+`git rev-parse` while the executable copy lives in the scratch leaf. `prove -r t/` is red in
+one inherited file (`t/cwf-manage-fix-security.t:358`, cause at `BACKLOG.md:1603`),
+deliberately not repaired: relaxing the test deletes the only assertion covering that drift
+class, and raising ten files to `0444` would be changing permissions to make a check pass.
+
 ## Task 245: measure report capture context saving
 
 ### Status: In Progress

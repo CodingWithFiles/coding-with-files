@@ -1,0 +1,82 @@
+kind	task	phase	reviewer	token	source
+verdict	237	implementation-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237/best-practice-review-output-implementation-exec.out
+verdict	237	implementation-exec	improvements	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237/improvements-review-output-implementation-exec.out
+verdict	237	implementation-exec	misalignment	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237/misalignment-review-output-implementation-exec.out
+verdict	237	implementation-exec	robustness	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237/robustness-review-output-implementation-exec.out
+verdict	237	implementation-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237/security-review-output-implementation-exec.out
+reduction	237	implementation-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237
+frame	237	implementation-exec		5	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237
+verdict	237	testing-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237/best-practice-review-output-testing-exec.out
+verdict	237	testing-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237/security-review-output-testing-exec.out
+reduction	237	testing-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237
+frame	237	testing-exec		2	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-237
+verdict	239	implementation-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239/best-practice-review-output-implementation-exec.out
+verdict	239	implementation-exec	improvements	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239/improvements-review-output-implementation-exec.out
+verdict	239	implementation-exec	misalignment	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239/misalignment-review-output-implementation-exec.out
+verdict	239	implementation-exec	robustness	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239/robustness-review-output-implementation-exec.out
+verdict	239	implementation-exec	security	error	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239/security-review-output-implementation-exec.out
+reduction	239	implementation-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239
+frame	239	implementation-exec		5	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239
+verdict	239	testing-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239/best-practice-review-output-testing-exec.out
+verdict	239	testing-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239/security-review-output-testing-exec.out
+reduction	239	testing-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239
+frame	239	testing-exec		2	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-239
+verdict	240	implementation-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/best-practice-review-output-implementation-exec.out
+verdict	240	implementation-exec	improvements	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/improvements-review-output-implementation-exec.out
+verdict	240	implementation-exec	misalignment	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/misalignment-review-output-implementation-exec.out
+verdict	240	implementation-exec	robustness	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/robustness-review-output-implementation-exec.out
+verdict	240	implementation-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/security-review-output-implementation-exec.out
+reduction	240	implementation-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240
+frame	240	implementation-exec		5	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240
+verdict	240	testing-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/best-practice-review-output-testing-exec.out
+verdict	240	testing-exec	security	error	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/security-review-output-testing-exec.out
+reduction	240	testing-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240
+frame	240	testing-exec		2	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240
+verdict	241	implementation-exec	security	error	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241/security-review-output-implementation-exec.out
+missing	241	implementation-exec	best-practice		/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241
+missing	241	implementation-exec	improvements		/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241
+missing	241	implementation-exec	misalignment		/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241
+missing	241	implementation-exec	robustness		/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241
+reduction	241	implementation-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241
+frame	241	implementation-exec		1	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241
+verdict	241	testing-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241/best-practice-review-output-testing-exec.out
+verdict	241	testing-exec	security	error	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241/security-review-output-testing-exec.out
+reduction	241	testing-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241
+frame	241	testing-exec		2	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-241
+verdict	242	implementation-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242/best-practice-review-output-implementation-exec.out
+verdict	242	implementation-exec	improvements	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242/improvements-review-output-implementation-exec.out
+verdict	242	implementation-exec	misalignment	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242/misalignment-review-output-implementation-exec.out
+verdict	242	implementation-exec	robustness	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242/robustness-review-output-implementation-exec.out
+verdict	242	implementation-exec	security	error	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242/security-review-output-implementation-exec.out
+reduction	242	implementation-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242
+frame	242	implementation-exec		5	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242
+verdict	242	testing-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242/best-practice-review-output-testing-exec.out
+verdict	242	testing-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242/security-review-output-testing-exec.out
+reduction	242	testing-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242
+frame	242	testing-exec		2	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-242
+verdict	243	implementation-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243/best-practice-review-output-implementation-exec.out
+verdict	243	implementation-exec	improvements	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243/improvements-review-output-implementation-exec.out
+verdict	243	implementation-exec	misalignment	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243/misalignment-review-output-implementation-exec.out
+verdict	243	implementation-exec	robustness	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243/robustness-review-output-implementation-exec.out
+verdict	243	implementation-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243/security-review-output-implementation-exec.out
+reduction	243	implementation-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243
+frame	243	implementation-exec		5	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243
+verdict	243	testing-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243/best-practice-review-output-testing-exec.out
+verdict	243	testing-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243/security-review-output-testing-exec.out
+reduction	243	testing-exec		absent	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243
+frame	243	testing-exec		2	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-243
+verdict	244	testing-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-244/best-practice-review-output-testing-exec.out
+verdict	244	testing-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-244/security-review-output-testing-exec.out
+reduction	244	testing-exec		present	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-244
+frame	244	testing-exec		2	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-244
+verdict	245	implementation-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245/best-practice-review-output-implementation-exec.out
+verdict	245	implementation-exec	improvements	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245/improvements-review-output-implementation-exec.out
+verdict	245	implementation-exec	misalignment	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245/misalignment-review-output-implementation-exec.out
+verdict	245	implementation-exec	robustness	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245/robustness-review-output-implementation-exec.out
+verdict	245	implementation-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245/security-review-output-implementation-exec.out
+reduction	245	implementation-exec		present	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245
+frame	245	implementation-exec		5	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245
+verdict	245	testing-exec	best-practice	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245/best-practice-review-output-testing-exec.out
+verdict	245	testing-exec	security	findings	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245/security-review-output-testing-exec.out
+reduction	245	testing-exec		present	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245
+frame	245	testing-exec		2	/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-245

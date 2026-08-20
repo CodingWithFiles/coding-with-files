@@ -1,0 +1,50 @@
+task	phase	pass	reviewer	verdict	findings_stated	findings_applied	disposition
+240	implementation-exec	1	security	findings	4	4	all applied
+240	implementation-exec	1	best-practice	findings	3	3	all applied
+240	implementation-exec	1	improvements	findings	3	3	all applied
+240	implementation-exec	1	robustness	findings	6	6	all applied
+240	implementation-exec	1	misalignment	findings	4	4	all applied
+240	testing-exec	1	security	findings	3	3	all applied
+240	testing-exec	1	best-practice	findings	5	5	all applied
+241	implementation-exec	1	security	findings	5	5	all applied
+241	implementation-exec	1	best-practice	findings	6	5	partly applied
+241	implementation-exec	1	improvements	findings	6	6	all applied
+241	implementation-exec	1	robustness	findings	3	3	all applied
+241	implementation-exec	1	misalignment	findings	4	4	all applied
+241	testing-exec	1	security	findings	3	3	all applied
+241	testing-exec	1	best-practice	findings	4	3	partly applied
+242	implementation-exec	1	security	findings	3	3	all applied
+242	implementation-exec	1	best-practice	findings	4	4	all applied
+242	implementation-exec	1	improvements	findings	4	3	partly applied
+242	implementation-exec	1	robustness	findings	4	4	all applied
+242	implementation-exec	1	misalignment	findings	4	4	all applied
+242	testing-exec	1	security	findings	3	3	all applied
+242	testing-exec	1	best-practice	findings	3	3	all applied
+243	implementation-exec	1	security	findings	3	3	all applied
+243	implementation-exec	1	best-practice	findings	5	5	all applied
+243	implementation-exec	1	improvements	findings	1	1	all applied
+243	implementation-exec	1	robustness	findings	5	5	all applied
+243	implementation-exec	1	misalignment	findings	2	1	partly applied
+243	implementation-exec	2	security	findings	3	3	all applied
+243	implementation-exec	2	best-practice	findings	7	7	all applied
+243	implementation-exec	2	improvements	findings			not stated
+243	implementation-exec	2	robustness	findings			not stated
+243	implementation-exec	2	misalignment	findings	4	4	all applied
+243	testing-exec	1	security	findings	3	3	all applied
+243	testing-exec	1	best-practice	findings	5	5	all applied
+243	testing-exec	2	security	findings	4	4	all applied
+243	testing-exec	2	best-practice	findings	7	6	partly applied
+244	implementation-exec	1	security	findings			not stated
+244	implementation-exec	1	best-practice	findings			not stated
+244	implementation-exec	1	improvements	findings			not stated
+244	implementation-exec	1	robustness	findings			not stated
+244	implementation-exec	1	misalignment	findings			not stated
+244	testing-exec	1	security	findings	3	3	all applied
+244	testing-exec	1	best-practice	findings			not stated
+245	implementation-exec	1	security	findings	3	3	all applied
+245	implementation-exec	1	best-practice	findings	4	3	partly applied
+245	implementation-exec	1	improvements	findings	3	3	all applied
+245	implementation-exec	1	robustness	findings	6	6	all applied
+245	implementation-exec	1	misalignment	findings	2	2	all applied
+245	testing-exec	1	security	findings	3	3	all applied
+245	testing-exec	1	best-practice	findings	3	3	all applied
