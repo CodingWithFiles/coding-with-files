@@ -2,6 +2,111 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 247: ship cwf-markdown-reader as a CwF helper script
+
+### Status: Complete (2026-08-21)
+### Impact: CwF instructions that named a Markdown reader can now name a real path. Every "when available" hedge is gone, and the parser they get is a corrected fork, not the copy that reported headings out of fenced examples.
+
+### Problem
+Eight CwF instruction sites told agents to prefer a **markdown-reader** skill "when
+available" — a personally-installed script that ships with nothing. For every other user
+the hedge always resolved to "not available", so the guidance was inert, and the fallback
+sentence carried the real behaviour.
+
+### What shipped
+- **`.cwf/scripts/command-helpers/cwf-markdown-reader`** — a vendored, self-contained
+  fork (core Perl only; no `.cwf/lib` dependency, so it works outside a CwF-configured
+  session). Registered in `script-hashes.json` at `0500`.
+- **`.cwf/docs/reference/cwf-markdown-reader.md`** — a new documentation class (added to
+  `design-alignment.md` §1) carrying provenance, the pristine baseline, every divergence,
+  and the security audit. Deliberately no copy of the usage text: that lives in POD, and a
+  second copy would be a published record CwF does not sign.
+- **`t/cwf-markdown-reader.t`** — 13 subtests, all fixtures built in-test, exercising the
+  real script by fork/exec rather than the parser as a library.
+
+### Divergences worth knowing
+- **Fences.** The pristine parser tracked the fence character but not its length, so a
+  three-backtick run closed a four-backtick fence and every heading in a nested example
+  leaked out. Now char **and** length, indent ≤ 3 (`[ ]{0,3}`, not `\s{0,3}`), tildes,
+  unclosed-to-EOF, and frontmatter skipped. Patterns carry `/a` and anchor with `\z`: on
+  decoded input an unadorned `\s` matches U+00A0, so a fence line padded with a
+  non-breaking space would close a block CommonMark says stays open.
+- **Failure is never emptiness.** The pristine `read_file` checked only `open`, so a
+  *directory* path opened cleanly, read zero lines and printed nothing — indistinguishable
+  from "nothing matched". Now every open/read/decode/close failure is exit 2 with a
+  diagnostic, malformed UTF-8 yields **one** stderr line instead of one per bad byte
+  (`$SIG{__WARN__}` trap over the `:encoding` layer), stdin is validated identically to a
+  file, and a partial read suppresses stdout **entirely** rather than emitting the groups
+  that did work.
+- **`Getopt::Long`, configured explicitly.** Three hand-rolled loops became one parser;
+  `--level=2` now works, having been rejected outright as an unknown option. The plan said
+  `require_order`; that was wrong and the fork uses **`permute`** — `section` takes its
+  title as the first positional, so `require_order` would stop parsing there and silently
+  demote every later option to a filename. `permute` is also what pins
+  `$ENV{POSIXLY_CORRECT}` out of reach, which was the security purpose the plan wanted
+  `Configure` for.
+- **No `--man`.** `Pod::Usage` at `-verbose >= 2` spawns perldoc via `system()` and
+  interpolates `$ENV{PAGER}` into a shell-parsed command. `-noperldoc => 1` is passed on
+  every call, and a test poisons `PATH` with marker-dropping fakes to prove no help path
+  spawns anything.
+
+### The deferred review, and what it cost
+The changeset breached the review size cap at **both** exec phases, so the vendored
+script itself reached no reviewer — only its audit record did. A manual line-by-line
+pass afterwards found two defects the static token-level audit had missed, both of the
+same shape: the *absence* of something rather than the presence of it.
+
+- **`json_string` emitted invalid JSON** — it escaped `"`, `\`, `\n`, `\t`, `\r` and
+  stopped, where RFC 8259 requires every character below U+0020. Core `JSON::PP` rejects
+  a heading containing ESC. Its input is heading text and filenames, so it also passed
+  terminal escape sequences through a channel advertised as data.
+- **`@ARGV` was decoded leniently while files were decoded strictly** — a non-UTF-8
+  title silently became a different string, matched nothing, and reported exit 1,
+  "nothing matched". The failure-disguised-as-absence class this whole task exists to
+  close, surviving in the one place nobody had looked.
+
+Probed and held: `--title-pcre` cannot execute code (`(?{...})` and `(??{...})` both
+refused at compile time, measured with a marker file rather than argued), and the
+`$!`-after-readline check produces no false positives across every tracked `.md` in the
+repo.
+
+### Also
+Fixed permission drift on nine `.claude/agents/*.md` files sitting at `0400` against a
+recorded floor of `0444`. Pre-existing and unrelated to this task; `cwf-manage validate`
+did not see it because recorded permissions are an upper bound, but
+`t/cwf-manage-fix-security.t` TC-8 asserts the floor and was failing.
+
+### Closing out
+Duration 2 days against a 1–2 day estimate. Gates at close: 87 files / 1389 tests PASS;
+`cwf-manage validate` OK.
+
+**One acceptance criterion is not discharged.** AC7 wanted an independent review of the
+code; the cap breach means it never got one, and the manual pass was performed by the
+code's author. The split-or-accept decision is the owner's and gates the merge, not the
+record.
+
+The rollout phase traced delivery to code rather than assuming it, and corrected an
+expectation on the way: the derived `Bash(...:*)` allowlist entry *does* reach existing
+installs, because `cwf-manage update` re-runs `cwf-claude-settings-merge`
+(`cwf-manage:555`). The real gap is elsewhere and narrower — the manual-copy install path
+in `INSTALL.md` lays files down without that merge, so those installs get the helper
+without its allowlist entry. Pre-existing for every helper CwF has ever added, recorded so
+the next prompt-on-first-use report is not misread as a defect in this task.
+
+Maintenance records a **non**-obligation as prominently as the obligations: there is no
+upstream sync, and a change to the origin is not a reason to change this file. The
+recorded pristine sha256 is archaeology, not a drift alarm. It also flags the one fence
+copy that must *stay* divergent — `security-review-classify`'s, which sits at a trust
+boundary, where a verifier sharing an implementation with what it verifies stops being
+independent evidence. Of the three copies, a convergence task covers two, never three.
+
+Filed to `BACKLOG.md` from the retrospective: reviewability as a decomposition signal
+(the five universal signals contain nothing about whether planned work will produce a
+reviewable changeset — which is how this task's cap breach went unpredicted);
+`Devel::Cover` as a discovery instrument; `Perl::Critic` under `xt/`; the recorded-modes
+upper-bound-vs-floor asymmetry that hid the `0400` agent-file drift for four days; and
+running integrity demos against a throwaway clone.
+
 ## Task 246: why changeset verdicts are always findings
 
 ### Status: Complete (2026-08-20)

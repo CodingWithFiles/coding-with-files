@@ -16,6 +16,17 @@ file defines the convention for those docs and for the frontmatter
   (e.g. `checkpoint-commit.md`, `plan-review.md`, `workflow-preamble.md`,
   this file).
 
+**Scope: skills only.** This convention governs *skill* reference docs, and the
+`MUST` above binds only them. A **helper reference doc** — the provenance and
+divergence record for a vendored or otherwise non-obvious helper script — is a
+different artefact with a different reader and lives at
+`.cwf/docs/reference/<helper-name>.md` (see `docs/conventions/design-alignment.md`
+§1). The two trees are near-identically named, so the distinction is written
+down here rather than left to be inferred: a skill reference doc answers "should
+I invoke this skill?"; a helper reference doc answers "where did these bytes come
+from and what was changed in them?". The first example of the latter is
+`.cwf/docs/reference/cwf-markdown-reader.md`.
+
 ## Frontmatter `description` shape
 
 The `description` field in `.claude/skills/<skill>/SKILL.md` is loaded into

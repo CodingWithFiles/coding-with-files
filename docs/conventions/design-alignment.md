@@ -33,6 +33,7 @@ mentions are *references*.
 | Rule          | `.claude/rules/<name>.md`                     |
 | Workflow doc  | `.cwf/docs/workflow/<name>.md`                |
 | Convention    | `.cwf/docs/conventions/<name>.md` (shipped) or `docs/conventions/<name>.md` (CWF-development only) |
+| Helper reference doc | `.cwf/docs/reference/<name>.md`        |
 | Abstraction   | `.cwf/docs/abstractions/<name>.md`            |
 | System metaphor | `.cwf/docs/system-metaphors/<name>.md`      |
 

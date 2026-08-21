@@ -32,7 +32,10 @@ tool-tier preference and blocking bash anti-patterns. Honour them.
    constraints as grounding; take their *rationale* as an input to question,
    not a premise to accept. Report which you read in full and which in part
    (an oversized file may be read structurally — headings plus the relevant
-   sections, via the markdown-reader skill — provided you say so), or that
+   sections, via `.cwf/scripts/command-helpers/cwf-markdown-reader`, which
+   you run through Bash; if it is missing or exits non-zero for any reason
+   other than "nothing matched", use `Read` instead and never treat the
+   failure as an empty section — provided you say so), or that
    no prior context was given. This line is unconditional; the concision
    rule below does not remove it.
 3. Grep the codebase for existing code, patterns, or utilities

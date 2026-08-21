@@ -62,6 +62,43 @@ PERL
     is($v[0]{field}, 'use_utf8', 'violation field = use_utf8');
 };
 
+subtest 'TC-U2c: missing use strict / use warnings each fail' => sub {
+    plan tests => 5;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/lib/CWF/T2c.pm', <<'PERL');
+package CWF::T2c;
+use warnings;
+use utf8;
+1;
+PERL
+    my @v = validate($root);
+    is(scalar @v, 1, 'missing use strict is one violation');
+    is($v[0]{field}, 'use_strict', 'violation field = use_strict');
+
+    $root = fresh_root();
+    write_fixture($root, '.cwf/lib/CWF/T2d.pm', <<'PERL');
+package CWF::T2d;
+use strict;
+use utf8;
+1;
+PERL
+    @v = validate($root);
+    is(scalar @v, 1, 'missing use warnings is one violation');
+    is($v[0]{field}, 'use_warnings', 'violation field = use_warnings');
+
+    # The remediation string for use_utf8 has always told the author to add the
+    # pragma "after 'use strict; use warnings;'". Until now nothing checked that
+    # the preamble it names exists.
+    $root = fresh_root();
+    write_fixture($root, '.cwf/lib/CWF/T2e.pm', "package CWF::T2e;\n1;\n");
+    @v = validate($root);
+    is_deeply(
+        [ sort map { $_->{field} } @v ],
+        [ qw(use_strict use_utf8 use_warnings) ],
+        'a bare package fails all three preamble rules',
+    );
+};
+
 subtest 'TC-U2b: ASCII-only module without use utf8; ALSO fails (rule is unconditional)' => sub {
     plan tests => 2;
     my $root = fresh_root();
