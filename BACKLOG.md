@@ -2,6 +2,211 @@
 
 Future tasks and improvements for the Coding with Files system.
 
+## Task: Decomposition check has no reviewability signal
+
+### Task-Type: chore
+### Priority: High
+### Status: Follow-up from Task 247
+### Identified in: Task 247 retrospective (j-retrospective.md)
+
+The five universal decomposition signals in `.cwf/docs/workflow/decomposition-guide.md`
+are **time, people, complexity, risk and independence**. None of them asks whether the
+planned work will produce a changeset the project's own review gate can accept.
+
+Task 247 is the worked example. Its decomposition check returned **0 of 5 signals — no
+decomposition**, which was defensible against every signal it has. The task then produced
+**1475 production lines against a 1000-line cap**, breached it at *both* exec phases, and
+shipped a vendored ~600-line script that reached no reviewer. AC7's independent review is
+recorded as undischarged.
+
+This is a gap, not a carve-out: §"When NOT to Decompose" disclaims coordination overhead
+and artificial coupling, and says nothing about reviewability. The cap's own documented
+remedy for a breach is *a smaller changeset* — but the phase whose job is to produce
+smaller units of work never considers it.
+
+Worth weighing (not a decision):
+- A sixth signal: "will this plausibly exceed the changeset review cap?"
+- Or make it an implementation-plan step instead — that phase lists the files to be
+  touched, so a rough line-count sum is nearly free there and lands later, with better
+  information.
+- Either way the check needs the cap value, which lives in config, not in the guide.
+
+**Distinct from — and complementary to — "Over-cap review defers the code a re-review
+exists to check"** (Task 239), which asks what the contract should do *once* a breach has
+happened. This item asks why the breach was not predicted.
+
+## Task: `Devel::Cover` as a discovery instrument for helper scripts
+
+### Task-Type: discovery
+### Priority: Low
+### Status: Follow-up from Task 247
+### Identified in: Task 247 retrospective (j-retrospective.md)
+
+Use coverage to *find untested branches* in `.cwf/scripts/command-helpers/`, not as a gate
+with a target percentage. Task 247's helper reached 13 subtests and still had two defects
+found by hand afterwards; both were in error paths, which is exactly where coverage is
+informative.
+
+**Explicitly not** a proposal to add a coverage threshold to CI, and **not** a change to
+the core-modules-only constraint for shipped code — `Devel::Cover` is a developer tool run
+ad hoc, never a runtime or test-suite dependency. If it cannot stay out of the shipped
+dependency surface, the answer is no.
+
+Scope: run it once across the helper suite, record what it finds, decide afterwards
+whether repeating it is worth anything.
+
+## Task: `Perl::Critic` under `xt/` with a security-focused theme
+
+### Task-Type: feature
+### Priority: Low
+### Status: Follow-up from Task 247
+### Identified in: Task 247 retrospective (j-retrospective.md)
+
+Add author-tests under `xt/` running `Perl::Critic` with
+`--theme "security || certrec || certrule"`.
+
+`xt/` rather than `t/` is the whole point: it must never run in a user's install, never
+gate `prove -r t/`, and never become a dependency CwF ships. `Perl::Critic` is not a core
+module, so it cannot be a `t/` requirement without breaking the macOS system-Perl
+portability constraint.
+
+Value is bounded but real: Task 247's two escaped defects were both *absences* (incomplete
+JSON escaping, a missing decode `CHECK`), and a static analyser is one of the few
+instruments that sees that class at all — though neither of those two specific defects has
+a policy that would have caught it, so this should be adopted for the general sweep, not on
+a promise it would have caught these.
+
+Supersedes the passing mention of `Perl::Critic` inside "Comprehensive Dead Code Audit for
+CWF Library Modules" (that item's own scope is unaffected).
+
+## Task: Integrity demos should run against a throwaway clone, not the live tree
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Follow-up from Task 247
+### Identified in: Task 247 retrospective (j-retrospective.md)
+
+Several verification steps in Task 247 exercised integrity behaviour by mutating the
+**live** helper — changing its mode, letting its digest go stale — and relying on the
+author to restore it afterwards. It worked, but the failure mode is a repo left in a state
+where `validate` is red for a reason nobody remembers, and it interacts badly with the
+existing four clone-based test files (a live-tree mode or digest fault makes them fail with
+`Failed to clone file:///…`, which reads as an environment problem and was misdiagnosed as
+one twice during Task 247).
+
+Scope: identify the demo/verification steps that mutate tracked integrity state, and give
+them a disposable clone to work in. Related to the test-isolation guard item ("a test must
+not be able to write into the live scratch dir") but distinct — this is about the tracked
+tree, not the scratch namespace.
+
+**Not filed, because already covered three times over**: the recorded-modes
+upper-bound-vs-floor asymmetry surfaced again in Task 247 (nine `.claude/agents/*.md` files
+sat at `0400` against a recorded `0444` for four days, invisible to `validate`). See the
+existing items "fix-security TC-8 asserts a 0444 floor that contradicts the recorded-perms
+ceiling model", "validate cannot see under-permissive drift (ceiling model has no floor)",
+and "Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling".
+Task 247 is a fourth sighting of the same thing, not a fourth item.
+
+## Task: `CWF::MarkdownParser` mis-parses nested fences — status extraction reads a decoy
+
+### Task-Type: bugfix
+### Priority: High
+### Status: Measured in Task 247 c-design-plan. **Not** absorbed by 247 — design review reversed that intent (see below); this is live work.
+### Identified in: Task 247, by direct measurement
+
+`.cwf/lib/CWF/MarkdownParser.pm` tracks fenced code blocks by **toggling on any line
+matching `/^```/`** (lines 33, 64). It tracks neither the fence character nor the fence
+length, so it does not implement CommonMark's rule that a closing fence must be at least
+as long as the opening one. A nested four-backtick block — a ```` ``` ```` example inside
+a ```` ```` ```` fence, which is a construct CwF's own docs use (e.g.
+`.cwf/docs/skills/cwf-agent-shared-rules.md:97-102`) — desynchronises the scan.
+
+**Measured, not inferred.** Against a fixture whose nested fence contains an *example*
+`## Status` / `**Status**: Decoy` block followed by the real `## Status` /
+`**Status**: Finished`:
+
+```
+has_section(## Status) = 1
+extract_field(Status)  = Decoy
+```
+
+It returns the value from inside the fenced example. `find_field_line` is the same scan,
+and it is used for **writes** as well as reads.
+
+**Why this matters beyond a parsing curiosity**: `CWF::TaskState` and
+`alignment-resolve` consume these functions, and `cwf-set-status` /
+`cwf-checkpoint-commit` depend on them to locate the `**Status**:` line in a wf file. A
+wf file that documents a status block inside a nested fence — exactly what a
+CWF-documenting-CWF repo writes — can therefore have its status read, or written, at the
+wrong line. No such file is known to exist today; the defect is latent, not observed in
+production, which is why this is filed rather than hot-fixed.
+
+**Also affected, same root cause**: the upstream `markdown-reader` script has the same
+bug in `parse_headings` (it tracks the fence *char* but not its *length*, closing on
+`\Q$fence\E{3,}`). Measured: it reports an in-fence `# Not A Heading` as a real heading.
+Tilde fences are handled correctly by that script and not at all by
+`CWF::MarkdownParser`.
+
+**Fix**: one shared fence scanner that records the opening fence's char *and* length and
+closes only on a same-char run of at least that length; also handle `~~~`. **Port it from
+`.cwf/scripts/command-helpers/cwf-markdown-reader`'s `parse_headings` — do not
+re-derive it.** That is the canonical copy as of Task 247: char *and* length, indent
+bounded at three spaces (`[ ]{0,3}`, not `\s{0,3}`), tildes, frontmatter skipped, `/a` on
+every pattern, `\z` anchors, and CRLF normalised at the single read choke point — and it
+is covered by `t/cwf-markdown-reader.t`.
+
+This entry previously named `security-review-classify:192-214` as the port source. That
+was right when written and is wrong now: it implements only the **length** half
+(backticks only, `^\s*` rather than indent ≤ 3, no char tracking, no tildes), so porting
+from it re-derives by hand everything Task 247 already wrote and tested. Its
+independence is deliberate — it is a verifier at a trust boundary — so it stays as it is
+and is *not* what this task converges.
+
+Use `/a` on the fence and heading patterns (under `PERL5OPT=-CDSLA` input is decoded
+text, so `\s` is Unicode-aware and a U+00A0 after a fence would close it) and anchor with
+`\z`, not `$`.
+
+**Task 247 deliberately does NOT do this.** Its design review measured why, and the
+measurements are the scope of this task:
+
+- **The fix is not a strict improvement — it is a behaviour change on 120 files.**
+  CommonMark opens a fence at indent ≤ 3; the current scanner only at column 0.
+  **120 tracked `.md` files** contain an indented fence, each a region currently parsed
+  as prose that a corrected scanner parses as code.
+- **Two consumers fail *quiet*, which is why this needs its own task.**
+  `alignment-resolve:229-244` pushes a doc onto `@skipped` when `has_section` is false —
+  so a convention doc with a newly-recognised fence before its `## Index Entry` silently
+  drops out of the alignment review set, and `has_section` cannot distinguish "no
+  section" from "unopenable" from "swallowed by a fence".
+  `CWF::Validate::Consistency.pm:148` / `CWF::TaskState.pm:331` return `Unknown`, feeding
+  the status read **and write** path.
+- **An unclosed-fence-to-EOF rule is hazardous here specifically.** `## Status` is the
+  last section of every wf file, so any dangling fence swallows it and `cwf-set-status`
+  reports "No **Status**: field found" for a file that works today. (Checked: no tracked
+  `.md` currently has an odd count of column-0 fence lines, so this is not live — but it
+  becomes reachable the moment indented fences start counting.)
+- **`find_field_line` returns `@all_lines` layer-less by contract.**
+  `alignment-resolve:351` comments that "decoding is the caller's job" and
+  `CWF::TaskState` writes that list back to disk. Byte-identity of `@all_lines` is part
+  of the signature; a shared scanner must not impose an encoding layer on that path.
+
+**Acceptance is the differential sweep, not a checkbox**: run old and new scanners over
+every tracked `.md`; diff (a) `extract_field` for `**Status**`/`**Task**`/`**Branch**`,
+(b) `has_section` for the index-entry regex, (c) the heading set. Classify every delta as
+intended-fix or regression before landing. Write the `Decoy` fixture as a **failing**
+test on `extract_field` first.
+
+**Scope note — there are seven scanners, not two.** Task 247 added the seventh,
+`cwf-markdown-reader`, which is the canonical one this task ports *from*. Also in tree:
+`CWF::ContextInheritance::Core.pm:40,79` (`extract_headers`/`calculate_boundaries` — no
+fence awareness *at all*, column-0 headings only, feeding the structural-map path),
+copy-pasted again into `context-inheritance-v2.0:89,116` and `v2.1:93,120`; and
+`CWF::Backlog.pm:133` `_build_fence_map` (same naive toggle, self-described "single
+source of fence truth" for its own domain). `security-review-classify` implements the
+length rule only, and should **stay separate** — it is a verifier at a trust boundary,
+where independent implementation is a feature. Decide per scanner: fold, or carve out
+with a reason.
+
 ## Task: Bind changeset reduction to reviewed CONTENT, not to a commit count
 
 ### Task-Type: feature
@@ -3009,6 +3214,26 @@ the obvious suspect for environment sensitivity), and either fix or record why i
 to fail outside a specific setup. Do not close by relaxing the test.
 
 Identified in Task 239 f-implementation-exec changeset review (robustness, round 4).
+
+**Attribution update — Task 247 (2026-08-21).** Measured, not inferred: the CHANGELOG at
+`dc16f55` (the pre-247 baseline) round-trips **byte-identical**. So the Task 239 failure
+does **not** reproduce on the current tree from the file alone, and the environment-
+sensitivity hypothesis is not supported by this evidence.
+
+What Task 247 *did* reproduce is a different, deterministic cause, hit by writing a normal
+CHANGELOG entry: **`serialize_tree` normalises away a blank line between a `### Heading`
+and its first body line.** The house style in `CHANGELOG.md` puts body text on the line
+immediately after the heading, and every existing subsection happens to follow it, so the
+constraint has never bitten. A new `### Closing out` section written with a blank line
+after the heading — valid Markdown, and the prevailing style in `BACKLOG.md` — made the
+live round-trip fail immediately.
+
+That reframes the item. The interesting question is no longer "why is it red here"; it is
+**an undocumented, unenforced formatting constraint on a file humans edit by hand**, where
+the only feedback is a test failure in an unrelated-looking file. Worth weighing: make the
+serializer preserve the blank line (round-trip fidelity is the property the test asserts,
+so normalising *anything* is arguably the bug), or state the constraint where an author
+will meet it. Do not close by relaxing the test.
 
 ## Task: Over-cap review defers the code a re-review exists to check
 

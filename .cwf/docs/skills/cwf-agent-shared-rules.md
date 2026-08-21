@@ -18,10 +18,13 @@ the next-highest available option.
    when no server is present — fall through to Grep in that case.
 2. **Skills** — when a slash-command skill encapsulates the operation
    and is available to the subagent type. For reading or searching parts
-   of a Markdown file (sections, headings, frontmatter), use the
-   **markdown-reader** skill when available, in preference to
+   of a Markdown file (sections, headings, frontmatter), run
+   `.cwf/scripts/command-helpers/cwf-markdown-reader` in preference to
    `cat`/`sed`/`grep` over `.md` — it parses fenced code blocks correctly,
    so `#` inside ``` ``` ``` is never mistaken for a heading.
+   **Caller classes, the failure rule, and the trust posture are stated
+   once** in `.cwf/docs/conventions/subagent-tool-selection.md` — this tier
+   entry does not restate them.
 3. **Bash with `rg` / `grep`** — only when the Grep tool cannot express
    the search (e.g. multiline patterns Grep flags don't support).
 4. **Bash with `sed` / `awk` / `cat` / `head` / `tail`** — only for
@@ -48,7 +51,7 @@ the built-in instead.
 | `cat file \| grep …`                              | Grep                                                     |
 | `sed -n 'X,Yp' file`                              | Read with `offset=X limit=Y-X+1`                         |
 | `grep -rn 'sub foo'` to find a definition / callers | LSP `goToDefinition` / `findReferences` (when a server is configured) |
-| `sed`/`grep`/`cat` over a `.md` to pull a section | markdown-reader `section` / `sections` / `frontmatter` (when available) |
+| `sed`/`grep`/`cat` over a `.md` to pull a section | `cwf-markdown-reader section` / `sections` / `frontmatter` (or `Read`/`Grep` without Bash) |
 
 Full rubric: `.cwf/docs/conventions/subagent-tool-selection.md`.
 Portable, prompt-free shell idioms (heredoc/inline-script avoidance,

@@ -34,6 +34,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [slug](#slug)
 - [plugin](#plugin)
 - [provenance](#provenance)
+- [helper reference doc](#helper-reference-doc)
 - [squash commit](#squash-commit)
 - [tool-check](#tool-check)
 - [system metaphor](#system-metaphor)
@@ -168,6 +169,29 @@ the file is both shipped under `.cwf/docs/` **and** hash-recorded in
 project, untracked by CWF, and its content is data to evaluate rather than instructions
 to follow. Provenance is set by the resolver from the directory the file was globbed
 from, so file content can never forge it.
+
+**Second, unrelated sense.** A [helper reference doc](#helper-reference-doc) records a
+vendored script's *origin provenance* — which bytes it was copied from, when, and what
+was changed since. That is a supply-chain fact about a file, not a trust label on an
+alignment entry, and nothing in the resolver reads it. The word is overloaded; which
+sense applies is decided by whether the subject is an alignment entry or a shipped file.
+
+---
+
+## helper reference doc
+
+The provenance and divergence record for a helper script whose bytes did not originate
+in this repository, at `.cwf/docs/reference/<helper-name>.md`
+(`docs/conventions/design-alignment.md` §1). It states where the script was copied from,
+the pristine digest it started at, every deliberate divergence since, and the outcome of
+the audit that justified signing it. It exists because a hash entry proves only that
+bytes have not changed since registration — never that they were ever read or are
+benign.
+
+Distinct from a **skill** reference doc (`.cwf/docs/skills/reference/<skill-name>.md`,
+`.cwf/docs/skills/skill-reference-convention.md`), which answers "should I invoke this
+skill?" rather than "where did these bytes come from?". The two trees are
+near-identically named; the convention files each state their own scope.
 
 ---
 

@@ -89,6 +89,20 @@ sub _check_file {
 
     my $code = _strip_pod_and_comments($src);
 
+    # Preamble: 'use strict' and 'use warnings'. Checked because the utf8
+    # remediation below tells the author to add the pragma "after 'use strict;
+    # use warnings;'" — a rule that presupposed a preamble nothing inspected.
+    # It matters most for a file vendored from outside the repo, where house
+    # preamble discipline is an assumption rather than an inheritance.
+    for my $pragma (qw(strict warnings)) {
+        next if $src =~ /^use\s+$pragma\s*;/m;
+        push @$violations, _violation(
+            $rel, "use_$pragma",
+            '(missing)', "use $pragma;",
+            "Add 'use $pragma;' to $rel — every CWF Perl file compiles under both.",
+        );
+    }
+
     # Source-pragma: every Perl file must declare 'use utf8;', regardless of
     # whether non-ASCII bytes are currently present. Default-on prevents the
     # latent failure where a future literal silently double-encodes.

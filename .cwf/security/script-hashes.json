@@ -24,7 +24,7 @@
     "cwf-plan-reviewer-improvements" : {
       "path" : ".claude/agents/cwf-plan-reviewer-improvements.md",
       "permissions" : "0444",
-      "sha256" : "ce7daffc1d72009b720e17b223a80e6be7324d48e1721ac01c8eec5240eb5953"
+      "sha256" : "607d89c6cf393d07619c2e948b5c7256cbbb77d76f323f57ef683aa95b486104"
     },
     "cwf-plan-reviewer-misalignment" : {
       "path" : ".claude/agents/cwf-plan-reviewer-misalignment.md",
@@ -66,7 +66,7 @@
     "agent-shared-rules" : {
       "path" : ".cwf/docs/skills/cwf-agent-shared-rules.md",
       "permissions" : "0444",
-      "sha256" : "b8955e1d32b46dc31933e961f4be2bed11bf18e7f908b9e19adcfa2f2a70234e"
+      "sha256" : "ac5697e8c883b7a31211ff9c2df14ed9f0db58eae9089de9e063a4db24a01a97"
     },
     "alignment-abstraction-central-template-pool" : {
       "path" : ".cwf/docs/abstractions/central-template-pool.md",
@@ -106,7 +106,7 @@
     "alignment-convention-subagent-tool-selection" : {
       "path" : ".cwf/docs/conventions/subagent-tool-selection.md",
       "permissions" : "0444",
-      "sha256" : "206a2b7df67d441de48d699670938db27e17189e6648cd2990c15ec822d7dced"
+      "sha256" : "0c5c8f978309b87219c3ac6bff7c4a7815086e0f47dd1d890533021f6b0efa24"
     },
     "alignment-convention-tmp-paths" : {
       "path" : ".cwf/docs/conventions/tmp-paths.md",
@@ -118,10 +118,15 @@
       "permissions" : "0444",
       "sha256" : "6052e337ba23c4cdbb70ef212b6c1219a6d6a94bb622b15b2999ea460f8758de"
     },
+    "helper-reference-cwf-markdown-reader" : {
+      "path" : ".cwf/docs/reference/cwf-markdown-reader.md",
+      "permissions" : "0444",
+      "sha256" : "671530845068537c9071f2143d0c26b503a2186bbdf5f3687328dfe3771cc72b"
+    },
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0444",
-      "sha256" : "2780ac0f48b016ab94fde69662d7ed64dcbafca6f72c0b5064472b0b588f7420"
+      "sha256" : "9832e76d7535fe1139233d6d955434a207cfaa030fb5e488b15a6250a6eb3df6"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -221,7 +226,7 @@
     },
     "CWF::Validate::PerlConventions" : {
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
-      "sha256" : "c860622e4da5e35b5c6c28878a19517bd5c2afaecda992215470b341cb4c9538"
+      "sha256" : "f1984bec5c12748a08a4abf9ff061f7c949d83b01bc9ca8edeb10693f510344b"
     },
     "CWF::Validate::Security" : {
       "path" : ".cwf/lib/CWF/Validate/Security.pm",
@@ -270,6 +275,11 @@
       "path" : ".cwf/scripts/command-helpers/best-practice-resolve",
       "permissions" : "0500",
       "sha256" : "d4182018745d31049cf36255d7122663b699fd74485559a36d6610f40217ccc9"
+    },
+    "cwf-markdown-reader" : {
+      "path" : ".cwf/scripts/command-helpers/cwf-markdown-reader",
+      "permissions" : "0500",
+      "sha256" : "aff64cdf380775ecbc7cd72197a100b497d00dbc21ca8efcddd70bb93b6020c4"
     },
     "plan-mechanical-check" : {
       "path" : ".cwf/scripts/command-helpers/plan-mechanical-check",
