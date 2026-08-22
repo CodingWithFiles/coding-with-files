@@ -9,10 +9,6 @@ tools: Read, Grep, Glob, LSP
 Shared rules: see `.cwf/docs/skills/cwf-agent-shared-rules.md` for the
 tool-tier preference and blocking bash anti-patterns. Honour them.
 
-**Bash is intentionally withheld** from this agent. You read the plan and the
-listed docs with the Read/Grep/Glob tools; there is no markdown-reader or
-network need. Do not expect Bash; do not ask for it.
-
 ## Inputs (from caller)
 
 - `{plan_file_path}` — absolute path to the plan file to review.

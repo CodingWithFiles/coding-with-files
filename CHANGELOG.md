@@ -2,6 +2,308 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 249: audit reviewer docs for re statement
+
+### Status: Complete (2026-08-22)
+### Impact: Prices the reviewer-context problem and moves it. De-duplicating what reviewers carry recovers ~2% of their context; the other 98% is an elective tier of 113,857 B behind a 6.2 kB index. The tree change is small on purpose — the measurement is the deliverable.
+
+### Problem
+Two backlog items asked for the same thing from opposite ends: hoist the duplicated
+text out of the reviewer agent definitions, and audit why reviewer instruction surface
+keeps growing. Both assumed **restatement** was the cost. Task 248 measured ~49,000
+tokens of peak context per reviewer, which made the assumption worth testing rather
+than acting on.
+
+### What the audit found
+**De-duplication is not the lever.** A reviewer's *resident* surface — the text it
+loads unconditionally — is 10.5–13.5 kB. Perfect de-duplication of all of it recovers
+**under 1k tokens, ≈ 2% of the ~49,000**. The **elective** tier is **113,857 B behind a
+~6.2 kB index**, and that is where the cost lives.
+
+Three levers were priced against it, in a deliberately three-outcome framing:
+
+- **E2 — fetch a named section rather than a file.** Confirmed, but bounded. Only 8 of
+  17 sources carry a nameable `## Convention` heading. `glossary.md` (18,351 B, 16% of
+  the tier) fails criterion 1 of the four-part partial-read test and caps the ceiling.
+  `hash-updates.md` needs **six** sections and `commit-messages.md` five — both fail
+  criterion 4 (clears the turn cost). Convertible remainder ≈ 70 kB, ceiling ≈ 13k tokens.
+- **E3 — inline the bodies into the index.** Rejected with figures: moves ~6.4 kB *from*
+  elective *into* resident, roughly doubling an index whose purpose is to be small, and
+  it is the worst of the three on the trust boundary.
+- **E1 — fetch fewer files.** Unmeasurable from static evidence; recorded as
+  unmeasurable, with its failure mode named (an applicable source that silently does
+  not load).
+
+All three are carried to `BACKLOG.md`; E1/E2/E3 as one High item.
+
+### What shipped in the tree
+Five deletions and one clause. The withheld-Bash paragraph was removed from the five
+**Bash-less** reviewer definitions and replaced by a single clause inside
+`.cwf/docs/skills/cwf-agent-shared-rules.md` § "Tool-tier preference", keeping the
+convention's framing that `Read`/`Grep` are for those agents the primary and correct
+path, **not a degraded fallback** — the first draft restored exactly the degraded-fallback
+reading the convention denies, and a reviewer caught it.
+
+**The byte case for that edit was priced and withdrawn.** Net delta across one reviewer
+MAP is ≈ +15 tokens — net zero within estimate error. The edit stands on single-sourcing,
+not on token cost. The five copies had already drifted apart in wording, which is
+evidence the single-source concern was live rather than theoretical.
+
+### Not achieved, and recorded as such
+FR6 asked for **one** statement of the rule. Agent-body copies went 5 → 0, but four
+statements survive across two audiences (two elective, two maintainer-facing). The
+requirement is recorded unmet rather than redefined to fit the result.
+
+### Three defects worth knowing
+- **The guard gated three of the five files it claimed to gate.** It first landed in
+  `t/exec-changeset-reviewers.t`, whose `@LENSES` is a hardcoded three. Moved to
+  `t/reviewer-report-contract.t`, which derives all ten definitions from
+  `CWF::Common::changeset_reviewers()`.
+- **An assertion that could not fail.** TC-C1a's substitute-naming check was scoped to
+  the section and satisfied by tier 1's own "Built-in tools — Read …, Grep, Glob".
+  Fixed, then **verified by mutation** — which showed the fix was *still* too loose, the
+  capture running on into tier 4's "never as substitutes for Read/Grep/Glob". Only
+  bounding at the next numbered tier made all three assertions fail as they must.
+  Reading the regex would have concluded it was correct.
+- **A skip where a failure belongs.** TC-C1a was guarded by `skip_all` on the reader's
+  exec bit — and a clamped bit is a live condition here, since recorded permissions are
+  a ceiling and `fix-security` clamps to it. It now reddens.
+
+### Measured
+- Resident per reviewer: 10.5–13.5 kB. Elective tier: 113,857 B behind a ~6.2 kB index.
+- De-duplication ceiling: < 1k tokens, ≈ 2% of the ~49,000 measured at Task 248.
+- E2 ceiling: ≈ 13k tokens over ≈ 70 kB of convertible sources.
+- Residual edit: ≈ +15 tokens net across one MAP.
+- `prove -r t/` — 89 files, 1,424 tests, PASS. `cwf-manage validate` — OK.
+
+### Still open
+**TC-8 is UNRUN, not passed.** Agent definitions load at session start, so the five
+reviewers of this task's own MAP ran from pre-edit definitions and are evidence neither
+way. The behavioural check — that a narrow-grant reviewer neither requests Bash nor
+errors — rides along free on the next exec MAP in any later session. Filed at Medium.
+This is the second consecutive task to end with a fresh-session check outstanding.
+
+Also open: `CWF::Validate::SectionRefs` does not scan `implementation-guide/**`. TC-10
+caught a broken `CLAUDE.md § "Quality Gates"` citation there (that rule lives in the
+user's *global* `CLAUDE.md`) that a five-reviewer MAP had missed. Whether completed task
+records *should* be in scope is a genuine question — they are an audit trail, and TC-C4
+excludes them deliberately for that reason — so it is filed as a decision, not a bug.
+
+### Retired Backlog Items
+#### Hoist shared cwf-review verdict block into agent-shared-rules and de-dup the five changeset reviewers
+
+The `cwf-review` verdict block is now inlined byte-identically across five
+changeset reviewer agents (security, best-practice, improvements, robustness,
+misalignment). Agent `.md` files have no include mechanism, so the shared body
+is copied. Consider hoisting the shared Verdict block (and the "Bash is
+intentionally withheld" paragraph) into `cwf-agent-shared-rules.md` and having
+each agent reference it, then de-dup the five changeset reviewers. Deferred from
+Task 210 to keep that task scoped (the hoist would force re-hashing the two
+pre-existing changeset agents and editing the hash-tracked shared-rules doc).
+
+**Disposition (Task 249).** Both halves are done, in two separate tasks:
+
+- **Verdict block** — hoisted in **Task 243**. Verified at Task 249's HEAD: all
+  five changeset definitions carry a `§ "Report contract"` pointer and no local
+  fenced ```` ```cwf-review ```` block. `t/exec-changeset-reviewers.t` TC-2 gates it.
+- **Withheld-Bash paragraph** — the residual, discharged by **Task 249**. Five
+  copies deleted; one clause added inside `.cwf/docs/skills/cwf-agent-shared-rules.md`
+  § "Tool-tier preference". Gated by `t/reviewer-report-contract.t`: TC-C2 asserts the
+  copies' *absence* across all ten definitions, TC-C1a asserts the rule survives at its
+  single home. (The guard first landed in `t/exec-changeset-reviewers.t`, whose
+  hardcoded three-lens `@LENSES` covered only three of the five edited definitions; it
+  was moved to the file that derives its roster from `CWF::Common::changeset_reviewers()`.)
+
+Two corrections to this item's own framing, recorded because the wrong set is easy
+to repeat:
+
+1. The population is **not** "the five changeset reviewers". It is the five
+   **Bash-less** reviewers — four changeset lenses plus `cwf-plan-reviewer-best-practice`.
+   `cwf-security-reviewer-changeset` grants Bash and never carried the paragraph.
+2. The five copies were **not** byte-identical. Line 2 varied: "the codebase"
+   (improvements, robustness, misalignment) vs "the listed docs" (best-practice)
+   vs "the plan and the listed docs" (plan-reviewer-best-practice). Match basis is
+   *reworded*, not *identical* — a de-dup that assumes identity would have produced
+   a survivor wrong for two of the five.
+
+<!-- Note: Verdict block hoisted by Task 243; withheld-Bash residual discharged by Task 249 (five agent-body copies deleted, one clause added to cwf-agent-shared-rules.md tier 2). Two corrections to the item's own framing: the population is the five BASH-LESS reviewers (four changeset lenses plus cwf-plan-reviewer-best-practice), not 'the five changeset reviewers' -- cwf-security-reviewer-changeset grants Bash and never carried the paragraph. And the copies were NOT byte-identical: line 2 varied three ways ('the codebase' / 'the listed docs' / 'the plan and the listed docs'), so match basis is reworded, not identical. Gated by t/reviewer-report-contract.t TC-C1a and TC-C2 (all ten definitions). -->
+
+#### Audit reviewer instruction growth for re-statement
+
+Lever 3 of the retired "Reviewer token cost has crept up" item. Task 244 took levers 1
+and 2 and discharged lever 4 into its maintenance phase; this is the one lever with
+nothing recorded against it, and `a-task-plan.md` promised it would be re-seeded rather
+than retired silently with its parent.
+
+Instruction surface has grown against an older CwF install: `plan-review.md` 88 → 165,
+`security-review.md` 260 → 317, `cwf-agent-shared-rules.md` 83 → 109, `alignment-review.md`
+absent → 304, skills docs total 1,196 → 1,675. Agent bodies are **not** the driver (513 →
+570 across the same ten agents).
+
+Task 242 removed one restated rule from an agent body after two reviewers flagged it; the
+same pattern likely exists elsewhere. `BACKLOG.md` already carries a separate item to
+hoist duplicated agent-body text into shared-rules — check for overlap before starting.
+
+Note the confound stated in the parent item: here the reviewers review CwF's own reviewer
+documentation, so some amplification is local rather than universal.
+
+### Evidence recorded in Task 248 (2026-08-21) — lever 3 is the larger half
+Measured from the five surviving subagent transcripts of Task 248's `implementation-exec`
+MAP. Note first that **the number a task notification reports as `subagent_tokens` is peak
+CONTEXT, not tokens spent** — 113,946 measured against 114,074 reported for the security
+reviewer. Output was flat and small across all five: 17,948 / 18,352 / 19,915 / 20,486 /
+21,203. The reviewers are not producing more; they are *carrying* more.
+
+Per-request context deltas, security reviewer:
+
+| component | tokens | share |
+|---|---|---|
+| baseline (system prompt + tool schemas) | 16,344 | 14% |
+| the changeset, read in one call | 37,585 | 33% |
+| **docs the reviewer then reads** | **~49,000** | **43%** |
+| remainder across 20 further requests | ~11,000 | 10% |
+
+**This re-ranks the levers.** The changeset is a third of the context; the instruction and
+doc surface this item covers is the larger half. Lever 1 addressed the smaller share.
+
+**The parent item's retirement bar does not predict reviewer cost.** Task 244 retired the
+parent because lever 1 "cleared the bar alone" (changeset line count) and deferred lever 2
+as unnecessary. Against the parent's own recorded Task 242 MAP:
+
+| reviewer | Task 242 (pre-lever-1) | Task 248 (post-lever-1) |
+|---|---|---|
+| best-practice | 96,630 | 172,034 |
+| improvements | 97,879 | 131,337 |
+| misalignment | 122,011 | 127,742 |
+| robustness | 78,052 | 116,871 |
+| security | 94,878 | 114,074 |
+
+Reduction did fire in Task 248 (`reduced 2 wf files`; 2,526 lines, 550 production), so
+lever 1 is working as built — and per-reviewer cost still rose. **Confound, stated**: Task
+242 was a 199-production-line change and Task 248 a 550-line one, so part of the rise is a
+larger change legitimately costing more. The comparison is directional, not controlled.
+What it does establish is that changeset line count is the wrong quantity to have retired
+the parent against; re-measure against peak context, and control for production lines.
+
+Lever 2 (per-lens payload) should be reconsidered rather than left deferred — the parent
+records its reversal as one line.
+
+**Method, so this is reproducible**: subagent transcripts are no longer written into
+`~/.claude/projects/<project>/*.jsonl` (every record there is `isSidechain:false`). They
+live at `/tmp/.../<session>/tasks/<agentId>.output` and are reaped, so this measurement
+must be taken while a run is fresh. Sum `input_tokens` + `cache_creation_input_tokens` +
+`cache_read_input_tokens` per record for context; the per-request delta identifies which
+read cost what. LMM cannot answer this — it has no per-subagent breakdown, its coverage
+was 55–66% priced (34–45% "no model") across every session checked, and the active session
+was absent from it entirely.
+
+### Disposition (Task 249) — the audit ran; de-duplication is not the lever
+**Conclusion: re-statement is real but small, and it is not where the ~49,000 tokens go.**
+
+Measured at Task 249's HEAD, a reviewer's context divides into four tiers:
+
+| tier | what | bytes | turns resident | contexts per MAP |
+|---|---|---|---|---|
+| shared | `cwf-agent-shared-rules.md` | 8,702 | all | 5 |
+| per-agent | one agent body | 1,797–4,770 | all | 1 each |
+| lens | hop-1 doc for that lens (`security-review.md` 30,014, `alignment-review.md` 14,356, `dead-code-audit.md` 7,730) | varies | all | 1 each |
+| elective | the alignment set's 17 sources, opened by choice | **113,857 total** | from open | 0–5 |
+
+A reviewer's **resident** surface is only ~10.5–13.5 kB (body + shared rules) ≈ 2.6–3.4k
+tokens. Even perfect de-duplication of the resident tier — and the measured overlap is
+well under 30% — recovers **under 1k tokens, ~2% of the ~49,000**. The elective tier is
+**~114 kB behind a ~6 kB index**. Task 248's figure is *attributed* to that tier; Task 249
+did not re-measure it, and says so.
+
+**So the lever is not "say it once". It is "fetch less of the 114 kB."** Three candidates,
+scored statically (no reviewer run, no transcript — a static audit cannot settle a
+per-run open rate, and the three-way outcome below exists so that limit is recorded
+rather than papered over):
+
+- **E1 — fetch fewer files.** *Unmeasurable from static evidence.* The deterministic
+  `Applies-to` filter and the judgement `Applies-when` filter already exist; the residual
+  headroom depends on how many sources a reviewer actually opens per run, which no static
+  reading yields. **What would be needed**: per-run open counts from reviewer transcripts,
+  captured fresh. **And a sufficiency guard before any tightening**: E1's failure mode is a
+  source that *was* applicable and did not get loaded — a false negative the reviewer
+  cannot see and no gate catches. Correctness precedes cost here; a saving figure alone is
+  not an argument for narrowing the filter.
+- **E2 — fetch less of each file** (point the entry at a section). *Confirmed, but bounded
+  well below the tier total.* Only **8 of 17** sources carry a nameable `## Convention`
+  heading — verified at HEAD, and the shortfall is not where it looks: **none of the 6
+  non-convention sources has one** (the four abstractions use `## Index Entry` /
+  `## What it is` / `## Where it is realised` / `## Where it leaks`; the glossary and
+  `task-nesting.md` have no such shape at all), plus `shell-hygiene.md`,
+  `docs/conventions/commit-messages.md` and `worktree-process.md` among the conventions.
+  Scoring 8-of-11 instead of 8-of-17 overstates E2's reach by roughly half. Applying the
+  four-part test in `.cwf/docs/conventions/subagent-tool-selection.md` § "Reading part of a
+  file, not the whole of it":
+  - **`.cwf/docs/glossary.md` (18,351 B, 31 sections) fails criterion 1** and is the only
+    entry *always* in the set (`applies-when: n/a (terminology)`). Which term a reviewer
+    needs is not knowable in advance — the read is exploratory and stays whole. That single
+    file is 16% of the tier and **caps E2's ceiling on its own.**
+  - **`.cwf/docs/conventions/hash-updates.md` fails criterion 4.** Its imperatives span six
+    sections (§ "Convention", § "How (mechanical, in order)", § "Recorded permissions are a
+    ceiling", § "Fix permission drift on sight", § "Pre-refresh verification", § "What NOT
+    to build"). Six fetches to replace one 7,186 B read is past break-even — evidence
+    *against* blanket conversion, from the file that looks most convertible.
+  - **`docs/conventions/commit-messages.md` fails criterion 4** for the same reason
+    (15 sections; a reviewer checking a message needs format, subject, body, trailers and
+    attribution).
+  - **The four abstractions fail criterion 4 on the saving side**: 2.0–2.5 kB each, ~10.9 kB
+    for all four. There is nothing to save.
+  - Convertible remainder ≈ 70 kB across nine files; at a realistic ~25% section fraction
+    the ceiling is ≈ 53 kB ≈ 13k tokens, and only for files a given review actually opens.
+- **E3 — inline the section body into the index entry** (fetch nothing). ***Rejected, with
+  figures.*** It moves content the wrong way: from **elective** (opened by choice, once,
+  cached at ~0.1×) into **resident** (every reviewer, every parallel MAP, every turn).
+  Eight `## Convention` bodies at ~800 B each is ~6.4 kB added to a ~6.2 kB index — it
+  roughly doubles a structure whose entire purpose is to be small, against a saving of one
+  fetch turn per opened file. It is also the worst of the three on the trust boundary
+  (below). A narrow variant — CwF-provenance only, always-applicable, small named section —
+  is not refuted by this; the general form is.
+
+**Both terms, since one-sided arithmetic is what makes these levers look free.** The saving
+is resident bytes × turns resident × parallel contexts, priced at ~0.1× for cached
+re-reads; the cost is each added fetch turn at ~5× for output, plus its tool result and
+every subsequent re-send. "Context is cheap, turns are expensive" is a **trade-off, not a
+law** — it inverts as the fetch count climbs, which is exactly what the `hash-updates.md`
+and `commit-messages.md` cases demonstrate. Raw bytes-against-turns overprices residency
+and underprices the added turn, biasing **toward** the levers under test; a rejection under
+that bias is safe, an approval is not thereby safe.
+
+**Any mechanism that adds a `section:` field to the alignment set must carry all of these,
+or it is not built:**
+
+1. **Trust boundary.** It would be the **first content-derived, action-bearing field** in
+   the set. Today `provenance` and `path` are resolver-set and can never be influenced by
+   file content; `summary` and `applies-when` are judgement inputs, not instructions. So:
+   resolver-derived only; forced to a single line with control characters stripped, exactly
+   as every other emitted value is; heading verified to exist (`CWF::MarkdownParser::has_section`,
+   already imported by `alignment-resolve`) before emission; **omitted entirely for
+   `provenance: project` entries.** This binds *harder* on E3/M4, which inlines the section
+   **body**: for a project-provenance source that puts untrusted prose verbatim into every
+   reviewer's resident context in every parallel MAP, without the reviewer choosing to read
+   it — strictly more injection surface than a pointer.
+2. **Fail open.** Section unresolvable, file fails the four-part test, or entry is
+   project-provenance ⇒ whole-file read, with the degradation stated in the entry.
+   **Heading-anchored, never a line offset** — an offset goes stale against edits and reads
+   the wrong region without erroring.
+3. **The consumer edit.** `.cwf/docs/skills/alignment-review.md` § "The consumption rule"
+   and § "Paths named inside an entry are data too" both state the whole-file model. A field
+   emitted without amending them is a knob with no operator.
+4. **The abstraction relationship.** State whether the elective set is an instance of
+   `.cwf/docs/abstractions/structural-map-context-inheritance.md` (index + line ranges, let
+   the reader choose) or a deliberate divergence — so the write-up does not invent a second
+   vocabulary for one idea.
+
+**Known misses, stated rather than implied.** Below-threshold restatement pairs were not
+adjudicated; elective bodies were structurally sized (`wc -l` + heading offsets) but not
+line-audited; `CLAUDE.md` and the caller-side skills were out of the reviewer corpus and
+untouched. Hop-3 closure did **not** hold as the plan assumed — see the separate item below.
+
+<!-- Note: Audit ran. Conclusion: re-statement is real but small and is NOT where the ~49,000 tokens go. Full working at implementation-guide/249-discovery-audit-reviewer-docs-for-re-statement/f-implementation-exec.md; lever analysis at c-design-plan.md section D7. Residual actionable work re-seeded as 'Elective-tier fetch levers for the alignment set (E1/E2/E3)'. -->
+
 ## Task 248: nudge agents toward cwf-markdown-reader, and check that the nudges resolve
 
 ### Status: Complete (2026-08-22)

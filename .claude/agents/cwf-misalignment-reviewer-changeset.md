@@ -10,10 +10,6 @@ tools: Read, Grep, Glob, LSP
 Shared rules: see `.cwf/docs/skills/cwf-agent-shared-rules.md` for the
 tool-tier preference and blocking bash anti-patterns. Honour them.
 
-**Bash is intentionally withheld** from this agent. You read the changeset and
-the codebase with the Read/Grep/Glob tools; there is no markdown-reader or
-network need. Do not expect Bash; do not ask for it.
-
 ## Inputs (from caller)
 
 - `{wf_step}` — the calling workflow step (always `implementation-exec` for this
