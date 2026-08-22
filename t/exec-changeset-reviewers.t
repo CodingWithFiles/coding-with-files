@@ -73,6 +73,13 @@ subtest 'TC-1: three lens agents exist and are Bash-free' => sub {
 # all ten reviewers instead of ten near-identical ones. What each definition
 # must still carry is the POINTER; a fenced block of its own would mean the
 # reviewer is following a local copy that can drift from the shared one.
+#
+# Task 249 applied the same treatment to the withheld-Bash paragraph. Its
+# assertion is NOT here: @LENSES is a hardcoded three, and the paragraph was
+# deleted from five definitions. The guard lives in t/reviewer-report-contract.t,
+# which derives all ten from CWF::Common::changeset_reviewers() — one owner,
+# no second list. Adding it here would have gated three of the five edited
+# files while reading as though it gated all of them.
 # ---------------------------------------------------------------------------
 subtest 'TC-2: report contract delegated, no {bp_context_file}' => sub {
     for my $lens (@LENSES) {
@@ -81,8 +88,6 @@ subtest 'TC-2: report contract delegated, no {bp_context_file}' => sub {
         like($txt, qr/Report contract/, "$name: report-contract section present");
         unlike($txt, qr/```cwf-review/,
                "$name: no local copy of the verdict block (shared rules own it)");
-        like($txt, qr/Bash is intentionally withheld/,
-             "$name: carries the Bash-withheld paragraph");
         unlike($txt, qr/\{bp_context_file\}/,
                "$name: no {bp_context_file} input (dropped from the clone)");
     }

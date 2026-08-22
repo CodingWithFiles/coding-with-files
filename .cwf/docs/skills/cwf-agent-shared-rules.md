@@ -22,6 +22,9 @@ the next-highest available option.
    `.cwf/scripts/command-helpers/cwf-markdown-reader` in preference to
    `cat`/`sed`/`grep` over `.md` — it parses fenced code blocks correctly,
    so `#` inside ``` ``` ``` is never mistaken for a heading.
+   **If your grant omits Bash**, the reader is invoked through Bash and so
+   is unavailable to you: use `Read`/`Grep`, which for you are the primary
+   and correct path, not a degraded fallback. Do not ask for Bash.
    **Caller classes, the failure rule, and the trust posture are stated
    once** in `.cwf/docs/conventions/subagent-tool-selection.md` — this tier
    entry does not restate them.

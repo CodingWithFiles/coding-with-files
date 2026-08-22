@@ -63,6 +63,71 @@ subtest 'TC-C1: shared rules carry the whole contract' => sub {
 };
 
 # ---------------------------------------------------------------------------
+# TC-C1a: the withheld-Bash rule, consolidated by Task 249.
+#
+# Five near-identical agent-body copies became one clause here. TC-C2 proves
+# the copies are gone; absence is not the property that matters. A Bash-less
+# reviewer must still be told, in text it loads, that the markdown-reader is
+# out of reach AND what to use instead — the substitute is the fail-safe half,
+# the part that keeps the reviewer working rather than merely stopping it
+# asking.
+#
+# The section body comes from cwf-markdown-reader, not a regex: `^## ` inside
+# a fenced block is not a heading, and this file carries fenced blocks in
+# § "Report contract". Scraping it by hand here would reinvent the parser the
+# very section under test tells agents to use.
+# ---------------------------------------------------------------------------
+subtest 'TC-C1a: the withheld-Bash rule survives, in its tier entry' => sub {
+    my $reader = "$ROOT/.cwf/scripts/command-helpers/cwf-markdown-reader";
+    # Fail, do not skip. This subtest is the ONLY positive gate on what the
+    # surviving clause says — the five copies it replaced are gone and
+    # exec-changeset-reviewers.t dropped its assertion, so a skip here silently
+    # retires the check rather than reporting it. A clamped exec bit is a live
+    # operational concern in this repo (recorded permissions are a ceiling and
+    # `cwf-manage fix-security` clamps to it), which is exactly the condition
+    # under which a skip_all would look like a pass.
+    ok(-e $reader, "reader present: $reader")            or return;
+    ok(-x $reader, "reader executable (a clamped bit must redden, not skip)")
+                                                          or return;
+
+    # List form, no shell: $reader and $SHARED both derive from $FindBin::Bin,
+    # so a checkout under a path containing a space would otherwise reach the
+    # helper as the wrong argv and redden this gate for an environmental
+    # reason rather than a real regression.
+    open my $rfh, '-|', $reader, 'section', '--no-line-numbers',
+                                 'Tool-tier preference', $SHARED
+        or do { fail("cannot run reader: $!"); return };
+    my $tier = do { local $/; <$rfh> };
+    close $rfh;
+    is($? >> 8, 0, 'reader extracted § "Tool-tier preference"') or return;
+    ok(length $tier, 'the section is non-empty') or return;
+
+    # Every assertion below is anchored to the CLAUSE, not merely scoped to the
+    # section. Section scope is not enough: tier 1 of this same section already
+    # reads "Built-in tools — Read … Grep, Glob", so a bare /Read.*Grep/ over
+    # $tier is satisfied by text the clause does not own and would stay green
+    # with the substitute deleted. A test that cannot fail is testing nothing.
+    # Bounded at the next numbered tier, blank line, or end. Without the
+    # numbered-item bound the capture runs on into tiers 3-5, and tier 4's
+    # "never as substitutes for Read/Grep/Glob" satisfies the substitute
+    # assertions from outside the clause — verified by mutation: deleting
+    # "use Read/Grep" from the clause left those assertions green until this
+    # bound was added.
+    my ($clause) = $tier =~ /(If your grant omits Bash.*?)(?=\n\s*\d+\.\s|\n\s*\n|\z)/s;
+    ok(defined $clause,
+       'the clause lives inside § "Tool-tier preference"') or return;
+
+    like($clause, qr/\bRead\b/,  'the clause itself names Read');
+    like($clause, qr/\bGrep\b/,  'the clause itself names Grep');
+    like($clause, qr/do not ask for Bash/i,
+         'the clause forbids asking for the tool');
+    # Whitespace-tolerant: the clause is hard-wrapped in the source, so an
+    # exact-space pattern would fail on a re-flow rather than on a real edit.
+    like($clause, qr/primary\s+and\s+correct\s+path/,
+         'the clause keeps the convention\'s framing: not a degraded fallback');
+};
+
+# ---------------------------------------------------------------------------
 # TC-C2: every reviewer points at the shared rules and keeps no local copy.
 #
 # A local fenced cwf-review block is the specific drift this catches: it reads
@@ -77,6 +142,11 @@ subtest 'TC-C2: ten definitions, one contract' => sub {
         like($txt, qr/^## Report contract/m, "$name: has a Report contract section");
         unlike($txt, qr/```cwf-review/,
                "$name: keeps NO local copy of the verdict block");
+        # Task 249: same treatment, same guard. All ten are checked, not just
+        # the five that carried a copy — a definition that grows one later is
+        # the regression, whichever definition it is.
+        unlike($txt, qr/Bash is intentionally withheld/,
+               "$name: keeps NO local copy of the withheld-Bash paragraph");
     }
 };
 

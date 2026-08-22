@@ -4,22 +4,22 @@
     "cwf-best-practice-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-best-practice-reviewer-changeset.md",
       "permissions" : "0444",
-      "sha256" : "4d5fd1c9348ff941aa61615f8f92c6e79d37c035724069a6245cc5a0c291055e"
+      "sha256" : "95d6f4457795f08680bbfce878abd9963a53c0ec130e56cb2e5466054e2fac0b"
     },
     "cwf-improvements-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-improvements-reviewer-changeset.md",
       "permissions" : "0444",
-      "sha256" : "43251e35a0931b0789f5dd218d74557f69b97061751e5590521696ece66eb267"
+      "sha256" : "485ee796931fc6fff38af6259f32934b74ec8f080c29e06d725464103c20c26a"
     },
     "cwf-misalignment-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-misalignment-reviewer-changeset.md",
       "permissions" : "0444",
-      "sha256" : "c99323e9711876dca40a5ddc8ab715263b174379dd85d7745455249874968e8d"
+      "sha256" : "13969ee7cfcfc53bc988a8d33e21664eb33185654e20867971ed7d3e0ccbad39"
     },
     "cwf-plan-reviewer-best-practice" : {
       "path" : ".claude/agents/cwf-plan-reviewer-best-practice.md",
       "permissions" : "0444",
-      "sha256" : "9fd7b0db47d635fd66270d427d0824d499ee0782dfa34dcd84ac829e1b23f582"
+      "sha256" : "1ded950f707f477827ba59330cbdf5c9ea4b3c62b9eb2d58ff8808e02fdf9ed2"
     },
     "cwf-plan-reviewer-improvements" : {
       "path" : ".claude/agents/cwf-plan-reviewer-improvements.md",
@@ -44,7 +44,7 @@
     "cwf-robustness-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-robustness-reviewer-changeset.md",
       "permissions" : "0444",
-      "sha256" : "b02c1f2425168999306cd42e18d58b25e9f6b870419640310e692fdf4fbf391b"
+      "sha256" : "c9de80bd6e285776d2031a871488bb99666e3e0e37ab9e13aace0925a015ba55"
     },
     "cwf-security-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-security-reviewer-changeset.md",
@@ -66,7 +66,7 @@
     "agent-shared-rules" : {
       "path" : ".cwf/docs/skills/cwf-agent-shared-rules.md",
       "permissions" : "0444",
-      "sha256" : "ac5697e8c883b7a31211ff9c2df14ed9f0db58eae9089de9e063a4db24a01a97"
+      "sha256" : "734e32dead55602dc380b8654a6da292888813eab47080b0caab21add570df8a"
     },
     "alignment-abstraction-central-template-pool" : {
       "path" : ".cwf/docs/abstractions/central-template-pool.md",
