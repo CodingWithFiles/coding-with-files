@@ -106,7 +106,7 @@
     "alignment-convention-subagent-tool-selection" : {
       "path" : ".cwf/docs/conventions/subagent-tool-selection.md",
       "permissions" : "0444",
-      "sha256" : "0c5c8f978309b87219c3ac6bff7c4a7815086e0f47dd1d890533021f6b0efa24"
+      "sha256" : "934bd1c1f2807bbb84d487692698d26698da7f789746c8c987fdc8b06cfcf903"
     },
     "alignment-convention-tmp-paths" : {
       "path" : ".cwf/docs/conventions/tmp-paths.md",
@@ -126,7 +126,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0444",
-      "sha256" : "9832e76d7535fe1139233d6d955434a207cfaa030fb5e488b15a6250a6eb3df6"
+      "sha256" : "b00eadd4b623dfba79fcc6210dc45116911a599a4b4c38ac2a56d1784896714d"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -228,13 +228,17 @@
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
       "sha256" : "f1984bec5c12748a08a4abf9ff061f7c949d83b01bc9ca8edeb10693f510344b"
     },
+    "CWF::Validate::SectionRefs" : {
+      "path" : ".cwf/lib/CWF/Validate/SectionRefs.pm",
+      "sha256" : "d5c9fb142f0a7da42393e706f8b8464ee34d4e1c7172677c2343a748932e7c97"
+    },
     "CWF::Validate::Security" : {
       "path" : ".cwf/lib/CWF/Validate/Security.pm",
-      "sha256" : "9aa5474bed63956c3921a83316dbb1c1f29e7a710c49b6baf8c1c58e4a330017"
+      "sha256" : "24c477c1c7f77c945ddb9fda24fed8c46daec3bc730e2a3c439155a1e47c877b"
     },
     "CWF::Validate::TemplateRefs" : {
       "path" : ".cwf/lib/CWF/Validate/TemplateRefs.pm",
-      "sha256" : "aa0e373f79c0fb75d77613912836eb318015a8a58e25e54005fede1282cfd49b"
+      "sha256" : "38a8797487ac8977806a7f377bbdaede26072475a6b172e60c91d9c8a88919cd"
     },
     "CWF::Validate::Templates" : {
       "path" : ".cwf/lib/CWF/Validate/Templates.pm",
@@ -359,7 +363,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "e4c9b4229f58855afd08b891115425f09d09a6c324e662a7e34e1f5b63ba579c"
+      "sha256" : "8ba06de421921b8a9dfde1d4fdfd8c5a8f708fda79b4552f1c7c07d426178915"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",

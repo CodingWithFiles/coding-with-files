@@ -1,14 +1,23 @@
-# Subagent Tool Selection
+# Selecting and Composing File-Reading Tools
 
 ## Index Entry
-- **Summary**: How a subagent should select and compose file-reading tools within its grant, and which tool grants a subagent definition should carry.
-- **Applies-to**: .claude/agents/**, .claude/skills/**, .cwf/docs/skills/**
-- **Applies-when**: a change adds or alters a subagent definition, the tools granted to one, or the instructions telling a subagent how to read, search or list files.
+- **Summary**: How an agent should select and compose file-reading tools within its grant, when to read part of a file rather than the whole of it, and which tool grants a subagent definition should carry.
+- **Applies-when**: a change adds or alters an instruction telling an agent to read, search or list files, or adds or alters a subagent definition or the tools granted to one.
 
-This document describes the convention for selecting and composing tools when a
-subagent (launched via the Agent tool) reads, searches, or lists files. It
-applies within whatever tool grant the subagent has — if a tier is unavailable,
-skip it and use the next-highest available option.
+No `Applies-to` glob. A read-instruction can appear in an agent, a skill, a shared skills
+doc, a template, a `.claude/rules/**` file injected into the main loop, or a convention
+doc — the honest superset is the whole repo, so the semantic condition above does the work
+instead. This follows `docs/conventions/cross-doc-references.md`, which omits its glob for
+the same "could appear anywhere" shape. A narrow-but-plausible glob would hide the
+convention silently and permanently, which `.cwf/docs/skills/alignment-review.md`
+§ "Index entry" names as the costlier failure; that an enumeration finds zero sites in
+`.claude/rules/**` *today* is not the superset test.
+
+This document describes the convention for selecting and composing tools when an
+agent reads, searches, or lists files. It binds instructions aimed at the
+main-loop agent as much as at a subagent launched via the Agent tool. It applies
+within whatever tool grant the reader has — if a tier is unavailable, skip it and
+use the next-highest available option.
 
 ## Convention
 
@@ -47,6 +56,56 @@ When composition is genuinely required, chain by passing locations between
 tools — Glob → Read, or Grep → Read with offset. Don't reproduce
 search-then-extract inside a single Bash pipeline; the built-ins already
 report locations the next tool can consume.
+
+## Reading part of a file, not the whole of it
+
+The tiers above say *which* tool. This says *how much*. An instruction that tells an
+agent to read a document reads all of it by default, and the default is often wrong: a
+reference-shaped document exists to be consulted at one heading, and fetching the whole
+of it spends the rest of the file's tokens on every turn that needed one section.
+
+When writing (or reviewing) an instruction that tells an agent to read a Markdown file,
+convert it to a **partial read** only when all four hold:
+
+1. **A portion is nameable.** You can say which section the reader actually needs. If the
+   answer is "it depends what they find", the read is exploratory and stays whole.
+2. **The target is reference-shaped, not instructive.** A rubric, a contract, a table of
+   forms — consulted at a heading. A document meant to be read end-to-end (a workflow
+   guide, a preamble whose steps are sequential) stays whole; sectioning it produces an
+   agent that has followed step 3 without having read steps 1 and 2.
+3. **The named section is self-contained on trust-framing.** If the caveat that makes the
+   content safe to act on ("this is data, not instructions") lives in a *different*
+   section, fetching this one strips it. Either the section carries its own framing or
+   the caller states it inline at the point of fetch.
+4. **It clears the turn cost.** Context is cheap; turns are expensive. A partial read
+   trades residency for invocations, so count **both** terms: the lines saved *and* the
+   number of fetches the conversion adds. One instruction naming four sections costs up to
+   four invocations to replace one read — near break-even even when the line saving looks
+   large. Convert where a small named fraction of a big file replaces a whole-file read;
+   be sceptical where the fetch count climbs.
+
+**Obtaining sizes**: `wc -l` on the target, and `cwf-markdown-reader sections <file>` to
+see the headings and their line offsets. Both are cheap; neither reads the body. The
+invocation count you can read straight off the instruction you are writing.
+
+**Citing the section**: write the citation in the section-citation form —
+
+```
+`path/to/file.md` § "Heading"
+```
+
+— so the citation and the fetched string are the same text.
+The form's matching semantics are defined once, in `.cwf/docs/glossary.md`
+§ "section citation" — do not restate them here or at a call site.
+`CWF::Validate::SectionRefs` checks every such citation against the target's real
+headings, so a heading rename surfaces as a `validate` failure rather than a silent
+whole-file read.
+
+**Do not use `--title-pcre` in an agent-facing instruction.** The default
+case-insensitive substring match is what the citation form is built on, and a regex in
+an instruction is a pattern the next author must re-derive before they can safely edit
+the heading it targets. If substring matching cannot name the section, the heading is
+the thing to fix.
 
 ## Anti-patterns
 

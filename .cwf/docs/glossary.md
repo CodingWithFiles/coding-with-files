@@ -7,7 +7,7 @@ Canonical definitions for terms used across CWF skills and documentation.
 Terms already defined in other docs are NOT repeated here — see cross-references.
 
 **Not defined here** (see authoritative source):
-- Status values (Backlog, Finished, Skipped, …) → `workflow-steps.md#status-values`
+- Status values (Backlog, Finished, Skipped, …) → `.cwf/docs/workflow/workflow-steps.md#status-values`
 - Task path / task number / task type → `workflow-preamble.md`
 - Decomposition / subtask / parent context → `workflow-overview.md`
 - Workflow steps / phases → `workflow-overview.md`
@@ -30,6 +30,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [rule](#rule)
 - [rules injection](#rules-injection)
 - [run marker](#run-marker)
+- [section citation](#section-citation)
 - [skill](#skill)
 - [slug](#slug)
 - [plugin](#plugin)
@@ -308,6 +309,40 @@ marker is re-validated on read, and why a marker that cannot be validated disabl
 write rather than falling back to a guess.
 
 **See**: [run marker](#run-marker), [hook](#hook)
+
+---
+
+## section citation
+
+A reference to one named section of another Markdown file, written:
+
+```
+`path/to/file.md` § "Heading"
+```
+
+It exists to feed a **partial read** — the quoted
+text is what gets passed to `cwf-markdown-reader section`, so the citation and the fetch
+are the same string.
+
+The heading is matched **case-insensitively, by substring**. Citing a heading's leading
+phrase is therefore correct and idiomatic: `§ "Report contract"` resolves the heading
+`Report contract (all reviewer agents)`, and the citation survives a later parenthetical
+being added to the heading. Tightening this to exact matching would break the citations
+that rely on it. A citation that matches **no** heading is broken; one that matches **two
+or more** is also broken, because the fetch would return all of them. A heading containing
+a literal `"` cannot be cited in this form — the quotes delimit the heading and there is no
+escape; use the anchor form for such a heading, or rename it.
+
+The `path#anchor` form remains preferred for an ordinary cross-file heading reference
+(`docs/conventions/cross-doc-references.md`). Use `§ "Heading"` where the
+citation feeds a partial-read instruction, because an anchor slug is exact and cannot
+carry the leading-phrase idiom.
+
+`CWF::Validate::SectionRefs` checks both forms against the target's real headings, so a
+citation that stops resolving is a `validate` failure rather than a silent whole-file
+read.
+
+**See**: [slug](#slug)
 
 ---
 
