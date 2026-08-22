@@ -32,7 +32,7 @@ allowed-tools:
 
 ## Workflow
 
-**Pre-Step**: Verify git branch. Read `.cwf/docs/skills/retrospective-extras.md#verify-git-branch` — must be on task branch before proceeding.
+**Pre-Step**: Verify git branch. Read `.cwf/docs/skills/retrospective-extras.md#verify-git-branch-before-step-1` — must be on task branch before proceeding.
 
 **Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-path=<task-path> --phase=j`. Non-zero exit: STOP and report its message verbatim.
 
@@ -40,7 +40,7 @@ allowed-tools:
 
 **Step 5**: Read `.cwf/docs/workflow/workflow-steps/retrospective.md` for detailed retrospective guidance.
 
-**Step 6**: Verify task status. Read `.cwf/docs/skills/retrospective-extras.md#verify-task-status`. All phases must be "Finished" (100%) before retrospective.
+**Step 6**: Verify task status. Read `.cwf/docs/skills/retrospective-extras.md#verify-task-status-step-6`. All phases must be "Finished" (100%) before retrospective.
 
 **Step 7 (Execute)**:
 - Open j-retrospective.md
@@ -48,11 +48,11 @@ allowed-tools:
 - Extract planning data from a-task-plan.md, gather actual results, calculate variances
 - Update Actual Results and Lessons Learned sections in ALL workflow files
 
-**Step 8**: Update CHANGELOG.md and BACKLOG.md. Read `.cwf/docs/skills/retrospective-extras.md#changelogmd-and-backlogmd-update` for the full workflow.
+**Step 8**: Update CHANGELOG.md and BACKLOG.md. Read `.cwf/docs/skills/retrospective-extras.md#changelogmd-and-backlogmd-update-step-8` for the full workflow.
 
 **Step 9**: Bump version. Run `.cwf/scripts/command-helpers/cwf-version-bump --task-num={current_task_num}`. Honours `wf_step_config.retrospective.bump_version` in `cwf-project.json` (default: true). On `bumped: v{X}`, the resulting `cwf-project.json` change is staged together with `j-retrospective.md` for the j-phase checkpoint. On `skipped` or `already at v{X}`, nothing further to stage. For a subtask (decimal `current_task_num`) the helper is a deterministic no-op reporting `skipped: ...` — version actions apply to top-level tasks only. See `.cwf/docs/workflow/versioning-standard.md`.
 
-**Step 10**: Create checkpoints branch and squash. Read `.cwf/docs/skills/retrospective-extras.md#checkpoints-branch-and-squash` for the full workflow.
+**Step 10**: Create checkpoints branch and squash. Read `.cwf/docs/skills/retrospective-extras.md#checkpoints-branch-and-squash-step-10` for the full workflow.
 
 **Step 11**: Tag version. Run `.cwf/scripts/command-helpers/cwf-version-tag --task-num={current_task_num} --message="Task {current_task_num}"` after the squash so any tag points at the final commit. Honours `wf_step_config.retrospective.tag_version` (default: false — CwF itself never tags from the script; tagging is human-only per `CLAUDE.md`). External adopters with `tag_version: true` get the annotated tag. For a subtask (decimal `current_task_num`) this is a deterministic no-op (`skipped: ...`) — only top-level tasks are tagged.
 

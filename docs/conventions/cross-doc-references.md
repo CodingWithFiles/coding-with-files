@@ -17,7 +17,17 @@ This document governs how to reference other documents (and parts of documents) 
 | intra-file (anchor in the same doc) | delimiter | `markdown-link × in-file-anchor` — `[link text](#anchor)` | Renders as a clickable link in GitHub/IDE markdown previews; CommonMark idiom. | `.cwf/docs/dead-code-audit.md:8` |
 | intra-task (sibling wf-step file) | delimiter | `inline-backtick × path` — `` `a-task-plan.md` `` | Distinguishes file names from English prose; matches template-pool style where wf-step bodies reference each other. | `implementation-guide/102-feature-add-checkpoint-commit-helper-script-cwf-checkpoin/c-design-plan.md:61` |
 | intra-repo (path, citation, or anchor) | both | `inline-backtick × {path, path:line, path:line-range, path#anchor}` — `` `docs/conventions/perl.md:7` `` | Scannable; distinguishes path identifiers from prose; gives precise locator for line-level evidence. | `.cwf/docs/skills/security-review.md:94` |
+| intra-repo, feeding a **partial read** | both | `inline-backtick × path § "Heading"` — a **section citation**, as in `.cwf/docs/glossary.md` § "section citation", where its semantics are defined once. | The quoted text is what gets passed to `cwf-markdown-reader section`, so citation and fetch are the same string, and substring matching tolerates the leading-phrase idiom an exact anchor slug cannot. | `.cwf/docs/glossary.md` § "changeset reduction" |
 | external (URL or `~/...`) | both | URLs → `markdown-link × external-url` — `[label](https://...)`; tilde-home paths → `inline-backtick × tilde-home` — `` `~/.claude/...` `` | Titled URLs are accessible and clickable; tilde-home paths read as path identifiers, not URLs. | `docs/conventions/commit-messages.md:138` (URL); `.claude/skills/cwf-config/SKILL.md:34` (tilde-home) |
+
+**Precedence between the last two intra-repo rows**: use `§ "Heading"` when the citation
+**names a section for the reader to fetch or consult** — an instruction to read that
+section, or a pointer to the one place a thing is defined. Use `` `path#anchor` `` for an
+ordinary reference to a location in a document, where the reader navigates rather than
+extracts. The `§` form buys tolerance of the leading-phrase idiom, which an exact anchor
+slug cannot carry; the anchor form buys a clickable link. Both are checked by
+`CWF::Validate::SectionRefs`, so either one that stops resolving fails `cwf-manage
+validate`.
 
 Entries in `BACKLOG.md` and `CHANGELOG.md` follow the `backlog-manager` format and are exempt from these rules.
 

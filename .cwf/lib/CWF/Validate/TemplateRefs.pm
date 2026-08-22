@@ -52,7 +52,23 @@ sub validate {
     my %known = _known_names($git_root);
     my @violations;
 
-    for my $rel (_scoped_files($git_root)) {
+    my ($files, $why) = _scoped_files($git_root);
+    if (!$files) {
+        # Fail closed. An empty file list from a FAILED git is indistinguishable
+        # from a clean tree, so reporting no violations here would report
+        # "validate: OK" over a scan that never ran. Returned rather than died,
+        # so cmd_validate's other nine reports survive.
+        return {
+            category => 'TEMPLATE_REFS',
+            file     => '(scan)',
+            field    => 'file enumeration',
+            actual   => $why,
+            expected => 'a working git, so template references can be checked',
+            fix      => 'Repair the repository or the git installation, then re-run validate. Template references are UNCHECKED until then.',
+        };
+    }
+
+    for my $rel (@$files) {
         my $src = _slurp("$git_root/$rel");
         next unless defined $src;
         my $lineno = 0;
@@ -115,12 +131,19 @@ sub _known_names {
 
 # Tracked *.md/*.pl/*.pm, excluding task instances and append-only history.
 # List-form invocation (no shell); -z because ls-files emits paths.
+#
+# Returns (\@files, undef) on success, or (undef, $why) when the enumeration
+# could not be trusted. The exit status is the whole contract: a list-form
+# open '-|' returns a pid as soon as the FORK succeeds, so an execvp failure -
+# a missing git, a non-repo root, a rejected pathspec - happens afterwards in
+# the child and leaves this looking like a clean, empty tree.
 sub _scoped_files {
     my ($git_root) = @_;
-    open my $fh, '-|', 'git', '-C', $git_root, 'ls-files', '-z', '--',
+    my $pid = open my $fh, '-|', 'git', '-C', $git_root, 'ls-files', '-z', '--',
         '*.md', '*.pl', '*.pm',
-        ':!implementation-guide', ':!BACKLOG.md', ':!CHANGELOG.md'
-        or die "[CWF] Validate::TemplateRefs: cannot run 'git ls-files': $!\n";
+        ':!implementation-guide', ':!BACKLOG.md', ':!CHANGELOG.md';
+    return (undef, "cannot run 'git ls-files': $!") unless $pid;
+
     local $/ = "\0";
     my @files;
     while (my $path = <$fh>) {
@@ -128,7 +151,12 @@ sub _scoped_files {
         push @files, $path if length $path;
     }
     close $fh;
-    return @files;
+    my $status = $?;
+    return (undef, sprintf("'git ls-files' died on signal %d", $status & 127))
+        if $status & 127;
+    return (undef, sprintf("'git ls-files' exited %d", $status >> 8))
+        if $status >> 8;
+    return (\@files, undef);
 }
 
 sub _slurp {

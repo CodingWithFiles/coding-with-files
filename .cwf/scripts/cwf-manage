@@ -34,6 +34,7 @@ use CWF::Validate::Security         ();
 use CWF::Validate::PerlConventions  ();
 use CWF::Validate::Templates        ();
 use CWF::Validate::TemplateRefs     ();
+use CWF::Validate::SectionRefs      ();
 use CWF::Validate::Agents           ();
 use CWF::Validate::Hooks            ();
 
@@ -604,18 +605,77 @@ sub gmtime_iso {
 sub cmd_validate {
     my ($git_root) = @_;
 
+    # Security runs FIRST and into its own variable, because the next decision
+    # depends on its result. SectionRefs is the only validator that EXECUTES a
+    # tracked artefact (cwf-markdown-reader) to do its work. In a plain list
+    # every element is evaluated, so appending it naively would report a
+    # tampered reader and then run it anyway - the integrity gate executing the
+    # artefact it is gating.
+    my $reader = '.cwf/scripts/command-helpers/cwf-markdown-reader';
+    my @security = (
+        CWF::Validate::Security::validate($git_root),
+        CWF::Validate::Security::validate_install_manifest($git_root),
+    );
+    # AFFIRMATIVE pass, not absence of badness. "No violation names the reader"
+    # is true in every case where Security could not check it at all: a missing,
+    # unreadable or unparseable script-hashes.json returns a single violation
+    # naming the MANIFEST, and a reader entry simply deleted from the manifest
+    # produces no violation whatsoever. An attacker replacing the reader has
+    # every reason to disturb the manifest too, and under a negative test doing
+    # so would DISABLE the guard rather than tighten it. So require both: the
+    # reader is recorded, and nothing was reported against it.
+    #
+    # Security reports its 'file' as an absolute path ("$git_root/$rel"), so
+    # match on that; a repo-relative comparison here would never fire, and the
+    # guard would read as passing while doing nothing.
+    my $reader_abs = "$git_root/$reader";
+    my $reader_recorded = _manifest_records($git_root, $reader);
+    my $reader_flagged  = grep { ($_->{file} // '') eq $reader_abs } @security;
+    my $reader_verified = $reader_recorded && !$reader_flagged;
+
     my @all_violations = (
         CWF::Validate::Config::validate($git_root),
         CWF::Validate::Workflow::validate($git_root),
         CWF::Validate::Consistency::validate($git_root),
-        CWF::Validate::Security::validate($git_root),
-        CWF::Validate::Security::validate_install_manifest($git_root),
+        @security,
         CWF::Validate::PerlConventions::validate($git_root),
         CWF::Validate::Templates::validate($git_root),
         CWF::Validate::TemplateRefs::validate($git_root),
+        $reader_verified ? CWF::Validate::SectionRefs::validate($git_root) : (),
         CWF::Validate::Agents::validate($git_root),
         CWF::Validate::Hooks::validate($git_root),
     );
+
+    # A skipped gate must never read as a clean one. Announcing it via log_msg
+    # alone is not enough: log_msg is not a violation, so `validate: OK` would
+    # still print and every MACHINE consumer - a hook, CI, a wrapper - would see
+    # green over a security check that did not run. So the skip is also pushed
+    # as a violation, which carries it into the exit code.
+    if (!$reader_verified) {
+        my $why = $reader_flagged  ? "'$reader' failed its integrity check"
+                :                    "'$reader' has no verified entry in the hash manifest";
+        log_msg("validate: SECTION_REFS SKIPPED - $why, so it was not run. Section citations are UNCHECKED.");
+        push @all_violations, {
+            category => 'SECTION_REFS',
+            file     => $reader,
+            field    => 'checker skipped',
+            actual   => $why,
+            expected => 'a hash-verified cwf-markdown-reader, so section citations can be checked',
+            fix      => "Restore $reader and its script-hashes.json entry, then re-run validate. Section citations are UNCHECKED until then.",
+        };
+    }
+    else {
+        # Two distinct coverage gaps, reported separately. Collapsing them into
+        # one number sent an operator looking for a citation in the cases where
+        # the gap was a file that could not be scanned at all.
+        if (my $n = CWF::Validate::SectionRefs::skipped_count()) {
+            log_msg("validate: SECTION_REFS - $n citation(s) name a target that does not resolve in this repository; their headings were not checked.");
+        }
+        if (my @gaps = CWF::Validate::SectionRefs::unscanned_files()) {
+            log_msg(sprintf 'validate: SECTION_REFS - %d file(s) were not fully scanned (unreadable, or an unclosed fence blanking to EOF): %s',
+                scalar @gaps, join(', ', @gaps));
+        }
+    }
 
     if (!@all_violations) {
         log_msg("validate: OK");
@@ -658,6 +718,27 @@ sub _print_unfixable {
     printf "  Note:     %s\n", $u->{extra} if $u->{extra};
     print  "\n";
     return;
+}
+
+# Did CWF::Validate::Security actually hash-check this repo-relative path?
+#
+# Used by cmd_validate's SectionRefs guard to turn "nothing was reported
+# against the reader" into an affirmative "the reader was actually checked".
+#
+# Delegates the traversal to Security::verified_paths rather than walking the
+# JSON here. A private walk would be free to disagree with Security about
+# manifest shape, and the disagreement is exploitable one way round: an entry
+# nested deeper than Security's iteration reaches is never hash-checked, so no
+# violation names it, and a deeper private walk would nonetheless report it
+# "recorded" - the guard would then authorise executing an unverified artefact.
+#
+# Returns 0 whenever the manifest cannot be read or parsed, so an unusable
+# manifest fails closed rather than silently authorising execution.
+sub _manifest_records {
+    my ($git_root, $rel) = @_;
+    my ($data, $err) = _read_hashes_data($git_root);
+    return 0 if $err || !ref $data;
+    return CWF::Validate::Security::verified_paths($data)->{$rel} ? 1 : 0;
 }
 
 # Read+decode .cwf/security/script-hashes.json. Returns ($data, undef) on

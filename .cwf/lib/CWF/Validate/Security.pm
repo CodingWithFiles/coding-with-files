@@ -23,7 +23,7 @@ use Exporter 'import';
 use Digest::SHA qw(sha256_hex);
 use JSON::PP;
 
-our @EXPORT_OK = qw(validate validate_install_manifest);
+our @EXPORT_OK = qw(validate validate_install_manifest verified_paths);
 
 my $HASHES_FILE   = '.cwf/security/script-hashes.json';
 my $MANIFEST_FILE = '.cwf/install-manifest.json';
@@ -148,6 +148,46 @@ sub validate {
     }
 
     return @violations;
+}
+
+# The set of repo-relative paths this module ACTUALLY hash-checks, given a
+# decoded manifest. Callers that need to know "was this artefact verified?"
+# must ask here rather than walking the JSON themselves.
+#
+# Why it exists: a caller walking the manifest to a different depth than the
+# iteration below will disagree with it, and the disagreement is exploitable in
+# one direction. An entry moved deeper than this iteration reaches is invisible
+# HERE (never hash-checked, so no violation names it) while a deeper walk would
+# report it as "recorded" - producing a caller that believes an unverified file
+# was verified. Sharing the traversal makes that class of drift impossible.
+#
+# Deliberately mirrors validate()'s section/entry walk exactly, including the
+# _looks_like_file_map gate; change the two together.
+sub verified_paths {
+    my ($data) = @_;
+    my %paths;
+    return \%paths unless ref $data eq 'HASH';
+
+    for my $section (sort keys %$data) {
+        next unless ref $data->{$section} eq 'HASH';
+        next unless exists $data->{$section}{path} || _looks_like_file_map($data->{$section});
+
+        my $entries = $data->{$section};
+        my %file_entries = exists $entries->{path}
+            ? ($section => $entries)
+            : %$entries;
+
+        for my $name (sort keys %file_entries) {
+            my $entry = $file_entries{$name};
+            next unless ref $entry eq 'HASH' && exists $entry->{path};
+            # A recorded path with no digest is not a verified path: validate()
+            # compares against '' and reports a mismatch, so it is checked but
+            # never passing. Treating it as verified would be the fail-open.
+            next unless defined $entry->{sha256} && length $entry->{sha256};
+            $paths{ $entry->{path} } = 1;
+        }
+    }
+    return \%paths;
 }
 
 sub _sha256 {

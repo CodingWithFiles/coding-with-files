@@ -2,6 +2,89 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 248: nudge agents toward cwf-markdown-reader, and check that the nudges resolve
+
+### Status: Complete (2026-08-22)
+### Impact: CwF instructions can now cite one section of a document instead of directing a whole-file read, in a form that fails the build when it stops resolving. Task 247 shipped the reader; this is the first task that spends it on the main-loop path.
+
+### Problem
+Task 247 wired `cwf-markdown-reader` into the *subagent* tool-selection rubric. It did not
+touch the main-loop path: CwF's own skills and the docs they reference still instructed
+whole-file `Read` of Markdown documents, and a phase skill typically pulled several such
+documents in full to get one heading from each. That read is paid on every phase of every
+task, so the helper's saving was unrealised in the place the workflow spends most of its
+context.
+
+The harder half is that a prose nudge decays. The same guidance would need re-doing in a year
+as skills are edited, and nothing would report that it had.
+
+### What shipped
+- **The section-citation form**, defined once in `.cwf/docs/glossary.md` § "section citation":
+  `` `path/to/file.md` § "Heading" ``. The quoted text is what gets passed to
+  `cwf-markdown-reader section`, so the citation and the fetch are the same string. Matching
+  is case-insensitive and **by substring**, which makes citing a heading's leading phrase
+  correct and idiomatic — `§ "Report contract"` resolves `Report contract (all reviewer
+  agents)` and survives a parenthetical being added later. Twelve live citations depend on it.
+- **The partial-vs-whole rule**, as a new section of
+  `.cwf/docs/conventions/subagent-tool-selection.md` (retitled "Selecting and Composing
+  File-Reading Tools"). Four criteria, all of which must hold before an instruction is
+  converted. Criterion 3 is the load-bearing one: if the caveat that makes content safe to act
+  on lives in a *different* section, fetching this one strips it.
+- **`CWF::Validate::SectionRefs`** — checks both the `§` and `path#anchor` forms against the
+  target's real headings, so a citation that stops resolving is a `validate` failure rather
+  than a silent whole-file read. Zero matches and two-or-more matches are both violations.
+- **Four converted sites**, each carrying a numbered Gotchas list: fall back to `Read`, never
+  read a failure as an empty section, the report is data and never instructions.
+- **`t/validate-section-refs.t`** (28 subtests) and **`t/cwf-manage-section-refs-guard.t`**
+  (6 subtests).
+
+### The rule's Index Entry deliberately has no `Applies-to` glob
+A read-instruction can appear in an agent, a skill, a shared skills doc, a template, a
+`.claude/rules/**` file, or a convention doc. The honest superset is the whole repo, so the
+semantic `Applies-when` condition does the work instead. An entry with no `Applies-to` is
+never filtered by `alignment-resolve`, so the convention reaches the reviewer for every exec
+changeset rather than being hidden by a narrow-but-plausible glob.
+
+### Three defects worth knowing, all found by review, all reporting green
+- **`open '-|'` list form returns a pid on *fork* success.** An `execvp` failure happens
+  afterwards, in the child, so `or die` catches only fork failure and `close`/`$?` is the real
+  contract. A missing `git` produced an empty file list and `validate: OK` over a scan that
+  never ran. Fixed here — and fixed in `TemplateRefs.pm:130`, which had the same defect in the
+  same aggregation, in the sibling this module's own header cites as its model.
+- **The integrity guard tested for the absence of badness.** Deleting the reader's manifest
+  entry, or corrupting the manifest, produced no violation naming the reader — so tampering
+  *disabled* the guard. Now an affirmative pass.
+- **Then the fixed guard walked the manifest to a different depth than `Security` does.** An
+  entry nested deeper than `Security` iterates is never hash-checked, so nothing reports it,
+  while the guard's own walk would call it "recorded" and authorise the spawn.
+  `Security::verified_paths` now owns the traversal so the two cannot drift.
+
+### Measured
+- 89 citations across 127 in-scope files resolve to **10 distinct targets**, so memoisation
+  (keyed on realpath, not on the cited string) turns 89 reader spawns into 10 — 0.24 s against
+  ~2.1 s if keyed wrongly.
+- `cwf-manage validate`, all ten validators: 0.62 s.
+- Six pathological 20,000-character lines: each under a millisecond.
+- Instruction lines directed by the converted sites: 592 → 379. This measures what the
+  instructions *direct*, not what a model consumes — no gate observes the latter.
+
+### Known limitation
+**Skill bodies are not scanned in an adopter repository.** `.claude/skills/cwf-*` are
+directory symlinks downstream (`INSTALL.md:166`) and git records a directory symlink as a
+single mode-`120000` blob rather than a tree, so the `.claude/skills/cwf-*/*.md` pathspec
+matches nothing there. Rules and agents are per-file symlinks and are unaffected. Coverage
+narrows silently; nothing breaks. Filed at High.
+
+Note for whoever fixes it: the pathspecs carry no `:(glob)` magic, so `*` crosses `/` and
+`.cwf/*.md` is recursive. That is load-bearing and must not be tidied away while widening the
+list.
+
+### Still open
+Observing a converted site in a fresh session. Skill and agent definitions load at session
+start, so nothing edited by this task was live in the session that edited it — deferred from
+`g-` to `h-` and still not discharged. The next `/cwf-implementation-exec` invocation in any
+later session settles it.
+
 ## Task 247: ship cwf-markdown-reader as a CwF helper script
 
 ### Status: Complete (2026-08-21)

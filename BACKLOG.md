@@ -4539,7 +4539,7 @@ hand-rolled pattern while there.
 ## Task: Audit reviewer instruction growth for re-statement
 
 ### Task-Type: discovery
-### Priority: Medium
+### Priority: Very High
 ### Status: Follow-up from Task 244 (lever 3 of a retired parent item)
 ### Identified in: Task 242, carried through Task 244's retrospective
 
@@ -4559,6 +4559,56 @@ hoist duplicated agent-body text into shared-rules — check for overlap before 
 
 Note the confound stated in the parent item: here the reviewers review CwF's own reviewer
 documentation, so some amplification is local rather than universal.
+
+### Evidence recorded in Task 248 (2026-08-21) — lever 3 is the larger half
+Measured from the five surviving subagent transcripts of Task 248's `implementation-exec`
+MAP. Note first that **the number a task notification reports as `subagent_tokens` is peak
+CONTEXT, not tokens spent** — 113,946 measured against 114,074 reported for the security
+reviewer. Output was flat and small across all five: 17,948 / 18,352 / 19,915 / 20,486 /
+21,203. The reviewers are not producing more; they are *carrying* more.
+
+Per-request context deltas, security reviewer:
+
+| component | tokens | share |
+|---|---|---|
+| baseline (system prompt + tool schemas) | 16,344 | 14% |
+| the changeset, read in one call | 37,585 | 33% |
+| **docs the reviewer then reads** | **~49,000** | **43%** |
+| remainder across 20 further requests | ~11,000 | 10% |
+
+**This re-ranks the levers.** The changeset is a third of the context; the instruction and
+doc surface this item covers is the larger half. Lever 1 addressed the smaller share.
+
+**The parent item's retirement bar does not predict reviewer cost.** Task 244 retired the
+parent because lever 1 "cleared the bar alone" (changeset line count) and deferred lever 2
+as unnecessary. Against the parent's own recorded Task 242 MAP:
+
+| reviewer | Task 242 (pre-lever-1) | Task 248 (post-lever-1) |
+|---|---|---|
+| best-practice | 96,630 | 172,034 |
+| improvements | 97,879 | 131,337 |
+| misalignment | 122,011 | 127,742 |
+| robustness | 78,052 | 116,871 |
+| security | 94,878 | 114,074 |
+
+Reduction did fire in Task 248 (`reduced 2 wf files`; 2,526 lines, 550 production), so
+lever 1 is working as built — and per-reviewer cost still rose. **Confound, stated**: Task
+242 was a 199-production-line change and Task 248 a 550-line one, so part of the rise is a
+larger change legitimately costing more. The comparison is directional, not controlled.
+What it does establish is that changeset line count is the wrong quantity to have retired
+the parent against; re-measure against peak context, and control for production lines.
+
+Lever 2 (per-lens payload) should be reconsidered rather than left deferred — the parent
+records its reversal as one line.
+
+**Method, so this is reproducible**: subagent transcripts are no longer written into
+`~/.claude/projects/<project>/*.jsonl` (every record there is `isSidechain:false`). They
+live at `/tmp/.../<session>/tasks/<agentId>.output` and are reaped, so this measurement
+must be taken while a run is fresh. Sum `input_tokens` + `cache_creation_input_tokens` +
+`cache_read_input_tokens` per record for context; the per-request delta identifies which
+read cost what. LMM cannot answer this — it has no per-subagent breakdown, its coverage
+was 55–66% priced (34–45% "no model") across every session checked, and the active session
+was absent from it entirely.
 
 ## Task: Pin the single-commit template copy that changeset reduction depends on
 
@@ -5203,3 +5253,195 @@ against a rule the project does not actually hold.
 Also relevant: `docs/conventions/` has no convention covering plan-file restatement of
 `.cwf/docs/skills/` rules, so there is currently nothing for `alignment-resolve` to match
 on.
+
+## Task: Rename subagent-tool-selection.md once it binds main-loop callers
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 248 (design)
+
+`.cwf/docs/conventions/subagent-tool-selection.md` is being rescoped by Task 248 to cover
+main-loop skills, workflow templates, and `.cwf/docs/**` — not only subagent definitions.
+Its H1 and `## Index Entry` widen accordingly, but the **filename stays**, so it then
+under-describes its own scope.
+
+**Why the rename was deferred rather than done.** `alignment-resolve` derives applicability
+from the `## Index Entry`, not from the filename, so the machine-visible scope is fully
+corrected by the two-line entry edit. A rename additionally costs a `script-hashes.json`
+re-registration plus an edit at every referencing site, for no behavioural change.
+
+**Why it is still worth doing.** A convention whose name says "subagent" while its body
+binds main-loop skills is a naming leak: the next author looking for the partial-read rule
+will not think to open a file about subagents, which is precisely the discovery failure the
+Index Entry mechanism exists to prevent for machines but not for humans.
+
+**Shape of the work**: choose a name covering both callers (the rule is about selecting and
+composing file-reading tools, for any caller, not about subagents), `git mv`, update the
+`script-hashes.json` key, update referencing sites, run `cwf-manage validate`.
+
+Recorded here rather than only in Task 248's design file because a wf-step file is archived
+with its task and is not a durable record of deferred work.
+
+## Task: plan-mechanical-check basename fallback names an arbitrary file for shared basenames
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 248 (implementation planning)
+
+When `plan-mechanical-check`'s path probe fails, it falls back to a basename lookup and
+reports the **first** repo-relative path sharing that basename
+(`.cwf/scripts/command-helpers/plan-mechanical-check:282-285`, via `basename_index()`).
+For a basename that many files share, "first match wins" names an arbitrary and usually
+unrelated file — and it does so in the `path-high` tier, the helper's stronger signal.
+
+Observed on Task 248's implementation plan:
+
+> `[path-high] referenced path 'cwf-retrospective/SKILL.md' does not exist, but a file with
+> the same name exists at '.claude/skills/cwf-backlog-manager/SKILL.md' - likely a wrong path.`
+
+The repo has one `SKILL.md` per skill directory, so the basename carries no identifying
+information whatsoever; the suggestion points at an unrelated skill. The same applies to
+any repeated basename (`SKILL.md`, `README.md`, and the `[a-j]-*.md` workflow files once
+`implementation-guide/` is in a plan's scope).
+
+**Suggested fix**: suppress the basename fallback when the basename resolves to more than
+one tracked path, and report only that the path does not resolve. A single-candidate
+basename keeps the current helpful suggestion.
+
+**Distinct from** the `path:line` normalisation defect recorded under
+"plan-mechanical-check false-positives on path:line references" (Task 225): different code
+path, different tier, different fix. That item remains open and its two defects were
+re-confirmed live during Task 248 — at `:277` (anchor strip, still no `:NN` strip) and
+`:282-285`, i.e. the line numbers in the Task 225 entry have drifted but the defects have
+not been fixed.
+
+**Combined impact measured on one run** (Task 248 implementation plan): 14 findings, of
+which 12 were `path:line` false positives and the single `path-high` was this
+basename defect — a 93% false-positive rate. The helper's output is explicitly "a net, not
+a proof", but at this rate the net stops being read, which is the failure mode that matters.
+
+## Task: Lift the Markdown heading parser into CWF::Markdown so validators use it, not spawn it
+
+### Task-Type: feature
+### Priority: High
+
+`CWF::Validate::SectionRefs` obtains a target's headings by **spawning**
+`cwf-markdown-reader` rather than by calling a shared parser. Most of the module's
+complexity is a consequence of that one choice: the `-x` probe, the `open '-|'` plumbing,
+the `$?` signal/exit decode, the `JSON::PP` round trip, the `_unavailable` record type,
+and — most importantly — the `$reader_verified` gate in `cwf-manage`'s `cmd_validate`,
+which exists solely because an integrity gate must not execute the artefact it gates.
+`t/cwf-manage-section-refs-guard.t` (5 subtests) and `t/validate-section-refs.t` TC-16..19
+exist for the same reason.
+
+The heading parser is unavailable as a library only because it lives in a script:
+`cwf-markdown-reader` `parse_headings` and `read_file`. Lifting those into a
+`CWF::Markdown` that both the reader and the validator `use` would:
+
+- make the module's stated property — "the check and the fetch agree by construction" —
+  true of the *same code* rather than of two implementations of one interface;
+- delete the subprocess plumbing and the execute-what-you-gate hazard outright, since a
+  `use`d `.pm` loads exactly as the other nine validators do;
+- retire the **third** disagreeing fence scanner. Task 248 aligned
+  `SectionRefs::_blank_fenced_lines` to `cwf-markdown-reader:207-214` by hand, and
+  `CWF::MarkdownParser.pm:33` and `:64` still use a bare `/^```/` toggle. Fence semantics
+  are now load-bearing (schematic citations are placed inside fences so they do not
+  count), so three hand-aligned copies is a standing hazard.
+
+Costs, stated: it edits a hash-registered script, adds a registered `.pm`, and cuts across
+Task 248's constraint "change instructions, not the script" — which is why it was
+surfaced rather than done.
+
+**Also fold in** (same file, same visit): `_scoped_files` and `_slurp` are near-copies of
+`TemplateRefs.pm:118-132` and `:134-141`, differing only in pathspecs, the module name in
+the `die`, and the IO layer. That is now two validators needing "tracked files under these
+pathspecs, NUL-split"; a parameterised `_tracked($git_root, $who, @pathspecs)` in a shared
+home would collapse both into one implementation of the `-z` idiom
+`docs/conventions/git-path-output.md` cares about.
+
+Identified by the improvements reviewer in Task 248's implementation-exec MAP (findings 2,
+3 and 4).
+
+## Task: Promote the temp-git-repo fixture builder into CWFTest::Fixtures
+
+### Task-Type: chore
+### Priority: Medium
+
+`t/lib/CWFTest/Fixtures.pm` already exists as the suite's shared fixture module and
+exports `create_git_repo($base_dir)`; roughly fifteen tests pull it in via
+`use lib "$FindBin::Bin/lib"`. Two validator tests bypass it and hand-roll their own
+temp-git-repo builder:
+
+- `t/validate-template-refs.t:27-41` — `git_fixture(%files)`
+- `t/validate-section-refs.t` — `git_fixture(files => …, reader => …)` plus `_write`
+
+That makes three builders for one job. The Task 248 one is a **superset** of the other
+two — it takes a `{ relpath => content }` hashref and optionally plants an executable at a
+named path — so it is the natural shape to promote into `CWFTest::Fixtures`. Doing so
+removes ~25 lines from the newest test and gives the next validator test a builder to
+call rather than copy.
+
+The planted-executable half is the part worth preserving deliberately: it is what let
+Task 248 test reader-failure modes **without** adding a test-only injection knob to
+`validate($git_root)`, keeping that signature identical to its nine siblings. Any shared
+version should keep that property rather than reintroduce a seam.
+
+Identified by the improvements reviewer in Task 248's implementation-exec MAP (finding 5).
+
+## Task: Section-citation checker does not scan skills in an adopter repository
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 248 (h-rollout)
+
+`CWF::Validate::SectionRefs` enumerates its scan set with `git ls-files` over the fixed
+pathspec list at `SectionRefs.pm:176-178`, which includes `.claude/skills/cwf-*/*.md`. In
+this repository those are real directories, so the three sites Task 248 converted are
+scanned. In an **adopter's** repository they are not: `INSTALL.md:166` symlinks each skill
+*directory* into `.claude/skills/`, git records a directory symlink as a single
+mode-`120000` blob rather than a tree, and the pathspec therefore matches nothing.
+
+Reproduced in a throwaway repo built to the documented adopter layout, using the module's
+pathspecs **verbatim** (plain, no `:(glob)` magic — this matters, see below):
+
+```
+=== tracked ===
+.claude/agents/cwf-a.md
+.claude/rules/cwf-r.md
+.claude/skills/cwf-implementation-exec        <- 120000, ONE entry, not a tree
+.cwf-agents/cwf-a.md
+.cwf-rules/cwf-r.md
+.cwf-skills/cwf-implementation-exec/SKILL.md  <- the real file
+.cwf/docs/skills/deep.md
+
+=== what the module's pathspecs select ===
+.claude/agents/cwf-a.md
+.claude/rules/cwf-r.md
+.cwf/docs/skills/deep.md
+```
+
+The skill body is absent from the selection. Rules and agents are unaffected: those are
+per-*file* symlinks, which git tracks as ordinary entries and which `_resolve` follows
+correctly (the realpath stays inside the repo, so `path_contained` holds).
+
+Note for whoever fixes this: the pathspecs carry **no** `:(glob)` magic, so `*` crosses `/`
+and `.cwf/*.md` is recursive — `.cwf/docs/skills/deep.md` matches. That is load-bearing (it
+is why the live scan covers 89 citations rather than the ~30 at depth 1) and must not be
+"tidied" into `:(top,glob)` while widening the list.
+
+Impact is silent narrowing, not breakage. `cwf-manage validate` still passes downstream; it
+just never checks the skill bodies — including the three sites this feature exists to
+protect. `unscanned_files` does not report them either, because they are never in scope to
+begin with, so the coverage gap is invisible at exactly the tier that was built to make
+coverage gaps visible.
+
+Root cause is an unchecked assumption in Task 248's NFR-6, which reasoned about "paths CwF
+owns downstream" without checking the on-disk *shape* those paths take after install.
+
+Fix direction (a scope decision, not just a glob edit): add the staging prefixes
+(`.cwf-skills/cwf-*/*.md`, and consider `.cwf-rules/`, `.cwf-agents/`) to the list. Adding
+the rules/agents prefixes would double-scan them in an adopter repo — once via the
+`.claude/` symlink and once via the prefix — so either dedupe on realpath (the memoisation
+key already computes it) or add only the skills prefix. A regression test needs a fixture
+that builds the symlinked adopter layout; `t/validate-section-refs.t`'s `git_fixture` is
+the place to grow it.
