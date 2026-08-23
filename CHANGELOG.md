@@ -2,6 +2,76 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 250: document fork prompt cache measurements
+
+### Status: Complete (2026-08-23)
+### Impact: Answers "why aren't the reviewers forks of one context-loaded parent?" with a dated measurement instead of a projection. Forks share a fixed ~19,529-token head — 28.8% of the prefix, worth ≈17.5% of a MAP's first-request write cost, not the ≈68% the Forked Prefix Pattern is usually credited with. The conclusion no longer rests on cache economics: it rests on collapsed system prompts, `useExactTools` propagating the widest tool grant to every child, and forks being unavailable in `--print`/SDK sessions.
+
+### What shipped
+- `.cwf/docs/fork-prompt-cache.md` — the record. Dated 2026-08-22, build 2.1.240, model and effort stamped, two cache-key variables named as unverified rather than guessed. Carries the method, the nine-fork table, six facts, both baselines with arithmetic, and a graded re-measurement check at the top.
+- Cross-references from `.cwf/docs/skills/plan-review.md` and `.cwf/docs/skills/security-review.md` — one sentence each, no percentage, so neither goes stale when the record is re-measured.
+- Registered in `.cwf/security/script-hashes.json` (`0444` recorded, `0400` on disk).
+
+### The cache-TTL correction (five sites)
+Subagents use the 5-minute cache TTL even on a subscription whose main conversation uses the 1-hour one — so TTL turns on two axes, not one, and a 5-minute subagent write is not evidence an API key was in use. Corrected at `session-hygiene.md` (in repo, hash-refreshed) and four sites in the maintainer's best-practice corpus.
+
+The retired backlog item enumerated **four** sites and instructed "fix all four together" while criticising Task 240 for discharging the reconciliation "one site too narrowly". Its own enumeration was short by one; a changeset reviewer found the fifth. At `session-hygiene.md` the `Vendor-stated and unverified` banner was **narrowed, not deleted** — the two `/compact`-timing bullets it also covers remain unmeasured.
+
+### A criterion that was being applied without being stated
+`script-hashes.json` tracks 111 files, ~24 of them not scripts. Owner ruling: "docs that are parts of instructions (and hence they are in effect scripts) should be included." Every tracked doc binds agent behaviour; `sandboxing.md`, which describes a feature and binds nothing, is untracked. The filename is a misnomer — renaming it would break installed projects, so documenting the criterion is filed instead, along with the absence of any `cwf-manage register` path.
+
+### Three corrections worth knowing
+- **The headline figure moved twice.** The planned ≈1.5% never reproduced. The first re-derivation gave ≈21.2%, measured against a baseline crediting today's typed reviewers with *zero* sibling sharing — which this same record measures as false. Against a realistic baseline it is ≈17.5%, and the error ran in the direction that flattered forking.
+- **Records sharing a `requestId` are one request logged twice.** Any naive sum over transcript usage records roughly doubles every figure. Now stated in the record's Method section.
+- **`file_perms & ~$recorded == 0` is a precedence trap** — `==` binds tighter than `&`, collapsing it to `perms & 0`, constant regardless of mode. It was the recommended fix in an existing backlog item; corrected in place.
+
+### Not achieved, and recorded as such
+- `prove -r t/` is **red**: `t/cwf-manage-fix-security.t` TC-8 asserts recorded permissions as a floor while Task 170 made them a ceiling. Pre-existing, filed in Task 245, unrelated to this changeset. Not silenced — the available fix was `chmod 444`, which clears it by raising permissions to satisfy a test.
+- The corpus's cache-**write** multiplier still says "up to 2×" where the record uses `1.25×` (the 5-minute rate). Disclosed in the shipped record; reconciling it is a second claim beyond the authorised scope.
+
+### Retired Backlog Items
+#### Drop the stale vendor-stated-and-unverified cache-TTL label in session-hygiene.md
+
+`.cwf/docs/conventions/session-hygiene.md:62` states "Stated lifetimes are an hour on
+subscription plans and five minutes on API-key auth", carrying a
+`vendor-stated-and-unverified` label from Task 238.
+
+Task 240 both **verified** and **refined** that claim, so the label is now stale in two
+different ways and should not simply be dropped:
+
+- **Verified for the main loop.** T1 quote from the vendor prompt-caching page, retrieved
+  2026-08-15, plus T2 over 6,887 main-loop records: 100.0% 1h, on a subscription, with
+  `ENABLE_PROMPT_CACHING_1H` unset.
+- **Refined, because billing mode is not the whole rule.** The sentence reads as though
+  auth type determines the TTL. Task 240 measured, in the same sessions, same process and
+  same subscription, main-loop writes at 100.0% 1h and **subagent** writes at 0.0% 1h
+  across 4,737 records and 232 runs. So the split is main-loop-versus-subagent as well as
+  subscription-versus-API-key, and a reader who knows only the current sentence will infer
+  from "subagent writes are 5m" that an API key was in use — the one thing the run context
+  rules out.
+
+`implementation-guide/238-feature-apply-anthropic-token-efficiency-recommend/i-maintenance.md:45`
+gives the resolution path: "either verify and drop the label, or delete the claim …
+Leaving a stale `vendor-stated-and-unverified` line indefinitely is the failure mode — the
+label is a debt marker, not a permanent disclaimer."
+
+**The same claim appears in a third place, and it is the one most likely to re-propagate.**
+`~/analysis/claude-code-best-practice/best-practice-analysis/GLOSSARY.md:49` carries "1 hour
+on a subscription, 5 minutes on an API key" inside the corpus's **definition** of prompt
+caching — a definition entry gets re-read and quoted forward far more than a prose section.
+Task 240 V1 named only `session-hygiene.md:62` and the two sources `b` FR1 cited
+(`session-token-economics.md:89`, `context-management-implementation.md:51`), so the
+reconciliation was again discharged one site too narrowly. Fix all four together.
+
+Action: drop the `vendor-stated-and-unverified` label from that line and rewrite the
+sentence to name both axes, citing Task 240 V1 at
+`implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md`.
+
+Filed rather than applied in Task 240 because that task's AC7 bars it from touching any
+path under `.cwf/`, and its own mechanical gate asserts exactly that.
+
+<!-- Note: Folded into Task 250 by owner decision. All four sites corrected: session-hygiene.md in-repo (hash-refreshed), plus GLOSSARY.md, session-token-economics.md and context-management-implementation.md in the out-of-repo best-practice corpus. The banner at session-hygiene.md was narrowed rather than deleted -- the two /compact-timing bullets it also covers remain unmeasured. -->
+
 ## Task 249: audit reviewer docs for re statement
 
 ### Status: Complete (2026-08-22)
