@@ -6131,3 +6131,144 @@ what makes a refusal auditable, and it is the behaviour the injection tests rely
 the guard fired.
 
 **Identified in**: Task 251 g-testing-exec pass 2, security changeset reviewer (finding 2).
+
+## Task: Define what belongs in a reviewer changeset, and implement the definition
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 251
+
+CwF has never defined what belongs in a reviewer's changeset. It has accreted four
+mechanisms that each remove or discount *something*, none of which was derived from a stated
+rule, and the gaps between them are where the cost sits:
+
+1. `security.review.max-lines-exclude-paths` — discounts the **production line count** only.
+   Removes nothing from the diff the reviewer reads.
+2. The `directory-structure.base-path` markdown discount (Task 223) — same: a counting rule,
+   not a membership rule.
+3. The over-cap doc split — changes *which* artefact is handed over, on a breach only.
+4. The Task 244 reduction — the only mechanism that removes content, and it applies solely to
+   the `[a-j]-*.md` wf-file slice returned by `wf_candidates`.
+
+Everything outside that slice is in the changeset unconditionally, because
+`@included = tracked changes + untracked` and nothing else filters it.
+
+## The measurement that forces this
+
+Task 251 shipped preserved plan-review reports under
+`implementation-guide/<task-dir>/plan-reviews/`. They are not wf files, so the reduction
+never sees them. Measured on Task 251's own changesets:
+
+- 111,274 bytes of preserved report in **each** exec docs changeset (the changeset is
+  anchored at the task baseline, so every report written in the task appears in every
+  later exec changeset).
+- 7 reviewer-events read it that task (5 on implementation-exec, 2 on testing-exec).
+- 778,918 bytes read => **~195,000 tokens per task**.
+- The FR5 chained read — a reviewer reading its predecessor's report, which is the entire
+  purpose of preserving them — accounts for ~27,000 tokens.
+
+So roughly **seven times more of this content is read by reviewers with no use for it than
+by the one consumer that does**. It never trips the size gate, because
+`implementation-guide/**` is discounted from the production count. It is simply read, every
+time, by everyone.
+
+Excluding the subtree would cut ~91% of the feature's running cost (309k -> 27k tokens per
+task). Task 251 filed that as a Medium tidiness item ("reviewers reviewing review reports")
+because it measured what the feature *writes* and never measured what it causes to be
+*read*.
+
+This is not a Task-251-specific problem. Task 245 measured the same shape from the other
+end: **~60% of an exec changeset carrying no review surface** — 315 of 524 added lines were
+pristine template stubs and plan files a reviewer had already read three times.
+
+## Part 1 — define it
+
+Write the rule down before writing code. A file belongs in a given reviewer's changeset when
+all three hold:
+
+- **authored** — this task created or altered it, as opposed to instantiating it from a
+  template;
+- **has a surface for that lens** — the reviewer can say something about it;
+- **not already reviewed by that same lens** — at a point that still corresponds to the
+  bytes now present.
+
+Three axes are currently conflated and the definition must separate them:
+
+- **production vs doc** — today a *counting* concern (the cap), used as a proxy for a
+  *membership* concern. Say which it is.
+- **reviewed vs unreviewed** — the Task 244 reduction's axis, and the only one with an
+  implementation.
+- **authored vs instantiated** — has no mechanism at all. Task 245's 315 lines and Task
+  251's later-lettered template stubs both live here.
+
+And decide the per-reviewer question explicitly: the doc/code split is already a crude
+per-lens scoping, applied only on a cap breach. Either membership is per-lens or it is not;
+say which, and say why.
+
+The definition lands in `.cwf/docs/skills/security-review.md` alongside § "Changeset
+coverage", which is where a reader already goes for this.
+
+## Part 2 — implement it
+
+Implementation is in `security-review-changeset` and `CWF::ChangesetReduction`. Both are
+hash-registered; the change needs the digest refresh and tests in `t/` in the same commit.
+
+Non-negotiable, because it is the existing contract: **every omission is declared in-band**
+in the `# changeset-reduction:` block. Content may be removed from a reviewer's changeset;
+it may never be removed silently. A reviewer must always be able to see that something was
+withheld and what.
+
+## Part 3 — measure it again
+
+Re-run the Task 251 measurement after implementation and record the number. The method is in
+Task 251's `g-testing-exec.md` § TC13 and the scratch scripts it names: attribute changeset
+bytes per source file, multiply by the reviewer-event count for the phase.
+
+## Retires
+
+These are the same problem seen from different sides and are closed by this work:
+
+- "Exclude unstarted later-lettered wf files from the exec changeset" (Medium, Task 251) —
+  the complementary array slice; the status predicate already exists twice over.
+- "Move the preserved-report write into plan-mechanical-check, and exclude review reports
+  from doc review" (Medium) — the **exclusion half only**. The move-into-a-helper half is a
+  different subject and stays.
+- "Exec changesets supply template stubs and already-reviewed plan files" (Medium, Task 245)
+  — the 60% measurement, and the `authored vs instantiated` axis above.
+
+## Explicitly NOT retired, and why
+
+"Bind changeset reduction to reviewed CONTENT, not to a commit count" (Low, Task 244) is the
+**inverse** direction — content wrongly *omitted* (under-supply, a review-evasion shape),
+where this entry is content wrongly *supplied* (over-supply, a cost shape). Same module,
+opposite failure. Task 245's entry already warns against merging the two without noticing
+that. Do not merge them. The new definition must be consistent with it: a membership rule
+that removes more content raises the stakes on the omission mechanism being sound.
+
+"Changeset review verdicts carry no information: 42 of 42 are findings" is a **beneficiary**,
+not a duplicate. Part of why the verdict says nothing is that the reviewer is asked "is
+anything at all improvable here?" over an artefact that is ~87% prose it cannot act on. A
+membership rule is the upstream half of that entry.
+
+## Do not defer any part of this
+
+This entry exists because the work was deferred three times already, in three different
+tasks, each time by someone who had the evidence in front of them.
+
+- **It is not closed by writing the definition.** Part 1 without Part 2 is a document
+  describing behaviour the code does not have — which is the state this entry is complaining
+  about.
+- **It is not closed by an assertion of improvement.** Part 3 is a number or it is not done.
+- **No part on the scope list may be split into a follow-up entry.** If the scope genuinely
+  has to shrink, that is a question put to the owner and answered by the owner — not a
+  decision recorded as "deferred to entry N". "Recorded as a follow-up" is an answer, not a
+  question, and it is how this became a three-task-old problem.
+- **Do not close it by re-rating, re-recording, or re-describing it.** A better-written
+  deferral is still a deferral.
+- **Do not close it by raising the cap**, or by adding another discount that changes a count
+  without changing what a reviewer reads. Three of the four existing mechanisms already do
+  that; a fourth is not progress.
+
+**Identified in**: Task 251, after the owner asked what the preserved reports cost in tokens
+per task rather than in bytes on disk. The measurement had been available throughout the
+task and was not taken.
