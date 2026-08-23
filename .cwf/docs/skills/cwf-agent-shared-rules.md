@@ -22,6 +22,11 @@ the next-highest available option.
    `.cwf/scripts/command-helpers/cwf-markdown-reader` in preference to
    `cat`/`sed`/`grep` over `.md` — it parses fenced code blocks correctly,
    so `#` inside ``` ``` ``` is never mistaken for a heading.
+   Usage: `sections FILE` for the heading map, then `section "Title" FILE`
+   for the part you want; several files may be passed at once, and the
+   results are grouped per file. How much to read is settled by
+   `.cwf/docs/conventions/subagent-tool-selection.md` § "Reading part of a
+   file, not the whole of it", not by a blanket preference for the reader.
    **If your grant omits Bash**, the reader is invoked through Bash and so
    is unavailable to you: use `Read`/`Grep`, which for you are the primary
    and correct path, not a degraded fallback. Do not ask for Bash.

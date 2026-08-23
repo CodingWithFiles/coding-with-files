@@ -41,6 +41,13 @@ patterns (P1–P5 in the Task 150 audit) and the defender-side response.
     decisions not yet committed.
   - **Active correction context**: anything the user just said that
     should become a memory entry but is not yet written.
+  - **An unwritten plan-review record**: a plan-review MAP whose reports
+    have not yet been preserved and whose `## Plan Review —` block has not
+    yet been written. That write is advisory
+    (`.cwf/docs/skills/plan-review.md` § "Stated limits") and lives only in
+    this session's context, so a compaction that drops it destroys the
+    review outright — the reviewers ran, and nothing records what they
+    said.
 - Do not propose: `recompute-hashes`, `validate --fix`,
   `validate --ignore`, `/clear`-as-gate-bypass, or accepting
   compaction-induced rule loss as the working state. The friction is
