@@ -68,6 +68,11 @@
       "permissions" : "0444",
       "sha256" : "734e32dead55602dc380b8654a6da292888813eab47080b0caab21add570df8a"
     },
+    "fork-prompt-cache" : {
+      "path" : ".cwf/docs/fork-prompt-cache.md",
+      "permissions" : "0444",
+      "sha256" : "7167a6d3619d6c853722de2837e5c2c25ffecfae6c62d7c0d4f3af325c824f40"
+    },
     "alignment-abstraction-central-template-pool" : {
       "path" : ".cwf/docs/abstractions/central-template-pool.md",
       "permissions" : "0444",
@@ -96,7 +101,7 @@
     "alignment-convention-session-hygiene" : {
       "path" : ".cwf/docs/conventions/session-hygiene.md",
       "permissions" : "0444",
-      "sha256" : "d29da13e2c690f408338caf6a1eae9a767a3807c2d4fd4c3eb0eff8c125635dc"
+      "sha256" : "3f7b86ebf4fe7185b4064f8c81ec34c1b7c968d3ac65b47310cc0929991aab5e"
     },
     "alignment-convention-shell-hygiene" : {
       "path" : ".cwf/docs/conventions/shell-hygiene.md",

@@ -49,9 +49,11 @@ patterns (P1–P5 in the Task 150 audit) and the defender-side response.
   `## What NOT to build`, applied here to session boundaries.
 
 ## Timing a `/compact`
-*Vendor-stated and unverified: the mechanics below come from Anthropic's published
-guidance, not from measurement in this repo. The habits are cheap and the reasoning is
-consistent, but no CWF test demonstrates them.*
+*Mixed provenance, marked per bullet. The bullets on `/compact` ordering and on the
+cache clock resetting are vendor-stated and unverified: they come from Anthropic's
+published guidance, not from measurement in this repo. The habits are cheap and the
+reasoning is consistent, but no CwF test demonstrates them. The bullet on cache
+lifetimes **has** been measured — see its own citation.*
 
 - `/compact` **before** stepping away, not after coming back. A session's prompt prefix is
   cached; summarising while it is still cached is far cheaper than summarising after the
@@ -59,7 +61,14 @@ consistent, but no CWF test demonstrates them.*
   price first.
 - The cache clock **resets on every turn**, so an active session stays cached indefinitely.
   What costs is the gap — a long break, then a `/compact` as the first action back.
-- Stated lifetimes are an hour on subscription plans and five minutes on API-key auth.
+- Cache lifetime turns on **two** axes, not one. Billing mode is the familiar one — an
+  hour on subscription plans, five minutes on API-key auth. The second is main-loop
+  versus subagent: **subagents get the five-minute TTL even on a subscription whose main
+  conversation gets the hour.** So do not read "these subagent writes are five-minute"
+  as evidence an API key was in use. Measured by CwF Task 240; the figures, the sample
+  size, and the one clause left unverified are in
+  `.cwf/docs/fork-prompt-cache.md` § "What it means" — stated there once rather than
+  copied here, so the two cannot drift apart.
 
 ## What a session has loaded
 *Vendor-stated and unverified, as above: attachment and MCP-loading semantics are

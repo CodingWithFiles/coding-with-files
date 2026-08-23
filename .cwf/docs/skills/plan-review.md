@@ -105,6 +105,9 @@ Launch all Agent calls in a single message (parallel execution). Each call uses 
 | Security      | `cwf-plan-reviewer-security`          |
 | Best Practice | `cwf-plan-reviewer-best-practice` (conditional — only when step 0 reports ≥1 match) |
 
+The columns are distinct typed agents rather than forks of one context-loaded parent;
+the token trade-off was measured — see `.cwf/docs/fork-prompt-cache.md`.
+
 **Core prompt template** (robustness and security — substitute `{plan_file_path}` and `{plan_type}`). Improvements and misalignment do **not** use this template: adding their extra inputs here would give the other columns inputs none of them uses.
 
 ```

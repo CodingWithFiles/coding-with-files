@@ -3957,50 +3957,6 @@ Not in scope here: the cache-write **TTL**. Task 240 V1 settled that as not sett
 CwF for the per-request `cache_control` mechanism (T1 + T2) — see the Task 240 retired
 entry, which also records the one clause left unverified.
 
-## Task: Drop the stale vendor-stated-and-unverified cache-TTL label in session-hygiene.md
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 240
-
-`.cwf/docs/conventions/session-hygiene.md:62` states "Stated lifetimes are an hour on
-subscription plans and five minutes on API-key auth", carrying a
-`vendor-stated-and-unverified` label from Task 238.
-
-Task 240 both **verified** and **refined** that claim, so the label is now stale in two
-different ways and should not simply be dropped:
-
-- **Verified for the main loop.** T1 quote from the vendor prompt-caching page, retrieved
-  2026-08-15, plus T2 over 6,887 main-loop records: 100.0% 1h, on a subscription, with
-  `ENABLE_PROMPT_CACHING_1H` unset.
-- **Refined, because billing mode is not the whole rule.** The sentence reads as though
-  auth type determines the TTL. Task 240 measured, in the same sessions, same process and
-  same subscription, main-loop writes at 100.0% 1h and **subagent** writes at 0.0% 1h
-  across 4,737 records and 232 runs. So the split is main-loop-versus-subagent as well as
-  subscription-versus-API-key, and a reader who knows only the current sentence will infer
-  from "subagent writes are 5m" that an API key was in use — the one thing the run context
-  rules out.
-
-`implementation-guide/238-feature-apply-anthropic-token-efficiency-recommend/i-maintenance.md:45`
-gives the resolution path: "either verify and drop the label, or delete the claim …
-Leaving a stale `vendor-stated-and-unverified` line indefinitely is the failure mode — the
-label is a debt marker, not a permanent disclaimer."
-
-**The same claim appears in a third place, and it is the one most likely to re-propagate.**
-`~/analysis/claude-code-best-practice/best-practice-analysis/GLOSSARY.md:49` carries "1 hour
-on a subscription, 5 minutes on an API key" inside the corpus's **definition** of prompt
-caching — a definition entry gets re-read and quoted forward far more than a prose section.
-Task 240 V1 named only `session-hygiene.md:62` and the two sources `b` FR1 cited
-(`session-token-economics.md:89`, `context-management-implementation.md:51`), so the
-reconciliation was again discharged one site too narrowly. Fix all four together.
-
-Action: drop the `vendor-stated-and-unverified` label from that line and rewrite the
-sentence to name both axes, citing Task 240 V1 at
-`implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md`.
-
-Filed rather than applied in Task 240 because that task's AC7 bars it from touching any
-path under `.cwf/`, and its own mechanical gate asserts exactly that.
-
 ## Task: security-review.md's path-canonicalisation guidance names rel2abs, which is lexical only
 
 ### Task-Type: bugfix
@@ -5205,8 +5161,18 @@ Task 245's branch touched zero agent files.
 raises a bit — by design.
 
 ### Options
-1. **Make the test use the ceiling semantic** (`file_perms & ~$recorded == 0`) so it matches
-   the documented model. Cheapest, and arguably what "drift pin" meant.
+1. **Make the test use the ceiling semantic** — `is(file_perms($dst) & ~$recorded, 0, ...)` —
+   so it matches the documented model. Cheapest, and arguably what "drift pin" meant.
+
+   **Parenthesise it.** This option previously read `file_perms & ~$recorded == 0`, which is
+   a precedence trap: `==` binds tighter than `&`, so Perl parses it as
+   `file_perms & (~$recorded == 0)`. `~0444` is non-zero, so the right operand is false → `0`,
+   and the expression collapses to `perms & 0` — constant `0` regardless of the file's mode.
+   Verified with `perl -MO=Deparse` and by evaluation: it yields `0` for a compliant `0400`
+   **and** for a violating `0666`, and Perl itself warns "Possible precedence problem on
+   bitwise & operator". Transcribed as `ok(...)` it would fail unconditionally; as
+   `is(..., 0)` it would pass unconditionally — silently disabling the assertion it is meant
+   to repair. (Found in Task 250 review.)
 2. **Have `fix-security` set recorded exactly** for non-executable data files rather than
    clamping. This contradicts "never raises a bit" and needs care — that rule exists so a
    tampered-permissive file is never made *more* permissive by the repair path.
@@ -5558,3 +5524,52 @@ the rules/agents prefixes would double-scan them in an adopter repo — once via
 key already computes it) or add only the skills prefix. A regression test needs a fixture
 that builds the symlinked adopter layout; `t/validate-section-refs.t`'s `git_fixture` is
 the place to grow it.
+
+## Task: Document which files script-hashes.json tracks, and add a register path
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 250
+
+`.cwf/security/script-hashes.json` tracks 111 files, of which ~24 are not scripts: 10
+`.claude/agents/*.md` and 14 under `.cwf/docs/` (six conventions, four abstractions, one
+system-metaphor, `glossary.md`, `cwf-agent-shared-rules.md`, one helper reference).
+
+The criterion separating tracked from untracked is real but **written down nowhere**. It
+is not "scripts" despite the filename. Owner statement, Task 250:
+
+> docs that are parts of instructions (and hence they are in effect scripts) should be
+> included
+
+That matches the tracked set exactly: every tracked doc binds agent behaviour, while
+`.cwf/docs/sandboxing.md` — which describes a feature and binds nothing — is untracked.
+
+### Two gaps
+
+1. **The criterion is undocumented.** `hash-updates.md` covers refreshing an entry whose
+   file changed; it says nothing about which files need an entry. A new doc therefore
+   lands untracked by default rather than by decision, and whether it gets protection
+   depends on whether an author happens to think about it. Task 250's record shipped
+   unregistered for exactly this reason and was corrected only because a changeset
+   reviewer raised it.
+
+2. **There is no `register` command.** `cwf-manage` offers `validate` and `fix-security`
+   but no way to add a path. Registration is a hand-edit of the manifest: pick a key,
+   copy a sibling's shape, `sha256sum`, `chmod`. That is error-prone in a file where an
+   error is a false integrity signal, and it is the reason "unregistered" is the
+   path of least resistance.
+
+### Suggested shape
+
+- State the criterion in `hash-updates.md` — a short section, "which files are tracked",
+  naming the behaviour-binding test and giving `sandboxing.md` as the worked negative.
+- Consider `cwf-manage register <path>`: derive the key, set `permissions` to the class
+  default (`0444` for docs), compute the sha256, insert, chmod, validate. It must refuse
+  a path already present, and it is **not** a hash-refresh path — it adds entries only,
+  so it cannot be used to silence a content violation on a tracked file.
+
+Note the filename is now a misnomer. Renaming it is a breaking change to installed
+projects and is **not** proposed here; the fix is documenting what it means, not
+relitigating what it is called.
+
+Identified in Task 250 g-testing-exec, from a changeset security-review finding.
