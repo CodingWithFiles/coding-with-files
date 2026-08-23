@@ -34,7 +34,7 @@ sub validate {
     for my $task_dir (sort @task_dirs) {
         my $task_path = "$ig_dir/$task_dir";
         opendir my $tdh, $task_path or next;
-        my @md_files = grep { /\.md$/ && -f "$task_path/$_" } readdir $tdh;
+        my @md_files = grep { _is_workflow_file($_) && -f "$task_path/$_" } readdir $tdh;
         closedir $tdh;
 
         for my $md_file (sort @md_files) {
@@ -44,6 +44,27 @@ sub validate {
     }
 
     return @violations;
+}
+
+# A task directory holds workflow step files and, since Task 251, sidecar artefacts that
+# are not phases and have no status - the preserved plan-review reports
+# (<plan_type>-review-reports.md). Selecting every .md made a sidecar look like a wf file
+# missing its ## Status section, which is a violation report for a file that should never
+# have been checked.
+#
+# Workflow files are the letter-prefixed v2.0/v2.1 names (a-plan.md, a-task-plan.md, ...)
+# plus the bare v1.0 names, which carry no letter. Anything else in the directory is not a
+# phase file.
+my %V1_NAMES = map { $_ => 1 } qw(
+    plan.md requirements.md design.md implementation.md
+    testing.md rollout.md maintenance.md retrospective.md
+);
+
+sub _is_workflow_file {
+    my ($name) = @_;
+    return 1 if $name =~ /^[a-j]-[A-Za-z0-9-]+\.md$/;
+    return 1 if $V1_NAMES{$name};
+    return 0;
 }
 
 sub _check_file {

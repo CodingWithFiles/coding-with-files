@@ -66,7 +66,27 @@
     "agent-shared-rules" : {
       "path" : ".cwf/docs/skills/cwf-agent-shared-rules.md",
       "permissions" : "0444",
-      "sha256" : "734e32dead55602dc380b8654a6da292888813eab47080b0caab21add570df8a"
+      "sha256" : "519d7f71a5b60a618e6830423b310c6c84202b894a7fc896b2b9f23f5cb2cd4d"
+    },
+    "skill-doc-security-review" : {
+      "path" : ".cwf/docs/skills/security-review.md",
+      "permissions" : "0444",
+      "sha256" : "633f9f9467eadb37a53371cd1ff12cf06af5ca13973390a3afbc7fe100252816"
+    },
+    "skill-doc-plan-review" : {
+      "path" : ".cwf/docs/skills/plan-review.md",
+      "permissions" : "0444",
+      "sha256" : "e96377f62b4983e0fb9d69bf88383667aeb352457849aca83e604a08e7843e41"
+    },
+    "skill-doc-alignment-review" : {
+      "path" : ".cwf/docs/skills/alignment-review.md",
+      "permissions" : "0444",
+      "sha256" : "76c48b88872eb4add362fa12a0e4933acab6ef5ef59e6f759a73bdbd2268dd3f"
+    },
+    "skill-doc-best-practice-review" : {
+      "path" : ".cwf/docs/skills/best-practice-review.md",
+      "permissions" : "0444",
+      "sha256" : "eef5e403e9599ed64b69c40f66534f57374aa1e55f2f200193f1f484520221f5"
     },
     "fork-prompt-cache" : {
       "path" : ".cwf/docs/fork-prompt-cache.md",
@@ -91,7 +111,7 @@
     "alignment-abstraction-wf-phase" : {
       "path" : ".cwf/docs/abstractions/wf-phase.md",
       "permissions" : "0444",
-      "sha256" : "d6cc075907c747311defe4f67ca319af31648839fa07bde8a3becc8b31127a92"
+      "sha256" : "3b73f833907bc260b9898c3731b569540e64b75c27daa15872a5c7fe575803c9"
     },
     "alignment-convention-hash-updates" : {
       "path" : ".cwf/docs/conventions/hash-updates.md",
@@ -101,7 +121,7 @@
     "alignment-convention-session-hygiene" : {
       "path" : ".cwf/docs/conventions/session-hygiene.md",
       "permissions" : "0444",
-      "sha256" : "3f7b86ebf4fe7185b4064f8c81ec34c1b7c968d3ac65b47310cc0929991aab5e"
+      "sha256" : "82bc5112822b3fc13cbe4fed3a68b3bde4fbe062c64c3bf32dc478821fdad75d"
     },
     "alignment-convention-shell-hygiene" : {
       "path" : ".cwf/docs/conventions/shell-hygiene.md",
@@ -131,7 +151,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0444",
-      "sha256" : "b00eadd4b623dfba79fcc6210dc45116911a599a4b4c38ac2a56d1784896714d"
+      "sha256" : "82918729f7b4a3adf78c5017ec46adfe938997280f9949ae84ad3f71d8d73277"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -251,7 +271,7 @@
     },
     "CWF::Validate::Workflow" : {
       "path" : ".cwf/lib/CWF/Validate/Workflow.pm",
-      "sha256" : "8706330c78cef7625ba9452e7b17acea6e471cda51b90bae648a91da8ce453a6"
+      "sha256" : "8aaf46f6fcfeb964379975d72d785949cb901e14057e3fb7dfa5f917ceec1ee2"
     },
     "CWF::VersionRouter" : {
       "path" : ".cwf/lib/CWF/VersionRouter.pm",

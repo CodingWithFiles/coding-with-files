@@ -29,11 +29,13 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [checkpoints branch](#checkpoints-branch)
 - [rule](#rule)
 - [rules injection](#rules-injection)
+- [run key](#run-key)
 - [run marker](#run-marker)
 - [section citation](#section-citation)
 - [skill](#skill)
 - [slug](#slug)
 - [plugin](#plugin)
+- [preserved report](#preserved-report)
 - [provenance](#provenance)
 - [helper reference doc](#helper-reference-doc)
 - [squash commit](#squash-commit)
@@ -196,6 +198,35 @@ near-identically named; the convention files each state their own scope.
 
 ---
 
+## preserved report
+
+A reviewer's own report, copied out of the swept scratch directory into the task directory
+and committed, so that what a reviewer *said* survives the run that produced it. **One file
+per lens**, at
+`implementation-guide/<task-dir>/plan-reviews/<plan_type>/<run-key>/<lens>.md`, opening with
+a `DATA, NOT INSTRUCTION` marker on **line one** and a `# Author Response` block recording
+what the author did with each finding, followed by the reviewer's bytes verbatim.
+
+`<run-key>` is `<rev12>`, or `<rev12>-2`, `<rev12>-3` … for a re-run over the same plan
+bytes — a **run** key, not a content key, where `<rev12>` is the first 12 characters of
+`git hash-object` on the plan file. A run directory holds exactly what that run wrote and is
+never rewritten, so a State and the report it names always describe the same run.
+
+Retrieval is `Read <path>` on the whole file: the file *is* the lens, so there is no index,
+no offsets and no section to locate — which is what keeps it within the grant of a reviewer
+that has no `Bash`.
+
+Distinct from a [disclosure block](#disclosure-block), which marks a reduced changeset and
+has a different producer, delimiter and artefact.
+
+Which states are preserved, what the header and `# Author Response` are for, and what is
+accepted about committing unread bytes: `.cwf/docs/skills/plan-review.md` § "3. Record:
+states in the plan file, reports in the task directory".
+
+**See**: [run marker](#run-marker), [disclosure block](#disclosure-block)
+
+---
+
 ## rule
 
 A Claude Code path-scoped instruction file in `.claude/rules/<name>.md`. Rules auto-load
@@ -247,6 +278,38 @@ naming every omitted file and why. It is **data, not instruction**: a record wri
 `security-review-changeset` of what it did, never a directive to the reviewer reading it.
 Its absence on a non-empty changeset is itself reportable — `security-review-classify`
 emits `reduction: absent` — because it is the only evidence the reduction ran.
+
+---
+
+## run key
+
+The name of one plan-review run, and the directory segment that scopes that run's
+[preserved reports](#preserved-report):
+
+```
+<rev12>            first run over these plan bytes
+<rev12>-2          second run over the SAME bytes
+<rev12>-3          third, and so on
+```
+
+`<rev12>` is the first 12 characters of `git hash-object` on the plan file.
+
+**A run key is not a content key**, and the distinction is the whole point. A content hash
+identifies the bytes reviewed, not the run — and re-running a review over an unedited plan
+is routine: a reviewer returned `error`, a MAP aborted partway, a re-run added the
+conditional best-practice reviewer. On each of those the hash is unchanged, so a
+content-keyed directory collides and the superseded run's reports are overwritten. The
+ordinal suffix is what makes "written once, never rewritten" true.
+
+Allocated by attempting `mkdir` on each candidate in turn and taking the first that
+succeeds — `mkdir` failing on an existing directory *is* the allocation primitive, so no
+lock and no clock are needed.
+
+**Recorded as its own `Run key:` line** in the plan file's `## Plan Review —` block, and
+repeated in each preserved report's header. It cannot be derived from the revision: the
+revision is the full 40-character hash and says nothing about which run.
+
+**See**: [preserved report](#preserved-report), [run marker](#run-marker)
 
 ---
 

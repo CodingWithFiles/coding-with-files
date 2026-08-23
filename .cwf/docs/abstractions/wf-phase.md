@@ -36,11 +36,18 @@ simply absent rather than skipped.
   enforce.** `a` through `j` reads as a sequence, and most tasks do run it as
   one, so a genuinely non-linear route looks like a mistake to a reader
   scanning the directory.
-- **"One phase, one file" breaks for the exec phases.** `f` and `g` produce a
-  file *and* a changeset in the working tree; the file records what happened,
-  but the actual product of the phase is the diff. Every downstream consumer
-  that treats the wf file as the whole output of a phase is right for a-e and
-  incomplete for f-g.
+- **"One phase, one file" does not hold for any reviewed phase.** `f` and `g`
+  produce a file *and* a changeset in the working tree; the file records what
+  happened, but the actual product of the phase is the diff. Since Task 251 the
+  reviewed **plan** phases leak the same way for a different reason: each
+  produces a sidecar `<plan_type>-review-reports.md` in the task directory
+  alongside its wf file, holding what the reviewers said. So a downstream
+  consumer that treats the wf file as the whole output of a phase is incomplete
+  for `b`, `c` and `d` as well as `f` and `g` — and the two leaks have different
+  shapes, a tracked sidecar for the plan reviews against in-file sections for the
+  exec ones. The three consumers that select task files by letter
+  (`cwf-checkpoint-commit`, and both `Stop` hooks, via `[a-j]-*.md`) see the wf
+  file and not the sidecar.
 - **Phase state lives in two places**: the `**Status**` field inside the file and
   the file's existence. They can disagree, and `workflow-manager status` exists
   partly to notice when they do.

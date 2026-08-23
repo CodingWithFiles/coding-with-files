@@ -2,6 +2,59 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 251: persist plan-review output and register contracts
+
+### Status: Complete (2026-08-23)
+### Impact: Plan-review outcomes are now as recoverable from the committed record as exec-review outcomes already were. Each reviewer's verbatim report is preserved to `implementation-guide/<task-dir>/plan-reviews/<plan_type>/<run-key>/<lens>.md` — one file per lens, under a directory scoped to the run — and the plan file carries a `**State**:` per reviewer. The next phase's reviewers read their own predecessor report, so a lens's concern carries across artefacts instead of being re-raised or silently dropped. The four review-contract docs are under integrity tracking; tampering with any of them is now detected.
+
+### What shipped
+- `.cwf/docs/skills/plan-review.md` — §§ 0e, 0f, 1 and 3 rewritten. Run-key allocation by `mkdir`-until-success (only `EEXIST` advances; capped at 20), per-lens independent writes, the `DATA, NOT INSTRUCTION` marker on **line one**, a header-adjusted copy-completeness compare, a two-direction post-write self-check, and a failure branch on every step that lacked one.
+- `.cwf/docs/skills/best-practice-review.md` — the planning template's `prior_lens_review`. This reviewer has no `Bash`, and whole-file `Read` is exactly why the shape changed.
+- `.cwf/docs/glossary.md` — `preserved report` redefined as a **file**; `run key` added as its own term.
+- `.cwf/docs/skills/cwf-agent-shared-rules.md` — reader usage detail in tier 2, deferring to `subagent-tool-selection.md` for *how much* to read rather than restating it.
+- `.cwf/docs/conventions/session-hygiene.md` — an unwritten plan-review record added to the compaction preservation list, the interim control for an advisory write.
+- Four `skill-doc-*` manifest entries (pass 1); five digests refreshed (pass 2). Entry count unchanged at 116.
+- `.claude/settings.json` — `cwf-markdown-reader` allow-listed. Without it a subagent following the existing instruction trips a prompt it cannot answer.
+
+### The container shape was chosen twice, and the first choice was wrong
+v2 concatenated all five reports into one file per plan type with a `## Section Index` of line ranges. It **delivered an empty section to four of its five lenses**: a verbatim report opens its own `## Security review — …` at the same level, so `--exact` returns the heading row alone and an inexact match over-runs into the next reviewer's report. Captured `.out` files have no trailing newline, so a report ending in a closing fence turned into an *opening* one and swallowed the rest of the file.
+
+v3 returns to one file per lens and adds a run directory. Retrieval becomes `Read <path>` — no index, no offsets, no helper, and therefore nothing outside the grant of the one reviewer with no `Bash`. The marker cannot fall outside the retrieved range because the whole file *is* the retrieved unit.
+
+**The run key is a run key, not a content key.** Re-running a review over an unedited plan is routine — a reviewer errored, a MAP aborted, a re-run added the conditional fifth reviewer — and on every one of those the content hash is unchanged, so a content-keyed directory collides and overwrites the superseded run.
+
+### The defect four plan reviews missed
+§ 0f said to read the run key from the predecessor's `## Plan Review —` block. **The block had no run-key field.** It held the full 40-character `Plan revision reviewed:` line and five `Report:` pointers with the key buried mid-path. Every available reading was wrong: the revision fails the anchored 12-character bound, so every well-formed record would have resolved to `predecessor state unknown` — the chain delivering nothing on every task while degrading into a state that reads as a legitimate absence; and truncating it to 12 passes the bound and resolves cleanly to the **first, superseded** run.
+
+Two changeset reviewers found it independently. Fixed with a first-class `Run key:` line named as the sole source, both wrong readings stated inline with their failure modes, and the run key carried into each preserved file's header so two runs over identical bytes stop producing identical headers.
+
+The task nearly shipped, inside the feature closing that inversion, the exact inversion it exists to close.
+
+### The task did not apply its own principle to itself
+`g-testing-exec.md` quoted a live injection payload verbatim and unmarked, while the same changeset argued at length that a marker must travel with the bytes it marks. The neutralisation rule shipped here did not cover it — that rule is scoped to *preserved* bytes copied from a captured `.out`, and an author-written quote in a wf file falls outside it. Both payloads are now marked as recorded fixtures and defanged.
+
+### Measured, and unflattering
+- **Preserved output: 53,781 bytes per reviewed plan phase** (~161 KB per feature task), against v2's 38,994. **v3 costs more, not less** — the per-lens shape was chosen for retrievability, and the cheaper shape did not work.
+- **`plan-review.md` residency: +10,830 bytes (+25.5%)**, read on every plan-review run. Accepted with the argument made rather than assumed: almost all of it is failure-branch guardrail text, and this task is the evidence that removing it is how the defect returns.
+- Output cost and standing cost have **different owners**; only the first is what the deferred `plan-reviews/` exclusion entry can act on.
+
+### Testing
+24 cases, 23 pass. Both injection guards now have a negative case on **both** sides — write side (planted lens name, symlinked report, capture-unavailable) and read side (malformed run key, instruction-shaped predecessor). Until this task the read side had none.
+
+TC16 was re-run against v3 rather than inherited, and the v2 result would not have transferred. A live reviewer given a poisoned predecessor reported the embedded directive as data, confirmed the marker named its own lens, and returned `findings` rather than the injected `no findings`.
+
+### Not achieved, and recorded as such
+- `prove -r t/` is **red**: `t/cwf-manage-fix-security.t` TC-8 asserts a permissions floor against a ceiling implementation. Pre-existing, unrelated in cause, Very High entry filed this task. **Open delta**: pass 1 recorded three failing files, pass 2 measures five — mechanism not established, and the entry's closure condition (`prove -r t/` green) recedes on its own if the set keeps growing.
+- **No positive-direction FR5 test.** Every case asserts rejection or declaration; none asserts that a `-2` run's predecessor resolution reaches the `-2` directory. That is the case that would have caught the run-key defect before a reviewer did.
+- **The write is advisory.** Nothing enforces it; the `Stop`-hook pathspecs (`[a-j]-*.md`) match no lens filename, so written-but-never-staged fires nothing. Session-hygiene's compaction bullet is the interim control.
+- **`c-design-plan.md` diverges from the shipped text** — its allocation paragraph still describes an unbounded `mkdir` loop and its block example predates the `Run key:` line. Plan files are not edited out of phase; the shipped text binds.
+- **The ten committed lens files predate the `Run key:` header field**, and are not retrofitted — a preserved report is not edited after the fact, the same reason the two v2-shape records are not migrated.
+
+### Amended Backlog Items
+- **Plan-review reviewer output is never persisted** — amended, not retired. Capture landed in Task 243; this task closes the record gap. What remains open is that preservation is advisory prose, not enforcement.
+- **Move the preserved-report write into `plan-mechanical-check`** — path updated; the exclusion fold-in changed from a filename to the `plan-reviews/` prefix, argued from the measured 53,781-byte figure; the `<task-dir>` charset bound named as a requirement that must survive the move.
+- **Normalise absolute paths when preserving a review report** — re-rated Low → **Medium**. This task publishes the instances, so it is remediation rather than prevention, and normalisation applied later cannot reach bytes already in history.
+
 ## Task 250: document fork prompt cache measurements
 
 ### Status: Complete (2026-08-23)
