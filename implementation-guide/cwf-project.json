@@ -37,10 +37,12 @@
       "scripts" : ".cwf/scripts/command-helpers/cwf-*"
     },
     "review" : {
-      "max-lines-exclude-paths" : [
-        "t/**",
-        "implementation-guide/**"
-      ]
+      "exclude-paths" : {
+        "cap" : [
+          "t/**",
+          "implementation-guide/**"
+        ]
+      }
     },
     "version-tracking" : "v0.2.1"
   },
@@ -100,7 +102,7 @@
     ]
   },
   "versioning" : {
-    "last_released" : "v1.1.251",
+    "last_released" : "v1.1.252",
     "major_minor" : "v1.1"
   },
   "wf_step_config" : {

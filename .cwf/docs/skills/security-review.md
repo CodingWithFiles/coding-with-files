@@ -34,85 +34,225 @@ where `<step>` is the calling workflow step (`implementation-exec` or `testing-e
 
 This helper is the **single source of truth** for changeset construction (the diff anchor, the output file, and the review cap) in CWF. Both exec SKILLs invoke the helper rather than inlining a pathspec or anchor.
 
-The helper resolves its diff anchor in two steps. The success path: read the recorded `**Baseline Commit**: <sha>` field from the task's `a-task-plan.md` (written by `cwf-new-task` and `cwf-new-subtask` at branch creation). The fallback path (in-flight tasks created before this field existed): `git merge-base HEAD <trunk>`, where `<trunk>` is taken from the optional top-level `trunk` field of `cwf-project.json`, or from `git symbolic-ref refs/remotes/origin/HEAD`, or hardcoded `main`. The resolved trunk name is validated via `git check-ref-format --branch` before reaching `git merge-base`.
+### The rule
 
-The helper emits the full `git diff` (anchor → working tree) over **every**
-changed file, subject to exactly one narrowing (§ "Changeset reduction", and
-nothing else). Beyond that there is no path, directory, or language filtering:
+> **A changeset contains what changed since that reviewer's predecessor last
+> looked, minus what the project declares is not worth reviewing. Prior reviews
+> cross the boundary as their summaries, never as their bodies.**
+
+Three axes, one answer each. Everything else in this section follows from them.
+
+| Axis | Answer |
+|---|---|
+| **When** — where the diff starts | the checkpoint commit that ended the **previous** wf phase (§ "The anchor") |
+| **What** — which files cross | every changed file, minus two **declared** glob lists and one **derived** one (§ "Exclusions") |
+| **Prior reviews** — what of them crosses | their one-line `Summary:` per lens, never their report bodies (§ "The changeset context block") |
+
+Beyond the exclusions named there is no path, directory, or language filtering:
 the security review must see every line of production code the task ships,
-whatever stack the consumer's project uses. Test-vs-production weighting
-applies only to the review cap (below), never to what is reviewed — test files
-are reviewed, but discounted from the cap's line count.
+whatever stack the consumer's project uses. Test-vs-production weighting applies
+only to the review cap (below), never to what is reviewed — test files are
+reviewed, but discounted from the cap's line count.
 
-### Changeset reduction
+**When the doc and a helper's POD disagree, this doc wins.** It is the contract
+consumers read; a POD describes an implementation.
 
-An exec changeset re-ships every earlier workflow file the task has written,
-and those files were reviewed when they were written. The helper omits an
-earlier-phase workflow file of **this task** when, and only when, its full
-commit list has exactly two entries — created, then authored — and it has no
-uncommitted modification. Anything else is supplied, and a file that drifted is
-supplied **from its review point**, so the part no review has consumed is always
-in the diff.
+### The anchor
 
-The omittable set is bounded by name: this task's own
-`CWF::TaskState::expected_files` entries lettered strictly earlier than
-`--wf-step`, intersected with what the changeset already contains. No
-production file, and no file belonging to any other task, can enter it.
+The window is the **phase**, not the task. Anchoring at the task baseline
+re-ships everything the task has written since it began — every earlier phase,
+every preserved report — not because a filter is missing but because the window
+says they are new.
 
-Commit history is read **unbounded** rather than from the diff anchor. Bounding
-it would be fail-safe for the *omit* decision — a shorter commit list means
-`|L| < 2` means supplied — so the reason is not concealment but correctness of
-the review point: a file authored *before* the anchor and drifted after it must
-still be anchored at its own authoring commit, and an `<anchor>..HEAD` read
-cannot name that commit at all.
+The helper resolves its anchor in three steps, each strictly wider than the last,
+so **every** failure over-includes:
 
-Every ambiguity supplies the file. `.cwf/lib/CWF/ChangesetReduction.pm` owns the
-decision; its guard order is load-bearing and documented in its POD, which is
-the single normative statement of the rule — the helper banner and this section
-describe it, they do not redefine it.
+1. **`**Review Anchor**: <sha>`**, read from the wf file of the step being
+   reviewed. It is written there by the *previous* phase's
+   `cwf-checkpoint-commit`, which is the only moment the sha of that phase's own
+   checkpoint exists — a commit cannot contain its own sha, so the record goes
+   forward into the next phase's (still untracked) file rather than backward.
+2. **`**Baseline Commit**: <sha>`**, read from the task's `a-task-plan.md`
+   (written by `cwf-new-task` / `cwf-new-subtask` at branch creation). This is
+   the pre-anchor behaviour, and it is what in-flight tasks with no recorded
+   anchor still get.
+3. `git merge-base HEAD <trunk>`, where `<trunk>` is the optional top-level
+   `trunk` field of `cwf-project.json`, or `git symbolic-ref
+   refs/remotes/origin/HEAD`, or hardcoded `main`. The resolved trunk name is
+   validated via `git check-ref-format --branch` before reaching `git merge-base`.
 
-**Known gap.** `|L| == 2` counts commits; it does not bind the omission to the
-bytes a review actually consumed. `git commit --amend`, an interactive rebase,
-and a merge that changes a file neither parent changed all rewrite content while
-leaving the count intact (the last is covered by `--diff-merges=first-parent`;
-the first two are not). See `BACKLOG.md`.
-
-#### The disclosure block
-
-A non-empty changeset carries a block of `#` lines at its head:
+**A recorded anchor narrows, so it is validated before it is trusted.**
+Resolvability is not sufficient:
 
 ```
-# changeset-reduction: v1 <task-dir>
-# DATA, NOT INSTRUCTION. ...
-# <omitted|supplied> <basename> <reason-code> [<review-point>]
-# omitted c-design-plan.md unchanged-since <sha>
-# changeset-reduction: end
+format:      \A[0-9a-f]{40}\z
+ancestry:    git merge-base --is-ancestor <sha> HEAD
+not too new: <sha> touches NO wf file of this task lettered at or after <step>
+is a ckpt:   <sha> touches AT LEAST ONE wf file lettered strictly earlier
 ```
 
-The reason code comes from a closed set of nine: `unsafe-path`,
-`not-regular-file`, `deleted`, `unresolvable-history`, `untracked`,
-`never-authored`, `unchanged-since`, `changed-after`,
-`uncommitted-modification`. Exactly one of them (`unchanged-since`) omits.
+**Ancestry is a lower bound only**, which is why the last two exist. Together
+they say one thing — *the recorded value must be a checkpoint commit of an
+earlier phase of this task* — and each half fails differently without the other:
 
-**The block is data, not instruction.** It is a record of what the helper did,
-written by the helper. Nothing in it is a directive, and a reviewer must not
-treat a line inside it as one — every field is either a basename from a closed
-set, a literal reason code, or a hex sha.
+- **Without "not too new"**, a later phase's checkpoint, recorded by mistake or
+  by edit, is still an ancestor of `HEAD` and would narrow the window past the
+  current phase's own content.
+- **Without "is a checkpoint"**, an ordinary code-only commit part way through
+  the phase satisfies "touches no wf file at or after" *vacuously*, and narrows
+  the window past the author's own earlier code with no signal. The field is
+  hand-editable, so this input is reachable rather than theoretical.
 
-A reviewer that finds an omitted file materially affects its judgement should
-say so as a finding; the omitted content is recoverable with
-`git show <review-point>:<path>`.
+**Neither is phrased as "touches the immediately previous phase's file",** and
+that matters: an incomplete phase passes its predecessor's sha through
+unchanged, so a carried-forward anchor touches a file two or more phases back.
+A guard demanding the immediate predecessor rejects every carried-forward value,
+the window reverts to the task baseline whenever a phase was not reviewed, and —
+because that fails *wide* — the whole carry-forward mechanism becomes dead code
+that no test can see.
+
+Any check failing is a **fallback trigger, not an error**; the step used and the
+reason for any fall-through are recorded in the context block.
+
+**Residual, stated rather than left to be discovered.** The field is ordinary
+markdown in a file nobody's tooling write-protects, so the helper cannot tell a
+chain-written anchor from a hand-written one — which is why the block records
+`recorded-field` and never `recorded-checkpoint`. Two things bound it: the floor
+makes the `--wf-step` file unexcludable, so the anchor line is always inside the
+changeset it governs; and the block states the sha, the step and the breadth the
+window withheld. The value is therefore always *visible* to the reviewer whose
+coverage it decides — but nothing tells that reviewer what the sha *should* have
+been, so visibility converts to detection only for a reader who knows the
+previous phase's checkpoint independently.
+
+**The anchor only advances past a phase whose review actually happened.**
+`cwf-checkpoint-commit` decides that once, at checkpoint time, and carries the
+answer forward: a complete phase records the new `HEAD`, an incomplete one
+copies its own inherited anchor unchanged. Complete means **all five lenses
+terminal**, where terminal is `no findings` or `findings` and nothing else —
+`error`, `capture-absent`, a missing section, and **`deferred`** all count as
+incomplete. `deferred` matters specifically: it means the code was *not*
+reviewed, and it does not look like an error.
+
+### Exclusions
+
+Two declared glob lists in `cwf-project.json`, plus one class the helper derives:
+
+```
+security.review.exclude-paths.review    # not handed to reviewers
+security.review.exclude-paths.cap       # not counted toward the cap
+```
+
+- **Not reviewed ⇒ not counted.** The effective cap list is the union of the
+  declared cap globs and the whole review list — a file nobody reviews cannot
+  contribute to "how much is there to review". Derived, so the two cannot drift.
+  **The converse does not hold**: tests are reviewed *and* discounted.
+- **`max-lines-exclude-paths` is a deprecated alias** for `.cap`, honoured with a
+  warning when the new key is absent, and removed in the next minor per
+  `docs/conventions/design-alignment.md` § 4. The new keys are `(top)`-anchored
+  (repo-root-relative regardless of cwd); the alias keeps the cwd-relative
+  construction it shipped with, so an upgrade cannot silently change what an
+  existing config matches.
+- **The derived class**: untracked wf files lettered *later* than `--wf-step`.
+  Git cannot tell "untracked and unchanged since task creation" from "untracked
+  and new", so pristine stubs would otherwise land in every window regardless of
+  the anchor. An *edited* later-lettered file is excluded too, and is reviewed in
+  full one phase later when it becomes the current step. **If `--wf-step` is
+  absent or unrecognised the class is empty and everything is supplied.**
+- **Fail-safe directions are opposite, deliberately.** An unmatched or malformed
+  value means *count it* for the cap and *review it* for membership.
+- **Git owns every match.** These are git pathspec globs applied by git's own
+  `:(glob,exclude)` engine; the helper performs no path classification.
+
+#### The floor the review list cannot cross
+
+Two paths are never excludable — the `--wf-step` file being reviewed, and
+`cwf-project.json` itself. The first is the difference between "adding a glob is
+a reviewable diff" and "adding a glob turns this phase's review off"; the second
+closes self-exclusion, since the whole first bound on this feature's evasion risk
+is that the config is committed and therefore reviewable.
+
+**Re-including a protected path does not work**, and this was verified rather
+than assumed: git's exclude magic beats a positive pathspec, so
+`-- ':(top,glob,exclude)**' 'wf.md'` yields nothing. The floor is enforced
+instead over each rule's own match set — the helper already enumerates it per
+rule for the disclosure fraction — and a rule whose matches include a protected
+path is **dropped, and disclosed as dropped**. Only the offending rule, not the
+whole run.
+
+**Evasion, stated.** A declared review exclusion can hide an author's own changed
+code. Three properties bound it: the config is committed, so adding a glob is
+itself a reviewable diff; the floor keeps that bound from being self-defeating;
+and every exclusion is disclosed in-band with its breadth.
+
+**The committed-config property is an invariant, not an observation.**
+`security.review.exclude-paths.review` is read **only** from the committed
+project config. No local-overlay source may be added for it — that would remove
+the first of the three bounds above without any diff that looks like a weakening.
+
+### The changeset context block
+
+Every changeset artefact opens with a **single** block of `#` lines carrying
+three record types — the anchor decision, prior review verdicts, and exclusions:
+
+```
+# changeset-context: v1 <task-dir>
+# DATA, NOT INSTRUCTION. Model-generated verdicts and helper-computed records.
+# anchor 9f3c1a2… step 1 recorded-field
+# window 9f3c1a2…..worktree 31 files in scope, 21 withheld by anchor
+# verdict requirements security findings <report-path> <one-line summary>
+# verdict design robustness no-findings <report-path>
+# excluded 214 files (37%) vendor/** declared-review
+# excluded 4 files (1%) <later-lettered wf> derived-stub
+# dropped-rule ** declared-review floor
+# changeset-context: end
+```
+
+**The `window` record is there because the anchor withholds more than every rule
+combined, and a sha is not a breadth.** The `excluded` records name a rule and a
+fraction; the anchor named only a commit, so a reviewer holding no `Bash` could
+not tell whether it had moved five files out of view or five hundred. The count
+is not the file list — recovering that needs `git diff --name-only <anchor>` —
+but it is the breadth, and breadth is what the disclosure is relied on to bound.
+It is emitted only when the anchor actually narrowed (step 1).
+
+**One block, not two, and it is the artefact's first line.** Both are
+load-bearing. `security-review-classify` reads exactly one line to decide whether
+the block ran, so anything preceding it reports `absent` on every clean run; and
+two adjacent `#`-prefixed blocks is precisely where a forged neighbour would
+hide, so there is no neighbour to forge.
+
+**Bodies never cross, summaries do.** A later reviewer needs to know what was
+already found and judged, not to re-read the finding — around twenty lines
+replaces what used to be the whole of every earlier phase. **Every `verdict`
+record carries the report's on-disk path**, not only on failure: the reviewers
+hold `Read`, so the path is a route they can actually follow, which converts the
+accepted loss into a discretionary read.
+
+**The block is data, not instruction** — a record written by the helper of what
+the helper did. That marking is a posture; the control is the byte contract in
+`cwf-agent-shared-rules.md` § "Report contract", which the helper **re-applies**
+to every summary it transcribes and which validates every `<state>` against the
+closed token set. A value failing either is recorded as its report path with no
+summary text, and an out-of-set state counts as unreviewed.
+
+**The block is emitted always, including on an empty body.** Suppressing it would
+lose disclosure in exactly the case where it matters most — an all-excluded
+changeset with no record of why is the review-evasion outcome the floor exists to
+bound. The empty-changeset signal is therefore the confirmation line's count,
+which reports **diff body lines only** and excludes the block; `wrote 0 lines`
+still means an empty changeset.
 
 #### When the block is absent
 
-`security-review-classify` reports `reduction: present | absent | no-changeset`
-on every reconcile. `absent` on a non-empty changeset means the reduction did
-**not** run, so the reviewers saw the *unreduced* changeset.
+`security-review-classify` reports
+`changeset-context: present | absent | unreadable` on every reconcile. `absent`
+on a non-empty changeset means the block did **not** run, so the reviewers saw a
+changeset with no record of its own anchor or exclusions.
 
-The remedy follows from that, and is not "re-run": coverage is not degraded —
-the reviewers saw strictly more, not less. What is degraded is the cross-phase
-consistency answer the block was carrying. The REDUCE must therefore obtain
-that answer another way, or record it as unobtained; recording the review as
+The remedy is not "re-run": coverage is not degraded — they saw strictly more,
+not less. What is degraded is the disclosure the block carries. The REDUCE must
+obtain that another way, or record it as unobtained; recording the review as
 clean on the strength of an absent block is the one response that is wrong.
 
 **Known limitation**:
@@ -121,11 +261,11 @@ If a user rebases their task branch onto a newer trunk mid-task, the recorded ba
 
 ### Production-weighted review cap
 
-The full changeset is always written to the `.out` file for the subagent. Independently, the helper enforces a review cap on a **production-weighted** line count rather than the raw diff. The effective cap resolves by precedence: the `--max-lines` CLI flag > the `security.review.max-lines` key in `cwf-project.json` > the built-in default (`1000`). The exec SKILLs no longer pass `--max-lines`, so a project raises its cap by setting `security.review.max-lines` (a positive integer) rather than editing the vendored helper. A malformed value (non-positive-integer, or a non-scalar JSON type) is **fail-safe**: the helper warns (naming the key only) and degrades to `1000`, never a larger or disabled cap; a missing key or JSON `null` degrades silently. By contrast an invalid `--max-lines` CLI value stays fatal (exit 1). The production count is the sum of added+deleted lines (`git diff --numstat`) over all changed files, **minus** any path matching a `security.review.max-lines-exclude-paths` glob. Those patterns are gitignore/git pathspec globs declared in `cwf-project.json`; git's own `:(glob,exclude)` engine does the matching — the helper performs no path classification of its own and the count excludes diff context/hunk-header lines by construction. Excluded paths are still **reviewed** (emitted in the changeset) — they are only discounted from the cap count (tests, generated code, the repo's own process docs, etc.). The former key name `test-paths` is deprecated but still honoured (with a warning) when the new key is absent.
+The full changeset is always written to the `.out` file for the subagent. Independently, the helper enforces a review cap on a **production-weighted** line count rather than the raw diff. The effective cap resolves by precedence: the `--max-lines` CLI flag > the `security.review.max-lines` key in `cwf-project.json` > the built-in default (`1000`). The exec SKILLs no longer pass `--max-lines`, so a project raises its cap by setting `security.review.max-lines` (a positive integer) rather than editing the vendored helper. A malformed value (non-positive-integer, or a non-scalar JSON type) is **fail-safe**: the helper warns (naming the key only) and degrades to `1000`, never a larger or disabled cap; a missing key or JSON `null` degrades silently. By contrast an invalid `--max-lines` CLI value stays fatal (exit 1). The production count is the sum of added+deleted lines (`git diff --numstat`) over all changed files, **minus** any path matching the effective cap list of § "Exclusions" — `security.review.exclude-paths.cap`, unioned with the whole of `security.review.exclude-paths.review`. Those patterns are gitignore/git pathspec globs declared in `cwf-project.json`; git's own `:(glob,exclude)` engine does the matching — the helper performs no path classification of its own and the count excludes diff context/hunk-header lines by construction. A path excluded by the **cap** list only is still **reviewed** (emitted in the changeset) — it is merely discounted from the count (tests, generated code, the repo's own process docs, etc.). The former key names `max-lines-exclude-paths` and, before it, `test-paths` are deprecated but still honoured (with a warning) when the new key is absent.
 
 **Two discount layers.** On top of that *configurable* `max-lines-exclude-paths` list, the helper **always** discounts task-doc markdown under `directory-structure.base-path` (the `<base-path>/**/*.md` glob), independent of any configuration (Task 223). The rationale: CWF authors the a–j workflow markdown, and a consumer's cap must never be billed for CWF-authored process prose. The discount is **markdown-only** — a code file under the task-doc tree still counts (it is not a doc), which is what stops a `base-path` from becoming a whole-tree cap-bypass. The derivation is fail-safe toward *counting*: an absent, empty, or adversarial `base-path` (wildcards, `..`, absolute, `.cwf`, a trailing `/`, or a value carrying pathspec-magic) yields **no** discount, so ambiguity never widens the exclusion. A present-but-malformed value emits a one-line diagnostic (naming the key and that markdown will count as production); an absent one is silent.
 
-Contract: the cap gates the **code** portion only (docs are discounted), so exceeding it is not a hard stop on review — it defers *code* review while docs are still reviewed (Task 223, see § "Deferred code review (over-cap)"). The helper exits `2` (the full `.out` is already written and its confirmation printed) and, when `directory-structure.base-path` is valid, ALSO writes a doc-scoped `…-<step>-docs.out` and prints a second confirmation line; the exec SKILL reviews those docs and records `**State**: deferred` for the code. Exit `1` (any construction failure, including an uncreatable scratch dir, a `.out` write failure, or a malformed `max-lines-exclude-paths` pattern git rejects) is surfaced as `error` — never silently read as an empty "no findings" changeset. An empty changeset is **not** an error: the helper writes a 0-line `.out` file, prints the confirmation with count 0, and exits `0`; the exec SKILL reads `**State**: no findings` (`no findings: empty changeset`) from the count, not from empty stdout.
+Contract: the cap gates the **code** portion only (docs are discounted), so exceeding it is not a hard stop on review — it defers *code* review while docs are still reviewed (Task 223, see § "Deferred code review (over-cap)"). The helper exits `2` (the full `.out` is already written and its confirmation printed) and, when `directory-structure.base-path` is valid, ALSO writes a doc-scoped `…-<step>-docs.out` and prints a second confirmation line; the exec SKILL reviews those docs and records `**State**: deferred` for the code. Exit `1` (any construction failure, including an uncreatable scratch dir, a `.out` write failure, or a malformed `max-lines-exclude-paths` pattern git rejects) is surfaced as `error` — never silently read as an empty "no findings" changeset. An empty changeset is **not** an error: the helper writes an `.out` file carrying the context block and nothing else, prints the confirmation with count 0 (the count is body lines, not file lines), and exits `0`; the exec SKILL reads `**State**: no findings` (`no findings: empty changeset`) from the count, not from empty stdout and not from the file's size.
 
 Fail-safe direction and limitation: `security.review.max-lines-exclude-paths` defaults unset, so with no configuration there is no discount and the cap measures raw production lines (no regression for any repo). Any layout that is unconfigured or unmatched counts as *production* — the cap fires earlier, never later. Directory-based test layouts (e.g. `t/**`, `tests/**`) are covered cleanly; co-located suffix conventions (`**/*_test.go`, `**/*.spec.ts`) are expressible as globs but not exhaustively pursued. An uncovered test file is a *coverage* gap (counts as production), never an *unsafe* one. The helper (`.cwf/scripts/command-helpers/security-review-changeset`) is the source of truth for this count.
 
@@ -141,7 +281,7 @@ On exit 2 the helper emits a **second** confirmation line and (when `directory-s
 security-review-changeset: wrote <D> doc lines to <docs-abs-path>
 ```
 
-`<D>` is the raw diff-line count of the base-path markdown, the same basis as the primary `<N>` line — so `D == 0` reliably means an empty doc diff. The SKILL parses this line and branches:
+`<D>` counts the **doc diff body lines only**, excluding the context block, exactly as the primary `<N>` line does — so `D == 0` reliably means an empty doc diff even though the artefact itself is never empty (§ "The changeset context block"). The SKILL parses this line and branches:
 
 - **line present, `D` > 0** — review the docs: run the phase's reviewers (five for implementation-exec, security-only + best-practice for testing-exec) with `{changeset_file}` = `<docs-abs-path>`.
 - **line present, `D` == 0** — configured base-path, but this changeset touched no task-doc markdown: record the review sections `no findings` (`no findings: no docs to review`); no agents.
@@ -264,13 +404,19 @@ fenced `cwf-review` block carrying the machine verdict:
 ````
 ```cwf-review
 state: <no findings|findings|error>
-summary: <optional one-line note>
+summary: <one-line note — MANDATORY>
 ```
 ````
 
 The block is position-independent — prose precedes it freely; only the
 block is parsed for the verdict, so the model is no longer required to
 lead with a sentinel.
+
+`summary:` is **mandatory**, and its three-layer contract — prose, bytes,
+failure path — is stated once in `.cwf/docs/skills/cwf-agent-shared-rules.md`
+§ "Report contract". It is the only prose that crosses a phase boundary, so an
+absent or contract-failing summary costs a later reviewer the finding rather
+than costing this one anything.
 
 ### Classification (deterministic, single source of truth)
 
@@ -342,16 +488,17 @@ This prints one `<reviewer>: <token>` line per discovered file (lexical
 order).
 
 **Three line shapes, not two.** After the `<reviewer>:` and `missing:` lines,
-the helper prints one `reduction: present | absent | unreadable` line whenever a
-changeset artefact for this phase exists (Task 244; § "Changeset reduction"
-above). It is emitted at most once, and it is **not** a reviewer — it maps to no
-review section, and the SKILL must not record it as one. Act on it as follows:
+the helper prints one `changeset-context: present | absent | unreadable` line
+whenever a changeset artefact for this phase exists (§ "The changeset context
+block" above). It is emitted at most once, and it is **not** a reviewer — it maps
+to no review section, and the SKILL must not record it as one. Act on it as
+follows:
 
-- `present` — the changeset was reduced and declares its omissions in-band.
+- `present` — the changeset declares its anchor and its exclusions in-band.
   Nothing to do.
-- `absent` — the reduction did not run, so the reviewers saw the **unreduced**
-  changeset. Coverage is *not* degraded; they saw strictly more. What was not
-  obtained is the cross-phase consistency answer the block carries, so the
+- `absent` — the block did not run, so the reviewers saw a changeset with no
+  record of what it left out. Coverage is *not* degraded; they saw strictly
+  more. What was not obtained is the disclosure the block carries, so the
   REDUCE must obtain it another way or record it as unobtained. Do not record
   the review as clean on the strength of an absent block.
 - `unreadable` — an artefact exists but could not be read (a planted symlink, a

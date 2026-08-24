@@ -19,6 +19,9 @@ our @EXPORT_OK = qw(
     status_is_valid
     status_is_terminal
     expected_files
+    anchor_get
+    anchor_set
+    review_complete
 );
 
 our $VERSION = '1.0.0';
@@ -305,9 +308,317 @@ sub expected_files {
         : CWF::WorkflowFiles::V20::get_workflow_files($task_type);
 }
 
+=head2 anchor_get($file_path)
+
+Returns the C<**Review Anchor**: E<lt>shaE<gt>> value recorded in C<$file_path>'s
+C<## Task Reference> section, or C<undef> when there is none.
+
+The anchor is the commit a reviewer's changeset diffs B<from>: the checkpoint that
+ended the previous wf phase. It is recorded in the file of the phase it applies to,
+written there by the I<previous> phase's checkpoint — a commit cannot contain its own
+sha, so the record goes forward rather than backward.
+
+This is the single definition of where the field lives. Readers call it rather than
+re-deriving the section and key, which C<**Baseline Commit**> did not do and which is
+why that field is parsed by three separate inline regexes today.
+
+=cut
+
+# Declared here, above the first sub that closes over them: a file-scope `my` is
+# invisible to any sub compiled EARLIER in the file, which is a compile error
+# rather than a subtle one.
+#
+# The Task Reference block is a list of `- **Key**: Value` lines, unlike the
+# `## Status` block's bare `**Status**:`. status_set is deliberately NOT rebased
+# onto anchor_set: the two differ in line shape AND in validation (status_set
+# checks a configured value set and must die on anything outside it), so a shared
+# writer would have to be parameterised on both. That is more moving parts than
+# the six duplicated lines of open/print/close it would save, and the Rule of
+# Three says extract at three, not at two.
+my $REF_SECTION_RE = qr/^## Task Reference\s*$/i;
+my $ANCHOR_KEY_RE  = qr/^- \*\*Review Anchor\*\*:\s*([0-9a-f]{40})\s*$/;
+
+sub anchor_get {
+    my ($file_path) = @_;
+    my ($line_idx, $value) = find_field_line($file_path, $REF_SECTION_RE, $ANCHOR_KEY_RE);
+    return undef unless defined $line_idx;
+    return $value;
+}
+
+=head2 anchor_set($file_path, $sha)
+
+Records C<$sha> as the C<**Review Anchor**> in C<$file_path>'s C<## Task Reference>
+section. Replaces an existing entry B<in place>; appends after the section's last
+field line when there is none.
+
+B<Single-key replacement, never append.> Two C<**Review Anchor**:> lines would let a
+first-wins reader and a last-wins reader pick different anchors — one of which
+narrows the window further than the other, and neither of which is wrong on its own
+terms.
+
+Dies on a missing file or a file with no C<## Task Reference> section. Returns 1 when
+the file was written, 0 when it already carried C<$sha>.
+
+=cut
+
+sub anchor_set {
+    my ($file_path, $sha) = @_;
+
+    die "anchor_set: invalid sha\n" unless defined $sha && $sha =~ /\A[0-9a-f]{40}\z/;
+
+    my ($line_idx, $current, @lines) =
+        find_field_line($file_path, $REF_SECTION_RE, $ANCHOR_KEY_RE);
+
+    if (defined $line_idx) {
+        return 0 if $current eq $sha;               # idempotent no-op
+        $lines[$line_idx] = "- **Review Anchor**: $sha\n";
+    }
+    else {
+        @lines = _read_lines($file_path);
+        # A MALFORMED anchor line does not match $ANCHOR_KEY_RE, so the branch
+        # above misses it. Appending here would then leave two `**Review Anchor**:`
+        # lines — the single-key invariant broken by exactly the input it exists to
+        # survive. Replace loosely instead, and only append when there is none.
+        my ($loose) = grep { $lines[$_] =~ /^- \*\*Review Anchor\*\*:/ } 0 .. $#lines;
+        if (defined $loose) {
+            $lines[$loose] = "- **Review Anchor**: $sha\n";
+        }
+        else {
+            my $insert = _task_reference_insert_point(\@lines);
+            die "No ## Task Reference section in $file_path\n" unless defined $insert;
+            splice @lines, $insert, 0, "- **Review Anchor**: $sha\n";
+        }
+    }
+
+    open my $wfh, '>', $file_path or die "Cannot write $file_path: $!\n";
+    print $wfh @lines;
+    close $wfh;
+    return 1;
+}
+
+=head2 review_complete($file_path, $repo_root)
+
+Returns true when every one of the five review lenses recorded in C<$file_path> is
+B<terminal>. This is the question C<cwf-checkpoint-commit> must answer before it may
+advance the review anchor past a phase.
+
+B<Terminal is C<no findings> or C<findings>, and nothing else.> C<error>,
+C<capture-absent>, a qualified C<< <token>: <reason> >>, an absent section, and
+B<C<deferred>> are all incomplete. C<deferred> matters specifically: a
+C<## Changeset Review — Code (Deferred)> section means the code was I<not> reviewed,
+and it does not look like an error — omitting it from this list would drop unreviewed
+code out of every later window, which is the one forbidden direction.
+
+B<The denominator is the fixed five-lens set>, not the sections present. A lens that
+died before its section was written must read as a missing state, not as an absent
+lens.
+
+Two record shapes, because CwF does not have one:
+
+=over 4
+
+=item * B<plan shape> — the B<last> C<< ## Plan Review — <type> >> block, whose
+C<< ### <Lens> Review >> subsections carry the states. A C<findings> lens must also
+have its C<Report:> file on disk: the report is preserved for plan phases, so its
+absence means the record outran what was kept.
+
+=item * B<exec shape> — top-level C<< ## <Lens> Review >> sections. B<No disk
+corroboration>: exec reports are swept scratch files, never preserved, so requiring
+one would make C<f> and C<g> permanently incomplete and every later window would
+re-ship the whole implementation phase. The closed token set already carries that
+signal — C<capture-absent> is non-terminal.
+
+=back
+
+A phase with no review concept at all (C<a>, C<e>, C<h>, C<i>, C<j>) is never
+complete, which is intent rather than a defect: its content simply stays in the next
+window, and widening is the safe direction.
+
+C<$repo_root> resolves C<Report:> pointers for the plan shape. Without it the plan
+shape cannot be corroborated, so it reads incomplete.
+
+=cut
+
+my @REVIEW_LENSES = ('Security', 'Best-Practice', 'Improvements', 'Robustness', 'Misalignment');
+my %REVIEW_TERMINAL = ('no findings' => 1, 'findings' => 1);
+
+sub review_complete {
+    my ($file_path, $repo_root) = @_;
+
+    my @lines = _read_lines($file_path);
+    return 0 unless @lines;
+
+    # A deferred code review is decisive on its own: it says the code was not
+    # reviewed. Checked first so no lens tally can outvote it.
+    return 0 if _has_deferred_code_review(\@lines);
+
+    my ($shape, $states) = _collect_review_states(\@lines);
+    return 0 unless $shape;
+
+    for my $lens (@REVIEW_LENSES) {
+        my $rec = $states->{$lens};
+        return 0 unless $rec && defined $rec->{state};
+        return 0 unless $REVIEW_TERMINAL{ $rec->{state} };
+
+        if ($shape eq 'plan') {
+            next unless $rec->{state} eq 'findings';
+            return 0 unless defined $repo_root && defined $rec->{report};
+            return 0 unless -f "$repo_root/$rec->{report}";
+            next;
+        }
+
+        # Exec shape: BEST-EFFORT corroboration. A recorded `Report:` pointer
+        # that does not resolve makes the lens non-terminal.
+        #
+        # This is weaker than the plan shape's rule and deliberately so — exec
+        # reports are swept scratch files, so REQUIRING one would make `f` and
+        # `g` permanently incomplete. But the earlier "no corroboration at all"
+        # rule left the only NARROWING path in the design: a `**State**: no
+        # findings` line typed into an exec file with no review behind it
+        # advances the anchor and drops that phase's content out of every later
+        # window. Everything else here fails wide; this was the exception.
+        #
+        # Residual, stated rather than left to be found: a state recorded with
+        # NO `Report:` line at all still counts as terminal, because that is the
+        # legitimate shape for a phase whose scratch has been swept. What is
+        # closed is the case where a pointer is recorded and does not resolve.
+        next unless defined $rec->{report};
+        my $path = $rec->{report} =~ m{\A/}
+                 ? $rec->{report}
+                 : (defined $repo_root ? "$repo_root/$rec->{report}" : $rec->{report});
+        return 0 unless -e $path;
+    }
+    return 1;
+}
+
 =head1 PRIVATE FUNCTIONS
 
 =cut
+
+sub _read_lines {
+    my ($file_path) = @_;
+    open my $fh, '<', $file_path or return ();
+    my @lines = <$fh>;
+    close $fh;
+    return @lines;
+}
+
+# Index at which a new `- **Key**: Value` line belongs: just past the last such
+# line of the `## Task Reference` section. Falls back to just past the heading
+# when the section carries no fields at all.
+sub _task_reference_insert_point {
+    my ($lines) = @_;
+
+    my $in_section = 0;
+    my $insert;
+    for my $i (0 .. $#$lines) {
+        my $line = $lines->[$i];
+        chomp(my $t = $line);
+        if (!$in_section) {
+            next unless $t =~ $REF_SECTION_RE;
+            $in_section = 1;
+            $insert = $i + 1;
+            next;
+        }
+        last if $t =~ /^## /;
+        $insert = $i + 1 if $t =~ /^- \*\*/;
+    }
+    return $insert;
+}
+
+# True when the file carries a deferred code-review section. Matched on the
+# heading rather than on a bare `**State**: deferred` so an unrelated section
+# using the word cannot make a phase look unreviewed, and so a heading present
+# with no state still counts (a section that exists at all means the deferral
+# happened).
+sub _has_deferred_code_review {
+    my ($lines) = @_;
+    my $in_code = 0;
+    for my $line (@$lines) {
+        chomp(my $t = $line);
+        if ($t =~ /^```/) { $in_code = !$in_code; next }
+        next if $in_code;
+        return 1 if $t =~ /^## Changeset Review\b.*\bDeferred\b/i;
+    }
+    return 0;
+}
+
+# Returns ($shape, \%states) where $shape is 'plan', 'exec', or undef (no review
+# record at all) and %states maps a canonical lens name to
+# { state => $token, report => $repo_relative_path_or_undef }.
+#
+# The plan shape wins when both are present: a plan file's block is written by
+# the plan-review reduce and is the authority for that phase. Only the LAST
+# `## Plan Review` block is read — a superseded block is evidence, not a record.
+sub _collect_review_states {
+    my ($lines) = @_;
+
+    my %lens_of = map { lc($_) => $_ } @REVIEW_LENSES;
+
+    my $last_plan_block;
+    my $in_code = 0;
+    for my $i (0 .. $#$lines) {
+        chomp(my $t = $lines->[$i]);
+        if ($t =~ /^```/) { $in_code = !$in_code; next }
+        next if $in_code;
+        $last_plan_block = $i if $t =~ /^## Plan Review\b/;
+    }
+
+    my ($shape, $from, $to);
+    if (defined $last_plan_block) {
+        $shape = 'plan';
+        $from  = $last_plan_block + 1;
+        $to    = $#$lines;
+        # Bound the block at the next top-level heading so a later `## Status`
+        # section cannot contribute states.
+        my $code = 0;
+        for my $i ($from .. $#$lines) {
+            chomp(my $t = $lines->[$i]);
+            if ($t =~ /^```/) { $code = !$code; next }
+            next if $code;
+            if ($t =~ /^## /) { $to = $i - 1; last }
+        }
+    }
+    else {
+        $shape = 'exec';
+        $from  = 0;
+        $to    = $#$lines;
+    }
+
+    # Heading depth differs by shape: `### <Lens> Review` inside a plan block,
+    # `## <Lens> Review` at top level for exec.
+    my $head_re = $shape eq 'plan' ? qr/^### (.+?) Review\s*$/ : qr/^## (.+?) Review\s*$/;
+
+    my %states;
+    my $current;
+    $in_code = 0;
+    for my $i ($from .. $to) {
+        chomp(my $t = $lines->[$i]);
+        if ($t =~ /^```/) { $in_code = !$in_code; next }
+        next if $in_code;
+
+        if ($t =~ $head_re) {
+            my $name = $lens_of{ lc $1 };
+            $current = $name;                       # undef for an unknown lens
+            $states{$name} ||= {} if defined $name;
+            next;
+        }
+        # A heading of any depth ends the current lens, so a state written under
+        # a following section cannot be attributed to the preceding lens.
+        if ($t =~ /^#{2,4} /) { $current = undef; next }
+        next unless defined $current;
+
+        if ($t =~ /^\*\*State\*\*:\s*(.+?)\s*$/) {
+            $states{$current}{state} //= lc $1;
+        }
+        elsif ($t =~ /^Report:\s*`(.+?)`\s*$/) {
+            $states{$current}{report} //= $1;
+        }
+    }
+
+    return (undef, {}) unless %states;
+    return ($shape, \%states);
+}
 
 # Ensure $_status_map_cache is populated from config or defaults
 sub _ensure_status_map {

@@ -6,8 +6,9 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Basename;
 use CWF::TaskPath qw(resolve_arg);
-use CWF::TaskState qw(status_set);
+use CWF::TaskState qw(status_set expected_files anchor_get anchor_set review_complete);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
+use CWF::Common qw(find_git_root);
 
 my $PROG = 'cwf-checkpoint-commit';
 
@@ -67,7 +68,98 @@ my $msg = "Task $task->{num}: Complete $phase_name phase\n\n$why\n\nCo-developed
 system('git', 'commit', '-m', $msg) == 0
     or do { warn "$PROG: git commit failed\n"; exit 1 };
 
+record_review_anchor($task, $letter, $wf_file);
+
 my $validate_exit = system("$FindBin::Bin/../cwf-manage", 'validate');
 if ($validate_exit != 0) {
     warn "$PROG: cwf-manage validate reported issues (non-fatal)\n";
+}
+
+# ---------------------------------------------------------------------------
+# Record the review anchor into the NEXT phase's file.
+#
+# A commit cannot contain its own sha, so the record goes FORWARD: after
+# committing phase N, write phase N's checkpoint sha into phase N+1's file,
+# which is untracked at this moment and is committed by N+1's own checkpoint.
+# Writing it backward into N's own file would be stale by construction, or
+# would need an amend — which produces a different sha, so the recorded value
+# would name an unreachable commit and every changeset would silently revert to
+# the task-baseline window while every test still passed.
+#
+# Completeness is decided HERE, once, and carried forward. The alternative is to
+# decide it at read time, which puts a NARROWING decision on a cross-file read
+# of author-editable prose. Deciding once and inheriting makes the recorded
+# field equal the walk-back result by induction, and leaves the changeset helper
+# with: read one field, validate, fall back.
+#
+# Every failure below is a silent no-op or a warning, never an exit: the phase
+# has already been committed successfully, and a missing anchor degrades to the
+# wider pre-anchor window rather than to a broken checkpoint.
+# ---------------------------------------------------------------------------
+sub record_review_anchor {
+    my ($task, $letter, $wf_file) = @_;
+
+    my $next = next_wf_file($task, $letter);
+    return unless defined $next;    # no successor: j-, or a type whose set ends earlier
+
+    # Re-checkpointing phase N after N+1 is already committed would overwrite a
+    # TRACKED file with a LATER sha, anchoring N+1's re-review after its own
+    # content. The workflow is a non-linear state machine and this helper is
+    # re-runnable, so this is reachable rather than theoretical. Warn and leave
+    # the older, wider value.
+    # `-z` per docs/conventions/git-path-output.md, which CWF::Validate::PerlConventions
+    # enforces for every captured ls-files. Emptiness is the answer, not the paths.
+    my $tracked = capture_git('ls-files', '-z', '--', $next);
+    if (defined $tracked && length $tracked) {
+        warn "$PROG: $next is already tracked; leaving its existing review anchor\n";
+        return;
+    }
+
+    my $root = find_git_root();
+    my $sha;
+    if (review_complete($wf_file, $root)) {
+        $sha = capture_git('rev-parse', 'HEAD');
+        chomp $sha if defined $sha;
+        undef $sha unless defined $sha && $sha =~ /\A[0-9a-f]{40}\z/;
+    }
+    else {
+        # Not complete: carry this phase's own inherited anchor forward unchanged,
+        # so the next window still reaches back past the unreviewed content.
+        $sha = anchor_get($wf_file);
+    }
+    return unless defined $sha;     # nothing to inherit either: the helper falls back
+
+    eval { anchor_set($next, $sha); 1 }
+        or warn "$PROG: could not record review anchor in $next: $@";
+}
+
+# List-form open '-|' — never a shell, so a path cannot be reinterpreted.
+# Returns undef on any failure: every caller above treats that as "unknown", and
+# unknown degrades to the wider window.
+sub capture_git {
+    my @args = @_;
+    my $pid = open(my $fh, '-|', 'git', @args) or return undef;
+    binmode $fh, ':raw';
+    my $out = do { local $/; <$fh> };
+    close $fh;
+    return $? == 0 ? ($out // '') : undef;
+}
+
+# The next wf file is the next entry of expected_files, NOT the next letter of
+# the alphabet: `bugfix` has no b-, and `hotfix`/`chore` have neither b- nor c-.
+# Returns undef when there is no successor or the glob is ambiguous.
+sub next_wf_file {
+    my ($task, $letter) = @_;
+
+    my $files = expected_files($task->{full_path}, $task->{type});
+    return undef unless ref $files eq 'ARRAY' && @$files;
+
+    my ($idx) = grep { $files->[$_] =~ /\A\Q$letter\E-/ } 0 .. $#$files;
+    return undef unless defined $idx && $idx < $#$files;
+
+    my $next_letter = substr $files->[$idx + 1], 0, 1;
+    # Same `== 1` glob guard the phase file itself gets above: an ambiguous
+    # phase is not a phase to write into.
+    my @m = glob("$task->{full_path}/$next_letter-*.md");
+    return @m == 1 ? $m[0] : undef;
 }

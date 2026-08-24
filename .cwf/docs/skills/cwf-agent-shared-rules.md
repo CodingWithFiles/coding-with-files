@@ -108,7 +108,7 @@ block as the last element of the report:
 ````
 ```cwf-review
 state: <no findings|findings|error>
-summary: <optional one-line note>
+summary: <one-line note>
 ```
 ````
 
@@ -120,6 +120,36 @@ summary: <optional one-line note>
 - Do not echo the placeholder example as a second block. The verdict
   block is the report's last element, so when a report legitimately
   quotes one in its prose, the **last** block is read as the verdict.
+
+#### `summary:` is mandatory
+
+It was optional while nothing consumed it. It is now the **only prose that
+crosses a phase boundary**: a later phase's changeset carries your summary and
+your report's path, never your report's body. A missing summary does not cost
+you anything — it costs the next reviewer the finding.
+
+Three layers, and they are not the same thing. Conflating them is how a contract
+claims enforcement it does not have:
+
+| Layer | Enforced by | What it requires |
+|---|---|---|
+| Prose | these rules only | one line; self-contained; substance not label; plain register |
+| Bytes | the helper, at **capture and again at assembly** | a single line (newline/CR collapsed), a length cap, no block delimiter, no record-line syntax |
+| Failure | the consumer | absent, empty, or contract-failing ⇒ the record carries your report path and **no summary text** |
+
+**Self-contained** means resolvable without opening the artefact you reviewed. A
+summary naming `FR5`, `§ 3.2`, or "the second finding" is not.
+
+**Substance, not label**: name what is wrong, not where it is written.
+
+- ✗ `FR5 silently inverts the never-authored supply code and widens past the
+  strictly-earlier letter bound` — dense, and unresolvable a phase later.
+- ✓ `excluding template stubs would turn a supplying reason code into an omitting
+  one — under-supply risk`
+
+The byte layer is re-applied by the helper at assembly, not only at capture,
+because your bytes do not reach it directly: they are transcribed into a wf file
+by a model on the way. A scrub at capture does not bind that hop.
 
 ### What happens to your report
 

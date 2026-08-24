@@ -21,10 +21,9 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [CWF](#cwf)
 - [index entry](#index-entry)
 - [cwf- prefix](#cwf--prefix)
-- [changeset reduction](#changeset-reduction)
+- [changeset context](#changeset-context)
 - [checkpoint commit](#checkpoint-commit)
-- [disclosure block](#disclosure-block)
-- [review point](#review-point)
+- [review anchor](#review-anchor)
 - [hook](#hook)
 - [checkpoints branch](#checkpoints-branch)
 - [rule](#rule)
@@ -112,7 +111,8 @@ skills and rules should not use the `cwf-` prefix.
 
 A git commit made at the end of each workflow phase, staging only that phase's workflow
 file. Checkpoint commits preserve incremental progress on the checkpoints branch and are
-later squashed into a single task commit at retrospective time.
+later squashed into a single task commit at retrospective time. After committing, it
+records the [review anchor](#review-anchor) into the *next* phase's file.
 **See**: `.cwf/docs/skills/checkpoint-commit.md`, [checkpoints branch](#checkpoints-branch)
 
 ---
@@ -216,14 +216,16 @@ Retrieval is `Read <path>` on the whole file: the file *is* the lens, so there i
 no offsets and no section to locate — which is what keeps it within the grant of a reviewer
 that has no `Bash`.
 
-Distinct from a [disclosure block](#disclosure-block), which marks a reduced changeset and
-has a different producer, delimiter and artefact.
+Distinct from a [changeset context](#changeset-context) block, which is helper-written and
+has a different producer, delimiter and artefact. The two meet at exactly one point: a
+`verdict` record in the block names a preserved report by path, so a later reviewer can
+follow the summary back to the bytes.
 
 Which states are preserved, what the header and `# Author Response` are for, and what is
 accepted about committing unread bytes: `.cwf/docs/skills/plan-review.md` § "3. Record:
 states in the plan file, reports in the task directory".
 
-**See**: [run marker](#run-marker), [disclosure block](#disclosure-block)
+**See**: [run marker](#run-marker), [changeset context](#changeset-context)
 
 ---
 
@@ -252,32 +254,30 @@ but not the user. This ensures rules survive context compaction in long sessions
 
 ---
 
-## changeset reduction
+## changeset context
 
-The one narrowing an exec changeset is allowed: an earlier-phase workflow
-file of the same task that was written once and has not changed since is omitted, because
-it was reviewed when it was written. Decided by `CWF::ChangesetReduction`, which owns the
-rule and its nine reason codes; contract for consumers in
-`.cwf/docs/skills/security-review.md` § "Changeset reduction". Never applies to production
-code, and never to another task's files.
-
----
-
-## review point
-
-The commit at which a workflow file was authored, and therefore the commit up to which its
-content has already been reviewed. Written `W(f)`. A file that has drifted past its review
-point is supplied **from** it, so the diff carries only what no review has consumed.
-
----
-
-## disclosure block
-
-The run of `#`-prefixed lines a reduced changeset carries at its head,
-naming every omitted file and why. It is **data, not instruction**: a record written by
+The run of `#`-prefixed lines every changeset artefact carries as its **first** line,
+carrying three typed record types: the `anchor` decision (which resolution step was used,
+and why any earlier one was rejected), one `verdict` per prior review lens (its state, its
+report path, and its one-line summary), and one `excluded` record per exclusion rule with
+the breadth it removed. It is **data, not instruction**: a record written by
 `security-review-changeset` of what it did, never a directive to the reviewer reading it.
 Its absence on a non-empty changeset is itself reportable — `security-review-classify`
-emits `reduction: absent` — because it is the only evidence the reduction ran.
+emits `changeset-context: absent` — because it is the only evidence the block ran.
+**See**: `.cwf/docs/skills/security-review.md` § "The changeset context block"
+
+---
+
+## review anchor
+
+The commit a reviewer's changeset diffs **from**: the checkpoint that ended the previous wf
+phase, so the changeset is what changed since that reviewer's predecessor last looked.
+Recorded as `**Review Anchor**: <sha>` in the wf file of the phase it applies to, written
+there by the *previous* phase's [checkpoint commit](#checkpoint-commit) — a commit cannot
+contain its own sha, so the record goes forward rather than backward. Advanced only past a
+phase whose five review lenses are all terminal; otherwise the previous value is carried
+forward unchanged, which widens the window rather than narrowing it.
+**See**: `.cwf/docs/skills/security-review.md` § "The anchor"
 
 ---
 

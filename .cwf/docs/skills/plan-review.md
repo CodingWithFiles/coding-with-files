@@ -470,6 +470,8 @@ Run key: `<run-key>`
 
 **State**: findings
 
+Summary: <the reviewer's own `summary:` line, transcribed verbatim>
+
 Report: `implementation-guide/<task-dir>/plan-reviews/requirements/<run-key>/security.md`
 ```
 
@@ -500,6 +502,14 @@ Report: `implementation-guide/<task-dir>/plan-reviews/requirements/<run-key>/sec
   `**State**:` lines to prose — a retained block with live States puts the superseded-run
   hazard back on the block channel, which is the one channel 0f trusts precisely because it
   is not a listing.
+- **Record a `Summary:` line per lens**, transcribed verbatim from that
+  reviewer's `summary:` value. This is what a later phase's changeset carries
+  across the boundary in place of the report body, so an omitted line costs the
+  next reviewer the finding — see `.cwf/docs/skills/cwf-agent-shared-rules.md`
+  § "Report contract". Omit the line, rather than inventing one, when the
+  reviewer supplied none; the helper then records the report path alone. Do not
+  paraphrase: the byte contract is re-applied downstream, and a paraphrase that
+  fails it is dropped just as a missing line is.
 - **The pointer is a plain path, repo-root-relative and backticked**, per
   `docs/conventions/cross-doc-references.md` — repo-root-relative so a reader holding only
   the plan file can resolve it, backticked because that is the section-citation form. A
