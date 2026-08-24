@@ -211,13 +211,13 @@ sub block {
     writef("$dir/security-review-output-testing-exec.out",             block('findings'));
     writef("$dir/security-review-changeset-implementation-exec.out",   block('findings'));
     my ($out) = discover($dir, 'implementation-exec');
-    # Task 244 appends a `reduction:` line. This fixture's changeset artefact is
-    # non-empty and carries no reduction block, so `absent` is the correct
-    # report — the -changeset- file still contributes no CLASSIFICATION line,
-    # which is what this case is about.
+    # A `changeset-context:` line is appended. This fixture's changeset artefact
+    # carries no context block, so `absent` is the correct report — the
+    # -changeset- file still contributes no CLASSIFICATION line, which is what
+    # this case is about.
     is($out,
        "best-practice: findings\nimprovements: error\nsecurity: no findings\n"
-       . "reduction: absent\n",
+       . "changeset-context: absent\n",
        'TC-D2: other-phase and -changeset- files contribute no classification line');
 }
 
@@ -429,13 +429,14 @@ sub run_argv {
            'TC-17: no classification lines invented for reports that could not be read');
 }
 
-# ----- TC-244-13: the reduction block is detected, or its absence reported --
-# Task 244. The changeset handed to the reviewers may omit earlier-phase
-# workflow files, and the block at its head is the only evidence the reduction
-# ran. An absent block on a NON-EMPTY changeset means the reviewers saw the
-# unreduced changeset — coverage is fine, the cross-phase consistency answer is
-# not. This detector lives here, in the one helper that runs exactly once per
-# REDUCE, rather than in session-cached SKILL prose.
+# ----- TC28: the context block is detected, or its absence reported ---------
+# The changeset handed to the reviewers declares its own anchor, the prior
+# review verdicts it carries and every exclusion it applied, in a block at its
+# head. That block is also the only evidence the disclosure ran. An absent block
+# means the reviewers saw a changeset with no record of what it left out —
+# coverage is fine, the disclosure is not. This detector lives here, in the one
+# helper that runs exactly once per REDUCE, rather than in session-cached SKILL
+# prose.
 {
     my $mk = sub {
         my ($body) = @_;
@@ -446,30 +447,42 @@ sub run_argv {
     };
 
     my $diff = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -0,0 +1 @@\n+x\n";
+    my $ctx  = "# changeset-context: v1 d\n# changeset-context: end\n";
 
-    my ($o) = discover($mk->("# changeset-reduction: v1 d\n# changeset-reduction: end\n$diff"),
-                       'implementation-exec', 'security');
-    like($o, qr/^reduction: present$/m, 'TC-244-13: a block present is reported present');
+    my ($o) = discover($mk->("$ctx$diff"), 'implementation-exec', 'security');
+    like($o, qr/^changeset-context: present$/m, 'TC28: a block present is reported present');
 
     ($o) = discover($mk->($diff), 'implementation-exec', 'security');
-    like($o, qr/^reduction: absent$/m,
-         'TC-244-13: a non-empty changeset with no block is reported absent');
+    like($o, qr/^changeset-context: absent$/m,
+         'TC28: a changeset with no block is reported absent');
 
-    # No artefact, or an empty one: nothing to describe, so no line at all.
-    # Printing one unconditionally would change stdout for every caller that
-    # never had a changeset — six existing cases assert exactly that.
+    # A BLOCK-ONLY artefact is the empty changeset now: the block is
+    # unconditional, so `present` is the correct report and the emptiness lives
+    # on the confirmation line's count instead.
+    ($o) = discover($mk->($ctx), 'implementation-exec', 'security');
+    like($o, qr/^changeset-context: present$/m,
+         'TC28: a block-only artefact — the empty changeset — still reports present');
+
+    # An EMPTY artefact used to mean "nothing to annotate". It cannot mean that
+    # any more: the block is written before anything else, so zero bytes means
+    # the block did not run. Reading it as silence would retire the detector in
+    # exactly the case it exists for.
     ($o) = discover($mk->(''), 'implementation-exec', 'security');
-    unlike($o, qr/^reduction:/m, 'TC-244-13: an empty changeset says nothing');
+    like($o, qr/^changeset-context: absent$/m,
+         'TC28: a zero-byte artefact is absent, not silence');
 
+    # No artefact at all: nothing to describe, so no line. Printing one
+    # unconditionally would change stdout for every caller that never had a
+    # changeset — six existing cases assert exactly that.
     ($o) = discover($mk->(undef), 'implementation-exec', 'security');
-    unlike($o, qr/^reduction:/m, 'TC-244-13: an absent artefact says nothing');
+    unlike($o, qr/^changeset-context:/m, 'TC28: an absent artefact says nothing');
 
     # A marker anywhere but the head is not a block. Position is part of the
     # contract; matching anywhere would rest on the incidental fact that a
     # unified diff cannot put a '#' at column 0.
-    ($o) = discover($mk->("$diff# changeset-reduction: v1 d\n"),
+    ($o) = discover($mk->("$diff# changeset-context: v1 d\n"),
                     'implementation-exec', 'security');
-    like($o, qr/^reduction: absent$/m, 'TC-244-13: the marker must be at the head');
+    like($o, qr/^changeset-context: absent$/m, 'TC28: the marker must be at the head');
 
     # An unreadable artefact must NOT degrade to the one state that prints
     # nothing — that would make a planted symlink remove the disclosure.
@@ -479,8 +492,8 @@ sub run_argv {
         chmod 0, "$d/security-review-changeset-implementation-exec.out";
         my ($u) = discover($d, 'implementation-exec', 'security');
         chmod 0600, "$d/security-review-changeset-implementation-exec.out";
-        like($u, qr/^reduction: unreadable$/m,
-             'TC-244-13: an unreadable artefact escalates rather than vanishing');
+        like($u, qr/^changeset-context: unreadable$/m,
+             'TC28: an unreadable artefact escalates rather than vanishing');
     }
 
     # A DANGLING symlink is the case `-e` alone misses: -e follows symlinks, so
@@ -493,8 +506,8 @@ sub run_argv {
                 "$d/security-review-changeset-implementation-exec.out"
             or skip_dangling();
         my ($s) = discover($d, 'implementation-exec', 'security');
-        like($s, qr/^reduction: unreadable$/m,
-             'TC-244-13: a dangling symlink is reported, not silently skipped');
+        like($s, qr/^changeset-context: unreadable$/m,
+             'TC28: a dangling symlink is reported, not silently skipped');
     }
     sub skip_dangling { }
 
@@ -503,11 +516,10 @@ sub run_argv {
     my $dir = tempdir(CLEANUP => 1);
     writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
     writef("$dir/security-review-changeset-implementation-exec.out", $diff);
-    writef("$dir/security-review-changeset-implementation-exec-docs.out",
-           "# changeset-reduction: v1 d\n# changeset-reduction: end\n$diff");
+    writef("$dir/security-review-changeset-implementation-exec-docs.out", "$ctx$diff");
     ($o) = discover($dir, 'implementation-exec', 'security');
-    like($o, qr/^reduction: present$/m,
-         'TC-244-13: on an over-cap run the doc-scoped artefact is the one inspected');
+    like($o, qr/^changeset-context: present$/m,
+         'TC28: on an over-cap run the doc-scoped artefact is the one inspected');
 }
 
 done_testing();

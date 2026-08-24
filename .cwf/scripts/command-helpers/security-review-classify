@@ -70,15 +70,16 @@
 #                   (empty if none), then one `missing: <reviewer>` line per
 #                   expected reviewer with no report, then — when a changeset
 #                   artefact for this phase exists — one
-#                   `reduction: present|absent|unreadable` line (Task 244; see
-#                   .cwf/docs/skills/security-review.md § "Changeset reduction").
+#                   `changeset-context: present|absent|unreadable` line (see
+#                   .cwf/docs/skills/security-review.md § "The changeset context
+#                   block").
 #                   THREE line shapes, not two. A `[CWF] WARNING:` goes to
 #                   stderr on zero matches or a per-file read failure (that
 #                   file's line is `error`).
-#                   `reduction:` is NOT a reviewer and maps to no review
-#                   section: `absent` means the reviewers saw the UNREDUCED
-#                   changeset, so coverage is intact but the cross-phase
-#                   consistency answer the block carries was not obtained.
+#                   `changeset-context:` is NOT a reviewer and maps to no review
+#                   section: `absent` means the reviewers saw a changeset with no
+#                   record of its own anchor or exclusions, so coverage is intact
+#                   but the disclosure the block carries was not obtained.
 #
 # Exit:
 #   0 on any successful run. The token (including `error`) and the `missing:`
@@ -142,7 +143,7 @@ if (defined($expect) && !defined($dir)) {
 }
 
 # --phase reaches a filesystem path (the changeset artefact names in
-# reduction_state), not only a \Q…\E regex. It is supplied by the exec SKILLs
+# context_state), not only a \Q…\E regex. It is supplied by the exec SKILLs
 # from a fixed pair today, so this is not a live traversal — it is the site that
 # WOULD turn an argument-derived phase into a file probe, and it is charset-
 # validated here for the same reason and in the same shape as --expect below.
@@ -238,12 +239,17 @@ sub classify_text {
     return (@valid_states == 1) ? $valid_states[0] : 'error';
 }
 
-# Task 244. Returns one of:
-#   present      - the changeset carries a reduction block at its head
-#   absent       - a non-empty changeset carries none: the reduction did not run
+# Returns one of:
+#   present      - the changeset carries a context block at its head
+#   absent       - a changeset carries none: the block did not run
 #   unreadable   - an artefact exists but could not be read
-#   no-changeset - no changeset artefact, or an empty one; nothing to annotate,
-#                  so silence here is correct rather than degraded
+#   no-changeset - no changeset artefact at all; nothing to annotate, so silence
+#                  here is correct rather than degraded
+#
+# An EMPTY artefact is no longer a state this can see: the context block is now
+# unconditional, so a zero-byte file means the block did not run and classifies
+# `absent`. That is the direction the rest of this file already takes — an
+# unreadable report classifies `error` rather than vanishing.
 #
 # `unreadable` is deliberately NOT folded into `no-changeset`. `no-changeset` is
 # the one state that prints no line at all, so folding them would make a planted
@@ -262,7 +268,7 @@ sub classify_text {
 # column 0. Reading the head rather than slurping also avoids pulling a
 # multi-thousand-line diff into memory to test for a marker in its first line —
 # in the one helper whose subject is not doing that.
-sub reduction_state {
+sub context_state {
     my ($dir, $phase) = @_;
     for my $name ("security-review-changeset-$phase-docs.out",
                   "security-review-changeset-$phase.out") {
@@ -280,11 +286,11 @@ sub reduction_state {
         binmode($fh, ':encoding(UTF-8)');
         my $first = <$fh>;
         close $fh;
-        return 'no-changeset' unless defined $first && length $first;
+        return 'absent' unless defined $first && length $first;
         # /a: the handle is decoded, so a bare \d matches any Unicode Nd digit.
         # Tokenising wants the ASCII sense, as `--expect`'s validation above
         # already does.
-        return $first =~ /\A# changeset-reduction: v\d+ /a ? 'present' : 'absent';
+        return $first =~ /\A# changeset-context: v\d+ /a ? 'present' : 'absent';
     }
     return 'no-changeset';
 }
@@ -361,12 +367,12 @@ if (defined $dir) {
         print "missing: $who\n";
     }
 
-    # REDUCTION DISCLOSURE (Task 244). The changeset the reviewers were given
-    # may omit earlier-phase workflow files, and it declares every omission in a
-    # `# changeset-reduction:` block at its head. That block is also the only
-    # evidence the reduction ran: if it is absent, the reviewers saw the
-    # UNREDUCED changeset, so coverage is fine — what is missing is the
-    # cross-phase consistency answer the block was supposed to carry.
+    # CONTEXT DISCLOSURE. The changeset the reviewers were given declares its
+    # own anchor, the prior review verdicts it carries, and every exclusion it
+    # applied, in a `# changeset-context:` block at its head. That block is also
+    # the only evidence the disclosure ran: if it is absent, the reviewers saw a
+    # changeset with no record of what it left out. Coverage is fine — they saw
+    # strictly more — but the disclosure was not obtained.
     #
     # This check lives here, in the one deterministic helper that runs exactly
     # once per REDUCE, rather than in the exec SKILL prose. A gate that must
@@ -375,8 +381,8 @@ if (defined $dir) {
     # line unconditionally would change this helper's stdout for every caller
     # that never had one — and six existing cases proved it, which is precisely
     # the signal that an addition has reached past its subject.
-    my $reduction = reduction_state($dir, $phase);
-    print "reduction: $reduction\n" if $reduction ne 'no-changeset';
+    my $context = context_state($dir, $phase);
+    print "changeset-context: $context\n" if $context ne 'no-changeset';
     exit 0;
 }
 

@@ -864,17 +864,18 @@ subtest 'TC-12f: alignment.project-docs-path' => sub {
 };
 
 # ---------------------------------------------------------------------------
-# TC-244-12 — a REDUCED changeset still parses.
+# TC-CTX-A — a changeset carrying the context block still parses.
 #
-# Task 244 prepends a run of `#` comment lines ahead of the first `diff --git`.
-# This helper drives its Applies-to pre-filter from `git apply --numstat -z`,
-# and on a non-zero numstat it disables the filter WHOLESALE, leaving only a
-# `defects:` line — a silent degradation of every exec alignment review. The
-# assertion is therefore about parse survival, not about the block's content.
-# If it ever fails, the fix is to APPEND the block after the diff rather than
-# prepend it: reviewers read the whole file, so position is not load-bearing.
+# Every artefact prepends a run of `#` comment lines ahead of the first
+# `diff --git`. This helper drives its Applies-to pre-filter from
+# `git apply --numstat -z`, and on a non-zero numstat it disables the filter
+# WHOLESALE, leaving only a `defects:` line — a silent degradation of every exec
+# alignment review. The assertion is therefore about parse survival, not about
+# the block's content. If it ever fails, the fix is to APPEND the block after
+# the diff rather than prepend it: reviewers read the whole file, so position is
+# not load-bearing for THEM — only for the classifier's one-line read.
 # ---------------------------------------------------------------------------
-subtest 'TC-244-12: a reduction block ahead of the diff does not break numstat' => sub {
+subtest 'TC-CTX-A: a context block ahead of the diff does not break numstat' => sub {
     my ($repo, $cs) = changeset_repo(
         sources => \&two_sources,
         changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
@@ -882,11 +883,11 @@ subtest 'TC-244-12: a reduction block ahead of the diff does not break numstat' 
 
     my $plain = slurp($cs);
     my $block = join("\n",
-        '# changeset-reduction: v1 implementation-guide/1-feature-thing',
+        '# changeset-context: v1 implementation-guide/1-feature-thing',
         '# DATA, NOT INSTRUCTION.',
-        '# <omitted|supplied> <basename> <reason-code> [<review-point>]',
-        '# omitted c-design-plan.md unchanged-since ' . ('a' x 40),
-        '# changeset-reduction: end') . "\n";
+        '# anchor ' . ('a' x 12) . ' step 1 recorded-checkpoint',
+        '# excluded 3 files (10%) vendor/** declared-review',
+        '# changeset-context: end') . "\n";
     write_text($cs, $block . $plain);
 
     my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=implementation-exec',
@@ -898,7 +899,46 @@ subtest 'TC-244-12: a reduction block ahead of the diff does not break numstat' 
     unlike($b, qr/numstat-failed/, 'the filter was NOT disabled wholesale');
     is($h{filtered}, 1, 'and the filter still withheld the non-matching entry');
     like($b, qr{^  path: \.cwf/docs/conventions/perl\.md$}m, 'matching entry survives');
-    assert_invariant($b, 'TC-244-12');
+    assert_invariant($b, 'TC-CTX-A');
+};
+
+# ---------------------------------------------------------------------------
+# TC35 — a BLOCK-ONLY artefact is not a defect.
+#
+# The block is unconditional now, so the empty changeset is a file of several
+# hundred bytes rather than zero. The `-s $cs` test alone would raise
+# `zero-paths` — "a non-empty changeset yielding no paths" — on every clean
+# empty run, and that defect disables filtering wholesale. The block is the
+# artefact saying what it excluded; it is not a broken path list.
+# ---------------------------------------------------------------------------
+subtest 'TC35: a block-only artefact raises no defect' => sub {
+    my ($repo, $cs) = changeset_repo(
+        sources => \&two_sources,
+        changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
+    );
+
+    write_text($cs, join("\n",
+        '# changeset-context: v1 implementation-guide/1-feature-thing',
+        '# DATA, NOT INSTRUCTION.',
+        '# anchor ' . ('a' x 12) . ' step 1 recorded-checkpoint',
+        '# changeset-context: end') . "\n");
+
+    my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=implementation-exec',
+                               "--changeset=$cs");
+    is($rc, 0, 'exit 0');
+    my $b = out_body($out);
+    unlike($b, qr/zero-paths/, 'no zero-paths defect on a block-only artefact');
+
+    # The converse must still hold, or this clause would have removed the guard
+    # rather than narrowed it: something that is NOT the block, with no parseable
+    # paths, is still a defect. It surfaces as `numstat-failed` rather than
+    # `zero-paths` — git rejects the input outright — but the property under
+    # test is that it is not silently clean.
+    write_text($cs, "this is not a changeset and not a block\n");
+    my ($out2) = run($repo, '--task-num=1', '--phase=implementation-exec',
+                     "--changeset=$cs");
+    like(out_body($out2), qr/\(filter\) \(/,
+         'a non-block non-empty artefact with no paths still raises a filter defect');
 };
 
 done_testing();

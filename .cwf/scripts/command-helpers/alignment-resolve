@@ -481,8 +481,15 @@ sub apply_path_filter {
         # An empty changeset file has nothing to filter against and is not a
         # fault; a NON-empty one yielding no paths is, and it is the case that
         # would otherwise withhold everything.
+        #
+        # BLOCK-ONLY IS ALSO NOT A FAULT. Every changeset artefact now opens with
+        # a `# changeset-context:` block, unconditionally — so "no diff at all"
+        # is a file of several hundred bytes rather than a file of zero, and the
+        # `-s` test alone would raise a defect on every clean empty run. The
+        # block is the artefact saying what it excluded; it is not a broken path
+        # list.
         push @defects, '(filter) (zero-paths: filtering disabled)'
-            if -s $cs;
+            if -s $cs && !changeset_is_block_only($cs);
         return @$all;
     }
 
@@ -504,6 +511,35 @@ sub apply_path_filter {
         push @filtered, $e->{name};
     }
     return @kept;
+}
+
+# True when the artefact carries the context block and nothing else — i.e. an
+# empty changeset, which the block-always rule renders as a non-empty file.
+#
+# Read line by line and stop at the first line that is not part of the block: a
+# real changeset can be thousands of lines, and this is a presence test, not a
+# parse. A file that does not open with the block is NOT block-only — it is
+# something else, and something else with no parseable paths is the defect this
+# guard must still raise.
+sub changeset_is_block_only {
+    my ($path) = @_;
+    open my $fh, '<', $path or return 0;
+    my $first = <$fh>;
+    unless (defined $first && $first =~ /\A# changeset-context: v\d+ /a) {
+        close $fh;
+        return 0;
+    }
+    my $seen_end = 0;
+    while (my $line = <$fh>) {
+        if ($seen_end) {
+            next if $line =~ /\A\s*\z/;     # trailing blank lines are not content
+            close $fh;
+            return 0;
+        }
+        $seen_end = 1 if $line =~ /\A# changeset-context: end\s*\z/;
+    }
+    close $fh;
+    return $seen_end;
 }
 
 # The changeset lives in the shared /tmp scratch tree, OUTSIDE the git root by

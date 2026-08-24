@@ -107,6 +107,73 @@ ceiling model", "validate cannot see under-permissive drift (ceiling model has n
 and "Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling".
 Task 247 is a fourth sighting of the same thing, not a fourth item.
 
+## Task: Arm `agent-scope` with the reviewer allowlist it ships waiting for
+
+### Task-Type: chore
+### Priority: Very High
+### Status: Observed in Task 252 — owner-directed, take before the next task that runs reviewers
+### Identified in: Task 252 design-phase plan review
+
+During the design review of Task 252, a plan reviewer verified a git-pathspec claim by
+building a scratch repository — and built it in the **repo root**. It ran `git init`,
+`git add` and `git commit -m init` in the working tree it was reviewing, producing commit
+`018751c` (author `t <t@t>`) on the live task branch. That commit swept in a one-byte test
+fixture `wf.md` and every untracked task stub (`c-` through `j-`), and it became the branch
+tip. It was caught only because the next checkpoint ran `git status` first and the stray
+`wf.md` was visible in it.
+
+Nothing was lost — the reviewed revision survives in the preserved reports, and
+`git reset --mixed` to the previous checkpoint restored the branch — but the failure mode is
+severe and silent in the general case: a reviewer can commit, amend, reset or checkout in the
+tree under review, and the only thing standing between that and a corrupted task branch is
+the author noticing an unexpected line in `git status`.
+
+**The control for this already exists and is shipped — it is simply not armed.**
+`CWF::ToolCheck::Plugin::AgentScope` is an agent-scoped Bash allowlist keyed on `agent_type`,
+`allow-on-match`, fail-closed, wired into `pretooluse-bash-tool-check`. It did not fire for
+two stated reasons: `ACTIVATION_DEFAULT => 'off'` (unlike the `bash-rules` kill-switch, which
+defaults on), and there is no `.cwf/tool-check/` directory in this repo at all.
+`.cwf/docs/tool-check-rules.md:22` records the shipped state as **inert — empty allowlist,
+activation `off`**, and the module header says an operator "fills in the reviewer rules".
+
+So this is not a design gap. The reviewer rules were never authored, and the one repo that
+develops CwF has been running its own reviewers unbounded.
+
+Four of the five plan reviewers hold `Bash` (`cwf-plan-reviewer-{improvements,misalignment,
+robustness,security}`); `cwf-plan-reviewer-best-practice` does not. The grant is there for
+good reason — verifying a claim against the tree beats asserting it, and this same reviewer's
+empirical check produced a genuinely load-bearing finding in the same run (git's exclude magic
+beating a positive pathspec). So the allowlist must permit read-only verification, not remove
+`Bash`.
+
+Scope:
+- Author the reviewer allowlist under `.cwf/tool-check/agent-scope/` and arm activation.
+  Read-only git (`diff`, `log`, `show`, `ls-files`, `rev-parse`, `merge-base`, `cat-file`,
+  `hash-object`, `diff-tree`), the CwF read helpers (`cwf-markdown-reader`, the resolvers),
+  and the standard read tools. Not `init`, `add`, `commit`, `reset`, `checkout`, `rm`, `mv`.
+- Decide whether a fixture repo is permitted at all, and if so bind it to the scratch dir —
+  the reviewer's need was legitimate, and the failure was location, not intent.
+- **Decided by the owner**: `ACTIVATION_DEFAULT` becomes `'on'`, **and** install arms the
+  plugin. Both, not either.
+
+  The two are needed together, and the sequencing matters. Flipping the default alone changes
+  nothing on its own: `AgentScope` ships with an empty allowlist, and an empty allowlist is
+  **inert, not a lockout** (the module says so at its `load`/`verdict` boundary, and
+  `tool-check-rules.md:22` records the shipped state the same way). So `'on'` with no rules
+  denies nothing — which is what makes the flip safe to ship, and also what makes it
+  insufficient alone. The bound arrives with the rule set; the default is what stops a project
+  silently running unbounded because nobody armed it.
+
+  Consequence to handle in rollout, not to discover: once both land, every consuming project's
+  reviewers become bounded on upgrade. A reviewer doing something legitimate but outside the
+  shipped allowlist starts getting denied, and the deny reason must be good enough to act on —
+  it already names the project-local settings path and the `--check` diagnostic, which is the
+  right shape. Worth a release note regardless.
+
+Related but distinct: the existing "Integrity demos should run against a throwaway clone, not
+the live tree" item is about *authored verification steps* mutating tracked state. This is
+about a *subagent* doing it unprompted, in a tree the author is mid-task on.
+
 ## Task: `CWF::MarkdownParser` mis-parses nested fences — status extraction reads a decoy
 
 ### Task-Type: bugfix
@@ -206,83 +273,6 @@ source of fence truth" for its own domain). `security-review-classify` implement
 length rule only, and should **stay separate** — it is a verifier at a trust boundary,
 where independent implementation is a feature. Decide per scanner: fold, or carve out
 with a reason.
-
-## Task: Bind changeset reduction to reviewed CONTENT, not to a commit count
-
-### Task-Type: feature
-### Priority: Low
-### Status: Follow-up from Task 244
-### Identified in: Task 244 f-implementation-exec.md (security + robustness changeset reviewers, independently)
-
-**Priority corrected from High at Task 244's retrospective.** The original entry adopted
-the reviewers' threat framing without weighing the blast radius in this repo. See
-"Proportion" at the end of this item — the realistic consequence is one planning document
-not re-read during an exec review, not content reaching `main` unreviewed.
-
-Task 244 omits an earlier-phase workflow file from an exec changeset when its full commit
-list has exactly two entries and the tree is clean (`|L(f)| == 2`). That counts **commits**;
-nothing binds the omission to the bytes a review actually consumed. Any history rewrite that
-preserves the count replaces reviewed content with unreviewed content and the file is still
-omitted. Three instances of one defect:
-
-1. **`git commit --amend`** on the authoring commit. Recorded as a Known Gap in Task 244's
-   `d-implementation-plan.md`; `|L|` stays 2 with a clean tree.
-2. **Interactive rebase** — same shape, same reason.
-3. **A merge commit that changes a file neither parent changed.** `git log --name-only`
-   emits no paths for a merge by default, and `--full-history` governs simplification, not
-   merge diff emission. **This one is CLOSED** in Task 244 by
-   `--diff-merges=first-parent` (verified on a fixture: without it the smuggled line is
-   omitted; with it `|L|` becomes 3 and the file is supplied). Ordinary conflict resolution
-   was never affected — both parents touch the file, so `|L| >= 3` regardless.
-
-The task-end squash is safe: `|L|` collapses to 1, so `never-authored` supplies the file.
-The exposure is **mid-task history rewriting**, which is routine.
-
-Fix direction: record the reviewed blob sha at review time and compare *that*, rather than
-counting commits. That is the "recorded review marker" Task 244's `b-requirements-plan.md`
-rejected as new state — the trade should be revisited now that the count-based proxy has
-three demonstrated instances rather than one hypothesised one.
-
-### Proportion
-The sentence that used to stand here — "a review-evasion vector whose failure mode is
-content reaching `main` that no reviewer ever saw" — is the reviewers' framing, and it
-does not survive contact with what is actually omittable:
-
-- The omittable set is `a-`–`e-` **markdown in one task directory**. No code can ever be
-  omitted; Task 244's `g-` measured production lines as byte-identical either side.
-- Anyone able to rewrite this repo's commits can edit `security-review-changeset` itself,
-  so the mechanism defends against nobody it does not already trust.
-- The realistic consequence is one planning document not re-read during an exec review.
-
-Worth fixing when the reduction is next touched — recording the reviewed blob sha is
-cheap once the caller already collects history — but not worth a task of its own ahead of
-work with a user-visible effect.
-
-## Task: Teach the exec SKILLs the third `security-review-classify` line shape
-
-### Task-Type: chore
-### Priority: Medium
-### Status: Follow-up from Task 244
-### Identified in: Task 244 f-implementation-exec.md (misalignment + improvements changeset reviewers)
-
-Task 244 added a third stdout line shape to `security-review-classify` discovery mode:
-`reduction: present | absent | unreadable`. Both
-`.claude/skills/cwf-implementation-exec/SKILL.md` and
-`.claude/skills/cwf-testing-exec/SKILL.md` still state "The two rules above cover the two
-line shapes the helper emits", and instruct the agent to map each `<reviewer>:` prefix to a
-review heading — which `reduction:` matches in shape but has no heading for, and which the
-catch-all would then record as `error`.
-
-The helper's own `# Output:` block and `.cwf/docs/skills/security-review.md` were both
-updated in Task 244 (the doc carries the full act-on-it contract), so a reader who follows
-the pointer is correct today. What is missing is the instruction in the two SKILL bodies
-themselves.
-
-**Not done in Task 244 because `.claude/skills/` is a read-only mount in that session's
-sandbox** — the edit could not be made, not deferred by choice. It needs one sentence in
-each SKILL naming the third shape and pointing at `security-review.md` § "Changeset
-reduction". Both files are hash-recorded, so the same commit must refresh
-`script-hashes.json`.
 
 ## Task: Fresh-session exec-review-redaction spike and gated --dir retirement
 
@@ -4701,105 +4691,6 @@ decision, not just a glob edit)" section wrestling with the adopter consequences
 rationale above — widening fails an adopter's `cwf-manage validate` on text the convention
 never bound — is the constraint that item's fixer needs in hand, not a separate ticket.
 
-## Task: Pin the single-commit template copy that changeset reduction depends on
-
-### Task-Type: chore
-### Priority: Medium
-### Status: Follow-up from Task 244
-### Identified in: Task 244 i-maintenance.md
-
-Task 244's `|L(f)| == 2` rule reads as "created by the template copy, authored once". That
-holds only because `/cwf-new-task` copies all ten a–j templates in a **single** commit,
-making `L[0]` content-free. If `task-workflow create` is ever changed to commit templates
-separately, or a task's files come to be created across more than one commit, `L[0]` stops
-being content-free and the count no longer means what the rule assumes — earlier-phase
-files would then be supplied when they should be omitted (fail-safe, but the feature
-quietly stops working).
-
-Nothing enforces the invariant and no test spans both files. Wanted: one integration test
-that creates a task via the real helper and asserts the template copy lands in exactly one
-commit, referencing the rule it protects.
-
-Fail direction is safe, so this is Medium: the cost of the invariant breaking is a lost
-optimisation, not a lost review.
-
-## Retired: Reviewer token cost has crept up — exec changesets are ~87% the task's own wf documents
-
-**Retired by Task 244 (2026-08-18).** Lever 1 built and measured: earlier-phase wf prose in
-an exec changeset fell 1802 → 19 lines (−98.9%) against a 60% bar, total changeset 4424 →
-2283 lines (−48.4%), with production lines unchanged at 855. Lever 2 (per-lens payload)
-deferred as unnecessary once lever 1 cleared the bar alone; the reversal is one line. Lever
-3 re-seeded above. Lever 4 (alignment-set cost vs yield) discharged as a standing
-measurement in Task 244's `i-maintenance.md` rather than as build work.
-
-Original text retained below for the measurements, which are the baseline any future
-comparison is made against.
-
-### Measurements
-**Changeset composition — the dominant driver.** Task 242's `testing-exec` changeset was
-**2,155 lines across 11 files, of which 271 were production**. Seven of the eleven were the
-task's *own* workflow documents (`a-`, `c-`, `d-`, `e-`, `f-`, `g-`, `j-`). Roughly **87% of
-what every changeset reviewer read was prose about the change, not the change.**
-
-It also re-serves the same content. The `implementation-exec` changeset was 1,841 lines; the
-`testing-exec` one 2,155 — the same plan documents again plus the two exec records. And
-`a-`/`c-`/`d-`/`e-` had *already* been reviewed by the five-column plan MAP. They are paid
-for three times: once at plan phase, once at `f-`, once at `g-`.
-
-**Observed cost.** Task 242's `implementation-exec` MAP: misalignment 122,011 / improvements
-97,879 / best-practice 96,630 / security 94,878 / robustness 78,052 = **~490k tokens** for a
-199-production-line change. The `testing-exec` MAP added 222k for 271 production lines. Plan
-reviewers, which get one plan file rather than a changeset, ran 40–47k.
-
-**Instruction surface (older install → here).**
-
-| Doc | older | here |
-|-----|-------|------|
-| `plan-review.md` | 88 | 165 |
-| `security-review.md` | 260 | 317 |
-| `cwf-agent-shared-rules.md` | 83 | 109 |
-| `alignment-review.md` | absent | 304 |
-| skills docs total | 1,196 | 1,675 |
-
-`alignment-review.md` (Task 237) has no counterpart in the older install. It directs the
-misalignment reviewer to check a resolved set entry-by-entry against 11
-convention/abstraction/system-metaphor files (1,049 lines) and cite paths per finding.
-Misalignment was the most expensive reviewer in the MAP.
-
-Agent bodies are **not** the driver: 513 lines total in the older install versus 570 here,
-and the ten agents are the same ten.
-
-### The mechanism
-It is a feedback loop, not a one-off regression. Reviewers ask for more recorded rationale →
-wf files grow → the exec changeset grows → the next phase's reviewers read more → they ask
-for more. Task 242 is a live instance: its `f-` record is long because it documents every
-reviewer adjudication, and `g-`'s changeset then included that record in full.
-
-### Confound, stated
-The comparison project is a different codebase. Here the reviewers review CwF's own reviewer
-documentation, in the repo where the alignment corpus is native, so some amplification is
-local rather than universal. The two structural drivers — changeset composition and
-instruction growth — are not local.
-
-### Candidate levers, cheapest first
-1. **Exclude already-reviewed earlier-phase wf files from exec changesets.** The plan MAP has
-   already reviewed `a-`/`b-`/`c-`/`d-`/`e-`. An exec changeset arguably needs the production
-   diff plus the current phase's own record. This is a change to
-   `security-review-changeset`'s file selection and looks like the single largest win —
-   potentially most of the 87%.
-2. **Decide whether every lens reviewer needs the full changeset.** The five-reviewer exec
-   MAP each read all 2,155 lines. Some lenses may only need the production portion.
-3. **Audit instruction growth for re-statement.** Task 242 removed one restated rule from an
-   agent body after two reviewers flagged it; the same pattern likely exists elsewhere. Note
-   `BACKLOG.md` already carries an item to hoist duplicated agent-body text into shared-rules.
-4. **Weigh the alignment set's cost against its yield.** It has produced real findings
-   (including the decisive one in Task 242's design phase), so this is a proportion question,
-   not a removal argument — but it is the largest single instruction addition since the older
-   install and its cost has never been measured against its hit rate.
-
-Measure before and after: token cost per reviewer is in each task notification, and
-`security-review-changeset` prints its own line/production counts.
-
 ## Task: Add a minimum deny baseline to settings.json, then re-weigh the five reviewer Bash grants
 
 ### Task-Type: chore
@@ -5216,56 +5107,6 @@ A test that encodes the opposite of the documented security model is a live trap
 "fix" is to chmod ten agent files world-readable to make the gate green, which is exactly the
 smoothing the project's own conventions forbid. Task 245 declined to do that and raised this
 instead.
-
-## Task: Exec changesets supply template stubs and already-reviewed plan files
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 245 f-implementation-exec.md (improvements reviewer)
-
-About 60% of a task's exec changeset can be content carrying no review surface: pristine
-template stubs and files a plan reviewer already read.
-
-Measured on Task 245's implementation-exec changeset — of ~524 added lines:
-- `a-task-plan.md` (151 lines) — already read by the plan improvements reviewer three times,
-  since `.cwf/docs/skills/plan-review.md:71-73` passes every earlier-lettered file whose status
-  is on the written allowlist, and it carries `**Status**: Finished`.
-- `g-testing-exec.md` (53 lines) and `j-retrospective.md` (111 lines) — byte-identical to
-  `.cwf/templates/pool/*.template` after `{{…}}` substitution, down to the stock
-  `| FT1 | ... | PASS |` row and `YYYY-MM-DD` placeholders.
-
-315 of 524 lines, all supplied by the `|L| < 2` rule at
-`.cwf/lib/CWF/ChangesetReduction.pm:195`, which classifies a file with one commit as
-`never-authored`. The reduction machinery works correctly for `b-`–`e-` (four `unchanged-since`
-omissions); `a-` is supplied in full only because it happened to be created and authored in a
-single checkpoint commit.
-
-### This is the inverse of the existing `|L(f)| == 2` entry
-That entry concerns content wrongly **omitted** from review (under-supply, a review-evasion
-shape). This is content wrongly **supplied** (over-supply, a context-cost shape). Same module,
-opposite direction — do not merge them without noticing that.
-
-### Fix directions
-- **`a-task-plan.md`, zero new code**: if `/cwf-new-task` commits the instantiated templates in
-  their own creation commit, the authoring commit becomes `L->[1]` and `unchanged-since` fires
-  for `a-` exactly as it already does for `b-`–`e-`. Task 245's own creation commit bundled the
-  templates with the a-phase content, which is what produced `|L| == 1`.
-- **`g-`/`j-` stubs**: the ordering change does not help — they are never authored at all. But
-  the doctrine already exists on the plan side: `plan-review.md:74` states outright that "an
-  on-disk file is not a written one" and that a template stub must be kept out of a reviewer's
-  context. The changeset family has no equivalent rule. The concept is written down and simply
-  not applied here.
-
-### Do not
-Do not add a template-identity content check inside `ChangesetReduction.pm`. That module is
-documented as pure (`:77-81`, no filesystem access); a content comparison would push new I/O
-into the collector and cost more than it saves. Prefer the commit-ordering fix and a
-status-based rule mirroring `plan-review.md:74`.
-
-### Why this matters
-Task 245 measured that the report-capture path removes 98.2% of reviewer output from the
-parent's context. Supplying 315 lines of already-reviewed and stub content *into* every exec
-review is the same cost reappearing on the input side of the same MAP.
 
 ## Task: Changeset review verdicts carry no information: 42 of 42 are findings
 
@@ -6045,42 +5886,6 @@ entry is about what happens when detection fails, which is a different control.
 **Identified in**: Task 251 f-implementation-exec pass 2, best-practice changeset reviewer
 (finding 5).
 
-## Task: Exclude unstarted later-lettered wf files from the exec changeset
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 251 f-implementation-exec pass 2
-
-`security-review-changeset` already excludes *later*-lettered wf files from an exec
-changeset in one direction only. `wf_candidates` computes the current step's index into
-`expected_files()` and returns the strictly **earlier** slice:
-
-    return ($rel, grep { $inc{$_} } map { "$rel/$_" } @{$files}[0 .. $idx - 1]);
-
-So `h-rollout.md`, `i-maintenance.md` and `j-retrospective.md` enter an `f-` or `g-`
-changeset as unfilled template — in Task 251, ~300 lines of `Blue-green|Rolling|Canary
-deployment`, `X% of users`, `Database query performance and indexing strategy`,
-`Retrospective Date: YYYY-MM-DD`, `Sign-off: Name/team`, none of it applicable to a
-docs-only change with no deployment, database or users. Reviewers read all of it.
-
-**The predicate already exists, twice.** A later-lettered wf file at `**Status**: Backlog`
-has no reviewable content by construction: `collect_wf_history`'s `%hist` shows a
-never-committed file as |L| = 0, and `CWF::TaskState::status_get($path)` is already called
-per wf file by `status-aggregator-v2.1`. The complementary array slice
-`@{$files}[$idx + 1 .. $#$files]` is the same expression as the one above. This is reuse of
-two existing predicates plus one slice, not new machinery.
-
-**Do not exclude by letter alone.** The repo's convention is to *author* these files — Task
-248's `h-rollout.md` argues out loud that naming a deployment strategy for a docs change
-would be a template artefact rather than a plan. An authored later-lettered file is
-reviewable content and must stay in. The gate is the status, not the position.
-
-Fold in with the other changeset-reduction work if that is taken first; the reduction
-already owns the question of what a reviewer should not have to read.
-
-**Identified in**: Task 251 f-implementation-exec pass 2, improvements changeset reviewer
-(finding 1).
-
 ## Task: A quoted-back verdict block can hijack the last-block-wins parse via a preserved report
 
 ### Task-Type: bugfix
@@ -6132,143 +5937,364 @@ the guard fired.
 
 **Identified in**: Task 251 g-testing-exec pass 2, security changeset reviewer (finding 2).
 
-## Task: Define what belongs in a reviewer changeset, and implement the definition
+## Task: Recorded permissions: validate says ceiling, cwf-manage-fix-security TC-8 says floor
 
-### Task-Type: feature
+### Task-Type: bugfix
 ### Priority: High
-### Identified in: Task 251
+### Identified in: Task 252 f-implementation-exec (security changeset reviewer)
 
-CwF has never defined what belongs in a reviewer's changeset. It has accreted four
-mechanisms that each remove or discount *something*, none of which was derived from a stated
-rule, and the gaps between them are where the cost sits:
+`t/cwf-manage-fix-security.t` TC-8 asserts recorded permissions as a **floor** — its
+assertion text is literally "perms satisfy recorded floor 0444" — while `cwf-manage
+validate` treats them as a **ceiling** (Task 170: a file is flagged only when it is *more*
+permissive than recorded, and `fix-security` clamps with `actual & recorded`, never raising
+a bit).
 
-1. `security.review.max-lines-exclude-paths` — discounts the **production line count** only.
-   Removes nothing from the diff the reviewer reads.
-2. The `directory-structure.base-path` markdown discount (Task 223) — same: a counting rule,
-   not a membership rule.
-3. The over-cap doc split — changes *which* artefact is handed over, on a breach only.
-4. The Task 244 reduction — the only mechanism that removes content, and it applies solely to
-   the `[a-j]-*.md` wf-file slice returned by `wf_candidates`.
+The two therefore disagree about the same manifest field. A file at `0400` against a
+recorded `0444` is **compliant** to `validate`, **refused** by `fix-security`, and a **test
+failure** to TC-8. That is the exact state eight `.claude/agents/cwf-*.md` files were found
+in during Task 252, dating from 22 Aug and predating that task entirely.
 
-Everything outside that slice is in the changeset unconditionally, because
-`@included = tracked changes + untracked` and nothing else filters it.
+Task 252 resolved it by widening the eight files to their recorded value, which cleared the
+test but is the wrong direction on principle: these are agent instruction surfaces, the
+class most deserving of least privilege, and the security changeset reviewer flagged the
+widening as an inversion of the fix-on-sight convention. It also produces **no diff line**
+— git records only `100644` vs `100755` — so the change is invisible to every changeset,
+to `git log -p`, and to any future audit.
 
-## The measurement that forces this
+**Decide which semantics the manifest field has, then make both tools agree.** The
+project's stated position (`.cwf/docs/conventions/hash-updates.md`, "Recorded permissions
+are a ceiling") says ceiling, in which case TC-8 is the defect and should construct its own
+fixture modes rather than asserting a floor against the live tree. If the intent is
+genuinely a floor for some classes, that has to be a recorded per-entry property rather
+than an assertion in one test.
 
-Task 251 shipped preserved plan-review reports under
-`implementation-guide/<task-dir>/plan-reviews/`. They are not wf files, so the reduction
-never sees them. Measured on Task 251's own changesets:
+Until then, any narrowing drift on a manifest path presents as a red test with a fix that
+widens permissions — which is the shape most likely to be applied without argument.
 
-- 111,274 bytes of preserved report in **each** exec docs changeset (the changeset is
-  anchored at the task baseline, so every report written in the task appears in every
-  later exec changeset).
-- 7 reviewer-events read it that task (5 on implementation-exec, 2 on testing-exec).
-- 778,918 bytes read => **~195,000 tokens per task**.
-- The FR5 chained read — a reviewer reading its predecessor's report, which is the entire
-  purpose of preserving them — accounts for ~27,000 tokens.
+**Identified in**: Task 252 f-implementation-exec, security changeset reviewer (finding 2).
 
-So roughly **seven times more of this content is read by reviewers with no use for it than
-by the one consumer that does**. It never trips the size gate, because
-`implementation-guide/**` is discounted from the production count. It is simply read, every
-time, by everyone.
+## Task: wf-phase Applies-to glob does not match the step files its Applies-when names
 
-Excluding the subtree would cut ~91% of the feature's running cost (309k -> 27k tokens per
-task). Task 251 filed that as a Medium tidiness item ("reviewers reviewing review reports")
-because it measured what the feature *writes* and never measured what it causes to be
-*read*.
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 252 f-implementation-exec (misalignment changeset reviewer)
 
-This is not a Task-251-specific problem. Task 245 measured the same shape from the other
-end: **~60% of an exec changeset carrying no review surface** — 315 of 524 added lines were
-pristine template stubs and plan files a reviewer had already read three times.
+`.cwf/docs/abstractions/wf-phase.md:5-6` declares:
 
-## Part 1 — define it
+    - **Applies-to**: .claude/skills/cwf-*/**, .cwf/docs/workflow/**, .cwf/templates/**
+    - **Applies-when**: a change adds or alters a workflow phase, the skill that drives one,
+      or the step file one produces.
 
-Write the rule down before writing code. A file belongs in a given reviewer's changeset when
-all three hold:
+The **Applies-when** condition names "the step file one produces". The **Applies-to** glob
+does not match where those files live (`implementation-guide/<task-dir>/<letter>-*.md`), so
+the two disagree about the entry's own scope.
 
-- **authored** — this task created or altered it, as opposed to instantiating it from a
-  template;
-- **has a surface for that lens** — the reviewer can say something about it;
-- **not already reviewed by that same lens** — at a point that still corresponds to the
-  bytes now present.
+`.cwf/docs/skills/alignment-review.md` § "Index entry" states the superset test the glob
+must pass — it "must match every file in which this convention could be violated… if you
+cannot state such a glob, omit the field" — and warns that a too-narrow glob fails
+**silently and permanently**. This is an instance: in Task 252's implementation-exec
+review, the artefact was 100% wf step files and `alignment-resolve` reported `filtered: 9`
+including `wf-phase`, so the entry most on-point for what was under review was withheld
+from the reviewer that needed it. `central-template-pool` and
+`structural-map-context-inheritance` are filtered for the same reason.
 
-Three axes are currently conflated and the definition must separate them:
+The failure is invisible from either side: the entry looks correctly scoped, and the
+reviewer sees no indication that an applicable entry was withheld rather than absent.
 
-- **production vs doc** — today a *counting* concern (the cap), used as a proxy for a
-  *membership* concern. Say which it is.
-- **reviewed vs unreviewed** — the Task 244 reduction's axis, and the only one with an
-  implementation.
-- **authored vs instantiated** — has no mechanism at all. Task 245's 315 lines and Task
-  251's later-lettered template stubs both live here.
+**Fix**: widen the three globs to cover the step files, or drop the "or the step file one
+produces" clause from **Applies-when** so the two halves agree. Prefer the first — the
+clause is describing real applicability. Then re-check the other abstraction and convention
+entries for the same shape, since a glob that omits `implementation-guide/` is the natural
+mistake for a rule written about `.cwf/`.
 
-And decide the per-reviewer question explicitly: the doc/code split is already a crude
-per-lens scoping, applied only on a cap breach. Either membership is per-lens or it is not;
-say which, and say why.
+**Identified in**: Task 252 f-implementation-exec, misalignment changeset reviewer
+(finding 3).
 
-The definition lands in `.cwf/docs/skills/security-review.md` alongside § "Changeset
-coverage", which is where a reader already goes for this.
+## Task: A script-hashes.json entry deletion must cite the file's removal in the same commit
 
-## Part 2 — implement it
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 252 f-implementation-exec (security changeset reviewer)
 
-Implementation is in `security-review-changeset` and `CWF::ChangesetReduction`. Both are
-hash-registered; the change needs the digest refresh and tests in `t/` in the same commit.
+Deleting an entry from `.cwf/security/script-hashes.json` is the one manifest edit whose
+successful outcome is **indistinguishable from suppressing a real integrity failure**.
 
-Non-negotiable, because it is the existing contract: **every omission is declared in-band**
-in the `# changeset-reduction:` block. Content may be removed from a reviewer's changeset;
-it may never be removed silently. A reviewer must always be able to see that something was
-withheld and what.
+Both shapes produce the same observable: `cwf-manage validate` goes from red to green, and
+the commit message can say anything. In the legitimate shape the file is genuinely gone and
+the removal is in the same diff. In the illegitimate shape the file is still there, altered,
+and its entry was removed to stop `validate` noticing.
 
-## Part 3 — measure it again
+`hash-updates.md` § "What NOT to build" already forbids tooling that silences `validate`
+without surfacing first, and names `recompute-hashes`, an auto-update hook, `validate --fix`
+and `validate --ignore` explicitly. A hand deletion of an entry is the same effect reached
+without any new tooling, and it is currently unaddressed — `cwf-manage` has no deregister
+subcommand, so a hand edit is the *only* way to do it legitimately.
 
-Re-run the Task 251 measurement after implementation and record the number. The method is in
-Task 251's `g-testing-exec.md` § TC13 and the scratch scripts it names: attribute changeset
-bytes per source file, multiply by the reviewer-event count for the phase.
+**Add a rule**: a `script-hashes.json` entry may be removed only in a commit that also
+deletes the path it names, and the commit message must say so. That makes the legitimate
+shape self-evidencing in the diff and leaves the illegitimate one with nothing to hide
+behind — the entry vanishes while the file it named is still in the tree, which is now a
+statable violation rather than a silent green.
 
-## Retires
+Worth pairing with a `plan-mechanical-check` or `validate` assertion: no path that
+*disappeared* from the manifest between two commits may still exist in the tree at the
+later one. That is mechanically checkable from git alone and needs no new trust surface.
 
-These are the same problem seen from different sides and are closed by this work:
+Task 252 performed exactly this edit legitimately (deleting `CWF::ChangesetReduction`), and
+recorded "validate stayed green" as evidence the change was correct — which is the sentence
+that shows why the shape needs a rule: it is equally true of the other case.
 
-- "Exclude unstarted later-lettered wf files from the exec changeset" (Medium, Task 251) —
-  the complementary array slice; the status predicate already exists twice over.
-- "Move the preserved-report write into plan-mechanical-check, and exclude review reports
-  from doc review" (Medium) — the **exclusion half only**. The move-into-a-helper half is a
-  different subject and stays.
-- "Exec changesets supply template stubs and already-reviewed plan files" (Medium, Task 245)
-  — the 60% measurement, and the `authored vs instantiated` axis above.
+**Identified in**: Task 252 f-implementation-exec, security changeset reviewer (finding 7).
 
-## Explicitly NOT retired, and why
+## Task: Once a task breaches the review cap it breaches in every later phase, and the code is never reviewed
 
-"Bind changeset reduction to reviewed CONTENT, not to a commit count" (Low, Task 244) is the
-**inverse** direction — content wrongly *omitted* (under-supply, a review-evasion shape),
-where this entry is content wrongly *supplied* (over-supply, a cost shape). Same module,
-opposite failure. Task 245's entry already warns against merging the two without noticing
-that. Do not merge them. The new definition must be consistent with it: a membership rule
-that removes more content raises the stakes on the omission mechanism being sound.
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 252 g-testing-exec (security changeset reviewer)
 
-"Changeset review verdicts carry no information: 42 of 42 are findings" is a **beneficiary**,
-not a duplicate. Part of why the verdict says nothing is that the reviewer is asked "is
-anything at all improvable here?" over an artefact that is ~87% prose it cannot act on. A
-membership rule is the upstream half of that entry.
+Once a task's changeset breaches the production cap, **it breaches in every subsequent
+phase, and the code it defers is never reviewed by any phase of that task.**
 
-## Do not defer any part of this
+The mechanism is a consequence of two rules that are individually correct:
 
-This entry exists because the work was deferred three times already, in three different
-tasks, each time by someone who had the evidence in front of them.
+- `CWF::TaskState::review_complete` reads `deferred` as non-terminal, so the review anchor
+  does **not** advance past a phase whose code review was deferred. That is right — it keeps
+  the unreviewed code inside the next window rather than dropping it.
+- The next phase therefore inherits the same anchor, so its window contains the previous
+  phase's production lines **plus its own**, and breaches again by a larger margin.
 
-- **It is not closed by writing the definition.** Part 1 without Part 2 is a document
-  describing behaviour the code does not have — which is the state this entry is complaining
-  about.
-- **It is not closed by an assertion of improvement.** Part 3 is a number or it is not done.
-- **No part on the scope list may be split into a follow-up entry.** If the scope genuinely
-  has to shrink, that is a question put to the owner and answered by the owner — not a
-  decision recorded as "deferred to entry N". "Recorded as a follow-up" is an answer, not a
-  question, and it is how this became a three-task-old problem.
-- **Do not close it by re-rating, re-recording, or re-describing it.** A better-written
-  deferral is still a deferral.
-- **Do not close it by raising the cap**, or by adding another discount that changes a count
-  without changing what a reviewer reads. Three of the four existing mechanisms already do
-  that; a fourth is not progress.
+Task 252 is the worked example: `f-implementation-exec` recorded
+`cap exceeded: 2987 production lines > 1000`; `g-testing-exec` inherited the anchor and
+measured 3182. `h-`, `i-` and `j-` would each be larger again.
 
-**Identified in**: Task 251, after the owner asked what the preserved reports cost in tokens
-per task rather than in bytes on disk. The measurement had been available throughout the
-task and was not taken.
+`.cwf/docs/skills/security-review.md` § "Deferred code review (over-cap)" states the remedy:
+*"split the task into a smaller changeset (the code is reviewed once under the cap), not
+raise the cap to make the signal disappear."* That is correct as a rule and **has no
+realisation inside a task already past implementation** — there is no supported way to split
+a task retroactively, and every later phase only makes the breach larger. The practical
+outcome is that the code ships unreviewed while each phase dutifully records that review was
+deferred, which reads as diligence.
+
+Options worth weighing, none obviously right:
+
+- a **scoped re-review** of the code half against a narrower pathspec, run once, recorded as
+  its own section — reviews the code without raising the cap or splitting the task;
+- an explicit **owner acceptance** recorded at `h-`, so "the code was never reviewed" is a
+  decision someone made rather than an emergent property;
+- allowing the **anchor to advance on an accepted deferral**, so later phases stop
+  re-shipping the same code — narrower, and therefore needs the acceptance above first;
+- **detecting the second breach** and refusing to proceed, forcing the question at `g-`
+  rather than at `j-`.
+
+Related: `security-review-classify` has no line shape for the deferral. `deferred` is a
+skill-authored State, not a classifier token, so nothing deterministic distinguishes
+"docs-only because the cap fired" from "a changeset that happened to contain only docs" —
+only the helper's exit 2 does, and that is consumed by the SKILL and then re-expressed as
+model-written prose. A `deferred-code:` line in discovery mode would close that. Task 252
+added an in-band `# deferred-code` record to the docs artefact, which is the disclosure half;
+the classifier half is still open.
+
+**Identified in**: Task 252 g-testing-exec, security changeset reviewer (findings 1 and 2).
+
+## Task: An NFR may constrain the running system, not the size or shape of the artefact implementing it
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 252 g-testing-exec NFT1 failure, root-caused with the owner
+
+`cwf-requirements-plan`'s Scope & Boundaries says **"Not this step: Design decisions"** and
+**"Avoid: Implementation approaches, code structure, deployment details"**. That is correct
+but too coarse to apply to a non-functional requirement, because maintainability NFRs
+legitimately talk about code — "the helper stays comprehensible", "no new module without a
+stated owner" — and an author with a code-shaped NFR has no rule telling them which side of
+the line they are on.
+
+**The missing rule, stated so it is enforceable**: an NFR may constrain properties of the
+**running system**; it may not constrain the **size or shape of the artefact that implements
+it**. Latency, memory, failure direction, and blast radius are the system. Net line count,
+file count, module count and "does component X grow" are the artefact, and every one of them
+pre-empts a design decision that has not been made yet.
+
+### The worked example, from Task 252
+`b-requirements-plan.md` § NFR3 (Maintainability) contained:
+
+> Net code shrinks, sized honestly: ~220 lines of reduction ladder and one unbounded
+> per-candidate `git log` go; ~70 lines of `$SAFE_PATH`/`render_block` relocate rather than
+> disappear. **A design that grew the helper overall would indicate the window fix was not
+> actually made.**
+
+That final sentence is a design-review heuristic, written one phase before the design
+existed. `c-design-plan.md` § D1.3 then chose write-time completeness evaluation over
+read-time — a choice whose entire trade-off is *where the code lives* — and the resulting
+implementation added ~345 lines of executable code net. The task deleted one mechanism and
+added six.
+
+The gate fired at `g-testing-exec` as `NFT1 — FAIL`, on a criterion the design had ruled out
+two phases earlier. The code was correct; the criterion was wrong.
+
+### Three contributors, and a fix for only the first would miss the other two
+1. **The boundary breach.** NFR3 pre-committed to a solution property before the solution
+   existed. This is what the new rule above addresses. (NFR3's first bullet crosses the same
+   line separately — "Ordering: doc → tests → code" is work sequencing, which belongs in
+   `d-`.)
+
+2. **Lossy restatement across phases.** `b-` sized the claim (~220 lines of ladder) and
+   framed it diagnostically ("would indicate the window fix was not made").
+   `d-` § "Validation criteria" compressed it to "net line count falls; the helper does not
+   grow overall". `e-` NFT1 compressed it again to a bare inequality. By the time it was a
+   gate, the reasoning that would have exposed the conflict had been dropped. A criterion
+   restated without its sizing is a different criterion.
+
+3. **A design that describes an addition as a relocation.** `c-` D1.3 says the completeness
+   logic "moves rather than disappears" — but it was moving between two *candidate* designs,
+   neither of which existed. Nothing was relocated; ~143 lines were added. That framing is
+   what let a net-new mechanism fail to register against a shrink requirement.
+
+The five-lens plan review ran over `c-` and none of the five reported D1.3 contradicting
+NFR3, so the gate that should have caught this exists and missed it.
+
+### Why this is worth fixing rather than noting
+The failure mode that occurred is benign — a false gate failure, surfaced and adjudicated.
+The failure mode it risks is not: an author who *believes* the criterion will compress a
+design to satisfy it, choosing a worse design to make a line count fall. That is the
+direction worth guarding, and it is invisible once it happens, because the artefact then
+looks like it met its requirement.
+
+### Suggested scope
+- Add the system-vs-artefact rule to `cwf-requirements-plan`'s Scope & Boundaries, and to
+  `~/.claude/docs/writing-good-requirements.md` if that is the shared home.
+- Consider whether the plan-review misalignment lens should be asked, at `c-`, whether any
+  design decision contradicts a stated NFR. That is the check that would have caught this,
+  and it is cheap to state.
+- Consider whether a criterion restated in a later phase should cite its origin rather than
+  re-type it — contributor 2 is the same duplication-drift the improvements lens raised
+  twice within Task 252 for unrelated criteria.
+
+**Identified in**: Task 252 — `g-testing-exec` NFT1 failure, root-caused with the owner.
+
+## Task: backlog-manager add accepts a body that breaks the live round-trip test
+
+### Task-Type: bugfix
+### Priority: Medium
+
+`backlog-manager add --body-file` writes the supplied body through verbatim. If that body
+uses a `### Subsection` heading followed by a blank line — the ordinary way anyone writes
+Markdown — the resulting BACKLOG.md is **not** what `CWF::Backlog::serialize_tree` would
+emit, because `_serialize_entry` writes a subsection as `### Name\n` with the body's leading
+blanks trimmed. `t/backlog-roundtrip-live.t` then fails on the live file.
+
+The failure surfaces at the next full `prove -r t/`, not at `add` time, and it names
+`byte-identical round-trip` rather than the entry that caused it. The entry was accepted;
+the gate that rejects it runs somewhere else, later, and points elsewhere.
+
+### The two candidate fixes
+1. **Canonicalise on `add`** — run the body through the same trim the serializer applies, so
+   what lands is what a round-trip produces. Consistent with `trim_blank_lines` already being
+   public "so the helper script can use it from `cmd_add`" (`Backlog.pm:203-206`) — the hook
+   exists and is applied to entry-level body only, not to subsection bodies.
+2. **Reject on `add`** — refuse a body whose round-trip is not byte-identical, and say which
+   line. Stricter, but it puts the diagnosis at the point of the mistake.
+
+(1) is the smaller change and does not make a correct-looking body an error. Weigh whether
+silently rewriting a supplied body is acceptable — a `--body-file` caller may reasonably
+expect verbatim.
+
+### A second, separate disagreement found alongside it
+With the live file round-tripping byte-identically, `backlog-manager normalise --dry-run`
+still reports `would normalise 198 entries (393381 -> 391876 bytes)`. Two code paths in the
+same module disagree about what canonical means, by ~1.5 KB. Whichever is right, one of them
+is wrong, and `normalise` is documented as "idempotent: a re-run on canonical files writes
+nothing" — which is not what it reports here. Establish which path is authoritative before
+fixing either; do not run `normalise` to make the message go away.
+
+**Identified in**: Task 252 — `h-rollout` pre-deployment `prove -r t/`, on an entry added by
+this task.
+
+## Task: Permission floor-vs-ceiling: five duplicate entries, and TC-8 is green for environmental reasons
+
+### Task-Type: bugfix
+### Priority: High
+### Status: Follow-up from Task 252
+### Identified in: Task 252 retrospective (j-retrospective.md)
+
+Six active BACKLOG entries describe the same defect from slightly different angles:
+
+- "fix-security TC-8 asserts a 0444 floor that contradicts the recorded-perms ceiling model"
+- "Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling"
+- "cwf-manage-fix-security.t TC-8 asserts a permissions floor against ceiling semantics"
+- "Recorded permissions: validate says ceiling, cwf-manage-fix-security TC-8 says floor"
+- "Close the permission-model contradiction once and for all: ceiling semantics consistent
+  across validate, fix-security, the suite and git checkout"
+- "validate cannot see under-permissive drift (ceiling model has no floor)"
+
+The last is genuinely a different question — whether a ceiling model *should* have a floor —
+and may be worth keeping separate. The other five are one item written five times, and the
+fifth's title says so.
+
+### The part that makes this urgent rather than tidy
+`t/cwf-manage-fix-security.t` TC-8 is **green as of Task 252**, and it is green for an
+environmental reason, not because anything was fixed. The assertion is still a floor:
+
+```perl
+my $floor = oct($entry->{permissions});
+is(file_perms($dst) & $floor, $floor, "... satisfy recorded floor ...");
+```
+
+It passes only because all ten `.claude/agents/*.md` currently sit at exactly `0444` — which
+they do because Task 252 raised eight of them from `0400`, an inversion the security reviewer
+correctly flagged at the time (`0400` is compliant under ceiling semantics, and
+`fix-security` refused to touch it because it only clears bits). Git tracks only the exec bit,
+so a fresh checkout under a restrictive umask lands them at `0400` and TC-8 goes red again.
+
+**A green test standing in for an unresolved contradiction is worse than a red one.** Anyone
+reading `prove -r t/` today concludes the permission model is consistent. It is not.
+
+### Scope
+- Establish which semantic is authoritative — `validate` and `fix-security` both implement a
+  ceiling, so the test is the odd one out.
+- Change TC-8 to assert the ceiling (`file_perms($dst) & ~$recorded == 0`), or state why a
+  floor is wanted at the fixture boundary specifically.
+- Retire the four duplicate entries against whichever survives, and decide separately whether
+  the under-permissive-drift entry stays.
+- Do **not** close it by `chmod`-ing files up, and do **not** close it by requiring a umask.
+  Both fix the symptom by loosening the environment.
+
+**Identified in**: Task 252 retrospective (j-retrospective.md).
+
+## Task: Consolidate the five wf-layout derivations in security-review-changeset
+
+### Task-Type: chore
+### Priority: Low
+### Status: Follow-up from Task 252
+### Identified in: Task 252 g-testing-exec.md; carried forward at retrospective
+
+`security-review-changeset` derives the task's wf-file layout in five places. Each call site
+recomputes the same thing — the ordered `[a-j]-*.md` set for the task, and the index of the
+current `--wf-step` within it — from `expected_files()` and the task directory:
+
+- `resolve_wf_step_file`
+- `later_or_current_wf_files`
+- `earlier_wf_files`
+- `derived_stub_rules`
+- the floor's set-membership check
+
+Roughly 26 lines, and five independent chances for the letter arithmetic to disagree with
+itself. The two-part freshness guard depends on `later_or_current_wf_files` and
+`earlier_wf_files` partitioning the same set consistently; nothing enforces that they do
+beyond both being written from the same idea.
+
+A single `wf_layout` returning the ordered set plus the current index, called five times,
+removes the duplication and makes the partition an invariant of one function rather than a
+coincidence between two.
+
+### Why it was not taken in Task 252
+It is a refactor of code that **no reviewer read** — both of Task 252's exec phases breached
+the changeset cap and deferred code review. Refactoring unreviewed code on the strength of
+the author's own reading was the wrong trade at that moment, and it is not urgent: the five
+derivations agree today, and 109 subtests pin the behaviour they produce.
+
+Take it *after* the over-cap deferral entry, so the change lands in a changeset a reviewer
+can actually read.
+
+**Identified in**: Task 252 — `g-testing-exec`, recorded as a follow-up; carried forward at
+the Task 252 retrospective.

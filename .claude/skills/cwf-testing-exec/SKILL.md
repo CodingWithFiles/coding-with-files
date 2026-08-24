@@ -59,7 +59,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
    ```
    .cwf/scripts/command-helpers/security-review-changeset --wf-step=testing-exec
    ```
-   Capture stdout/stderr/exit. It writes the full diff to a `.out` file per § "Changeset coverage" and prints `security-review-changeset: wrote <N> lines to <abs-path>`. Branch on the **exit code first**, then the count, to decide the **Security verdict-or-agent**:
+   Capture stdout/stderr/exit. It writes the full diff to a `.out` file per § "Changeset coverage" and prints `security-review-changeset: wrote <N> lines to <abs-path>`. **`<N>` is the diff body, not the file**: every artefact now opens with the always-emitted `# changeset-context:` block, so `count 0` on a non-empty file is the *empty changeset* signal, exactly as before — take the count from this line and never from the file's size. Branch on the **exit code first**, then the count, to decide the **Security verdict-or-agent**:
    - **exit 0, count > 0**: a security agent will be launched in the MAP, `{changeset_file}` = the `<abs-path>`.
    - **exit 0, count 0**: record `## Security Review` `no findings` (`no findings: empty changeset`); no security agent.
    - **exit 0 but no parseable confirmation line**: record `## Security Review` `error` (`error: changeset helper produced no parseable confirmation line`); no security agent.
@@ -125,7 +125,9 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 
 **A non-zero exit stops the line**: exit 1 is a usage error (bad or absent `--expect`), not "no reports found". Fix the invocation and re-run; never proceed as though the reviewers were clean.
 
-**Catch-all — a launched reviewer in neither list is `error`.** The two rules above cover the two line shapes the helper emits. A reviewer you launched that appears in *neither* — no `<reviewer>:` line and no `missing:` line — has no disposition at all, which can happen if stdout was truncated or its name was left out of `--expect`. Record it `**State**: error`, never `no findings`. Absence of evidence is never evidence of a clean review.
+**A third line shape: `changeset-context: present | absent | unreadable`.** It is **not** a reviewer, maps to no review section, and must never be recorded as one — it reports whether the changeset carried its own disclosure block. Act on it per `.cwf/docs/skills/security-review.md` § "When the block is absent": `absent` means the reviewers saw a changeset with no record of what it left out, so obtain that another way or record it as unobtained — never read it as a clean review.
+
+**Catch-all — a launched reviewer in neither list is `error`.** The three rules above cover the three line shapes the helper emits. A reviewer you launched that appears in *neither* — no `<reviewer>:` line and no `missing:` line — has no disposition at all, which can happen if stdout was truncated or its name was left out of `--expect`. Record it `**State**: error`, never `no findings`. Absence of evidence is never evidence of a clean review.
 
 **When a reviewer is `capture-absent`, or `error` for no reason you can see in its report, read the capture diagnostics** — `.cwf/changeset-review-capture.log`, the last few lines. The hook writes one line for every skipped, refused or failed capture, naming the cause. That log is the only record of why a capture did not happen; without reading it, a degraded run looks identical to a quiet one.
 
