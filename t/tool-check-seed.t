@@ -210,4 +210,64 @@ subtest 'TC-S9: broken user-global settings -> off still exits 0 and writes' => 
     like($o, qr/effective active:/i, 'the state echo line was still printed');
 };
 
+# ----- Task 253: seed-agent-scope, and why it is create-once ----------------
+#
+# The permitted set is an ALLOWLIST. `merge_seed` skips present ids and appends
+# absent ones, so a permit the operator DELETED would be silently re-added by
+# the next upgrade — and deletion is the security-preserving edit here, so that
+# asymmetry runs the unsafe way. `seed-agent-scope` therefore does not merge at
+# all; it refuses.
+#
+# The durability property is what a- criterion 5 rests on ("their change
+# survives a CwF upgrade"), and without a test it rests on the helper's prose.
+subtest 'TC-A1: seed-agent-scope writes the user-global layer, once' => sub {
+    plan tests => 6;
+    my ($tmp, $h) = mkrepo();
+    my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
+
+    my ($e1, $o1) = run_seed($tmp, $h, 'seed-agent-scope');
+    is($e1, 0, 'first seed exits 0');
+    ok(-f $path, 'writes the USER-GLOBAL layer');
+    # The repo-side path is the CHECKED-IN provenance, which may only narrow —
+    # seeding there would intersect against an empty trusted merge and yield
+    # nothing. Assert it is untouched, or a later "tidy-up" moves it.
+    ok(!-e "$tmp/.cwf/tool-check/agent-scope/settings.json",
+       'and NOT the repo-side checked-in path, which could only narrow');
+
+    my $decoded = read_json($path);
+    is(ref $decoded->{rules}, 'ARRAY', 'the file carries a rules array');
+    # `activation` is written explicitly so the documented recovery ("set it to
+    # off") has a key already present to edit rather than one to know about.
+    is($decoded->{activation}, 'enforce', 'and an explicit activation');
+
+    # 0600: this file is the SOLE authority that can widen a bounded agent's
+    # Bash, and it is invisible to `cwf-manage validate`, which is
+    # allowlist-based and checks only recorded paths.
+    my $mode = (stat $path)[2] & 07777;
+    is(sprintf('%04o', $mode), '0600', 'written at 0600 — least privilege on the widening authority');
+};
+
+subtest 'TC-A2: a DELETED permit stays deleted across a re-seed' => sub {
+    plan tests => 4;
+    my ($tmp, $h) = mkrepo();
+    my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
+    run_seed($tmp, $h, 'seed-agent-scope');
+
+    # The operator removes a permit they do not want, and edits the file — the
+    # documented way to narrow the set.
+    my $d = read_json($path);
+    my $before = scalar @{ $d->{rules} };
+    ok($before > 1, 'more than one permit to start with') or return;
+    shift @{ $d->{rules} };
+    write_json($path, $d);
+
+    my ($e2, undef, $err2) = run_seed($tmp, $h, 'seed-agent-scope');
+    isnt($e2, 0, 're-seeding REFUSES rather than merging');
+    like($err2, qr/already exists/, 'and says why');
+
+    my $after = read_json($path);
+    is(scalar @{ $after->{rules} }, $before - 1,
+       'the deleted permit is NOT resurrected');
+};
+
 done_testing();

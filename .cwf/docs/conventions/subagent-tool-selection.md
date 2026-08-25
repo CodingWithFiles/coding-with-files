@@ -57,6 +57,33 @@ tools — Glob → Read, or Grep → Read with offset. Don't reproduce
 search-then-extract inside a single Bash pipeline; the built-ins already
 report locations the next tool can consume.
 
+### Tiers 3–5 under a bounded Bash
+
+The ladder above positively sanctions tiers 3, 4 and 5. For an agent whose
+Bash is **bounded** — judged against the `agent-scope` read-only allowlist —
+that sanction does not hold, and saying so is the point of this paragraph:
+a reviewer told tier 5 exists and then denied it reads the denial as a bug,
+files it as one, and the control loses credibility for a reason that is
+documentation rather than design.
+
+- **Tier 5 is structurally unreachable.** The bound refuses any command
+  carrying shell composition, substitution or redirection before consulting
+  the allowlist at all, so `find … -exec …`, multi-stage pipelines and
+  `xargs` cannot be admitted by any entry. No permit can be written that
+  would allow them.
+- **Tiers 3 and 4 are reachable only by enumeration.** `rg`, `grep`, `sed`,
+  `awk`, `cat`, `head` and `tail` are admitted only if someone has written a
+  permit for that specific command shape. None is in the shipped set.
+
+Extend tier 2's own logic to cover this: for a bounded agent, `Read` and
+`Grep` are **the primary and correct path, not a degraded fallback** — the
+same sentence that already applies to an agent granted no Bash at all. A
+refusal is the control working. What a bounded agent owes when it cannot
+perform a check is stated once in
+`.cwf/docs/skills/cwf-agent-shared-rules.md` § "A check you could not perform" —
+report `state: error`, name the capability you needed, and never fall back to a
+read you did not perform.
+
 ## Reading part of a file, not the whole of it
 
 The tiers above say *which* tool. This says *how much*. An instruction that tells an

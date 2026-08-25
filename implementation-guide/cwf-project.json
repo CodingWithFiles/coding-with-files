@@ -41,6 +41,9 @@
         "cap" : [
           "t/**",
           "implementation-guide/**"
+        ],
+        "review" : [
+          "implementation-guide/**/plan-reviews/**"
         ]
       }
     },
@@ -102,7 +105,7 @@
     ]
   },
   "versioning" : {
-    "last_released" : "v1.1.252",
+    "last_released" : "v1.1.253",
     "major_minor" : "v1.1"
   },
   "wf_step_config" : {

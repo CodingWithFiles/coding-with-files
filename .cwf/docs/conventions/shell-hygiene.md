@@ -21,6 +21,14 @@ that already cover the rest rather than restating them.
   `python -c '…'` to the Bash tool. Write the script to this task's scratch
   directory (`.cwf/docs/conventions/tmp-paths.md`) with the Write tool, then run
   it from there. Inline programs trip permission prompts and are unreviewable.
+
+  **This does not apply to an agent whose Bash is bounded** (`agent-scope`). That
+  route requires writing a file and then executing it, and a bounded agent holds
+  no write tool and no permit for an arbitrary executable — so instructing it to
+  "write a script to scratch and run it" is instructing it to do something it
+  cannot do. A bounded agent uses `Read`/`Grep` and the permits it has; see
+  `.cwf/docs/conventions/subagent-tool-selection.md` § "Tiers 3" — what a bounded
+  Bash can and cannot reach.
 - **`chmod +x && ./script`, not `perl script` / `bash script`.** Once a script
   is on disk, make it executable and run it directly — the shebang selects the
   interpreter. Invoking the interpreter by name is a compile-then-run Windows

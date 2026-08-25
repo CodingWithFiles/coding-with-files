@@ -86,7 +86,7 @@ sub payload {
 
 my $SED_RULE = { id => 'sed', regex => 'sed\s+-n',
                  guidance => 'Use Read with offset/limit, not `sed -n`.' };
-my $ALLOW_LS = { id => 'allow-ls', regex => '\Als\b', guidance => 'listing is allowed' };
+my $ALLOW_LS = { id => 'allow-ls', regex => 'ls[^\n\r]*+', guidance => 'listing is allowed' };
 
 # Enable agent-scope from a TRUSTED (project-local) layer with a narrow
 # allowlist. Only `ls ...` is permitted; everything else is denied on non-match.
@@ -271,17 +271,26 @@ subtest 'TC-21: every malformed input shape allows' => sub {
 subtest 'TC-S2: checked-in activation clamps to observe and cannot set off' => sub {
     plan tests => 3;
 
-    # (a) checked-in tries `enforce` -> clamped to `observe` -> evaluates, but
-    #     downgrades its deny to abstain, so the call is allowed.
+    # (a) checked-in tries `enforce` and cannot raise the trusted layer's
+    #     `observe` — so the plugin evaluates, downgrades its deny to abstain,
+    #     and the call is allowed.
     #     The RULES come from the trusted layer (a checked-in layer can only
     #     narrow, so a checked-in-only allowlist is empty and would abstain for
     #     an unrelated reason — that would not test the clamp).
+    #
+    #     THE TRUSTED LAYER MUST SAY `observe` EXPLICITLY (Task 253). It used to
+    #     say nothing, and the clamp was observable against a plugin defaulting
+    #     to `off`. ACTIVATION_DEFAULT is now `enforce`, which already exceeds
+    #     the checked-in cap, so an absent trusted key would leave the deny
+    #     standing and this subtest would be asserting the default rather than
+    #     the clamp. Pinning `observe` keeps the trust asymmetry under test.
     my ($tmp, $hook) = mkrepo();
-    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json", [$ALLOW_LS]);
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
+                [$ALLOW_LS], activation => 'observe');
     write_layer("$tmp/.cwf/tool-check/agent-scope/settings.json",
                 [$ALLOW_LS], activation => 'enforce');
     my (undef, $o) = run_hook($tmp, $hook, payload(command => "curl x", session_id => "s2a", agent => 1));
-    is($o, '', 'a checked-in `enforce` cannot deny — it clamps to observe');
+    is($o, '', 'a checked-in `enforce` cannot raise a trusted `observe`');
 
     # (b) the observe downgrade is RECORDED, so the operator can see what it
     #     would have blocked. The record must carry no command text.
@@ -333,6 +342,128 @@ subtest '--check: per-plugin dispositions, activation source, empty-allowlist fl
     like($o, qr/EMPTY allowlist/, 'flags active-with-empty-allowlist');
 };
 
+# ----- Task 253: the diagnostic is the ONLY detector this plugin has ---------
+#
+# The operative permitted set lives in an untracked, unrecorded file that
+# `cwf-manage validate` cannot see (it is allowlist-based and checks only
+# recorded paths). So every property below is a compensating control, not a
+# convenience, and each is asserted rather than assumed.
+#
+# TC-D1's constraint binds HERE: these assertions are made by a test harness
+# reading the output. --check's own header forbids piping it into agent context,
+# and it now carries rule text from a repo-authored layer — a test that asked an
+# agent to judge the output would violate the property it verifies.
+subtest 'TC-D2/D3/D5: --check prints pattern text, lint drops, and its warning' => sub {
+    plan tests => 6;
+    my ($tmp, $hook) = mkrepo();
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json", [
+        $ALLOW_LS,
+        # Fails L4 (\s), so it must be dropped AND reported.
+        { id => 'broken', regex => 'ls\s++', guidance => 'g' },
+    ], activation => 'enforce');
+    my ($e, $o) = run_hook($tmp, $hook, '', args => '--check');
+
+    # TC-D2: the AUTHORED string, wrapped — never a stringified qr//. If this
+    # printed `(?^u:…)` the sole compensating control would be degraded.
+    like($o, qr/\\A\(\?\^aa:ls\[\^\\n\\r\]\*\+\)\\z/,
+         'TC-D2: prints the effective pattern as readable text');
+    unlike($o, qr/\(\?\^u:/, 'TC-D2: and never a stringified qr//');
+
+    # TC-D3: the drop is reported in the shape the existing checked-in-perl
+    # drop line uses, and it names the rule that was broken.
+    like($o, qr/dropped: broken \(project-local layer, failed pattern lint: L4\)/,
+         'TC-D3: a dropped entry is reported, with the rule it broke');
+
+    # TC-D5: pattern text makes this pre-declared hazard larger, so it matters
+    # more, not less.
+    like($o, qr/NEVER pipe it back into agent context/,
+         'TC-D5: the never-pipe warning survives');
+
+    like($o, qr/inert: no/, 'TC-D1: the inert line distinguishes the state');
+    is($e, 0, 'exits 0 — a dropped rule is reported, not a failure of the check');
+};
+
+subtest 'TC-D1: --check distinguishes enforce, observe, inert and not-loaded' => sub {
+    plan tests => 4;
+    my ($tmp, $hook) = mkrepo();
+
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
+                [$ALLOW_LS], activation => 'enforce');
+    my (undef, $o1) = run_hook($tmp, $hook, '', args => '--check');
+    like($o1, qr/activation: enforce/, 'enforce');
+
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
+                [$ALLOW_LS], activation => 'observe');
+    my (undef, $o2) = run_hook($tmp, $hook, '', args => '--check');
+    like($o2, qr/activation: observe/, 'observe');
+
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
+                [], activation => 'enforce');
+    my (undef, $o3) = run_hook($tmp, $hook, '', args => '--check');
+    like($o3, qr/inert: yes/, 'inert — armed with nothing to enforce');
+
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
+                [$ALLOW_LS], activation => 'off');
+    my (undef, $o4) = run_hook($tmp, $hook, '', args => '--check');
+    like($o4, qr/activation: off/, 'not loaded');
+};
+
+subtest 'TC-D4: the silently-armed upgrade population is detected' => sub {
+    plan tests => 2;
+    # ACTIVATION_DEFAULT was `off` and writing rules was explicitly NOT opting
+    # in. Any project that hand-authored agent-scope rules since Task 241
+    # without an `activation` key becomes `enforce` on a version bump — armed by
+    # an upgrade, with nothing in the project to review.
+    my ($tmp, $hook) = mkrepo();
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json", [$ALLOW_LS]);
+    my (undef, $o) = run_hook($tmp, $hook, '', args => '--check');
+    like($o, qr/UPGRADE NOTE/, 'rules present with no activation key is flagged');
+
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json",
+                [$ALLOW_LS], activation => 'enforce');
+    my (undef, $o2) = run_hook($tmp, $hook, '', args => '--check');
+    unlike($o2, qr/UPGRADE NOTE/, 'and not flagged once the key is explicit');
+};
+
+subtest 'TC-D7/D8: shadowing and stale disables are visible' => sub {
+    plan tests => 3;
+    my ($tmp, $hook) = mkrepo();
+    # TC-D7: the same id in two layers. Asserted through the EXISTING
+    # `Overridden ids` output rather than a bespoke line — with the permitted
+    # set in a real layer file, that loop already sees it, so a test expecting a
+    # new line would pin the wrong implementation.
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.json", [$ALLOW_LS]);
+    write_layer("$tmp/.cwf/tool-check/agent-scope/settings.local.json", [
+        { id => 'allow-ls', regex => 'ls[^\n\r]*+', guidance => 'shadowing copy' },
+        # TC-D8: disables an id no layer defines. It narrows nothing, and today
+        # a stale disable and a working one look identical.
+        { id => 'no-such-rule', enabled => JSON::PP::false },
+    ], activation => 'enforce');
+    my (undef, $o) = run_hook($tmp, $hook, '', args => '--check');
+
+    like($o, qr/Overridden ids.*\n(?:.*\n)*?\s+allow-ls\n/,
+         'TC-D7: a shadowed id appears under the existing Overridden heading');
+    like($o, qr/higher layer's rule BODY wins permanently/,
+         'TC-D7: with the clause saying why that matters for an ALLOW-list');
+    like($o, qr/STALE DISABLE: no-such-rule/,
+         'TC-D8: a disable naming no defined id is flagged');
+};
+
+subtest 'TC-D9: a dropped trusted layer says what the failure CAUSES' => sub {
+    plan tests => 2;
+    # The layers: block already prints `unparseable`. The state token alone does
+    # not say that the allowlist in force is now narrower than the one written.
+    my ($tmp, $hook) = mkrepo();
+    enable_agent_scope($tmp);
+    make_path("$tmp/home/.cwf/tool-check/agent-scope");
+    open(my $cf, '>:raw', "$tmp/home/.cwf/tool-check/agent-scope/settings.json") or die $!;
+    print $cf '{ not json'; close $cf;
+    my ($e, $o) = run_hook($tmp, $hook, '', args => '--check');
+    like($o, qr/TRUSTED LAYER DROPPED: user-global \(config-unparseable\)/,
+         'names the layer and the kind');
+    isnt($e, 0, 'and exits non-zero — a narrowed-by-accident allowlist is not OK');
+};
+
 # ----- TC-S5: --check never emits tool_input or payload content -------------
 subtest 'TC-S5: --check emits no tool_input and no captured payload content' => sub {
     plan tests => 2;
@@ -346,37 +477,54 @@ subtest 'TC-S5: --check emits no tool_input and no captured payload content' => 
     unlike($o, qr/tool_input/,      'the string tool_input never appears');
 };
 
-# ----- FR3: a fail-closed plugin acts on $err even when $state is usable ----
-# `load` returns ($state, $err) rather than throwing, so nothing forces the
-# caller to notice $err — and it hands back a USABLE $state alongside it. A
-# caller that used $state and dropped $err would get "completed, no match",
-# which under a fail-closed disposition is deny-becomes-allow: the exact
-# conflation FR3 exists to prevent, reintroduced one layer above where the
-# guarded region closed it. The trusted user-global layer is the unreadable
-# one here; the project-local layer still arms the plugin and yields rules, so
-# $state is genuinely truthy and only $err distinguishes the two outcomes.
-subtest 'FR3: an unparseable TRUSTED layer denies on a fail-closed plugin' => sub {
-    plan tests => 3;
+# ----- FR3: a trusted layer's FAILURE is contained to the plugin's scope ----
+# REWRITTEN (Task 253). This subtest previously asserted that an unparseable
+# trusted layer denied an ALLOWLISTED command — which was the behaviour, and was
+# a defect: the hook discards a fail-closed plugin's verdict when a layer
+# errored, so is_subagent_call's abstain never ran and one unparseable trusted
+# layer denied every Bash call in the session, the MAIN agent's included, with no
+# repeat-bypass hatch. That destroyed the narrow-scope guarantee this plugin's
+# whole no-bypass posture rests on, and the route to `unparseable` is a typo in
+# the file the documentation instructs operators to hand-author.
+#
+# FR3's actual requirement — a fail-closed plugin must not read a layer failure
+# as "completed, no match" — is still asserted, and now by the three cases that
+# distinguish containment from a blanket deny. A dropped trusted layer NARROWS:
+# every consequence falls toward the bound, and a non-permitted command still
+# denies on the ordinary path.
+subtest 'FR3: an unparseable TRUSTED layer is dropped, not escalated to a lockout' => sub {
+    plan tests => 5;
     my ($tmp, $hook) = mkrepo();
     enable_agent_scope($tmp);                       # project-local: arms + allows `ls`
     make_path("$tmp/home/.cwf/tool-check/agent-scope");
     open(my $cf, '>:raw', "$tmp/home/.cwf/tool-check/agent-scope/settings.json") or die $!;
     print $cf '{ not json'; close $cf;
 
-    # `ls` is on the allowlist, so a working agent-scope would ALLOW it. Only
-    # the load error can turn this into a deny.
+    # (a) THE MAIN AGENT IS NEVER DENIED. This is the assertion the old shape
+    #     could not make, and the one that matters: the repair path stays open.
+    my (undef, $om) = run_hook($tmp, $hook,
+        payload(command => 'curl http://x', session_id => 'fr3m'));
+    is($om, '', 'the main agent is unaffected by a broken trusted layer');
+
+    # (b) A permitted command still works — the surviving rules still match.
     my (undef, $o) = run_hook($tmp, $hook,
         payload(command => 'ls -l', session_id => 'fr3', agent => 1));
-    my $d = decision_of($o);
-    is($d->{permissionDecision}, 'deny',
-       'a trusted-layer load failure denies, despite an allowlisted command');
-    unlike($o, qr/not json/, 'the malformed layer content is never reflected back');
+    is($o, '', 'a subagent running a PERMITTED command is still allowed');
 
-    # Positive control: with the trusted layer repaired, the same command allows.
-    unlink("$tmp/home/.cwf/tool-check/agent-scope/settings.json");
-    my (undef, $o2) = run_hook($tmp, $hook,
-        payload(command => 'ls -l', session_id => 'fr3b', agent => 1));
-    is($o2, '', 'the same call allows once the trusted layer loads');
+    # (c) A non-permitted command still denies, on the ordinary allow-on-match
+    #     path, and the reason NAMES the layer that did not load — so the
+    #     narrowing is visible rather than silent.
+    my (undef, $od) = run_hook($tmp, $hook,
+        payload(command => 'curl http://x', session_id => 'fr3d', agent => 1));
+    my $d = decision_of($od);
+    is($d->{permissionDecision}, 'deny', 'a non-permitted subagent command denies');
+    like($d->{permissionDecisionReason}, qr/user-global layer did not load/,
+         'the deny names the failed layer — the allowlist in force is narrower');
+
+    # Only the fixed provenance and kind tokens are interpolated. The JSON
+    # parser's error string quotes surrounding file bytes, so it must never
+    # reach a reason that lands in LLM context.
+    unlike($od, qr/not json/, 'the malformed layer content is never reflected back');
 };
 
 # ----- a misconfigured active plugin exits non-zero -------------------------
