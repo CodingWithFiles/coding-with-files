@@ -76,7 +76,7 @@
     "skill-doc-security-review" : {
       "path" : ".cwf/docs/skills/security-review.md",
       "permissions" : "0444",
-      "sha256" : "b2f3c93c4ba4fa381dc6c715511fe9ee7e965c23daa1178b8ee29a0ebac5cf3c"
+      "sha256" : "19bf23805a23d7a4a80d5c078d58b33dd2af01e52adb43b445cbc8e848a565ae"
     },
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
@@ -374,7 +374,7 @@
     "cwf-checkpoint-commit" : {
       "path" : ".cwf/scripts/command-helpers/cwf-checkpoint-commit",
       "permissions" : "0700",
-      "sha256" : "6e0b955a29fd9a8631de0edaf27e7dca5e0c95f2b1f08d1f1c889b9e3b49220b"
+      "sha256" : "e805cb93a0943801bd4512e2fbcf017a83521445ef02346bd1e53bfdfb4bb479"
     },
     "backlog-manager" : {
       "path" : ".cwf/scripts/command-helpers/backlog-manager",

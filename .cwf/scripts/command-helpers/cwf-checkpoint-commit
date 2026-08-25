@@ -6,9 +6,10 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Basename;
 use CWF::TaskPath qw(resolve_arg);
-use CWF::TaskState qw(status_set expected_files anchor_get anchor_set review_complete);
+use CWF::TaskState qw(status_set status_get status_is_terminal
+                      expected_files anchor_get anchor_set review_complete);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
-use CWF::Common qw(find_git_root);
+use CWF::Common qw(find_git_root resolve_head_sha);
 
 my $PROG = 'cwf-checkpoint-commit';
 
@@ -46,9 +47,9 @@ if (phase_is_gated($letter)) {
     }
 }
 
-my @matches = glob("$task->{full_path}/$letter-*.md");
+my @matches = phase_files($task->{full_path}, $letter);
 unless (@matches == 1) {
-    warn "$PROG: expected 1 wf file for phase '$letter', found @{[scalar @matches]} in $task->{full_path}\n";
+    warn phase_files_problem($task->{full_path}, $letter, \@matches, '');
     exit 1;
 }
 my $wf_file = $matches[0];
@@ -80,7 +81,11 @@ if ($validate_exit != 0) {
 #
 # A commit cannot contain its own sha, so the record goes FORWARD: after
 # committing phase N, write phase N's checkpoint sha into phase N+1's file,
-# which is untracked at this moment and is committed by N+1's own checkpoint.
+# which is committed by N+1's own checkpoint. N+1's file may well be tracked
+# already — `git commit` below carries no pathspec, so it commits whatever is in
+# the index, and a task whose a-phase stages the whole template set has every
+# later file tracked from the first checkpoint. Assuming otherwise is what made
+# the original guard a no-op on every task.
 # Writing it backward into N's own file would be stale by construction, or
 # would need an amend — which produces a different sha, so the recorded value
 # would name an unreachable commit and every changeset would silently revert to
@@ -102,64 +107,173 @@ sub record_review_anchor {
     my $next = next_wf_file($task, $letter);
     return unless defined $next;    # no successor: j-, or a type whose set ends earlier
 
-    # Re-checkpointing phase N after N+1 is already committed would overwrite a
-    # TRACKED file with a LATER sha, anchoring N+1's re-review after its own
-    # content. The workflow is a non-linear state machine and this helper is
-    # re-runnable, so this is reachable rather than theoretical. Warn and leave
-    # the older, wider value.
-    # `-z` per docs/conventions/git-path-output.md, which CWF::Validate::PerlConventions
-    # enforces for every captured ls-files. Emptiness is the answer, not the paths.
-    my $tracked = capture_git('ls-files', '-z', '--', $next);
-    if (defined $tracked && length $tracked) {
-        warn "$PROG: $next is already tracked; leaving its existing review anchor\n";
+    # Two terms, because trackedness was a proxy for two different facts and was
+    # false for both: a task whose a-phase commits the whole template set has
+    # every later file tracked before it has an anchor, so the old probe refused
+    # on every phase of every task and the mechanism never once ran.
+    #
+    # Term 1 — the anchor is write-once per successor. Fails wide: a recorded
+    # value is always older than the one being offered.
+    if (defined anchor_get($next)) {
+        warn "$PROG: $next already records a review anchor; leaving it\n";
         return;
     }
 
-    my $root = find_git_root();
+    # Term 2 — an ALLOWLIST of states an anchor may be written into, tested
+    # against one source. Not "valid and not terminal": those are two sources
+    # that can disagree. status_is_valid reads the project's configured
+    # status-values map, while status_is_terminal hardcodes
+    # Finished/Cancelled/Skipped — so a consumer that renames its terminal
+    # states ("Done", "Closed") passes both tests and gets an anchor written
+    # into a phase that has in fact ended, which is the narrowing this guard
+    # exists to prevent. The mirror case is cheaper still: a project that adds
+    # a status literally named "Unknown" makes status_get's in-band not-found
+    # sentinel look like a real state.
+    #
+    # So: name the states that are safe to write into, and refuse everything
+    # else — a terminal state, the "Unknown" sentinel, a non-canonical value
+    # like "Finished (blocked on X)", and any status this helper does not
+    # recognise. A project with a legitimate extra non-terminal state loses the
+    # anchor and is TOLD why; it does not silently lose the review window.
+    my %ANCHORABLE = map { $_ => 1 }
+        ('Backlog', 'To-Do', 'In Progress', 'Blocked', 'Testing');
+
+    my $status = status_get($next);
+    unless ($ANCHORABLE{$status}) {
+        # "Terminal", not "completed" — TaskState documents the distinction
+        # (Cancelled is terminal at 0%), and the message must not teach the
+        # conflation the module warns against. Reachable rather than
+        # theoretical: the workflow is a non-linear state machine and this
+        # helper is re-runnable, so re-checkpointing phase N after N+1 has been
+        # committed is an ordinary thing to do.
+        my $why = status_is_terminal($status)
+                ? "is already a terminal phase"
+                : "has no status an anchor can be written into ('$status')";
+        warn "$PROG: $next $why; not moving its anchor\n";
+        return;
+    }
+
+    # ACCEPTED RESIDUAL — the one direction this function does not fail wide.
+    # A successor that is anchorless and non-terminal but whose AUTHORED content
+    # is already committed (the pathspec-free `git commit` above will do that to
+    # anything staged) has HEAD written into it, so its own review window starts
+    # after its own committed markdown. The bound is that markdown only: the
+    # advance to HEAD is separately gated on review_complete($wf_file), so
+    # everything else in the commit was inside this phase's reviewed window.
+    # Distinguishing a pristine stub from an authored one needs a blob
+    # comparison against the shipped template; recorded rather than built,
+    # alongside the two residuals c-design-plan.md D1 already carries.
+
+    my $root  = find_git_root();
+    my $phase = basename($wf_file);
+    my $root_cause;    # names where $sha came from, so a stalled window is visible
     my $sha;
     if (review_complete($wf_file, $root)) {
-        $sha = capture_git('rev-parse', 'HEAD');
-        chomp $sha if defined $sha;
-        undef $sha unless defined $sha && $sha =~ /\A[0-9a-f]{40}\z/;
+        # The shared resolver, not a private wrapper: it shells out, chomps and
+        # validates 40 lowercase hex exactly as this did, and carries unit
+        # coverage for the failure modes t/checkpoint-anchor.t cannot induce.
+        $sha = resolve_head_sha();
+        unless (defined $sha) {
+            warn "$PROG: could not read HEAD; no anchor recorded\n";
+            return;
+        }
+        $root_cause = "this phase's checkpoint";
     }
     else {
         # Not complete: carry this phase's own inherited anchor forward unchanged,
         # so the next window still reaches back past the unreviewed content.
         $sha = anchor_get($wf_file);
+        unless (defined $sha) {
+            warn "$PROG: $phase is not review-complete and has no anchor to inherit; "
+               . "$next keeps the baseline window\n";
+            return;
+        }
+        # An inherited value means the window did NOT advance. Saying so is the
+        # point of these lines: a healthy run and a stalled one otherwise look
+        # identical, which is how this mechanism stayed dead for a whole task.
+        $root_cause = "inherited from $phase";
     }
-    return unless defined $sha;     # nothing to inherit either: the helper falls back
 
     eval { anchor_set($next, $sha); 1 }
-        or warn "$PROG: could not record review anchor in $next: $@";
+        or do {
+            warn "$PROG: could not record review anchor in $next: $@";
+            return;
+        };
+    my $sha7 = substr $sha, 0, 7;
+    warn "$PROG: recorded review anchor $sha7 in $next ($root_cause)\n";
 }
 
-# List-form open '-|' — never a shell, so a path cannot be reinterpreted.
-# Returns undef on any failure: every caller above treats that as "unknown", and
-# unknown degrades to the wider window.
-sub capture_git {
-    my @args = @_;
-    my $pid = open(my $fh, '-|', 'git', @args) or return undef;
-    binmode $fh, ':raw';
-    my $out = do { local $/; <$fh> };
-    close $fh;
-    return $? == 0 ? ($out // '') : undef;
+# opendir/readdir, NOT glob: File::Glob word-splits on whitespace, so a checkout
+# path containing a space makes glob() return a truncated non-path and the
+# `== 1` guard pass on it. CWF::Validate::Hooks carries the same fix for the
+# same reason — a check that quietly stops existing for some users is worse than
+# one that was never written.
+sub phase_files {
+    my ($dir, $letter) = @_;
+    opendir(my $dh, $dir) or return ();
+    my @f = sort grep { /\A\Q$letter\E-.*\.md\z/ } readdir $dh;
+    closedir $dh;
+    return map { "$dir/$_" } @f;
+}
+
+# One message shape for "which file is phase X", shared by both callers. Two
+# sites answering the same question in different words is what makes an operator
+# think they are two different conditions. The COUNT is what tells zero (create
+# the file) apart from many (remove one), so the two repairs stay distinguishable
+# without a second vocabulary.
+sub phase_files_problem {
+    my ($dir, $letter, $found, $consequence) = @_;
+    return "$PROG: expected 1 wf file for phase '$letter', found "
+         . scalar(@$found) . " in $dir$consequence\n";
 }
 
 # The next wf file is the next entry of expected_files, NOT the next letter of
 # the alphabet: `bugfix` has no b-, and `hotfix`/`chore` have neither b- nor c-.
-# Returns undef when there is no successor or the glob is ambiguous.
+#
+# Returns a single scalar — undef when there is no successor. The signature is
+# deliberately NOT a list: the sole caller uses it in scalar context, where
+# `return ($path, $reason)` is the comma operator and would silently bind the
+# reason to the path. So each anomalous exit states its own reason here, beside
+# the condition that produced it.
+#
+# Exactly one exit is silent: the last phase of the type's set, which is by
+# design and not an anomaly. Everything else says why, because a silent wrong
+# answer indistinguishable from a silent right one is the defect this task is
+# fixing.
 sub next_wf_file {
     my ($task, $letter) = @_;
 
+    # Defensive, and NOT reachable today: both WorkflowFiles backends end
+    # `|| $WORKFLOW_FILES{feature}`, so expected_files always returns a
+    # non-empty arrayref. Kept as a guard on the callee's contract rather than
+    # on an observed failure — it is four lines and it fails wide. The anomaly
+    # it was reached for is one layer down and stays silent: an unrecognised
+    # task type resolves to the feature set without saying so, and surfaces
+    # here as a missing-file message that names the wrong cause. Recorded on
+    # the backlog; fixing it belongs where the fallback happens.
     my $files = expected_files($task->{full_path}, $task->{type});
-    return undef unless ref $files eq 'ARRAY' && @$files;
+    if (!ref $files || ref $files ne 'ARRAY' || !@$files) {
+        warn "$PROG: could not determine the phase set for task type "
+           . "'$task->{type}'; no anchor recorded\n";
+        return;
+    }
 
     my ($idx) = grep { $files->[$_] =~ /\A\Q$letter\E-/ } 0 .. $#$files;
-    return undef unless defined $idx && $idx < $#$files;
+    unless (defined $idx) {
+        # Reachable: a leftover b- file in a bugfix task dir resolves as phase
+        # b above and commits, but b- is not in bugfix's expected set.
+        warn "$PROG: '$letter' is not a phase of this task type; no anchor recorded\n";
+        return;
+    }
+    return if $idx == $#$files;    # the only silent exit: last phase, by design
 
     my $next_letter = substr $files->[$idx + 1], 0, 1;
-    # Same `== 1` glob guard the phase file itself gets above: an ambiguous
-    # phase is not a phase to write into.
-    my @m = glob("$task->{full_path}/$next_letter-*.md");
-    return @m == 1 ? $m[0] : undef;
+    # Same `== 1` guard the phase file itself gets above, and the same message:
+    # an ambiguous phase is not a phase to write into, and a missing one is not
+    # either.
+    my @m = phase_files($task->{full_path}, $next_letter);
+    return $m[0] if @m == 1;
+    warn phase_files_problem($task->{full_path}, $next_letter, \@m,
+                             '; no anchor recorded');
+    return;
 }
