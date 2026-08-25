@@ -107,73 +107,6 @@ ceiling model", "validate cannot see under-permissive drift (ceiling model has n
 and "Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling".
 Task 247 is a fourth sighting of the same thing, not a fourth item.
 
-## Task: Arm `agent-scope` with the reviewer allowlist it ships waiting for
-
-### Task-Type: chore
-### Priority: Very High
-### Status: Observed in Task 252 — owner-directed, take before the next task that runs reviewers
-### Identified in: Task 252 design-phase plan review
-
-During the design review of Task 252, a plan reviewer verified a git-pathspec claim by
-building a scratch repository — and built it in the **repo root**. It ran `git init`,
-`git add` and `git commit -m init` in the working tree it was reviewing, producing commit
-`018751c` (author `t <t@t>`) on the live task branch. That commit swept in a one-byte test
-fixture `wf.md` and every untracked task stub (`c-` through `j-`), and it became the branch
-tip. It was caught only because the next checkpoint ran `git status` first and the stray
-`wf.md` was visible in it.
-
-Nothing was lost — the reviewed revision survives in the preserved reports, and
-`git reset --mixed` to the previous checkpoint restored the branch — but the failure mode is
-severe and silent in the general case: a reviewer can commit, amend, reset or checkout in the
-tree under review, and the only thing standing between that and a corrupted task branch is
-the author noticing an unexpected line in `git status`.
-
-**The control for this already exists and is shipped — it is simply not armed.**
-`CWF::ToolCheck::Plugin::AgentScope` is an agent-scoped Bash allowlist keyed on `agent_type`,
-`allow-on-match`, fail-closed, wired into `pretooluse-bash-tool-check`. It did not fire for
-two stated reasons: `ACTIVATION_DEFAULT => 'off'` (unlike the `bash-rules` kill-switch, which
-defaults on), and there is no `.cwf/tool-check/` directory in this repo at all.
-`.cwf/docs/tool-check-rules.md:22` records the shipped state as **inert — empty allowlist,
-activation `off`**, and the module header says an operator "fills in the reviewer rules".
-
-So this is not a design gap. The reviewer rules were never authored, and the one repo that
-develops CwF has been running its own reviewers unbounded.
-
-Four of the five plan reviewers hold `Bash` (`cwf-plan-reviewer-{improvements,misalignment,
-robustness,security}`); `cwf-plan-reviewer-best-practice` does not. The grant is there for
-good reason — verifying a claim against the tree beats asserting it, and this same reviewer's
-empirical check produced a genuinely load-bearing finding in the same run (git's exclude magic
-beating a positive pathspec). So the allowlist must permit read-only verification, not remove
-`Bash`.
-
-Scope:
-- Author the reviewer allowlist under `.cwf/tool-check/agent-scope/` and arm activation.
-  Read-only git (`diff`, `log`, `show`, `ls-files`, `rev-parse`, `merge-base`, `cat-file`,
-  `hash-object`, `diff-tree`), the CwF read helpers (`cwf-markdown-reader`, the resolvers),
-  and the standard read tools. Not `init`, `add`, `commit`, `reset`, `checkout`, `rm`, `mv`.
-- Decide whether a fixture repo is permitted at all, and if so bind it to the scratch dir —
-  the reviewer's need was legitimate, and the failure was location, not intent.
-- **Decided by the owner**: `ACTIVATION_DEFAULT` becomes `'on'`, **and** install arms the
-  plugin. Both, not either.
-
-  The two are needed together, and the sequencing matters. Flipping the default alone changes
-  nothing on its own: `AgentScope` ships with an empty allowlist, and an empty allowlist is
-  **inert, not a lockout** (the module says so at its `load`/`verdict` boundary, and
-  `tool-check-rules.md:22` records the shipped state the same way). So `'on'` with no rules
-  denies nothing — which is what makes the flip safe to ship, and also what makes it
-  insufficient alone. The bound arrives with the rule set; the default is what stops a project
-  silently running unbounded because nobody armed it.
-
-  Consequence to handle in rollout, not to discover: once both land, every consuming project's
-  reviewers become bounded on upgrade. A reviewer doing something legitimate but outside the
-  shipped allowlist starts getting denied, and the deny reason must be good enough to act on —
-  it already names the project-local settings path and the `--check` diagnostic, which is the
-  right shape. Worth a release note regardless.
-
-Related but distinct: the existing "Integrity demos should run against a throwaway clone, not
-the live tree" item is about *authored verification steps* mutating tracked state. This is
-about a *subagent* doing it unprompted, in a tree the author is mid-task on.
-
 ## Task: `CWF::MarkdownParser` mis-parses nested fences — status extraction reads a decoy
 
 ### Task-Type: bugfix
@@ -6175,7 +6108,7 @@ looks like it met its requirement.
 ## Task: backlog-manager add accepts a body that breaks the live round-trip test
 
 ### Task-Type: bugfix
-### Priority: Medium
+### Priority: High
 
 `backlog-manager add --body-file` writes the supplied body through verbatim. If that body
 uses a `### Subsection` heading followed by a blank line — the ordinary way anyone writes
@@ -6298,3 +6231,422 @@ can actually read.
 
 **Identified in**: Task 252 — `g-testing-exec`, recorded as a follow-up; carried forward at
 the Task 252 retrospective.
+
+## Task: Project-local tool-check layer is trusted by path, with only .gitignore keeping it untracked
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 253 requirements plan review (security lens); premise partly rejected by owner
+
+`.cwf/docs/tool-check-rules.md:71-75` calls the gitignore on `.cwf/tool-check/*/settings.local.json` "a security control, not tidiness": that layer honours `perl` rules, and keeping it out of git is what stops a committed `perl` rule executing on every cloner. But `pretooluse-bash-tool-check:104-115` assigns the trusted `project-local` provenance purely by filename, so the control rests entirely on the gitignore line holding.
+
+NOT a hostile-repo concern — that was raised in Task 253 review and rejected: a repo shipping its own `.cwf/` controls the hook, plugin and hash manifest, so verifying provenance buys nothing against it. The real case is an accident in a repo you DO trust: someone runs `git add -f` on the project-local layer to share a widening with their team, and every collaborator then clones widened rules plus honoured `perl` rules.
+
+Task 253 FR8 adds a direct incentive to do exactly that — under an allow-on-match plugin only the untracked layers may widen, so the only way to share a widening is to commit the file that must not be committed.
+
+Cheap detection: the hook already knows the path; asking whether it is tracked is one `git ls-files` call, and a tracked project-local layer could be dropped or demoted to checked-in powers rather than trusted. Pre-existing to Task 253 and applies to `bash-rules` today, which is why it is recorded here rather than folded into that task.
+
+## Task: Decide whether tool-check-rules.md belongs in the hash manifest
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 253 (d- plan review, misalignment lens)
+
+`.cwf/docs/tool-check-rules.md` is the single-source user-facing spec for the Bash tool-check layers, rule schema, activation states and plugin table, but it is not recorded in `.cwf/security/script-hashes.json`. CwF's rule is that a doc which binds agent behaviour is in effect a script and must be registered; this one is configuration documentation and binds nothing at runtime, so the omission is probably correct. It is a decision rather than a defect, and Task 253 deliberately did not action it as a drive-by change. Confirm the reasoning and either register it or record the carve-out where the manifest's scope is described. Note that `cwf-manage validate` is allowlist-based, so an unrecorded file under `.cwf/` is invisible to validation rather than merely unverified.
+
+## Task: Give agent-scope a user-editable layer surface, as tool-check-seed does for bash
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 253
+
+Give the `agent-scope` plugin the same user-editable layer surface the `bash`
+plugin already has, so a CwF **user** can adjust the reviewer allowlist without
+editing CwF itself.
+
+`.cwf/scripts/hooks/pretooluse-bash-tool-check:104-112` (`layer_paths`) is already
+plugin-generic, so the three rungs resolve for `agent-scope` today:
+
+| Layer | Path | Trust |
+|---|---|---|
+| user-global | `~/.cwf/tool-check/agent-scope/settings.json` | may widen; `perl` rules honoured |
+| checked-in | `<root>/.cwf/tool-check/agent-scope/settings.json` | clone-travelling; `perl` dropped |
+| project-local | `<root>/.cwf/tool-check/agent-scope/settings.local.json` | may widen; gitignored |
+
+What is missing is the **authoring and maintenance surface**. For `bash` that is
+`.cwf/scripts/command-helpers/tool-check-seed` (Task 220) — the single DRY writer,
+invoked by `/cwf-config` and `/cwf-init`, never on the hook hot path:
+
+- `seed` — merge an embedded starter set into a layer, then clear a project-local
+  `active:false` ("seed implies on", re-run convergent)
+- `on` / `off` — project-local activation toggle, read-modify-write preserving
+- embedded starter set rather than a shipped data file, so there is no unhashed
+  runtime artefact (the script is itself hash-tracked)
+- fail-closed write discipline: per-level `-d && !-l` parent creation, refuses to
+  read or write through a symlink, temp + `O_EXCL` + atomic rename at mode 0600,
+  every syscall checked
+
+**Copy as much of that as is feasible.** The blocker on a straight copy is that
+`tool-check-seed` is hardcoded to the `bash` plugin directory, so the work is to
+generalise it to take a plugin name with a per-plugin embedded starter.
+
+**The one thing that cannot be copied, and why.** `BashRules` is deny-on-match, so
+a checked-in layer adding a rule makes the check *stricter* — safe to seed there.
+`AgentScope` is allow-on-match, so its checked-in layer may only **narrow**
+(`AgentScope.pm:117` intersects rather than merges) and a seed written there would
+*be* the rule set rather than a restriction on one, collapsing the trust asymmetry
+that protects whoever clones a hostile repo. For `agent-scope` the seed target must
+therefore be a **trusted** layer (user-global or project-local), not checked-in.
+Decide and record that per plugin rather than inheriting `bash`'s target.
+
+**The user-facing gap this exists to close** (raised against Task 253's DD2): a team
+cannot currently share a *widening*. The layer that travels with a clone can only
+narrow; the layer that can widen is gitignored. So six developers need six identical
+hand edits. Worth considering as part of this: letting the checked-in layer widen
+**with recorded consent** on first encounter — one reviewable committed file for the
+team, while a hostile clone still cannot widen anything silently. That is a design
+question for the task, not a settled answer.
+
+Depends on Task 253 landing (it ships the plugin's embedded defaults, the L1–L7
+pattern lint, and the rule-id stability contract that makes non-destructive
+re-seeding possible).
+
+## Task: Purge the section-sign citation notation from the live surface
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 253 design review (round 5)
+
+Replace the section-sign citation notation (`U+00A7`, as in ``​`path.md` U+00A7 "Heading"``) with the markdown-link form `[Heading](path#anchor)` across CwF's live surface.
+
+### Why
+**The owner cannot type it.** The notation has no key on a standard keyboard, so the maintainer of this repo cannot write a citation, grep for one, or correct one without a compose sequence or a copy-paste. That disqualifies it independently of its technical merits, and none of the arguments previously made for it (citation-equals-fetch, substring tolerance for the leading-phrase idiom) weighed human typeability at all.
+
+**It is model-authored and it propagated.** The form is defined in `.cwf/docs/glossary.md` and spread from there into `docs/conventions/cross-doc-references.md`, the shipped conventions, the skill bodies, thirteen agent definitions, two command-helpers and `CWF::Validate::SectionRefs`. No human chose it. Every new document copies the idiom from a neighbour, so the population grows with each task — which is why this is worth a task rather than fix-on-sight.
+
+### Measured scope (at task-253 time; re-measure before planning)
+- **Live surface: 96 occurrences across 27 files** — `.cwf/` (11 files), `.claude/` (12), `docs/` (2), plus `CHANGELOG.md` and `BACKLOG.md`.
+- Largest sites: `.cwf/docs/skills/security-review.md` (14), `.cwf/docs/skills/plan-review.md` (8), `.cwf/docs/glossary.md` (7), `.cwf/lib/CWF/Validate/SectionRefs.pm` (6), `docs/conventions/design-alignment.md` (5), the two exec SKILLs (5 each).
+- **Not just prose**: `.cwf/scripts/command-helpers/security-review-changeset` (2) and `security-review-classify` (1) contain it, as do thirteen `.claude/agents/*.md` definitions. Several are hash-recorded, so a manifest refresh is owed.
+- **Out of scope: `implementation-guide/**`** — 361 files, ~2000 occurrences. That tree is the archaeological record of completed tasks; rewriting it would edit history for no reader benefit. State the exclusion explicitly rather than letting a grep-driven sweep take it.
+
+### Dependency
+Task 253 DD16 establishes the replacement rule and the reason for it. Two pieces must exist before a sweep is safe:
+
+1. **`CWF::Validate::SectionRefs` must match the markdown-link form.** Today `$ANCHOR_CITATION` (`SectionRefs.pm:79-81`) requires the path and anchor inside one pair of backticks, and `$SECTION_CITATION` (`:72-76`) matches only the section-sign form; `[Heading](path#anchor)` matches neither, and `:34` records it as a known gap. Converting a file without the alternation moves its references **out of** `cwf-manage validate` coverage. One alternation plus a test.
+2. **The section-sign form must stay *readable* while the sweep runs.** Retire it for new writing first, purge second — otherwise every unconverted file fails validate mid-migration, and a chronically red integrity gate is how sha256 signals get trained into noise (`SectionRefs.pm:159-164` makes that argument in its own scope decision).
+
+### Sites needing a disposition, not just a substitution
+- `.cwf/docs/glossary.md` — the definitional home. Its entry defines the form; it must define the replacement, not merely stop mentioning the old one.
+- `.cwf/lib/CWF/Validate/SectionRefs.pm:148` — the violation message *recommends* the section-sign form as the repair. A validator that advises a retired idiom is worse than one that says nothing.
+- `.cwf/docs/conventions/subagent-tool-selection.md` — instructs agents in the form.
+- `docs/conventions/cross-doc-references.md` — row `:20` and the precedence paragraph `:23-30` mandate it for the fetch-or-consult case; these are **replaced**, not appended to.
+
+### The `plan-mechanical-check` reference resolver — requirements, not just a feature
+Task 253 deferred this here rather than building it, and these are the decisions it must carry. They are recorded here because a requirement living only in a completed task's plan file evaporates.
+
+- **Containment.** The resolver escalates a `stat` into an `open` on a **model-authored** path. `extract_path_tokens` (`plan-mechanical-check:305-319`) rejects absolute paths and globs but **not** `..`, and legitimate references genuinely traverse upward, so `..` cannot simply be refused. Canonicalise and require the result under the repo root — `CWF::Common::path_contained` is the existing helper.
+- **No symlink follow.** A plan-authored link to a symlink out of tree. `security-review-classify` already refuses a symlinked report path; same rule.
+- **Never echo target content.** Report resolved/unresolved and the expected heading only. Heading lines read from an out-of-tree file appearing in a finding is a read-amplification channel into agent context.
+- **A read cap** (bytes/lines), so a link to a large or device-like path is not opened unbounded.
+- **Resolution base.** `path_check` probes `-e "$ROOT/$probe"` (`:279`) — repo-root-relative — while every reference in a wf file is *file*-relative, so resolved against `$ROOT` they all dangle. `SectionRefs::_resolve` takes the citing file's `$rel` for exactly this reason.
+- **Heading extraction via `cwf-markdown-reader --json`**, not an `^#` scan: a scan invents headings from fenced code blocks (fail-open — it resolves anchors that do not exist) and mangles headings containing a quote or backslash. `SectionRefs.pm:302-308` carries the contract, including that exit ≥ 2 is a read failure that must never read as "no headings".
+- **Strip a `:line` suffix in `extract_path_tokens`.** The extractor strips `#anchor` at `:277` but not `:line`, which produced the same false positive in five consecutive rounds of task 253. Adding a load-bearing check to a channel whose standing reflex is "adjudicated: false positive" is how a real signal dies — and emit reference failures under their own kind, not `path-advisory`.
+- **Decide whether an unresolved reference stays advisory.** The helper degrades to "0 findings" (`:158`). The failure direction of the rule this checks is a prohibition read as *permitted*, so a fail-open advisory checker may be the wrong disposition.
+- **`_slugs` and `_headings` are private subs** of a hash-recorded module, with `@EXPORT_OK` limited to `qw(validate skipped_count unscanned_files)`. Either promote to a stated interface or reuse the reader-JSON path — do not call a private sub across modules, or a later change to the slugger silently desynchronises the two checkers.
+- **Duplicate headings.** A review section repeats by construction (five `### Security Review` headings, one per round). A checker enforcing link-text uniqueness fires permanently on a shape the plan-review skill itself produces, so it needs a duplicate-suffix carve-out.
+
+### Note for whoever plans this
+The heading text must survive the conversion: the link text is what a reader without `Bash` greps for, and what `cwf-markdown-reader section` takes. A conversion that keeps the anchor correct but shortens the link text to a phrase that matches no heading passes an anchor check while breaking the fetch. An **abbreviated** link text that identifies one heading uniquely is fine — task 253's rule is "names the heading", not "equals the heading". Reuse `SectionRefs::_slugs` for anchor generation subject to the export note above — `CWF::Common::generate_slug` is ASCII-only, collapses hyphen runs and has no duplicate-suffix rule, and would mis-slug real headings.
+
+**Interim coverage gap, stated so it is not discovered here.** Task 253 ships the rule without the `SectionRefs` alternation, on the argument that it converts no citations so nothing leaves coverage. That is true of conversions and silent about **new** references: task 253 authors new-form references in `.cwf/docs/skills/workflow-preamble.md`, `glossary.md` and others, all inside `SectionRefs`' scanned tree, and those are unvalidated until the alternation lands. That makes the alternation this task's **first** change, not merely one of them.
+
+## Task: Decide whether .cwf/docs/tool-check-rules.md belongs in the hash manifest
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 253 (d-implementation-plan Note 1)
+
+CwF treats a doc that BINDS AGENT BEHAVIOUR as in effect a script, and requires it to be registered in .cwf/security/script-hashes.json (sandboxing.md is the worked negative). tool-check-rules.md is not registered. The omission is probably correct — it is user-facing configuration documentation and binds nothing at runtime — but it is a DECISION rather than a defect, and Task 253 enlarged the file substantially (the agent-scope layer layout, the hand-edit instruction and the integrity residual now live there). Settle it explicitly: register it, or write the reason it is exempt beside the criterion in hash-updates.md. A flag recorded only in a plan file is a flag that evaporates.
+
+## Task: Per-agent scoping for agent-scope via a slug directory (~/.cwf/tool-check/{slug}/)
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 253 (owner deferral)
+
+Task 253 shipped the agent-scope bound with NO exemption path, so under activation enforce EVERY subagent is bounded — general-purpose, Explore and Plan included, all of which compose ad-hoc commands and will be denied against a reviewer-shaped allowlist. That is the release headline consequence, and THIS ENTRY IS ITS REMEDY. Owner ruling: match rules against an agent slug directory, ~/.cwf/tool-check/{slug}/ and <root>/.cwf/tool-check/{slug}/. The slug directory subsumes exemption — an agent with no rules for its slug has nothing to match, and that IS the exemption — which is why no one-off exempt-agents key was built. What the successor inherits and should not re-derive: trusted_layers (.cwf/lib/CWF/ToolCheck.pm) is a fixed project-local/user-global slice, so no synthetic provenance is readable through it; a bare agent token is repo-authored and clone-travelling, so a forged match is a real threat on this axis; and replace-versus-union plus the failed-layer direction were reasoned through in Task 253 d-implementation-plan.md Step 5, retained there as the starting analysis.
+
+## Task: security-review-changeset destroys the current phase reviewer .out files when re-run
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 253 (g-testing-exec, observed)
+
+Observed directly in Task 253 g-testing-exec. Sequence: run the two testing-exec reviewers; security-review-classify reports both as findings; read the security report; edit cwf-project.json to add a review exclusion; re-run `security-review-changeset --wf-step=testing-exec` to confirm the exclusion took effect. Both `*-review-output-testing-exec.out` files were then GONE. The security findings had been read and were already acted on; the best-practice report was destroyed UNREAD, and its findings are unrecoverable except by re-running the reviewer.
+
+The mechanism is presumably the run marker being rewritten, resetting the phase scratch. Whatever the cause, the shape is: re-running the CHANGESET helper is a natural and encouraged thing to do mid-phase (to verify an exclusion, to re-scope after a cap breach), and it silently destroys evidence that the classify step has already blessed. Nothing warns, and the loss is invisible unless you happen to re-read a report you already classified.
+
+This is a THIRD observation of the same class as the existing entry "Reviewer .out files are unprotected against post-stop overwrite (observed twice, once pre-emptive)" — but the trigger here is not a subagent overwriting its own report, it is an orchestrator-invoked helper wiping the directory. The monotonic-capture rule (a write may only improve what is on disk) governs the hook and does not cover this path.
+
+Candidate fixes: have security-review-changeset leave existing `*-review-output-<phase>.out` alone; or make it move them aside with a suffix rather than remove them; or refuse to reset a phase whose reports exist without an explicit flag. Losing a report that has already been classified is strictly worse than a stale changeset.
+
+## Task: Review Anchor is never written: the tracked-file guard makes Task 252 a no-op
+
+### Task-Type: bugfix
+### Priority: Very High
+### Identified in: Task 253 rollout (h-)
+
+Task 252 shipped `**Review Anchor**` so each phase's reviewers see only that phase's
+work. On Task 253 — the first task run entirely after 252 merged — **not one anchor was
+written**. Every reviewer fell back to `**Baseline Commit**` and saw the whole task, which
+is the pre-252 behaviour. `f-` went over cap at 1150 production lines and deferred its code
+review as a direct consequence.
+
+### Cause
+`cwf-checkpoint-commit`'s `record_anchor` refuses to write into a wf file that is already
+tracked:
+
+```
+my $tracked = capture_git('ls-files', '-z', '--', $next);
+if (defined $tracked && length $tracked) {
+    warn "$PROG: $next is already tracked; leaving its existing review anchor\n";
+    return;
+}
+```
+
+The guard is correct in isolation — it exists so a re-run cannot clobber a recorded anchor.
+Its premise is the problem. `c-design-plan.md:67` of Task 252 states phase N+1's file "is
+untracked at that moment", and that held for Task 252 because its own checkpoint commits
+staged one file each, with the remaining templates first reaching git at the squash to main.
+
+Task 253's a-phase checkpoint (`27b4f6e`) staged **all ten** template files in one commit.
+From that commit onward every later phase's file was already tracked, the guard fired every
+time, and `anchor_set` never ran once.
+
+Nothing failed. `record_anchor`'s `warn` goes to a checkpoint commit's stderr, nobody reads
+it, and the fallback chain quietly produces a correct-but-wide window. This is precisely the
+failure mode Task 252's own `h-rollout.md` § "The signal that matters most, and why it is
+weak" predicted: *"Nothing will go wrong. It will just quietly not work."* It then went
+wrong on the very next task and was found by reading, not by any signal.
+
+### Why the ten-file commit happened
+It is not a slip. The standing checkpoint guidance is to run `git status` first and stage
+untracked files so newly created ones are not missed. At the a-phase that guidance sweeps in
+the nine sibling templates. **The general instruction and 252's mechanism are in direct
+conflict**, and the instruction wins silently.
+
+### Scope
+Decide where the fix belongs, then make the chosen surface enforce it:
+
+1. **Drop the tracked-guard, keep idempotence a different way.** `anchor_set` is already
+   single-key replacement, so re-running is safe without the guard. Cheapest, and removes
+   the false premise rather than defending it. Risk: an anchor hand-edited by a maintainer
+   would be overwritten by the next checkpoint.
+2. **Make the guard test for the field, not the file.** Refuse only when the target already
+   carries a `**Review Anchor**:` line. Preserves the intent exactly and does not care how
+   the file reached git.
+3. **Constrain a-phase staging** so only `a-task-plan.md` is committed. Fights the
+   untracked-file guidance and leaves nine files uncommitted; worst of the three.
+
+(2) is the smallest change that makes the premise true rather than assumed.
+
+Whatever is chosen must come with a test that fails against today's code: create the task
+dir, commit all ten templates, run a checkpoint, assert the next file carries an anchor. No
+existing subtest in `t/checkpoint-anchor.t` covers the all-files-tracked shape, which is why
+14 subtests passed over a mechanism that does nothing.
+
+Also worth fixing: `record_anchor`'s only diagnostic is a `warn` nobody sees. Whatever the
+guard becomes, a phase producing no anchor should be visible where the anchor is consumed —
+the changeset context block already reports the window and is read.
+
+## Task: Arm `agent-scope`: install or /cwf-init seeds the permitted set
+
+### Task-Type: feature
+### Priority: Very High
+### Identified in: Task 253 retrospective (j-retrospective.md)
+
+**This is the unshipped half of Task 253**, re-filed rather than retired as done.
+
+`a-task-plan.md` records the owner's ruling verbatim: *"`ACTIVATION_DEFAULT` becomes `'on'`,
+**and** install arms the plugin. Both, not either."* Task 253 shipped the first half —
+`ACTIVATION_DEFAULT` is `enforce` — and not the second. `tool-check-seed seed-agent-scope`
+exists and has **zero callers**: `scripts/install.bash` contains no `tool-check` reference at
+all, `cwf-init/SKILL.md` runs `tool-check-seed seed` (the `bash` plugin), and
+`cwf-config/SKILL.md` offers `<on|off|seed>`. The operative allowlist exists only where a
+human has typed the command.
+
+So the bound is in force nowhere. Success criterion 4 and FR7's acceptance criterion are
+unmet, and `pretooluse-bash-tool-check --check` reports `inert: yes` on every host.
+
+### Why the ruling became unsatisfied
+It was satisfied, and then it was not. `c-design-plan.md:212` states that "FR7's 'install
+arms' is satisfied by the install shipping the module, not by a seed step" — true under DD2,
+which embedded the default rules in Perl so the plugin had rules from load and was never
+inert. The owner reversed DD2 on its own merits (*"magic configuration shouldn't be kept in
+code"*), the rules moved to a seeded layer file, and FR7's satisfaction argument went with it.
+Nobody noticed until `f-`.
+
+The honest framing for whoever takes this: **the ruling is not open, it is unsatisfied.** It
+was answered by a mechanism that has since been removed, and it needs a new one.
+
+### Two candidate mechanisms
+1. **Install / `cwf-manage update` seeds it.** The bound becomes real for everyone on upgrade,
+   including projects that never asked for it, machine-wide. Blast radius is every consuming
+   project's reviewers at once, which is Task 253's Risk 2 — never tested, because the bound
+   was never on.
+2. **`/cwf-init` seeds it, install does not.** Narrower, opt-in at project setup, but leaves
+   every existing install unbounded and silently so.
+
+Note that **DD15 forbids an `agent-scope` branch in `cwf-init`/`cwf-config`** — and DD15 was
+written when DD2 had no seeder. Its premise is gone. Do not treat it as a live constraint
+without re-deriving it.
+
+There is no third state in the current design: no per-project or per-agent opt-in exists.
+Per-agent scoping via `~/.cwf/tool-check/{slug}/` is filed separately and is the better
+long-term shape.
+
+### Before arming, settle two things Task 253 left partial
+- **`git log` / `git status` are not in the shipped set.** TC-P1's git limb is denied, which
+  diverges from the config baseline's stated minimum. Arming without deciding this denies
+  reviewers a check they currently perform.
+- **The evidence base is prescriptive**, not observed. Arming a set derived from what the docs
+  *instruct* is how the unquoted-title denial happened.
+
+### Acceptance
+Whatever is chosen must produce a host where `--check` reports the bound loaded and non-inert,
+and must let TC-V1's live half — unobserved in Task 253 — actually be observed. Verification
+must happen in a **fresh session**: activation changes are read once at session start, so a
+plugin raised mid-session is believed-on and absent.
+
+## Task: A design-decision reversal has no dependency check
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 253 retrospective (j-retrospective.md)
+
+A design decision is a node, not a leaf. Other decisions and requirements cite it, and their
+satisfaction arguments rest on its premise. **Nothing in the CwF workflow asks, when a
+decision is reversed, what else was resting on it.**
+
+### The worked example, from Task 253
+`c-` DD2 embedded the plugin's default rules in Perl. It was carrying three claims:
+
+1. rules are available from load, so the plugin is never inert;
+2. therefore FR7's "install arms" is satisfied by the install shipping the module —
+   `c-design-plan.md:212` states this outright;
+3. therefore `b-`'s distribution requirement is answered, since every install carries the same
+   set.
+
+The owner reversed DD2 for good reasons. Claims 2 and 3 became false at that moment. Both were
+discovered **two phases later**, at `f-`, by an agent writing a deviations section — not by any
+gate, and not at reversal time. The consequence shipped: Task 253's headline deliverable is
+unarmed.
+
+DD15 is the same failure in miniature and in the opposite direction. It forbade an
+`agent-scope` branch in `cwf-init`/`cwf-config` **because DD2 had no seeder**. The reversal put
+a seeder back. The prohibition outlived its premise and was still being cited as a live
+constraint.
+
+### Scope
+The cheap version is a format rule plus a check, not new machinery:
+
+1. **A design decision records what it satisfies.** If a DD is the satisfaction argument for a
+   requirement or another DD, it says so in one line. DD2 would have carried "satisfies FR7's
+   install-arms limb; answers `b-`'s distribution requirement".
+2. **A reversal must enumerate and re-home those.** When a DD is reversed or superseded, the
+   phase recording the reversal states, for each claim it was carrying, whether the claim is
+   still satisfied and by what. An unrehomed claim is a deviation, not a silence.
+3. **A mechanical check.** `plan-mechanical-check` or `alignment-resolve` can flag a DD
+   marked reversed whose "satisfies" lines have no successor. Deterministic; no agent
+   judgement needed.
+
+Consider also whether a DD marked reversed should invalidate DDs that cite it by number — DD15
+would have been flagged rather than silently inherited.
+
+### Why this is worth doing rather than "be careful"
+Five plan reviewers and five exec reviewers ran over the phases where this was live. None
+caught it, because reviewing a plan cannot reveal a claim that used to be true elsewhere. It
+is a bookkeeping problem, and bookkeeping problems are what deterministic helpers are for.
+
+## Task: TC-R1b: pin the owner-accepted session-wide deny
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 253 retrospective (j-retrospective.md)
+
+`CWF::ToolCheck::Plugin::AgentScope` reaches a **session-wide deny** — the main agent
+included — on `matcher-raised` and `budget-exhausted`. This is deliberate and
+owner-accepted: a loud failure is wanted on a broken ship, because the alternative is a
+guardrail that fails open while looking healthy, which is the silent-absence hazard NFR5
+names.
+
+It is documented at `.cwf/docs/tool-check-rules.md` and in Task 253's `h-rollout.md` rollout
+note 3. **It is not pinned by a test.** TC-R1b was planned at `e-testing-plan.md` and never
+written, because it needs a fault-injection seam that does not exist.
+
+### Why it matters
+The first person to hit this will file it as a bug — a plugin crash denying the main agent
+looks exactly like a defect. The natural "fix" is to make the failure path abstain instead of
+deny, which converts the loudest signal the control has into a silent no-op. Nothing in the
+suite would fail.
+
+Task 253's `i-maintenance.md` lists this under § "Repairs that must be refused", but a prose
+prohibition in a maintenance file is not a gate. A control that can be silently removed is
+not a control — the same argument that put the quoted-title clause assertions into
+`t/reviewer-report-contract.t`.
+
+### Scope
+1. A fault-injection seam for `verdict()` that can force `matcher-raised` and
+   `budget-exhausted` without a real crash or a real timeout.
+2. TC-R1b: assert the deny reaches the session, main agent included, in both failure modes.
+3. Assert the deny reason does **not** name the key and value that lift the bound (the FR6
+   narrowing), so the fix does not regress that either.
+
+Small: one seam, two or three subtests. The seam is the only design question.
+
+## Task: The agent-scope permitted set's evidence base is prescriptive, not observed
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 253 retrospective (j-retrospective.md)
+
+Task 253 success criterion 7 asks that nothing a CwF reviewer legitimately does be refused,
+*"established against **observed** reviewer behaviour rather than against a description of
+it"*. What shipped is derived from what the docs **instruct** reviewers to do. `f-` records
+this as a known gap rather than concealing it; it is unclosed.
+
+### This is not a theoretical gap
+It is the direct cause of the one false-positive the task found. The docs say
+`section "Title" FILE`, so both `section` rules require a **quoted** title. A reviewer writing
+`section Goal README.md` — the ordinary way to write a single-word heading, which the helper
+itself accepts — is refused. No amount of reading the documentation would have surfaced that,
+because the documentation is the thing the rules were derived from. It took six adversarial
+commands from someone who had not authored the set.
+
+Task 253 mitigated it by **instruction** (`cwf-agent-shared-rules.md` now says to quote the
+title even when it is one word, pinned by `t/reviewer-report-contract.t`), and the owner ruled
+that explicitly provisional — reassess if it produces refusals in practice. This entry is the
+reassessment path.
+
+### The collection problem `a-` named and nobody solved
+The two available sources have opposite defects: one records no command text at all, the other
+records command text that routinely contains credentials. That is why the prescriptive base
+was used, and any work here has to answer it first. Options worth weighing:
+
+- A redacting collector — capture command **heads** and argument *shapes*, never argument
+  values. Sufficient for allowlist derivation, since rules match structure.
+- `activation: observe` as the collector. The plugin already computes a verdict without
+  enforcing; an observe-mode host over a few tasks yields exactly "what reviewers actually
+  run, and what would have been denied". **This is probably the answer** — it needs no new
+  capture surface, and it is what `observe` is for.
+
+The second option depends on a host being seeded, which depends on the arming entry.
+
+### Outcome
+Either widen the set against observed behaviour and close criterion 7, or argue that a
+prescriptive base is sufficient and close it that way. What it must not do is stay open and
+unstated: the shipped set currently claims an evidence base it does not have.
+
+Fold in the two known-partial items while here: `git log` / `git status` are absent from the
+set (TC-P1's git limb is denied), and the quoted-title narrowing is up for reassessment.

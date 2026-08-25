@@ -396,10 +396,29 @@ or more** is also broken, because the fetch would return all of them. A heading 
 a literal `"` cannot be cited in this form — the quotes delimit the heading and there is no
 escape; use the anchor form for such a heading, or rename it.
 
-The `path#anchor` form remains preferred for an ordinary cross-file heading reference
-(`docs/conventions/cross-doc-references.md`). Use `§ "Heading"` where the
-citation feeds a partial-read instruction, because an anchor slug is exact and cannot
-carry the leading-phrase idiom.
+**The `§ "Heading"` notation is being retired from the live surface.** The
+preferred form for a cross-file heading reference is now a markdown link:
+
+```
+[Heading](path/to/file.md#heading)
+```
+
+for **every** case, including the
+partial-read case this notation was introduced to serve. A link is navigable in a
+rendered view and in an editor; the `§` form is navigable in neither, and its one
+advantage (the quoted text is literally what `cwf-markdown-reader section` takes)
+is worth less than being followable, since the link text names the heading and a
+reader can pass that.
+
+Link text **names** the heading; it need not equal it. An abbreviated link text
+that identifies one heading uniquely conforms; text identifying no heading, or
+more than one, does not.
+
+Existing `§ "Heading"` citations are still valid and are still checked — see
+below. They are being converted in a separate pass, so both forms appear in the
+tree meanwhile. **Author new references in the link form**; do not convert
+citations opportunistically while doing unrelated work, because a converted
+citation leaves `CWF::Validate::SectionRefs` coverage until that pass ships.
 
 `CWF::Validate::SectionRefs` checks both forms against the target's real headings, so a
 citation that stops resolving is a `validate` failure rather than a silent whole-file
@@ -464,6 +483,34 @@ The PreToolUse framework that intercepts tool calls and may deny them with guida
 the agent can self-correct. Named for `pretooluse-bash-tool-check`, `tool-check-rules.md`,
 `tool-check-seed` and the `.cwf/tool-check/` layer tree. Since Task 241 it is a
 **composition of [plugins](#plugin)** rather than a single check.
+
+## bounded agent
+
+A subagent whose `Bash` calls are judged against the `agent-scope` plugin's
+read-only allowlist, so it may run only the commands that allowlist admits and
+only as a single uncomposed command. CwF's ten reviewer agents are the population
+this exists for: a reviewer reads an artefact and reports on it, and mutating the
+tree is outside the role.
+
+"Bounded" says nothing about which tools the agent was *granted* — it is about
+what its granted `Bash` may do. An agent with no `Bash` grant at all is a
+different case, and for both, `Read`/`Grep` are the primary and correct path
+rather than a degraded fallback. See
+[Tiers 3](../conventions/subagent-tool-selection.md#tiers-35-under-a-bounded-bash).
+
+## permit
+
+One entry in an **allow**-on-match rule set — the `agent-scope` sense of a
+[tool-check](#tool-check) `rule`. Same schema key (`rules`) and same loader; the
+separate word exists because the two dispositions read in opposite directions. A
+`bash-rules` rule *denies* what it matches, so adding one narrows what an agent
+may do; an `agent-scope` permit *admits* what it matches, so adding one widens
+it. "Add a rule" is therefore ambiguous across the two plugins in the one way
+that matters, and **permit** is reserved for the widening sense.
+
+The set of permits in force is the **permitted set**. It lives in a layer file,
+not in code — see
+[Widening](../docs/tool-check-rules.md#widening-agent-scope-is-a-hand-edit-and-that-is-deliberate).
 
 Do not confuse this framework sense with the older comment-level use of "the tool-check"
 to mean the one hook, nor with "pure policy", which names the I/O-free judgement module

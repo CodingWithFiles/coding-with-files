@@ -2,6 +2,126 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 253: bound the reviewer role to read-only
+
+### Status: Complete (2026-08-25) — ships inert
+### Impact: CwF now has a read-only bound for reviewer subagents, expressed as an allow-on-match, fail-closed Bash allowlist in `CWF::ToolCheck::Plugin::AgentScope`. A bounded subagent cannot change the tree it is reviewing **by any means**, including routes nobody anticipated, because the unenumerated case denies by construction. Read-only verification — the capability the `Bash` grant exists for — is preserved. **The bound is switched on nowhere.** `ACTIVATION_DEFAULT` is now `enforce`, but the rule set lives in a layer file that only `tool-check-seed seed-agent-scope` creates, and nothing calls it. The owner's ruling was "`ACTIVATION_DEFAULT` becomes `'on'`, **and** install arms the plugin — both, not either"; one half shipped. `pretooluse-bash-tool-check --check` reports the state in one command, and on an unseeded host it reports `inert: yes`.
+
+### What shipped
+- **`CWF::ToolCheck::Plugin::AgentScope`** — `ACTIVATION_DEFAULT` `off` → `enforce`; four `DEFAULT_RULES`; a stored wrapper `\A(?^aa:…)\z` written back into `regex` so lint and matcher bind the same bytes; L2–L6 pattern lint; a quote-aware command pre-filter; rewritten `load()` and `verdict()`.
+- **`tool-check-seed seed-agent-scope`** — create-once, writes the user-global layer.
+- **`pretooluse-bash-tool-check --check`** — `inert:`, `UPGRADE NOTE`, `TRUSTED LAYER DROPPED`, `dropped: <id> (… failed pattern lint: <rule>)`, `BROKEN CONFIG`, `STALE DISABLE`. The feature's only observability.
+- **`.cwf/docs/tool-check-rules.md`** — the normative rule contract, the lint rules, the layer provenances. Plus bounded-Bash guidance across `cwf-agent-shared-rules.md`, `subagent-tool-selection.md`, `shell-hygiene.md`, `cwf-markdown-reader.md`.
+- **Tests** — `t/agent-scope-lint.t` (28 subtests, new); extensions to `t/reviewer-report-contract.t`, `t/tool-check-seed.t`, `t/pretooluse-bash-tool-check-compose.t`. Suite: 1,461 tests, all passing. `cwf-manage validate`: OK.
+- **Performance** — p99 1,153 µs at 4 rules (434× headroom), 2,880 µs at 40 rules (174×).
+
+### The reversal that took two other requirements with it
+`c-` DD2 embedded the default rules in Perl. That decision carried three claims: rules available from load, so the plugin is never inert; therefore FR7's "install arms" is satisfied by the install shipping the module (`c-design-plan.md:212` says so outright); therefore `b-`'s distribution requirement is answered, since every install carries the same set.
+
+The owner reversed DD2 on its own merits — *"magic configuration shouldn't be kept in code unless we know it will never need to be changed"* — and claims 2 and 3 silently became false. Discovered two phases later, at `f-`, by writing the deviations section. DD15 is the same shape in miniature: it forbade an `agent-scope` branch in `cwf-init` **because DD2 had no seeder**, and after the reversal its prohibition outlived its premise while still being cited.
+
+**Nothing in the workflow asks what a reversed decision was carrying.** That is the process finding of this task, and it is filed.
+
+### Five of six defects were found by running or reading, not by a test
+| Defect | Found by |
+|---|---|
+| Literal `\n`/`\r` control bytes written into a rule (double-quoted Perl string reaching the JSON layer) | reading the seeder's output; every test passed |
+| The flat byte pre-filter denied **68 of CwF's own shipped headings** | executing CwF's documented invocation; suite green |
+| `ARG` admitted `--title-pcre` while the prose excluded it | the security reviewer, by execution |
+| `section Goal README.md` permanently denied — both rules require a quoted title | the **owner's** adversarial commands |
+| `**Review Anchor**` has never been written since Task 252 shipped it | reading, at `h-` |
+| Seeder idempotence broken by a one-sided `->utf8` | `t/tool-check-seed.t` — a test for that property already existed |
+
+The one the suite caught was the one already covered. For a feature whose failure modes are all silent, a green suite is weak evidence.
+
+### Task 252's mechanism has been dead since it merged
+The `**Review Anchor**` field shipped one task ago wrote nothing during Task 253. `cwf-checkpoint-commit`'s `record_anchor` refuses to write into an already-tracked wf file; this task's a-phase checkpoint staged all ten templates at once, so every later file was tracked and the guard fired every time. Every reviewer here saw the full task window, and `f-` went over cap at 1,150 production lines as a direct result.
+
+Task 252's own rollout predicted this failure mode — *"Nothing will go wrong. It will just quietly not work"* — and its maintenance plan scheduled the check that would have caught it, for "the first two tasks after this merges". This was the first. Filed `Very High`.
+
+### Known limits carried into the release
+- **Not armed.** No host is bounded. Success criterion 4 and FR7's acceptance are unmet, and are recorded unmet in four places rather than ticked.
+- **`git log` / `git status` are not permitted** — the shipped set has no git limb, so criterion 2 and FR3 are partial.
+- **The evidence base is prescriptive**, derived from what the docs instruct rather than from observed reviewer behaviour (criterion 7, partial).
+- **The layer file is untracked and unrecorded.** `cwf-manage validate` is allowlist-based and cannot see it in either direction, so a widening leaves no diff, no hash violation and no validate signal. `--check` is the only detector and it is opt-in.
+- **Create-once has no upgrade path.** A later release cannot add or tighten a rule on a seeded host; reconciliation is manual against `DEFAULT_RULES`. The alternative, `merge_seed`, resurrects deleted rules on every re-seed.
+- **TC-R1b is unwritten** — the owner-accepted session-wide deny on plugin crash is documented but unpinned.
+- **A plugin crash denies everyone, the main agent included, deliberately.** Owner-accepted: a loud failure is wanted on a broken ship.
+
+### Backlog items recorded
+- `Review Anchor` is never written: the tracked-file guard makes Task 252 a no-op (`bugfix`, `Very High`).
+- Arm `agent-scope`: install or `/cwf-init` seeds the permitted set (`feature`, `Very High`) — the unshipped half.
+- A design-decision reversal has no dependency check (`chore`, `High`).
+- TC-R1b: pin the owner-accepted session-wide deny (`chore`, `Medium`).
+- The permitted set's evidence base is prescriptive, not observed (`chore`, `Medium`).
+- Per-agent scoping via `~/.cwf/tool-check/{slug}/` — the remedy for rollout note 1.
+- Reviewer `.out` files are unprotected against post-stop overwrite (two reports destroyed during this task).
+
+### Retired Backlog Items
+#### Arm `agent-scope` with the reviewer allowlist it ships waiting for
+
+During the design review of Task 252, a plan reviewer verified a git-pathspec claim by
+building a scratch repository — and built it in the **repo root**. It ran `git init`,
+`git add` and `git commit -m init` in the working tree it was reviewing, producing commit
+`018751c` (author `t <t@t>`) on the live task branch. That commit swept in a one-byte test
+fixture `wf.md` and every untracked task stub (`c-` through `j-`), and it became the branch
+tip. It was caught only because the next checkpoint ran `git status` first and the stray
+`wf.md` was visible in it.
+
+Nothing was lost — the reviewed revision survives in the preserved reports, and
+`git reset --mixed` to the previous checkpoint restored the branch — but the failure mode is
+severe and silent in the general case: a reviewer can commit, amend, reset or checkout in the
+tree under review, and the only thing standing between that and a corrupted task branch is
+the author noticing an unexpected line in `git status`.
+
+**The control for this already exists and is shipped — it is simply not armed.**
+`CWF::ToolCheck::Plugin::AgentScope` is an agent-scoped Bash allowlist keyed on `agent_type`,
+`allow-on-match`, fail-closed, wired into `pretooluse-bash-tool-check`. It did not fire for
+two stated reasons: `ACTIVATION_DEFAULT => 'off'` (unlike the `bash-rules` kill-switch, which
+defaults on), and there is no `.cwf/tool-check/` directory in this repo at all.
+`.cwf/docs/tool-check-rules.md:22` records the shipped state as **inert — empty allowlist,
+activation `off`**, and the module header says an operator "fills in the reviewer rules".
+
+So this is not a design gap. The reviewer rules were never authored, and the one repo that
+develops CwF has been running its own reviewers unbounded.
+
+Four of the five plan reviewers hold `Bash` (`cwf-plan-reviewer-{improvements,misalignment,
+robustness,security}`); `cwf-plan-reviewer-best-practice` does not. The grant is there for
+good reason — verifying a claim against the tree beats asserting it, and this same reviewer's
+empirical check produced a genuinely load-bearing finding in the same run (git's exclude magic
+beating a positive pathspec). So the allowlist must permit read-only verification, not remove
+`Bash`.
+
+Scope:
+- Author the reviewer allowlist under `.cwf/tool-check/agent-scope/` and arm activation.
+  Read-only git (`diff`, `log`, `show`, `ls-files`, `rev-parse`, `merge-base`, `cat-file`,
+  `hash-object`, `diff-tree`), the CwF read helpers (`cwf-markdown-reader`, the resolvers),
+  and the standard read tools. Not `init`, `add`, `commit`, `reset`, `checkout`, `rm`, `mv`.
+- Decide whether a fixture repo is permitted at all, and if so bind it to the scratch dir —
+  the reviewer's need was legitimate, and the failure was location, not intent.
+- **Decided by the owner**: `ACTIVATION_DEFAULT` becomes `'on'`, **and** install arms the
+  plugin. Both, not either.
+
+  The two are needed together, and the sequencing matters. Flipping the default alone changes
+  nothing on its own: `AgentScope` ships with an empty allowlist, and an empty allowlist is
+  **inert, not a lockout** (the module says so at its `load`/`verdict` boundary, and
+  `tool-check-rules.md:22` records the shipped state the same way). So `'on'` with no rules
+  denies nothing — which is what makes the flip safe to ship, and also what makes it
+  insufficient alone. The bound arrives with the rule set; the default is what stops a project
+  silently running unbounded because nobody armed it.
+
+  Consequence to handle in rollout, not to discover: once both land, every consuming project's
+  reviewers become bounded on upgrade. A reviewer doing something legitimate but outside the
+  shipped allowlist starts getting denied, and the deny reason must be good enough to act on —
+  it already names the project-local settings path and the `--check` diagnostic, which is the
+  right shape. Worth a release note regardless.
+
+Related but distinct: the existing "Integrity demos should run against a throwaway clone, not
+the live tree" item is about *authored verification steps* mutating tracked state. This is
+about a *subagent* doing it unprompted, in a tree the author is mid-task on.
+
+<!-- Note: PARTIAL. Task 253 authored the reviewer allowlist, its home, the trust model, the L2-L6 pattern lint, the quote-aware pre-filter, the --check reporting surface, the documentation and 1,461 passing tests. It did NOT arm it: tool-check-seed seed-agent-scope has zero callers, so the bound is in force nowhere and --check reports "inert: yes" on every host. The owner ruling was "ACTIVATION_DEFAULT becomes on, AND install arms the plugin - both, not either"; one half shipped. The unshipped half is re-filed as "Arm `agent-scope`: install or /cwf-init seeds the permitted set" (Very High). Cause: c- DD2 satisfied FR7 install-arms via defaults embedded in Perl; the owner reversed DD2 on its own merits and the satisfaction argument went with it, undetected until f-. Also note the entry was typed `chore` here, taken verbatim from this text into /cwf-new-task, which bypasses type inference - the chore step set has no requirements and no design phase, and that mislabel is what caused the first attempt to write the Task 252 incident as its acceptance criterion. -->
+
 ## Task 252: define what belongs in a reviewer changeset
 
 ### Status: Complete (2026-08-24)

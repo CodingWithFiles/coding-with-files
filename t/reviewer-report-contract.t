@@ -209,4 +209,132 @@ subtest 'TC-C4: no literal verdict token in a fenced block in live docs' => sub 
               'no live markdown doc carries a fenced block with a literal state token');
 };
 
+# Prose with its line wrapping and blockquote markers removed. Every assertion
+# below is about what a doc SAYS, and a clause that says the right thing but
+# wraps in a different place is not a defect — matching the raw bytes would make
+# these tests fail on a reflow, which trains the next author to delete them.
+sub flat {
+    my ($p) = @_;
+    my $t = slurp($p);
+    return undef unless defined $t;
+    $t =~ s/^\s*>\s?//mg;          # blockquote markers
+    $t =~ s/\s+/ /g;               # every run of whitespace, newlines included
+    return $t;
+}
+
+# ---------------------------------------------------------------------------
+# TC-V1 / TC-V2 / TC-C2 (Task 253): the clauses the bound depends on.
+#
+# These are MECHANICAL presence assertions, and that is their whole point: each
+# is a clause someone could quietly drop while the suite stayed green, and each
+# is load-bearing for a control that has no other enforcement. A doc clause is
+# testable, so it is tested.
+#
+# The live halves of TC-V1 — a real reviewer whose call is refused emitting
+# `state: error` — is agent behaviour that no .t file reaches. It is recorded in
+# g-testing-exec.md instead, with the transcript.
+# ---------------------------------------------------------------------------
+subtest 'TC-V1: an unperformed check cannot be reported as a clean result' => sub {
+    my $txt = flat($SHARED);
+    ok(defined $txt, 'shared rules file readable') or return;
+
+    like($txt, qr/could not perform/i, 'the clause exists at all');
+
+    # The UNATTEMPTED trigger is the one that gets missed. A refused call leaves
+    # a deny reason, a --check signal and a transcript record. A reviewer that
+    # concludes no permitted command could do the job and never issues the call
+    # leaves none of those — and reports `no findings`. Asserting only the
+    # refused wording passes a build with that hole open.
+    like($txt, qr/never attempted/i,
+         'and covers the UNATTEMPTED case, not only the refused one');
+    like($txt, qr/state:\s*error/,
+         'both triggers carry the same disposition');
+    like($txt, qr/do not report\s*\n?\s*`?state:\s*no findings`?/i,
+         'and explicitly forbid the laundered clean verdict');
+
+    # Lead with the claim, not with a command to paste.
+    like($txt, qr/Lead with the claim/i, 'requires the claim, not a command');
+    like($txt, qr/\*\*data\*\*/,
+         'marks any included command text as data');
+    like($txt, qr/poisoned input file can shape that string/i,
+         'names the provenance: composed by an agent reading untrusted content');
+    like($txt, qr/reader is the one authorising it/i,
+         'and says who is authorising the run');
+};
+
+subtest 'TC-V2: the orchestrator must not auto-run reviewer-composed commands' => sub {
+    my $txt = flat($SHARED);
+    ok(defined $txt, 'shared rules file readable') or return;
+    # TC-V1's escalation route is exactly the channel that would invite this: an
+    # unbounded agent executing strings authored by a bounded one removes the
+    # bound rather than honouring it.
+    like($txt, qr/do not auto-run reviewer-composed command text/i,
+         'the prohibition is stated');
+    like($txt, qr/removes the bound rather than honouring it/i,
+         'with the reason, so it does not read as fussiness');
+};
+
+subtest 'TC-C2: the documentation clauses the bound depends on exist' => sub {
+    my %want = (
+        '.cwf/docs/tool-check-rules.md' => [
+            [ qr{~/\.cwf/tool-check/agent-scope/settings\.json},
+              'names the layer file to hand-author' ],
+            [ qr/allowlist-based/,
+              'states that validate is allowlist-based' ],
+            [ qr/no diff, no hash violation and no validate signal/,
+              'states the integrity residual in full' ],
+            [ qr/--check.*only detector/s,
+              'and names --check as the only detector' ],
+            # Added after the changeset review: the first draft sent a user
+            # meeting one repo's refusal to a file that disarms the control on
+            # the whole machine, and never mentioned `observe` at all.
+            [ qr/"activation": "observe"/,
+              'offers observe as the graduated response' ],
+            [ qr/settings\.local\.json/,
+              'and points the remedy at the project-local layer' ],
+            [ qr/no future release can add or tighten a permit/i,
+              'records create-once cutting both ways' ],
+            # The mode belongs where the hand-edit is instructed: this file is
+            # the sole authority that can widen a bounded agent's Bash, and it
+            # is invisible to an allowlist-based validate.
+            [ qr/mode `0600`/,
+              'states the expected mode of the widening authority' ],
+        ],
+        '.cwf/docs/conventions/subagent-tool-selection.md' => [
+            [ qr/Tiers 3.{0,3}5 under a bounded Bash/,
+              'carries the bounded-agent tier consequence' ],
+            [ qr/structurally unreachable/,
+              'and says tier 5 cannot be reached at all' ],
+        ],
+        '.cwf/docs/skills/cwf-agent-shared-rules.md' => [
+            # BOTH files, deliberately: the ladder is restated in full in this
+            # one, and this is the file the reviewer agents actually load.
+            [ qr/If your Bash is BOUNDED/,
+              'carries the trigger clause for tiers 3-5' ],
+            # The permit admits a QUOTED title only; the helper accepts an
+            # unquoted one. The owner's ruling was to keep the permit narrow and
+            # carry the difference in the instruction — so the instruction is the
+            # control, and a control that can be silently deleted is not one.
+            # Without this clause `section Goal FILE` is refused forever, and the
+            # symptom is a reviewer reporting "check not performed", which reads
+            # as reviewer misbehaviour rather than a narrow permit.
+            [ qr/Always quote the title, even when it is a single word/,
+              'tells agents to quote a single-word title' ],
+            [ qr/section "Goal" FILE.*never.*section Goal FILE/,
+              'and shows both forms, so the rule is unambiguous' ],
+        ],
+        '.cwf/docs/reference/cwf-markdown-reader.md' => [
+            [ qr/a CLI change must move the permit/,
+              'records the CLI-to-permit coupling' ],
+            [ qr/separate surfaces/,
+              'and that the generated grant is a separate surface' ],
+        ],
+    );
+    for my $rel (sort keys %want) {
+        my $txt = flat("$ROOT/$rel");
+        ok(defined $txt, "$rel readable") or next;
+        like($txt, $_->[0], "$rel: $_->[1]") for @{ $want{$rel} };
+    }
+};
+
 done_testing();

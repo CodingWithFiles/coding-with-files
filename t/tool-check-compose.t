@@ -224,7 +224,7 @@ subtest 'DD7: a fail-closed plugin is scoped to subagent calls only' => sub {
     plan tests => 5;
     my ($state) = CWF::ToolCheck::Plugin::AgentScope::load([
         { provenance => 'project-local', state => 'ok',
-          decoded => { rules => [ { id => 'a', regex => '\Als\b', guidance => 'g' } ] } },
+          decoded => { rules => [ { id => 'a', regex => 'ls[^\n\r]*+', guidance => 'g' } ] } },
     ]);
     my $cmd = { tool_name => 'Bash', tool_input => { command => 'curl http://x' } };
 
@@ -280,7 +280,7 @@ subtest 'TC-12b: an ABSENT checked-in layer does not narrow the allowlist to emp
         { provenance => 'user-global',   decoded => undef, state => 'absent' },
         { provenance => 'checked-in',    decoded => undef, state => 'absent' },
         { provenance => 'project-local', state => 'ok',
-          decoded => { rules => [ { id => 'a', regex => '\Als\b', guidance => 'g' } ] } },
+          decoded => { rules => [ { id => 'a', regex => 'ls[^\n\r]*+', guidance => 'g' } ] } },
     ]);
     is($err, undef, 'loads');
     is(scalar @{ $state->{rules} }, 1, 'the trusted rule survives an absent checked-in layer');
@@ -378,7 +378,7 @@ subtest 'C1: a checked-in activation cannot LOWER a plugin below its default' =>
 subtest 'C2: a checked-in layer cannot empty an armed allowlist' => sub {
     plan tests => 3;
     my $armed = { provenance => 'project-local', state => 'ok',
-                  decoded => { rules => [ { id => 'keep', regex => '\Als\b',
+                  decoded => { rules => [ { id => 'keep', regex => 'ls[^\n\r]*+',
                                             guidance => 'g' } ] } };
 
     # A checked-in layer naming nothing in common with the trusted set would

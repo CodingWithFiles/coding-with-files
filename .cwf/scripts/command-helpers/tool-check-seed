@@ -9,13 +9,33 @@
 #                           #   ("seed implies on", eventual/re-run-convergent)
 #   tool-check-seed on      # project-local: set active:true  (preserving RMW)
 #   tool-check-seed off     # project-local: set active:false (preserving RMW)
+#   tool-check-seed seed-agent-scope
+#                           # write the agent-scope permitted set to the
+#                           #   USER-GLOBAL layer, CREATE-ONCE (Task 253)
 #   tool-check-seed --help
 #   <anything else>         # exit non-zero, usage to stderr, NO write
 #
-# Layers written (never the user-global $HOME layer):
+# Layers written by `seed` / `on` / `off` (never the user-global $HOME layer):
 #   checked-in     {root}/.cwf/tool-check/bash/settings.json        (seed target)
 #   project-local  {root}/.cwf/tool-check/bash/settings.local.json  (toggle target,
 #                                                                     gitignored)
+#
+# Layer written by `seed-agent-scope` — and it IS the user-global one, which is
+# the one difference from every other subcommand here:
+#   user-global    $HOME/.cwf/tool-check/agent-scope/settings.json
+#
+# Why user-global and not the repo: the agent-scope permitted set WIDENS an
+# allowlist, and only a trusted layer may widen. The repo-side
+# {root}/.cwf/tool-check/agent-scope/settings.json is the CHECKED-IN provenance,
+# which travels by `git clone` and may therefore only NARROW — seeding the set
+# there would intersect it against an empty trusted merge and yield nothing.
+#
+# Why CREATE-ONCE and not a merge: `merge_seed` skips ids that are present and
+# appends ids that are absent, so a rule DELETED by the operator is silently
+# re-added by the next upgrade. For a deny-on-match anti-pattern set that
+# asymmetry runs the safe way. For an ALLOWLIST it runs the unsafe way —
+# deletion is the security-preserving edit — so this subcommand refuses to touch
+# an existing file at all rather than growing a second merge policy.
 #
 # The starter set is regex-only (a checked-in `perl` rule would be dropped before
 # compile anyway) and is EMBEDDED here, not shipped as a standalone data file, so
@@ -39,6 +59,7 @@ use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
 use CWF::Common qw(find_git_root);
 use CWF::ToolCheck qw(resolve_active trusted_layers merge_seed);
+use CWF::ToolCheck::Plugin::AgentScope ();
 
 my $PROG = 'tool-check-seed';
 
@@ -78,6 +99,9 @@ Usage:
   $PROG seed    merge starter rules into the checked-in layer, then imply on
   $PROG on      set project-local active:true  (preserving)
   $PROG off     set project-local active:false (preserving)
+  $PROG seed-agent-scope
+                write the agent-scope permitted set to the USER-GLOBAL layer
+                (\$HOME/.cwf/tool-check/agent-scope/settings.json), create-once
   $PROG --help  show this help
 
 Inspect the resulting effective state with:
@@ -108,7 +132,12 @@ sub read_settings {
     open(my $fh, '<:raw', $file) or return $refuse->("open $file: $!");
     my $blob = do { local $/; <$fh> };
     close $fh;
-    my $decoded = eval { JSON::PP->new->decode($blob) };
+    # `->utf8` to match encode_settings. Both sides of the round trip must agree:
+    # the handle is :raw, so the blob is OCTETS, and decoding them as though they
+    # were characters would re-encode a multi-byte character into mojibake on the
+    # next preserving read-modify-write. Rule text is prose and legitimately
+    # non-ASCII, so the round trip is not hypothetical.
+    my $decoded = eval { JSON::PP->new->utf8->decode($blob) };
     return $refuse->("$file is not valid JSON") if $@ || ref $decoded ne 'HASH';
     return $decoded;
 }
@@ -117,9 +146,10 @@ sub read_settings {
 # (per-level `-d && !-l`, mirroring the hook's ensure_state_dir). $root is trusted
 # (find_git_root); only the CWF-owned components below it are created.
 sub ensure_parent {
-    my ($root) = @_;
+    my ($root, $plugin_dir) = @_;
+    $plugin_dir = 'bash' unless defined $plugin_dir && length $plugin_dir;
     my $base = $root;
-    for my $comp (qw(.cwf tool-check bash)) {
+    for my $comp ('.cwf', 'tool-check', $plugin_dir) {
         $base = "$base/$comp";
         if (!-e $base) {
             mkdir($base, 0700) or die_err("mkdir $base: $!");
@@ -145,9 +175,12 @@ sub atomic_write {
     rename($tmp, $file)      or do { unlink($tmp); die_err("rename $tmp -> $file: $!") };
 }
 
+# `->utf8` so the encoder emits UTF-8 OCTETS: atomic_write's handle is :raw, and
+# a settings value may legitimately hold non-ASCII (rule guidance is prose). A
+# character string written to a :raw handle warns and mangles.
 sub encode_settings {
     my ($settings) = @_;
-    return JSON::PP->new->canonical->pretty->encode($settings) ;
+    return JSON::PP->new->canonical->pretty->utf8->encode($settings) ;
 }
 
 # Effective active for the state echo, resolved through the SAME trusted_layers +
@@ -205,6 +238,61 @@ sub cmd_seed {
     return 0;
 }
 
+# seed-agent-scope — write the agent-scope permitted set to the user-global
+# layer, once. Refuses if the file already exists: see the create-once rationale
+# in the header. The rules come from
+# CWF::ToolCheck::Plugin::AgentScope::DEFAULT_RULES, which is the single source —
+# this helper never carries a second copy of the set.
+#
+# `examples` is stripped on the way out. It is the audit artefact the test suite
+# reads off DEFAULT_RULES; load_layer discards the key anyway, so writing it into
+# the layer file would put a key in an operator-facing file that nothing reads.
+sub cmd_seed_agent_scope {
+    my $home = (defined $ENV{HOME} && length $ENV{HOME}) ? $ENV{HOME} : undef;
+    die_err('HOME is unset; cannot locate the user-global layer') unless defined $home;
+
+    my $dir  = "$home/.cwf/tool-check/agent-scope";
+    my $path = "$dir/settings.json";
+
+    if (-e $path || -l $path) {
+        # Do NOT suggest moving the file aside and re-running. That performs by
+        # hand exactly the resurrection create-once exists to prevent, and
+        # without a diff of what came back.
+        print STDERR "[CWF] ERROR: $PROG: $path already exists; refusing to "
+                   . "modify it.\n"
+                   . "  This set is an ALLOWLIST: re-seeding would resurrect any "
+                   . "rule you deleted.\n"
+                   . "  To adopt a newer shipped set, diff yours against "
+                   . "DEFAULT_RULES in\n"
+                   . "  .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm and edit "
+                   . "yours.\n";
+        return 1;
+    }
+
+    ensure_parent($home, 'agent-scope');
+
+    my @rules = map {
+        { id => $_->{id}, guidance => $_->{guidance}, regex => $_->{regex} }
+    } @{ CWF::ToolCheck::Plugin::AgentScope::DEFAULT_RULES() };
+
+    # `activation` is written explicitly even though the plugin's own default is
+    # now `enforce`: it makes the file self-describing, and it gives the
+    # documented recovery ("set activation to off") a key that is already there
+    # to edit rather than one the operator has to know to add.
+    atomic_write($path, encode_settings({ activation => 'enforce', rules => \@rules }));
+
+    printf "%s: wrote %d agent-scope rule%s to %s\n",
+        $PROG, scalar @rules, (@rules == 1 ? '' : 's'), $path;
+    print  "$PROG: this file is the OPERATIVE allowlist for bounded subagents. "
+         . "It is untracked and\n"
+         . "$PROG: not covered by `cwf-manage validate`, which is allowlist-based "
+         . "and checks only\n"
+         . "$PROG: recorded paths — so a widening here produces no diff and no "
+         . "hash violation.\n"
+         . "$PROG: `pretooluse-bash-tool-check --check` is the only detector.\n";
+    return 0;
+}
+
 sub cmd_toggle {
     my ($root, $want_on) = @_;
     my $pl_path = "$root/.cwf/tool-check/bash/settings.local.json";
@@ -230,6 +318,7 @@ my $root = find_git_root() or die_err('not inside a git repository (no root foun
 if    ($sub eq 'seed') { exit cmd_seed($root); }
 elsif ($sub eq 'on')   { exit cmd_toggle($root, 1); }
 elsif ($sub eq 'off')  { exit cmd_toggle($root, 0); }
+elsif ($sub eq 'seed-agent-scope') { exit cmd_seed_agent_scope(); }
 else {
     print STDERR "[CWF] ERROR: $PROG: unknown subcommand '$sub'\n";
     usage(\*STDERR);

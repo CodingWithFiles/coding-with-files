@@ -20,14 +20,33 @@ This document governs how to reference other documents (and parts of documents) 
 | intra-repo, feeding a **partial read** | both | `inline-backtick × path § "Heading"` — a **section citation**, as in `.cwf/docs/glossary.md` § "section citation", where its semantics are defined once. | The quoted text is what gets passed to `cwf-markdown-reader section`, so citation and fetch are the same string, and substring matching tolerates the leading-phrase idiom an exact anchor slug cannot. | `.cwf/docs/glossary.md` § "changeset context" |
 | external (URL or `~/...`) | both | URLs → `markdown-link × external-url` — `[label](https://...)`; tilde-home paths → `inline-backtick × tilde-home` — `` `~/.claude/...` `` | Titled URLs are accessible and clickable; tilde-home paths read as path identifiers, not URLs. | `docs/conventions/commit-messages.md:138` (URL); `.claude/skills/cwf-config/SKILL.md:34` (tilde-home) |
 
-**Precedence between the last two intra-repo rows**: use `§ "Heading"` when the citation
-**names a section for the reader to fetch or consult** — an instruction to read that
-section, or a pointer to the one place a thing is defined. Use `` `path#anchor` `` for an
-ordinary reference to a location in a document, where the reader navigates rather than
-extracts. The `§` form buys tolerance of the leading-phrase idiom, which an exact anchor
-slug cannot carry; the anchor form buys a clickable link. Both are checked by
-`CWF::Validate::SectionRefs`, so either one that stops resolving fails `cwf-manage
-validate`.
+**Precedence between the last two intra-repo rows — SUPERSEDED (Task 253).** The
+`§ "Heading"` form is being **retired**, and is no longer the preferred form for
+any case, including the partial-read case it was introduced to serve. Prefer a
+markdown link — `[Heading](path/to/file.md#heading)` — everywhere. The `§` form
+is navigable in neither a rendered view nor an editor, and its one advantage (the
+quoted text is literally what `cwf-markdown-reader section` takes) is worth less
+than being followable, since the link text names the heading and a reader can
+pass that. Row `:20` above is retained for reading existing citations, not as a
+recommendation.
+
+The semantics are defined once in
+[section citation](../../.cwf/docs/glossary.md#section-citation) — the **shipped**
+statement of the rule, which `scripts/install.bash` copies and this file is not.
+That entry and this section now agree; before Task 253 they did not, and the
+shipped one was the stale half.
+
+**Link text names the heading; it need not equal it.** An abbreviated link text
+identifying one heading uniquely conforms. Text identifying no heading, or more
+than one, does not. Not machine-enforced.
+
+**Existing `§` citations remain valid and are still checked** by
+`CWF::Validate::SectionRefs`, so either form that stops resolving fails
+`cwf-manage validate`. **Author new references in the link form**; do not convert
+existing citations opportunistically while doing unrelated work — a converted
+citation leaves `SectionRefs` coverage until the alternation ships, so conversion
+is a deliberate pass, tracked in `BACKLOG.md` under "Purge the section-sign
+citation notation from the live surface".
 
 Entries in `BACKLOG.md` and `CHANGELOG.md` follow the `backlog-manager` format and are exempt from these rules.
 

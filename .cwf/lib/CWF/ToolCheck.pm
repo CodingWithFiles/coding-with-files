@@ -308,6 +308,16 @@ sub valid_plugin_id {
 # fail-open deny-on-match plugin (which is inert anyway when it has no rules,
 # and whose kill-switch is a separate, already-shipped mechanism).
 #
+# ONE SHIPPED PLUGIN DEPARTS FROM THAT RULE, deliberately (Task 253).
+# `agent-scope` is BOTH fail-closed and allow-on-match, and defaults to
+# `enforce`. The rule above assumes "ships inert" and "defaults off" are the same
+# statement; for that plugin they are not. Its operative permits live in a layer
+# file a clean install does not have, so it is inert on an unseeded host
+# regardless of activation — the default decides what happens once a set EXISTS.
+# Recorded here rather than left to drift, because this comment is the
+# single-sourced statement of the choice and a reader who only reads it would
+# otherwise conclude AgentScope had the wrong default.
+#
 # THE TRUST ASYMMETRY IS THE SECURITY-LOAD-BEARING HALF (DD4). The checked-in
 # layer travels via `git clone`, so it is repo-authored and untrusted:
 #   - only project-local / user-global may raise a plugin to `enforce`;

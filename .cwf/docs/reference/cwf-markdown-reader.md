@@ -381,3 +381,61 @@ Two consequences worth stating plainly, because they are easy to lose:
   implies control of all ~20 sibling helpers, so this entry adds no marginal exposure.
   Audit any future entry whose safety depends on the *specific* script at that path,
   because that argument will not carry over.
+
+### Two couplings the `agent-scope` permit creates
+
+`agent-scope` (Task 253) bounds reviewer subagents to a read-only Bash allowlist,
+and this helper is in the shipped set. Two couplings follow, recorded here because
+this is where the helper's decisions already live.
+
+- **The permit is derived from the POD-single-sourced usage, so a CLI change must
+  move the permit.** The shipped patterns are built from `sections FILE` and
+  `section 'Title' FILE` / `section "Title" FILE`, both quoting branches, and from
+  the statement that several files may be passed at once. Change the CLI — rename a
+  subcommand, require a flag, alter the argument order — and every bounded
+  reviewer's call to this helper denies at once.
+
+  The permit is coupled to the **invocation form written into agent-facing
+  instructions** as much as to the CLI:
+  `.cwf/docs/skills/cwf-agent-shared-rules.md` § "Tool-tier preference" authors
+  that form, and the working-directory rule it
+  depends on is *advisory* ("confirm your cwd is the working-tree root"), not
+  enforced. Reword those instructions to an absolute path, or have one flow fan out
+  from a subdirectory, and the same thing happens. **The observable symptom is a
+  fleet of reviewers reporting "check not performed"** — which reads as reviewer
+  misbehaviour, not as a broken permit. That misdiagnosis is why this is written
+  down. `t/agent-scope-lint.t` pins the instructed form against the shipped pattern.
+
+  `--title-pcre` is **excluded from the permit deliberately**, and the reason is
+  about audit correctness rather than a dramatic threat. AC2's claim is that the
+  pattern **is** the audited argument space; an argument class that admits any
+  non-whitespace token admits every option the program has, so the claim would be
+  false. The permit says "a file path" and must not quietly mean "a file path, or
+  any flag". `--title-pcre` is the instance that made it visible — the helper
+  compiles that argument as a regex, so the *bounded agent* would be choosing a
+  pattern the helper runs — but the same argument covers every option, including
+  ones added later that nobody re-audits. The argument class therefore refuses a
+  leading `-` structurally, which is the same treatment `git log` gets one entry
+  below, and for the same stated reason: an option is not a shell construct, so
+  neither the anchoring nor the command pre-filter touches it.
+
+  **The permit is NARROWER than the CLI in one known way, and the difference is
+  carried by an instruction.** The `section` rules admit a **quoted** title only;
+  the helper itself accepts an unquoted one, so `section Goal FILE` runs fine by
+  hand and is refused for a bounded agent. This was found by an adversarial
+  exercise in Task 253 rather than by derivation. The owner's ruling is to keep
+  the permit narrow and tighten the instruction:
+  `.cwf/docs/skills/cwf-agent-shared-rules.md` now says to quote the title even
+  when it is a single word, and `t/reviewer-report-contract.t` asserts that
+  clause. Revisit if it produces refusals in practice — the alternative is an
+  unquoted-title branch, which fixes the denial but widens the audited argument
+  space from "a quoted title plus files" to "any two-or-more non-option tokens".
+
+- **The generated `Bash(<helper>:*)` grant and the `agent-scope` permitted set are
+  separate surfaces.** Adding a command-helper to `script-hashes.json` adds a
+  harness grant automatically, per the section above — and adds an `agent-scope`
+  permit **never**. Do not assume the two track each other in either direction: a
+  helper can be prompt-free for the main agent and denied for a bounded reviewer,
+  which is the intended shape rather than an inconsistency. A per-helper table would
+  have been a snapshot that said nothing about the helper added next year; this
+  sentence is the durable form.

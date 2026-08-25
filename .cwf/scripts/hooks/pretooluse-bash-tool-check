@@ -561,6 +561,30 @@ sub run_check {
         printf "  Effective active: %s\n",
             ($state->{active} ? 'yes' : 'no (rules suppressed)')
             if exists $state->{active};
+        printf "  inert: %s\n", ($state->{inert} ? 'yes (no effective rules)' : 'no')
+            if exists $state->{inert};
+
+        # A plugin whose default is `enforce` and whose rules predate the
+        # `activation` key was OFF before that default changed and is ON after —
+        # armed by a version bump, with nothing in the project to review. Writing
+        # rules was explicitly not opting in, so this population exists.
+        if (activation_default($pkg) eq 'enforce'
+            && $pkg->MATCH_DISPOSITION eq 'allow-on-match') {
+            my $has_rules = 0;
+            my $has_activation = 0;
+            for my $l (@$layers) {
+                next unless ref $l->{decoded} eq 'HASH';
+                $has_rules = 1 if ref $l->{decoded}{rules} eq 'ARRAY'
+                               && @{ $l->{decoded}{rules} };
+                $has_activation = 1 if defined $l->{decoded}{activation};
+            }
+            print "  UPGRADE NOTE: this layer set carries rules but no `activation` "
+                . "key, and the\n"
+                . "  default is now `enforce`. It was OFF before the upgrade that "
+                . "changed that default.\n"
+                . "  Set \"activation\" explicitly to record the intent either way.\n"
+                if $has_rules && !$has_activation;
+        }
 
         print "  layers:\n";
         for my $l (@$layers) {
@@ -579,6 +603,22 @@ sub run_check {
 
         if ($err) {
             printf "  LOAD ERROR: kind=%s layer=%s\n", $err->{kind}, $err->{layer};
+            $exit = 1 if $activation ne 'off';
+        }
+
+        # The `layers:` block above already prints each layer's state, so
+        # `unreadable`/`unparseable` is visible — but the state token alone does
+        # not say what the failure CAUSES. For a fail-closed allow-on-match
+        # plugin the answer is specific and worth a sentence: the layer is
+        # dropped, the allowlist in force is narrower than the one that was
+        # written, and an ordinary no-match deny will say so.
+        for my $lf (@{ (ref $state->{load_failures} eq 'ARRAY')
+                        ? $state->{load_failures} : [] }) {
+            printf "  TRUSTED LAYER DROPPED: %s (%s) — its rules are NOT in force; "
+                 . "the effective\n"
+                 . "  allowlist is narrower than configured. Fix the file, or "
+                 . "expect denials.\n",
+                 $lf->{layer}, $lf->{kind};
             $exit = 1 if $activation ne 'off';
         }
 
@@ -604,8 +644,54 @@ sub run_check {
                 $count{ $rule->{id} }++ unless $seen{ $rule->{id} }++;
             }
         }
+        # A rule dropped by a plugin's own load-time validation. Same shape as
+        # the checked-in `perl` drop above, for the same reason: a rule that
+        # silently does nothing must be visible rather than mysterious.
+        for my $d (@{ (ref $state->{dropped} eq 'ARRAY') ? $state->{dropped} : [] }) {
+            printf "  dropped: %s (%s layer, failed pattern lint: %s)\n",
+                $d->{id}, $d->{layer}, $d->{why};
+            $any_drop = 1;
+        }
+        if ($state->{lint_emptied}) {
+            printf "  BROKEN CONFIG: all %d rule(s) failed the pattern lint. This is "
+                 . "NOT the same as\n"
+                 . "  having no rules — in-scope calls are DENIED rather than "
+                 . "abstained on. Fix or remove\n"
+                 . "  the rules above, or set activation to off.\n", $state->{lint_emptied};
+            $exit = 1;
+        }
+
+        # A stale disable. `{"id": …, "enabled": false}` durably narrows a set
+        # only while the id it names still exists; rename the rule upstream and
+        # every existing disable silently voids, re-widening the set with no diff
+        # in the project to review. Today a stale disable and a working one look
+        # identical, which is what this line fixes.
+        my %active_ids;
+        for my $l (@$layers) {
+            for my $rule (@{ load_layer($l->{decoded}, $l->{provenance}) }) {
+                $active_ids{ $rule->{id} } = 1 unless $rule->{disabled};
+            }
+        }
+        for my $l (@$layers) {
+            for my $rule (@{ load_layer($l->{decoded}, $l->{provenance}) }) {
+                next unless $rule->{disabled};
+                next if $active_ids{ $rule->{id} };
+                printf "  STALE DISABLE: %s (%s layer) disables an id no layer "
+                     . "defines — it narrows nothing.\n",
+                     $rule->{id}, $rule->{provenance};
+            }
+        }
+
         my @over = sort grep { $count{$_} > 1 } keys %count;
+        # For an ALLOW-on-match set, shadowing is not a curiosity. By merge_rules
+        # id precedence the higher layer's body wins permanently, so a later
+        # upstream TIGHTENING of a shipped permit is silently overridden — with
+        # no diff in the project to review, because the overriding copy is in an
+        # untracked file.
         print "  Overridden ids (defined in more than one layer):\n";
+        print "    (for an allow-on-match set the higher layer's rule BODY wins "
+            . "permanently — a later\n"
+            . "     upstream tightening of these ids will not reach you)\n" if @over;
         print(@over ? join('', map { "    $_\n" } @over) : "    (none)\n");
 
         my $rules = (ref $state->{rules} eq 'ARRAY') ? $state->{rules} : [];
@@ -614,6 +700,11 @@ sub run_check {
         for my $r (@$rules) {
             printf "    [%-5s] %-24s %s\n",
                 (defined $r->{regex} ? 'regex' : 'perl'), $r->{id}, $r->{provenance};
+            # The pattern text itself. For a plugin whose operative set lives in
+            # an untracked file that `cwf-manage validate` cannot see, this is
+            # the ONLY compensating control there is — without it an operator
+            # has no way to read back what is actually admitted.
+            printf "            %s\n", $r->{regex} if defined $r->{regex};
         }
 
         # An allow-on-match plugin that is active with an empty allowlist would be
