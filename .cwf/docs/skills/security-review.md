@@ -71,7 +71,7 @@ so **every** failure over-includes:
    reviewed. It is written there by the *previous* phase's
    `cwf-checkpoint-commit`, which is the only moment the sha of that phase's own
    checkpoint exists — a commit cannot contain its own sha, so the record goes
-   forward into the next phase's (still untracked) file rather than backward.
+   forward into the next phase's file rather than backward.
 2. **`**Baseline Commit**: <sha>`**, read from the task's `a-task-plan.md`
    (written by `cwf-new-task` / `cwf-new-subtask` at branch creation). This is
    the pre-anchor behaviour, and it is what in-flight tasks with no recorded

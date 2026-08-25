@@ -6391,75 +6391,6 @@ This is a THIRD observation of the same class as the existing entry "Reviewer .o
 
 Candidate fixes: have security-review-changeset leave existing `*-review-output-<phase>.out` alone; or make it move them aside with a suffix rather than remove them; or refuse to reset a phase whose reports exist without an explicit flag. Losing a report that has already been classified is strictly worse than a stale changeset.
 
-## Task: Review Anchor is never written: the tracked-file guard makes Task 252 a no-op
-
-### Task-Type: bugfix
-### Priority: Very High
-### Identified in: Task 253 rollout (h-)
-
-Task 252 shipped `**Review Anchor**` so each phase's reviewers see only that phase's
-work. On Task 253 — the first task run entirely after 252 merged — **not one anchor was
-written**. Every reviewer fell back to `**Baseline Commit**` and saw the whole task, which
-is the pre-252 behaviour. `f-` went over cap at 1150 production lines and deferred its code
-review as a direct consequence.
-
-### Cause
-`cwf-checkpoint-commit`'s `record_anchor` refuses to write into a wf file that is already
-tracked:
-
-```
-my $tracked = capture_git('ls-files', '-z', '--', $next);
-if (defined $tracked && length $tracked) {
-    warn "$PROG: $next is already tracked; leaving its existing review anchor\n";
-    return;
-}
-```
-
-The guard is correct in isolation — it exists so a re-run cannot clobber a recorded anchor.
-Its premise is the problem. `c-design-plan.md:67` of Task 252 states phase N+1's file "is
-untracked at that moment", and that held for Task 252 because its own checkpoint commits
-staged one file each, with the remaining templates first reaching git at the squash to main.
-
-Task 253's a-phase checkpoint (`27b4f6e`) staged **all ten** template files in one commit.
-From that commit onward every later phase's file was already tracked, the guard fired every
-time, and `anchor_set` never ran once.
-
-Nothing failed. `record_anchor`'s `warn` goes to a checkpoint commit's stderr, nobody reads
-it, and the fallback chain quietly produces a correct-but-wide window. This is precisely the
-failure mode Task 252's own `h-rollout.md` § "The signal that matters most, and why it is
-weak" predicted: *"Nothing will go wrong. It will just quietly not work."* It then went
-wrong on the very next task and was found by reading, not by any signal.
-
-### Why the ten-file commit happened
-It is not a slip. The standing checkpoint guidance is to run `git status` first and stage
-untracked files so newly created ones are not missed. At the a-phase that guidance sweeps in
-the nine sibling templates. **The general instruction and 252's mechanism are in direct
-conflict**, and the instruction wins silently.
-
-### Scope
-Decide where the fix belongs, then make the chosen surface enforce it:
-
-1. **Drop the tracked-guard, keep idempotence a different way.** `anchor_set` is already
-   single-key replacement, so re-running is safe without the guard. Cheapest, and removes
-   the false premise rather than defending it. Risk: an anchor hand-edited by a maintainer
-   would be overwritten by the next checkpoint.
-2. **Make the guard test for the field, not the file.** Refuse only when the target already
-   carries a `**Review Anchor**:` line. Preserves the intent exactly and does not care how
-   the file reached git.
-3. **Constrain a-phase staging** so only `a-task-plan.md` is committed. Fights the
-   untracked-file guidance and leaves nine files uncommitted; worst of the three.
-
-(2) is the smallest change that makes the premise true rather than assumed.
-
-Whatever is chosen must come with a test that fails against today's code: create the task
-dir, commit all ten templates, run a checkpoint, assert the next file carries an anchor. No
-existing subtest in `t/checkpoint-anchor.t` covers the all-files-tracked shape, which is why
-14 subtests passed over a mechanism that does nothing.
-
-Also worth fixing: `record_anchor`'s only diagnostic is a `warn` nobody sees. Whatever the
-guard becomes, a phase producing no anchor should be visible where the anchor is consumed —
-the changeset context block already reports the window and is read.
-
 ## Task: Arm `agent-scope`: install or /cwf-init seeds the permitted set
 
 ### Task-Type: feature
@@ -6650,3 +6581,176 @@ unstated: the shipped set currently claims an evidence base it does not have.
 
 Fold in the two known-partial items while here: `git log` / `git status` are absent from the
 set (TC-P1's git limb is denied), and the quoted-title narrowing is up for reassessment.
+
+## Task: plan-mechanical-check flags every conforming `path:line` citation as a missing path
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 254 design/implementation plan review
+
+`path_check` (`.cwf/scripts/command-helpers/plan-mechanical-check:274-299`) strips a trailing markdown `#anchor` before probing but does not strip a trailing `:<line>` or `:<line>-<line>` suffix, so every citation written in the form `docs/conventions/cross-doc-references.md` mandates for wf files is probed as a literal filename, fails `-e`, and is reported as `path-advisory`.
+
+Task 254 hit this on both plan reviews: `t/checkpoint-anchor.t:313`, `t/checkpoint-anchor.t:345`, `t/checkpoint-anchor.t:393`, `.cwf/security/script-hashes.json:374-378` and `.cwf/security/script-hashes.json:376` were all flagged, and every one of them resolves.
+
+The gate never blocks, so nothing broke. The cost is that the convention CWF requires and the gate CWF runs disagree, and a reviewer learns to discount `path-advisory` — which is how a real wrong-path finding gets read as noise.
+
+Fix: strip a trailing `:\d+(-\d+)?` alongside the `#` strip at `:277`, and re-probe. Consider reporting a line number past end-of-file as its own finding class rather than silently accepting it.
+
+## Task: Move markdown-target references to markdown links
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 254 plan review
+
+Task 253 retired the `§ "Heading"` section-citation form in favour of `[Heading](path/to/file.md#heading)` but scoped the change to that one row. Owner has asked for the remaining reference styles to follow, as the next task.
+
+### The distinction that scopes this
+A reference **into a markdown file** has a target the link form actually addresses — a heading, with an anchor a renderer resolves. A reference **into source code** does not: a line number is a position, not a named target, and nothing in the toolchain turns it into one.
+
+These are therefore two different questions, and only the first is clearly in scope:
+
+- **Markdown targets** — move to `[Heading](path/to/file.md#heading)`. Continues Task 253 rather than reopening it.
+- **Source-code line citations** — `` `path:line` `` / `` `path:line-range` `` (`docs/conventions/cross-doc-references.md` row `:19`). **Leave as they are for now.** This may change later; it is not settled by this task, and it should not be swept in by treating "reference style" as one thing.
+
+### Scope
+- Settle the consumer set with the owner **before** proposing any form. **No CwF user uses VS Code** — a Task 254 draft of this entry reasoned from VS Code preview behaviour, which is irrelevant, and also asserted untested claims about `#L123` fragment handling. Both are retracted. Whatever is proposed is validated against what users actually read these files in.
+- Update `docs/conventions/cross-doc-references.md`: extend the Task 253 supersession note rather than adding a second, separately-worded one, and state the markdown-target / source-line split explicitly so the next reader does not have to rediscover why one moved and the other did not.
+- Decide conversion policy, mirroring the Task 253 ruling for `§` citations ("author new references in the link form; do not convert opportunistically").
+- Check what reads or enforces the current forms first: `CWF::Validate::SectionRefs` (scoped to `.cwf/` and `.claude/`) and `plan-mechanical-check`s path probe both consume citations.
+
+### Interaction with the plan-mechanical-check entry
+The entry "plan-mechanical-check flags every conforming `path:line` citation as a missing path" is **not** dissolved by this work, since source-line citations stay as they are. It remains a live, independent fix. An earlier draft of this entry claimed the opposite.
+
+## Task: Review anchor can start a phase window after that phase's own committed content
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 254 implementation-exec (security changeset review)
+
+`record_review_anchor` writes `HEAD` into any successor that is anchorless and non-terminal. That is correct for a pristine template stub — the case Task 254 fixed — but it also covers a successor whose **authored content is already committed** while its status is still `Backlog`/`In Progress`/`Blocked`. The anchor then starts that phase's own review window *after* its own committed markdown, and nothing reviews it.
+
+**Why it is reachable**: `cwf-checkpoint-commit` runs `git commit` with no pathspec, so it commits the whole index; the standing "stage untracked files so new ones are not missed" guidance is what puts a later phase's authored file there. And the successor being anchorless is the standing state of the second file of every task, because `a-` is never `review_complete` and has nothing to inherit.
+
+**Bound on the impact** (stated so this is not read as worse than it is): what falls outside the window is the successor wf file's own markdown, not production code — the advance to `HEAD` is separately gated on `review_complete($wf_file)`, so everything else in that commit was inside the predecessor's reviewed window.
+
+**Why it matters anyway**: `.cwf/docs/skills/security-review.md` withholds edited later-lettered wf files from every earlier phase's changeset on an explicit promise that they are "reviewed in full one phase later when it becomes the current step". Both halves of that promise fail on the same bytes.
+
+**Status**: the residual is now stated in the code (`cwf-checkpoint-commit`, the ACCEPTED RESIDUAL comment in `record_review_anchor`) rather than contradicted — Task 254 shipped with a comment claiming the function never narrows, and that claim has been corrected. `e-testing-plan.md`'s non-functional property ("every unreadable input widens the window; none narrows it") is likewise an overclaim as written; it holds for unreadable inputs, not for this one.
+
+**Candidate fix**: a third term — refuse when the successor is tracked *and* its committed blob differs from what the type's template ships. That is the pristine-vs-authored distinction, and it is the fact trackedness was standing in for. Costed at design time in Task 254 and deferred rather than built, alongside the two residuals `c-design-plan.md` D1 already records.
+
+Identified by the security changeset reviewer during Task 254's implementation-exec phase.
+
+## Task: Unrecognised task type falls back to the feature phase set silently
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 254 implementation-exec (robustness changeset review)
+
+`CWF::WorkflowFiles::V21::get_workflow_files` and its V20 counterpart both end `return $WORKFLOW_FILES{$task_type} || $WORKFLOW_FILES{feature};`. An unrecognised task type therefore resolves silently to the **feature** ten-file set.
+
+`CWF::TaskPath::parse_dirname` accepts any `[a-z]+` as the type, so a hand-created or mistyped directory such as `254-refactor-foo` yields type `refactor` and gets the feature set without a word.
+
+**The cost is mis-attributed diagnostics in every consumer.** In `cwf-checkpoint-commit` the operator sees `expected 1 wf file for phase 'b', found 0 …; no anchor recorded` — a message naming a missing file when the actual cause is an unrecognised type. This is exactly the "unchecked premise reported as a different, plausible-looking cause" class Task 254 existed to fix, one layer below where Task 254 could reach.
+
+**Where the fix belongs**: at the fallback, not at each caller. Having `get_workflow_files` report the substitution — or having callers test `$task->{type}` against `supported_types()` — makes every consumer of that function correct at once, rather than having each invent a guard for a condition the callee has already swallowed. The fail direction is already wide (no anchor written), so this is diagnostic quality rather than correctness.
+
+**Related**: Task 254 added a defensive `could not determine the phase set for task type '<type>'` branch in `cwf-checkpoint-commit`. It guards the callee's contract but cannot fire today, precisely because of this `||` fallback; that is noted in the code. Fixing this entry is what would make a real check possible there.
+
+Identified by the robustness changeset reviewer during Task 254's implementation-exec phase.
+
+## Task: Reviewer agents write experiment scaffolding into the project root
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 254 implementation-exec
+
+During Task 254's implementation-exec review MAP, the `cwf-security-reviewer-changeset` agent verified a `File::Glob` whitespace-splitting hypothesis by creating scaffolding **in the project root**: `t.pl`, `t2.pl`, `gt/my dir/`, and `g test/dir/`.
+
+The verification itself was good work — it turned an assumption into a measurement and produced the round's second-strongest finding. The problem is only where the scaffolding landed.
+
+**Why it matters**
+
+- `cwf-checkpoint-commit` runs `git commit` with **no pathspec**, so it commits the whole index. Anything a reviewer leaves in the root that a later `git add -A` sweeps up is committed silently.
+- Untracked files in the root are exactly what the "stage untracked files so new ones are not missed" guidance is designed to catch — so the two behaviours combine badly.
+- The reviewer agents that hold `Bash` (`cwf-security-reviewer-changeset`, and the plan-review lenses) have no stated scratch discipline in their definitions, while every CWF helper does: the per-task scratch dir is injected into context each turn and is where one-off scripts belong.
+
+**Fix**
+
+State the scratch rule in the shared agent rules (`.cwf/docs/skills/cwf-agent-shared-rules.md`) so it binds every Bash-holding reviewer at once, rather than in each agent definition. Any file a reviewer creates goes under the per-task scratch dir; nothing is written inside the worktree.
+
+Worth checking whether the same class applies to any other Bash-holding agent that reasons by experiment.
+
+Identified during Task 254's implementation-exec phase (observed in `git status`, not reported by any reviewer).
+
+## Task: CWF fails to resolve tasks under a repo path containing whitespace
+
+### Task-Type: bugfix
+### Priority: Very High
+### Identified in: Task 254 testing-exec
+
+CWF does not function in a repository whose path contains whitespace, and it fails at task resolution — early enough that every downstream helper is unreachable rather than merely degraded.
+
+**Measured**, three runs under an identical synthetic fixture differing only in the path (script preserved at `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-254/ws.pl`):
+
+| Fixture | Result |
+|---|---|
+| task dir `implementation-guide/1-feature-do a thing` | `cwf-checkpoint-commit: invalid identifier` |
+| repo at `<tmp>/my dir/repo`, task dir space-free | `cwf-checkpoint-commit: cannot enumerate tasks (not in a CWF repo?)` |
+| neither | anchor recorded normally |
+
+The second row is the serious one: nothing about the *task* contains whitespace. An ordinary checkout under `~/My Documents/`, `/Volumes/Macintosh HD/…`, or any user directory with a space is enough.
+
+**Why it has never been seen**: `t/checkpoint-anchor.t` and its siblings build every repo under `File::Temp::tempdir`, which yields a space-free path, and task slugs are hyphenated by `task-workflow create`. The test suite therefore cannot reach the condition, and a `slug` option added to `make_repo` in Task 254 is what allowed it to be measured at all.
+
+**Related, and narrower**: `File::Glob` word-splits on whitespace, so `glob("$dir/x-*.md")` returns a truncated non-path that passes a `== 1` count guard. `CWF::Validate::Hooks` already carries an `opendir`/`readdir` fix and the reasoning for it ("a check that quietly stops existing for some users is worse than one that was never written"), and Task 254 applied the same fix to both glob sites in `cwf-checkpoint-commit`. That hardening is correct but currently **unreachable end-to-end**, because resolution fails first — which is why this entry is filed at the resolution layer rather than as more glob fixes.
+
+**Scope for whoever takes this**: audit the resolution path (`CWF::TaskPath::resolve_arg`/`resolve_any`, task enumeration, `find_git_root`) for whitespace handling, then sweep remaining `glob()` calls across `.cwf/scripts` and `.cwf/lib`. Add a whitespace-path fixture to the suite so the class stays reachable; without one, any fix regresses silently.
+
+Identified during Task 254's testing-exec phase, while attempting to write the end-to-end test the best-practice reviewer asked for. The test could not be written, and this is why.
+
+## Task: Review-lens denominator is phase-blind, so review_complete is always false for testing-exec
+
+### Task-Type: bugfix
+### Priority: Very High
+### Identified in: Task 254 testing-exec
+
+`CWF::TaskState::review_complete` measures every phase against a fixed five-lens denominator (`TaskState.pm:442`): Security, Best-Practice, Improvements, Robustness, Misalignment. But `cwf-testing-exec` runs a **two-reviewer** MAP by design — its skill says so explicitly: "(This MAP runs only after **implementation-exec**; `cwf-testing-exec` keeps the narrower two-reviewer MAP.)"
+
+So a `g-` file records `## Security Review` and `## Best-Practice Review` and can never record the other three. `review_complete(g-…)` is **structurally false for every task, always**. The review anchor never advances past `g-`; `j-` inherits `g-`'s value and the retrospective's window re-ships the entire testing phase.
+
+**Observed** in this task's `g-` checkpoint output:
+
+```
+cwf-checkpoint-commit: recorded review anchor 0277de3 in …/j-retrospective.md
+    (inherited from g-testing-exec.md)
+```
+
+`inherited from`, not `this phase's checkpoint`. The fail direction is **wide** — `j-`'s window is larger than needed, never smaller — so this is a lost saving rather than a correctness hole, and no test goes red for it. It was invisible until Task 254 added the outcome line that names the sha's source; before that a stalled window and an advancing one were both silent.
+
+## The fixed denominator is not itself the bug
+
+It exists to prevent a real narrowing failure, and that reasoning must survive any fix. If the denominator were "however many report sections are present", a phase file that died before writing any section would score 0-of-0 = complete, the anchor would advance, and that phase's content would drop out of every later window. `t/checkpoint-anchor.t` TC8 pins this deliberately: *"a lens with no section counts as a MISSING STATE, not as an absent lens."*
+
+The requirement is that the denominator come from somewhere **outside the file being measured**. The defect is that it is *phase-blind*, not that it is fixed.
+
+## Two hardcoded copies, neither phase-aware
+
+- `CWF::TaskState:442` — `@REVIEW_LENSES`, the completeness denominator.
+- `CWF::Common:290-307` — `@CHANGESET_REVIEWERS`, whose own comment calls it "the authority" for which reviewers exist, consumed by both capture hooks and the exec skills.
+
+Same five names, two places, and neither knows which phase is running.
+
+## The per-phase number already exists at runtime and is discarded
+
+The exec skills already compute it: `security-review-classify --dir … --expect <r1,r2,…>` takes **exactly the reviewers the Prep selected**, and the skills are emphatic that it must not be the nominal five ("Naming a reviewer that never launched produces a spurious `missing:` line…"). That argument list *is* the denominator this entry is asking for. It is used once for reconciliation and then thrown away.
+
+## Candidate fixes (owner's call — these differ in kind)
+
+1. **Make the expected lens set a property of the phase.** A phase→reviewer map in `CWF::Common`, next to the roster it already owns, consumed by both `review_complete` and the skills. Keeps the denominator external to the file, keeps TC8 honest, and collapses the two hardcoded copies into one source. The straightforward fix.
+2. **Have the phase file record the set that was launched**, from the same value passed to `--expect`. Does not reintroduce self-certification: a phase that died early never wrote the line, and "no denominator recorded" must read as incomplete — the wide direction. Stronger than (1) because it reflects what actually ran rather than what should have; needs the absent-line case pinned by a test.
+3. **Widen `cwf-testing-exec` to the five-lens MAP.** Costs three more reviewer agents per task. The two-reviewer MAP was a deliberate economy, so this needs its own justification rather than being adopted because it makes the arithmetic close.
+
+(1) and (2) compose: the map gives the expectation, the recorded line gives the evidence.
+
+Identified during Task 254's testing-exec phase, by the diagnostic Task 254 added.

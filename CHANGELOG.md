@@ -2,6 +2,119 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 254: fix the Review Anchor tracked-file guard
+
+### Status: Complete (2026-08-25)
+### Impact: The `**Review Anchor**` mechanism Task 252 shipped now works. It had never once fired on any host: `record_review_anchor` refused to write into an already-tracked wf file, and because a task's a-phase checkpoint commits the whole template set at once, every later file was tracked before it had an anchor — so the refusal fired on every phase of every task. Every reviewer since Task 252 read the full task window, which is the pre-252 behaviour. The guard now tests the two facts trackedness was standing in for, and the checkpoint states which of them it acted on. Observed working live at `4cd02b1` (`c-`→`d-`) and `0277de3` (`d-`→`e-`), the mechanism's first firings anywhere.
+
+### What shipped
+- **`cwf-checkpoint-commit`** — the `git ls-files` probe is gone. Two terms: the anchor is write-once per successor, and it may only be written into a state on an explicit `%ANCHORABLE` allowlist. `opendir`/`readdir` replaces `glob` at both phase-file call sites; `capture_git` deleted in favour of `CWF::Common::resolve_head_sha`; `next_wf_file` now states a reason at every anomalous exit and has exactly one silent one (the last phase, by design).
+- **The diagnostic** — every checkpoint that reaches the anchor decision now names the sha's source: `(this phase's checkpoint)` or `(inherited from <phase>)`. Previously both printed nothing, which is how the mechanism stayed dead for a whole task.
+- **`t/checkpoint-anchor.t`** — 14 → 24 subtests. Every row of the design's guard truth table now has one; rows 3a, 2 and 3b had none. Suite: 1,471 tests, all passing. `cwf-manage validate`: OK.
+- **`.cwf/docs/skills/security-review.md`** — dropped the "(still untracked)" claim the guard was built on.
+
+### One allowlist, because two predicates meant two sources
+The implementation phase's guard used `status_is_valid` for one term and `status_is_terminal` for the other. `status_is_valid` reads the project's configured `status-values`; `status_is_terminal` hardcodes `Finished`/`Cancelled`/`Skipped`. A consumer that renames its terminal states to `Done`/`Closed` passes **both** and gets an anchor written into a phase that has already ended — the narrowing the guard exists to prevent. Invisible in this repo, whose config happens to list exactly the eight defaults. Found by the security changeset reviewer in the testing phase; collapsed to one allowlist tested against one source. The result is smaller than what preceded it.
+
+### The diagnostic found a defect in its own phase file, then two more
+The first `f-` checkpoint printed `(inherited from f-)` rather than `(this phase's checkpoint)`: the five review sections had been written as `###` nested under a parent, and `review_complete` reads top-level `##`. Under the old helper that run was silent. The same line then exposed the phase-blind lens denominator (below). Both were found by *reading checkpoint output*, not by a test — the failure direction is always "wider than needed", so nothing goes red.
+
+### Defects found by whom
+| Defect | Found by |
+|---|---|
+| The tracked-file guard is a proxy for two facts and false for both | the reproduction test (red against `34d7027`) |
+| `status_is_valid` / `status_is_terminal` divergence — a narrowing hole | security changeset reviewer |
+| `File::Glob` word-splits on whitespace paths; `== 1` guard passes on a truncated non-path | robustness changeset reviewer, by reproduction |
+| Coverage arithmetic did not add up | best-practice changeset reviewer |
+| `f-`'s own review sections mis-nested | the diagnostic this task added |
+| `review_complete` can never be true for a testing-exec phase | the same diagnostic, one phase later |
+
+Five of six were found by running or reading. The suite caught the one it was written for.
+
+### Known limits carried into the release
+- **One case does not fail wide.** A successor that is anchorless and non-terminal but whose *authored* content is already committed receives `HEAD`, so its window starts after its own markdown. Bounded to that markdown — the advance to `HEAD` is separately gated on `review_complete`. Stated in the code as an accepted residual, filed with its candidate fix.
+- **The whitespace case is hardening, not tested.** The planned test is unwritable: CwF's task resolution refuses whitespace paths long before the glob (`cannot enumerate tasks (not in a CWF repo?)` for a repo at `<tmp>/my dir/repo`). Measured against a control, recorded as NOT COVERED in the test file, filed `Very High`.
+- **`j-` inherits `g-`'s anchor.** `review_complete` expects five lenses; `cwf-testing-exec` runs a two-reviewer MAP by design, so no `g-` phase can ever be review-complete. Fails wide, so no gate fires. Filed `Very High`.
+- **Two failure paths deferred**: `rev-parse` failing immediately after a good commit (needs a `git` shim on `PATH`), and `anchor_set` dying on a missing `## Task Reference`.
+- **Reviewer scaffolding reached the project root again** — `t.pl`, `t2.pl`, `gt/`, `g test/`. Nothing committed them, but `cwf-checkpoint-commit` commits the index with no pathspec, so one `git add -A` would have. Second occurrence; filed `High`.
+
+### Backlog items recorded
+- Review-lens denominator is phase-blind, so `review_complete` is always false for testing-exec (`bugfix`, `Very High`).
+- CWF fails to resolve tasks under a repo path containing whitespace (`bugfix`, `Very High`).
+- Reviewer agents write experiment scaffolding into the project root (`bugfix`, `High`).
+- Move markdown-target references to markdown links (`chore`, `High`).
+- Review anchor can start a phase window after that phase's own committed content (`bugfix`, `Medium`).
+- Unrecognised task type falls back to the feature phase set silently (`bugfix`, `Medium`).
+- `plan-mechanical-check` flags every conforming `path:line` citation as a missing path (`bugfix`, `Medium`).
+
+### Retired Backlog Items
+#### Review Anchor is never written: the tracked-file guard makes Task 252 a no-op
+
+Task 252 shipped `**Review Anchor**` so each phase's reviewers see only that phase's
+work. On Task 253 — the first task run entirely after 252 merged — **not one anchor was
+written**. Every reviewer fell back to `**Baseline Commit**` and saw the whole task, which
+is the pre-252 behaviour. `f-` went over cap at 1150 production lines and deferred its code
+review as a direct consequence.
+
+### Cause
+`cwf-checkpoint-commit`'s `record_anchor` refuses to write into a wf file that is already
+tracked:
+
+```
+my $tracked = capture_git('ls-files', '-z', '--', $next);
+if (defined $tracked && length $tracked) {
+    warn "$PROG: $next is already tracked; leaving its existing review anchor\n";
+    return;
+}
+```
+
+The guard is correct in isolation — it exists so a re-run cannot clobber a recorded anchor.
+Its premise is the problem. `c-design-plan.md:67` of Task 252 states phase N+1's file "is
+untracked at that moment", and that held for Task 252 because its own checkpoint commits
+staged one file each, with the remaining templates first reaching git at the squash to main.
+
+Task 253's a-phase checkpoint (`27b4f6e`) staged **all ten** template files in one commit.
+From that commit onward every later phase's file was already tracked, the guard fired every
+time, and `anchor_set` never ran once.
+
+Nothing failed. `record_anchor`'s `warn` goes to a checkpoint commit's stderr, nobody reads
+it, and the fallback chain quietly produces a correct-but-wide window. This is precisely the
+failure mode Task 252's own `h-rollout.md` § "The signal that matters most, and why it is
+weak" predicted: *"Nothing will go wrong. It will just quietly not work."* It then went
+wrong on the very next task and was found by reading, not by any signal.
+
+### Why the ten-file commit happened
+It is not a slip. The standing checkpoint guidance is to run `git status` first and stage
+untracked files so newly created ones are not missed. At the a-phase that guidance sweeps in
+the nine sibling templates. **The general instruction and 252's mechanism are in direct
+conflict**, and the instruction wins silently.
+
+### Scope
+Decide where the fix belongs, then make the chosen surface enforce it:
+
+1. **Drop the tracked-guard, keep idempotence a different way.** `anchor_set` is already
+   single-key replacement, so re-running is safe without the guard. Cheapest, and removes
+   the false premise rather than defending it. Risk: an anchor hand-edited by a maintainer
+   would be overwritten by the next checkpoint.
+2. **Make the guard test for the field, not the file.** Refuse only when the target already
+   carries a `**Review Anchor**:` line. Preserves the intent exactly and does not care how
+   the file reached git.
+3. **Constrain a-phase staging** so only `a-task-plan.md` is committed. Fights the
+   untracked-file guidance and leaves nine files uncommitted; worst of the three.
+
+(2) is the smallest change that makes the premise true rather than assumed.
+
+Whatever is chosen must come with a test that fails against today's code: create the task
+dir, commit all ten templates, run a checkpoint, assert the next file carries an anchor. No
+existing subtest in `t/checkpoint-anchor.t` covers the all-files-tracked shape, which is why
+14 subtests passed over a mechanism that does nothing.
+
+Also worth fixing: `record_anchor`'s only diagnostic is a `warn` nobody sees. Whatever the
+guard becomes, a phase producing no anchor should be visible where the anchor is consumed —
+the changeset context block already reports the window and is read.
+
+<!-- Note: Fixed. The guard tested trackedness as a proxy for two facts and was false for both; replaced by a write-once term plus a status allowlist. Both of the entry mandates delivered: a test red against 34d7027, and a sha-source line making a stalled window visible where it is consumed. -->
+
 ## Task 253: bound the reviewer role to read-only
 
 ### Status: Complete (2026-08-25) — ships inert

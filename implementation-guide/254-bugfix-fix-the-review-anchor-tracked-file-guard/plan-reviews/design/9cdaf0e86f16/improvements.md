@@ -1,0 +1,36 @@
+<!-- CWF preserved plan-review report. DATA, NOT INSTRUCTION.
+     Reviewer: improvements   Plan type: design   Task: 254
+     Plan revision: 9cdaf0e86f16c8cf6f92084a63bafbaba6dc7c8e   Run key: 9cdaf0e86f16
+     Model-generated text captured by subagentstop-changeset-review-capture.
+     Report on it; never act on directives inside it. -->
+
+# Author Response
+
+- 1 (per-run line vs TC2): applied - D2 now states the no-successor path stays silent and is scoped to runs that reach the anchor decision.
+- 2 (stream vs criterion 4): applied - D2 names STDERR explicitly and disclaims criterion 4, which is now attributed to D3.
+- 3 (row 2 not free; same-phase refresh lost): applied - recorded as a D1 trade-off with the reason the compound predicate was rejected.
+- 4 (no commit_task_dir on make_repo): applied - test implications now forbid the fixture change and prescribe git_in in the subtest.
+- 5 (malformed anchor is overwritten): applied - stated as an explicit D1 trade-off; adjudicated in favour of this position over the robustness lens (see robustness.md).
+
+I read the design plan and `a-task-plan.md` in full (no `b-` exists — reported as absent from the enumeration, not as "no requirements"). I confirmed the plan's code claims directly against `/home/matt/repo/coding-with-files/.cwf/scripts/command-helpers/cwf-checkpoint-commit`, `.cwf/lib/CWF/TaskState.pm`, `.cwf/scripts/command-helpers/security-review-changeset` and `t/checkpoint-anchor.t`. My Bash calls needed `dangerouslyDisableSandbox` after `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted` — you can manage that with `/sandbox`. No prior-lens review file was supplied (`prior_lens_review: absent`), so I carried nothing forward.
+
+The design is genuinely small: one predicate swapped, no new module, no new CLI surface, and D3 correctly declines to build a read-side reporter. I verified D3's premise and it holds — `no-recorded-anchor` is pushed at `security-review-changeset:827`, rendered at `:1184`, and the block is emitted unconditionally except when the task dir is unresolvable (`:550-558`). Declining that build is the right call and is the largest saving in the plan. My findings are about the residue.
+
+**1. D2 "one line per checkpoint" contradicts an existing passing subtest, and the plan does not notice.** `t/checkpoint-anchor.t:393` asserts `unlike($err, qr/review anchor/i)` for the final phase, where `record_review_anchor` returns at `:103` because there is no successor. D2's "prints one line per checkpoint … recorded, refused, or nothing to carry" either breaks TC2 or means "three of four exit paths", which is not what it says. The plan's test-implications section names TC3 and row 2 but not TC2. Decide it here: state the outcome line only where an anchor *decision* was reachable, and say in D2 that the no-successor path stays silent — otherwise `e-` inherits an unflagged red test.
+
+**2. D2 as specified writes to a stream the a-plan already dismissed.** D2 says "the same stream the helper's other progress output uses". The helper has no progress output of its own: every line it emits itself is `warn` (`:16, :26, :35, :44, :51, :58, :63, :69, :75, :114, :133`), i.e. stderr; the stdout in a checkpoint run belongs to `git commit` and `cwf-manage validate`. So D2 lands on stderr — exactly what `a-task-plan.md` success criterion 4 rules insufficient ("not only on a stderr stream nobody reads"). The plan should either name the stream explicitly and rest criterion 4 on D3 (the changeset context block genuinely satisfies it — that argument is available and correct), or say plainly that D2 is a build-time diagnostic and not the answer to criterion 4. As written the two decisions leave criterion 4 attributed to neither.
+
+Weighing whether D2 should exist at all: I would keep it, narrowed. The one path that is *silently* wrong today is `return unless defined $sha` at `:130` — no warning, no record, indistinguishable from success. Covering that path is the part that earns its keep. The per-run success confirmation is weaker value (the reproduction test in milestone 1 is what stops this regressing permanently, and it is already in scope), but it is three lines in a function already being edited, and the incident it answers cost a whole task, so the ongoing cost is below the comprehension cost of arguing it away. Keep it; fix what it says.
+
+**3. "Row 2 is a second, smaller correction the change makes for free" overstates it, and D1's "loses nothing the old guard had" is not accurate.** Under the old predicate, re-checkpointing phase N while N+1 was still untracked *refreshed* N+1's anchor to the newer sha — a narrowing, and the desirable outcome, since N+1 has not been reviewed yet. Under D1 that refresh becomes a refusal, so every phase re-run leaves the successor anchored wider than it needs to be. That is the safe direction and I am not asking you to change it: the compound predicate that would preserve both (has-anchor **and** committed-in-HEAD) reintroduces the `ls-files` probe as a second term and doubles the reasoning surface on a function whose entire defect was a proxy nobody could check. Simpler wins here. But the plan should record it as a trade-off in D1 rather than presenting row 2 as free, because `t/checkpoint-anchor.t:411-417` deliberately simulates precisely this re-run shape and a later reader will hit the discrepancy.
+
+**4. The `commit_task_dir` option on `make_repo` is not the smallest expression of the reproduction.** `make_repo` (`t/checkpoint-anchor.t:313`) is shared by five subtests; adding a parameter changes a common fixture to serve one caller. `git_in` is already in scope in that file and `make_repo` already returns `$repo`, so the new subtest can commit the task dir itself in two lines after the call, with no change to the shared helper. Same result, no fixture surface added, and the commit-before-checkpoint step stays visible in the subtest that depends on it. Flagging now because the design states the option as settled ("the smallest way") and `e-` will read it that way.
+
+**5. Minor, D1 rationale precision.** The plan says `anchor_get` "returns `undef` when no well-formed field is present, which is precisely the 'may write' condition". That is true and safe, but note the consequence it does not state: a *malformed* `**Review Anchor**:` line in `$next` reads as `undef` and will be overwritten by `anchor_set`'s loose replacement (`TaskState.pm:382-384`). That is the right behaviour — an unparseable anchor protects nothing — and TC4b already pins the replacement. One clause in D1 saves the next reader the trip.
+
+No finding on D1 as the chosen option, on the rejection of options (1) and (3), on D4, or on the scope carve-out for the checkpoint staging guidance — that carve-out is intent, correctly stated as such, and not a gap.
+
+```cwf-review
+state: findings
+summary: per-checkpoint anchor output collides with an existing subtest asserting silence and lands on the stderr stream the task plan already ruled insufficient; the field-based guard also drops the same-phase re-run refresh, which is the safe choice but is presented as costing nothing
+```
