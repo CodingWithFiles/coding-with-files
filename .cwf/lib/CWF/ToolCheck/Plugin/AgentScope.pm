@@ -309,6 +309,21 @@ use constant DEFAULT_RULES => [
         regex    => MDR . ' section "[^"\n\r]*+" ' . ARGS,
         examples => [ '.cwf/scripts/command-helpers/cwf-markdown-reader section "Findings" r.md' ],
     },
+    # Added by Task 256's corpus sweep, which is the only reason DEFAULT_RULES
+    # changed at all. `frontmatter` is named to bounded agents in the tier-2
+    # sentence of BOTH shipped documents — cwf-agent-shared-rules.md:21 and
+    # subagent-tool-selection.md:35, "For reading or searching parts of a
+    # Markdown file (sections, headings, frontmatter), prefer …" — and in both
+    # anti-pattern tables. Same helper, same read-only property, same argument
+    # shape as its two siblings. Omitting it left an invocation the shipped
+    # instructions name and the allowlist denies, which is a-'s Risk 1 exactly:
+    # the denial reads as reviewer misbehaviour rather than a missing permit.
+    {   id       => 'mdr-frontmatter',
+        guidance => 'cwf-markdown-reader frontmatter FILE — prints a file\'s '
+                  . 'YAML frontmatter. Read-only: same helper, stdout only.',
+        regex    => MDR . ' frontmatter ' . ARGS,
+        examples => [ '.cwf/scripts/command-helpers/cwf-markdown-reader frontmatter BACKLOG.md' ],
+    },
     # subagent-tool-selection.md § "Obtaining sizes" instructs `wc -l` on the
     # target. Read-only across its whole option space: wc has no option that
     # writes, execs or does network I/O.

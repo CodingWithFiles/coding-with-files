@@ -38,6 +38,11 @@ readonly CWF_PAIRS=( ".cwf:.cwf" ".claude/skills:.cwf-skills" \
 log() { echo "[CWF] $*" >&2; }
 die() { echo "[CWF] ERROR: $*" >&2; exit 1; }
 
+# Set by post_install when arming was refused or skipped, read by main's closing
+# summary. Declared here rather than left to `${VAR:-0}` alone so `set -u` and a
+# reader both see that it exists.
+CWF_AGENT_SCOPE_UNARMED=0
+
 TMPDIR_CWF=""
 cleanup() {
     if [[ -n "$TMPDIR_CWF" && -d "$TMPDIR_CWF" ]]; then
@@ -290,6 +295,40 @@ post_install() {
         "$merge_helper" || die "cwf-claude-settings-merge failed; .claude/settings.json may be partially updated"
     fi
 
+    # Arm the agent-scope permitted set (Task 256). This is the single choke
+    # point: `cwf-manage update` delegates laydown here rather than laying files
+    # down itself, so one call covers both the fresh install and the upgrade.
+    #
+    # `set -euo pipefail` is on (:19), so the status must be captured in a form
+    # errexit does not swallow. A bare call followed by `local rc=$?` is an
+    # UNTESTED command: any non-zero status kills the script before rc is read,
+    # and 3 -- "already armed", the ordinary status on every re-install and every
+    # upgrade after the first -- would abort the install. On the upgrade path
+    # that aborts at cwf-manage:549, before run_apply_artefacts,
+    # run_settings_merge and apply_exact_perms_or_die: a tree laid down with the
+    # permission clamp never run.
+    #
+    # 4 is loud but not fatal: the condition is in $HOME and the rest of the
+    # install has no stake in it. The warning is loud because the cost of
+    # continuing is a host left unbounded.
+    local seed_helper=".cwf/scripts/command-helpers/tool-check-seed"
+    if [[ -x "$seed_helper" ]]; then
+        local rc=0
+        "$seed_helper" seed-agent-scope || rc=$?
+        case "$rc" in
+            0|3) ;;                        # armed, or already armed -- proceed
+            4)   log "WARNING: could not arm agent-scope on this host; run '.cwf/scripts/hooks/pretooluse-bash-tool-check --check' to see the state"
+                 CWF_AGENT_SCOPE_UNARMED=1 ;;
+            *)   die "tool-check-seed seed-agent-scope failed (exit $rc)" ;;
+        esac
+    else
+        # Say so. The merge-helper guard above is silent on a skip and that is
+        # fine for it, but this block's entire point is that the developer is
+        # told what changed — a silent skip is the one outcome that defeats it.
+        log "NOTE: tool-check-seed not present; agent-scope was not armed"
+        CWF_AGENT_SCOPE_UNARMED=1
+    fi
+
     # Write version file
     cat > .cwf/version <<VEOF
 cwf_version=$ref
@@ -334,6 +373,15 @@ main() {
 
     log ""
     log "CWF $resolved_ref installed successfully (method: $CWF_METHOD)"
+    # The closing summary must match the state of the host. A mid-stream WARNING
+    # scrolls away; this is the last line the operator reads, and an unqualified
+    # "installed successfully" on a host whose bounded subagents are unbounded is
+    # the wrong thing for it to say. One variable (SUDO_USER) is enough to reach
+    # this branch, so the trace must not be a single buried log line.
+    if [[ "${CWF_AGENT_SCOPE_UNARMED:-0}" == "1" ]]; then
+        log "  agent-scope: NOT armed on this host — bounded subagents are unbounded."
+        log "  Run '.cwf/scripts/hooks/pretooluse-bash-tool-check --check' to see why."
+    fi
     log "Next: run /cwf-init in Claude Code to generate project config"
 }
 

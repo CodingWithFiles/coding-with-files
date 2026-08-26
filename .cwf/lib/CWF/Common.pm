@@ -12,7 +12,7 @@ use utf8;
 use Exporter 'import';
 use POSIX ();
 
-our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic);
+our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -193,6 +193,52 @@ sub path_contained {
     return 0 unless defined $rp && defined $rb;
     $rb =~ s{/+$}{};
     return ($rp eq $rb || index($rp, "$rb/") == 0) ? 1 : 0;
+}
+
+# owned_and_private($path, $want_dir) -> bool. True iff $path is a non-symlink of
+# the expected type, owned by THIS euid, carrying no group or other permission
+# bits. Anything else -> false, and each caller decides what false means.
+#
+# Lives here, beside path_contained and scratch_dir, because it is a
+# domain-neutral filesystem predicate with no tool-check semantics — it was
+# briefly put in CWF::ToolCheck, whose header declares that module holds policy
+# with NO I/O, which an lstat falsifies.
+#
+# WHY THIS EXISTS, given that tmp-paths.md rejects "a TOCTOU stat masquerading as
+# the boundary" — and an earlier revision of the payload-capture hook cited that
+# rule to leave the check out. The rule is about the ORDINARY state-dir case,
+# whose content is opaque 64-hex command hashes and whose containment really is
+# the atomic 0700 create plus the fail-closed write. Its callers invert that:
+# the capture sink holds every Bash command the user ran, credentials included,
+# at a fully predictable repo-derived path in a world-writable /tmp, where two
+# gaps remain — the state dir may ALREADY exist, created by another local uid
+# with permissive modes, so `mkdir ... unless -d` never fires and the
+# best-effort chmod fails silently; and the sink may already exist as a regular
+# file owned by another uid, which O_NOFOLLOW does not catch because it is not a
+# symlink.
+#
+# So this is not the boundary and is not offered as one — the atomic create and
+# the fail-closed write still are. It is a second gate on the paths where the
+# cost of being wrong is disclosing credentials. Callers check before every use
+# and never cache, so it is also not a check-once-use-later race.
+#
+# NOT SUITABLE FOR $HOME OR ANY PATH THE PROGRAM DID NOT CREATE. It rejects any
+# group or other bit, and `HOME_MODE 0750` is a shipped system default, so
+# applying it to $HOME rejects the majority of Linux hosts. Use it on components
+# your own code created; check a system-provided directory on the write bits.
+sub owned_and_private {
+    my ($path, $want_dir) = @_;
+    my @st = lstat($path);
+    return 0 unless @st;
+    my ($mode, $uid) = @st[2, 4];
+    return 0 unless $uid == $>;                 # ours, not merely reachable
+    return 0 if     ($mode & 07777) & 077;      # no group/other bits at all
+    # Type from the mode bits rather than -d/-f, so a symlink (S_IFLNK) fails
+    # both branches by construction instead of relying on a separate -l test
+    # against a shared stat cache.
+    my $type = $mode & 0170000;
+    return $want_dir ? ($type == 0040000 ? 1 : 0)    # S_IFDIR
+                     : ($type == 0100000 ? 1 : 0);   # S_IFREG
 }
 
 # Resolve the SHA of HEAD in the current git repository.

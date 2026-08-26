@@ -19,21 +19,33 @@ deny?). Two ship:
 | Plugin | Layer dir | Match | On its own failure | Repeat bypass | Ships |
 |--------|-----------|-------|--------------------|---------------|-------|
 | `bash-rules` | `bash/` | deny-on-match | allow (fail-open) | yes | active when you add rules |
-| `agent-scope` | `agent-scope/` | allow-on-match | deny (fail-closed) | no | activation `enforce`; inert until its layer file is seeded |
+| `agent-scope` | `agent-scope/` | allow-on-match | deny (fail-closed) | no | activation `enforce`; armed by install (inert only if the install refused) |
 
 Everything below describes `bash-rules` unless it says otherwise.
 
-**`agent-scope` bounds subagents to a read-only Bash allowlist.** Its activation
-default is `enforce`, but its permits live in a layer file a clean install does
-not have — so on an unseeded host the allowlist is empty and the plugin is inert.
-Write the file with:
+**`agent-scope` bounds subagents to a read-only Bash allowlist, and installing
+CwF arms it.** `install.bash` writes
+`~/.cwf/tool-check/agent-scope/settings.json` in `post_install`, so a fresh
+install and every `cwf-manage update` leave the plugin enforcing rather than
+inert. The run that actually arms it prints a behaviour-change notice saying so.
+
+You can still write the file by hand — on a host where the install refused to
+(see below), or to arm a machine whose CwF predates this:
 
 ```
 .cwf/scripts/command-helpers/tool-check-seed seed-agent-scope
 ```
 
-which creates `~/.cwf/tool-check/agent-scope/settings.json` **once** and then
-refuses to touch it again.
+It creates the file **once**. On an already-armed host it changes nothing,
+reports how far your file has drifted from the shipped set — as counts, naming
+only ids CwF ships — and exits `3`, which callers treat as "proceed".
+
+**The install refuses to arm some hosts, loudly, and continues anyway.** If
+`$HOME` is not yours or is group/other-writable, if a component of
+`~/.cwf/tool-check/agent-scope/` is not yours or is group/other-accessible, or
+if you are running under `sudo`, the seeder exits `4`, `install.bash` logs a
+WARNING, and the rest of the install proceeds. That host is **not** armed. Run
+`pretooluse-bash-tool-check --check` to see the state.
 
 **Create-once cuts both ways, and both directions are real.** The refusal exists
 because this is an *allowlist*: deletion is the security-preserving edit, and a
@@ -42,8 +54,11 @@ deliberately removed. The price is that **no future release can add or tighten a
 permit on an existing install** — your seeded file is yours from then on. When
 CwF changes the shipped set (a helper's CLI moves, a permit is narrowed), an
 upgraded host keeps the old one, and the symptom is a bounded reviewer denied
-mid-review. There is no drift detector for this yet. If you want the new set,
-compare yours against `DEFAULT_RULES` in
+mid-review. The detector is the drift line the seeder prints on an already-armed
+host: how many shipped permits are absent from your file, how many entries are
+yours alone, and how many differ in `regex` or in `guidance`. It counts; it does
+not merge, and it never prints your rule text or an id you authored. If you want
+the new set, compare yours against `DEFAULT_RULES` in
 `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm` and edit yours — do **not** move
 the file aside and re-seed, which is the resurrection create-once exists to
 prevent, performed by hand and with no diff of what came back.
@@ -320,9 +335,10 @@ kill-switch above as the off switch.
 Each other plugin declares its own activation default, which a trusted layer may
 override via a top-level
 `"activation": "off" | "observe" | "enforce"` in its settings file.
-`agent-scope` defaults to **`enforce`** — it is not opt-in, but it is inert until
-its layer file exists, so arming it does not by itself deny anything anywhere.
-Note the upgrade case this creates: a project that hand-authored `agent-scope`
+`agent-scope` defaults to **`enforce`** and is not opt-in. It is inert only until
+its layer file exists, and installing or upgrading CwF now writes that file, so
+on any host the installer could arm, it is enforcing. Note the upgrade case this
+creates: a project that hand-authored `agent-scope`
 rules **without** an `activation` key was `off` before that default changed and is
 `enforce` after. `--check` flags exactly that shape. `observe`
 evaluates and records what it *would* have done without denying anything — for an

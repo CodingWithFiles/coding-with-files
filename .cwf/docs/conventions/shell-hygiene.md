@@ -149,6 +149,21 @@ auto-approved under a prefix rule it would be a harness-wide property of every
 high-frequency verbs (`ls`, `git status`), keep prompt-injection risk in mind
 when reviewing untrusted input that reaches a shell.
 
+**This corpus and the `agent-scope` permitted set are two different sets, with
+different subjects.** This one is a *convenience* boundary over an **unbounded**
+party — the main agent, which can run anything; the entries only decide what
+runs without a prompt. The `agent-scope` permitted set
+(`CWF::ToolCheck::Plugin::AgentScope::DEFAULT_RULES`) is a *capability* boundary
+over a **bounded** party — a subagent, for which anything absent from the set is
+denied outright. So an entry qualifying here is no argument for permitting it
+there, and the reverse: `git status` is seeded here and is deliberately **not**
+in the permitted set, because no bounded reviewer is instructed to run it.
+The plugin keeps its own exclusion list beside its rules, for the same reason
+this section keeps one; see the "SEPARATE SURFACE" note at
+`.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm:242-245`, which records the same
+non-coupling for the generated `Bash(<helper>:*)` grants. Do not assume any two
+of the three track each other.
+
 ## See also
 
 - `.cwf/docs/conventions/tmp-paths.md` — per-task scratch directories for on-disk scripts.

@@ -36,6 +36,12 @@ my $bash_ok = `bash -c 'echo \$BASH_VERSINFO' 2>/dev/null`;
 chomp $bash_ok;
 plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && $bash_ok >= 4;
 
+# Task 256: install.bash now arms the agent-scope permitted set under $HOME, and
+# that write is CREATE-ONCE. An unpinned $HOME would consume the maintainer's one
+# write with whatever this fixture's rule set happens to be, leaving the real
+# host permanently unre-seedable. Pin it for every test that runs the installer.
+local $ENV{HOME} = tempdir(CLEANUP => 1);
+
 sub run {
     my (%a) = @_;            # cmd => [...], dir => path (optional)
     my $cwd = getcwd();

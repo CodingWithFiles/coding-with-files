@@ -53,7 +53,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
 use POSIX ();
-use CWF::Common qw(find_git_root append_diagnostic);
+use CWF::Common qw(find_git_root append_diagnostic owned_and_private);
 # cap_text/TRUNC_MARK are shared with the composition rather than re-implemented.
 # An earlier revision hand-rolled the truncation here and had already drifted —
 # it reserved 14 characters for a 12-character marker, and hardcoded the marker
@@ -85,42 +85,10 @@ sub state_dir {
     return "$base/$dash-tool-check";
 }
 
-# owned_and_private($path, $want_dir) -> bool. True iff $path is a non-symlink of
-# the expected type, owned by THIS euid, carrying no group or other permission
-# bits. Anything else -> false -> the capture silently does nothing.
-#
-# WHY THIS EXISTS, given that tmp-paths.md rejects "a TOCTOU stat masquerading as
-# the boundary" — and an earlier revision of this file cited that rule to leave
-# the check out. The rule is about the ORDINARY state-dir case, whose content is
-# opaque 64-hex command hashes and whose containment really is the atomic 0700
-# create plus the fail-closed write. This sink inverts the content: it holds every
-# Bash command the user ran, credentials included. Two concrete gaps remain in a
-# world-writable /tmp with a fully predictable, repo-derived path:
-#
-#   - the state dir may ALREADY exist, created by another local uid with
-#     permissive modes, in which case `mkdir ... unless -d` never fires and the
-#     best-effort chmod fails silently;
-#   - the sink may already exist as a regular file owned by another uid, which
-#     O_NOFOLLOW does not catch because it is not a symlink.
-#
-# So this is not the boundary and is not offered as one — the atomic create and
-# the fail-closed write still are. It is a second gate on the one path where the
-# cost of being wrong is disclosing credentials rather than a hash. It is checked
-# before every write, not cached, so it is also not a check-once-use-later race.
-sub owned_and_private {
-    my ($path, $want_dir) = @_;
-    my @st = lstat($path);
-    return 0 unless @st;
-    my ($mode, $uid) = @st[2, 4];
-    return 0 unless $uid == $>;                 # ours, not merely reachable
-    return 0 if     ($mode & 07777) & 077;      # no group/other bits at all
-    # Type from the mode bits rather than -d/-f, so a symlink (S_IFLNK) fails
-    # both branches by construction instead of relying on a separate -l test
-    # against a shared stat cache.
-    my $type = $mode & 0170000;
-    return $want_dir ? ($type == 0040000 ? 1 : 0)    # S_IFDIR
-                     : ($type == 0100000 ? 1 : 0);   # S_IFREG
-}
+# owned_and_private now lives in CWF::Common (Task 256 DD5) — the tool-check
+# seeder needs the same predicate on the layer path it creates, and the rationale
+# for why this is a second gate rather than the boundary moved with it. False
+# here still means the capture silently does nothing.
 
 eval {
     my $root = find_git_root();

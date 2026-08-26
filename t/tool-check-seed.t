@@ -23,6 +23,8 @@ use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use File::Basename qw(dirname);
 use JSON::PP;
+use POSIX ();
+use Errno ();                                  # %! — EEXIST in TC-X2b
 
 my $REPO = File::Spec->rel2abs("$FindBin::Bin/..");
 my $SRC  = "$REPO/.cwf/scripts/command-helpers/tool-check-seed";
@@ -37,6 +39,11 @@ sub mkrepo {
     my $tmp = tempdir(CLEANUP => 1);
     system("git -C '$tmp' init -q") == 0 or die 'git init failed';
     make_path("$tmp/.cwf/scripts/command-helpers", "$tmp/home");
+    # EXPLICIT. make_path inherits 0777 & ~umask, which is 0700 under the
+    # maintainer's umask 0077 but 0755 on a CI default — and seed-agent-scope now
+    # refuses a group/other-accessible HOME, so every agent-scope subtest would
+    # exit 4 for a reason that has nothing to do with what it is testing.
+    chmod 0700, "$tmp/home" or die "chmod $tmp/home: $!";
 
     open(my $in, '<:raw', $SRC) or die "open $SRC: $!";
     my $body = do { local $/; <$in> }; close $in;
@@ -59,17 +66,86 @@ sub run_seed {
     my $rc = system("cd '$tmp' && '$helper' $argstr >'$so' 2>'$se'");
     my $out = do { open(my $o,'<:raw',$so) or die $!; local $/; <$o> } // '';
     my $err = do { open(my $e,'<:raw',$se) or die $!; local $/; <$e> } // '';
-    return ($rc >> 8, $out, $err);
+    return (exit_status($rc), $out, $err);
 }
 
-sub slurp { my ($p) = @_; open(my $fh,'<:raw',$p) or return undef; local $/; <$fh> }
-sub read_json { my ($p) = @_; my $b = slurp($p); return undef unless defined $b;
-                return scalar eval { JSON::PP->new->decode($b) } }
+# Decode system()'s status properly. `$rc >> 8` reports 0 for a child killed by
+# a signal and nonsense for system()'s -1 (exec failure), so a negative-path
+# assertion written that way can pass on a crash.
+sub exit_status {
+    my ($rc) = @_;
+    return -1 if $rc == -1;                               # exec never happened
+    return POSIX::WEXITSTATUS($rc) if POSIX::WIFEXITED($rc);
+    return -(POSIX::WTERMSIG($rc)) if POSIX::WIFSIGNALED($rc);
+    return -999;
+}
+
+# Run the helper with LIST-form system() under a scoped %ENV, capturing stdout
+# and stderr to files. Returns (exit_status, stdout, stderr).
+#
+# List form, not a shell string: the interpolands would be $TMPDIR-derived and
+# checkout paths, and the single-quoting used elsewhere in this file has no
+# escaping — one apostrophe anywhere in either closes the quote and hands the
+# remainder to the shell.
+#
+# EXCEPTION-SAFE by construction. An earlier version dup'd STDOUT/STDERR to
+# /dev/null and chdir'd, with four `or die` calls sitting BETWEEN the redirect
+# and the restore: any die there — including one inside a caller's setup closure
+# — left the process with STDOUT on /dev/null and cwd inside a CLEANUP tempdir,
+# so the rest of the TAP stream vanished with no diagnostic. Redirecting the
+# CHILD's handles instead of the parent's removes the unwind problem rather than
+# guarding it, and `chdir` is replaced by the child doing its own.
+#
+# %opt: env => {}  extra environment (an undef VALUE deletes the variable)
+#       stdin => path  (default /dev/null — nothing here should ever read stdin)
+sub run_isolated {
+    my ($tmp, $helper, %opt) = @_;
+    my $so = "$tmp/.iso.out"; my $se = "$tmp/.iso.err";
+    my $extra = $opt{env} || {};
+    my $in    = $opt{stdin} || '/dev/null';
+
+    my $pid = fork();
+    defined $pid or die "fork: $!";
+    if (!$pid) {
+        # Child. Anything that goes wrong here exits the CHILD; the parent's
+        # handles, cwd and TAP stream are untouched either way.
+        $ENV{HOME}     = "$tmp/home";
+        $ENV{PERL5LIB} = "$REPO/.cwf/lib";
+        for my $k (keys %$extra) {
+            if (defined $extra->{$k}) { $ENV{$k} = $extra->{$k} }
+            else                      { delete $ENV{$k} }
+        }
+        chdir $tmp                     or POSIX::_exit(120);
+        open(STDIN,  '<', $in)         or POSIX::_exit(121);
+        open(STDOUT, '>', $so)         or POSIX::_exit(122);
+        open(STDERR, '>', $se)         or POSIX::_exit(123);
+        # The `no warnings 'exec'` is needed because the statement after exec()
+        # IS reachable — on a failed exec — which is exactly why it is there.
+        { no warnings 'exec';
+          exec { $helper } $helper, @{ $opt{args} || ['seed-agent-scope'] }; }
+        # exec failed. POSIX::_exit, never exit(): an inherited END block would
+        # run File::Temp's CLEANUP and rmtree the PARENT's tempdir.
+        POSIX::_exit(124);
+    }
+    waitpid($pid, 0);
+    return (exit_status($?), (slurp($so) // ''), (slurp($se) // ''));
+}
+
+sub slurp { my ($p) = @_; open(my $fh,'<:raw',$p) or return; local $/; <$fh> }
+# `->utf8` on BOTH sides: slurp reads OCTETS from a :raw handle, and the seeder
+# writes with ->utf8, whose shipped `guidance` carries em-dashes. Decoding octets
+# as characters and re-encoding them mojibakes the file on the next rewrite.
+# Same rule as DD6 applied one file over.
+sub read_json { my ($p) = @_; my $b = slurp($p); return unless defined $b;
+                return scalar eval { JSON::PP->new->utf8->decode($b) } }
 sub write_json {
     my ($p, $data) = @_;
     make_path(dirname($p));
     open(my $fh,'>:raw',$p) or die "write $p: $!";
-    print $fh JSON::PP->new->encode($data); close $fh;
+    print $fh JSON::PP->new->utf8->encode($data); close $fh;    # OCTETS to a :raw handle
+    # Explicit, for the same reason as mkrepo's chmod: a fixture file planted at
+    # the user-global layer path must be privately owned or the helper refuses it.
+    chmod 0600, $p or die "chmod $p: $!";
 }
 
 # ----- TC-S1: seed is idempotent --------------------------------------------
@@ -261,13 +337,270 @@ subtest 'TC-A2: a DELETED permit stays deleted across a re-seed' => sub {
     shift @{ $d->{rules} };
     write_json($path, $d);
 
-    my ($e2, undef, $err2) = run_seed($tmp, $h, 'seed-agent-scope');
-    isnt($e2, 0, 're-seeding REFUSES rather than merging');
-    like($err2, qr/already exists/, 'and says why');
+    # Already-armed is the ORDINARY status on every re-install, so it is a notice
+    # on stdout and exit 3 — assert the contract, not merely non-zero.
+    my ($e2, $o2) = run_seed($tmp, $h, 'seed-agent-scope');
+    is($e2, 3, 're-seeding exits 3 (already armed), not 0 and not a failure');
+    like($o2, qr/already exists/, 'and says why, on stdout');
 
     my $after = read_json($path);
     is(scalar @{ $after->{rules} }, $before - 1,
        'the deleted permit is NOT resurrected');
+};
+
+# ----- Task 256: the exit contract ------------------------------------------
+subtest 'TC-E0: a clean host arms, verifies, and prints the behaviour notice' => sub {
+    plan tests => 8;
+    my ($tmp, $h) = mkrepo();
+    my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
+    my ($e, $o) = run_seed($tmp, $h, 'seed-agent-scope');
+    is($e, 0, 'exits 0');
+    ok(-f $path, 'the layer file is there');
+    like($o, qr/BEHAVIOUR CHANGE/, 'the notice is printed');
+    # Both scopes, not just the host-wide one: naming only that leaves a reader
+    # thinking it is all-or-nothing.
+    like($o, qr/\Q$path\E\s+\(this host, every project\)/,
+         'the notice names the host-wide scope');
+    like($o, qr/settings\.local\.json\s+\(that project only/,
+         'and the per-project one');
+    # tool-check-rules.md prescribes observe-before-off, and the project-local
+    # layer as the default remedy. A notice that offered only `off`, or named
+    # the host-wide scope first, would walk the reader past both.
+    like($o, qr/"observe" before "off"/, 'observe is offered as the graduated response');
+    ok(index($o, 'settings.local.json') < index($o, "$path  (this host"),
+       'the project-local scope is listed FIRST');
+    unlike($o, qr/drift against the shipped set/, 'no drift report on a fresh arm');
+};
+
+subtest 'TC-N2/TC-N3: the notice is not repeated, and nothing waits for input' => sub {
+    plan tests => 3;
+    my ($tmp, $h) = mkrepo();
+    run_seed($tmp, $h, 'seed-agent-scope');
+    my ($e2, $o2) = run_seed($tmp, $h, 'seed-agent-scope');
+    is($e2, 3, 'second run exits 3');
+    unlike($o2, qr/BEHAVIOUR CHANGE/,
+           'the notice is NOT reprinted on an already-armed host');
+
+    # No consent gate. A prompt added later would not fail loudly — it would hang
+    # every non-interactive install — so assert the arming path never reads stdin.
+    my ($tmp3, $h3) = mkrepo();
+    # exit_status, not `>> 8`: a hang killed by a signal would decode to 0 under
+    # the shift, so the assertion whose whole point is "this does not wait for
+    # input" would pass on exactly the failure it exists to catch.
+    my ($rc) = run_isolated($tmp3, $h3);            # stdin defaults to /dev/null
+    is($rc, 0, 'arming completes with stdin closed — there is no prompt');
+};
+
+# One table over (setup, expected exit). The 0750 row is the point of the table:
+# HOME_MODE 0750 is the shipped default in /etc/login.defs on Debian-family
+# systems and is what this repository's own host has. An earlier revision applied
+# the full owned_and_private predicate to $HOME, which rejects any group or other
+# bit, so the seeder refused to arm the MAJORITY of Linux hosts while the suite
+# stayed green — the fixture had been set to 0700 in the same change. $HOME is
+# now checked on the WRITE bits only.
+subtest 'TC-X1: the $HOME gate — write bits refuse, read/execute bits do not' => sub {
+    my @cases = (
+        [ 'HOME at 0750 (the system default)', 0,
+          sub { my ($t) = @_; chmod 0750, "$t/home"; return {} } ],
+        [ 'HOME at 0755',                      0,
+          sub { my ($t) = @_; chmod 0755, "$t/home"; return {} } ],
+        [ 'HOME group-WRITABLE (0770)',        4,
+          sub { my ($t) = @_; chmod 0770, "$t/home"; return {} } ],
+        [ 'HOME other-WRITABLE (0707)',        4,
+          sub { my ($t) = @_; chmod 0707, "$t/home"; return {} } ],
+        [ 'HOME empty',                        4, sub { return { HOME => '' } } ],
+        [ 'HOME truly unset',                  4, sub { return { HOME => undef } } ],
+        [ 'HOME unresolvable',                 4,
+          sub { my ($t) = @_; return { HOME => "$t/home/nope" } } ],
+        [ 'SUDO_USER set',                     4, sub { return { SUDO_USER => 'someone' } } ],
+        [ 'unsafe existing parent',            4, sub {
+              my ($t) = @_;
+              make_path("$t/home/.cwf/tool-check");
+              chmod 0755, "$t/home/.cwf/tool-check";
+              return {};
+          } ],
+        [ 'unsafe existing target',            4, sub {
+              my ($t) = @_;
+              my $p = "$t/home/.cwf/tool-check/agent-scope/settings.json";
+              write_json($p, { activation => 'enforce', rules => [] });
+              chmod 0644, $p;
+              return {};
+          } ],
+        [ 'symlinked ~/.cwf is a REFUSAL (4), not a failure (1)', 4, sub {
+              my ($t) = @_;
+              # An ordinary dotfiles arrangement. It used to exit 1, which dies
+              # the install at cwf-manage:549 -- before the permission clamp.
+              mkdir "$t/elsewhere"; chmod 0700, "$t/elsewhere";
+              symlink "$t/elsewhere", "$t/home/.cwf";
+              return {};
+          } ],
+    );
+    plan tests => scalar @cases;
+    for my $c (@cases) {
+        my ($name, $want, $setup) = @$c;
+        my ($tmp, $h) = mkrepo();
+        my $env = $setup->($tmp);
+        my ($rc) = run_isolated($tmp, $h, env => $env);
+        is($rc, $want, "$name -> exit $want");
+    }
+};
+
+# RENAMED, because the old name claimed a mechanism this subtest never reaches.
+# A symlink at the target fails owned_and_private on the `-e || -l` branch, so
+# control returns EXIT_REFUSED long before ensure_parent, atomic_write or link().
+# What it actually asserts — that a planted symlink is refused rather than
+# followed — is worth asserting; it is just not the link() EEXIST branch.
+#
+# The EEXIST branch itself is NOT REACHABLE from this suite: it requires the
+# target to appear BETWEEN the caller's -e test and the publish, and there is no
+# hook to inject that race. The OS property the design rests on is asserted
+# directly below instead, per d-'s instruction to assert link()'s behaviour here
+# rather than assume it.
+subtest 'TC-X2: a planted symlink at the target is refused, not followed' => sub {
+    plan tests => 3;
+    my ($tmp, $h) = mkrepo();
+    my $dir  = "$tmp/home/.cwf/tool-check/agent-scope";
+    my $path = "$dir/settings.json";
+    make_path($dir); chmod 0700, $dir;
+
+    my $sentinel = "$tmp/home/sentinel";
+    open(my $sf,'>:raw',$sentinel) or die $!; print $sf "PRECIOUS\n"; close $sf;
+    chmod 0600, $sentinel;
+    SKIP: {
+        skip 'symlink unsupported here', 3 unless eval { symlink($sentinel, $path); 1 };
+        my ($e) = run_seed($tmp, $h, 'seed-agent-scope');
+        # A symlink at the target fails owned_and_private (lstat sees S_IFLNK),
+        # so it never reaches the publish -- and link() would refuse it anyway.
+        is($e, 4, 'a symlink at the target path is refused, not followed');
+        is(slurp($sentinel), "PRECIOUS\n", 'the symlink target is untouched');
+        ok(-l $path, 'and the symlink itself was not replaced');
+    }
+};
+
+# The platform property atomic_write's `exclusive` mode rests on. d- required
+# this be asserted rather than assumed ("link's behaviour here has not been
+# exercised in this tree"), and it had not been until now: the subtest that
+# claimed to cover it never reached the call.
+subtest 'TC-X2b: link() fails EEXIST on an existing target, and on a symlink' => sub {
+    plan tests => 4;
+    my $tmp = tempdir(CLEANUP => 1);
+    open(my $s, '>', "$tmp/src") or die $!; print $s "x"; close $s;
+
+    open(my $d, '>', "$tmp/dst") or die $!; close $d;
+    ok(!link("$tmp/src", "$tmp/dst"), 'link onto an existing regular file fails');
+    ok($!{EEXIST}, '  ... with EEXIST, which is what maps to EXIT_ALREADY');
+
+    SKIP: {
+        skip 'symlink unsupported here', 2
+            unless eval { symlink("$tmp/src", "$tmp/link"); 1 } && -l "$tmp/link";
+        ok(!link("$tmp/src", "$tmp/link"), 'link onto a planted SYMLINK also fails');
+        ok($!{EEXIST}, '  ... EEXIST too — the link is not followed and not replaced');
+    }
+};
+
+subtest 'TC-E1: a layer that verifies inert exits 1 and is REMOVED' => sub {
+    plan tests => 3;
+    my ($tmp, $h) = mkrepo();
+    my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
+
+    # Force the post-write verification to fail. Shim load(), not DEFAULT_RULES:
+    # the latter is a `use constant` and is INLINED at compile time, so a runtime
+    # redefine of it never takes effect. load() is an ordinary sub.
+    my $shim = "$tmp/shim";
+    make_path($shim);
+    open(my $o,'>:raw',"$shim/override.pm") or die $!;
+    print $o <<'PERL';
+package override;
+use strict; use warnings;
+use CWF::ToolCheck::Plugin::AgentScope ();
+{
+    no warnings 'redefine';
+    *CWF::ToolCheck::Plugin::AgentScope::load = sub {
+        return ({ inert => 1, lint_emptied => 3, dropped => [
+                    { id => 'a-shipped-id', why => 'uncompilable' } ] }, undef);
+    };
+}
+1;
+PERL
+    close $o;
+
+    my ($rc, undef, $err) = run_isolated($tmp, $h, env => {
+        PERL5LIB => "$shim:$REPO/.cwf/lib",
+        PERL5OPT => '-Moverride',
+    });
+    is($rc, 1, 'a layer that will not load exits 1');
+    ok(!-e $path, 'and the create-once file is GONE, so the host stays re-seedable');
+    like($err, qr/removing it/, 'and says so');
+};
+
+subtest 'TC-D0-D3: drift is reported as counts, with no operator rule text' => sub {
+    plan tests => 6;
+    my ($tmp, $h) = mkrepo();
+    my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
+    run_seed($tmp, $h, 'seed-agent-scope');
+
+    my (undef, $clean) = run_seed($tmp, $h, 'seed-agent-scope');
+    like($clean, qr/0 absent, 0 local, 0 with a differing regex, 0 with differing guidance/,
+         'an untouched set reports zero drift on every axis');
+
+    my $d = read_json($path);
+    my $kept = shift @{ $d->{rules} };                    # one absent
+    push @{ $d->{rules} }, { id => 'my-own-permit',       # one local
+                             regex => 'SECRET-REGEX-TEXT',
+                             guidance => 'SECRET-GUIDANCE-TEXT' };
+    $d->{rules}[0]{regex}    = 'edited';                  # one regex-differing
+    $d->{rules}[1]{guidance} = 'edited';                  # one guidance-differing
+    write_json($path, $d);
+
+    my (undef, $drifted) = run_seed($tmp, $h, 'seed-agent-scope');
+    like($drifted, qr/1 absent, 1 local, 1 with a differing regex, 1 with differing guidance/,
+         'each drift axis is counted separately');
+    like($drifted, qr/absent: \Q$kept->{id}\E/, 'a SHIPPED id may be named');
+    unlike($drifted, qr/my-own-permit/,  'an operator-authored id is NOT named');
+    unlike($drifted, qr/SECRET-REGEX-TEXT/,    'no rule regex is printed');
+    unlike($drifted, qr/SECRET-GUIDANCE-TEXT/, 'no rule guidance is printed');
+};
+
+subtest 'TC-D3: an armed file that will not parse is exit 3, not a fatal 1' => sub {
+    plan tests => 3;
+    my ($tmp, $h) = mkrepo();
+    my $path = "$tmp/home/.cwf/tool-check/agent-scope/settings.json";
+    run_seed($tmp, $h, 'seed-agent-scope');
+
+    # A hand-edit slip. The seeder's own message instructs operators to edit
+    # this file, so a syntax error in it must not abort their next upgrade.
+    open(my $fh, '>:raw', $path) or die $!;
+    print $fh "{ this is not json\n"; close $fh;
+    chmod 0600, $path or die $!;
+
+    my ($e, $o) = run_seed($tmp, $h, 'seed-agent-scope');
+    is($e, 3, 'exit 3, not 1 — a hand-edit slip is not a fatal upgrade');
+    like($o, qr/present but could not be parsed/, 'and says so');
+    like($o, qr/--check/, 'pointing at the diagnostic');
+};
+
+subtest 'TC-E2: the pre-existing exit 2 still means what it meant' => sub {
+    plan tests => 3;
+    my ($tmp, $h) = mkrepo();
+    # Named because the contract now claims to ENUMERATE its statuses, so the
+    # one it did not introduce has to be pinned too.
+    my ($e1, undef, $err1) = run_seed($tmp, $h, 'no-such-subcommand');
+    is($e1, 2, 'unknown subcommand -> exit 2');
+    like($err1, qr/Usage:/, 'usage on stderr');
+    ok(!-e "$tmp/home/.cwf/tool-check/agent-scope/settings.json",
+       'and nothing was written');
+};
+
+subtest 'TC-E4 (write assertion): a refused host has NOTHING written' => sub {
+    plan tests => 2;
+    # The status alone is not the assertion that matters. A refusal that still
+    # left a file behind would consume the create-once write.
+    my ($tmp, $h) = mkrepo();
+    chmod 0770, "$tmp/home" or die $!;
+    my ($e) = run_seed($tmp, $h, 'seed-agent-scope');
+    is($e, 4, 'a group-writable HOME is refused');
+    ok(!-e "$tmp/home/.cwf/tool-check/agent-scope/settings.json",
+       'and no layer file was created');
 };
 
 done_testing();
