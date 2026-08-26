@@ -158,7 +158,7 @@ sub record_review_anchor {
     # is already committed (the pathspec-free `git commit` above will do that to
     # anything staged) has HEAD written into it, so its own review window starts
     # after its own committed markdown. The bound is that markdown only: the
-    # advance to HEAD is separately gated on review_complete($wf_file), so
+    # advance to HEAD is separately gated on review_complete($wf_file, …), so
     # everything else in the commit was inside this phase's reviewed window.
     # Distinguishing a pristine stub from an authored one needs a blob
     # comparison against the shipped template; recorded rather than built,
@@ -168,7 +168,7 @@ sub record_review_anchor {
     my $phase = basename($wf_file);
     my $root_cause;    # names where $sha came from, so a stalled window is visible
     my $sha;
-    if (review_complete($wf_file, $root)) {
+    if (review_complete($wf_file, $root, $letter)) {
         # The shared resolver, not a private wrapper: it shells out, chomps and
         # validates 40 lowercase hex exactly as this did, and carries unit
         # coverage for the failure modes t/checkpoint-anchor.t cannot induce.

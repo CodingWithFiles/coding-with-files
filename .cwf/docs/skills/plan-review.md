@@ -23,9 +23,23 @@ Six resolvers run before the MAP. 0a–0d are deterministic helpers, all agent-i
 
 Read its **exit code** and the **match count** from its confirmation line `best-practice-resolve: wrote <N> matched entries to <abs-path>`:
 
-- **exit 1**: resolution failed — surface the stderr to the user, skip the 5th agent, run the four as normal.
-- **exit 0, count 0**: no applicable best practices — skip the 5th agent.
+- **exit 1**: resolution failed — surface the stderr to the user, skip the 5th agent, run the four as normal, and **record `### Best-Practice Review` anyway** per the shape below.
+- **exit 0, count 0**: no applicable best practices — skip the 5th agent, and **record `### Best-Practice Review` anyway** per the shape below.
 - **exit 0, count ≥1**: include the 5th agent below, passing the `<abs-path>` as `{bp_context_file}`.
+
+**A skipped 5th agent still gets a section.** The review anchor's denominator is the lens set the phase declares, not the set of sections present — a lens that died before its section was written must read as a missing state, so an absent Best-Practice section makes the phase permanently incomplete and stalls the anchor. The token goes on the `**State**:` line **bare**, and the reason on its own line:
+
+```
+### Best-Practice Review
+
+**State**: no findings
+
+no findings: no applicable best practices
+```
+
+(or `error` with `error: best-practice-resolve failed (<stderr>)` for the exit-1 branch — a broken config must never read as clean.)
+
+**Do not put the reason on the `**State**:` line** — `**State**: no findings: no applicable best practices` is not a terminal token and reads as unreviewed. **And do not "fix" that by loosening the token match to a prefix or a split-on-colon**: that would make `no findings: <any reason>` terminal for every lens in every phase, deleting the closed-token-set guarantee the anchor rests on. The token set is closed and exact by design.
 
 Regardless of exit code, surface any `warning:` line from the helper's stderr to the user verbatim (config diagnostics are upgrade nudges, not failures).
 
@@ -244,6 +258,18 @@ Launch all Agent calls in a single message (parallel execution). Each call uses 
 The columns are distinct typed agents rather than forks of one context-loaded parent;
 the token trade-off was measured — see `.cwf/docs/fork-prompt-cache.md`.
 
+**Record the roster in the same breath as launching it.** Run this once, with the same
+comma-separated value you will pass to `--expect` in step 2:
+
+```
+.cwf/scripts/command-helpers/cwf-record-reviewers --file=<abs plan file> --reviewers=<r1,r2,...>
+```
+
+**Never format that line yourself**, and **never re-run it after the reduce** — the roster
+is what was *launched*, not what came back. Both prohibitions and the reasoning behind them
+are in
+[The **Reviewers launched** roster](security-review.md#the-reviewers-launched-roster).
+
 **Core prompt template** (robustness and security — substitute `{plan_file_path}` and `{plan_type}`). Improvements and misalignment do **not** use this template: adding their extra inputs here would give the other columns inputs none of them uses.
 
 ```
@@ -449,6 +475,11 @@ A prefix outside the map is recorded `error` and is **never** used to name, writ
 delete anything. This is the same guard the two exec SKILLs apply to the same stdout, in
 the same shape.
 
+"Fixed" here means the **vocabulary** — these five names and no others, on both the path
+and the heading. It does not mean every phase launches five: the plan phases and
+`implementation-exec` do, `testing-exec` runs a deliberate two-reviewer MAP. What each
+phase declares lives in `.cwf/lib/CWF/TaskState.pm` — `%PHASE_LENS_OVERRIDE`.
+
 Why the guard is needed at all: `security-review-classify` derives its discovery-mode
 token from a `.+` capture over `readdir` and does **not** intersect it with the
 charset-validated `--expect` list, and the scratch directory is same-uid writable.
@@ -479,10 +510,20 @@ Report: `implementation-guide/<task-dir>/plan-reviews/requirements/<run-key>/sec
   `capture-absent` for a `missing:` line, and the catch-all `error` for a launched
   reviewer appearing in neither list. A launched reviewer with no disposition at all is
   `error`, never `no findings`.
-- **Qualify every degraded case** as `<token>: <reason>` — step 0b exit 1 →
+- **A reviewer that was NOT launched still gets a section**, and it is the only section
+  here the classifier does not produce: the conditional Best-Practice column when step 0a
+  skipped it (`no findings: no applicable best practices`, or `error: …` on its exit-1
+  branch). It is not spurious and must not be deleted — the anchor's denominator is the
+  lens set the phase declares, so an absent section stalls the anchor rather than reading
+  as an absent lens. This is why a five-section block can legitimately accompany a
+  four-name `--expect`: `--expect` names what was *launched*, the block records what was
+  *decided*.
+- **Qualify every degraded case** as `<token>: <reason>`, with the bare token on the
+  `**State**:` line and the qualifier on its own line beneath — step 0b exit 1 →
   `error: capture unavailable (no run marker)`; step 0c exit 1 → recorded against the
   misalignment section; a non-zero classifier exit →
-  `error: classifier usage error (<stderr>)`.
+  `error: classifier usage error (<stderr>)`. A qualified token written *on* the
+  `**State**:` line is not a terminal token and reads as unreviewed.
 - **Record the revision once per run**, not per report — from step 0e. If 0e failed, write
   the revision line as missing and preserve nothing; an absent revision line must not read
   as an unversioned-but-fine record.

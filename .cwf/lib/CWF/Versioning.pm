@@ -194,6 +194,8 @@ sub tag_at {
 
 __END__
 
+=encoding utf8
+
 =head1 NAME
 
 CWF::Versioning - Versioning logic for CWF retrospective phase

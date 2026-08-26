@@ -86,6 +86,8 @@ sub classify_message {
 
 1;
 
+=encoding utf8
+
 =head1 NAME
 
 CWF::SecurityReview - Shared verdict classification for exec-phase review hooks

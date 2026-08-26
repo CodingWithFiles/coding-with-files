@@ -128,11 +128,69 @@ previous phase's checkpoint independently.
 **The anchor only advances past a phase whose review actually happened.**
 `cwf-checkpoint-commit` decides that once, at checkpoint time, and carries the
 answer forward: a complete phase records the new `HEAD`, an incomplete one
-copies its own inherited anchor unchanged. Complete means **all five lenses
-terminal**, where terminal is `no findings` or `findings` and nothing else —
-`error`, `capture-absent`, a missing section, and **`deferred`** all count as
-incomplete. `deferred` matters specifically: it means the code was *not*
-reviewed, and it does not look like an error.
+copies its own inherited anchor unchanged. Complete means **every lens the
+phase's MAP declares is terminal, plus every lens the record carries a section
+for** — where terminal is `no findings` or `findings` and nothing else. `error`,
+`capture-absent`, a qualified `<token>: <reason>` on the `**State**:` line, a
+missing section, and **`deferred`** all count as incomplete. `deferred` matters
+specifically: it means the code was *not* reviewed, and it does not look like an
+error.
+
+**The denominator is per-phase, not a fixed five.** `implementation-exec` runs a
+five-reviewer MAP; `testing-exec` runs a deliberate two-reviewer one, and judging
+it against five made every `g-` phase structurally incomplete and its anchor
+permanently stalled. The declared sets live in one place —
+`.cwf/lib/CWF/TaskState.pm` — `%PHASE_LENS_OVERRIDE`, defaulting to
+`@REVIEW_LENSES`. A phase whose MAP narrows must be added there in the same
+change; **no phase may map to an empty set**.
+
+#### The `**Reviewers launched**` roster
+
+A reviewing phase records the roster it actually launched as a
+`## Task Reference` field, so the anchor decision rests on evidence of what ran
+and not only on an expectation:
+
+```
+- **Reviewers launched**: security,best-practice
+```
+
+- **Written by code, never hand-typed.**
+  `.cwf/scripts/command-helpers/cwf-record-reviewers --file=<wf file>
+  --reviewers=<comma,separated>`. The vocabulary is the lens names lowercased
+  (`security`, `best-practice`, `improvements`, `robustness`, `misalignment`);
+  anything else is refused at the write.
+- **Emitted lowercase and without spaces.** The same string is passed to
+  `security-review-classify --expect`, whose `split /,/` does not trim, so a
+  spaced roster would pass the denominator and hard-error reconciliation.
+- **One line only**, replaced in place — two lines carrying the same key would
+  let a first-wins and a last-wins reader disagree.
+- **It may only widen the denominator.** The recorded roster is unioned with the
+  phase's declared set, never substituted for it. A roster naming fewer lenses
+  than the map changes nothing: otherwise a run that died before launching a
+  reviewer would advance the anchor past its own unreviewed content.
+- **Absent means the map alone**, silently — that is the normal state of every wf
+  file written before the field existed.
+- **Invalid means incomplete, with a diagnostic** on STDERR beside the helper's
+  other anchor lines, never a degrade to the map alone: otherwise malforming the
+  line would be the way to defeat it. The three classes, verbatim, are
+  `review_complete: unusable **Reviewers launched** line in <path>: <empty>`,
+  `… <unknown reviewer name>`, and `… <outside Task Reference>`. The diagnostic
+  names the field and the class and **never echoes the line** — that text is
+  model-written markdown from the artefact under review, and this sink is read by
+  an agent.
+- **Write ordering is a prohibition, not a preference.** The roster is written at
+  MAP launch, from the same value passed to `--expect`, **before** the checkpoint
+  commit, and is **never** recomputed from the reports that came back. A roster
+  recomputed after reconciliation is the set of sections present, and the roster
+  is supposed to be the set that *ran* — the two differ exactly when a reviewer
+  died before writing, which is the case the field exists to catch.
+- **The control is `%want` in `review_complete`, not this prohibition.** Under
+  the three-way union `keys %$states` is already a term, so a recomputed roster
+  adds nothing and can shrink nothing — the ordering rule is defence in depth
+  today. It becomes load-bearing the moment the union is weakened, which is why
+  it is stated rather than left implicit. Weaken the union and this instruction
+  is all that stands between the denominator and the sections present; it is not
+  enough on its own.
 
 ### Exclusions
 

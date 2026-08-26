@@ -1,0 +1,123 @@
+#!/usr/bin/env perl
+#
+# cwf-record-reviewers - Record the reviewer roster a phase's MAP launched.
+#
+# The entry point the reviewing skills call. `CWF::TaskState` is a library and no
+# skill can invoke a Perl sub, so without this helper the two remaining exits are
+# having the agent hand-type the markdown (the exact thing the recorded roster
+# exists to remove) or an inline `perl -e` (prohibited).
+#
+# The roster is written at MAP LAUNCH, from the same value passed to
+# `security-review-classify --expect`, BEFORE the checkpoint commit — and is never
+# recomputed from the reports that came back. Recomputing it after reconciliation
+# would make the denominator the set of sections present, which is the collapse
+# the whole anchor mechanism forbids.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::TaskState qw(reviewers_launched_set);
+
+my $PROG = 'cwf-record-reviewers';
+
+my ($file, $reviewers);
+for my $arg (@ARGV) {
+    if    ($arg =~ /\A--file=(.*)\z/s)      { $file      = $1 }
+    elsif ($arg =~ /\A--reviewers=(.*)\z/s) { $reviewers = $1 }
+    else {
+        warn "$PROG: unrecognised argument: $arg\n";
+        usage();
+    }
+}
+
+usage() unless defined $file && length $file && defined $reviewers;
+
+unless (-f $file) {
+    warn "$PROG: not a file: $file\n";
+    exit 1;
+}
+
+# split /,/ and let reviewers_launched_set validate: it owns the vocabulary and
+# it is the guard that stops an unvalidated name writing a second physical line
+# into ## Task Reference. Duplicating the check here would put a second copy of
+# the lens names in the tree, which is what this field exists to avoid.
+my @names = split /,/, $reviewers;
+
+# `eval { …; 1 } or do { … }`, not `if ($@)`: $@ can be cleared by a destructor
+# running during stack unwinding, and a false-but-true-ish error string is a
+# second way the test misses. A silent miss here exits 0 having recorded
+# nothing — removing the only widening term a phase gets.
+my $wrote;
+eval { $wrote = reviewers_launched_set($file, \@names); 1 }
+    or do {
+        my $err = $@ || 'unknown error';
+        $err =~ s/\s+\z//;
+        warn "$PROG: $err\n";
+        exit 1;
+    };
+
+# Both outcomes are reported. "Already recorded" and "nothing happened" looking
+# identical to the calling agent is the same indistinguishability that kept the
+# anchor mechanism dead for a whole task.
+print $wrote ? "$PROG: recorded reviewers in $file\n"
+             : "$PROG: reviewers already recorded in $file\n";
+exit 0;
+
+sub usage {
+    warn "Usage: $PROG --file=<wf-file> --reviewers=<comma,separated>\n";
+    exit 1;
+}
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+cwf-record-reviewers - record the reviewer roster a phase's MAP launched
+
+=head1 SYNOPSIS
+
+    cwf-record-reviewers --file=<wf-file> --reviewers=<comma,separated>
+
+=head1 DESCRIPTION
+
+Writes C<< - **Reviewers launched**: <names> >> into the wf file's
+C<## Task Reference> section. The review anchor's denominator unions this roster
+with the lens set the phase declares, so it is B<evidence of what ran> and can
+only ever widen the expectation.
+
+Call it B<at MAP launch>, with the same value passed to
+C<security-review-classify --expect>, B<before> the checkpoint commit — and
+never re-run it afterwards from the reports that came back.
+
+=head1 OPTIONS
+
+=over 4
+
+=item B<--file=>I<path>
+
+The wf file to record into. Must exist and carry a C<## Task Reference> section.
+
+=item B<--reviewers=>I<r1,r2,...>
+
+Comma-separated reviewer names. The vocabulary is the lens names lowercased:
+C<security>, C<best-practice>, C<improvements>, C<robustness>, C<misalignment>.
+Names are validated and canonicalised before the line is formed; anything
+outside the vocabulary is refused and nothing is written.
+
+=back
+
+=head1 EXIT STATUS
+
+0 on success (whether or not the file changed), 1 on a usage error, a missing
+file, or an invalid reviewer name.
+
+=head1 SEE ALSO
+
+C<.cwf/docs/skills/security-review.md>, section
+"The C<< **Reviewers launched** >> roster".
+
+=cut

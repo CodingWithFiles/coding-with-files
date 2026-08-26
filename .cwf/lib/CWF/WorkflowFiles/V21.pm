@@ -1,5 +1,7 @@
 package CWF::WorkflowFiles::V21;
 
+=encoding utf8
+
 =head1 NAME
 
 CWF::WorkflowFiles::V21 - Workflow file mappings for v2.1 format

@@ -11,6 +11,10 @@ allowed-tools:
   - Agent
 ---
 
+## Gotchas
+
+1. **This phase's two-reviewer MAP is deliberate, and the anchor knows it.** `implementation-exec` launches five reviewers; this phase launches two. The review anchor's denominator is per-phase for exactly that reason — see `.cwf/lib/CWF/TaskState.pm`, `%PHASE_LENS_OVERRIDE`. Do **not** "fix" a `g-` phase that reads incomplete by typing three extra `**State**: no findings` sections into the file: the two-lens set is the correct denominator, and boilerplate sections are forgeable evidence of reviews that never ran. If a narrower or wider MAP is ever wanted here, the map entry changes in the same commit.
+
 ## Scope & Boundaries
 
 **This step**: Now you run tests. Execute test cases from e-testing-plan.md and document results in g-testing-exec.md.
@@ -84,6 +88,14 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 **MAP (launch in parallel)**: in ONE message, issue the Agent calls for whichever reviewers the Prep selected (0, 1, or 2 calls):
 - security: `subagent_type="cwf-security-reviewer-changeset"`, `{wf_step}` = `"testing-exec"`, `{changeset_file}`.
 - best-practice: `subagent_type="cwf-best-practice-reviewer-changeset"`, `{wf_step}` = `"testing-exec"`, `{changeset_file}`, `{bp_context_file}`.
+
+**Record the roster in the same breath as launching it.** Run this once, with the same comma-separated value you will pass to `--expect` below:
+
+```
+.cwf/scripts/command-helpers/cwf-record-reviewers --file=<abs g-testing-exec.md> --reviewers=<r1,r2,...>
+```
+
+**Never format that line yourself**, and **never re-run it after the classify** — the roster is what was *launched*, not what came back. Both prohibitions and the reasoning behind them are in [The **Reviewers launched** roster](../../../.cwf/docs/skills/security-review.md#the-reviewers-launched-roster).
 
 **Classify + record**: each reviewer's report is written to `<scratch>/<reviewer>-review-output-testing-exec.out` by `.cwf/scripts/hooks/subagentstop-changeset-review-capture` (SubagentStop), whichever way the Agent call returned. You run **no** write command; you run exactly one classify command.
 
