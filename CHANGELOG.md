@@ -2,6 +2,83 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 255: make the review-lens denominator phase-aware
+
+### Status: Complete (2026-08-26)
+### Impact: `review_complete` measured every phase against a fixed five-lens denominator, but `cwf-testing-exec` runs a two-reviewer MAP by design — so `review_complete` was **structurally false for every `g-` phase that has ever existed**, and the review anchor never once advanced past a testing phase. Every retrospective since Task 252 re-shipped the whole testing phase to its reviewers. The fail direction was wide, so nothing went red and no gate fired; it became visible only because Task 254 added the line naming the anchor's source. The denominator is now per-phase, and it is backed by a record of which reviewers actually launched rather than a declaration of which ones should have.
+
+### What shipped
+- **`CWF::TaskState::review_complete`** — takes a phase letter (`croak` outside `a-j`) and measures against a **three-way union**: the phase's expected lens set ∪ the roster recorded at launch ∪ the sections present in the file. A union can only widen, so no input being wrong can make a window narrower than the content actually reviewed. `%PHASE_LENS_OVERRIDE` holds `g => ['Security', 'Best-Practice']`; an empty set is refused explicitly (`[]` is truthy in Perl).
+- **`cwf-record-reviewers`** (new helper) and the `**Reviewers launched**` field — the exec skills now record the roster in the same breath as launching it, from the same value passed to `security-review-classify --expect`. Never formatted by hand, never re-run after the classify: the roster is what was *launched*, not what came back. An absent line means "map alone"; an invalid one is incomplete with a diagnostic naming a rejection class, never the offending text.
+- **`t/checkpoint-anchor.t`** — 34 → 39 subtests, Groups A–E. Both directions asserted for every behavioural case. Suite: 90 files, 1,486 tests, all passing. `cwf-manage validate`: OK.
+- **Contracts** — `security-review.md` § "The anchor" corrected and § "The **Reviewers launched** roster" added; `glossary.md` gains `reviewers launched` and corrects `review anchor`; `plan-review.md` and both exec skills gain the record step.
+
+### Red before green, including against the design that was rejected
+Every row of the test table said PASS, which on a bugfix demonstrates nothing. Two controlled reverts were run and recorded. **A** restored the pre-fix denominator: six subtests red. **B** installed the *rejected* override shape (`@$recorded ? @$recorded : @$expected`, where a recorded roster replaces the map rather than joining it): four red, including TC-A7 — under it, recording `security` on an unreviewed `a-` phase reads **complete**, the one forbidden direction. B is the more valuable artefact: it defends a design decision, and it is what would stop the rejected shape being re-proposed.
+
+### A gate written for one file found five more instances of its own defect
+TC-D5 began as a `Pod::Checker` call on one hand-picked path. The best-practice reviewer objected that a gate over one file has the weakness of the manual check it replaces — and noted that `cwf-record-reviewers`, created by this task, was still on the manual route. Generalised to a content-classified sweep (`=head1` present, not file extension), it failed immediately on five pre-existing files carrying the identical `Non-ASCII character seen before =encoding` defect this task had just fixed in `TaskState.pm`: `Backlog.pm`, `SecurityReview.pm`, `SubtaskGate.pm`, `Versioning.pm`, `WorkflowFiles/V21.pm`. All fixed, five digests refreshed. `Test::Pod` is the standard answer and is non-core; the core-only constraint cost nothing.
+
+### This task added the ninth copy of a rule it then had to fix
+Four of five changeset reviewers independently found that both new scans were fence-blind while every sibling scanner in the module was not. The reachable consequence was specific: a wf file quoting `**Reviewers launched**` inside a fenced example — exactly what the contract doc prints for agents to copy — had that quote silently rewritten, got nothing in `## Task Reference`, and read `<outside Task Reference>` forever. Fixed with one shared fence-aware scan. The owner's question about the fix ("so we have multiple markdown scanners instead of one implementation?") was the right one and produced a re-count: **twelve implementations across three fence rules**, six inside `TaskState.pm` alone. The existing consolidation backlog entry was rewritten with that inventory, the root-cause diagnosis (`MarkdownParser` takes a path and opens the file itself, so callers working on already-slurped lines cannot use it), and a design in which fence strictness is deliberately *not* a caller flag.
+
+### Findings and dispositions
+24 findings across five lenses; 22 applied. The two left unapplied contradict each other — best-practice says `cwf-record-reviewers` should use `Getopt::Long` per house convention, improvements says it should shed its parser for `cwf-set-status`'s positional shape. Both reasonable, opposite directions; recorded rather than resolved, because the choice is wider than one helper.
+
+### Backlog items recorded
+- Two independent readers of the same wf review record (`bugfix`, `Medium`) — `TaskState::_collect_review_states` and `security-review-changeset::read_verdicts` parse the same records with different semantics and can disagree about the same file.
+- Existing markdown-scanner consolidation entry rewritten with the twelve-implementation inventory and consolidation design.
+- Review-record shape is inferred from a heading, so a plan-phase file can evade `Report:` corroboration (`bugfix`, `Medium`) — raised by the robustness plan reviewer, recorded as residual R2.
+
+### Known limits carried into the release
+- **The nested-fence decoy is unfixed.** Task 255 fixed the plain fenced-example case (TC-C11); a nested fence still defeats the naive toggle. It belongs to the consolidation entry, along with the other eight copies.
+- **The roster is advisory in one direction only.** An absent `**Reviewers launched**` line degrades to the map, silently and by design. That is the wide direction, but it means a skill that stops recording the roster is not detectable from the file.
+
+### Retired Backlog Items
+#### Review-lens denominator is phase-blind, so review_complete is always false for testing-exec
+
+`CWF::TaskState::review_complete` measures every phase against a fixed five-lens denominator (`TaskState.pm:442`): Security, Best-Practice, Improvements, Robustness, Misalignment. But `cwf-testing-exec` runs a **two-reviewer** MAP by design — its skill says so explicitly: "(This MAP runs only after **implementation-exec**; `cwf-testing-exec` keeps the narrower two-reviewer MAP.)"
+
+So a `g-` file records `## Security Review` and `## Best-Practice Review` and can never record the other three. `review_complete(g-…)` is **structurally false for every task, always**. The review anchor never advances past `g-`; `j-` inherits `g-`'s value and the retrospective's window re-ships the entire testing phase.
+
+**Observed** in this task's `g-` checkpoint output:
+
+```
+cwf-checkpoint-commit: recorded review anchor 0277de3 in …/j-retrospective.md
+    (inherited from g-testing-exec.md)
+```
+
+`inherited from`, not `this phase's checkpoint`. The fail direction is **wide** — `j-`'s window is larger than needed, never smaller — so this is a lost saving rather than a correctness hole, and no test goes red for it. It was invisible until Task 254 added the outcome line that names the sha's source; before that a stalled window and an advancing one were both silent.
+
+## The fixed denominator is not itself the bug
+
+It exists to prevent a real narrowing failure, and that reasoning must survive any fix. If the denominator were "however many report sections are present", a phase file that died before writing any section would score 0-of-0 = complete, the anchor would advance, and that phase's content would drop out of every later window. `t/checkpoint-anchor.t` TC8 pins this deliberately: *"a lens with no section counts as a MISSING STATE, not as an absent lens."*
+
+The requirement is that the denominator come from somewhere **outside the file being measured**. The defect is that it is *phase-blind*, not that it is fixed.
+
+## Two hardcoded copies, neither phase-aware
+
+- `CWF::TaskState:442` — `@REVIEW_LENSES`, the completeness denominator.
+- `CWF::Common:290-307` — `@CHANGESET_REVIEWERS`, whose own comment calls it "the authority" for which reviewers exist, consumed by both capture hooks and the exec skills.
+
+Same five names, two places, and neither knows which phase is running.
+
+## The per-phase number already exists at runtime and is discarded
+
+The exec skills already compute it: `security-review-classify --dir … --expect <r1,r2,…>` takes **exactly the reviewers the Prep selected**, and the skills are emphatic that it must not be the nominal five ("Naming a reviewer that never launched produces a spurious `missing:` line…"). That argument list *is* the denominator this entry is asking for. It is used once for reconciliation and then thrown away.
+
+## Candidate fixes (owner's call — these differ in kind)
+
+1. **Make the expected lens set a property of the phase.** A phase→reviewer map in `CWF::Common`, next to the roster it already owns, consumed by both `review_complete` and the skills. Keeps the denominator external to the file, keeps TC8 honest, and collapses the two hardcoded copies into one source. The straightforward fix.
+2. **Have the phase file record the set that was launched**, from the same value passed to `--expect`. Does not reintroduce self-certification: a phase that died early never wrote the line, and "no denominator recorded" must read as incomplete — the wide direction. Stronger than (1) because it reflects what actually ran rather than what should have; needs the absent-line case pinned by a test.
+3. **Widen `cwf-testing-exec` to the five-lens MAP.** Costs three more reviewer agents per task. The two-reviewer MAP was a deliberate economy, so this needs its own justification rather than being adopted because it makes the arithmetic close.
+
+(1) and (2) compose: the map gives the expectation, the recorded line gives the evidence.
+
+Identified during Task 254's testing-exec phase, by the diagnostic Task 254 added.
+
+<!-- Note: Shipped as candidates (1)+(2) composed: %PHASE_LENS_OVERRIDE gives the expectation, the recorded 'Reviewers launched' roster gives the evidence, and the two are unioned rather than one replacing the other. Candidate (3) (widening the testing-exec MAP) was not taken. The two hardcoded copies were NOT collapsed - CWF::Common::@CHANGESET_REVIEWERS remains a separate list; only TaskState became phase-aware. -->
+
 ## Task 254: fix the Review Anchor tracked-file guard
 
 ### Status: Complete (2026-08-25)

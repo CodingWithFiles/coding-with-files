@@ -76,12 +76,12 @@
     "skill-doc-security-review" : {
       "path" : ".cwf/docs/skills/security-review.md",
       "permissions" : "0444",
-      "sha256" : "19bf23805a23d7a4a80d5c078d58b33dd2af01e52adb43b445cbc8e848a565ae"
+      "sha256" : "de8377c9c26dbc1389b58aebf4fb51abacc496308eb48a63b0d8cda11b19f0e5"
     },
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
       "permissions" : "0444",
-      "sha256" : "0d235684c8fb38b154c25e767effd1f5ce508ebbb77aaf9efb360a70415d06af"
+      "sha256" : "1cbb45a6bac9e190e7b750572646290cefb1bd8a54adfd9773a53d3e96b991f0"
     },
     "skill-doc-alignment-review" : {
       "path" : ".cwf/docs/skills/alignment-review.md",
@@ -156,7 +156,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0444",
-      "sha256" : "3e98f5094c37684fa305bdf631220ab4d1eca507e4fa12914cce2874cd495885"
+      "sha256" : "74e3eba586764530f0d5c35fabb2a637c8f0e5ca37a1e7b83c594106bc7b4086"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -172,7 +172,7 @@
     },
     "CWF::Backlog" : {
       "path" : ".cwf/lib/CWF/Backlog.pm",
-      "sha256" : "4c0948af00a82c166fc49a92f622369ec7038de2d8ef691719dc774d15ca0fc7"
+      "sha256" : "74c0ea5e06058c4eb34b8761f7baec9aceb374e79ba1cd12280180b63bec32f8"
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
@@ -196,7 +196,7 @@
     },
     "CWF::SecurityReview" : {
       "path" : ".cwf/lib/CWF/SecurityReview.pm",
-      "sha256" : "2aebdc532fc7c44fd01c1dda107bd3f5c8b5afef3c094743fbf9ba100f85d148"
+      "sha256" : "5ccec9c736ed6a86e701dafb69469a5a55011bb1de552f2d095c8feaea9b75f7"
     },
     "CWF::StatusAggregator::Core" : {
       "path" : ".cwf/lib/CWF/StatusAggregator/Core.pm",
@@ -204,7 +204,7 @@
     },
     "CWF::SubtaskGate" : {
       "path" : ".cwf/lib/CWF/SubtaskGate.pm",
-      "sha256" : "a2f91fc2272d60ce787a4309231da4fc8095e5332bf62fe1f97c8533b8f7e8dc"
+      "sha256" : "1fe5349975a3f4aa95fb7d72a0d02684b786ef641099ed27d027e1fe418deab9"
     },
     "CWF::TaskContextInference" : {
       "path" : ".cwf/lib/CWF/TaskContextInference.pm",
@@ -216,7 +216,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "69d162aaa7fbe609ee451eb8ba9d8c19f70011fb4aef68a3a6b112d7525393ca"
+      "sha256" : "82b15bc29fcabd1aeb5866ec27c7ed72258e4fcaada53cca97f4c8f326506017"
     },
     "CWF::TemplateCopier::Core" : {
       "path" : ".cwf/lib/CWF/TemplateCopier/Core.pm",
@@ -280,7 +280,7 @@
     },
     "CWF::Versioning" : {
       "path" : ".cwf/lib/CWF/Versioning.pm",
-      "sha256" : "dcd5b4fe10d8ec9e91a66fd056b26c5d3469e3ffb3f469ab1e520ee7fa1f97ce"
+      "sha256" : "45b112cb7272d49dacc8d8f659e5b9e8bac178f02b2f3132855c704e41bd3245"
     },
     "CWF::WorkflowFiles" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles.pm",
@@ -292,7 +292,7 @@
     },
     "CWF::WorkflowFiles::V21" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles/V21.pm",
-      "sha256" : "636deb61d736c17514180fad8f44ce345345e5fa49cfbd3ee51030ef3752d6af"
+      "sha256" : "d077e1e347b601b86d868d43dca093ebce2f310fe3bb7b2fea599d50465e4a44"
     }
   },
   "scripts" : {
@@ -374,7 +374,12 @@
     "cwf-checkpoint-commit" : {
       "path" : ".cwf/scripts/command-helpers/cwf-checkpoint-commit",
       "permissions" : "0700",
-      "sha256" : "e805cb93a0943801bd4512e2fbcf017a83521445ef02346bd1e53bfdfb4bb479"
+      "sha256" : "f7df31bd45f2060e15113fc9fa7f831769fb522de36a19b0f0a688fdd08d52a0"
+    },
+    "cwf-record-reviewers" : {
+      "path" : ".cwf/scripts/command-helpers/cwf-record-reviewers",
+      "permissions" : "0500",
+      "sha256" : "16ff34412fb870e420cddafef713dd4126b9ca3cc9fdd5386ce71d1cbf3c9a64"
     },
     "backlog-manager" : {
       "path" : ".cwf/scripts/command-helpers/backlog-manager",

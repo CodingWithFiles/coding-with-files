@@ -106,6 +106,14 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 - robustness: `subagent_type="cwf-robustness-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`.
 - misalignment: `subagent_type="cwf-misalignment-reviewer-changeset"`, `{wf_step}` = `"implementation-exec"`, `{changeset_file}`, `{alignment_set_file}` (from Prep #3 — this is the only lens that takes it).
 
+**Record the roster in the same breath as launching it.** Run this once, with the same comma-separated value you will pass to `--expect` below:
+
+```
+.cwf/scripts/command-helpers/cwf-record-reviewers --file=<abs f-implementation-exec.md> --reviewers=<r1,r2,...>
+```
+
+**Never format that line yourself**, and **never re-run it after the classify** — the roster is what was *launched*, not what came back. Both prohibitions and the reasoning behind them are in [The **Reviewers launched** roster](../../../.cwf/docs/skills/security-review.md#the-reviewers-launched-roster).
+
 **Classify + record**: each reviewer's report is written to `<scratch>/<reviewer>-review-output-implementation-exec.out` by `.cwf/scripts/hooks/subagentstop-changeset-review-capture` (SubagentStop), whichever way the Agent call returned. You run **no** write command; you run exactly one classify command.
 
 Most reviewers will return a single acknowledgement line naming that path — the hook asks them for one once their report is safely on disk, which is why the full report no longer floods this context. **That line is a courtesy, not a verdict.** It carries no disposition, and you must not read one into it. A reviewer that ignores the instruction and returns its full report instead is *not* a failure — it degrades to the old behaviour and changes nothing below.

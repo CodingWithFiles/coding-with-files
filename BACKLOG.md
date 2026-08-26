@@ -196,16 +196,98 @@ every tracked `.md`; diff (a) `extract_field` for `**Status**`/`**Task**`/`**Bra
 intended-fix or regression before landing. Write the `Decoy` fixture as a **failing**
 test on `extract_field` first.
 
-**Scope note — there are seven scanners, not two.** Task 247 added the seventh,
-`cwf-markdown-reader`, which is the canonical one this task ports *from*. Also in tree:
-`CWF::ContextInheritance::Core.pm:40,79` (`extract_headers`/`calculate_boundaries` — no
-fence awareness *at all*, column-0 headings only, feeding the structural-map path),
-copy-pasted again into `context-inheritance-v2.0:89,116` and `v2.1:93,120`; and
-`CWF::Backlog.pm:133` `_build_fence_map` (same naive toggle, self-described "single
-source of fence truth" for its own domain). `security-review-classify` implements the
-length rule only, and should **stay separate** — it is a verifier at a trust boundary,
-where independent implementation is a feature. Decide per scanner: fold, or carve out
-with a reason.
+**Scope note — twelve implementations, three rules.** Re-counted in Task 255; the earlier
+"seven scanners" undercounted because it counted *subs*, not *scans* — `TaskState.pm`
+alone carries six.
+
+| Rule | Sites | Count |
+|------|-------|-------|
+| Correct (char + length + tildes + indent ≤3 + CRLF + `/a`) | `cwf-markdown-reader::parse_headings` | 1 |
+| Length only, backticks only — **deliberate carve-out** | `security-review-classify:192-214` | 1 |
+| Naive `/^```/` toggle | see below | 9 |
+| No fence awareness at all | `CWF::ContextInheritance::Core.pm:40,79` (`extract_headers` / `calculate_boundaries`), copy-pasted into `context-inheritance-v2.0:89,116` and `v2.1:93,120` | 3 |
+
+The nine naive ones: `CWF::MarkdownParser::has_section` and `::find_field_line`;
+`CWF::Backlog.pm:133` `_build_fence_map`; `security-review-changeset::read_verdicts`; and
+**six inside `CWF::TaskState.pm`** — `_task_reference_key_scan`,
+`_task_reference_insert_point`, `_has_deferred_code_review`, and three separate loops in
+`_collect_review_states`.
+
+`security-review-classify` **stays separate** — it is a verifier at a trust boundary, where
+independent implementation is a feature. Record the reason beside it so the next
+consolidation pass does not "finish the job".
+
+**Also affected: the `**Reviewers launched**` roster** (Task 255). The field is read by
+`reviewers_launched_get` through `_task_reference_key_scan`, so a wf file carrying a
+nested four-backtick fence around a roster example can have that example read as the live
+roster — the same decoy shape as the `**Status**: Decoy` case measured above, now on the
+input to the review-anchor decision. Task 255 fixed the *plain* fenced-example case
+(`t/checkpoint-anchor.t` TC-C11); the nested case is this task's.
+
+### Where the commonality belongs — three layers, not one
+A single "shared scanner" is the wrong target. These are three questions that got
+conflated, and they consolidate differently.
+
+**Layer 1 — fence state. The right shape is already in the tree.**
+`CWF::Backlog::_build_fence_map(\@lines) → \@bool` — lines in, one boolean per line out.
+Domain-free, composable, and it works on **already-slurped** lines. Its own comment calls
+it *"single source of fence truth — never rebuild per-rule"*. Its **shape is correct and
+its rule is the naive one**: lift the shape out, give it `cwf-markdown-reader`'s rule.
+
+**Layer 2 — section scoping, and the root cause of the whole duplication.**
+`CWF::MarkdownParser` is the designated utility, but `has_section` and `find_field_line`
+both take a **path and open the file themselves**. Every `TaskState` scanner works on
+already-slurped lines *deliberately* — so the roster and the review states are judged from
+one read, and so `@all_lines` can be written back byte-identical. **A path-taking utility
+cannot be called by any of them.** The duplication is not carelessness; it is a utility
+whose interface excludes its most demanding callers. The fix is a lines-taking variant,
+not a new module.
+
+**Layer 3 — the duplicated review-record reader.** Split out as its own entry; see
+"Two independent readers of the same wf review record". It shares the fence symptom but is
+a different defect with a different fix.
+
+### Consolidating without a flag matrix
+- **Fence strictness must NOT be a flag.** In eight of the nine naive sites the naive rule
+  is simply a bug; making it selectable lets a caller opt back into the decoy defect, and
+  every future caller faces a choice it has no basis to make. One rule. The single
+  legitimate variant (`security-review-classify`) does not want a flag — it wants not to
+  consume the pipeline at all.
+- **The real variation is the per-line action, and that is an iterator, not configuration.**
+  Find first key in section; find in-section *and* out-of-section positions; find an insert
+  point; does a section exist; collect heading-scoped records; extract headings with levels.
+  Resolve fence state and section state once, yield `($index, $text, $state)`, let the
+  caller decide. All nine collapse into callers of one walk.
+- **Section scoping is composition, not a mode** — a `within($section_re)` filter over the
+  walk. Adding it as a flag is what starts the matrix.
+- **Three knobs survive, and two are entry points rather than flags:**
+  - `from_file($path)` / `from_lines(\@lines)` — two doors, one core. This is Layer 2.
+  - `newline => 'preserve' | 'normalise'` — load-bearing and easy to miss.
+    `cwf-markdown-reader` normalises CRLF at its read choke point; `find_field_line` is
+    layer-less by contract because `TaskState` writes its list back to disk. The
+    read-for-analysis and read-for-rewrite paths cannot share a default.
+  - `frontmatter => 'skip' | 'keep'` — small, real, and the two families genuinely differ.
+
+  Named values, not booleans: `newline => 'preserve'` says what you get, `raw => 1` does not.
+- **One legitimate boolean, with a death date.** `legacy_fence => 1` exists so the
+  differential sweep above can run old and new over the same tree and diff them. It is
+  deleted when the sweep is signed off. A migration scaffold that ships permanently is how
+  this entry gets written again.
+
+The test matrix stays small because the axes are orthogonal: one thorough suite for the
+fence rule (nested fences, tildes, indent ≤3, CRLF, unclosed-to-EOF), and each caller tests
+its own per-line logic against fixed fence behaviour. No cross-product.
+
+**Per-scanner disposition:**
+
+| Site | Outcome |
+|------|---------|
+| 6 × `CWF::TaskState.pm` | callers of `from_lines(...)` + the per-line callback |
+| 2 × `CWF::MarkdownParser` | keep the signatures as thin wrappers; `from_file` delegates to `from_lines` |
+| `CWF::Backlog::_build_fence_map` | replaced by the lifted version — same shape, correct rule |
+| `security-review-changeset::read_verdicts` | Layer 3 — see the separate entry |
+| 3 × `ContextInheritance` (+ the two script copies) | gain fence awareness they never had; the copies stop being copies |
+| `security-review-classify` | **carved out**, unchanged, reason recorded beside it |
 
 ## Task: Fresh-session exec-review-redaction spike and gated --dir retirement
 
@@ -6709,48 +6791,120 @@ The second row is the serious one: nothing about the *task* contains whitespace.
 
 Identified during Task 254's testing-exec phase, while attempting to write the end-to-end test the best-practice reviewer asked for. The test could not be written, and this is why.
 
-## Task: Review-lens denominator is phase-blind, so review_complete is always false for testing-exec
+## Task: Review-record shape is inferred from a heading, so a plan-phase file can evade Report: corroboration
 
 ### Task-Type: bugfix
-### Priority: Very High
-### Identified in: Task 254 testing-exec
+### Priority: Medium
+### Identified in: Task 255 design review (robustness lens)
 
-`CWF::TaskState::review_complete` measures every phase against a fixed five-lens denominator (`TaskState.pm:442`): Security, Best-Practice, Improvements, Robustness, Misalignment. But `cwf-testing-exec` runs a **two-reviewer** MAP by design — its skill says so explicitly: "(This MAP runs only after **implementation-exec**; `cwf-testing-exec` keeps the narrower two-reviewer MAP.)"
+`CWF::TaskState::_collect_review_states` infers the record shape solely from the presence of
+a `## Plan Review` heading. A plan-phase file (`b-`, `c-`, `d-`) that carries **no** such
+heading but five hand-typed `## <Lens> Review` sections is therefore parsed as **exec**
+shape, which skips the plan shape's stronger corroboration rule — "a `findings` lens must
+also have its `Report:` file on disk" — in favour of the exec best-effort rule, where a
+state recorded with no `Report:` line at all counts as terminal.
 
-So a `g-` file records `## Security Review` and `## Best-Practice Review` and can never record the other three. `review_complete(g-…)` is **structurally false for every task, always**. The review anchor never advances past `g-`; `j-` inherits `g-`'s value and the retrospective's window re-ships the entire testing phase.
+So the strongest corroboration CwF has can be evaded by omitting one heading.
 
-**Observed** in this task's `g-` checkpoint output:
+Task 255 makes the phase letter available inside `review_complete` for the first time, which
+is what a fix needs: for `b`, `c` and `d`, require `$shape eq 'plan'` and treat an exec-shape
+parse of a plan-phase file as incomplete.
 
-```
-cwf-checkpoint-commit: recorded review anchor 0277de3 in …/j-retrospective.md
-    (inherited from g-testing-exec.md)
-```
+Deliberately left out of Task 255's scope — it is a second defect with its own fail analysis,
+not part of the review-lens denominator fix. Recorded there as residual R2 in
+`implementation-guide/255-bugfix-make-the-review-lens-denominator-phase-aware/c-design-plan.md`.
 
-`inherited from`, not `this phase's checkpoint`. The fail direction is **wide** — `j-`'s window is larger than needed, never smaller — so this is a lost saving rather than a correctness hole, and no test goes red for it. It was invisible until Task 254 added the outcome line that names the sha's source; before that a stalled window and an advancing one were both silent.
+Raised by the robustness plan reviewer during Task 255's design review.
 
-## The fixed denominator is not itself the bug
+## Task: Two independent readers of the same wf review record
 
-It exists to prevent a real narrowing failure, and that reasoning must survive any fix. If the denominator were "however many report sections are present", a phase file that died before writing any section would score 0-of-0 = complete, the anchor would advance, and that phase's content would drop out of every later window. `t/checkpoint-anchor.t` TC8 pins this deliberately: *"a lens with no section counts as a MISSING STATE, not as an absent lens."*
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 255, changeset review
 
-The requirement is that the denominator come from somewhere **outside the file being measured**. The defect is that it is *phase-blind*, not that it is fixed.
+Two subs parse the **same records, from the same files, with the same grammar**, and
+neither knows about the other:
 
-## Two hardcoded copies, neither phase-aware
+- `CWF::TaskState::_collect_review_states` — feeds `review_complete`, which decides whether
+  the review anchor may advance past a phase.
+- `.cwf/scripts/command-helpers/security-review-changeset` `read_verdicts` (`:1100`) —
+  feeds the changeset builder that decides what a reviewer is shown.
 
-- `CWF::TaskState:442` — `@REVIEW_LENSES`, the completeness denominator.
-- `CWF::Common:290-307` — `@CHANGESET_REVIEWERS`, whose own comment calls it "the authority" for which reviewers exist, consumed by both capture hooks and the exec skills.
+Both walk a wf file for `<Lens> Review` headings, both read `**State**:` and `` Report: `…` ``
+beneath them, and both carry the same five-lens vocabulary inline. They differ in ways that
+are not obviously intentional:
 
-Same five names, two places, and neither knows which phase is running.
+| | `_collect_review_states` | `read_verdicts` |
+|---|---|---|
+| Heading match | `^### (.+?) Review` or `^## (.+?) Review`, chosen by shape | `^#{2,3} (.+?) Review` — both depths, always |
+| Shape awareness | plan block vs exec; **last** `## Plan Review` block wins | none — a superseded block's sections are read as live |
+| Lens vocabulary | `%lens_of`, derived from `@REVIEW_LENSES` | inline literal alternation |
+| State token | lowercased | not lowercased |
+| Also reads | — | `Summary:` |
 
-## The per-phase number already exists at runtime and is discarded
+**Why this matters.** These are two answers to one question — *what did this phase's
+reviewers conclude?* — and they can disagree about the same file. The superseded-block
+difference is the concrete case: `_collect_review_states` deliberately reads only the last
+`## Plan Review` block, because "a superseded block is evidence, not a record"
+(`t/checkpoint-anchor.t` TC-plan-supersede). `read_verdicts` has no such rule, so on a
+re-reviewed plan file it can attribute a superseded run's states to the current one.
 
-The exec skills already compute it: `security-review-classify --dir … --expect <r1,r2,…>` takes **exactly the reviewers the Prep selected**, and the skills are emphatic that it must not be the nominal five ("Naming a reviewer that never launched produces a spurious `missing:` line…"). That argument list *is* the denominator this entry is asking for. It is used once for reconciliation and then thrown away.
+Latent rather than observed: no divergence is known to have changed a decision. Filed
+because the two readers drift independently, and the anchor path is the one where a wrong
+answer silently narrows a review window.
 
-## Candidate fixes (owner's call — these differ in kind)
+**Identified in Task 255**, whose changeset review found the shared fence defect; this is
+the second duplication that search surfaced, and it is not the same defect. The fence bug
+is one rule copied nine times; this is one *reader* implemented twice with different
+semantics.
 
-1. **Make the expected lens set a property of the phase.** A phase→reviewer map in `CWF::Common`, next to the roster it already owns, consumed by both `review_complete` and the skills. Keeps the denominator external to the file, keeps TC8 honest, and collapses the two hardcoded copies into one source. The straightforward fix.
-2. **Have the phase file record the set that was launched**, from the same value passed to `--expect`. Does not reintroduce self-certification: a phase that died early never wrote the line, and "no denominator recorded" must read as incomplete — the wide direction. Stronger than (1) because it reflects what actually ran rather than what should have; needs the absent-line case pinned by a test.
-3. **Widen `cwf-testing-exec` to the five-lens MAP.** Costs three more reviewer agents per task. The two-reviewer MAP was a deliberate economy, so this needs its own justification rather than being adopted because it makes the arithmetic close.
+**Fix**: one reader, in `CWF::TaskState` (it owns `@REVIEW_LENSES`, `%lens_of` and the
+record-shape rules), exported for `security-review-changeset`. Decide explicitly, and
+record the decision, on each row of the table above — in particular whether `read_verdicts`
+*wants* superseded-block awareness or is deliberately shape-blind. Take `Summary:` into the
+shared reader; `review_complete` can ignore a field it does not need, which is cheaper than
+a second parse.
 
-(1) and (2) compose: the map gives the expectation, the recorded line gives the evidence.
+**Sequencing**: this can land before or after the fence consolidation and does not depend
+on it — but doing it *after* means the shared reader is written once against the new line
+walker instead of being rewritten. If both are scheduled, do the fence work first.
 
-Identified during Task 254's testing-exec phase, by the diagnostic Task 254 added.
+**Acceptance**: run both readers over every wf file in `implementation-guide/` and diff the
+records they produce, before changing either. Every delta is either a bug being fixed or a
+deliberate difference to preserve — classify each one. A green test suite is not acceptance
+here: both readers pass their own tests today.
+
+## Task: Command-helper argument style has two shapes and no rule for choosing between them
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 255 retrospective
+
+Two reviewers on Task 255's changeset gave opposite instructions about the same twenty-line
+helper, and both were correct about the convention they were citing:
+
+- **best-practice**: `cwf-record-reviewers` should use `Getopt::Long`, because that is the
+  house command-line convention for `.cwf/scripts/command-helpers/`.
+- **improvements**: `cwf-record-reviewers` should shed its parser entirely and follow
+  `cwf-set-status`'s positional shape — twenty-one lines, no parser, no dependency.
+
+Neither was applied, because applying either would have been picking a side of an unstated
+question on the strength of one helper. The disagreement is the finding: the directory has
+two argument-handling shapes in it, no rule about which applies when, and reviewers reading
+the same directory can therefore derive contradictory guidance for the same file.
+
+**What to decide**: whether the shape is chosen by argument count, by whether the caller is
+a skill or a human, by whether the arguments are optional, or by nothing at all (in which
+case say so and stop reviewers citing it). Write the answer down as a convention under
+`docs/conventions/` — it binds CwF's own source, not installed projects — and name the
+existing helpers that are the worked examples of each side.
+
+**Scope**: the decision and the convention document. A sweep converting existing helpers is
+a separate question and probably not worth doing; the point is to stop the next reviewer
+inventing an answer.
+
+**Not urgent.** Nothing is broken. The cost is reviewer time spent on findings that cannot
+be actioned, and the risk that someone eventually actions one arbitrarily.
+
+Identified in Task 255's implementation-exec changeset review, and recorded in that task's
+`f-implementation-exec.md` under "Recorded, not changed".

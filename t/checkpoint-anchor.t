@@ -23,10 +23,12 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use Cwd qw(cwd);
+use File::Spec;
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
 
-use CWF::TaskState qw(anchor_get anchor_set review_complete);
+use CWF::TaskState qw(anchor_get anchor_set review_complete reviewers_launched_set);
+use CWF::Common qw(changeset_reviewers);
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
 
@@ -72,6 +74,7 @@ sub wf_file {
              . "- **Task ID**: internal-1\n"
              . ($opt{anchor} ? "- **Review Anchor**: $opt{anchor}\n" : '')
              . ($opt{anchor_raw} // '')
+             . (defined $opt{roster} ? "- **Reviewers launched**: $opt{roster}\n" : '')
              . "- **Template Version**: 2.1\n\n"
              . ($opt{body} // '')
              . (defined $status ? "\n## Status\n**Status**: $status\n" : "\n");
@@ -165,23 +168,28 @@ subtest 'TC5/TC6: both record shapes are read, and all-terminal is complete' => 
 
     my $plan = wf_file($d, 'c-design-plan.md',
                        body => plan_block('design', state => {%ALL_CLEAN}));
-    ok(review_complete($plan, $d), 'plan shape: five clean lenses is complete');
+    ok(review_complete($plan, $d, 'c'), 'plan shape: five clean lenses is complete');
 
     my $exec = wf_file($d, 'f-implementation-exec.md',
                        body => exec_block(state => {%ALL_CLEAN}));
-    ok(review_complete($exec, $d), 'exec shape: five clean lenses is complete');
+    ok(review_complete($exec, $d, 'f'), 'exec shape: five clean lenses is complete');
 
+    # TC-A3: `g`'s expected set is two lenses, but Robustness is RECORDED here
+    # and non-terminal. The union keeps it in the denominator — an out-of-set
+    # lens is not required, but a broken one is still evidence of an incomplete
+    # review. An expected-set-only implementation would pass this.
     my $one_error = wf_file($d, 'g-testing-exec.md',
         body => exec_block(state => {%ALL_CLEAN, Robustness => 'error'}));
-    ok(!review_complete($one_error, $d), 'one errored lens is NOT complete');
+    ok(!review_complete($one_error, $d, 'g'),
+       'one errored lens is NOT complete, even outside the phase\'s own set');
 
     my $no_review = wf_file($d, 'e-testing-plan.md');
-    ok(!review_complete($no_review, $d),
+    ok(!review_complete($no_review, $d, 'e'),
        'a phase with no review concept is never complete — intent, not a defect');
 };
 
 subtest 'TC7: `deferred` is not terminal' => sub {
-    plan tests => 2;
+    plan tests => 3;
     my $d = tempdir(CLEANUP => 1);
 
     # The five lenses are all clean — the docs WERE reviewed. What was not
@@ -191,27 +199,126 @@ subtest 'TC7: `deferred` is not terminal' => sub {
               . "## Changeset Review — Code (Deferred)\n\n**State**: deferred\n\n"
               . "cap exceeded: 1731 production lines > 1000\n");
 
-    ok(!review_complete($f, $d),
+    ok(!review_complete($f, $d, 'f'),
        'a deferred code review makes the phase incomplete despite five clean lenses');
 
     # Without this the anchor advances past unreviewed code and it drops out of
     # every later window — the one forbidden direction.
     my $without = wf_file($d, 'f2.md', body => exec_block(state => {%ALL_CLEAN}));
-    ok(review_complete($without, $d), 'and the same file without the section IS complete');
+    ok(review_complete($without, $d, 'f'), 'and the same file without the section IS complete');
+
+    # TC-A5: no denominator may outvote "the code was not reviewed" — including
+    # `g`'s narrower one, with a valid roster on the file.
+    my $g = wf_file($d, 'g-testing-exec.md', roster => 'security,best-practice',
+        body => exec_block(state => {Security => 'no findings',
+                                     'Best-Practice' => 'no findings'})
+              . "## Changeset Review — Code (Deferred)\n\n**State**: deferred\n\n"
+              . "cap exceeded: 1731 production lines > 1000\n");
+    ok(!review_complete($g, $d, 'g'), 'deferred outranks the narrowed set and the roster too');
 };
 
-subtest 'TC8: the denominator is the fixed five-lens set' => sub {
-    plan tests => 2;
+# `g` is the ONLY overridden letter, so every five-lens assertion here is pinned
+# to a non-overridden one. Under 'g' the four-lens record below satisfies the
+# two-lens set and this assertion would INVERT into a pass — a green test no
+# longer guarding what it names. The fixture filenames are not a shortcut to the
+# letter, so the letter is chosen deliberately at every call.
+subtest 'TC8: the denominator is the phase\'s declared lens set, not the sections present' => sub {
+    plan tests => 5;
     my $d = tempdir(CLEANUP => 1);
 
     my %four = %ALL_CLEAN;
     delete $four{Misalignment};
     my $f = wf_file($d, 'f-implementation-exec.md', body => exec_block(state => \%four));
-    ok(!review_complete($f, $d),
+    ok(!review_complete($f, $d, 'f'),
        'a lens with no section counts as a MISSING STATE, not as an absent lens');
 
     my $none = wf_file($d, 'f2.md', body => "## Notes\n\nnothing here\n");
-    ok(!review_complete($none, $d), 'and no review record at all is not complete');
+    ok(!review_complete($none, $d, 'f'), 'and no review record at all is not complete');
+
+    # TC-B1 — the defect this task fixes. `cwf-testing-exec` runs a deliberate
+    # two-reviewer MAP, so under the old fixed five-lens denominator EVERY `g-`
+    # file was structurally incomplete and the anchor never once advanced past
+    # a testing phase.
+    my $two = wf_file($d, 'g-testing-exec.md',
+        body => exec_block(state => {Security => 'no findings',
+                                     'Best-Practice' => 'no findings'}));
+    ok(review_complete($two, $d, 'g'), 'g: its own two-lens MAP, recorded clean, IS complete');
+
+    # TC-A1 — the override is a set, not "any recorded subset passes".
+    my $one = wf_file($d, 'g2.md',
+        body => exec_block(state => {Security => 'no findings'}));
+    ok(!review_complete($one, $d, 'g'), 'g: one of its two lenses is not enough');
+
+    # TC-A2 — `g`'s set must not leak to its neighbours.
+    my $leak = wf_file($d, 'f3.md',
+        body => exec_block(state => {Security => 'no findings',
+                                     'Best-Practice' => 'no findings'}));
+    ok(!review_complete($leak, $d, 'f'), 'f still needs five — the override is per-phase');
+};
+
+subtest 'TC-A4: an out-of-set lens keeps its shape-specific corroboration' => sub {
+    plan tests => 2;
+    my $d = tempdir(CLEANUP => 1);
+    write_file("$d/kept.out", "a report\n");
+
+    # A second pass that re-checked only %REVIEW_TERMINAL would let this
+    # through: the state token IS terminal. Running the SAME per-lens body over
+    # the union is what keeps the dangling-pointer rule applied to a lens
+    # outside the phase's own set.
+    my $dangling = wf_file($d, 'g-testing-exec.md',
+        body => exec_block(state => {Security => 'no findings',
+                                     'Best-Practice' => 'no findings',
+                                     Robustness => 'no findings'},
+                           report => { Robustness => "$d/gone.out" }));
+    ok(!review_complete($dangling, $d, 'g'),
+       'a dangling pointer on an OUT-OF-SET lens still makes the phase incomplete');
+
+    my $present = wf_file($d, 'g2.md',
+        body => exec_block(state => {Security => 'no findings',
+                                     'Best-Practice' => 'no findings',
+                                     Robustness => 'no findings'},
+                           report => { Robustness => "$d/kept.out" }));
+    ok(review_complete($present, $d, 'g'), 'and a resolving one does not');
+};
+
+subtest 'TC-A6: no phase may map to an empty lens set' => sub {
+    plan tests => 2;
+    my $d = tempdir(CLEANUP => 1);
+
+    # `[]` is truthy in Perl. Without the `return 0 unless @$expected` guard a
+    # future empty entry would iterate no expected lenses, iterate no recorded
+    # ones, and return TRUE for a file with NO review record at all — the worst
+    # reachable value. A prohibition in a comment does not stop that, so the
+    # guard is asserted against a locally injected empty entry.
+    my $none = wf_file($d, 'h-rollout.md', body => exec_block(state => {Security => 'no findings'}));
+    {
+        no warnings 'once';
+        local $CWF::TaskState::PHASE_LENS_OVERRIDE{h} = [];
+        ok(!review_complete($none, $d, 'h'), 'an empty expected set never reads complete');
+    }
+
+    ok(!review_complete($none, $d, 'h'),
+       'and with the entry gone `h` is back on the five-lens default');
+};
+
+subtest 'TC-A7: a phase with no review concept has no back door' => sub {
+    plan tests => 3;
+    my $d = tempdir(CLEANUP => 1);
+
+    my $bare = wf_file($d, 'a-task-plan.md');
+    ok(!review_complete($bare, $d, 'a'), 'a: no review record at all is incomplete');
+
+    # A roster line is evidence of what ran, never a replacement denominator.
+    # If it were, recording `security` on an `a-` file with one clean section
+    # would make an unreviewed planning phase read complete.
+    my $rostered = wf_file($d, 'a2.md', roster => 'security',
+        body => exec_block(state => {Security => 'no findings'}));
+    ok(!review_complete($rostered, $d, 'a'),
+       'a: a roster naming one lens does not shrink the five-lens set');
+
+    my $five = wf_file($d, 'a3.md', body => exec_block(state => {%ALL_CLEAN}));
+    ok(review_complete($five, $d, 'a'),
+       'and `a` is never complete only because it never records five — not by rule');
 };
 
 subtest 'TC31: an out-of-set state is non-terminal' => sub {
@@ -224,8 +331,42 @@ subtest 'TC31: an out-of-set state is non-terminal' => sub {
                  'error: capture unavailable (no run marker)') {
         my $f = wf_file($d, 'f-implementation-exec.md',
             body => exec_block(state => {%ALL_CLEAN, Security => $bad}));
-        ok(!review_complete($f, $d), "state '$bad' reads as unreviewed");
+        ok(!review_complete($f, $d, 'f'), "state '$bad' reads as unreviewed");
     }
+};
+
+subtest 'TC-B3: the D6 record shape — bare token, reason on its own line' => sub {
+    plan tests => 1;
+    my $d = tempdir(CLEANUP => 1);
+
+    # What `plan-review.md` now instructs when the conditional 5th agent is
+    # skipped. The pair with TC-B4: this shape is terminal, and the shape with
+    # the reason appended to the **State** line is not.
+    my %clean = %ALL_CLEAN;
+    delete $clean{'Best-Practice'};
+    my $f = wf_file($d, 'c-design-plan.md',
+        body => plan_block('design', state => \%clean)
+              . "### Best-Practice Review\n\n**State**: no findings\n\n"
+              . "no findings: no applicable best practices\n\n");
+    ok(review_complete($f, $d, 'c'),
+       'a skipped 5th agent recorded in the sanctioned shape completes the phase');
+};
+
+subtest 'TC-B4: a qualified token on the **State** line is not terminal' => sub {
+    plan tests => 1;
+    my $d = tempdir(CLEANUP => 1);
+
+    # %REVIEW_TERMINAL is an EXACT-key table and must stay one. The tempting
+    # repair when a skill writes `**State**: no findings: <reason>` is a prefix
+    # or split-on-colon match — that would make `no findings: <any reason>`
+    # terminal for every lens in every phase, deleting the closed-token-set
+    # guarantee the whole anchor mechanism rests on. The fix belongs on the
+    # RECORD side: bare token on the State line, reason on its own line.
+    my $f = wf_file($d, 'c-design-plan.md',
+        body => plan_block('design', state => {%ALL_CLEAN,
+            'Best-Practice' => 'no findings: no applicable best practices'}));
+    ok(!review_complete($f, $d, 'c'),
+       'a reason appended to the State line makes the lens non-terminal');
 };
 
 subtest 'TC9/TC10: disk corroboration is PLAN-SHAPE ONLY' => sub {
@@ -241,12 +382,12 @@ subtest 'TC9/TC10: disk corroboration is PLAN-SHAPE ONLY' => sub {
     my $missing = wf_file($d, 'c-design-plan.md',
         body => plan_block('design', state => \%found,
                            report => { Security => 'preserved/nope.md' }));
-    ok(!review_complete($missing, $d), 'plan shape: findings with no report on disk is incomplete');
+    ok(!review_complete($missing, $d, 'c'), 'plan shape: findings with no report on disk is incomplete');
 
     my $present = wf_file($d, 'c2.md',
         body => plan_block('design', state => \%found,
                            report => { Security => 'preserved/security.md' }));
-    ok(review_complete($present, $d), 'plan shape: findings with the report present is complete');
+    ok(review_complete($present, $d, 'c'), 'plan shape: findings with the report present is complete');
 
     # TC10 — exec shape: NO corroboration. Exec reports are swept scratch files,
     # never preserved. Applied uniformly the rule would make `f` permanently
@@ -256,7 +397,7 @@ subtest 'TC9/TC10: disk corroboration is PLAN-SHAPE ONLY' => sub {
     # would still pass. This subtest is the regression guard for that, and its
     # absence is the failure it guards against.
     my $exec = wf_file($d, 'f-implementation-exec.md', body => exec_block(state => \%found));
-    ok(review_complete($exec, $d),
+    ok(review_complete($exec, $d, 'f'),
        'exec shape: findings with no preserved report is still terminal');
 };
 
@@ -272,20 +413,20 @@ subtest 'TC10b: exec shape — a RECORDED report pointer that does not resolve i
     my $dangling = wf_file($d, 'f-implementation-exec.md',
         body => exec_block(state => {%ALL_CLEAN},
                            report => { Security => "$d/gone.out" }));
-    ok(!review_complete($dangling, $d),
+    ok(!review_complete($dangling, $d, 'f'),
        'a recorded pointer that does not resolve makes the lens non-terminal');
 
     my $present = wf_file($d, 'f2.md',
         body => exec_block(state => {%ALL_CLEAN},
                            report => { Security => "$d/kept.out" }));
-    ok(review_complete($present, $d), 'and a resolving pointer is terminal');
+    ok(review_complete($present, $d, 'f'), 'and a resolving pointer is terminal');
 
     # The residual, asserted so it is a stated boundary rather than an
     # accident: NO pointer at all still counts, because that is the legitimate
     # shape once the scratch dir has been swept. Requiring one would make every
     # exec phase permanently incomplete, which is the failure TC10 exists for.
-    my $none = wf_file($d, 'f3.md', body => exec_block(state => {%ALL_CLEAN}));
-    ok(review_complete($none, $d), 'a state with no pointer at all is still terminal');
+    my $none = wf_file($d, 'f4.md', body => exec_block(state => {%ALL_CLEAN}));
+    ok(review_complete($none, $d, 'f'), 'a state with no pointer at all is still terminal');
 };
 
 subtest 'TC-plan-supersede: only the LAST plan block is read' => sub {
@@ -294,8 +435,283 @@ subtest 'TC-plan-supersede: only the LAST plan block is read' => sub {
     my %broken = (%ALL_CLEAN, Security => 'error');
     my $f = wf_file($d, 'c-design-plan.md',
         body => plan_block('design', state => \%broken) . plan_block('design', state => {%ALL_CLEAN}));
-    ok(review_complete($f, $d),
+    ok(review_complete($f, $d, 'c'),
        'a superseded block is evidence, not a record — the current block decides');
+};
+
+# ---------------------------------------------------------------------------
+# Group C — the recorded reviewer roster
+#
+# The roster is EVIDENCE of what a phase launched. It composes with the phase's
+# declared set by UNION and can only ever widen. The single case that separates
+# this from the rejected override design is TC-C3.
+# ---------------------------------------------------------------------------
+subtest 'TC-C1/C3/C4: the recorded roster may only WIDEN the denominator' => sub {
+    plan tests => 4;
+    my $d = tempdir(CLEANUP => 1);
+
+    my %two = (Security => 'no findings', 'Best-Practice' => 'no findings');
+
+    my $ok = wf_file($d, 'g-testing-exec.md', roster => 'security,best-practice',
+                     body => exec_block(state => {%two}));
+    ok(review_complete($ok, $d, 'g'), 'TC-C1: a roster matching the map, both terminal, is complete');
+
+    my $partial = wf_file($d, 'g2.md', roster => 'security,best-practice',
+                          body => exec_block(state => {Security => 'no findings'}));
+    ok(!review_complete($partial, $d, 'g'), 'TC-C2: a rostered lens with no section is incomplete');
+
+    # THE case. Under an override the roster would REPLACE the map, `security`
+    # alone would be the whole denominator, and this file would read complete —
+    # which is how a run that died before launching Best-Practice would advance
+    # the anchor past its own unreviewed content. If this passes as complete the
+    # implementation has become an override and is wrong.
+    my $narrow = wf_file($d, 'g3.md', roster => 'security',
+                         body => exec_block(state => {Security => 'no findings'}));
+    ok(!review_complete($narrow, $d, 'g'),
+       'TC-C3: a roster NARROWER than the map does not shrink it');
+
+    my $wide = wf_file($d, 'g4.md',
+                       roster => 'security,best-practice,improvements,robustness,misalignment',
+                       body => exec_block(state => {%two}));
+    ok(!review_complete($wide, $d, 'g'),
+       'TC-C4: a roster WIDER than the map does widen it');
+};
+
+subtest 'TC-C5/C9: an absent roster changes nothing; casing and spacing do not either' => sub {
+    plan tests => 4;
+    my $d = tempdir(CLEANUP => 1);
+
+    # Every wf file written before this field existed has no roster line. They
+    # must be judged exactly as the map judges them — this is the regression
+    # surface for the whole existing tree.
+    my $plan = wf_file($d, 'c-design-plan.md',
+                       body => plan_block('design', state => {%ALL_CLEAN}));
+    ok(review_complete($plan, $d, 'c'), 'TC-C5: plan shape, no roster: judged by the map alone');
+
+    my $exec = wf_file($d, 'f-implementation-exec.md', body => exec_block(state => {%ALL_CLEAN}));
+    ok(review_complete($exec, $d, 'f'), 'TC-C5: exec shape, no roster: judged by the map alone');
+
+    my %two = (Security => 'no findings', 'Best-Practice' => 'no findings');
+    my $cased = wf_file($d, 'g-testing-exec.md', roster => 'Security, BEST-PRACTICE',
+                        body => exec_block(state => {%two}));
+    ok(review_complete($cased, $d, 'g'),
+       'TC-C9: `Security, BEST-PRACTICE` composes the same set as `security,best-practice`');
+
+    my ($got) = CWF::TaskState::reviewers_launched_get(
+        ['## Task Reference', "- **Reviewers launched**: Security, BEST-PRACTICE"]);
+    is_deeply($got, ['Security', 'Best-Practice'],
+              'and the reader returns CANONICAL HEADINGS, not the tokens it validated');
+};
+
+subtest 'TC-C6/C7/C8: an invalid roster is incomplete WITH a diagnostic, never a degrade' => sub {
+    plan tests => 8;
+    my $d = tempdir(CLEANUP => 1);
+
+    my %two = (Security => 'no findings', 'Best-Practice' => 'no findings');
+
+    # Degrading an invalid line to the map fallback would make MALFORMING the
+    # line the way to defeat it. And a silent false is the indistinguishable
+    # stall this whole task exists to remove, so the diagnostic is asserted
+    # alongside the verdict — not instead of it.
+    my @cases = (
+        ['<empty>',                 'g2.md', '',                   'an empty roster'],
+        ['<unknown reviewer name>', 'g3.md', 'security,perfrmance', 'an unknown reviewer name'],
+    );
+    for my $c (@cases) {
+        my ($class, $name, $roster, $label) = @$c;
+        my $f = wf_file($d, $name, roster => $roster, body => exec_block(state => {%two}));
+        my @warned;
+        {
+            local $SIG{__WARN__} = sub { push @warned, $_[0] };
+            ok(!review_complete($f, $d, 'g'), "$label is incomplete");
+        }
+        like(join('', @warned), qr/\Q$class\E/, "$label names the failure class");
+        # TC-C7: the offending text is model-written markdown from the artefact
+        # under review, and this diagnostic is read by an agent.
+        unlike(join('', @warned), qr/perfrmance/, "$label does not echo the offending text");
+    }
+
+    # TC-C8: `## Task Reference` scoping means a roster line elsewhere would read
+    # as ABSENT and take the map fallback. Invalid, not absent.
+    my $outside = wf_file($d, 'g4.md', body => exec_block(state => {%two})
+                        . "- **Reviewers launched**: security\n");
+    my @warned;
+    {
+        local $SIG{__WARN__} = sub { push @warned, $_[0] };
+        ok(!review_complete($outside, $d, 'g'), 'a roster line outside Task Reference is incomplete');
+    }
+    like(join('', @warned), qr/\Qoutside Task Reference\E/, 'and says so');
+};
+
+subtest 'TC-C10: the roster is emitted without spaces — both readers must agree' => sub {
+    plan tests => 2;
+    my $d = tempdir(CLEANUP => 1);
+
+    # `security-review-classify --expect` splits on /,/ and does NOT trim. A
+    # spaced roster would pass the denominator and hard-error the classifier with
+    # exit 1, killing reconciliation. The writer therefore emits no spaces even
+    # when handed them.
+    my $f = wf_file($d, 'g-testing-exec.md');
+    reviewers_launched_set($f, [' Security ', 'BEST-PRACTICE']);
+    like(slurp($f), qr/^- \*\*Reviewers launched\*\*: security,best-practice$/m,
+         'emitted lowercase and unspaced');
+
+    my ($got) = CWF::TaskState::reviewers_launched_get([split /^/, slurp($f)]);
+    is_deeply($got, ['Security', 'Best-Practice'], 'and reads back through the denominator');
+};
+
+subtest 'TC-C11: a fenced example of the field is documentation, not data' => sub {
+    plan tests => 5;
+    my $d = tempdir(CLEANUP => 1);
+
+    # The defect this guards: both the reader's scan and the writer's fallback
+    # were fence-blind, while every sibling markdown scanner in the module is
+    # not. A wf file that QUOTES this field in a fenced block — which is exactly
+    # what the contract doc prints for agents to copy, and what a task
+    # implementing the field will quote — had that quoted line silently
+    # rewritten by the writer, got nothing in `## Task Reference`, and then read
+    # `<outside Task Reference>` forever. The phase stalls permanently, on the
+    # files the field was built for, with no repair path.
+    my %two = (Security => 'no findings', 'Best-Practice' => 'no findings');
+    my $fenced = "## Notes\n\n```\n- **Reviewers launched**: security\n```\n\n";
+
+    my $f = wf_file($d, 'g-testing-exec.md', anchor => $SHA_A,
+                    body => $fenced . exec_block(state => {%two}));
+
+    my @warned;
+    {
+        local $SIG{__WARN__} = sub { push @warned, $_[0] };
+        ok(review_complete($f, $d, 'g'),
+           'a fenced example is not an out-of-section roster');
+    }
+    is(join('', @warned), '', 'and the fenced example raises NO diagnostic');
+
+    reviewers_launched_set($f, ['security', 'best-practice']);
+    my $text = slurp($f);
+    like($text, qr/^```\n- \*\*Reviewers launched\*\*: security\n```$/m,
+         'the writer leaves the fenced example byte-identical');
+    my ($ref) = $text =~ /## Task Reference\n(.*?)\n\n/s;
+    like($ref, qr/^- \*\*Reviewers launched\*\*: security,best-practice$/m,
+         'and writes the real field into ## Task Reference');
+    ok(review_complete($f, $d, 'g'), 'so the phase reads complete rather than stalling');
+};
+
+# ---------------------------------------------------------------------------
+# Group D — the writer
+# ---------------------------------------------------------------------------
+subtest 'TC-D1/D2: the roster is a single key, and its input is validated' => sub {
+    plan tests => 6;
+    my $d = tempdir(CLEANUP => 1);
+
+    my $f = wf_file($d, 'g-testing-exec.md', anchor => $SHA_A);
+    is(reviewers_launched_set($f, ['security', 'best-practice']), 1, 'first write');
+    is(reviewers_launched_set($f, ['security', 'best-practice']), 0, 'same roster is a no-op');
+    reviewers_launched_set($f, ['security']);
+    my @lines = grep { /Reviewers launched/ } split /^/, slurp($f);
+    is(scalar @lines, 1, 'TC-D1: replaced in place — never two lines carrying the same key');
+
+    # TC-D2 — `\@names` reaches this sub from a harness-supplied skill variable.
+    # A name carrying a newline would write a SECOND physical line into
+    # `## Task Reference`, and a forged `- **Review Anchor**: <sha>` is the one
+    # that matters. No read-side check can catch it, because the injected line
+    # is not the roster line — which is why the writer validates.
+    my $evil = "security\n- **Review Anchor**: " . $SHA_B;
+    ok(!eval { reviewers_launched_set($f, [$evil]); 1 }, 'an injected name is refused');
+    is(anchor_get($f), $SHA_A, 'and the existing anchor is untouched');
+    unlike(slurp($f), qr/\Q$SHA_B\E/, 'nothing was written at all');
+};
+
+subtest 'TC-D4: an all-comma roster is invalid, not absent' => sub {
+    plan tests => 2;
+    my $d = tempdir(CLEANUP => 1);
+
+    # `split /,/` drops trailing empty fields, so `,,,` yields NO fields and the
+    # validation loop never runs. Returning the absent shape here would degrade
+    # the line to the map alone — making malforming it the way to defeat it,
+    # which is the one thing the contract explicitly forbids.
+    my $f = wf_file($d, 'g-testing-exec.md', roster => ',,,',
+        body => exec_block(state => {Security => 'no findings',
+                                     'Best-Practice' => 'no findings'}));
+    my @warned;
+    {
+        local $SIG{__WARN__} = sub { push @warned, $_[0] };
+        ok(!review_complete($f, $d, 'g'), 'an all-comma roster is incomplete');
+    }
+    like(join('', @warned), qr/\Q<empty>\E/, 'and names the empty class');
+};
+
+subtest 'TC-D5: every POD-bearing file under .cwf/ parses' => sub {
+    # `podchecker` as a manual criterion is how TaskState.pm carried non-ASCII
+    # POD with no `=encoding` line undetected for some time. Pod::Checker is
+    # core (Test::Pod is not, so `all_pod_files_ok` is unavailable), and a gate
+    # over ONE hand-picked path has the same weakness as the manual route it
+    # replaced: it cannot catch the next omission unless it lands in that file.
+    require Pod::Checker;
+    my $root = "$FindBin::Bin/..";
+
+    my @files;
+    my @dirs = ("$root/.cwf/lib", "$root/.cwf/scripts");
+    while (my $dir = shift @dirs) {
+        opendir(my $dh, $dir) or next;
+        for my $e (sort grep { !/\A\.\.?\z/ } readdir $dh) {
+            my $path = "$dir/$e";
+            next if -l $path;
+            if (-d $path) { push @dirs, $path; next }
+            next unless -f $path;
+            # Classified by CONTENT, not by extension: a `.pm`, a `.pl` and an
+            # extensionless helper with a shebang are all the same question.
+            open my $fh, '<', $path or next;
+            my $has_pod = grep { /^=head1\b/ } <$fh>;
+            close $fh;
+            push @files, $path if $has_pod;
+        }
+        closedir $dh;
+    }
+
+    ok(scalar @files >= 10, 'the sweep found the POD-bearing files at all')
+        or diag("found only " . scalar(@files));
+    plan tests => 1 + scalar @files;
+
+    for my $path (sort @files) {
+        my $checker = Pod::Checker->new(-warnings => 0);
+        open my $null, '>', File::Spec->devnull or die "devnull: $!";
+        $checker->parse_from_file($path, $null);
+        close $null;
+        (my $rel = $path) =~ s{\A\Q$root\E/}{};
+        is($checker->num_errors, 0, "$rel POD has no syntax errors");
+    }
+};
+
+# ---------------------------------------------------------------------------
+# Group E — the contract
+# ---------------------------------------------------------------------------
+subtest 'TC-E1/E2/E3: the phase letter is required, and the two vocabularies agree' => sub {
+    plan tests => 4;
+    my $d = tempdir(CLEANUP => 1);
+    my $f = wf_file($d, 'f-implementation-exec.md', body => exec_block(state => {%ALL_CLEAN}));
+
+    # A die and a false return are different answers to different questions: one
+    # says "this phase is not reviewed", the other says "you did not say which
+    # phase". Collapsing them would let a caller that forgot the argument read
+    # as a stalled window forever.
+    ok(!eval { review_complete($f, $d); 1 }, 'TC-E1: an absent phase letter croaks');
+    ok(!eval { review_complete($f, $d, 'z'); 1 }, 'TC-E1: so does a letter outside a-j');
+
+    my $none = wf_file($d, 'e-testing-plan.md');
+    my $ret = eval { review_complete($none, $d, 'e') };
+    ok(defined $ret && !$ret, 'TC-E2: a valid letter for a review-less phase returns false');
+
+    # TC-E3 — this assertion stands in for the rejected CWF::Common bridge. The
+    # lens headings and the agent-name allowlist are two vocabularies for one
+    # roster; a test is cheaper than a runtime dependency and it fails at
+    # `prove` time rather than at checkpoint time.
+    no warnings 'once';
+    # `sort changeset_reviewers()` parses as `sort SUBNAME LIST` — the sub
+    # becomes the comparator and the list is empty. The temporary is not style.
+    my @common = changeset_reviewers();
+    is_deeply([sort map { lc } @CWF::TaskState::REVIEW_LENSES],
+              [sort @common],
+              'TC-E3: @REVIEW_LENSES and CWF::Common::changeset_reviewers() agree');
 };
 
 # ---------------------------------------------------------------------------
@@ -398,6 +814,39 @@ subtest 'TC1: the next file comes from expected_files, not the alphabet' => sub 
     like($next, qr/\A[a-j]-/, "the type's second entry is $next");
     like(anchor_get("$task_dir/$next") // '', qr/\A[0-9a-f]{40}\z/,
          "the anchor lands in $next");
+};
+
+subtest 'TC-B2: a two-lens testing-exec advances the anchor to its OWN checkpoint' => sub {
+    plan tests => 4;
+
+    # The defect, end to end. Before this task `g` was judged against the fixed
+    # five-lens set, `review_complete` was structurally false for every testing
+    # phase ever written, and the anchor silently inherited forever.
+    my ($repo, $task_dir, $files) = make_repo(
+        type => 'bugfix',
+        body_for => sub {
+            return '' unless $_[0] =~ /\Ag-/;
+            return exec_block(state => {Security => 'no findings',
+                                        'Best-Practice' => 'no findings'});
+        },
+    );
+    my ($g) = grep { /\Ag-/ } @$files;
+    reviewers_launched_set("$task_dir/$g", ['security', 'best-practice']);
+
+    my ($rc, $err) = run_checkpoint($repo, $task_dir, 'g');
+    is($rc, 0, 'checkpoint succeeds');
+
+    # The provenance string, not just the sha: asserting the sha alone passes on
+    # a stale inherit whenever the inherited value happens to be HEAD. The word
+    # is the discriminator, and it is also the only thing that made this defect
+    # visible in the first place.
+    like($err, qr/\Qthis phase's checkpoint\E/, 'and reports the anchor as its own checkpoint');
+    unlike($err, qr/inherited from/, 'not as an inherited one');
+
+    my ($next) = grep { $files->[$_] eq $g } 0 .. $#$files;
+    my $head = git_capture($repo, 'rev-parse', 'HEAD');
+    is(anchor_get("$task_dir/$files->[$next + 1]"), $head,
+       'the successor anchors on this phase\'s own commit');
 };
 
 subtest 'TC2: no successor is a silent no-op' => sub {

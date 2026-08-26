@@ -72,6 +72,7 @@
       "Bash(.cwf/scripts/command-helpers/cwf-claude-settings-merge:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-detect-merges:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-markdown-reader:*)",
+      "Bash(.cwf/scripts/command-helpers/cwf-record-reviewers:*)",
       "Bash(.cwf/scripts/cwf-manage:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-set-status:*)",
       "Bash(.cwf/scripts/command-helpers/cwf-version-bump:*)",

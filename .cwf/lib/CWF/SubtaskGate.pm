@@ -15,6 +15,8 @@ our @EXPORT_OK = qw(
 
 our $VERSION = '1.0.0';
 
+=encoding utf8
+
 =head1 NAME
 
 CWF::SubtaskGate - Refuse a parent task's exec and later phases while any child

@@ -24,6 +24,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [changeset context](#changeset-context)
 - [checkpoint commit](#checkpoint-commit)
 - [review anchor](#review-anchor)
+- [reviewers launched](#reviewers-launched)
 - [hook](#hook)
 - [checkpoints branch](#checkpoints-branch)
 - [rule](#rule)
@@ -275,9 +276,27 @@ phase, so the changeset is what changed since that reviewer's predecessor last l
 Recorded as `**Review Anchor**: <sha>` in the wf file of the phase it applies to, written
 there by the *previous* phase's [checkpoint commit](#checkpoint-commit) — a commit cannot
 contain its own sha, so the record goes forward rather than backward. Advanced only past a
-phase whose five review lenses are all terminal; otherwise the previous value is carried
-forward unchanged, which widens the window rather than narrowing it.
+phase whose every declared review lens — plus every lens it records and every lens it
+lists as [reviewers launched](#reviewers-launched) — is terminal; otherwise the previous
+value is carried forward unchanged, which widens the window rather than narrowing it. The
+declared set is per-phase (`implementation-exec` runs five reviewers, `testing-exec` two),
+so a fixed five-lens denominator stalled every `g-` phase.
 **See**: `.cwf/docs/skills/security-review.md` § "The anchor"
+
+---
+
+## reviewers launched
+
+The reviewer roster a phase's MAP actually launched, recorded as
+`**Reviewers launched**: security,best-practice` in that phase's `## Task Reference`
+section by `cwf-record-reviewers`. It is **evidence of what ran**, alongside the phase's
+declared lens set, which is the expectation. The two are **unioned**, so the roster can
+only ever widen the [review anchor](#review-anchor) denominator — a roster naming fewer
+lenses than the phase declares changes nothing. Written at MAP launch from the same value
+passed to `security-review-classify --expect`, never recomputed from the reports that
+returned. An absent line is the normal state of every wf file written before the field
+existed; an invalid one makes the phase incomplete with a diagnostic, never a fallback.
+**See**: [The **Reviewers launched** roster](skills/security-review.md#the-reviewers-launched-roster)
 
 ---
 

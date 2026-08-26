@@ -832,6 +832,8 @@ sub block_exists_in_retired_tree {
 
 1;
 
+=encoding utf8
+
 =head1 NAME
 
 CWF::Backlog - Parse, validate, and edit BACKLOG.md and CHANGELOG.md
