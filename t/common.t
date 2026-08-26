@@ -8,6 +8,7 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use File::Temp ();
 
 BEGIN { use_ok('CWF::Common', qw(check_perl5opt format_error parse_semver version_cmp generate_slug)) }
 
@@ -276,6 +277,57 @@ subtest 'append_diagnostic() - wide characters are encoded, not warned about' =>
     close $fh;
     is($got, "capture skipped: /tmp/caf\x{e9}/task-1\n",
        'round-trips as UTF-8, so the byte stream is well-formed');
+};
+
+# ----- owned_and_private (Task 256) -----------------------------------------
+# Net-new coverage: the predicate had NONE in its old home inside
+# pretooluse-payload-capture. EVERY mode is set explicitly with chmod — this is
+# a mode assertion, and a fixture inheriting the ambient umask would pass or
+# fail for the wrong reason.
+subtest 'owned_and_private — type, ownership and the group/other bits' => sub {
+    plan tests => 10;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $base = "$tmp";
+
+    my $dir = "$base/d";
+    mkdir($dir) or die "mkdir $dir: $!";
+    chmod(0700, $dir) or die "chmod $dir: $!";
+    ok(CWF::Common::owned_and_private($dir, 1), 'owned 0700 dir passes as a dir');
+    ok(!CWF::Common::owned_and_private($dir, 0), 'a dir fails the file check');
+
+    my $file = "$base/f";
+    open(my $fh, '>', $file) or die "open $file: $!"; close $fh;
+    chmod(0600, $file) or die "chmod $file: $!";
+    ok(CWF::Common::owned_and_private($file, 0), 'owned 0600 file passes as a file');
+    ok(!CWF::Common::owned_and_private($file, 1), 'a file fails the dir check');
+
+    # Each of the six group/other bits fails on its own, not merely w+x together.
+    # This strictness is exactly why the predicate must NOT be applied to $HOME
+    # (HOME_MODE 0750 is a shipped default) — see resolve_home in tool-check-seed.
+    for my $bit (0040, 0020, 0010, 0004, 0002, 0001) {
+        chmod(0600 | $bit, $file) or die "chmod $file: $!";
+        ok(!CWF::Common::owned_and_private($file, 0),
+           sprintf('mode 0%03o fails (any group/other bit at all)', 0600 | $bit));
+    }
+    chmod(0600, $file) or die "chmod $file: $!";
+};
+
+subtest 'owned_and_private — symlink and absent both fail' => sub {
+    plan tests => 3;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    ok(!CWF::Common::owned_and_private("$tmp/nope", 0), 'absent path fails');
+
+    my $target = "$tmp/real";
+    open(my $fh, '>', $target) or die "open $target: $!"; close $fh;
+    chmod(0600, $target) or die "chmod $target: $!";
+    my $link = "$tmp/link";
+    SKIP: {
+        skip 'symlink unsupported here', 2 unless eval { symlink($target, $link); 1 } && -l $link;
+        # lstat, so the symlink is judged as a symlink: it is neither S_IFREG
+        # nor S_IFDIR, so both branches fail by construction.
+        ok(!CWF::Common::owned_and_private($link, 0), 'symlink to a good file fails the file check');
+        ok(!CWF::Common::owned_and_private($link, 1), 'symlink fails the dir check too');
+    }
 };
 
 done_testing();

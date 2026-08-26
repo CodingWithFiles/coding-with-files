@@ -32,6 +32,11 @@ my $bash_ok = `bash -c 'echo \$BASH_VERSINFO' 2>/dev/null`;
 chomp $bash_ok;
 plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && $bash_ok >= 4;
 
+# Task 256: install.bash arms the agent-scope permitted set under $HOME, and that
+# write is CREATE-ONCE — an unpinned $HOME would consume the maintainer's one
+# write and leave the real host unre-seedable.
+local $ENV{HOME} = tempdir(CLEANUP => 1);
+
 # --- harness (mirrors t/install-bash-reinstall.t) -----------------------------
 
 sub run {

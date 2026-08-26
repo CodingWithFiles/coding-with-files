@@ -15,6 +15,25 @@
 #   tool-check-seed --help
 #   <anything else>         # exit non-zero, usage to stderr, NO write
 #
+# EXIT CONTRACT for `seed-agent-scope` (the other subcommands are 0/1 only):
+#   0  armed, and the file just written was read back and verified to load into a
+#      non-empty allowlist
+#   3  ALREADY armed — the ordinary status on every re-install and every
+#      `cwf-manage update` after the first. Benign: the caller PROCEEDS. NOTE
+#      that 3 means the OPPOSITE here to what it means in cwf-checkpoint-commit,
+#      workflow-manager.d/gate and task-context-inference, where it means stop.
+#   4  refused to arm THIS host — a condition in $HOME the rest of an install has
+#      no stake in: HOME unset, HOME unresolvable, HOME or an existing component
+#      of the layer path not owned by this euid or carrying group/other bits, an
+#      existing target that is not a plain private file of ours, or SUDO_USER
+#      set. The caller warns loudly and continues.
+#   1  a genuine failure: the write or the post-write verification failed. The
+#      layer file is removed on a failed verification, so the host stays
+#      re-seedable. The caller treats this as fatal.
+#   2  missing or unknown subcommand (usage to stderr, no write) — as for every
+#      other subcommand.
+#   Any other status is an unhandled fault and the caller must treat it as one.
+#
 # Layers written by `seed` / `on` / `off` (never the user-global $HOME layer):
 #   checked-in     {root}/.cwf/tool-check/bash/settings.json        (seed target)
 #   project-local  {root}/.cwf/tool-check/bash/settings.local.json  (toggle target,
@@ -43,9 +62,21 @@
 #
 # WRITE DISCIPLINE (fail-CLOSED — the security-sensitive surface, NFR4): every
 # write creates its parent dirs symlink-safely (per-level `-d && !-l`), refuses to
-# read or write through a symlink, and writes via temp + O_EXCL + atomic rename at
-# mode 0600. Every syscall is checked. A hard failure exits non-zero; being offline
-# tooling, that never affects the fail-OPEN hook.
+# read or write through a symlink, and writes via temp + O_EXCL + atomic publish at
+# mode 0600. `seed-agent-scope` publishes with link() rather than rename(), so
+# create-once is a filesystem property (EEXIST) rather than a window between the
+# `-e` test and the publish. Every syscall is checked. A hard failure exits
+# non-zero; being offline tooling, that never affects the fail-OPEN hook.
+#
+# `seed-agent-scope` additionally requires $HOME and every already-existing
+# component of the layer path to be owned by this euid with no group or other
+# bits (CWF::ToolCheck::owned_and_private). The `bash` subcommands are EXEMPT
+# from that: their targets live under the repo root, a shared working tree whose
+# directories legitimately carry group bits, and neither of those layers can
+# widen an allowlist. Only the user-global agent-scope layer can.
+#
+# Note that the $HOME check runs on the path Cwd::abs_path returns, which RESOLVES
+# SYMLINKS — so the ownership assertion lands on the referent, not on a link.
 #
 # POSIX-only project; core Perl modules only.
 #
@@ -55,13 +86,21 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP ();
+use Errno ();                                  # %! — EEXIST on the exclusive publish
 use Fcntl qw(O_CREAT O_EXCL O_WRONLY);
 use File::Basename qw(dirname);
-use CWF::Common qw(find_git_root);
+use CWF::Common qw(find_git_root owned_and_private);
+use Cwd ();
 use CWF::ToolCheck qw(resolve_active trusted_layers merge_seed);
 use CWF::ToolCheck::Plugin::AgentScope ();
 
 my $PROG = 'tool-check-seed';
+
+# The `seed-agent-scope` exit contract. Named once here; the header, usage() and
+# install.bash's `case` are all derived from this enumeration rather than each
+# carrying its own copy.
+use constant EXIT_ALREADY => 3;   # already armed — benign, the caller PROCEEDS
+use constant EXIT_REFUSED => 4;   # refused to arm THIS host (host hygiene)
 
 # --- embedded starter ruleset (regex-only, from the documented anti-pattern
 # corpus: .cwf/docs/skills/cwf-agent-shared-rules.md "Blocking bash anti-patterns"
@@ -104,12 +143,29 @@ Usage:
                 (\$HOME/.cwf/tool-check/agent-scope/settings.json), create-once
   $PROG --help  show this help
 
+Exit statuses for seed-agent-scope (others are 0/1):
+  0  armed and verified
+  3  already armed — benign; callers PROCEED (the opposite of 3 elsewhere in CwF)
+  4  refused to arm this host (HOME unset/unresolvable/not privately owned, an
+     unsafe existing component or target, or SUDO_USER set) — warn and continue
+  1  write or post-write verification failed — fatal; the layer is removed
+  2  missing or unknown subcommand
+  Any other status is an unhandled fault.
+
 Inspect the resulting effective state with:
   .cwf/scripts/hooks/pretooluse-bash-tool-check --check
 END
 }
 
-sub die_err { my ($msg) = @_; print STDERR "[CWF] ERROR: $PROG: $msg\n"; exit 1; }
+# die_err($msg, $status) — $status defaults to 1 (a genuine failure). Pass
+# EXIT_REFUSED for the host-hygiene refusals enumerated in the header: those are
+# conditions in $HOME that the rest of an install has no stake in, and mapping
+# them to 1 would make the caller treat them as fatal.
+sub die_err {
+    my ($msg, $status) = @_;
+    print STDERR "[CWF] ERROR: $PROG: $msg\n";
+    exit(defined $status ? $status : 1);
+}
 
 # Read a settings file into a decoded HASH. Absent -> {} (a fresh layer). A
 # symlink / non-regular / non-JSON / non-object file is REFUSED.
@@ -145,34 +201,88 @@ sub read_settings {
 # Create each missing component of the target's parent dir symlink-safely
 # (per-level `-d && !-l`, mirroring the hook's ensure_state_dir). $root is trusted
 # (find_git_root); only the CWF-owned components below it are created.
+#
+# verify_owner => 1 additionally requires each ALREADY-EXISTING component to pass
+# owned_and_private. It applies to existing components only; components created
+# here are made 0700 by the mkdir. The `bash` subcommands call this WITHOUT the
+# option, and that exemption is deliberate: their targets live under the repo
+# root, which is a shared working tree whose directories legitimately carry group
+# bits, and neither of those layers can widen an allowlist. Only the user-global
+# agent-scope layer can, so only it gets the stricter parent.
 sub ensure_parent {
-    my ($root, $plugin_dir) = @_;
+    my ($root, $plugin_dir, %opt) = @_;
     $plugin_dir = 'bash' unless defined $plugin_dir && length $plugin_dir;
+    # Under verify_owner the target is in $HOME, so EVERY failure here is a
+    # host-hygiene condition the rest of an install has no stake in, and the
+    # contract's own words for exit 4. Without it the target is under the repo
+    # root and a failure is a genuine failure. The symlink refusal used to carry
+    # the default 1 while its neighbour two lines down carried 4, for the same
+    # component and the same class of condition: a developer whose ~/.cwf is
+    # symlinked into a dotfiles repo — an ordinary arrangement — could not
+    # install or upgrade CwF at all, and the upgrade died at cwf-manage:549,
+    # before the permission clamp.
+    my $st = $opt{verify_owner} ? EXIT_REFUSED : undef;
     my $base = $root;
     for my $comp ('.cwf', 'tool-check', $plugin_dir) {
         $base = "$base/$comp";
-        if (!-e $base) {
-            mkdir($base, 0700) or die_err("mkdir $base: $!");
+        my $existed = -e $base;
+        if (!$existed) {
+            mkdir($base, 0700) or die_err("mkdir $base: $!", $st);
         }
-        die_err("refusing: $base is a symlink or not a directory")
+        die_err("refusing: $base is a symlink or not a directory", $st)
             unless -d $base && !-l $base;
+        die_err("refusing: $base is not owned by you or is group/other-accessible",
+                EXIT_REFUSED)
+            if $existed && $opt{verify_owner} && !owned_and_private($base, 1);
     }
 }
 
 # Atomic, symlink-safe write of $text to $file (temp + O_EXCL + rename, 0600).
 # rename replaces even a pre-planted symlink target atomically (the symlink, not
 # its referent, is replaced).
+#
+# exclusive => 1 publishes with link() instead of rename(). link() fails EEXIST
+# when the target exists — a planted symlink included — which makes create-once a
+# filesystem property rather than a window between the caller's `-e` test and the
+# publish. The temp is still written and fsync-free-but-closed first, so the
+# temp+atomic-publish discipline the header promises survives; opening the FINAL
+# path O_CREAT|O_EXCL would be smaller and worse, because a crash mid-write would
+# then leave a truncated file that create-once refuses to replace forever.
 sub atomic_write {
-    my ($file, $text) = @_;
-    die_err("refusing to write through a symlink: $file") if -l $file;
+    my ($file, $text, %opt) = @_;
+    # `exclusive` is only ever used for the $HOME layer, so its I/O failures are
+    # host-hygiene (quota, ENOSPC, a read-only home) and must not abort an
+    # install. See ensure_parent for the same reasoning at length.
+    my $st = $opt{exclusive} ? EXIT_REFUSED : undef;
+    die_err("refusing to write through a symlink: $file", $st) if -l $file;
     my $tmp = "$file.$$.tmp";
     unlink($tmp);                                     # clear any stale/planted temp
     sysopen(my $fh, $tmp, O_CREAT | O_EXCL | O_WRONLY, 0600)
-        or die_err("open (O_EXCL) $tmp: $!");
+        or die_err("open (O_EXCL) $tmp: $!", $st);
     binmode($fh, ':raw');
-    print {$fh} $text        or do { unlink($tmp); die_err("write $tmp: $!") };
-    close($fh)               or do { unlink($tmp); die_err("close $tmp: $!") };
-    rename($tmp, $file)      or do { unlink($tmp); die_err("rename $tmp -> $file: $!") };
+    print {$fh} $text        or do { unlink($tmp); die_err("write $tmp: $!", $st) };
+    close($fh)               or do { unlink($tmp); die_err("close $tmp: $!", $st) };
+    if ($opt{exclusive}) {
+        if (!link($tmp, $file)) {
+            my $eexist = $!{EEXIST};
+            my $e = $!;
+            unlink($tmp);
+            # EEXIST means the target appeared between the caller's -e test and
+            # the publish. That is precisely the race link() is here to catch,
+            # and the state it lands in is "already armed" — which the front
+            # door reports as EXIT_ALREADY and proceeds on. Reporting the
+            # guard's own success as a fatal error would make winning the race
+            # and losing it have opposite dispositions.
+            die_err("$file appeared while writing it; it is already armed",
+                    EXIT_ALREADY) if $eexist;
+            die_err("link $tmp -> $file: $e", EXIT_REFUSED);
+        }
+        unlink($tmp)         or print STDERR "[CWF] WARNING: $PROG: could not "
+                                           . "remove temp $tmp: $!\n";
+    }
+    else {
+        rename($tmp, $file)  or do { unlink($tmp); die_err("rename $tmp -> $file: $!") };
+    }
 }
 
 # `->utf8` so the encoder emits UTF-8 OCTETS: atomic_write's handle is :raw, and
@@ -238,48 +348,216 @@ sub cmd_seed {
     return 0;
 }
 
-# seed-agent-scope — write the agent-scope permitted set to the user-global
-# layer, once. Refuses if the file already exists: see the create-once rationale
-# in the header. The rules come from
-# CWF::ToolCheck::Plugin::AgentScope::DEFAULT_RULES, which is the single source —
-# this helper never carries a second copy of the set.
+# The shipped set, projected to the three keys this helper actually writes. The
+# rules come from CWF::ToolCheck::Plugin::AgentScope::DEFAULT_RULES, which is the
+# single source — this helper never carries a second copy of the set.
 #
 # `examples` is stripped on the way out. It is the audit artefact the test suite
 # reads off DEFAULT_RULES; load_layer discards the key anyway, so writing it into
 # the layer file would put a key in an operator-facing file that nothing reads.
-sub cmd_seed_agent_scope {
+sub shipped_rules {
+    return map {
+        { id => $_->{id}, guidance => $_->{guidance}, regex => $_->{regex} }
+    } @{ CWF::ToolCheck::Plugin::AgentScope::DEFAULT_RULES() };
+}
+
+# Locate and validate $HOME for the user-global write. Returns the canonical
+# path, or refuses (EXIT_REFUSED) — never returns a path it would not write to.
+#
+# abs_path() collapses what would otherwise be four conditions to three: it
+# yields an absolute, `..`-free path or nothing. It also RESOLVES SYMLINKS, so
+# the ownership assertion below lands on the referent rather than on a link — the
+# behaviour we want here, but a property worth naming rather than leaving silent.
+sub resolve_home {
+    # sudo with env_reset leaves HOME=/root, which passes owner, mode,
+    # absoluteness and ..-freeness: the seeder would write a valid layer into
+    # /root, exit 0, and the caller would report the host armed while the
+    # invoking operator's own host is not. `sudo -E` is covered by the euid
+    # check; this is the other variant, and exit 0 meaning "armed" is what makes
+    # silence unacceptable.
+    die_err('running under sudo (SUDO_USER is set); refusing to arm a HOME that '
+          . "is not the invoking operator's. Re-run without sudo.", EXIT_REFUSED)
+        if defined $ENV{SUDO_USER} && length $ENV{SUDO_USER};
+
     my $home = (defined $ENV{HOME} && length $ENV{HOME}) ? $ENV{HOME} : undef;
-    die_err('HOME is unset; cannot locate the user-global layer') unless defined $home;
+    die_err('HOME is unset; cannot locate the user-global layer', EXIT_REFUSED)
+        unless defined $home;
+
+    my $canon = Cwd::abs_path($home);
+    die_err("HOME ($home) does not resolve to an existing path", EXIT_REFUSED)
+        unless defined $canon && length $canon;
+
+    # $HOME IS CHECKED ON THE WRITE BITS ONLY, and that is deliberate — it is
+    # NOT the full owned_and_private predicate the CWF-owned components and the
+    # layer file get. A correction, recorded rather than quietly applied:
+    #
+    # The first revision used the full predicate here, which rejects ANY group
+    # or other bit. `HOME_MODE 0750` is the shipped default in
+    # /etc/login.defs on Debian-family systems and is what this repository's own
+    # host has, so the seeder refused to arm the majority of Linux hosts,
+    # `install.bash` logged one WARNING, and the install reported success on a
+    # host that was never armed. The test suite could not see it because the
+    # fixture had been set to 0700 in the same change.
+    #
+    # Read and execute bits on $HOME are not the threat. Planting or replacing
+    # the layer file needs WRITE on $HOME or on a path component; the layer
+    # directory itself is created 0700 by ensure_parent, so a group-READABLE
+    # $HOME exposes nothing of the layer either. b- AC11 says
+    # "not group/other-writable", and that is what this now asserts.
+    #
+    # The stricter predicate stays where it belongs: on the components this
+    # helper creates and owns, and on the layer file itself. $HOME is not our
+    # creation — it is whatever the system's account tooling made it.
+    my @st = lstat($canon);
+    die_err("HOME ($canon) could not be stat'ed: $!", EXIT_REFUSED) unless @st;
+    my ($mode, $uid) = @st[2, 4];
+    die_err("HOME ($canon) is not owned by you; refusing to arm this host",
+            EXIT_REFUSED)
+        unless $uid == $>;
+    die_err(sprintf('HOME (%s) is group- or other-WRITABLE (mode %04o); '
+                  . 'refusing to arm this host', $canon, $mode & 07777),
+            EXIT_REFUSED)
+        if ($mode & 022);
+
+    return $canon;
+}
+
+# Drift of the operator's file against the shipped set, as COUNTS ONLY.
+#
+# Read the target FILE's own rules, not load()'s effective set. Two reasons, both
+# of which make the naive version wrong rather than merely imprecise: load()
+# writes the WRAPPED pattern back into `regex` (AgentScope.pm's wrap_pattern), so
+# comparing it against raw DEFAULT_RULES reports EVERY id as differing — noise on
+# exactly the case this report exists to certify clean; and the effective set is
+# composed across layers, so a project-local layer in whatever repo the install
+# happens to run in would change the reported drift for a file in $HOME it has
+# nothing to do with.
+#
+# NAMING RULE: ids that come from OUR DEFAULT_RULES may be named. Ids that exist
+# only in the operator's file may not — those are operator- or attacker-authored
+# bytes that never passed valid_rule_id on this path — so `local` is a count and
+# nothing more. Rule TEXT is never printed either way.
+sub agent_scope_drift {
+    my ($path) = @_;
+    my $decoded = read_settings($path, soft => 1);
+    return undef unless defined $decoded;
+    my @file = (ref $decoded->{rules} eq 'ARRAY') ? @{ $decoded->{rules} } : ();
+    my %by_id = map { (ref $_ eq 'HASH' && defined $_->{id} && !ref $_->{id})
+                        ? ($_->{id} => $_) : () } @file;
+
+    my %d = (absent => [], regex => [], guidance => [], local => 0);
+    my %shipped_id;
+    for my $s (shipped_rules()) {
+        $shipped_id{ $s->{id} } = 1;
+        my $f = $by_id{ $s->{id} };
+        if (!$f)                                  { push @{ $d{absent} },   $s->{id}; next }
+        # Compare by field, not by digest: the file carries a fixed three-key
+        # projection, so `ne` on each of the two content keys is the whole
+        # comparison. Nothing here crosses a persistence boundary.
+        push @{ $d{regex} },    $s->{id} if _differs($f->{regex},    $s->{regex});
+        push @{ $d{guidance} }, $s->{id} if _differs($f->{guidance}, $s->{guidance});
+    }
+    $d{local} = scalar grep { !$shipped_id{$_} } keys %by_id;
+    return \%d;
+}
+
+sub _differs {
+    my ($got, $want) = @_;
+    return 1 unless defined $got && !ref $got;
+    return $got ne $want ? 1 : 0;
+}
+
+sub print_drift {
+    my ($path) = @_;
+    my $d = agent_scope_drift($path);
+    if (!defined $d) {
+        print "$PROG: the existing layer is present but could not be parsed; run\n"
+            . "$PROG: `.cwf/scripts/hooks/pretooluse-bash-tool-check --check` to "
+            . "see what is in force.\n";
+        return;
+    }
+    printf "%s: drift against the shipped set — %d absent, %d local, "
+         . "%d with a differing regex, %d with differing guidance\n",
+        $PROG, scalar @{ $d->{absent} }, $d->{local},
+        scalar @{ $d->{regex} }, scalar @{ $d->{guidance} };
+    # Shipped ids are ours, so naming them is safe and is the only way the
+    # operator can act on the counts. A differing regex is the one that can widen
+    # what a bounded agent may run; differing guidance is cosmetic.
+    printf "%s:   absent: %s\n", $PROG, join(', ', @{ $d->{absent} })
+        if @{ $d->{absent} };
+    printf "%s:   regex differs: %s\n", $PROG, join(', ', @{ $d->{regex} })
+        if @{ $d->{regex} };
+}
+
+# seed-agent-scope — write the agent-scope permitted set to the user-global
+# layer, once. On an already-armed host it changes nothing, reports drift and
+# exits EXIT_ALREADY: see the create-once rationale in the header.
+sub cmd_seed_agent_scope {
+    my $home = resolve_home();
 
     my $dir  = "$home/.cwf/tool-check/agent-scope";
     my $path = "$dir/settings.json";
 
     if (-e $path || -l $path) {
+        # Already armed. This is the ORDINARY status on every re-install and
+        # every `cwf-manage update` after the first, so it is a notice on stdout
+        # and EXIT_ALREADY, not an error.
+        #
         # Do NOT suggest moving the file aside and re-running. That performs by
         # hand exactly the resurrection create-once exists to prevent, and
         # without a diff of what came back.
-        print STDERR "[CWF] ERROR: $PROG: $path already exists; refusing to "
-                   . "modify it.\n"
-                   . "  This set is an ALLOWLIST: re-seeding would resurrect any "
-                   . "rule you deleted.\n"
-                   . "  To adopt a newer shipped set, diff yours against "
-                   . "DEFAULT_RULES in\n"
-                   . "  .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm and edit "
-                   . "yours.\n";
-        return 1;
+        die_err("$path exists but is not a regular file owned by you with no "
+              . 'group/other bits; refusing to read or replace it', EXIT_REFUSED)
+            unless owned_and_private($path, 0);
+
+        print "$PROG: $path already exists; leaving it exactly as it is.\n"
+            . "$PROG: this set is an ALLOWLIST — re-seeding would resurrect any "
+            . "rule you deleted.\n"
+            . "$PROG: to adopt a newer shipped set, diff yours against "
+            . "DEFAULT_RULES in\n"
+            . "$PROG: .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm and edit yours.\n";
+        print_drift($path);
+        return EXIT_ALREADY;
     }
 
-    ensure_parent($home, 'agent-scope');
+    ensure_parent($home, 'agent-scope', verify_owner => 1);
 
-    my @rules = map {
-        { id => $_->{id}, guidance => $_->{guidance}, regex => $_->{regex} }
-    } @{ CWF::ToolCheck::Plugin::AgentScope::DEFAULT_RULES() };
+    my @rules = shipped_rules();
 
     # `activation` is written explicitly even though the plugin's own default is
     # now `enforce`: it makes the file self-describing, and it gives the
     # documented recovery ("set activation to off") a key that is already there
     # to edit rather than one the operator has to know to add.
-    atomic_write($path, encode_settings({ activation => 'enforce', rules => \@rules }));
+    atomic_write($path, encode_settings({ activation => 'enforce',
+                                          rules      => \@rules }),
+                 exclusive => 1);              # link(), not rename() — create-once
+
+    # SOFT, not the default fatal mode. In fatal mode a symlinked, non-regular or
+    # unparseable read-back calls die_err, which EXITS (an eval cannot trap it) —
+    # leaving the create-once file on disk, permanently inert and impossible to
+    # re-seed. Every failure path out of here must reach the unlink below.
+    my $back = read_settings($path, soft => 1);
+    my $st   = defined $back
+             ? eval { (CWF::ToolCheck::Plugin::AgentScope::load(
+                          [ { provenance => 'user-global', decoded => $back } ]))[0] }
+             : undef;
+    # The single-element layer list is deliberate: this verifies THE FILE, not
+    # the host. A checked-in layer that narrows, or a project-local layer that
+    # shadows ids, is `--check`'s question.
+    if (!$st || $st->{inert} || $st->{lint_emptied}) {
+        print STDERR "[CWF] ERROR: $PROG: the layer just written does not load "
+                   . "into an effective allowlist; removing it.\n";
+        for my $dropped (@{ ($st && ref $st->{dropped} eq 'ARRAY') ? $st->{dropped} : [] }) {
+            printf STDERR "  dropped: %s (%s)\n",
+                (defined $dropped->{id} ? $dropped->{id} : '?'),
+                (defined $dropped->{why} ? $dropped->{why} : 'unknown');
+        }
+        unlink($path)
+            or print STDERR "[CWF] ERROR: $PROG: could not remove $path: $!\n"
+                          . "  Remove it by hand: it is inert and create-once "
+                          . "will not replace it.\n";
+        return 1;
+    }
 
     printf "%s: wrote %d agent-scope rule%s to %s\n",
         $PROG, scalar @rules, (@rules == 1 ? '' : 's'), $path;
@@ -290,7 +568,50 @@ sub cmd_seed_agent_scope {
          . "$PROG: recorded paths — so a widening here produces no diff and no "
          . "hash violation.\n"
          . "$PROG: `pretooluse-bash-tool-check --check` is the only detector.\n";
+    print_arm_notice($path);
     return 0;
+}
+
+# The arm-time behaviour-change notice. Printed on the exit-0 path ONLY — nothing
+# changed on an already-armed host, and that run's genuinely new information is
+# the drift counts above; a notice reprinted on every upgrade trains the reader
+# past the line that matters.
+#
+# This is a notice, not a gate. There is no prompt: arming strictly NARROWS what
+# bounded subagents may do, so gating it behind consent would be asking
+# permission to make the host safer, and would leave every host that never
+# answered unbounded.
+sub print_arm_notice {
+    my ($path) = @_;
+    # The ladder and the scope ORDER here are not stylistic. tool-check-rules.md
+    # § "If you hit an unwanted refusal, reach for `observe` before `off`" is the
+    # shipped instruction: `observe` is the graduated response, and the
+    # project-local layer is the default remedy while the user-global one is
+    # "a deliberate choice rather than the default remedy for a refusal met in
+    # one repo". A notice that offered only `off` and named the host-wide scope
+    # first would walk the reader straight past both.
+    print <<"END";
+$PROG:
+$PROG: BEHAVIOUR CHANGE — bounded subagents (CWF reviewers and the like) are now
+$PROG: confined to an allowlist for the Bash tool. A command that is not on the
+$PROG: list is denied. Before this run they were not confined at all.
+$PROG:
+$PROG: Nothing gained capability. This narrows what bounded subagents may run; the
+$PROG: main agent is unaffected, and no permission anywhere was widened.
+$PROG:
+$PROG: The list lives at:
+$PROG:   $path
+$PROG:
+$PROG: If a reviewer is refused something it should be allowed, reach for
+$PROG: "activation": "observe" before "off" — observe records what WOULD be
+$PROG: denied and refuses nothing. Put either in:
+$PROG:   {repo}/.cwf/tool-check/agent-scope/settings.local.json  (that project only
+$PROG:                                                            — start here)
+$PROG:   $path  (this host, every project)
+$PROG:
+$PROG: To see what is in force:
+$PROG:   .cwf/scripts/hooks/pretooluse-bash-tool-check --check
+END
 }
 
 sub cmd_toggle {
@@ -309,6 +630,12 @@ sub cmd_toggle {
 }
 
 # --- entry ------------------------------------------------------------------
+# Rule `guidance` is prose and legitimately non-ASCII (the shipped set uses
+# em-dashes), and every message here goes to a human terminal. Same layer the
+# tool-check hook's --check path uses, for the same reason.
+binmode(STDOUT, ':utf8');
+binmode(STDERR, ':utf8');
+
 my $sub = shift @ARGV;
 if (!defined $sub) { usage(\*STDERR); exit 2; }
 if ($sub eq '--help' || $sub eq '-h') { usage(\*STDOUT); exit 0; }

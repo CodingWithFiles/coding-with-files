@@ -2,6 +2,104 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 256: arm agent scope with a seeded permitted set
+
+### Status: Complete — with an open gate (2026-08-26)
+### Impact: Task 253 built the `agent-scope` plugin, filled in the reviewer permits and set `ACTIVATION_DEFAULT => 'enforce'` — and left `tool-check-seed seed-agent-scope` with **zero callers**. The bound was in force on no host anywhere: the effective allowlist was empty, the lockout guard made the plugin `inert`, and `--check` reported `inert: yes` everywhere. This task arms it from `install.bash`'s `post_install`, the single choke point `cwf-manage update` also delegates to, and then — for the first time — **watched it run against a live bounded reviewer**. The plumbing works. The permitted set does not: one reviewer run produced **13 would-be denials**. Both halves are recorded below; neither is argued into the other.
+
+### What shipped
+- **`tool-check-seed seed-agent-scope` gains a caller.** `post_install` runs it on both the install and `cwf-manage update` paths, with a **four-value exit contract** enumerated once in the helper's constants: `0` armed and verified, `3` already armed (**caller PROCEEDS** — the opposite of `3`'s meaning elsewhere in CwF), `4` refused to arm this host, `1` genuine failure. Exit `4` is loud and non-fatal — `[CWF] WARNING`, a flag, and a closing-summary line `agent-scope: NOT armed on this host`. The last line an operator read used to be an unqualified "installed successfully" while their bounded subagents were unbounded.
+- **Create-once, held.** An existing layer file is never rewritten, merged into or resurrected: deletion is the security-preserving edit for an allowlist, so a re-seed that put a rule back would be a silent widening. Publish is `link()` for atomic exclusive create; `EEXIST` maps to exit `3`.
+- **DD9, the drift detector** (unplanned, fell out of create-once) — on every exit `3` the seeder reports how far this host's layer has fallen behind the shipped set: absent, local, regex-differing, guidance-differing. **Shipped ids are named; operator-authored ids are counted and never echoed.**
+- **DD13, the arm-time notice** on the exit-`0` path only: what changed in behavioural terms, that it is a narrowing, where the file is, and both scopes of the off switch with `observe` before `off` and the project-local scope first. **No prompt, no consent gate** — arming only narrows, and gating it would leave every host that never answered unbounded.
+- **`CWF::Common::owned_and_private`** — one predicate shared by the seeder and the capture hook, with a header note that it is **not** suitable for `$HOME` (see below).
+- **`mdr-frontmatter`** permit added; `AgentScope.pm` is otherwise `15 insertions(+), 0 deletions(-)` and the four `*_REASON` constants are byte-identical.
+- 90 test files, 1504 assertions, green. `cwf-manage validate` clean.
+
+### The green suite found none of the six defects; reviewers found all six
+Three in `f-`, three more in `h-`. The `$HOME` one is the one worth naming: the first implementation gated `$HOME` on the full `owned_and_private` predicate, which requires no group bits. **`HOME_MODE 0750` is the shipped Debian-family default** (`/etc/login.defs:156`), so the feature would have refused to arm on every such host — including the maintainer's own `drwxr-x---`. It was invisible because a `chmod 0700` in the same diff's test fixture made the fixture pass. Fixed to check the **write bits only**. Twice in this task a fixture changed in the same diff hid the defect that change created.
+
+Second: an ownership predicate on the trusted layers in `read_layer_file`, planned in `d-` as hardening, was built and then **reversed** — dropping the sole `agent-scope` layer means abstain, which means **fail-open**. The safety direction was backwards. `TC-U10` pins the reversal; the residual need is a High backlog entry.
+
+### AC3 was run live, and failed
+The owner armed the real host at `activation: observe` by hand and restarted the session — the one thing the testing phase could not do for itself, since activation is read once at session start and create-once means a test-driven write consumes the operator's single write. One bounded reviewer run then produced **13 would-be-denial records**, every one `layer: "plugin"` (the allow-on-match default deny, i.e. commands matching none of the five rules). At `enforce` that is 13 refused checks in one review.
+
+**Which of the 13 are wrong is unknown, and that is the more interesting result.** Some are certainly intended — the reviewer cited `git diff`, deliberately excluded under AC5/FR4. Telling them apart needs command text, and every route to it is closed: the observe record carries none by design (DD11); `payload-capture` supplies it and records every command including credentials; and **asking the reviewer what it ran was refused by the reviewer**, correctly identifying an instruction arriving in a tool-result block, claiming to instrument the feature under review, as an injection lure. The well-behaved response and the diagnostic need are in direct conflict. This feature's own diagnostic channel is architecturally indistinguishable from an attack on it.
+
+### The rollout plan needed correcting too, and nothing would have gone red for it
+`h-` carries no code and passes no test. A robustness review returned six findings, all verified against source and applied — including a rollback ladder whose last two rungs did not do what they said (**revert alone leaves the host enforcing**, because layer discovery and `ACTIVATION_DEFAULT` both predate this release; and **deleting the layer is undone by the next update**, since `post_install` seeds unconditionally with no tombstone). Also a release-note claim that was simply false for one population: `merge_rules` is a **union by id** across trusted layers (`ToolCheck.pm:111-126`), so a host with a trusted project-local layer gets `union(shipped, local)` and this release **widens** it.
+
+### Known limits carried into the release
+- **The permitted set is too narrow by an unquantified margin.** Very High follow-up.
+- **An already-seeded host never receives later rules.** Create-once, by design; the drift report is detection, not delivery.
+- **The drift report never reports activation**, so a host disarmed to `off` prints a clean-looking report forever — while `off` is the *durable* disarm the rollback plan recommends.
+- **The maintainer's own host is at `observe` by hand** and nothing will ever flag it.
+
+### Backlog items recorded
+- Quantify and close the agent-scope permitted-set gap (`feature`, Very High).
+- Observe records cannot be attributed to a command, and every route to the text is closed (`feature`, High).
+- `agent-scope` drift report never reports activation (`bugfix`, Medium).
+- Installer's seeder-absent path logs NOTE where the refusal path logs WARNING (`bugfix`, Low).
+- Plus three raised during `f-`/`g-`: trusted-layer re-check (High), `fix-security` mode-clamp gap (Medium), unreachable `anchor-malformed` token (High).
+
+### Retired Backlog Items
+#### Arm `agent-scope`: install or /cwf-init seeds the permitted set
+
+**This is the unshipped half of Task 253**, re-filed rather than retired as done.
+
+`a-task-plan.md` records the owner's ruling verbatim: *"`ACTIVATION_DEFAULT` becomes `'on'`,
+**and** install arms the plugin. Both, not either."* Task 253 shipped the first half —
+`ACTIVATION_DEFAULT` is `enforce` — and not the second. `tool-check-seed seed-agent-scope`
+exists and has **zero callers**: `scripts/install.bash` contains no `tool-check` reference at
+all, `cwf-init/SKILL.md` runs `tool-check-seed seed` (the `bash` plugin), and
+`cwf-config/SKILL.md` offers `<on|off|seed>`. The operative allowlist exists only where a
+human has typed the command.
+
+So the bound is in force nowhere. Success criterion 4 and FR7's acceptance criterion are
+unmet, and `pretooluse-bash-tool-check --check` reports `inert: yes` on every host.
+
+### Why the ruling became unsatisfied
+It was satisfied, and then it was not. `c-design-plan.md:212` states that "FR7's 'install
+arms' is satisfied by the install shipping the module, not by a seed step" — true under DD2,
+which embedded the default rules in Perl so the plugin had rules from load and was never
+inert. The owner reversed DD2 on its own merits (*"magic configuration shouldn't be kept in
+code"*), the rules moved to a seeded layer file, and FR7's satisfaction argument went with it.
+Nobody noticed until `f-`.
+
+The honest framing for whoever takes this: **the ruling is not open, it is unsatisfied.** It
+was answered by a mechanism that has since been removed, and it needs a new one.
+
+### Two candidate mechanisms
+1. **Install / `cwf-manage update` seeds it.** The bound becomes real for everyone on upgrade,
+   including projects that never asked for it, machine-wide. Blast radius is every consuming
+   project's reviewers at once, which is Task 253's Risk 2 — never tested, because the bound
+   was never on.
+2. **`/cwf-init` seeds it, install does not.** Narrower, opt-in at project setup, but leaves
+   every existing install unbounded and silently so.
+
+Note that **DD15 forbids an `agent-scope` branch in `cwf-init`/`cwf-config`** — and DD15 was
+written when DD2 had no seeder. Its premise is gone. Do not treat it as a live constraint
+without re-deriving it.
+
+There is no third state in the current design: no per-project or per-agent opt-in exists.
+Per-agent scoping via `~/.cwf/tool-check/{slug}/` is filed separately and is the better
+long-term shape.
+
+### Before arming, settle two things Task 253 left partial
+- **`git log` / `git status` are not in the shipped set.** TC-P1's git limb is denied, which
+  diverges from the config baseline's stated minimum. Arming without deciding this denies
+  reviewers a check they currently perform.
+- **The evidence base is prescriptive**, not observed. Arming a set derived from what the docs
+  *instruct* is how the unquoted-title denial happened.
+
+### Acceptance
+Whatever is chosen must produce a host where `--check` reports the bound loaded and non-inert,
+and must let TC-V1's live half — unobserved in Task 253 — actually be observed. Verification
+must happen in a **fresh session**: activation changes are read once at session start, so a
+plugin raised mid-session is believed-on and absent.
+
+<!-- Note: PARTIAL against the original acceptance clause. Met: install arms the plugin with no hand-typed command, and --check on a clean host reports the bound loaded, non-inert and enforcing (asserted end to end by t/install-bash-reinstall.t TC-S1 on a fresh HOME). Also met, and new: TC-V1 live half is now OBSERVABLE and its detection limb was observed -- is_subagent_call fires on real bounded-reviewer traffic, which Task 253 never saw. NOT met: the deny-at-enforce limb, and AC3. The one live run performed was at observe and produced 13 would-be denials, so the permitted set is too narrow for a real reviewer run by an unquantified margin. Carried forward as the Very High entry "Quantify and close the agent-scope permitted-set gap". Retired here because the arming MECHANISM -- which is what this entry asked for -- ships; the RULE SET it installs is the follow-up. -->
+
 ## Task 255: make the review-lens denominator phase-aware
 
 ### Status: Complete (2026-08-26)

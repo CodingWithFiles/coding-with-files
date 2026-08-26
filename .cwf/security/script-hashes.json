@@ -131,7 +131,7 @@
     "alignment-convention-shell-hygiene" : {
       "path" : ".cwf/docs/conventions/shell-hygiene.md",
       "permissions" : "0444",
-      "sha256" : "74214dcb49bff9623229c5aa6fc4107129e32ebb1480c80fb5445817ec7e52c3"
+      "sha256" : "57823b7387321a4a18500b12d37f618774b23dcf4d660aa45849de922a93843e"
     },
     "alignment-convention-subagent-tool-selection" : {
       "path" : ".cwf/docs/conventions/subagent-tool-selection.md",
@@ -176,7 +176,7 @@
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
-      "sha256" : "3e9dba09cfa07ef2d8cc1ea096878249fb550136c77a34a6dd108d6b6f33543e"
+      "sha256" : "d22cd736591c59742a68f34c42e62849e86eaf9faa2c3ccd14e15d4513508ff5"
     },
     "CWF::ContextInheritance::Core" : {
       "path" : ".cwf/lib/CWF/ContextInheritance/Core.pm",
@@ -228,7 +228,7 @@
     },
     "CWF::ToolCheck::Plugin::AgentScope" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm",
-      "sha256" : "738a697c880e39986c91ba6ff193e7742032828a260608c10e08378c6e10a7f3"
+      "sha256" : "c1a3ba329711b16470c22036f15139a855c6271954b91a42400df59ac6bb32e8"
     },
     "CWF::ToolCheck::Plugin::BashRules" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/BashRules.pm",
@@ -444,12 +444,12 @@
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",
       "permissions" : "0500",
-      "sha256" : "ed654f48c504100db0ceeba9d945674c34aca5fd6dc935a58b93c135cde1a8c0"
+      "sha256" : "80cb9bf0b6f131faeb1aa9d36fa4afc9c8fd3fc75574a6f93ed316ba293a6316"
     },
     "pretooluse-payload-capture" : {
       "path" : ".cwf/scripts/hooks/pretooluse-payload-capture",
       "permissions" : "0500",
-      "sha256" : "64d861c88da0317df179db7d844ac2376e10838d800f0e38c0ab29fc8560e078"
+      "sha256" : "096718e276d8f7b3ca9e26f0404219a6fba7fdc38aef91f0ddebcdc050ecfebf"
     },
     "pretooluse-planning-write-guard" : {
       "path" : ".cwf/scripts/hooks/pretooluse-planning-write-guard",
@@ -514,7 +514,7 @@
     "tool-check-seed" : {
       "path" : ".cwf/scripts/command-helpers/tool-check-seed",
       "permissions" : "0500",
-      "sha256" : "8fac735e33f7b51e31b95fbab5712869cc855e85b32cd6383961e5aa7d697bb4"
+      "sha256" : "1f40b0575e4553a24b137de9b6f33f19f3c2340dabab0fd1162fc716dd2a0c41"
     },
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",

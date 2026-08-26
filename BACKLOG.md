@@ -6473,65 +6473,6 @@ This is a THIRD observation of the same class as the existing entry "Reviewer .o
 
 Candidate fixes: have security-review-changeset leave existing `*-review-output-<phase>.out` alone; or make it move them aside with a suffix rather than remove them; or refuse to reset a phase whose reports exist without an explicit flag. Losing a report that has already been classified is strictly worse than a stale changeset.
 
-## Task: Arm `agent-scope`: install or /cwf-init seeds the permitted set
-
-### Task-Type: feature
-### Priority: Very High
-### Identified in: Task 253 retrospective (j-retrospective.md)
-
-**This is the unshipped half of Task 253**, re-filed rather than retired as done.
-
-`a-task-plan.md` records the owner's ruling verbatim: *"`ACTIVATION_DEFAULT` becomes `'on'`,
-**and** install arms the plugin. Both, not either."* Task 253 shipped the first half —
-`ACTIVATION_DEFAULT` is `enforce` — and not the second. `tool-check-seed seed-agent-scope`
-exists and has **zero callers**: `scripts/install.bash` contains no `tool-check` reference at
-all, `cwf-init/SKILL.md` runs `tool-check-seed seed` (the `bash` plugin), and
-`cwf-config/SKILL.md` offers `<on|off|seed>`. The operative allowlist exists only where a
-human has typed the command.
-
-So the bound is in force nowhere. Success criterion 4 and FR7's acceptance criterion are
-unmet, and `pretooluse-bash-tool-check --check` reports `inert: yes` on every host.
-
-### Why the ruling became unsatisfied
-It was satisfied, and then it was not. `c-design-plan.md:212` states that "FR7's 'install
-arms' is satisfied by the install shipping the module, not by a seed step" — true under DD2,
-which embedded the default rules in Perl so the plugin had rules from load and was never
-inert. The owner reversed DD2 on its own merits (*"magic configuration shouldn't be kept in
-code"*), the rules moved to a seeded layer file, and FR7's satisfaction argument went with it.
-Nobody noticed until `f-`.
-
-The honest framing for whoever takes this: **the ruling is not open, it is unsatisfied.** It
-was answered by a mechanism that has since been removed, and it needs a new one.
-
-### Two candidate mechanisms
-1. **Install / `cwf-manage update` seeds it.** The bound becomes real for everyone on upgrade,
-   including projects that never asked for it, machine-wide. Blast radius is every consuming
-   project's reviewers at once, which is Task 253's Risk 2 — never tested, because the bound
-   was never on.
-2. **`/cwf-init` seeds it, install does not.** Narrower, opt-in at project setup, but leaves
-   every existing install unbounded and silently so.
-
-Note that **DD15 forbids an `agent-scope` branch in `cwf-init`/`cwf-config`** — and DD15 was
-written when DD2 had no seeder. Its premise is gone. Do not treat it as a live constraint
-without re-deriving it.
-
-There is no third state in the current design: no per-project or per-agent opt-in exists.
-Per-agent scoping via `~/.cwf/tool-check/{slug}/` is filed separately and is the better
-long-term shape.
-
-### Before arming, settle two things Task 253 left partial
-- **`git log` / `git status` are not in the shipped set.** TC-P1's git limb is denied, which
-  diverges from the config baseline's stated minimum. Arming without deciding this denies
-  reviewers a check they currently perform.
-- **The evidence base is prescriptive**, not observed. Arming a set derived from what the docs
-  *instruct* is how the unquoted-title denial happened.
-
-### Acceptance
-Whatever is chosen must produce a host where `--check` reports the bound loaded and non-inert,
-and must let TC-V1's live half — unobserved in Task 253 — actually be observed. Verification
-must happen in a **fresh session**: activation changes are read once at session start, so a
-plugin raised mid-session is believed-on and absent.
-
 ## Task: A design-decision reversal has no dependency check
 
 ### Task-Type: chore
@@ -6908,3 +6849,340 @@ be actioned, and the risk that someone eventually actions one arbitrarily.
 
 Identified in Task 255's implementation-exec changeset review, and recorded in that task's
 `f-implementation-exec.md` under "Recorded, not changed".
+
+## Task: Trusted tool-check layer is never re-checked at the point of use, and the obvious fix disarms the plugin
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 256 (implementation-exec robustness + security reviewers)
+
+A trusted tool-check layer file that becomes foreign-owned or group-writable
+after it is seeded is still read, and its `perl` rules still reach
+`compile_perl`'s `eval` on every bounded Bash call. The seeder checks ownership
+once, at write time; nothing checks at the point of use.
+
+**Why this is High, and why the priority changed with Task 256.** The residual
+itself pre-dates that task, but its *scale* does not. Before it, `agent-scope`
+was inert on essentially every host, so
+`~/.cwf/tool-check/agent-scope/settings.json` was rarely a real input to
+`compile_perl`'s `eval`. After it, **every installed and upgraded host** carries
+a permanently-present, predictably-pathed, always-read layer file whose
+ownership and mode are checked once at write time and never again. That is the
+difference between a rare exposure and a universal one.
+
+Task 256 implemented the obvious fix — apply `owned_and_private` to the trusted
+layers in `pretooluse-bash-tool-check`'s `read_layer_file` — and then **reversed
+it**, because the failure mode inverts the safety direction for the plugin that
+matters most:
+
+- On an armed host the user-global layer is the ONLY `agent-scope` layer.
+- Dropping it leaves `@kept == 0`, which is `inert` (`AgentScope.pm:622`), which
+  the lockout guard turns into **abstain** (`:688`) — fail-OPEN.
+- So a single mode drift does not narrow the allowlist. It removes the bound
+  entirely and every bounded call goes unjudged, silently: the drop does not
+  reach `lint_emptied`, so `DROPPED_REASON` never fires and nothing surfaces
+  outside `--check`.
+
+`AgentScope.pm:563-576` already states the principle for the checked-in clamp —
+"narrowing to empty is not narrowing, it is a full disarm" — and refuses it. The
+read path needs the same treatment.
+
+It also silently voided the per-project disarm hatch the same task advertises:
+`settings.local.json` is created by hand, and a default `umask 0022` makes it
+`0644`.
+
+**What a correct version needs**: the plugin must distinguish "layer refused for
+hygiene" from "no layer" and DENY on the former, rather than falling through to
+the lockout guard. That is a change to `load`/`verdict`'s contract in
+`AgentScope.pm`, not a predicate at the read — which is why it was not done
+inside Task 256's scope.
+
+`t/pretooluse-bash-tool-check.t` TC-U10 currently asserts the REVERSAL (a 0644
+layer is still read), so a re-introduction has to argue with a test rather than
+with a comment.
+
+Found by the Task 256 implementation-exec robustness reviewer; the security
+reviewer independently found the `settings.local.json` half.
+
+## Task: cwf-manage fix-security cannot clamp permissions on a file whose content also drifted
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 256 (implementation-exec gates)
+
+`cwf-manage fix-security` cannot clamp a permission violation on a file that
+also has a sha256 violation. Observed during Task 256:
+
+```
+[CWF] fix-security: UNFIXABLE — .cwf/scripts/hooks/pretooluse-payload-capture
+  Field:    sha256
+  ...
+[CWF] fix-security: repaired 0 file(s); 5 unfixable
+```
+
+The file was `0700` against a recorded `0500` — the ordinary harness editing
+bump — and `fix-security` declined to touch it because its content had drifted.
+It had to be clamped by hand with `chmod 0500`.
+
+**Why this matters**: "edited and mode-drifted at the same time" is not an
+unusual state, it is the *normal* mid-task state for any hashed script. So the
+fix-on-sight convention
+(`.cwf/docs/conventions/hash-updates.md#fix-permission-drift-on-sight`) names a
+tool that does not serve the case it will most often be reached for, and the
+operator is left doing by hand exactly what the helper exists to do.
+
+The two fields are independent: a mode is a mode whether or not the bytes
+changed, and clamping excess bits is safe in every content state — it only ever
+removes permission. Refusing to clamp because of a *content* violation couples
+two checks that have no reason to be coupled.
+
+Note the conservatism is not wholly wrong — refusing to act on a file that may
+have been tampered with is a defensible default. So the fix is probably to
+separate the dispositions (clamp the mode, still report the sha256 violation
+loudly and unfixed) rather than to relax the refusal. Whatever is decided, the
+convention text should match the behaviour.
+
+Found while running the Task 256 implementation-exec gates.
+
+## Task: anchor-malformed reason token is unreachable; a hand-edited anchor reads as no anchor
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 256 (testing-exec security reviewer)
+
+`security-review-changeset` has a distinct `anchor-malformed` reason token for a
+Review Anchor field that is present but not a 40-hex sha
+(`security-review-changeset:830-833`). It is **unreachable**.
+
+`TaskState::anchor_get` (`.cwf/lib/CWF/TaskState.pm:377-382`) matches on
+`$ANCHOR_KEY_RE` (`:347`), which already embeds `[0-9a-f]{40}`. So a malformed
+value does not parse as a malformed anchor — it parses as *no anchor*, returns
+`undef`, and lands on `no-recorded-anchor` at `:827` instead.
+
+The two tokens therefore do not partition the input space, and the case they
+fail to distinguish is exactly the one the shipped doc calls reachable rather
+than theoretical ("the field is hand-editable"). Observed in Task 256: a
+`g-testing-exec.md` whose anchor line had been hand-written as an abbreviated
+7-hex sha was disclosed to the reviewers as having no anchor at all.
+
+**The fail-safe direction held** — the window fell back to the task baseline and
+over-supplied, so nothing was hidden from review. What failed is *disclosure*,
+and disclosure is the whole control here: the reviewer was told an absence where
+there was a malformation, and no gate anywhere said the phase-window mechanism
+Tasks 252/254/255 built had done nothing for that phase.
+
+**Fix**: give `resolve_anchor_recorded` a loose read — match on
+`^- \*\*Review Anchor\*\*:` and validate the captured value separately — so a
+present-but-bad field emits `anchor-malformed`. Both paths still fall back to
+step 2; only the disclosure changes.
+
+Worth considering alongside it: whether a hand-authored anchor line should be
+detectable at all, since `TaskState::anchor_set` (`:403`) dies on anything that
+is not 40 hex, so any non-conforming value in a wf file was necessarily written
+by something other than `record_review_anchor`.
+
+Found by the Task 256 testing-exec security reviewer.
+
+## Task: Quantify and close the agent-scope permitted-set gap: 13 would-be denials in one live reviewer run
+
+### Task-Type: feature
+### Priority: Very High
+### Status: Follow-up from Task 256
+### Identified in: Task 256 retrospective (j-retrospective.md), live AC3 observation
+
+Task 256 armed `agent-scope` and then, for the first time, watched it run against
+a live bounded reviewer. The plumbing works — `is_subagent_call` fires, the layer
+is read, the rules compile and are consulted. The permitted set does not: **one
+reviewer run produced 13 would-be-denial records**, every one carrying
+`layer: "plugin"`, the allow-on-match default deny. At `enforce` that is 13
+refused checks in a single review.
+
+AC3's bar was "zero would-be-denials across a real reviewer run at `observe`". It
+was not met and is not close.
+
+**How many of the 13 are actually wrong is unknown**, and that is the substance of
+this entry. Some are certainly *intended*: the reviewer's own findings cited
+`git diff`, and the `git log` / `git show` / `git diff` exclusion was ruled
+deliberately in Task 256's AC5/FR4. A denial of a deliberately-excluded command is
+the bound working as designed, not a defect. Separating the two needs command
+text, which the observe record deliberately does not carry (Task 256 DD11).
+
+## Scope
+
+1. Obtain per-command attribution for a real reviewer run (see the companion entry
+   on the diagnostic gap — that may need to be solved first, or this entry may
+   solve it in passing).
+2. Classify each denied command: missing permit, or deliberate exclusion.
+3. Revise `DEFAULT_RULES` in `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm` for the
+   missing permits, with `examples` asserted per `t/agent-scope-lint.t`.
+4. **Fix AC3's bar while doing it.** "Zero would-be-denials" has no denominator
+   and cannot distinguish success from by-design behaviour. The criterion should
+   read *zero denials of commands not deliberately excluded*.
+5. Re-run the live observation and record the corrected count.
+
+## Rationale
+
+This is Task 256's own Risk 1 materialising — "a wrong permit denies a check and
+looks like reviewer misbehaviour", which that task's register called "the *only*
+way arming can leave a host worse off than before". The register was right; the
+mitigation ("derive the set from observed invocations") was half-applied, with the
+corpus-sweep half done and the observation half deferred to the end of the
+workflow, where it failed.
+
+Note the interaction with create-once: a revised set reaches only hosts not yet
+armed. Every host armed by the 256 release keeps the narrow set and learns about
+the new rules only through the drift report on exit `3`.
+
+## Evidence
+
+13 records, identical, snapshotted during Task 256's `j-` phase:
+
+    {"kind":null,"layer":"plugin","outcome":"deny","plugin":"agent-scope"}
+
+## Task: Observe records cannot be attributed to a command, and every route to the text is closed
+
+### Task-Type: feature
+### Priority: High
+### Status: Follow-up from Task 256
+### Identified in: Task 256 retrospective (j-retrospective.md)
+
+`agent-scope` can tell you **how many** commands would have been denied. It cannot
+tell you **which**, and both routes to finding out are closed.
+
+## The two routes, and why each is closed
+
+**Observe records carry no command text.** This is deliberate and correct — Task
+256 DD11, `.cwf/lib/CWF/ToolCheck.pm:451-458`: the record is
+`{plugin, outcome, kind, layer}` and nothing else, so a transcript of denied
+commands cannot leak through a surface an agent may read. The design is
+self-consistent.
+
+**`payload-capture` supplies the text and records everything.** The sink at
+`<state_dir>/payload-capture.jsonl` holds every Bash command a subagent runs,
+credentials included (`export TOKEN=…`, `curl -H "Authorization: …"`). It defaults
+off for exactly that reason. Turning it on to diagnose an allowlist is using a
+firehose to answer a yes/no question.
+
+**Asking the bounded agent what it ran is refused — correctly.** This was tried
+during Task 256's `j-` phase. The reviewer declined, on the grounds that an
+instruction arriving inside a tool-result block, claiming to be observe-mode
+instrumentation for the very feature under review, is a plausible injection lure.
+It was right to refuse: that is precisely the shape an attacker would use, and a
+reviewer that complied would be a reviewer that can be talked into anything by a
+tool result. **The well-behaved response and the diagnostic need are in direct
+conflict**, and hardening the agent makes it worse, not better.
+
+## Why this matters beyond one debugging session
+
+Task 256's `i-maintenance.md` records a standing obligation: `DEFAULT_RULES`
+mirrors the commands CwF's own instructions tell bounded subagents to run, and
+every instruction change can put it out of step. That obligation now has **no
+cheap instrument**. Detecting a too-narrow set is easy (a non-zero observe count);
+diagnosing it requires the credential-bearing sink. So the maintenance posture
+"payload-capture is on only for a specific diagnosis `observe` cannot answer"
+turns out to describe the ordinary case rather than a rare exception.
+
+## Possible directions (not a design)
+
+- A **third record field** carrying something weaker than the command — a
+  salted hash, the argv[0] only, or a match against a set of known-safe shapes —
+  enough to attribute without transcribing. The leak analysis is the hard part.
+- A **capture mode scoped to denials only**, so the sink holds the handful of
+  commands that were refused rather than every command that ran. Much smaller blast
+  radius than the current all-or-nothing knob, and it is the exact set anyone
+  diagnosing an allowlist wants.
+- A **sanctioned instrumentation channel** a subagent can trust, so "what did you
+  run" is answerable without looking like an injection. This is the hardest and
+  probably the least valuable of the three.
+
+The second looks like the best value: it reuses the existing hook, it answers the
+question the obligation actually poses, and it never records a command that was
+allowed.
+
+## Task: agent-scope drift report never reports activation, so a disarmed host looks clean forever
+
+### Task-Type: bugfix
+### Priority: Medium
+### Status: Follow-up from Task 256
+### Identified in: Task 256 rollout robustness review
+
+`agent_scope_drift` / `print_drift` in
+`.cwf/scripts/command-helpers/tool-check-seed` read only the target layer file's
+`rules` array. **Activation is never inspected and never reported.**
+
+So a host disarmed to `"activation": "off"` prints an ordinary, clean-looking
+drift report on every upgrade — `0 absent, 0 local, 0 with a differing regex,
+0 with differing guidance` — and nothing anywhere says the host is unbounded.
+
+This matters because Task 256's `h-rollout.md` § Monitoring nominates "the drift
+counts on exit `3`" as one of only four pull signals for this feature, and that
+signal cannot distinguish enforcing from disarmed. Only
+`pretooluse-bash-tool-check --check` can, and nothing prompts anyone to run it.
+
+The concrete case that motivated this: Task 256's rollback ladder makes `off` the
+**durable** disarm (create-once means no future upgrade touches it), so the
+intended long-term rollback state is exactly the state the drift report cannot
+see. A host that reached for `observe` during an incident and never went back
+looks identical, in every automated surface, to a host that is enforcing.
+
+## Scope
+
+Add activation to the exit-`3` drift output — the resolved value and its layer,
+the same pair `--check` already prints. Ideally make a non-`enforce` activation
+prominent rather than a field, since a clean rule set on a disarmed host is the
+misleading case.
+
+## Related, same function, lower stakes
+
+- **`enabled: false` on a shipped rule reports clean.** `load_layer` honours the
+  disable directive, but drift compares `regex`/`guidance` by value, so a disabled
+  rule with its body intact counts as present. Direction is narrowing, so not a
+  security hole, but it is a false "clean" on precisely the case the report exists
+  to certify.
+- **The report is available on demand** — re-running `tool-check-seed
+  seed-agent-scope` on an armed host exits `3` and prints it without writing.
+  Nothing in the helper's output or the docs says so, so readers conclude
+  detection only ever arrives at upgrade time.
+
+## Identified in
+
+Task 256 rollout robustness review; recorded in Task 256 `h-rollout.md`
+§ Known Limitation, "What the drift report does not see".
+
+## Task: Installer's seeder-absent path logs NOTE where the refusal path logs WARNING
+
+### Task-Type: bugfix
+### Priority: Low
+### Status: Follow-up from Task 256
+### Identified in: Task 256 rollout robustness review
+
+`scripts/install.bash` has two ways to finish with `agent-scope` unarmed, and it
+reports them at different volumes:
+
+- **Exit `4`** — the seeder ran and *refused* (sudo, bad `$HOME` ownership,
+  group-writable `$HOME`, a foreign-owned layer dir). Logged as
+  `[CWF] WARNING`, `install.bash:319-321`.
+- **Seeder absent or not executable** — the arming step never happened at all.
+  Logged as `[CWF] NOTE`, `install.bash:328`.
+
+Both set `CWF_AGENT_SCOPE_UNARMED=1`, so the closing summary prints
+`agent-scope: NOT armed on this host` either way and neither outcome is silent.
+But the two are equally unarmed, and the second is arguably the worse of the pair:
+it is reachable by ordinary permission drift, since `tool-check-seed` is recorded
+`0500` in `.cwf/security/script-hashes.json` and a drop to `0400` makes it
+non-executable. A `NOTE` reads as informational.
+
+## Scope
+
+Raise the seeder-absent branch to `WARNING`, matching the refusal path. Optionally
+distinguish "absent" from "present but not executable" in the message, since the
+latter is a permission-drift signal that `cwf-manage fix-security` would clamp.
+
+Small, and deliberately not folded into Task 256 — that task's diff was already
+carrying three review-found defects, and changing a log level in the same breath
+would have obscured them.
+
+## Identified in
+
+Task 256 rollout robustness review; recorded as population 6 in
+`h-rollout.md` § The populations this reaches.

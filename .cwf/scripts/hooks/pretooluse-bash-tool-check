@@ -130,6 +130,27 @@ sub plugin_dir {
 # know which failure to fix — an undef cannot distinguish "I could not open it"
 # from "it is not JSON". On the hot path both still degrade to "this layer
 # contributes nothing", exactly as before.
+# NO OWNERSHIP PREDICATE HERE, and that is a REVERSAL recorded rather than
+# quietly dropped. Task 256 first applied `owned_and_private` to the trusted
+# layers on this path, reasoning that they are the one input whose `perl` rules
+# reach compile_perl's eval. The reasoning about the threat was right; the
+# failure mode was backwards, for the plugin that matters most:
+#
+# On an armed host the user-global layer is the ONLY agent-scope layer. Dropping
+# it leaves @kept == 0, which is `inert` (AgentScope.pm:622), which the lockout
+# guard turns into ABSTAIN (:688) — fail-OPEN. So a single mode drift on that
+# file does not narrow the allowlist, it removes the bound entirely and every
+# bounded call goes unjudged. The same file already knows this: the checked-in
+# clamp at AgentScope.pm:563-576 says "narrowing to empty is not narrowing, it
+# is a full disarm" and refuses it. This path had no equivalent, and it does not
+# reach `lint_emptied` either, so nothing would have surfaced outside --check.
+#
+# It also silently voided the per-project disarm hatch the same task advertises:
+# `settings.local.json` is created by hand, and a default umask makes it 0644.
+#
+# Doing this properly means the plugin distinguishing "layer refused for hygiene"
+# from "no layer" and DENYING on the former — a change to AgentScope.pm's load/
+# verdict contract, not a predicate at the read. Recorded in BACKLOG.
 sub read_layer_file {
     my ($path) = @_;
     return (undef, 'absent')     unless -e $path;
@@ -137,7 +158,13 @@ sub read_layer_file {
     open(my $fh, '<:raw', $path) or return (undef, 'unreadable');
     my $blob = do { local $/; <$fh> };
     close $fh;
-    my $json = eval { JSON::PP->new->decode($blob) };
+    # `->utf8` because the handle is :raw, so $blob is OCTETS. Decoding octets as
+    # though they were characters mojibakes any non-ASCII rule text — and the
+    # shipped agent-scope `guidance` strings contain em-dashes, so this is not
+    # hypothetical. The seeder's encode_settings already uses ->utf8; this is the
+    # other half of that round trip. Applies to the `bash` plugin's layers too, a
+    # deliberate consequence rather than a side effect.
+    my $json = eval { JSON::PP->new->utf8->decode($blob) };
     return (undef, 'unparseable') if $@ || ref $json ne 'HASH';
     return ($json, 'ok');
 }
@@ -599,6 +626,26 @@ sub run_check {
             my $note = $l->{provenance} eq 'checked-in' ? ' (active ignored)' : '';
             printf "    %-13s  %-11s  active=%-5s  %s%s\n",
                 $l->{provenance}, $l->{state}, $a, $l->{path}, $note;
+        }
+
+        # The controls, named as INTENDED CONTROLS rather than as remediation.
+        # Only shown for a plugin that is actually enforcing and has effective
+        # rules: on an inert or `off` plugin there is nothing to change, and
+        # printing it there would train the reader to skip it. Reuses
+        # $l->{path} from the layer list rather than re-deriving the path.
+        #
+        # `observe` leads and the PROJECT-LOCAL scope is listed first, matching
+        # tool-check-rules.md's escalation ladder — observe is the graduated
+        # response, and the user-global layer is "a deliberate choice rather
+        # than the default remedy for a refusal met in one repo".
+        if ($activation eq 'enforce' && !$state->{inert}) {
+            my ($ug) = grep { $_->{provenance} eq 'user-global'   } @$layers;
+            my ($pl) = grep { $_->{provenance} eq 'project-local' } @$layers;
+            print "  to change this, set \"activation\" to \"observe\" (records "
+                . "would-be denials, refuses\n"
+                . "  nothing) or \"off\", in:\n";
+            printf "    %s   (this project only — start here)\n", $pl->{path} if $pl;
+            printf "    %s   (this host, every project)\n",       $ug->{path} if $ug;
         }
 
         if ($err) {

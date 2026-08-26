@@ -54,8 +54,12 @@ sub write_layer {
     my ($path, @rules) = @_;
     make_path(dirname($path));
     open(my $fh, '>:raw', $path) or die "write $path: $!";
-    print $fh JSON::PP->new->encode({ rules => [ @rules ] });
+    print $fh JSON::PP->new->utf8->encode({ rules => [ @rules ] });
     close $fh;
+    # Explicit rather than umask-inherited, so a fixture's mode is a property of
+    # the test rather than of whoever runs it. The hook does not gate on it (see
+    # TC-U10), but a mode that varies by host is still the wrong thing to inherit.
+    chmod 0600, $path or die "chmod $path: $!";
 }
 
 # Write a settings file with an optional top-level `active` plus rules. $active:
@@ -67,8 +71,9 @@ sub write_settings {
     my %s = (rules => [ @rules ]);
     $s{active} = $active if defined $active;
     open(my $fh, '>:raw', $path) or die "write $path: $!";
-    print $fh JSON::PP->new->encode(\%s);
+    print $fh JSON::PP->new->utf8->encode(\%s);
     close $fh;
+    chmod 0600, $path or die "chmod $path: $!";     # see write_layer
 }
 
 # Run the hook with cwd at the repo root, $HOME + $TMPDIR pinned into the
@@ -442,6 +447,71 @@ subtest 'TC-H8: --check reports effective active and ignores checked-in active' 
         'checked-in active:false is ignored; user-global default keeps it effective-yes');
     like($o, qr/checked-in\s+\S+\s+active=false\s+.*\(active ignored\)/,
         'per-layer line shows the checked-in active value and marks it ignored');
+};
+
+# ----- Task 256 -------------------------------------------------------------
+
+# DD6: the seeder encodes with ->utf8 (OCTETS) and the hook read them back as
+# CHARACTERS, mojibaking every non-ASCII byte. The shipped agent-scope guidance
+# strings are em-dashed, so this was live, not hypothetical.
+subtest 'TC-U8: non-ASCII guidance round-trips through the layer file' => sub {
+    plan tests => 2;
+    my ($tmp, $hook) = mkrepo();
+    my $dash = "Use Read \x{2014} not `sed -n`.";
+    write_layer("$tmp/home/.cwf/tool-check/bash/settings.json",
+                { id => 'sed', regex => '(?:^|[|;&]\s*)sed\s+-n', guidance => $dash });
+
+    my ($e, $out) = run_hook($tmp, $hook, payload(command => 'sed -n 1,2p f'));
+    is($e, 0, 'hook exits 0');
+    my $decoded = eval { JSON::PP->new->utf8->decode($out) };
+    like($decoded->{hookSpecificOutput}{permissionDecisionReason} // '',
+         qr/\x{2014}/, 'the em-dash survives the round trip (no mojibake)');
+};
+
+# DD10: the two off switches, named as intended controls.
+subtest 'TC-U9: --check names both scopes, observe first, and only when enforcing' => sub {
+    plan tests => 4;
+    my ($tmp, $hook) = mkrepo();
+
+    # No rules anywhere -> bash-rules is inert -> nothing to change.
+    my (undef, $bare) = run_hook($tmp, $hook, '', args => '--check');
+    unlike($bare, qr/to change this, set/, 'an inert plugin prints no control clause');
+
+    write_settings("$tmp/home/.cwf/tool-check/bash/settings.json",
+                   JSON::PP::true, $SED_RULE);
+    my (undef, $armed) = run_hook($tmp, $hook, '', args => '--check');
+    like($armed, qr/set "activation" to "observe" .* or "off"/s,
+         'an enforcing non-inert plugin offers observe before off');
+    like($armed, qr{\Q$tmp\E/\.cwf/tool-check/bash/settings\.local\.json\s+\(this project only},
+         'naming the per-project scope first');
+    like($armed, qr{\Q$tmp/home/.cwf/tool-check/bash/settings.json\E\s+\(this host, every project\)},
+         'and the host-wide one');
+};
+
+# Task 256 briefly dropped a trusted layer that failed an ownership predicate,
+# and reversed it: for agent-scope the ONLY layer is the user-global one, so
+# dropping it empties the allowlist, which the lockout guard turns into abstain
+# — a silent full disarm, not the narrowing the change claimed. This asserts the
+# reversal, so a future re-introduction has to argue with a test rather than
+# with a comment.
+subtest 'TC-U10: a group-readable layer is still READ (the drop was reversed)' => sub {
+    plan tests => 2;
+    my ($tmp, $hook) = mkrepo();
+    my $ug = "$tmp/home/.cwf/tool-check/bash/settings.json";
+    write_settings($ug, JSON::PP::true, $SED_RULE);
+
+    # Match the DECISION, not merely that something was printed. `length $out`
+    # is true for an allow payload, an error payload or a diagnostic, so a
+    # re-introduced predicate that made the hook emit anything at all would
+    # leave this green — and this subtest exists precisely so that a
+    # re-introduction has to argue with a test.
+    my (undef, $out1) = run_hook($tmp, $hook, payload(command => 'sed -n 1,2p f'));
+    like($out1, qr/"permissionDecision":"deny"/, 'precondition: the layer denies');
+
+    chmod 0644, $ug or die $!;
+    my (undef, $out2) = run_hook($tmp, $hook, payload(command => 'sed -n 1,2p f'));
+    like($out2, qr/"permissionDecision":"deny"/,
+         'a 0644 layer STILL denies — its rules are in force, the mode is not a gate here');
 };
 
 done_testing();
