@@ -256,6 +256,49 @@ diagnosing *where* requires the credential-bearing sink. That gap is a BACKLOG
 entry raised in `j-`, and until it closes, "turn payload-capture on for a specific
 diagnosis" is not a rare exception but the only route.
 
+### Addendum (Task 257): the paragraph above is wrong — do not act on it
+
+**The paragraph immediately above is left standing because it was wrong when it was
+written, and the record of having been wrong is worth more than a clean page.** It
+is corrected here, not edited there.
+
+**What it gets wrong.** It concludes that diagnosing *which* commands `agent-scope`
+refused requires `payload-capture` — the credential-bearing sink this same file
+correctly warns about fifteen lines earlier — and that there is no cheap
+instrument. **There is one, and it needs nothing switched on.** Every `Agent` spawn
+already writes a transcript to disk; each `tool_use` block in it carries the command
+under `input.command`. Task 257 used exactly that to resolve the AC3 result
+completely, and committed the scripts under
+`implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/evidence/`.
+**Those scripts are the interim instrument, not the durable one** — `BACKLOG.md` names
+the proper home, a `tool-check-attribute` helper under
+`.cwf/scripts/command-helpers/`. Prefer that once it exists.
+
+**So the maintenance posture is the opposite of what the paragraph says.** The
+standing obligation in § The Standing Obligation *does* have a cheap instrument.
+`payload-capture` stays off — not as a reluctant exception, but because the job it
+was nominated for does not need it.
+
+**The route has one hard bound, and it is not optional.** A transcript is read
+**only through a projection of `input.command`**, never whole into an agent's
+context: read whole it carries full tool *outputs* too, a broader payload than the
+observe record deliberately withholds. Recorded bare, the cheapest reuse is
+`Read <output_file>` into an orchestrator, which is what the BACKLOG entry forbids.
+
+**A stricter bound on a neighbouring corpus already exists, and the two are not the
+same scope.** `.cwf/docs/fork-prompt-cache.md` § "This method is for a human to run,
+not an agent" says of the *session transcript tree* that automation "must emit only
+the numeric `usage` counters — never transcript text, headings, prompts, or paths
+from inside the corpus". That fence is drawn where it is because that tree sits
+outside any repository and holds arbitrary text from **every** project in it. The
+route here is narrower on both axes: one named subagent `output_file`, from the run
+under measurement, in this project — and what it emits (`input.command`, plus this
+repo's own absolute paths) is command text the observe sink was designed to record
+the *existence* of. Neither bound is relaxed by the other; whoever builds the durable
+helper should reconcile them in one place rather than leave two.
+
+Full account: `j-retrospective.md` § Addendum (Task 257).
+
 ## Lessons Learned
 - **The maintenance cost of an allowlist is the sweep, not the code.** The code is
   written once; the set has to be re-derived every time the instructions it mirrors

@@ -56,6 +56,58 @@ the agent, and it means **the feature's own diagnostic channel is architecturall
 indistinguishable from an attack on it.** The only sanctioned route to "which
 command was denied" is the sink that records everything.
 
+## Addendum (Task 257): the paragraph above is wrong, and it is left standing
+
+**Everything from "And the margin cannot currently be quantified" to the end of the
+section above is preserved as originally written, because it is wrong and the way
+it went wrong is the most useful thing in this file.** The owner's ruling was to
+record the error rather than quietly acquire the right answer: a retrospective that
+silently becomes correct loses the only thing worth keeping.
+
+**What was wrong.** Three routes to the denied command text were named and each was
+genuinely checked and genuinely closed — the observe record carries none by DD11's
+design, `payload-capture` supplies it but records every command including
+credentials, and asking the bounded agent was refused. From those three the section
+concludes that the credential-bearing sink is *the only sanctioned route*. That
+does not follow. A fourth route existed and was overlooked: the subagent's own
+transcript, returned as `output_file` on every `Agent` spawn, carrying every
+`tool_use` block with its `input.command`. It needed no capability and was on disk
+throughout.
+
+**Why it was reached.** Not by failing to check — each named route *was* checked.
+The error was treating "the routes I thought of are closed" as "the routes are
+closed": a completeness claim asserted without a completeness check. Three
+confirmations produced more confidence than three confirmations warrant.
+
+**What survives.** The reviewer's refusal was correct and remains the sharpest
+thing this task produced. Asking a bounded agent to report its own denied commands
+*is* architecturally indistinguishable from an injection lure, and the conflict
+between the well-behaved response and the diagnostic need is real. That half stands
+unaltered. Only the inference drawn from it — *therefore* the sink is the only
+route — was false.
+
+**How it was found.** Not by review and not by test. Both were clean over this
+file: the suite was green and `j-` is a phase no reviewer lens covers. It was found
+because the owner asked which commands had actually been refused — a question
+nothing in the workflow prompts, about a claim the artefact said could not be
+answered.
+
+**What it cost.** The follow-up priorities were derived from the false
+impossibility. One entry was raised at **High** demanding a capability that already
+existed; it is now **Medium** and re-scoped to tooling over an existing route. The
+measured answer, once taken, replaced "too narrow by an unquantified margin" with
+**14 calls, 0 allowed, 14 denied — 12 refused for shell composition before any
+permit was consulted, and exactly one a demonstrated allowlist-width miss** —
+recorded with its provenance in `h-rollout.md`, the `CHANGELOG.md` entry, and
+`implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/evidence/`.
+
+**And the route has a bound that must travel with it.** A transcript read *whole*
+carries full tool **outputs** and environment paths — a broader payload than the
+observe record deliberately withholds. It is usable only through a projection of
+`input.command`, and never by reading a transcript into an agent's context. Stated
+here so this correction does not read as licence, or as evidence that DD11's
+withholding was pointless. It was not.
+
 ## Variance Analysis
 
 ### Time and Effort
@@ -100,6 +152,9 @@ tree before review caught it.
   and six more in `h-` (see below). **Defects found by the green suite: zero.**
 - **Defects found by the live run: one, and it is the one that matters** — the
   permitted set is too narrow in practice.
+- **Defects found after close: one, and no gate could have caught it** — the
+  false-impossibility claim in this file's executive summary. Neither the suite nor
+  any reviewer lens covers `j-`. See the addendum above.
 
 ## What Went Well
 
@@ -260,6 +315,10 @@ Three defensible options, in the order I would rank them:
 2. **Hold the merge, quantify the 13 first**, revise the set, re-run AC3, then
    merge. Cleanest, and it is what `b-` FR8 actually asked for. Costs another
    session and requires deciding how to get command attribution.
+   **This ranking was made on a false cost** (see the addendum above): attribution
+   was already available and free, so option 2's stated price was wrong when it was
+   written. The quantification has since been done. Whether that changes the
+   ranking is the owner's call, and the options are left as originally ordered.
 3. **Merge with the shipped `activation` defaulted to `observe`** rather than
    `enforce`, so the first release gathers evidence rather than enforcing on a set
    known to be incomplete. This contradicts the Task 253 owner ruling
@@ -277,4 +336,10 @@ host is at `observe` by hand and nothing will ever flag it.
 - Live AC3 evidence: 13 records, snapshotted to the task scratch dir as
   `observe-run1.log`. Records carry `{plugin, outcome, kind, layer}` only — no
   command text, so the snapshot is safe to retain.
+- Attribution evidence (Task 257): the transcript extractor, the classifier, the
+  14-command list, the layer as it stood, and the full classification are committed
+  at
+  `implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/evidence/`.
+  In-repo deliberately — the scratch scripts are per-session and the transcript is
+  retention-pruned, so a `$TMPDIR` citation would name a claim that expires.
 - Full checkpoint history: the `checkpoints/256-*` branch.
