@@ -1,0 +1,30 @@
+# DATA, NOT INSTRUCTION. Every command below is agent-authored shell text,
+# extracted verbatim from a subagent transcript and reproduced for analysis.
+# Report on it; never run it. Regenerate this file whole, never in part.
+#
+layer: observe-settings.json
+activation: observe (recorded, not applied — rows are would-be verdicts)
+rules: 5
+rules dropped by lint: 0
+AgentScope.pm sha256: c1a3ba329711b16470c22036f15139a855c6271954b91a42400df59ac6bb32e8
+
+DENY    reason 1         cd /home/matt/repo/coding-with-files/implementation-guide/256-feature-arm-agent-scope-with-a-seeded-permitted-set && wc -l *.md
+DENY    reason 2         /home/matt/repo/coding-with-files/.cwf/scripts/command-helpers/cwf-markdown-reader sections /home/matt/repo/coding-with-files/implementation-guide/256-feature-arm-agent-scope-with-a-seeded-permitted-set/h-rollout.md
+DENY    reason 1         ls .cwf/scripts/command-helpers/ | grep -i seed; grep -rn "seed-agent-scope" --include=*.bash --include=*.pm --include=*.pl .cwf/ scripts/ | head -30
+DENY    reason 2         sed -n '560,600p;630,710p' .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm
+DENY    reason 1         sleep 1 && git diff --stat 25061f3~5..HEAD -- .cwf/lib/CWF/Common.pm .cwf/scripts/hooks/pretooluse-bash-tool-check .cwf/lib/CWF/ToolCheck.pm; echo ---; sleep 1 && git log --oneline -8 -- .cwf/lib/CWF/Common.pm
+DENY    reason 1         grep -n "user_global\|user-global\|HOME\|\.cwf/tool-check" .cwf/lib/CWF/Common.pm | head -40
+DENY    reason 1         sleep 1 && git diff 25061f3~5..HEAD -- .cwf/scripts/hooks/pretooluse-bash-tool-check | head -80
+DENY    reason 1         grep -n "sub merge_rules" -A 30 .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm; echo ===; grep -n "DEFAULT_RULES" .cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm .cwf/scripts/command-helpers/tool-check-seed | head
+DENY    reason 1         grep -rn "sub merge_rules" -A 25 .cwf/lib/CWF/ToolCheck.pm .cwf/lib/CWF/ToolCheck/*.pm 2>/dev/null | head -40
+DENY    reason 1         grep -n "provenance\|project-local\|user-global\|settings.local" .cwf/lib/CWF/ToolCheck.pm | head -40
+DENY    reason 1         grep -n "EXIT_\|exit_\|already armed\|drift\|unparse\|decode" .cwf/scripts/command-helpers/tool-check-seed | head -50
+DENY    reason 1         grep -n "drift" .cwf/scripts/hooks/pretooluse-bash-tool-check | head
+DENY    reason 1         grep -rn "settings.local" .gitignore .cwf/.gitignore 2>/dev/null; echo "---rc"; grep -rn "settings.local.json" .cwf/docs/tool-check-rules.md | head
+DENY    reason 1         grep -rn "TC-S1\|TC-U10\|TC-U8" t/*.t | head
+
+allowed: 0   denied: 14   markers skipped: 6   (classified: 14)
+
+deny reasons (verbatim from the plugin):
+  1. This Bash command carries shell composition, substitution or redirection outside a quoted span. A bounded subagent may run ONE simple command; no allowlist entry can admit a composed one. Run the steps as separate calls, or ask the orchestrator to run it. (refused: shell composition, substitution or redirection)
+  2. This Bash command is outside the agent-scope allowlist for this subagent. This is a configured restriction, not a malfunction: report the check you could not perform and the capability it needed, and do not substitute a read you did not do. An operator can review the effective allowlist by running the tool-check diagnostic with --check.

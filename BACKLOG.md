@@ -2,6 +2,43 @@
 
 Future tasks and improvements for the Coding with Files system.
 
+## Task: Task 257's test plan closes falsified by its own execution
+
+### Task-Type: hotfix
+### Priority: Medium
+### Status: Follow-up from Task 257
+### Identified in: Task 257 retrospective (j-retrospective.md)
+
+Task 257 was opened because Task 256 closed carrying a claim its own evidence
+refuted. Task 257 then closed carrying four statements its own test execution
+refutes — the same defect, one artefact to the left. Deliberate and recorded, not
+an oversight: the owner directed the task closed rather than looping back to
+`/cwf-testing-plan`. But it stays wrong until someone fixes it.
+
+In `implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/e-testing-plan.md`:
+
+1. **TC-2's pass condition (line 84)** still names the falsified "4 intent-level
+   false negatives in two causes, 10 correct denials" split. This is why TC-2 is
+   recorded **FAIL AS SPECIFIED** in `g-` while its artefacts are correct and
+   mutually consistent. Correct it to: 14 calls, 0 allowed, 14 denied, 12 refused at
+   `verdict()`'s shell-composition pre-filter, exactly one demonstrated
+   allowlist-width miss.
+2. **TC-2's caveat clause contradicts TC-4.** Restate as one canonical statement
+   plus resolvable pointers, rather than two divergent copies.
+3. **TC-1's enumerated survivor set** cannot accommodate true statements about the
+   observe sink. Assert TC-1's own Note — that no artefact *concludes* it — and drop
+   the enumeration; an enumeration of permitted survivors ages into a falsehood the
+   moment a true statement is added.
+4. **Security property (ii)'s `grep -c "into an agent's context"`** is defeated by a
+   line break at two sites that satisfy the property. A property about meaning needs
+   a check that survives reflowing.
+
+**The general point is worth more than the four fixes.** TC-2's pass condition was
+derived from the very claim under test, which is Task 257's own named defect class:
+*a check whose scope is taken from the decision under test can only confirm that
+decision.* It was caught only because the check happened to be oriented so that
+disagreement was visible rather than reassuring. That orientation was luck.
+
 ## Task: Decomposition check has no reviewability signal
 
 ### Task-Type: chore
@@ -6983,122 +7020,6 @@ by something other than `record_review_anchor`.
 
 Found by the Task 256 testing-exec security reviewer.
 
-## Task: Quantify and close the agent-scope permitted-set gap: 13 would-be denials in one live reviewer run
-
-### Task-Type: feature
-### Priority: Very High
-### Status: Follow-up from Task 256
-### Identified in: Task 256 retrospective (j-retrospective.md), live AC3 observation
-
-Task 256 armed `agent-scope` and then, for the first time, watched it run against
-a live bounded reviewer. The plumbing works — `is_subagent_call` fires, the layer
-is read, the rules compile and are consulted. The permitted set does not: **one
-reviewer run produced 13 would-be-denial records**, every one carrying
-`layer: "plugin"`, the allow-on-match default deny. At `enforce` that is 13
-refused checks in a single review.
-
-AC3's bar was "zero would-be-denials across a real reviewer run at `observe`". It
-was not met and is not close.
-
-**How many of the 13 are actually wrong is unknown**, and that is the substance of
-this entry. Some are certainly *intended*: the reviewer's own findings cited
-`git diff`, and the `git log` / `git show` / `git diff` exclusion was ruled
-deliberately in Task 256's AC5/FR4. A denial of a deliberately-excluded command is
-the bound working as designed, not a defect. Separating the two needs command
-text, which the observe record deliberately does not carry (Task 256 DD11).
-
-## Scope
-
-1. Obtain per-command attribution for a real reviewer run (see the companion entry
-   on the diagnostic gap — that may need to be solved first, or this entry may
-   solve it in passing).
-2. Classify each denied command: missing permit, or deliberate exclusion.
-3. Revise `DEFAULT_RULES` in `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm` for the
-   missing permits, with `examples` asserted per `t/agent-scope-lint.t`.
-4. **Fix AC3's bar while doing it.** "Zero would-be-denials" has no denominator
-   and cannot distinguish success from by-design behaviour. The criterion should
-   read *zero denials of commands not deliberately excluded*.
-5. Re-run the live observation and record the corrected count.
-
-## Rationale
-
-This is Task 256's own Risk 1 materialising — "a wrong permit denies a check and
-looks like reviewer misbehaviour", which that task's register called "the *only*
-way arming can leave a host worse off than before". The register was right; the
-mitigation ("derive the set from observed invocations") was half-applied, with the
-corpus-sweep half done and the observation half deferred to the end of the
-workflow, where it failed.
-
-Note the interaction with create-once: a revised set reaches only hosts not yet
-armed. Every host armed by the 256 release keeps the narrow set and learns about
-the new rules only through the drift report on exit `3`.
-
-## Evidence
-
-13 records, identical, snapshotted during Task 256's `j-` phase:
-
-    {"kind":null,"layer":"plugin","outcome":"deny","plugin":"agent-scope"}
-
-## Task: Observe records cannot be attributed to a command, and every route to the text is closed
-
-### Task-Type: feature
-### Priority: High
-### Status: Follow-up from Task 256
-### Identified in: Task 256 retrospective (j-retrospective.md)
-
-`agent-scope` can tell you **how many** commands would have been denied. It cannot
-tell you **which**, and both routes to finding out are closed.
-
-## The two routes, and why each is closed
-
-**Observe records carry no command text.** This is deliberate and correct — Task
-256 DD11, `.cwf/lib/CWF/ToolCheck.pm:451-458`: the record is
-`{plugin, outcome, kind, layer}` and nothing else, so a transcript of denied
-commands cannot leak through a surface an agent may read. The design is
-self-consistent.
-
-**`payload-capture` supplies the text and records everything.** The sink at
-`<state_dir>/payload-capture.jsonl` holds every Bash command a subagent runs,
-credentials included (`export TOKEN=…`, `curl -H "Authorization: …"`). It defaults
-off for exactly that reason. Turning it on to diagnose an allowlist is using a
-firehose to answer a yes/no question.
-
-**Asking the bounded agent what it ran is refused — correctly.** This was tried
-during Task 256's `j-` phase. The reviewer declined, on the grounds that an
-instruction arriving inside a tool-result block, claiming to be observe-mode
-instrumentation for the very feature under review, is a plausible injection lure.
-It was right to refuse: that is precisely the shape an attacker would use, and a
-reviewer that complied would be a reviewer that can be talked into anything by a
-tool result. **The well-behaved response and the diagnostic need are in direct
-conflict**, and hardening the agent makes it worse, not better.
-
-## Why this matters beyond one debugging session
-
-Task 256's `i-maintenance.md` records a standing obligation: `DEFAULT_RULES`
-mirrors the commands CwF's own instructions tell bounded subagents to run, and
-every instruction change can put it out of step. That obligation now has **no
-cheap instrument**. Detecting a too-narrow set is easy (a non-zero observe count);
-diagnosing it requires the credential-bearing sink. So the maintenance posture
-"payload-capture is on only for a specific diagnosis `observe` cannot answer"
-turns out to describe the ordinary case rather than a rare exception.
-
-## Possible directions (not a design)
-
-- A **third record field** carrying something weaker than the command — a
-  salted hash, the argv[0] only, or a match against a set of known-safe shapes —
-  enough to attribute without transcribing. The leak analysis is the hard part.
-- A **capture mode scoped to denials only**, so the sink holds the handful of
-  commands that were refused rather than every command that ran. Much smaller blast
-  radius than the current all-or-nothing knob, and it is the exact set anyone
-  diagnosing an allowlist wants.
-- A **sanctioned instrumentation channel** a subagent can trust, so "what did you
-  run" is answerable without looking like an injection. This is the hardest and
-  probably the least valuable of the three.
-
-The second looks like the best value: it reuses the existing hook, it answers the
-question the obligation actually poses, and it never records a command that was
-allowed.
-
 ## Task: agent-scope drift report never reports activation, so a disarmed host looks clean forever
 
 ### Task-Type: bugfix
@@ -7186,3 +7107,602 @@ would have obscured them.
 
 Task 256 rollout robustness review; recorded as population 6 in
 `h-rollout.md` § The populations this reaches.
+
+## Task: agent-scope denies reviewers two commands they are instructed to run, and git history with no substitute
+
+### Task-Type: feature
+### Priority: Very High
+### Status: Follow-up from Task 256 — issues A and B to be done together
+### Identified in: Task 256 retrospective, live AC3 observation re-scored by intent
+
+Task 256 armed `agent-scope` and then watched it against a live bounded reviewer
+for the first time. **The gap is now quantified**, which supersedes the "quantify
+it" framing this entry originally carried.
+
+One `cwf-plan-reviewer-robustness` run made **14 Bash calls; 0 were permitted**.
+Classified by *intent* — should a bounded reviewer have been able to do this? —
+rather than by conformance to the shipped exclusion list:
+
+| Count | Family | Verdict |
+|---|---|---|
+| 9 | `grep -n` / `grep -rn` / `ls \| grep` | Correctly denied — the `Grep` tool covers all nine completely |
+| 1 | `sed -n '560,600p' FILE` | Correctly denied — the `Read` tool covers it, and a house rule already forbids `sed` line-ranges |
+| 2 | `wc -l`, `cwf-markdown-reader sections` | **False negative — issue A** (only the second reached the allowlist; see the re-measurement below) |
+| 2 | `git diff`, `git log` | **False negative — issue B** (both refused at the composition pre-filter, not by the allowlist) |
+
+**Zero of the 14 were commands a reviewer had no business running.** The reviewer
+was not misbehaving; every command had a legitimate review purpose. Ten of them
+had a tool substitute and four did not.
+
+**Re-measured through the plugin's own `verdict()` (Task 257) — which gate refused
+each one changes what this task must build.** `verdict()` runs the shell-composition
+pre-filter *before* any permit is consulted (`AgentScope.pm:711-721`), and **12 of
+the 14 never reached the allowlist**: they carry `cd … &&`, `; echo`, `| head` or
+`sleep 1 && git …`. The deny reason is explicit that *"no allowlist entry can admit
+a composed one"*, so **no widening in Issue A or Issue B fixes any of those twelve.**
+Only two commands reached the rule loop — the `cwf-markdown-reader sections`
+absolute-path call (issue A.1, the one demonstrated width miss) and the `sed -n`
+call, whose `;` sits inside a single-quoted span and which is correctly denied.
+
+Two consequences for the design:
+
+- **A.2 (`cd <dir> && wc -l *.md`) is not a `wc` width question at all.** `wc-lines`
+  already admits `wc -l *.md`; only the `cd &&` defeats it, at the pre-filter. This
+  reinforces the ruling already recorded below — fix the instruction, not the
+  pattern.
+- **Issue B's permit would not have admitted calls 5 and 7 either.** Both are
+  compounds (`sleep 1 && git diff …; echo ---; sleep 1 && git log …` and
+  `git diff … | head -80`). A `git diff <rev-range> <path>` permit is still the
+  right capability question, but it must be paired with an answer for composition
+  or it will ship and change nothing on this evidence.
+
+Evidence and the re-measurement are at
+`implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/evidence/`.
+
+Both issues below are to be addressed **in one task**.
+
+## Issue A — the permit exists, the command's form does not match it
+
+Two denials where the capability is already permitted and the *shape* defeated it:
+
+1. **`cwf-markdown-reader sections <ABSOLUTE path>`** — the single most-instructed
+   reviewer command, denied only because it was invoked by absolute path. This is
+   the residual stated at `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm:211-214`:
+   *"the repo-relative helper path matches only because shell-hygiene.md § 'Launch
+   subagents from the project root' guarantees the cwd. The same helper invoked by
+   absolute path does not match."* Documented as a consequence, and it materialised
+   on the first live run.
+
+2. **`cd <dir> && wc -l *.md`** — the `wc-lines` permit exists for exactly this
+   ("the instructed way to size a target before reading part of it"). The reviewer
+   did the instructed thing and the **`cd … &&` compound** refused it. **The glob
+   is not part of the problem**: `shell_composition()` tests `[\n\r]` and
+   ``index(";|&<>()$`", $ch)`` (`.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm:167,186-187`)
+   — `*` is in neither set — and `wc-lines`' `ARGS` token class admits `*.md`, so
+   **`wc -l *.md` passes both gates today**. Written un-composed it is already
+   permitted; do not spend design effort on the glob.
+
+**Owner ruling: reviewers should be allowed to use `wc`.** That settles the
+capability. It leaves two design questions the task must answer explicitly:
+
+- **How wide is the `wc` permit?** Currently `wc -l ARGS`. Widening to the other
+  read-only counts (`-w`, `-c`, `-m`, and bare `wc`) is cheap and stays read-only,
+  but note `ARG` refuses a leading `-` structurally (`:272`), so **every flag has
+  to be spelled into the pattern**; there is no "allow any flag" that does not also
+  re-admit an arbitrary option space.
+- **`cd X && …` is NOT a `wc` question, and it is not an anchoring question
+  either.** It is refused by the **shell-composition pre-filter**, which runs
+  *before* the allowlist is consulted at all — gate 5 versus gate 7 at
+  `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm:711-721`. **No permit can be written
+  that admits a composed command**, so no amount of pattern work touches it. This
+  is a stated property of the design, not an instrument-dependent discovery: see
+  `.cwf/docs/conventions/subagent-tool-selection.md:69-76` and
+  `.cwf/docs/glossary.md` § "bounded agent". Do not settle it inside a `wc`
+  widening. The only cheap answer is to fix the *instruction* — reviewers are
+  already told to launch from the project root, so `cd` should be unnecessary.
+  (An earlier version of this bullet said "anchoring is the control that currently
+  excludes them". That was the mis-attribution Task 257 exists to correct, and it
+  survived into the entry that briefs the fix.)
+- **The absolute-path form** is a genuine pattern question, and there are **two**
+  unmatched instructed shapes, not one. `mdr-sections` requires a repo-relative
+  path; the live run used an **absolute** path
+  (`.claude/agents/cwf-plan-reviewer-improvements.md:35` is the only instruction
+  giving the repo-relative form). But the shipped instruction corpus mostly says
+  `cwf-markdown-reader sections <file>` by **bare name** —
+  `.cwf/docs/conventions/subagent-tool-selection.md:114,147` and
+  `.cwf/docs/skills/cwf-agent-shared-rules.md:76`. Since the permitted set is
+  defined as mirroring the commands CwF's own instructions tell bounded subagents
+  to run, both forms are in scope. Permit them in the pattern, or rely on the cwd
+  guarantee and make the guarantee real — noting it demonstrably did not hold for
+  this run.
+
+## Issue B — a legitimate, unsubstitutable need collides with a real safety objection
+
+Calls 5 and 7 were `git diff --stat <range> -- <paths>` and
+`git diff <range> -- <hook>`. The reviewer needed to know **what the release
+changed in the read path**, and that is how it produced its most valuable finding:
+that user-global layer discovery and `ACTIVATION_DEFAULT => 'enforce'` both predate
+the release, so the rollout plan's "revert leaves the host inert-safe" was wrong.
+
+**There is no tool substitute.** `Read`, `Grep` and `Glob` show the current tree.
+None shows a change. A reviewer without history reviews the state, not the delta.
+
+### The stated exclusion reason is false, and structurally so
+`AgentScope.pm:231-233`:
+
+> `git diff`, `security-review-changeset` — no bounded agent invokes either. The
+> orchestrator builds the changeset and hands over a path.
+
+That premise describes **changeset** reviewers. Of the reviewer types that actually
+hold `Bash`, **four of five are plan reviewers** (`improvements`, `misalignment`,
+`robustness`, `security`); only `cwf-security-reviewer-changeset` is the class the
+premise describes. A plan reviewer is handed a file path and no changeset at all.
+The exclusion was derived from one reviewer class and applied to every bounded
+agent.
+
+### And the safety objection is weaker than it looks
+The `git log` / `git show` exclusion rests on `--output=<file>` (writes) and
+`--ext-diff` (execs) being **options rather than shell constructs**, so neither the
+anchoring nor the pre-filter catches them (`:226-230`).
+
+But `ARG` refuses a leading `-` structurally, and the comment at `:262-266` says
+so in terms: *"The same reasoning is applied correctly two entries below for
+`git log`: `--output=<file>` and `--ext-diff` are OPTIONS … It has to be refused
+here, in the pattern, or not at all."* **It already is refused there.** A permit of
+shape `git diff ARGS` cannot carry any option at all.
+
+So a candidate design exists: `git diff <rev-range> <path>…` under the existing
+no-leading-dash class is option-free by construction. Two residuals to settle
+before adopting it, **neither yet verified — verify, do not assume**:
+
+- The `--` pathspec separator is itself refused by `ARG`, so the disambiguating
+  form is unavailable. Usability limit, not a safety one, but it changes what a
+  reviewer can express.
+- **Git can be steered to exec by repository configuration** rather than by the
+  command line — `diff.external` / `GIT_EXTERNAL_DIFF` and pager settings are the
+  suspected vectors. If that holds, an option-free `git diff` is still only as
+  safe as the config of the repo being reviewed, which is exactly the thing a
+  hostile clone controls. **This needs testing before any permit is added**; a
+  three-line experiment beats reasoning about it.
+
+### Alternative shapes worth weighing against a direct permit
+- A **CwF-owned helper** (`cwf-history` or similar) that shells `git` with fixed,
+  audited arguments and no pass-through. Moves the surface into a file already
+  under `script-hashes.json`, and sidesteps the config-exec question only if it
+  also pins the relevant config.
+- **Supplying the diff in the prompt** instead of granting the capability. This is
+  the companion entry on plan-reviewer inputs. It addresses *plan-file* diffs and
+  would **not** have covered this run, which needed history over `.cwf/lib` source
+  — the two are complementary, not substitutes.
+
+  **Sequence them: do the companion entry first, then re-measure this one.** The
+  division is intrinsic versus incidental. A plan reviewer's need for plan history
+  is intrinsic — universal, predictable, and closable by an input. Its need for
+  source history is incidental: real, but nobody can know in advance which source
+  files a plan's claims will turn on, so it cannot be pre-supplied. Once the
+  intrinsic half is supplied, the residual need here collapses to the incidental
+  source case alone, and that may be rare enough to serve **on request** — a
+  reviewer asks the orchestrator for history over a named path — rather than by a
+  standing permit. A request route keeps `git` out of the permitted set entirely
+  and sidesteps both residuals above. Weigh it before designing a permit.
+
+## Correcting the record
+
+Task 256's `h-rollout.md`, `j-retrospective.md`, its CHANGELOG entry and the first
+version of this entry all describe the set as "too narrow by an unquantified
+margin", written before this evidence existed. **The margin is exactly one of 14** —
+one demonstrated allowlist-width miss (`cwf-markdown-reader sections` by absolute
+path). Twelve of the 14 were refused at `verdict()`'s shell-composition pre-filter
+before any permit was consulted, which no widening can fix, and two of those twelve
+additionally lack a `git` permit. An earlier version of this paragraph said "4 of 14,
+in two causes"; that split came from a classifier that matched at the pattern level
+and skipped the pre-filter, attributing to allowlist width three refusals width
+cannot address. Whoever picks this up should correct those four artefacts or confirm
+they have been corrected — and should not carry the 4 forward.
+
+## Identified in
+
+Task 256 retrospective, live AC3 observation; re-scored by intent from the
+reviewer's own transcript.
+
+## Task: Plan reviewers are given a file path and no changeset; hand them the plan diffs as an input
+
+### Task-Type: feature
+### Priority: High
+### Status: Follow-up from Task 256
+### Identified in: Task 256 retrospective, live AC3 observation
+
+A plan reviewer is handed `plan_file_path`, `plan_type`, and `prior_lens_review`
+— the previous phase's report **for its own lens**
+(`.cwf/docs/skills/plan-review.md:273-294`). It is handed no plan *content* beyond
+the one file it is reviewing, no previous phase's plan file, and no diff.
+
+Everything else it wants, it must go and fetch with tool calls it may or may not be
+permitted to make. In Task 256's live observation a plan reviewer spent 14 Bash
+calls doing exactly that, and every one was denied.
+
+**Proposal**: supply the plan reviewer with the diff of the plan files for the
+current and previous workflow steps, as an input rather than as something to
+retrieve.
+
+## Why this is worth doing
+
+- **It is the artefact they are actually reviewing.** A `d-` reviewer assessing
+  whether the implementation plan honours the design has to see `c-`. Today it
+  either fetches it or reasons without it, and nothing records which happened.
+- **It removes tool calls that are currently being denied.** Reading plan files is
+  the sanctioned path (`cwf-markdown-reader`), but the *shape* the reviewer reaches
+  for is not always the permitted one — see the companion Very High entry. Supplying
+  the content sidesteps the question for this class of read entirely.
+- **It makes the review window explicit and recorded**, rather than a property of
+  what each reviewer happened to look at. That is the same argument Task 255 made
+  for the review anchor.
+
+## Three things to settle, because the naive form has less value than it looks
+
+**1. On a first-pass review, "the diff" is the whole file.** A plan file goes from
+template to written content in one phase, so its diff against the task baseline is
+essentially its contents. Anyone building this should expect to be shipping *file
+content* in the common case, not a compact changeset — the compression intuition
+does not hold here. Where a real diff earns its place is the **re-review and
+amendment** case: a phase file corrected after review (Task 256's own `h-` was
+amended twice), or a previous step's file edited by a later phase. Those are the
+cases where "what changed" is genuinely smaller and more useful than "what it says".
+
+**2. Supply the diff IN ADDITION to the file, never INSTEAD of it.** A reviewer
+handed only hunks reviews only hunks, and the unchanged context is where a
+contradiction with the untouched half of the document lives. This is the same
+failure mode Task 255's `review_complete` union rule exists to prevent — the window
+may only ever widen. A diff-only input would narrow it silently.
+
+**3. It costs resident context on every reviewer, every phase.** Four to five
+reviewers per plan phase, each carrying the previous step's plan file plus the
+current one. That is a real trade, not a free win: fewer fetch turns against more
+bytes resident per parallel context. Measure it against the current cost the way
+`.cwf/docs/fork-prompt-cache.md` measured the typed-agent-versus-fork question,
+rather than assuming the reduction in tool calls settles it.
+
+## The principle: supply what is intrinsic, grant capability for what is incidental
+
+This entry and the companion Very High entry come from the same 14 denied calls,
+and they take different mechanisms for a stateable reason.
+
+A plan reviewer's **subject is the plan**. Its need for the plan's own content and
+history is intrinsic to the role, universal across every plan review, and
+predictable in advance — so it should arrive as an **input**, and no capability is
+needed for it. Its need for history over `.cwf/lib` source is **incidental**: real
+(Task 256's reviewer found its best defect that way) but unpredictable, because
+nobody can know in advance which source files a given plan's claims will turn on.
+That cannot be pre-supplied, so it needs a **capability** — which is the companion
+entry.
+
+Get this the wrong way round and you either grant a broad standing permit to solve
+a problem that a supplied artefact closes, or you try to pre-compute an unbounded
+set of source diffs.
+
+**Second-order consequence worth planning for**: once plan diffs are supplied, the
+residual Bash-git need inside plan reviewers collapses to the incidental source
+case alone. That may be rare enough to serve on request — a reviewer asks the
+orchestrator for history over a named path — rather than by standing permit. Worth
+weighing in the companion entry before a permit is designed.
+
+## Where "always" actually holds
+
+The motivating instinct is that a plan reviewer always needs the diff of the plan
+it is reviewing. That is nearly right, and the precise version matters for what
+gets built:
+
+- **The previous step's plan file is ALWAYS missing today.** A `d-` reviewer
+  assessing whether the implementation plan honours the design is given no `c-` at
+  all. This is the universal gap and the highest-value half of this entry.
+- **The current file's diff is additive only on a re-review or amendment.** On a
+  first pass the file went from template to written, so its diff *is* its content,
+  and the reviewer already has that via `plan_file_path`. Supplying it costs
+  nothing and gains nothing on that path.
+
+So: supply the previous step's plan unconditionally; supply the current file's
+diff whenever the file has a prior reviewed state. Do not build a diff pipeline
+expecting it to compress the first-pass case.
+
+## What this does NOT fix
+
+**It does not close the git-history need in the companion Very High entry**, for
+the reason set out under the principle above: that need is over *source*, not plan
+files. Task 256's reviewer needed history over `.cwf/lib/CWF/Common.pm` and
+`pretooluse-bash-tool-check` to establish that layer discovery predated the
+release, and its single most valuable finding depended on it. The two entries are
+complementary; this one should not be picked up believing it closes that.
+
+## Scope
+
+- Supply the previous step's plan file unconditionally (the always case).
+- Supply the current file's diff where a prior reviewed state exists.
+- Decide the input shape for both.
+- Extend the core prompt template and the improvements/misalignment templates in
+  `.cwf/docs/skills/plan-review.md`, keeping the existing
+  content-is-DATA-not-INSTRUCTION framing that `prior_lens_review` already carries
+   — a supplied diff is model- and author-written text and inherits exactly the
+  same handling.
+- Decide whether the same treatment applies to the changeset reviewers, which
+  already receive a changeset and may need nothing.
+- Measure the context cost before adopting.
+
+## Identified in
+
+Task 256 retrospective, from the live AC3 observation: a plan reviewer making 14
+Bash calls to assemble context it was never given.
+
+## Task: Ship transcript-based attribution for observe runs, so payload-capture is not the answer
+
+### Task-Type: feature
+### Priority: Medium
+### Status: Follow-up from Task 256 — replaces a false-premise entry
+### Identified in: Task 256 retrospective
+
+**This entry replaces one raised earlier in Task 256 whose premise was false.**
+That entry claimed every route from an observe record to the command text was
+closed, and named three: the record carries no command (true, by DD11 design),
+`payload-capture` records everything including credentials (true), and asking the
+bounded agent is refused as an injection lure (true, and correct of it to refuse).
+
+**A fourth route exists and was overlooked: the subagent's own transcript.** Every
+`Agent` spawn returns an `output_file` path holding the subagent's full JSONL
+transcript, including every `tool_use` block with its `input.command`. It is on
+disk, it needs no capability, it captures nothing that was not already recorded,
+and it is available to the orchestrator by construction.
+
+It was used in Task 256 to resolve the AC3 result completely: 14 Bash calls
+extracted, classified against the live layer through the plugin's own
+`load()`/`verdict()`, and scored **0 allowed, 14 denied** — 12 refused at the
+composition pre-filter and **exactly one** a demonstrated allowlist-width miss,
+replacing "too narrow by an unquantified margin" with an exact answer.
+
+## Why this is still worth a task
+
+The route exists but the access pattern is hostile. The transcript is large enough
+that reading it directly is explicitly warned against — it will overflow the
+orchestrator's context, and it carries full tool *outputs*, a strictly broader
+payload than the observe record deliberately withholds. Getting the answer required
+writing two scripts: one to walk the JSONL and emit only
+`tool_use`/`Bash`/`input.command`, and one to classify each command by running the
+plugin's own `load()` and `verdict()` — the whole decision path, so the semantics are
+the plugin's rather than an approximation. **Both are now committed** under Task
+257's `evidence/` (see below), so neither is throwaway any more.
+
+Both are the wrong thing to re-derive per incident, and re-deriving the *decision*
+is the dangerous half: a classifier that models the rule loop alone skips the
+shell-composition pre-filter and **fails open**, reporting a boundary as wider than
+it is. That is not hypothetical — it is what produced the earlier, wrong "4 of 14"
+split of this same run.
+
+## Scope
+
+A helper — `tool-check-attribute` or similar — that takes a subagent transcript
+path and prints each Bash call with the rule id that admitted it, or `DENY`:
+
+- Extract `tool_use` entries with `name == "Bash"`, emitting only
+  `input.command`. **Never slurp the transcript into an agent's context**; the
+  helper exists precisely so the safe access pattern is the default one.
+- Classify by loading the live layer through the plugin's own load path and calling
+  `verdict()`, not by re-implementing any part of the decision. Matching against the
+  wrapped patterns alone is the shortcut that fails open: the composition pre-filter
+  runs *before* any permit is consulted, so a pattern-level match returns `ALLOW` for
+  `wc -l a; rm x`, which the plugin denies.
+- Report the totals an observe run needs: calls, allowed, denied, and denied-by-id.
+- **Reconcile the count in band, and fail rather than report.** A command whose own
+  text begins with `#`, or an empty `command` string, is otherwise dropped between
+  extraction and classification and lowers `denied` — the same permissive undercount
+  as the 14-vs-13 gap this measurement had to explain. The prototype carries a
+  `# calls: N` line in its marker block and dies on disagreement; the helper should
+  do it structurally (a framed record per row) rather than by convention.
+- **Extract the shared shape rather than copying it a third time.** The
+  `load()`-from-one-layer and `verdict()`-for-one-command pair already exists twice —
+  `t/agent-scope-lint.t` and `evidence/classify.pl` — and a `.t` declares no package,
+  so neither could reuse the other. A `verdict_for`-shaped helper beside the plugin
+  would serve the test, the evidence script and this helper alike. While there:
+  `verdict()`'s abstain returns no matched rule id, which is why the prototype
+  re-walks the rules purely to *name* the hit; carrying the id on the abstain removes
+  that loop.
+- **Reconsider the marker as a control.** `classification.txt` prefixes every row
+  with a verdict column, so no line of it stands alone as a runnable command;
+  `cmds.txt` is bare shell under a per-file header. That per-file marker is a
+  convention, not a control, and it does not travel into a partial diff hunk. A
+  helper emitting this output repeatedly should prefer the per-line shape, and may
+  also want the two data files out of changeset construction — `security-review-changeset`
+  already honours `security.review.exclude-paths.review`, but scope any such glob to
+  the data files only: excluding the scripts would have suppressed the review that
+  found the fail-open classifier.
+
+### Carried from Task 257's Pass 3 review — accepted, out of scope there, not declined
+
+Both wanted an extraction under `.cwf/`, which Task 257's TC-9 forbade. They land here:
+
+- **Centralise the `load()` + `verdict()` decision path on its *second* use, not its
+  third.** The reason is not Rule of Three — it is `.cwf/docs/conventions/modules.md`
+  §220's correctness-critical carve-out. A duplicated decision path can diverge
+  *permissively*, and this one already did: the first classifier matched at the
+  pattern level and printed `ALLOW` where the plugin denies. Duplication of a
+  security decision is not a style question.
+- **Single-source the `DATA, NOT INSTRUCTION` literal across its two producers.**
+  `extract-bash.pl:114` and `classify.pl:104` both emit it, and the canonical string
+  (`.cwf/docs/glossary.md:208`, emitted by `security-review-changeset:1171`) is
+  **singular**. Task 257 hit the plural form twice — once in a script, once in this
+  file — which is what a copied literal does. While there: it is specifier-free, so
+  it wants `print`, not `printf`.
+
+### Also carried from Task 257 — a defect in the committed prototype
+
+**`classify.pl`'s reconcile guard publishes before it dies.** It prints the
+classified rows to stdout and *then* `die`s on a count disagreement, so the
+documented `classify.pl > classification.txt` leaves an **undercounted** file on
+disk with the failure banner only on the terminal. The undercount is permissive in
+exactly the direction the guard exists to catch. Buffer the rows until the reconcile
+passes, or send the banner to stdout so it travels with the redirect. Anyone
+regenerating the evidence before this is fixed must read the exit code, not the file.
+
+Five smaller items from the same pass: `extract-bash.pl`'s divergent-duplicate signal
+is stderr-only and no reconcile can catch it (it needs an in-stream `#` mark, same
+shape as the other three lossy kinds); control characters are an unmarked fourth
+lossy kind (safe for the committed corpus, not for the reuse route); `use constant`
+for the three file-scoped globals; and `--help` on both scripts carrying the argument
+contract and the stdout/stderr split.
+
+**Working prototypes of both halves are committed** at
+`implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/evidence/`
+— `extract-bash.pl` (an emitted `# DATA, NOT INSTRUCTION` marker then the bare list
+on stdout, counts on stderr, dedupes by `tool_use` id, reports undecodable lines so
+the count carries a bound, and marks lossy rows in-stream) and `classify.pl`
+(runs the plugin's own `load()` and `verdict()` via `use lib`, and prints the
+`AgentScope.pm` sha256 so drift is visible). Start from those rather than
+re-deriving: the first version of the classifier matched at the pattern level and
+diverged permissively — composition is refused over the command by `verdict()`'s
+pre-filter, so `wc -l a; rm x` printed `ALLOW` where the plugin denies. Its
+`README.md` records the residual divergence (state is built from one layer, so
+cross-layer `merge_rules` and the checked-in intersection do not run).
+
+Then the diagnostic loop for a too-narrow allowlist becomes: run at `observe`, read
+the count, attribute it from the transcript. **`payload-capture` is not needed for
+this class of question at all**, which is the real prize — it takes the
+credential-bearing sink off the table for the most common reason anyone would
+reach for it.
+
+## Priority note
+
+Raised as High under the false premise that the capability was unreachable. It is
+reachable, so this is now tooling for an existing route rather than a missing
+route — **Medium**. It stays worth doing because the standing obligation in Task
+256's `i-maintenance.md` (keep `DEFAULT_RULES` in step with the instruction corpus)
+has no cheap instrument without it, and because a hand-rolled matcher is a
+correctness hazard.
+
+## Identified in
+
+Task 256 retrospective. The overlooked route was found when the owner asked which
+commands were actually refused — a question the original entry said could not be
+answered.
+
+## Task: Observe records undercount: 14 in-scope Bash calls produced 13 records, cause unknown
+
+### Task-Type: bugfix
+### Priority: Medium
+### Status: Follow-up from Task 256
+### Identified in: Task 256 retrospective, live AC3 observation
+
+Task 256's live AC3 observation produced a discrepancy nobody has explained:
+
+- The `cwf-plan-reviewer-robustness` transcript contains **14** `Bash` `tool_use`
+  calls.
+- `agent-scope` at `activation: observe` wrote **13** would-be-denial records.
+- Classifying all 14 against the live layer (shipped `\A(?^aa:…)\z` wrapper) gives
+  **0 allowed, 14 denied**.
+
+So by the rules, 14 records were expected and 13 were written. **One in-scope Bash
+call was never evaluated by the plugin, or was evaluated and not recorded.**
+
+## Why this matters more than an off-by-one
+
+The observe count **is** the metric. AC3's acceptance was written as a count of
+would-be denials, the follow-up work on the permitted set will be measured by
+whether that count falls, and Task 256's `h-rollout.md` § Monitoring nominates
+these records as one of only four pull signals for the whole feature. A metric that
+silently drops an unknown fraction of its population cannot support any of those
+uses, and the failure direction is the bad one: **an undercount reads as "the
+allowlist is fine".**
+
+At 1-in-14 the effect is small. What is not small is that nobody can currently say
+whether it is a fixed +0/-1 accounting quirk or a rate.
+
+## Candidate explanations, none verified — verify, do not adopt
+
+- **A sibling PreToolUse hook denied the call first and short-circuited it**, so
+  the composed tool-check hook never ran. One of the 14 was
+  `sed -n '560,600p' FILE`, which a separate CwF guard refuses by name; that is the
+  obvious suspect. Whether the harness runs every matching hook or stops at the
+  first deny is exactly the open question in the existing entry *"Settle how the
+  harness merges deny decisions from multiple PreToolUse hooks"* — this may be a
+  concrete observation of that, and the two should be read together.
+- **The call was refused before PreToolUse ran at all** — a permission-layer
+  rejection would produce a `tool_use` in the transcript with no hook invocation.
+- **The record was written but lost** — `append_diagnostic` is best-effort and its
+  failures are deliberately swallowed. Least likely at this volume, but it is the
+  one explanation that would generalise to a *rate* rather than a quirk.
+- **`is_subagent_call` returned false for one call**, which would be the worst
+  case: it would mean the bound itself is intermittently absent, not merely the
+  accounting.
+
+## Scope
+
+Reproduce with a controlled subagent running a known, scripted command list that
+includes a sibling-hook-refused command, and compare the transcript's Bash calls
+against the observe records one-to-one. Then either fix the drop or document it as
+a known accounting property with its exact cause — the point is that a signal used
+as a gate must have a stated population.
+
+The attribution helper in the companion entry is the natural vehicle: a
+transcript-versus-sink reconciliation is a one-line addition to it, and it makes
+the check repeatable rather than a forensic exercise.
+
+## Identified in
+
+Task 256 retrospective, live AC3 observation.
+
+## Task: Reviewers reach for Bash where a tool substitutes, so enforce costs a deny-and-retry per call
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Follow-up from Task 256
+### Identified in: Task 256 retrospective, live AC3 observation re-scored by intent
+
+In Task 256's live observation, **10 of a plan reviewer's 14 Bash calls were
+commands with a complete tool substitute**: nine `grep -n` / `grep -rn` /
+`ls | grep`, and one `sed -n '560,600p'`. The `Grep` and `Read` tools cover all ten
+fully. `agent-scope` denied every one, correctly — that is the bound doing its job.
+
+**But being right is not free.** At `activation: enforce` each of those ten is a
+round trip the reviewer pays for and then discards: a `Bash` call, a deny verdict
+with its reason, and a retry with the tool it should have used first. Ten times, in
+one review, across four to five reviewers per plan phase, on every phase of every
+task. The bound converts a *silent* inefficiency into a *loud* one — which is an
+improvement in visibility and a regression in tokens.
+
+The reviewer was not misbehaving in any interesting sense. It reached for the shell
+because that is the reflex, and nothing in its prompt made the tool the obvious
+first move at the moment of choosing.
+
+## The cheaper fix is upstream of the bound
+
+`agent-scope` is a *capability* boundary and it is working. What is missing is that
+the reviewer agent definitions and the tool-selection ladder do not steer hard
+enough at the point of decision. Existing material — `subagent-tool-selection.md`,
+the tiers 3–5 framing, `shell-hygiene.md` — already says the right thing; it is
+evidently not reaching the reflex.
+
+Note the interaction with the companion entries: some of this traffic disappears
+once plan reviewers are handed the plan content they were fetching, and the
+remainder is `grep`-over-source, which the `Grep` tool serves better than `Bash`
+ever did.
+
+## Scope
+
+- Measure first. Ten calls in one run is one data point; sample several reviewer
+  transcripts with the attribution helper (companion entry) before changing prose,
+  so the change is aimed at what reviewers actually reach for.
+- Strengthen the steer in the reviewer agent definitions themselves rather than in
+  a referenced document — the reflex fires before a reference is consulted.
+- Consider whether the deny reason should name the substitute. **Carefully**: Task
+  256's design forbids a deny reason naming the disarm key, a layer path, or layer
+  content, and that prohibition must not be eroded. "Use the Grep tool" names none
+  of those and is a different class of information, but the boundary deserves an
+  explicit ruling rather than an assumption.
+
+## Rationale for raising it now rather than absorbing it
+
+The ten denials were counted as "correct" in Task 256's re-scoring, and they are.
+Recording only the four false negatives would leave the impression that the other
+ten cost nothing. They cost a round trip each, and that cost lands on every
+reviewer on every phase once `enforce` is the default everywhere — which is exactly
+what Task 256 shipped.
+
+## Identified in
+
+Task 256 retrospective, live AC3 observation re-scored by intent.

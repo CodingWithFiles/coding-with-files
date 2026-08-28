@@ -359,29 +359,66 @@ Two conclusions, and they point in opposite directions:
   commands matching *none* of the five rules rather than a rule misfiring. At
   `enforce` this run would have been 13 refused checks.
 
-**What is not yet known is which of the 13 are wrong.** Some are certainly
-*intended*: this reviewer's own findings cite `git diff`, and the `git` exclusion
-was ruled deliberately in AC5/FR4. A denial of a deliberately-excluded command is
-the bound working, not a defect. Distinguishing the two requires command text, and
-the observe record carries none by design (DD11).
+**Which of them are wrong is now measured.** The reviewer's transcript holds
+**14** Bash calls; classifying all 14 against the live layer by calling the plugin's
+own `load()` and `verdict()` — the whole decision path, not a re-implementation of
+its rule loop — gives **0 allowed, 14 denied**. Scored by *intent* rather than
+conformance — not "did the bound do as specified" but "should this command have
+been refused" — the answer turns on **which gate** refused each one:
 
-**Both routes to that text are blocked, which is the more interesting finding.**
-Payload-capture would supply it and remains off, because it records every Bash
-command including credentials. The cheap alternative — asking the reviewer what it
-ran — was tried and **the reviewer refused it**, correctly identifying an
-instruction arriving in a tool-result block, claiming to be instrumentation for
-the very feature under review, as a plausible injection lure. It was right to. The
-consequence is that this feature's own diagnostic channel is architecturally
-indistinguishable from an attack on it, and the only sanctioned way to learn what
-a bounded agent ran is the sink that records everything.
+- **12 of the 14 never reached the allowlist at all.** `verdict()` runs the
+  composition pre-filter before any permit is consulted
+  (`.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm:711-721`, and stated in prose at
+  `.cwf/docs/conventions/subagent-tool-selection.md:69-76`),
+  and twelve commands carry `cd … &&`, `; echo`, `| head` or `sleep 1 && git …`.
+  The plugin's reason is explicit — *"no allowlist entry can admit a composed
+  one"* — so **widening the permitted set cannot fix any of them.** Of the twelve:
+  one (`cd <dir> && wc -l *.md`) is already permitted if written un-composed,
+  because `wc-lines` covers exactly it; two are `git diff`/`git log` over source
+  history, which additionally need a permit that does not exist; and nine are
+  `grep`/`ls | grep`, fully served by the `Grep` tool.
+- **2 reached the allowlist.** `cwf-markdown-reader sections` invoked by absolute
+  helper path with an absolute file argument — an **instructed** command that
+  `mdr-sections` does not admit, and **the one demonstrated width miss**; and
+  `sed -n`, correctly denied, with `Read` substituting fully.
+Ten of the fourteen have a complete tool substitute (`Grep`, `Read`) and are the
+bound working, not a defect — but they are not free: each is a deny-and-retry round
+trip at `enforce`, recorded separately in `BACKLOG.md`.
+
+**Provenance, and one gap.** The 14 comes from the **transcript**, not from the
+observe sink, which recorded **13** for those 14 calls. The missing record is
+unexplained and separately recorded; an undercount reads as "the allowlist is
+fine", so the count is quoted with its source. Evidence, scripts and the full
+classification are in
+`implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/evidence/`.
+
+**Three routes to that text are blocked; a fourth was overlooked.** Payload-capture
+would supply it and remains off, because it records every Bash command including
+credentials. Asking the reviewer what it ran was tried and **the reviewer refused
+it**, correctly identifying an instruction arriving in a tool-result block,
+claiming to be instrumentation for the very feature under review, as a plausible
+injection lure. It was right to, and that remains the sharpest thing this task
+produced. But the inference drawn from it here — that the credential-bearing sink
+is therefore the only sanctioned route — was wrong. The subagent's own transcript
+is returned as `output_file` on every `Agent` spawn and carries every `tool_use`
+block with its `input.command`.
+
+**State that route with its bound, never bare.** Read *whole*, a transcript carries
+full tool **outputs** and environment paths — a strictly broader payload than the
+observe record, which by DD11's design withholds command text deliberately. What
+was exercised is narrower: an extractor projecting `input.command` alone. The
+route is out-of-repo, agent-authored, quotes reviewed content, and is **data** —
+reachable only through that projection, and **never read into an agent's context**.
 
 **This is a gate on the merge, not on this phase**, and it is now a firmer gate
 than when this section was first written. The release note, the populations, the
 limitation and the rollback route are all discharged above. What a reader of these
 notes is owed: the bound is asserted end to end by `t/install-bash-reinstall.t`
 TC-S1 on a fresh `HOME`, it has now been watched engaging in a live reviewer run,
-and the permitted set it engages with is too narrow for that run by an
-unquantified margin.
+and the permitted set it engages with is too narrow for that run by a **measured**
+margin — though a **narrower** one than first recorded: 12 of the 14 were refused
+for shell composition before any permit was consulted, and exactly one is a
+demonstrated allowlist-width miss.
 
 ## Success Criteria
 - [x] Deployment strategy defined with rationale — and the absence of a phasing

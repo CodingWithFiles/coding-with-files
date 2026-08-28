@@ -1,0 +1,30 @@
+{
+   "activation" : "observe",
+   "rules" : [
+      {
+         "guidance" : "cwf-markdown-reader sections FILE — lists a markdown file's headings. Read-only: the helper opens FILE for reading and writes only to stdout.",
+         "id" : "mdr-sections",
+         "regex" : "\\.cwf/scripts/command-helpers/cwf-markdown-reader sections [^- \\t\\n\\r][^ \\t\\n\\r]*+(?: [^- \\t\\n\\r][^ \\t\\n\\r]*+)*+"
+      },
+      {
+         "guidance" : "cwf-markdown-reader section 'Heading' FILE — prints one section. Read-only: same helper, stdout only.",
+         "id" : "mdr-section-sq",
+         "regex" : "\\.cwf/scripts/command-helpers/cwf-markdown-reader section '[^'\\n\\r]*+' [^- \\t\\n\\r][^ \\t\\n\\r]*+(?: [^- \\t\\n\\r][^ \\t\\n\\r]*+)*+"
+      },
+      {
+         "guidance" : "cwf-markdown-reader section \"Heading\" FILE — the double-quoted branch of the same invocation.",
+         "id" : "mdr-section-dq",
+         "regex" : "\\.cwf/scripts/command-helpers/cwf-markdown-reader section \"[^\"\\n\\r]*+\" [^- \\t\\n\\r][^ \\t\\n\\r]*+(?: [^- \\t\\n\\r][^ \\t\\n\\r]*+)*+"
+      },
+      {
+         "guidance" : "cwf-markdown-reader frontmatter FILE — prints a file's YAML frontmatter. Read-only: same helper, stdout only.",
+         "id" : "mdr-frontmatter",
+         "regex" : "\\.cwf/scripts/command-helpers/cwf-markdown-reader frontmatter [^- \\t\\n\\r][^ \\t\\n\\r]*+(?: [^- \\t\\n\\r][^ \\t\\n\\r]*+)*+"
+      },
+      {
+         "guidance" : "wc -l FILE — line count of a file, the instructed way to size a target before reading part of it.",
+         "id" : "wc-lines",
+         "regex" : "wc -l [^- \\t\\n\\r][^ \\t\\n\\r]*+(?: [^- \\t\\n\\r][^ \\t\\n\\r]*+)*+"
+      }
+   ]
+}

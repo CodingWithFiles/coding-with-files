@@ -363,6 +363,21 @@ change:
   are deliberate exclusions (the reviewer cited `git diff`, excluded under
   AC5/FR4), and the observe record carries no command text by design.
 
+**Addendum (Task 257): "how many are wrong is unknown" was answered, and the row
+above is left standing wrong on purpose.** The clause about the observe record is
+true — it carries no command text. The inference drawn from it, that the count could
+therefore not be resolved, is not. The reviewer's own transcript holds the commands
+under `input.command` — reachable **only through a projection of that one field, and
+never by reading a transcript into an agent's context**, since read whole it carries
+full tool *outputs* too, a strictly broader payload than the observe record
+deliberately withholds. Task 257 classified all fourteen through the plugin's
+`load()`/`verdict()`: **14 calls, 0 allowed, 14 denied — 12 refused at the
+shell-composition pre-filter before any permit was consulted, and exactly one a
+demonstrated allowlist-width miss.** The observe sink recorded 13 for those 14
+calls; the missing record is unexplained and separately backlogged. Scripts and
+full classification: Task 257's `evidence/`. Full account: `j-retrospective.md`
+§ Addendum (Task 257).
+
 The verdicts recorded above stand as written for this phase; `h-` § Outstanding
 Gate and `j-` carry the live result and what follows from it.
 
