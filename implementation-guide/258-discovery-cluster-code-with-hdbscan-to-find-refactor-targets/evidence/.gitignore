@@ -1,0 +1,3 @@
+# test-sweep.py imports report.py to exercise the fence sweep directly, so running the
+# tests leaves a bytecode cache here. It is a build artefact of the test, not evidence.
+__pycache__/
