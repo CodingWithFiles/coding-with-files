@@ -326,6 +326,32 @@ its own per-line logic against fixed fence behaviour. No cross-product.
 | 3 × `ContextInheritance` (+ the two script copies) | gain fence awareness they never had; the copies stop being copies |
 | `security-review-classify` | **carved out**, unchanged, reason recorded beside it |
 
+### Independently corroborated (2026-08-29, Task 258 clustering)
+Task 258 clustered every Perl sub in the repository with HDBSCAN over
+all-MiniLM-L6-v2 embeddings, with no knowledge of this entry, and recovered two of the
+rows above as distinct high-ranking clusters:
+
+- **The `ContextInheritance` row.** `extract_headers` / `calculate_boundaries` clustered
+  with their `context-inheritance-v2.0` and `-v2.1` copies (11 units, 5 files, mean
+  cosine 0.712) — the same three-way copy this entry's table names, found from the
+  duplication side rather than the fence-rule side.
+- **The `TaskState` row.** `has_section` / `find_field_line` clustered with
+  `TaskState.pm`'s `review_complete`, `_task_reference_set`,
+  `_task_reference_key_scan` and `_task_reference_insert_point` (24 units, 3 files) —
+  i.e. the measurement agrees that the `MarkdownParser` pair and the `TaskState`
+  scanners are the same function, which is precisely the Layer 2 claim above.
+
+The `security-review-classify` carve-out did **not** cluster with them, which is the
+result the carve-out predicts. Recorded because the two analyses were independent: this
+entry was derived by reading the code, the clustering by embedding it, and they agree on
+the scope. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+The clustering also raised a *sibling* of this defect that this entry does not cover:
+`CWF::TaskState::status_percent` and `CWF::WorkflowFiles::status_to_percent` are the
+same lookup with divergent case handling — see the separate bugfix entry. Same file,
+different subject; do not fold it in here.
+
 ## Task: Fresh-session exec-review-redaction spike and gated --dir retirement
 
 ### Task-Type: discovery
@@ -722,15 +748,6 @@ The `[[feedback_no_echo_exit]]` memory entry exists, but the bash-habit leak sti
 ### Identified in: Task 132 g-testing-exec.md and j-retrospective.md
 
 Task 132 used a file-wide `grep -cE '^\*\*[A-Z][\w\- ]*\*\*:' BACKLOG.md CHANGELOG.md` as one of two AC4 gates ("legacy `**Field**:` metadata is gone"). After migration the grep returns 3 + 134 hits — *all in body content* (e.g. `**Create**:` followed by a bullet list). Validators correctly do not classify these as metadata, and the semantic gate (`backlog-manager validate` clean + round-trip byte-identical) holds. The grep is a coarse syntactic proxy. Replace with either (a) a parser-driven gate that walks the tree and asserts no metadata-position `**Field**:` survived, or (b) a tighter regex that only matches the first non-blank lines after a `## ` heading. (a) is the cleaner option since the parser already exists. Optional — there is no functional gap.
-
-## Task: Lift backlog-manager test scaffolding to `CWFTest::Fixtures`
-
-### Task-Type: chore
-### Priority: Low
-### Status: Follow-up from Task 132
-### Identified in: Task 132 `/simplify` deferred work
-
-`t/backlog-tree-parse.t`, `t/backlog-tree-validate.t`, `t/backlog-tree-mutators.t`, `t/backlog-roundtrip-live.t` all duplicate the same `write_tmp` / `parse_and_validate_*` / `has_rule` / `get_rule` helpers. Lift these into `t/lib/CWFTest/Fixtures.pm` (or extend the existing test-support module if one is added later). Cost is small; payoff is single-source-of-truth for the most reused test idiom. Deferred from Task 132's `/simplify` pass because it's wider scope than the simplify pass warranted.
 
 ## Task: Adopt CWF::Options for backlog-manager argument parsing
 
@@ -1338,6 +1355,22 @@ Move version detection per-task rather than per-process. Define a small interfac
 ### Scope note
 Significant refactor touching the status-aggregation core. Workaround exists (task-specific queries via `/cwf-status <num>`); the gap is only the workflow-overview path. Detailed dispatch-table and Perl code design belongs in the eventual task's c-design / d-implementation phases, not in BACKLOG.
 
+### Update (2026-08-29, from Task 258 clustering)
+This entry is **one instance of a pattern**, and the pattern now has its own entry:
+"Versioned command-helpers duplicate their Core module: template-copier,
+status-aggregator and context-inheritance all carry three implementations". All three
+families have the identical Core-plus-two-copies shape, so a dispatch design built for
+`status-aggregator` alone will be rebuilt twice.
+
+**These two entries are not duplicates and neither retires the other.** This one carries
+a correctness bug — TC-F11, per-process rather than per-task version detection, which
+makes `--workflow` wrong on a mixed-version corpus — that is independent of the code
+duplication. Taking the pattern entry does not fix TC-F11; taking this one does not fix
+the other two families. Sequence them: this entry establishes the dispatch shape, the
+pattern entry applies it. Whoever takes the second should confirm the first's interface
+survived contact with `template-copier`'s and `context-inheritance`'s needs before
+generalising it.
+
 ## Task: Audit CWF Skills for Hardcoded Data
 
 ### Task-Type: chore
@@ -1643,6 +1676,12 @@ Worth promoting the primitive into a small `CWF::TaskDir` module exposing a sing
 Out of scope for Task 147 — the new scan was intentionally factored only within `Backlog.pm` to avoid scope creep on the user-facing fix.
 
 **Update (Task 235)**: partially advanced. `CWF::TaskContextInference::_enumerate_all_tasks` was promoted into `CWF::TaskPath::enumerate_tasks` (one scanner consolidated; its two callers retargeted). Still outstanding: `CWF::Backlog::_scan_task_dirs`, the top-level `implementation-guide/*-*-*` loops in `find_siblings`/`find_first_free`, and `status-aggregator-v2.{0,1}`'s own `*-*-*` scans. Item remains open.
+
+**Update (2026-08-29, from Task 258 clustering)**: the outstanding half is wider than the two loops named above. HDBSCAN clustering over all-MiniLM-L6-v2 embeddings put **twelve `TaskPath.pm` subs in a single cluster** (12 units, 1 file, mean cosine 0.756) — `build_glob:96`, `resolve_num:117`, `resolve_path:195`, `enumerate_tasks:227`, `resolve_any:272`, `find_parent:543`, `find_children:561`, `find_siblings:599`, `find_ancestors:635`, `find_descendants:655`, `next_task_num:767`, `find_first_free:828`. So `enumerate_tasks` landing in `TaskPath` consolidated one scanner into a module that already contained eleven near-relatives of it; the drift surface moved rather than shrank. (Line numbers are `sub` lines, verified 2026-08-29 against the tree. Task 258's report gives *unit-start* lines, which sit above the `sub` by the height of the leading comment block; the names are the anchor, the numbers are supporting detail.)
+
+That changes the target. The original proposal — lift the primitive into a new `CWF::TaskDir` — should be re-read as: `TaskPath.pm` **is** that module, and the work is internal to it (one scan/resolve core, the eleven others as thin callers) before `CWF::Backlog::_scan_task_dirs` and the `status-aggregator` scans are pointed at it. Note the single-file shape is why this ranked low (score 12.465): the ranking's `log(1 + distinct_files)` term deliberately demotes within-file repetition, so the score understates this one.
+
+Evidence: `implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`. Related: "Sweep for `glob()` directory enumeration (csh word-splitting class)" and "CWF fails to resolve tasks under a repo path containing whitespace" both touch this same resolver family — whichever is taken first should not re-derive the scan.
 
 ## Task: Plan-review or impl-plan should grep existing tests for contract-message strings being changed
 
@@ -5365,32 +5404,6 @@ home would collapse both into one implementation of the `-z` idiom
 Identified by the improvements reviewer in Task 248's implementation-exec MAP (findings 2,
 3 and 4).
 
-## Task: Promote the temp-git-repo fixture builder into CWFTest::Fixtures
-
-### Task-Type: chore
-### Priority: Medium
-
-`t/lib/CWFTest/Fixtures.pm` already exists as the suite's shared fixture module and
-exports `create_git_repo($base_dir)`; roughly fifteen tests pull it in via
-`use lib "$FindBin::Bin/lib"`. Two validator tests bypass it and hand-roll their own
-temp-git-repo builder:
-
-- `t/validate-template-refs.t:27-41` — `git_fixture(%files)`
-- `t/validate-section-refs.t` — `git_fixture(files => …, reader => …)` plus `_write`
-
-That makes three builders for one job. The Task 248 one is a **superset** of the other
-two — it takes a `{ relpath => content }` hashref and optionally plants an executable at a
-named path — so it is the natural shape to promote into `CWFTest::Fixtures`. Doing so
-removes ~25 lines from the newest test and gives the next validator test a builder to
-call rather than copy.
-
-The planted-executable half is the part worth preserving deliberately: it is what let
-Task 248 test reader-failure modes **without** adding a test-only injection knob to
-`validate($git_root)`, keeping that signature identical to its nine siblings. Any shared
-version should keep that property rather than reintroduce a seam.
-
-Identified by the improvements reviewer in Task 248's implementation-exec MAP (finding 5).
-
 ## Task: Section-citation checker does not scan skills in an adopter repository
 
 ### Task-Type: bugfix
@@ -7705,40 +7718,71 @@ what Task 256 shipped.
 
 Task 256 retrospective, live AC3 observation re-scored by intent.
 
-## Task: Versioned command-helpers duplicate their Core module: template-copier and status-aggregator both carry three implementations
+## Task: Versioned command-helpers duplicate their Core module: template-copier, status-aggregator and context-inheritance all carry three implementations
 
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 258
 
-Both versioned command-helper families carry a full implementation in every version
+Every versioned command-helper family carries a full implementation in each version
 *and* a Core module, rather than the versioned files being thin trampolines over one
 implementation:
 
 - `CWF::TemplateCopier::Core` (273 lines) alongside `template-copier-v2.0` (399) and
-  `template-copier-v2.1` (577) — `copy_templates` exists in all three.
+  `template-copier-v2.1` (577) — `copy_templates`, `substitute_variables` and
+  `compute_variables` all exist in all three.
 - `CWF::StatusAggregator::Core` (125 lines) alongside `status-aggregator-v2.0` (409)
-  and `status-aggregator-v2.1` (432) — `get_workflow_status` exists in all three.
+  and `status-aggregator-v2.1` (432) — `get_workflow_status` and `aggregate` /
+  `calculate_progress` exist in all three.
+- `CWF::ContextInheritance::Core` alongside `context-inheritance-v2.0` and
+  `-v2.1` — `extract_headers` and `calculate_boundaries` exist in all three.
 
-That is roughly 1,800 lines carrying two logical helpers. A fix applied to one version
-does not reach the other, and neither necessarily reaches Core.
+A fix applied to one version does not reach the other, and neither necessarily reaches
+Core.
+
+**Update (2026-08-29): the third family, and the cost is not hypothetical.** The
+original entry named two families because Task 258's report stopped at its twelve
+highest-scoring clusters. Re-ranking the same run with test-only clusters filtered
+showed `context-inheritance` has the identical shape, and that **five of the ten
+highest-scoring non-test clusters in the repository are this one defect**:
+`substitute_variables` (3 units / 3 files, mean cosine 0.942, shingle Jaccard **0.841** —
+near-literal copies), `compute_variables` (0.944 / 0.714), `atomic_write_text` /
+`copy_templates` (0.858 / 0.428), `extract_headers` / `calculate_boundaries`, and
+`aggregate` / `calculate_progress` (0.867 / 0.436). It accounts for roughly half of all
+non-test duplication the clustering could measure.
+
+The `context-inheritance` copies already have a **known live defect** that the
+duplication is why nobody fixed once: the entry "`CWF::MarkdownParser` mis-parses nested
+fences" records `Core.pm:40,79` as having *no fence awareness at all*, "copy-pasted into
+`context-inheritance-v2.0:89,116` and `v2.1:93,120`" — three sites, one bug, and its
+per-scanner disposition table already says "the copies stop being copies". That is this
+entry's fix, arrived at from the other direction.
 
 **How it was found.** Task 258 clustered every Perl sub in the repository with HDBSCAN
-over all-MiniLM-L6-v2 embeddings. Both families surfaced as high-ranking cross-file
-clusters: `atomic_write_text`/`copy_templates` at rank 12 (4 units, 4 files, mean
-cosine 0.858) and `get_workflow_status` at rank 10 (7 units, 6 files, mean cosine
-0.787). Evidence:
-`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+over all-MiniLM-L6-v2 embeddings. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`
+(top twelve overall); the non-test re-ranking is reproducible from the committed
+`evidence/report.py` by filtering `t/` members out of `rank()`'s output.
 
 **Relationship to existing entries.** "Implement Interface-Based Version Dispatch for
-status-aggregator" covers the status-aggregator half. This entry exists because the
-clustering shows template-copier has the identical shape, so the dispatch question is a
-pattern across the versioned-helper mechanism rather than one helper's problem — and
-fixing only one leaves the other as the live counter-example.
+status-aggregator" covers the status-aggregator half and additionally carries a real
+correctness bug (TC-F11, mixed-version dispatch) that is *not* duplication — it is not
+subsumed by this entry and must not be retired against it. This entry is the pattern:
+the dispatch question belongs to the versioned-helper mechanism, not to one helper, and
+fixing one family leaves the others as live counter-examples.
 
 **Not in scope here**: which version becomes canonical, or whether the version-router
 mechanism should survive at all. This entry records the duplication and its measured
 extent.
+
+**But settle that question before doing the trampoline work, because it can invalidate
+it.** If the router does not survive — and a mechanism whose interface has one real
+implementation is a candidate for inlining rather than generalising — then thinning the
+versioned files into trampolines over a Core module is work paid for and then discarded.
+The deferral above is deliberate; the sequencing is the part that is easy to get wrong.
+The sibling status-aggregator entry states the same discipline from the other side:
+confirm the first interface survived contact with a second consumer before generalising
+it.
 
 ## Task: Convention Applies-to globs fail the superset test: tmp-paths.md withheld itself from the changeset that then violated it
 
@@ -7776,3 +7820,852 @@ happened to satisfy both). The general question — whether `Applies-to` globs s
 audited against the superset test across every convention, rather than fixed one at a
 time as each is found by the defect it failed to prevent — is the larger part of this
 entry.
+
+## Task: Ten Validate modules each hand-roll the same violation-hashref constructor
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 258 (named at rank 3 in that task's report; no entry was filed for it at the time — recorded 2026-08-29)
+
+Every `CWF::Validate::*` module builds the same six-key violation hashref
+(`category`, `file`, `field`, `actual`, `expected`, `fix`), and every one of them
+carries its own constructor for it. Ten modules, twelve construction sites, one
+shape:
+
+- **Eight generic constructors**, byte-identical bar the `category` string literal:
+  `Config.pm:335`, `Consistency.pm:166`, `PerlConventions.pm:232`,
+  `SectionRefs.pm:348`, `Security.pm:337`, `TemplateRefs.pm:171`,
+  `Workflow.pm:97` (all named `_violation`), and `Templates.pm:72` (named `_v`,
+  same signature, reformatted onto fewer lines).
+- **Four specialised constructors** that hardcode the non-category fields as well:
+  `Agents.pm:95` (`_v`), and `Hooks.pm:156,251,260` (`_scope_violation`,
+  `_command_violation`, `_parse_violation`).
+
+Twelve definitions in total, all verified present at the lines above (2026-08-29).
+`report.md` records this cluster at **rank 3** of the Perl corpus — it was named by
+Task 258's report and simply never filed as an entry; it did not fall below that
+report's rank-12 cut. The report's member list covers the eight generic
+constructors; the generic-versus-specialised split, the `Hooks.pm` trio and the
+implicit-contract argument below are what this entry adds to it.
+
+The eight generic ones differ *only* in one string. They should be one exported
+constructor taking the category, or a small role/base the ten modules consume.
+
+**Why it matters beyond line count.** The hashref is a contract — `cwf-manage
+validate` and `fix-security` both consume these keys, and the aggregation path
+reads them positionally by name. Adding a key (a severity, a rule id, a
+machine-readable fix action) currently means editing twelve sites and hoping
+none was missed; nothing in the tree asserts the shape. The duplication is what
+makes the contract implicit.
+
+**Not simply "collapse all twelve".** The four specialised constructors in
+`Agents.pm` and `Hooks.pm` encode a fixed message for a single check and are
+arguably fine as they are; they would become callers of the shared constructor
+rather than disappear. The eight generic ones are the actual target.
+
+**How it was found.** Task 258 clustered every Perl sub in the repository with
+HDBSCAN over all-MiniLM-L6-v2 embeddings. `_violation` was the **highest-scoring
+non-test cluster in the corpus** — 8 units across 8 files, score 167.750, mean
+cosine 0.860, shingle Jaccard 0.763 — and the only one in the top ten with no
+test member at all. It was not recorded at the time because the task's own report
+stopped at the twelve highest-scoring clusters overall, where test scaffolding
+crowded it out. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: Six SHA-256 helpers for one job, and the verifier/producer carve-out is undecided
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence)
+
+Seven independent SHA-256 helpers exist for one job, four of them in production
+code:
+
+- `CWF::ArtefactHelpers::compute_file_sha256:125` — open `<:raw`, slurp,
+  `sha256_hex`, return `''` on open failure.
+- `CWF::Validate::Security::_sha256:193` — **byte-identical to the above** bar the
+  sub name.
+- `cwf-apply-artefacts:639` `_sha` — `require Digest::SHA` at call time, hashes a
+  content scalar rather than a path (a different signature for the same
+  primitive).
+- `cwf-manage:315` `compute_install_manifest_sha` — open `<:raw`, slurp,
+  `sha256_hex`, and **the sharpest instance of the hazard below**: it returns `''`
+  for a missing file *and* `''` for an open failure, so the two are
+  indistinguishable from each other and from a file that legitimately hashes to
+  `sha256_hex('')`.
+- `t/cwf-apply-artefacts.t:43` `sha`, `t/cwf-manage-section-refs-guard.t:98`
+  `sha_of`, `t/validate-security.t:24` `file_sha256`.
+
+(A weaker seventh case, content-taking like `_sha`: `pretooluse-bash-tool-check:281`
+`command_hash`.)
+
+**The deliberate carve-out has to be decided, not assumed.** This is integrity
+verification: `Validate::Security::_sha256` is the *verifier* for
+`script-hashes.json`, and implementation diversity at a verifier/producer
+boundary is a property worth keeping, not an accident to tidy away. The
+established precedent is `security-review-classify`'s fence scanner in "`CWF::MarkdownParser`
+mis-parses nested fences", which stays separate with the reason recorded beside
+it. Whoever takes this must decide explicitly whether `Validate::Security` shares
+the lifted helper or keeps its own with a recorded rationale — and if it shares,
+say why the shared-fate risk is acceptable here when it was not there.
+
+The uncontroversial half is the rest: the three test copies and
+`cwf-apply-artefacts`. A lifted `compute_file_sha256` already exists in
+`ArtefactHelpers`; the tests and `cwf-apply-artefacts` should call it, with
+`cwf-apply-artefacts` keeping a content-taking variant if it genuinely needs one.
+
+**The `open`-returns-`''` contract is a latent hazard in its own right.** A file
+that cannot be read hashes to the empty string, which is a *valid* hash value, so
+an unreadable file and a file whose content hashes to `sha256_hex('')` are
+indistinguishable to the caller. Whatever shape this consolidates into should
+return undef or die, not `''`.
+
+**How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
+embeddings: `compute_file_sha256` at rank 19, 6 units across 6 files, mean cosine
+0.795. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: CWF::Common has run_quiet but no run_capture, so five git-capture helpers exist with four contracts
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence)
+
+`CWF::Common` exports `run_quiet` — fork, list-form `exec`, `POSIX::_exit` in the
+failed-exec child, **stdout and stderr discarded**. There is no capturing
+sibling. Every caller that needs git's *output* therefore rolled its own, and
+six now exist in production code with no two contracts alike:
+
+| Site | Sub | Process shape | On failure | Returns |
+|------|-----|---------------|-----------|---------|
+| `cwf-detect-merges:41` | `capture_git` | fork + `exec` | `('', -1)` | `($string, $?)` — raw, unshifted |
+| `cwf-manage:78` | `git_capture` | fork + `exec` | `die_msg` | `(\@lines, $? >> 8)` — chomped |
+| `security-review-changeset:731` | `capture_git` | LIST-form `open '-|'` | `warn` + `exit 1` | `$string` |
+| `security-review-changeset:760` | `capture_git_soft` | LIST-form `open '-|'` | `('', 0)` | `($out, 1)` / `('', 0)` — success as a boolean |
+| `plan-mechanical-check:391` | `capture_git_z` | LIST-form `open '-|'` | `warn` + `(undef, -1)` | `($blob, $? >> 8)` |
+| `alignment-resolve:610` | `capture_git` | LIST-form `open '-\|'` | `('', -1)` | `($out, $? == 0 ? 0 : (($? >> 8) \|\| 1))` |
+
+Five failure contracts (silent sentinel / die / exit 1 / warn-and-sentinel /
+coerce-to-1), five return shapes, and an exit-code convention split (`$?` raw vs
+`$? >> 8` vs a success boolean vs `($? >> 8) || 1`). A caller moving between them
+cannot reason about any of it from the name — and two of the six are in the *same
+file* with different contracts.
+
+`alignment-resolve:610` is the sharpest of the set: `(($? >> 8) || 1)` coerces a
+non-zero `$?` whose high byte is zero — a signal death — into a plain `1`, so a
+killed child is indistinguishable from an ordinary failure. No other member does
+this. A refactor that converts "the five" named before it was found leaves it
+behind, which is why the count matters as much as the analysis.
+
+In fairness to that site, it is also **the only member that documents its own
+contract**: `alignment-resolve:607-609` records both the list-form reasoning and the
+non-fatal intent ("every caller here treats a failure as 'disable filtering', not as an
+abort"). So "a caller cannot reason about any of it from the name" holds for the other
+five and not for this one — and the comment it carries is a fair model for what the
+consolidated helper should state.
+
+**Name the safety property correctly, because the obvious label is the wrong one.**
+`open(my $fh, '-|', 'git', @args)` is safe because it is the **LIST form** — four or
+more arguments, with the command and its arguments passed as separate list elements so
+no shell is involved. It is *not* safe because it is "3-arg": a literal three-argument
+`open my $fh, '-|', $cmd` hands `$cmd` **to the shell**, which is the injection case.
+An earlier revision of this entry labelled these rows "3-arg", which names the argument
+count that marks the unsafe form as though it were the guarantee. That is the same
+defect shape the entry three positions below files against
+`.claude/skills/cwf-backlog-manager/SKILL.md:20` — a checkable criterion that is not the
+property providing the safety — and it must not be committed here while being filed
+there. Corrected 2026-08-29.
+
+**For whoever builds a detector**: match the three-argument piped `open` **structurally**
+— by argument count — not by looking for shell metacharacters in the command string.
+Whether a shell is actually reached is decided by runtime data a static detector cannot
+see, so a metacharacter-triggered detector reports clean on exactly the call sites whose
+payload is user-supplied, which are the ones that matter.
+
+**Three of them are missing a discipline the other two have.** The list-form
+`open '-|'` sites have no explicit child branch — so they never perform the
+child-side `open STDERR, '>', '/dev/null'` that `cwf-detect-merges` and
+`cwf-manage` do (git's stderr lands on the helper's own stderr, and in
+`security-review-changeset`'s case into the review capture), and it cannot apply
+the Task-159 `POSIX::_exit` discipline that `CWF::Common`'s comment on `run_quiet`
+records the reason for.
+
+**Proposed shape**: `run_capture(@cmd) -> ($output, $exit)` in `CWF::Common`,
+sharing `run_quiet`'s fork/`exec`/`POSIX::_exit` body and differing only in what
+it does with the child's handles, with the NUL-delimited, line-split and
+soft-failure forms as thin callers rather than separate implementations.
+`docs/conventions/git-path-output.md` already mandates `git … -z` for path
+output, so the `-z` variant is the one with a convention behind it. Each caller's
+*failure policy* stays at the call site — that is the part that legitimately
+differs; the process handling is what should not.
+
+**Also in the corpus**: `implementation-guide/258-.../evidence/Corpus.pm:104`
+`run_capture` — Task 258's own throwaway pipeline, now committed and therefore a
+sixth member of this cluster on any future run. Not a refactoring target; noted
+so a later reader does not chase it.
+
+**How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
+embeddings: 8 units across 7 files, mean cosine 0.812, only two of them tests.
+Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: status_percent and status_to_percent disagree on case handling; one silently reports 0%
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 258 (recorded 2026-08-29; cluster surfaced the pair, divergence found by reading the source)
+
+Two modules implement the same status-string-to-percentage lookup, and they do
+**not** agree:
+
+- `CWF::TaskState::status_percent:191` — exact-match, then a case-insensitive
+  scan over every key of the status map (`lc($key) eq lc($status)`), then `0`.
+- `CWF::WorkflowFiles::status_to_percent:121` — exact-match, then a single lookup
+  of the **lowercased status as a literal key** (`exists $_status_map_cache->{$lower}`),
+  then `0`.
+
+The second is not a case-insensitive match; it only succeeds when the map itself
+happens to contain a lowercase key. The configured `workflow.status-values` in
+`cwf-project.json` are capitalised (`Finished`, `In Progress`, …), so for any
+input whose case does not already match:
+
+- `status_percent('finished')` → the configured percentage.
+- `status_to_percent('finished')` → **0**, indistinguishable from an unknown
+  status.
+
+Both then fall through to a bare `return 0`, so neither can tell a caller "0%" from
+"I did not recognise that". Any status aggregation reading through
+`WorkflowFiles` silently under-reports a case-variant status as no progress.
+
+The two also duplicate the config-load-and-cache preamble, in different shapes:
+`TaskState` factors it into `_ensure_status_map`, `WorkflowFiles` inlines it with
+its own `%DEFAULT_STATUS_MAP` fallback — so the two can additionally disagree on
+what the map *is* when config is absent.
+
+**Scope**: one canonical lookup with one documented case policy, one default map,
+and a return that distinguishes unknown from zero (undef, or a two-value return).
+Check the call sites before changing the sentinel — some may rely on `0`
+arithmetic.
+
+**Related**: "workflow-manager status aggregate percentage weighting" and
+"Clarify `_score_progress`: rename misleading `$percentage` param" both sit
+downstream of this lookup; neither names the divergence.
+
+**How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
+embeddings surfaced `status_percent` / `status_to_percent` / `status_is_valid` /
+`_ensure_status_map` as a 4-unit cross-module cluster (mean cosine 0.726). The
+behavioural divergence was found by reading the two subs afterwards — the
+clustering said "these are the same function", and the source said they are not
+quite. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: The three cwf-version-* helpers duplicate their task-num parsing and state the subtask no-op rule four times
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence)
+
+`cwf-version-bump`, `cwf-version-next` and `cwf-version-tag` each open with the
+same twenty lines: a `usage` sub (`:11` in all three), then an inline
+`for (@ARGV)` loop carrying the identical `--task-num=` regex
+(`/^--task-num=(\d+(?:\.\d+)*)$/`), the identical `is_subtask_num` early-exit, the
+identical `--help`/`-h` branch, the identical unknown-argument `warn`+`exit 1`,
+and the identical missing-argument check.
+
+The `usage` *text* legitimately differs per helper — each describes its own
+behaviour. Two things inside it do not:
+
+- **`"Usage: $PROG --task-num=N"`** — the argument contract, stated three times.
+- **`"A subtask number (e.g. 3.2) is a no-op: version actions apply to top-level
+  tasks only."`** — a **behavioural contract**, byte-identical in all three, and
+  restated a fourth time as the runtime message
+  `"skipped: version actions apply to top-level tasks only (subtask $n)"`. Four
+  copies of one rule; changing the policy means finding all four.
+
+**Scope**: lift the shared task-num option handling (parse, subtask no-op,
+help, unknown-arg, missing-arg) into one place the three call, leaving each
+helper only its own description line. The subtask-no-op sentence should be
+generated from the same constant as the runtime message, not typed beside it.
+
+**Relationship to existing entries.** "Standardise command-helpers on
+`CWF::Options` for argument parsing" is the general form and would absorb the
+parsing half; it does not cover the duplicated contract prose, which is the part
+that can silently drift out of agreement with the code. "Command-helper argument
+style has two shapes and no rule for choosing between them" is the sibling
+question of *which* shape wins. This entry should be folded into whichever of
+those is taken first rather than run separately.
+
+**How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
+embeddings: 3 units across 3 files, mean cosine 0.890, shingle Jaccard 0.411 —
+one of only eighteen clusters in the corpus with no test member at all. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: backlog-manager usage strings cluster, but the family is correct; only usage_main can drift
+
+### Task-Type: chore
+### Priority: Very Low
+### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence)
+
+`backlog-manager` carries eight sibling usage constants — `usage_main:96`,
+`usage_validate:113`, `usage_list:124`, `usage_add:134`, `usage_modify:147`,
+`usage_delete:157`, `usage_normalise:166`, `usage_retire:182` — each a
+`return <<'END'` heredoc.
+
+**Recorded with a verdict, not a proposal: this is probably correct as it
+stands.** Eight sibling constants for eight subcommands is a family, not
+duplication; there is no shared logic to lift, the heredoc shape is the *reason*
+they cluster, and collapsing them into a data structure would trade readable
+literal text for indirection. A boundary is not a defect.
+
+The one real drift surface is small and worth a note rather than a rewrite:
+`usage_main` restates each subcommand's one-line summary, and nothing ties those
+lines to the eight per-subcommand strings they summarise. A subcommand added,
+renamed or retired can leave `usage_main` stale. If this is ever touched, that is
+the only part worth changing — and the cheapest fix is a test that asserts the
+subcommand set in `usage_main` matches the dispatch table, not a refactor of the
+strings.
+
+**Related**: "Adopt `CWF::Options` for `backlog-manager` argument parsing" covers
+the parser beside these strings; whoever takes that will be in this file already.
+
+**How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
+embeddings: 5 units in 1 file, mean cosine 0.678 — a single-file cluster, which
+the ranking's `log(1 + distinct_files)` term correctly pushed to the bottom
+(score 2.354). Recorded so the next clustering run does not re-raise it as an
+open question. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: Two `slurp` families across lib and tests, differing in IO layer, and they are not interchangeable
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence; the two families came out as separate clusters)
+
+Sixteen hand-rolled file-slurp subs exist across the tree, and they fall into **two
+families that are not interchangeable**. The split is the whole finding: consolidating
+them into one helper would be a correctness regression, not a simplification.
+
+**The `:raw` family — ten sites, three of them production:**
+
+- `.cwf/lib/CWF/Validate/PerlConventions.pm:150` and
+  `.cwf/lib/CWF/Validate/TemplateRefs.pm:164` — both `sub _slurp`, byte-identical:
+  `open my $fh, '<:raw', $path or return;` then `local $/`.
+- Six test copies named `slurp`, same body bar `die` instead of `return` on open
+  failure: `t/cwf-manage-fix-security.t:149`, `t/cwf-manage-update-end-to-end.t:82`,
+  `t/cwf-manage-update-migrate.t:78`, `t/install-bash-read-tree.t:72`,
+  `t/install-bash-reinstall.t:94`, `t/version-records-commit-sha.t:79`.
+- `t/cwf-markdown-reader.t:35` — `slurp_raw`, which reaches `:raw` via `binmode`
+  rather than in the `open` mode string. Same layer, different spelling.
+
+**The `:encoding(UTF-8)` family — six sites, one of them production:**
+
+- `.cwf/lib/CWF/Validate/SectionRefs.pm:204` — `sub _slurp`, opening
+  `'<:encoding(UTF-8)'`. **This is the entry's best evidence and it comes from the
+  source, not the measurement.** Its comment at `:199-201` reads: *"Decoded text: the
+  heading match folds case and the slugger is Unicode-aware, so bytes are not good
+  enough here (TemplateRefs slurps `<:raw`; it only needs ASCII tokens)."* That is a
+  production author contrasting his `:encoding(UTF-8)` choice against a `:raw` sibling
+  **in this same family** and recording why — the not-interchangeable thesis, already
+  written down in the tree.
+- Five test copies, all named `slurp`: `t/alignment-resolve.t:98`,
+  `t/best-practice-resolve.t:129`, `t/plan-mechanical-check.t:109`,
+  `t/reviewer-report-contract.t:45`,
+  `t/subagentstop-changeset-review-capture.t:143`.
+
+`SectionRefs::_slurp` was **not** in either cluster — the clustering missed it, as it
+missed cluster 72's `write_raw` family. Any consolidation scoped from the clusters alone
+would leave a `CWF::Validate` caller behind.
+
+**A third production site belongs to the `:raw` family**:
+`.cwf/scripts/command-helpers/cwf-markdown-reader:253`, `sub read_file`. It reads
+`:raw` and decodes explicitly, with a comment recording why the explicit decode is
+required: under `PERL5OPT=-CDSLA`, STDIN already carries a non-validating `:utf8`
+layer, so `ensure_utf8` would short-circuit and malformed input would pass. The file
+path and the stdin path must fail identically. That constraint is the sharpest
+statement of why this cannot be one helper.
+
+**Why the layer is load-bearing.** `:raw` returns bytes; `:encoding(UTF-8)` returns
+decoded characters and croaks on malformed input. Any test that reads a file, asserts
+on it, and writes it back needs byte-exactness — the security and permissions tests in
+the `:raw` group do exactly that. `SectionRefs.pm:199-201` states the converse case in
+the tree itself, which is the corroboration that does not depend on an external file.
+
+Corroborated further against the maintainer's Perl best-practice corpus, which lives
+**outside this repository** at
+`~/analysis/perl-best-practices/best-practice-analysis/io.md`, guidelines 132-134:
+byte-exact binary work uses the raw variants, not the UTF-8 ones; and its "always
+declare an encoding on text I/O" guidance for the other half. Written with the `~/`
+prefix deliberately — a reader holding only this repository cannot open it, so the
+substance is summarised here rather than parked behind the citation. This is a
+supported practice, not a bookkeeping preference.
+
+**Suggested shape.** Two named helpers in a shared location with the layer in the name
+- `slurp_raw` and `slurp_utf8` - so the call site states which contract it wants, and
+picking the wrong one becomes visible at the call rather than three layers down. The
+`return`-vs-`die`-on-open-failure difference between the lib and test copies is a real
+contract difference and must survive the consolidation, not be flattened into one.
+
+**How it was found.** Task 258 clustered every Perl sub in the repository with HDBSCAN
+over all-MiniLM-L6-v2 embeddings. The two families came out as **two separate
+clusters** with no members in common — the `:raw` family scored 187.549 (9 units / 9
+files, mean cosine 0.958, shingle Jaccard 0.729, the second-highest-scoring cluster in
+the corpus) and the UTF-8 family 84.449 (5 units / 5 files, mean cosine 0.967). The
+embedding separated them on the IO layer without being asked to, which is the
+independent evidence that the distinction is real and not a naming accident. The
+`read_file` member arrived from a third, lower-scoring cluster (10.751) and was folded
+in by reading the source.
+
+Evidence:
+`implementation-guide/259-chore-record-clustering-findings-as-backlog-entries/evidence/inventory.md`
+(clusters 76, 78, 80), and
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: Documented helper invocations interpolate free text into double quotes, and the stated mitigation names a mechanism the Bash tool does not have
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 259 plan review (security and robustness lenses, independently); not from the Task 258 clustering
+
+Three documented helper invocations interpolate free text into a **double-quoted**
+shell argument, and one of the three states a rule that names a protection mechanism
+that does not exist at the boundary where the command actually runs.
+
+**The boundary.** CWF helpers are invoked by an agent through the Bash tool. The only
+channel there is **one shell string** — there is no argv-array form. So every
+documented template is, at the point of execution, a shell command, and every `{...}`
+placeholder is text spliced into it. Inside double quotes, `` ` `` and `$(...)` are
+command substitution and `$foo` is a variable expansion. Single quotes are the only
+thing that makes the text literal.
+
+**The sites — six free-text slots across five locations:**
+
+- `.claude/skills/cwf-new-task/SKILL.md:108` — `--description="{description}"`. The
+  description is **user free text**, arriving at task creation. This is the one an
+  outside string reaches.
+- `.cwf/docs/skills/checkpoint-commit.md:13` — `"{why-message}"`, on **every phase
+  commit** of every task.
+- `.cwf/docs/skills/checkpoint-commit.md:41` — the *manual-procedure* form,
+  `git commit -m "Task {N}: Complete {phase} phase` with
+  `<Brief explanation of why…>` inside the same double-quoted string. A **second
+  site in a file this entry already cites at `:13`**, so even a fixer who opens the
+  right file can miss it.
+- `.cwf/docs/skills/retrospective-extras.md:52` —
+  `git commit -m "Task {N}: Complete retrospective — {one-line summary}` plus
+  `<Why — what this task accomplished>`. Two free-text slots in one string.
+- `.cwf/docs/skills/retrospective-extras.md:126` —
+  `git commit -m "Task {N}: {brief title}` plus `{Why this change was needed}`.
+- `.claude/skills/cwf-backlog-manager/SKILL.md` — see below.
+
+**The commit templates are the higher-exposure half**, not the afterthought.
+`{one-line summary}` and `{brief title}` derive from task titles, and CwF task
+titles routinely carry backticks — the entries added by the very task that filed
+this one do (`` `slurp` ``, `` `subtest` ``). The "backticks are not exotic in this
+repository's titles" argument below applies with more force here than to
+`--description`.
+
+**The `backlog-manager` case is the subtle one, and it is why this is filed as a
+bugfix rather than a docs tidy.** That file contains *both* the right reason and the
+wrong one:
+
+- Its worked example (`:42`) is single-quoted and **safe**, and `:47` states the
+  load-bearing reason **correctly**: "the title is a single Bash word
+  (single-quoted), not a shell expression".
+- But the **binding rule** (`:20`) and the **success criterion** (`:88`) attribute
+  that safety to *"list-form arguments (separate Bash array elements)"* — a mechanism
+  the Bash tool does not have.
+
+An agent that follows the stated rule faithfully — keeping the arguments "separate"
+while dropping the quotes — gets command substitution and a silently mis-recorded
+entry. **The defect is that the checkable criterion is the wrong property.** The
+criterion an agent can actually verify ("are the arguments separate?") is not the one
+that provides the safety ("are they single-quoted?"), so a conforming agent can still
+be wrong, and the success criterion will confirm it was right.
+
+**Why the corruption is silent.** The failure produces a well-formed entry with a
+mangled title. `backlog-manager validate` passes — the file is structurally valid. Any
+count-based reconciliation passes — the entry exists. Nothing surfaces it except
+re-reading the title byte-for-byte against what was intended, which nothing currently
+does. Backticks are not exotic in this repository's titles: several existing entries
+carry them, because CWF entries name Perl subs and file paths.
+
+**The fix. Single-quoting is the floor, not the remedy — and saying otherwise would
+reproduce this entry's own diagnosis one level down.** Single-quoting is safe only
+while the value contains no `'`, and free-text prose (`{why-message}`,
+`{one-line summary}`, `{description}`, `<Brief explanation of why…>`) is exactly where
+apostrophes live. Tested, not asserted:
+
+- **One apostrophe** → unterminated quote, a loud syntax error. Recoverable.
+- **Two apostrophes** → the quoting rebalances and the span between them becomes
+  *unquoted*. Probe: an intended literal `it doesn't $(echo SUBSTITUTED) won't parse`
+  emitted under naive single-quoting printed `it doesnt` then `SUBSTITUTED` — the
+  substitution ran and both apostrophes were silently eaten.
+
+So "is it single-quoted?" is *also* a checkable property that is not the property
+providing the safety. The sufficient route is **not to put free text on the command
+line at all**, and the mechanism already exists in-tree: `backlog-manager add` takes
+`--body-file=PATH` (`.claude/skills/cwf-backlog-manager/SKILL.md:36`), and
+`git commit -F <file>` is the equivalent for the three commit templates. Where a value
+must stay inline, the rule is single-quoted **and** checked for `'` — rejected or
+requoted, not merely wrapped.
+
+Alongside that, correct the wrong-mechanism rule: `:20` and `:88` should state the
+property that is load-bearing, matching `:47`, which already has it right.
+
+**Consider `--title-file`, and record the decision either way.** `backlog-manager`
+already has `--body-file` (`backlog-manager:137`, `:301`, `:313`) and no `--title-file`.
+So the large, metacharacter-rich field was taken off the shell long ago, and the
+**title** — the field this entry identifies as the one that gets silently mangled — is
+the only one still forced through a single shell string. A restated rule in five
+markdown templates is the intervention least likely to survive: guidance that is
+documented rather than mechanised tends to persist as a smell rather than get removed.
+An argument that cannot be mangled is a stronger fix than a rule saying not to mangle
+it. Not prescribed here — the three `git commit` sites need `-F` regardless, so the
+rule is needed either way — but it should be weighed rather than skipped.
+
+**Scope.** One entry across all six slots plus the wrong-mechanism rule: one defect
+class, one fix. Not scoped to `backlog-manager` alone — the double-quoted templates are
+the ones that can actually execute something.
+
+**The invariant that currently limits the blast radius, stated so it can be checked
+later.** All six slots take a task *title* or a commit *message* — short fields the agent
+composes. **Nothing in CwF interpolates `BACKLOG.md` or wf-file *body* text into a shell
+string**: every git invocation in the tree is list-form, and `backlog-manager` spawns no
+subprocess. That is why the impact here is a mangled record rather than arbitrary
+execution over a large corpus of free text. The rule that must travel with this entry:
+**body text from these files is argv data, never command text.** The shape to watch for
+is any future helper or skill that extracts free text from `BACKLOG.md` or a wf file and
+interpolates the result into a Bash command — a summariser building
+`git commit -m "<extracted line>"` is one step from the `git commit -m` templates named
+above, and would turn a bounded defect into an unbounded one.
+
+**Sequence this after `Verify harness auto-approval of redirection/substitution under
+Bash prefix allow rules`** (Task 227). That entry records as *undocumented and
+unverified* whether `$(...)` and backticks auto-approve or prompt under a prefix allow
+rule — i.e. whether this corruption is silent or interrupted. The claim "the corruption
+is silent" below is the assumption that discovery settles. Claude Code also ships
+command-injection detection that can force approval for suspicious Bash even when
+previously allowlisted; whether it fires on a backticked entry title is **unverified
+here and not asserted either way**, and it is part of what that discovery should
+establish. The priority below assumes silence; if the platform control fires, High is
+too high.
+`.cwf/docs/conventions/shell-hygiene.md:38-42` already carries the opposite-direction
+observation (a substitution can trigger a *blocking* permission check even when the
+outer command is harmless), and is the natural home for the restated rule — one bullet
+there plus the template edits is the whole fix.
+
+**Priority High**, not Very High: it is latent in templates agents follow literally,
+the corruption is silent, and `--description` reaches it from user-supplied text — but
+it is same-uid and self-inflicted, not a privilege boundary.
+
+**How it was found.** Not from clustering. Task 259's own plan review raised it: the
+security and robustness lenses converged on it independently, from opposite directions
+— the `add` titles and the `delete` target. The plan fixed its own invocations with a
+task-local quoting rule; this entry is that finding turned on the repository, where the
+templates that will be followed by every future task live.
+
+## Task: Suite-wide shared test idioms: seven helpers reimplemented across the suite, plus a second fixture-builder family
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Union survivor of two entries merged by Task 259; neither was delivered
+### Identified in: Task 132 /simplify deferred work (helper half) and Task 248 implementation-exec improvements reviewer finding 5 (fixture-builder half, derived from body text — that entry carried no Identified in field); extent measured by Task 258
+
+**This entry is the union survivor of two earlier entries**, merged here rather than
+retired: "Lift backlog-manager test scaffolding to `CWFTest::Fixtures`" (Task 132
+`/simplify` deferred work) and "Promote the temp-git-repo fixture builder into
+CWFTest::Fixtures" (Task 248 improvements reviewer, finding 5). Neither was delivered —
+they are consolidated because Task 258's measurement showed they are the same finding
+seen from two sides, the helper side and the fixture-builder side. Both bodies are
+carried forward in full below.
+
+## The measured extent
+
+`t/lib/CWFTest/Fixtures.pm` already exists as the suite's shared fixture module and
+exports `create_git_repo($base_dir)`; roughly fifteen tests pull it in via
+`use lib "$FindBin::Bin/lib"`. Alongside it, **seven distinct helper families are
+independently reimplemented across the suite**, and between them they occupy eight of
+the twelve highest-scoring clusters in the Perl corpus:
+
+| Helper | Files | Mean cosine | Shingle Jaccard |
+|--------|-------|-------------|-----------------|
+| `run` / `run_cmd` (fork + redirect + capture) | 7 | 0.926 | 0.550 |
+| `build_upstream` (tagged-upstream fixture builder) | 5 | 0.930 | 0.568 |
+| `git_in` / `git_ok` | 6 | 0.914 | 0.581 |
+| `write_tmp` | 3 | 0.969 | 0.797 |
+| `run_helper` / `run_checkpoint` / `run_helper_binary` | 7 | 0.855 | 0.237 |
+| `slurp` (`<:encoding(UTF-8)`) | 5 | 0.967 | 0.515 |
+| `write_md` | 4 | 0.962 | 0.517 |
+| `new_repo` / `make_repo` / `make_cap_repo` / `make_synthetic_repo` | 5 | 0.713 | 0.067 |
+
+The first seven rows are `report.md`'s committed figures for its Perl ranks 1, 4, 5, 6,
+7, 8 and 11 — restated here because a backlog entry has to be readable on its own, but
+`report.md` is the source if they ever disagree. Only the `new_repo` row (rank 15) is
+not in that list.
+
+Plus two smaller ones: `scratch_tree` (`t/subagentstop-changeset-review-capture.t:101`)
+inside a 6-file cluster, and `write_raw` / `_write` across `t/best-practice-resolve.t:91`,
+`t/plan-mechanical-check.t:45` and `t/validate-section-refs.t:60`.
+
+`write_tmp` scored highest of all on internal similarity (0.969 / 0.797 — very nearly
+literal copies), so it remains the cheapest place to start.
+
+**`write_raw` / `_write` is worth noting for how it was found**: HDBSCAN gave that
+cluster **stability exactly 0.0**, so its rank score is 0 regardless of how much
+duplication it contains, and it is invisible to the ranking that surfaced every other row
+here. It was recovered by auditing the ranking's blind spot rather than by reading its
+output. Three near-identical writers, one of them under a different name.
+
+## The `:raw` slurp family is NOT in this entry's scope
+
+Task 258's original recording listed a `_slurp` / `slurp` (`<:raw`) family — 9 files,
+mean cosine 0.958, shingle Jaccard 0.729 — alongside the UTF-8 `slurp` row above. It is
+**deliberately not claimed here**. It straddles production and test, it includes two
+`CWF::Validate::*` modules and `cwf-markdown-reader`, and the layer difference is
+load-bearing rather than incidental. It has its own entry: "Two `slurp` families across
+lib and tests, differing in IO layer, and they are not interchangeable".
+
+The two rows must not be collapsed into one another. `:raw` returns bytes;
+`:encoding(UTF-8)` returns decoded characters and croaks on malformed input. Any test
+that reads a file, asserts on it and writes it back needs the former.
+
+## The fixture-builder half
+
+Two validator tests bypass `create_git_repo` and hand-roll their own temp-git-repo
+builder:
+
+- `t/validate-template-refs.t:27-41` — `git_fixture(%files)`
+- `t/validate-section-refs.t` — `git_fixture(files => …, reader => …)` plus `_write`
+
+That makes three builders for one job. **The Task 248 one is a superset of the other
+two** — it takes a `{ relpath => content }` hashref and optionally plants an executable
+at a named path — so it is the natural shape to promote into `CWFTest::Fixtures`. Doing
+so removes ~25 lines from the newest test and gives the next validator test a builder to
+call rather than copy.
+
+**The planted-executable half is the part worth preserving deliberately**: it is what
+let Task 248 test reader-failure modes *without* adding a test-only injection knob to
+`validate($git_root)`, keeping that signature identical to its nine siblings. Any shared
+version should keep that property rather than reintroduce a seam.
+
+**There are more than three builders.** The `new_repo` / `make_repo` cluster spans 27
+units across 5 files (`t/alignment-resolve.t:55`, `t/best-practice-resolve.t:56`,
+`t/checkpoint-anchor.t:739` and its subtest bodies, `t/plan-mechanical-check.t:59`,
+`t/security-review-changeset.t:58` and `:712`), and `build_upstream` is a **separate**
+cluster of 5 units across 5 files (`t/cwf-manage-update-end-to-end.t:99`,
+`t/cwf-manage-update-migrate.t:93`, `t/install-bash-read-tree.t:86`,
+`t/install-bash-reinstall.t:108`, `t/version-records-commit-sha.t:103`) — a second,
+heavier family that constructs a *tagged upstream CWF repo* rather than a bare one.
+
+That is a second axis the promotion must account for: `create_git_repo` and the
+`git_fixture` pair build an empty repo with planted files; `build_upstream` builds a
+versioned repo with N tags and a laydown marker. **One should not be forced through the
+other's signature.** The `git_in` / `git_ok` cluster (6 files, mean cosine 0.914) is the
+shared primitive underneath both.
+
+## The original scoping, preserved
+
+The Task 132 entry scoped the problem to four backlog-tree tests —
+`t/backlog-tree-parse.t`, `t/backlog-tree-validate.t`, `t/backlog-tree-mutators.t`,
+`t/backlog-roundtrip-live.t` — which duplicate the same `write_tmp` /
+`parse_and_validate_*` / `has_rule` / `get_rule` helpers. That scoping is not wrong, it
+is narrow: the finding is not new, its **extent** is. Deferred from Task 132's
+`/simplify` pass because it was wider scope than that pass warranted; it is wider still
+than either original claimed.
+
+## Priority
+
+**Medium** — the higher of the two originals (Low and Medium). The measured extent is
+wider than either claimed, so the lower priority does not survive the merge.
+
+## Provenance
+
+- Task 132 `/simplify` deferred work — the helper half, originally Low.
+- Task 248 implementation-exec MAP, improvements reviewer finding 5 — the
+  fixture-builder half, originally Medium. Derived from that entry's body text; the
+  entry carried no `Identified in:` field of its own.
+- Task 258 — the measurement that showed the two are one finding.
+
+Evidence:
+`implementation-guide/259-chore-record-clustering-findings-as-backlog-entries/evidence/inventory.md`
+(clusters 70, 56, 66, 71, 69, 78, 74, 147, 134, 72) and
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: Repeated `subtest` bodies dominate several clusters — probably an extraction artefact, not a defect
+
+### Task-Type: chore
+### Priority: Very Low
+### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence, with a verdict of correct as it stands)
+
+Nine of the thirty-four clusters in Task 258's in-scope set consist almost entirely of
+anonymous `subtest` bodies, and in five of them the anonymous blocks are the *only*
+members of substance. Recorded with a verdict of **most likely not a defect**, so that
+the next clustering run does not re-raise a question that has already been settled.
+
+**The clusters:**
+
+| Cluster | Members | Files |
+|---|---|---|
+| 145 | 23 × `__ANON__` | `t/security-review-changeset.t` alone |
+| 123 | 9 × `__ANON__` | `t/validate-config.t` alone |
+| 137 | 8 × `__ANON__` | `t/cwf-version-tag.t`, `t/versioning.t` |
+| 19 | 6 × `__ANON__` | `t/common.t`, `t/cwf-manage-list-releases.t` |
+| 40 | `state_achievable` + 18 × `__ANON__` | `.cwf/lib/CWF/TaskState.pm`, `t/task-state.t`, `t/statusaggregator.t`, `t/workflowfiles.t` |
+| 60 | `_extract_fields` + 10 × `__ANON__` | `.cwf/lib/CWF/Validate/Consistency.pm`, `t/markdownparser.t`, `t/task-state.t` |
+| 134 | `scratch_tree` + 20 × `__ANON__` | `t/scratch.t`, `t/find-git-root-worktree.t`, and four others |
+| 80 | 6 × `__ANON__` | `t/cwf-markdown-reader.t` |
+| 128 | 9 × `__ANON__` (the named members are dispositioned elsewhere) | `t/security-review-changeset.t`, `t/scratch.t`, and three others |
+
+**Why this is probably an extraction artefact, not a finding about the tests.** Task
+258's extractor treats an anonymous `sub { ... }` as a unit, and a `subtest` block *is*
+an anonymous sub. A well-written table-driven test file is therefore, to the extractor,
+a pile of near-identical anonymous subs — which is exactly what a well-written
+table-driven test file *should* look like. The similarity is a property of the unit of
+extraction, not of the code.
+
+The discriminator is **`__ANON__` membership together with single-file or
+single-suite confinement**, not a similarity threshold:
+
+- **Two of them are single-file clusters** (145, 123). A cluster confined to one file is
+  repetition *within* a test, which is what a `subtest` per case is for.
+- **The members have no names to share.** Where a cluster's members are named subs
+  reimplementing one job in several files, that is the finding recorded in the
+  suite-wide shared-test-idioms entry; where they are anonymous blocks, the extractor
+  has cut the code at a boundary the author never drew.
+
+**Low shingle Jaccard is deliberately *not* offered as a second, independent test**,
+though these clusters do score low (0.009 for cluster 151, 0.025 for 128, 0.098 for 40,
+0.114 for 134). It does not survive contact with the sibling entry's own data: cluster
+147 scores **0.067** and is claimed there as genuine duplication — four fixture
+builders for one job — and the `run_helper` family scores 0.237. A reader applying a
+"below 0.5 means artefact" rule to that table would reclassify both as artefacts and
+lose a real finding. Textual dissimilarity is what these clusters *look* like, not what
+makes them artefacts.
+
+**Where the production members land.** Clusters 40 and 60 each contain exactly one named
+production sub (`TaskState::state_achievable`, `Validate::Consistency::_extract_fields`),
+and neither is duplicated anywhere — each has a single definition. They are in these
+clusters because they resemble the test blocks that exercise them, which is unsurprising
+and is not a refactoring signal.
+
+**What would change the verdict.** If the extractor is ever taught to name a `subtest`
+by its description string rather than `__ANON__`, these clusters should be re-examined —
+a genuinely duplicated *case* (same description, same body, in two files) would then be
+distinguishable from a file with many distinct cases, and the current reading would no
+longer be safe. Until then, treating this as a defect would mean rewriting readable
+table-driven tests to satisfy a measurement artefact.
+
+**Priority Very Low**, and it is filed to be *closed by reading*, not by changing code.
+An omitted finding gets re-raised by the next run; that is the cost this entry exists to
+avoid.
+
+Evidence:
+`implementation-guide/259-chore-record-clustering-findings-as-backlog-entries/evidence/inventory.md`
+(clusters 145, 123, 137, 19, 40, 60, 134, 80) and
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+## Task: Cluster-derived backlog entries under-enumerate their call sites: verify completeness, not just presence
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 259 implementation-exec changeset review (robustness, misalignment, best-practice and improvements lenses converging); not from the Task 258 clustering itself
+
+A backlog entry derived from a clustering run is used as a **work list**: someone opens
+it and converts the sites it names. So an entry that under-enumerates does not merely
+read as incomplete — it produces a refactor that leaves live instances behind, and the
+entry is then closed.
+
+Task 259 verified that every symbol its entries cited still existed: 154 members checked,
+154 found, 0 stale. That check passed. **Four call-site sets were still wrong**, and all
+four were found by changeset reviewers reading the tree rather than the clusters:
+
+| Missed | Where | Consequence |
+|---|---|---|
+| A sixth `git`-capture helper | `alignment-resolve:610` | A **fifth** failure contract — `(($? >> 8) \|\| 1)` coerces a signal death to `1`. The entry's case is "no two contracts agree"; this was the widest divergence in the set |
+| A fourth production SHA-256 helper | `cwf-manage:315` | Returns `''` for a missing file *and* for an open failure — the exact hazard that entry's own text raises, and the instance it did not name |
+| A production `:encoding(UTF-8)` `_slurp` | `SectionRefs.pm:204` | Its source comment contrasts the layer choice against a `:raw` sibling and says why — the entry's central thesis, already written in the tree, omitted while the entry scoped that family to `t/` |
+| One constructor too many | the entry's own count | Thirteen claimed against twelve definitions |
+
+**The gap is structural, not carelessness.** "Does every cited symbol exist?" and "is the
+cited set complete?" are different questions, and only the second one makes an entry safe
+to use as a work list. The first is cheap and mechanical; the second requires sweeping the
+tree for the *shape* rather than verifying the cluster's members.
+
+**HDBSCAN membership is a floor on the finding, never the finding itself.** Task 259
+proved this against the ranking twice over before the reviewers proved it against the
+member lists:
+
+- **Cluster 72** (`write_raw` / `_write`, three files) has stability exactly `0.0`, so
+  `stability × log(1 + n_files)` is 0 no matter how much duplication it holds. It is
+  invisible to the ranking rather than judged by it.
+- **`SectionRefs::_slurp`** was in no cluster at all.
+
+Both were recovered by reading source. The inference was available and not carried across.
+
+**Proposed rule, for the next clustering task and for
+`.cwf/docs/skills/` guidance if one is written:** before an entry derived from a cluster
+is filed, sweep the tree for the shape the cluster names — the sub name, the call
+signature, the idiom — and reconcile the result against the cluster's members. Record the
+count from the sweep, not from the cluster. Where they differ, the difference *is* the
+finding: it says the measurement has a blind spot at that shape.
+
+**Verification, not prose, is what closes this.** The lesson currently lives in one task's
+wf files, which is where lessons go to be forgotten. A `t/`-level guard is not obviously
+constructible — there is no artefact to assert against — so the realistic shapes are a
+checklist item in the clustering task template, or a helper that takes a sub name and
+reports every definition of it in the tree so the sweep is one command rather than a
+judgement call. The second is preferable: an agent skips optional work, and a helper that
+must be run and whose output must be pasted is not optional.
+
+**How it was found.** Not by the clustering. Task 259's own `implementation-exec`
+changeset review: the robustness, misalignment, best-practice and improvements lenses each
+independently found a member the entries had missed. Four lenses converging on one shape
+is what makes this a methodology finding rather than four separate corrections.
+
+## Task: Extend backlog-manager modify to amend entry bodies, not just priority
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 259 retrospective (j-retrospective.md); constraint recorded at Task 259 d-implementation-plan.md decision 3, hit by Tasks 248 and 258 before it
+
+`backlog-manager modify` supports `--priority` and nothing else. Its own `usage_modify`
+says so: "other fields can be edited manually until follow-up tasks add them". Amending an
+entry's **body** therefore has no helper path, and the documented workaround is a direct
+edit of `BACKLOG.md` — which the `cwf-backlog-manager` skill's Scope & Boundaries section
+explicitly names as not-this-step, because direct edits bypass the heading-tree contract
+the helper exists to enforce.
+
+**Three tasks in a row have now routed around this.**
+
+| Task | What it needed | What it did |
+|---|---|---|
+| 258 | Record corroborations against existing entries | Gave up and wrote them into `evidence/report.md` instead, where nothing routes a reader to them |
+| 248 | Amend an entry derived from body text | Entry landed with no `Identified in:` field at all |
+| 259 | Amend four entries (U1–U4) plus twelve drifted line numbers | Guarded hand-edit, `validate --all --strict` after every write |
+
+Task 258's response is the instructive one: faced with no helper path, it put the finding
+somewhere the backlog does not reach. That is the failure mode — not corruption, but
+findings quietly landing outside the file that schedules work. Task 259 exists largely to
+undo it.
+
+**The guard is weaker than it looks.** Task 259's hand-edits were validated after every
+write and `validate --all --strict` returned 0 every time. It would have returned 0 just as
+cleanly on every content defect the five changeset reviewers went on to find — a wrong
+constructor count, a wrong safety criterion, an insufficient fix, an unbalanced coverage
+table. `validate` checks the heading tree, not the claims. So "guarded hand-edit" buys
+format safety and nothing else, and the skill boundary it crosses is real.
+
+**Scope.** Extend `modify` to amend body content, preserving the heading-tree contract on
+write the way `add` already does. The shape worth considering first is `--body-file`,
+because `add` already takes it and because it is the form that sidesteps the argv quoting
+hazard recorded elsewhere in this backlog — body text arriving through a shell string is
+the same class of problem as a title arriving that way. Whether replacement, append, or
+both are needed is open: 259 wanted append (extend an existing body), 248 wanted a single
+absent field set, and a line-number refresh wants targeted replacement.
+
+**Not in scope**: `retire`, `delete`, or the consolidation path. Merging two entries into a
+union survivor inside `BACKLOG.md` is a distinct operation and 259 did it by hand for a
+different reason — `retire` would have falsely asserted the merged entries were delivered.
+
+**Bounded by**: whatever `add` already does to enforce the contract on write. If that
+enforcement is reusable, this is small; if `add` builds its output ad hoc, the real work is
+factoring the contract out first, and that factoring is the actual deliverable.
