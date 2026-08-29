@@ -2,6 +2,36 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 259: record clustering findings as backlog entries
+
+### Status: Complete (2026-08-29)
+### Impact: A recording task, not a change to CwF. It converts Task 258's clustering evidence — which lived only in that task's `evidence/report.md`, where nothing routes a reader to it — into `BACKLOG.md` entries. No production code, no test code, nothing under `.cwf/`, `.claude/` or `t/`; the only committed changes are `BACKLOG.md`, this file, and the task directory. `BACKLOG.md` went 232 → 242 active entries.
+
+### What shipped
+- **Ten new entries.** Six core findings (C1–C6, applied from the preserved reference branch), plus C7 (hand-rolled file slurps, split by IO layer), C8 (a shell-quoting hazard in CwF's own commit templates), C9 (cluster-derived entries under-enumerate their call sites), and T1 (the test-helper duplication, consolidated).
+- **Two entries consolidated into a union survivor inside `BACKLOG.md`**, not retired to this file. `retire` records *delivered* work; those two entries are not delivered, and filing them under a `### Retired Backlog Items` heading would have asserted they were. Content conservation was checked rather than assumed: 37 of 37 distinguishing details carried through the merge.
+- **Four existing entries amended** (U1–U4), including twelve drifted `TaskPath.pm` line numbers corrected against current `sub` lines.
+- **A committed completeness artefact**, `evidence/inventory.md`: 34 rows, every row naming its cluster labels, so the claim "every cluster is accounted for" rests on something in the repository rather than on scratch files a reaper away from disappearing.
+- **Two findings recorded with the verdict "not a defect"** (C6, T2) rather than omitted — omission is what invites the next clustering run to raise a settled question again.
+
+### The ranking has a blind spot, and it is not in the tails
+HDBSCAN can assign a cluster stability of exactly `0.0`. Task 258 ranked candidates by `stability × log(1 + distinct_files)`, so such a cluster scores zero **no matter how much duplication it holds** — it is invisible to the ranking rather than judged by it. Cluster 72 (`write_raw` / `_write`, three files) is one; `SectionRefs::_slurp` was in no cluster at all. Both were recovered by reading source, and both are real. Cluster membership is a floor on a finding, never the finding itself.
+
+### Verification confirmed presence, and presence was the wrong property
+Every symbol cited by every entry was checked to still exist: 154 checked, 154 found, 0 stale. That check passed, and **four call-site sets were still wrong** — a sixth `git`-capture helper with a fifth, wider failure contract; a fourth production SHA-256 helper exhibiting the exact empty-string hazard its own entry raises; a production `:encoding(UTF-8)` slurp whose source comment is its entry's best evidence; and one constructor too many. All four were found by changeset reviewers reading the tree, none by a test. "Does every cited symbol exist?" and "is the cited set complete?" are different questions, and only the second makes an entry safe to use as a work list. Filed as its own entry so the lesson outlives this task's workflow files.
+
+### Single-quoting is the floor, not the fix
+`backlog-manager` reaches Perl through the Bash tool's shell, so there is no list form at that boundary — the only channel is one shell string, and titles here legitimately contain backticks. Single-quoting handles that. It does **not** handle free text containing two apostrophes, which rebalances the quoting and executes whatever follows; that was reproduced with a probe rather than accepted on a reviewer's word. `--body-file` and `git commit -F` are the sufficient answer, and the entry now says so.
+
+### Known limits carried into the release
+- **One coverage figure is deliberately absent**: the proportion of entry claims verified for *completeness* rather than presence. The reviewers established it is not 100%; no defensible number exists, and inventing one would be worse than recording the gap.
+- **Two test cases are recorded `FAIL → PASS`, not `PASS`** — the same author wrote both the artefact and the check that examined it, and they agreed with each other while both were wrong.
+- **Four entry bodies were amended by guarded hand-edit**, crossing the `cwf-backlog-manager` skill boundary because `modify` supports `--priority` only. The guard is `validate` after every write, which is a format check: it would have passed just as cleanly on every content defect the reviewers found. Now filed as a feature entry.
+- **Three decisions remain with the owner**: whether C9 stands (it was filed mid-task without prior approval — right finding, wrong process), whether the reference branch `chore/backlog-258-clustering-followups` is retired now that it carries superseded pre-correction text, and a verified glossary defect (`.cwf/docs/glossary.md` says slugs truncate at 50 characters; `CWF::Common::generate_slug` does not truncate) that was deliberately *not* filed unilaterally.
+
+### Estimate variance
+0.5 days estimated, 0.5 days actual — accurate in total, badly distributed within it. Planning consumed more than half the elapsed time and found the two decisions that mattered; the exec phases were quick, and the five changeset reviewers then found eleven defects in work the plan had specified correctly. Time spent planning did not buy correctness at execution.
+
 ## Task 258: cluster CwF code with HDBSCAN to find refactor targets
 
 ### Status: Complete (2026-08-29)
