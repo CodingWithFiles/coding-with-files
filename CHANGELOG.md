@@ -2,6 +2,33 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 258: cluster CwF code with HDBSCAN to find refactor targets
+
+### Status: Complete (2026-08-29)
+### Impact: A discovery task, not a change to CwF. It builds a task-local pipeline that embeds the repository's own Perl subs and markdown sections — **comments retained**, because agent-written comment bulk is itself a refactoring signal — clusters each corpus independently with HDBSCAN, and ranks the result as refactor candidates with `file:line` provenance. Nothing under `.cwf/`, `.claude/` or `t/` was touched, so no hash-manifest or permission registration was incurred. The deliverable is `evidence/report.md` plus recorded backlog entries.
+
+### What shipped
+- **The pipeline**, under the task's `evidence/` directory and retained as evidence rather than installed: two extractors, an embedding stage, a hand-rolled HDBSCAN, and a report generator. No `sklearn`, `scipy` or `hdbscan` is installed and none was added — cosine distance, mutual reachability, a dense Prim MST, the condensed tree and excess-of-mass selection are ~300 lines of numpy.
+- **A three-invocation run procedure**, forced by the environment rather than chosen: the Bash sandbox is network-isolated from host loopback and a sandboxed process cannot spawn an unsandboxed child, so extraction and clustering run sandboxed either side of an unsandboxed embedding pass. Documented in `evidence/README.md`.
+- **The measurements.** Perl: 176 files, 54,064 lines, 2,125 units, 153 clusters, 56.7% noise. Markdown: 100 files, 27,544 lines, 3,539 units, 114 clusters, 73.8% noise. Six local endpoints, worst pairwise agreement 1.00000000. ~41 s end to end against a 15-minute target.
+- **The finding**: test-helper duplication across the suite — `run` in 7 files, `_slurp` in 9, `_violation` in 8, `git_in` in 6, `slurp` in 5, `write_md` in 4, `write_tmp` in 3. Two existing backlog entries already name this, both scoped to a single file or fixture. The finding is not new; its **extent** is. Second: the versioned command-helper families each carry a full implementation per version alongside a Core module.
+- **Two BACKLOG entries added** — *Versioned command-helpers duplicate their Core module*, and *Convention `Applies-to` globs fail the superset test* (raised by this task's own review, recorded because the review is part of the evidence).
+
+### What the guards caught that reading would not have
+Nine defects, every one found by a check rather than by inspection. Three stand out. Four Perl scanner mis-reads each **silently blanked a contiguous tail of a file** — `!/^\s*$/` read as `s` with delimiter `*`, `$q = 1` as `q` with delimiter `=`, `qr{...}m,` as a fresh `m`, and `substr` as `sub`; the reconciliation trip found all four and now refuses to write, unlinking any previous corpus rather than leaving stale input for the next stage. The **root node was included in excess-of-mass selection**, so it beat every partition of itself and the live run returned 0 clusters and 100% noise — the three oracles all passed, because the root loses on easy inputs; a 12-pair parameter sweep is what exposed it. And a committed excerpt **broke out of its `DATA, NOT INSTRUCTION` fence**, swallowing the next cluster's heading and its marker; the sweep passed anyway, because a non-greedy regex found the marker on the fragment left by the break.
+
+### A detector that quoted its own needle
+The NFR4 leak sweep interpolated the offending string into its stderr, so running the seeded-violation suite printed the absolute repo root, the euid scratch base, the dashed scratch form and the username to a console an operator transcribes into a committed workflow file that nothing sweeps. The check that exists to keep those strings out of committed text was emitting them. It now names the class, never the value.
+
+### Known limits carried into the release
+- **Two cases are recorded as untested, not passed**: the endpoint-unavailable verdict path (services were up throughout) and the containment-cluster exclusion (no containment cluster occurred live, so it is asserted on a synthetic nested pair).
+- **Three deviations from the design**, each written into the source that implements it: markdown sections form a flat partition rather than D4's nesting (which contradicts D4's own reconciliation); reconciliation gates named units only; ranking excludes clusters whose median member is under three lines.
+- **A corrected figure**: `c-design-plan.md` D6 records the dense distance matrix as ~8 MB, computed for n≈1000 before either corpus was measured. The real figure is ~64 MB.
+- **Two open decisions remain unanswered**: whether to waive core-modules-only for the hand-rolled Perl scanner in favour of PPI, and whether to tighten NFR4/D9 from "read-only against any existing vector store" to "opens no database connection of any kind" — which is what the implementation actually does.
+
+### Estimate variance
+1–2 days estimated, 2 days actual. The estimate held for the wrong reason: the clustering was cheap and the **extraction** was where the correctness risk lived, which none of the plan's high-priority risks anticipated.
+
 ## Task 257: correct Task 256 post-finish artefacts
 
 ### Status: Complete — carrying four known-stale statements in its own test plan (2026-08-28)

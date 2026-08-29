@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Task 258 — sandboxed orchestrator (d-implementation-plan Step 7).
+#
+# `run` NEVER invokes embed.py. The Bash tool's sandbox puts this process in a network
+# namespace with no route to host loopback, and a sandboxed process cannot spawn an
+# unsandboxed child, so the embedding stage has to be a separate hand-run invocation.
+# That is why the documented procedure is three commands and not one.
+#
+# set -euo pipefail, not plain set -e: without pipefail a failure anywhere but the last
+# element of a pipeline is invisible, and -u catches an unset variable rather than
+# silently expanding it to the empty string in a path.
+set -euo pipefail
+
+here="$(cd "$(dirname "$0")" && pwd)"
+# One derivation, asked for rather than repeated. This was a fourth hand-rolled copy of
+# the scratch-path formula, and like the three Python ones it resolved the *linked
+# worktree* root via `--show-toplevel` while the Perl side resolves the MAIN tree via
+# CWF::Common::find_git_root — so running from a worktree put the two halves of the
+# pipeline in different directories.
+scratch="$("$here/common.py" --scratch-dir)"
+
+usage() {
+    cat >&2 <<'USAGE'
+usage: run --extract | --cluster-and-report
+
+  --extract             (sandboxed) enumerate both corpora and write units.jsonl,
+                        after unlinking every downstream artefact so a stale vector
+                        file cannot be clustered as if it were current.
+  --cluster-and-report  (sandboxed) self-test, cluster both corpora, render report.md,
+                        then run the NFR4 assertion sweep over what is about to be
+                        committed.
+
+Between the two, run the embedding stage by hand, UNSANDBOXED:
+    evidence/embed.py perl
+    evidence/embed.py markdown
+USAGE
+    exit 2
+}
+
+[ $# -eq 1 ] || usage
+
+case "$1" in
+--extract)
+    # -m 0700, not a bare mkdir -p: CWF's own idiom pins the mode rather than leaving
+    # it to the operator's umask. (mkdir -p still succeeds silently on a directory it
+    # did not create, which is why every stage also calls common.assert_private_dir on
+    # the leaf before reading from it — the path under a world-writable /tmp is fully
+    # predictable, and units.jsonl is what report.py renders into a committed artefact.)
+    mkdir -m 0700 -p "$scratch/perl" "$scratch/markdown"
+
+    # Unlink first, units.jsonl INCLUDED. It was previously left in place, so an
+    # extractor that died — on its own reconciliation trip, or early on an unreadable
+    # file — left the previous run's corpus at the exact path embed.py reads. It is the
+    # HEAD of the stamp chain, so no downstream stamp could have detected it.
+    rm -f "$scratch"/perl/{units.jsonl,reconcile-perl.json,vectors.npy,ids.json,tokens.jsonl,labels.json,endpoints.json}
+    rm -f "$scratch"/markdown/{units.jsonl,reconcile-markdown.json,vectors.npy,ids.json,tokens.jsonl,labels.json,endpoints.json}
+
+    "$here/extract-perl.pl"     --out-dir="$scratch/perl"
+    "$here/extract-markdown.pl" --out-dir="$scratch/markdown"
+    echo "run: extraction complete — now run, UNSANDBOXED:"
+    echo "  $here/embed.py perl && $here/embed.py markdown"
+    ;;
+
+--cluster-and-report)
+    # The self-test gates the run rather than being available to run. An optional
+    # correctness check is one that gets skipped on the third re-run, and these three
+    # oracles are the only defence against a silently-wrong hand-rolled HDBSCAN.
+    "$here/cluster.py" --self-test
+
+    "$here/cluster.py" perl
+    "$here/cluster.py" markdown
+
+    # report.py sweeps the rendered document BEFORE writing it, so a leak means no
+    # file is published rather than a published file plus a non-zero exit. The
+    # standalone --sweep below then re-checks what actually landed on disk: the gate is
+    # inside the write, and this is the independent verification of the result.
+    "$here/report.py"
+    "$here/report.py" --sweep
+    ;;
+
+*)
+    usage
+    ;;
+esac

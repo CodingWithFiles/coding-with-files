@@ -7514,7 +7514,6 @@ path and prints each Bash call with the rule id that admitted it, or `DENY`:
   found the fail-open classifier.
 
 ### Carried from Task 257's Pass 3 review — accepted, out of scope there, not declined
-
 Both wanted an extraction under `.cwf/`, which Task 257's TC-9 forbade. They land here:
 
 - **Centralise the `load()` + `verdict()` decision path on its *second* use, not its
@@ -7531,7 +7530,6 @@ Both wanted an extraction under `.cwf/`, which Task 257's TC-9 forbade. They lan
   it wants `print`, not `printf`.
 
 ### Also carried from Task 257 — a defect in the committed prototype
-
 **`classify.pl`'s reconcile guard publishes before it dies.** It prints the
 classified rows to stdout and *then* `die`s on a count disagreement, so the
 documented `classify.pl > classification.txt` leaves an **undercounted** file on
@@ -7706,3 +7704,75 @@ what Task 256 shipped.
 ## Identified in
 
 Task 256 retrospective, live AC3 observation re-scored by intent.
+
+## Task: Versioned command-helpers duplicate their Core module: template-copier and status-aggregator both carry three implementations
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 258
+
+Both versioned command-helper families carry a full implementation in every version
+*and* a Core module, rather than the versioned files being thin trampolines over one
+implementation:
+
+- `CWF::TemplateCopier::Core` (273 lines) alongside `template-copier-v2.0` (399) and
+  `template-copier-v2.1` (577) — `copy_templates` exists in all three.
+- `CWF::StatusAggregator::Core` (125 lines) alongside `status-aggregator-v2.0` (409)
+  and `status-aggregator-v2.1` (432) — `get_workflow_status` exists in all three.
+
+That is roughly 1,800 lines carrying two logical helpers. A fix applied to one version
+does not reach the other, and neither necessarily reaches Core.
+
+**How it was found.** Task 258 clustered every Perl sub in the repository with HDBSCAN
+over all-MiniLM-L6-v2 embeddings. Both families surfaced as high-ranking cross-file
+clusters: `atomic_write_text`/`copy_templates` at rank 12 (4 units, 4 files, mean
+cosine 0.858) and `get_workflow_status` at rank 10 (7 units, 6 files, mean cosine
+0.787). Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+**Relationship to existing entries.** "Implement Interface-Based Version Dispatch for
+status-aggregator" covers the status-aggregator half. This entry exists because the
+clustering shows template-copier has the identical shape, so the dispatch question is a
+pattern across the versioned-helper mechanism rather than one helper's problem — and
+fixing only one leaves the other as the live counter-example.
+
+**Not in scope here**: which version becomes canonical, or whether the version-router
+mechanism should survive at all. This entry records the duplication and its measured
+extent.
+
+## Task: Convention Applies-to globs fail the superset test: tmp-paths.md withheld itself from the changeset that then violated it
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 258
+
+`.cwf/docs/conventions/tmp-paths.md` declares
+`Applies-to: .cwf/**, .claude/**, scripts/**, t/**, docs/**` with
+`Applies-when: a change constructs, documents or writes to a temporary or scratch path`.
+
+Task 258's exec changeset constructed and wrote to scratch paths in five new files, all
+under `implementation-guide/**`. The semantic condition was squarely met; the glob
+withheld the entry from the misalignment reviewer's alignment set entirely.
+
+**The consequence was a real defect, not a hypothetical one.** Four hand-rolled copies
+of the scratch-path derivation (three Python, one shell) resolved the repository with
+`git rev-parse --show-toplevel`, which returns the *linked worktree* root.
+`CWF::Common::find_git_root` deliberately does not — it resolves `--git-common-dir` and
+strips `/.git`, returning the **main** tree — and `tmp-paths.md:49-52` states exactly
+why: *"Worktree-safe: resolve the MAIN tree, not a linked worktree (Task 173), so the
+scratch namespace is stable whether you run from the main tree or a worktree."* Run
+from a linked worktree, the Perl and Python halves of the pipeline would have addressed
+different directories. The convention that would have caught it at review time was not
+in the set, because of its own glob.
+
+`.cwf/docs/skills/alignment-review.md` § "Index entry" requires the glob to "match every
+file in which this convention could be violated," and warns that a narrow-but-plausible
+glob "hides the convention silently and permanently."
+
+**Scope.** At minimum, add `implementation-guide/**` to `tmp-paths.md`'s `Applies-to`,
+or drop the field per the doc's own "omit the field" guidance. The same gap withheld
+`perl` and `git-path-output` from a changeset that added three Perl files (the code
+happened to satisfy both). The general question — whether `Applies-to` globs should be
+audited against the superset test across every convention, rather than fixed one at a
+time as each is found by the defect it failed to prevent — is the larger part of this
+entry.
