@@ -10,11 +10,13 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
+use Carp qw(carp croak);
 use File::Basename;
 use JSON::PP;
 use CWF::Common qw(find_git_root);
 
-our @EXPORT_OK = qw(list get_template_version status_to_percent load_config workflow_file_mappings);
+our @EXPORT_OK = qw(list get_template_version status_to_percent load_config workflow_file_mappings
+                    template_phase_entries phase_entry_name);
 
 # Workflow file mappings for v1.0 and v2.0 formats
 our @WORKFLOW_MAPPINGS = (
@@ -47,6 +49,124 @@ our %DEFAULT_STATUS_MAP = (
 # Cached config and status map
 my $_config_cache;
 my $_status_map_cache;
+
+# ---------------------------------------------------------------------------
+# Template-derived phase sets
+#
+# The set of workflow phases a task type gets is defined by the symlinks in
+# .cwf/templates/<type>/ and nowhere else. Everything below reads that
+# directory; nothing restates its contents. A second, hand-maintained copy is
+# what this section exists to make impossible — the two encodings had already
+# diverged once.
+# ---------------------------------------------------------------------------
+
+# The canonical task types. Deliberately a closed literal and NOT a listing of
+# .cwf/templates/: `pool` and `install` are siblings of the type directories,
+# and `pool` holds a complete a-j set, so a derived list would admit them as
+# task types and hand back a plausible answer for a type that does not exist.
+my @SUPPORTED_TYPES = qw(bugfix chore discovery feature hotfix);
+
+# Directories already warned about, keyed "$dir\0$type". A warned-set, not a
+# result cache — it holds nothing that is returned. Without it one broken
+# shared directory warns several times per task across a whole-tree sweep,
+# which is how a real signal gets learned as noise.
+my %_warned_dirs;
+
+# Return the canonical task types, sorted.
+#
+# The sort is structural, not a promise about how @SUPPORTED_TYPES happens to
+# be written: adding a type by appending must not silently reorder the list
+# CWF::Validate::Config renders into its violation messages.
+#
+# Returns: list of type-name strings
+#
+sub supported_types {
+    return sort @SUPPORTED_TYPES;
+}
+
+# The definition of what a workflow phase entry is named.
+#
+# Both the producer (template_phase_entries, which filters with it) and the
+# gate (CWF::Validate::Templates, which flags what it rejects) call this, so
+# neither restates the pattern. Two copies of it — one in the enumerator, one
+# in the check that guards the enumerator's silent drop — would be this
+# module's own version of the defect it was written to remove.
+#
+# Scope, so this comment survives a grep: it is the single definition for
+# every consumer of the derived phase set. The v2.1 and v2.0 template copiers
+# each carry their own, looser, entry pattern; reconciling those is a recorded
+# backlog item, not a claim made here.
+#
+# Returns empty rather than undef: the primary caller feeds it through map,
+# where an explicit `return undef` would inject a spurious element that the
+# caller then has to filter back out.
+#
+# Args: $entry - a directory entry name
+# Returns: the corresponding .md workflow filename, or empty if $entry is not
+#          a phase template
+#
+sub phase_entry_name {
+    my ($entry) = @_;
+    return unless defined $entry;
+    return "$1.md" if $entry =~ /\A([a-j]-[a-z-]+)\.md\.template\z/;
+    return;
+}
+
+# List the workflow phase files a task type gets, derived from its template
+# directory.
+#
+# Failure contract, and the split is deliberate:
+#   - croak  - the CALLER passed something it should not have (an undefined or
+#              malformed type). $type becomes a path component, so it is
+#              validated before any path is formed.
+#   - warn   - the ENVIRONMENT is not as expected (directory missing,
+#              unreadable, or holding no phase template). Returns an empty
+#              list. Callers that cannot proceed without a phase set check for
+#              it; the warning is what makes the empty answer visible rather
+#              than silently correct-looking.
+#
+# Args: $templates_dir - path to the templates directory (the parent of the
+#                        per-type directories)
+#       $type          - task type
+# Returns: list of .md workflow filenames, sorted ascending; empty on failure
+#
+sub template_phase_entries {
+    my ($templates_dir, $type) = @_;
+
+    croak '[CWF] WorkflowFiles: templates directory is required'
+        unless defined $templates_dir && length $templates_dir;
+    croak '[CWF] WorkflowFiles: task type must match /\A[a-z]+\z/'
+        unless defined $type && $type =~ /\A[a-z]+\z/;
+
+    # An unrecognised type resolves to the feature set. Preserved behaviour,
+    # but stated rather than falling out of a hash miss. It lives HERE and not
+    # in a caller so that a direct caller cannot pass `pool` — an [a-z]+
+    # sibling directory holding a full a-j set — and get a plausible answer.
+    $type = 'feature' unless grep { $_ eq $type } @SUPPORTED_TYPES;
+
+    my $dir = "$templates_dir/$type";
+    my $key = "$dir\0$type";
+
+    # carp, not warn: a bare report from inside a library is of little use to
+    # whoever called it. The warned-set fires once per process, so the location
+    # is the FIRST caller's — the message therefore names the directory rather
+    # than relying on the location to identify what went wrong.
+    opendir(my $dh, $dir) or do {
+        carp "[CWF] WorkflowFiles: cannot read template directory $dir: $!"
+            unless $_warned_dirs{$key}++;
+        return ();
+    };
+    my @names = sort map { phase_entry_name($_) } readdir($dh);
+    closedir $dh;
+
+    unless (@names) {
+        carp "[CWF] WorkflowFiles: no workflow phase templates in $dir"
+            unless $_warned_dirs{$key}++;
+        return ();
+    }
+
+    return @names;
+}
 
 # Get workflow file mappings
 #

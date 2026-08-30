@@ -1,0 +1,37 @@
+I read the changeset in full, the alignment set, and then checked the load-bearing claims against the tree.
+
+## What I checked
+
+The alignment set carries 17 entries, `dropped: 0  defects: 0` — no degradation. One entry was **filtered**: `central-template-pool`, the abstraction most on point here, filtered precisely because this change edits it. So no set entry governs that file, and where I cite it below I am citing the abstraction contract stated in `CLAUDE.md` § Conventions and `.cwf/docs/skills/alignment-review.md` ("each naming where it is realised **and where it leaks**"), not a set entry.
+
+Entries whose `applies-when` is met: `hash-updates.md` (script-hashes.json edited), `perl.md` (Perl under `.cwf/` edited), `design-alignment.md` (two named symbols removed), `cross-doc-references.md` (doc references edited), `standing-requirements.md` (b-file edited), `glossary.md` (always). The rest — worktree, tmp-paths, session-hygiene, subagent-tool-selection, decimal numbering, structural-map inheritance, task-nesting, git-path-output, commit-messages — have unmet conditions here.
+
+Where the change is aligned, and it is aligned in the ways that matter most to this lens:
+
+- **Reuse over restating.** `CWF::Validate::Templates` calls `CWF::WorkflowFiles::phase_entry_name` rather than copying the regex — the exact duplication the task exists to remove, avoided in the one place it would have been re-created. `use CWF::WorkflowFiles ();` is declared in both V21 and Validate::Templates rather than relying on transitive loading.
+- **The fixture went to the existing home.** `create_templates_tree` lands in `t/lib/CWFTest/Fixtures.pm` beside `create_task_dir`/`create_git_repo`, reuses the file's existing `make_path` import, and extends `@EXPORT_OK` in the same style — consistent with that module's own "delegated, not mirrored" comment.
+- **`hash-updates.md`**: eight recorded files edited, eight `sha256` entries refreshed in the same diff. I confirmed `.cwf/docs/skills/task-type-inference.md` and `.cwf/docs/workflow/workflow-overview.md` are genuinely absent from `script-hashes.json`, so omitting them is correct. The `100755` mode on `WorkflowFiles.pm` is recorded as pre-existing rather than quietly normalised.
+- **`perl.md`**: new dependencies are `Carp`, `Cwd`, `File::Basename` — all core; both edited modules already carry `use utf8;`; no shebang introduced.
+- **V20's surviving literal** is kept with a stated reason (frozen format, no template tree to derive from), so it does not read as a second encoding.
+
+## Findings
+
+**1. `.cwf/docs/abstractions/central-template-pool.md:24-25` overclaims, and the change's own design says so.** The new bullet calls `template_phase_entries` "the **reader** of those symlinks, and the only thing that turns a type directory into a phase list." `c-design-plan.md` D7 (`:277-279`) concludes the opposite, in writing: *"FR8 is titled 'One lister, not two' and this design ends with four."* Live in the tree: `template-copier-v2.1:238` `discover_templates`, `template-copier-v2.1:292` `get_phase_sequence`, `template-copier-v2.0:163`, and `t/task-type-inference-rubric.t:89` `discover_steps`. The bullet it replaced was accurate about the second encoding; the replacement is less accurate than what it removed, and the doc's "Where it leaks" section — whose whole job is to name exactly this — gained nothing. Either soften to "the reader every *consumer of the phase set* goes through" or add a leak bullet naming the copier's own readers. D7's honesty is the right posture; the abstraction doc should carry it.
+
+**2. `DESIGN.md:52-55` states a non-drift property at the point where the tree has a live divergence the same task recorded as a backlog item.** The new text: "Those symlinks *are* the authoritative per-type set: `CWF::WorkflowFiles::template_phase_entries` reads them, so the template laid down for a task and the set the validator expects cannot drift apart." But the template laid down for a task is produced by `template-copier-v2.1::discover_templates`, which filters on `\.template$` **and** `-l`; the derivation filters on `\A([a-j]-[a-z-]+)\.md\.template\z` and **no** `-l`. Different predicates over the same directory. This change's own BACKLOG entry at `:8987-8993` says they now disagree in both directions, and the reconciler that existed (Assertion 3b) is retired in this diff. The sentence is true of *hand-maintenance* drift and false of *reader* drift; as written it reads as the latter.
+
+**3. Two BACKLOG entries authored by this task now misdescribe what shipped, and `docs/conventions/design-alignment.md` § 3 does not exempt them.** The checklist's step 1 grep excludes `^implementation-guide/` only; `f-implementation-exec.md:105-106` widens that to "records (`BACKLOG.md`, `CHANGELOG.md`, `implementation-guide/`)". CHANGELOG is genuinely historical, so leaving it is right. BACKLOG is forward work, and two entries are now wrong:
+
+- `BACKLOG.md:8996-8997` — "Task 261 routes that one [`get_phase_sequence`] through the shared lister; `discover_templates` is what remains." Reversed by D7 (`c-design-plan.md:263-274`, and `:544` states the reversal explicitly). A future implementer reads this as work already done.
+- `BACKLOG.md:9002` cites `CWF::TemplateCopier::Core:66-68` for a `-l` skip, and `:9018-9020` calls Core "a second copy of a directory-lister" — this change deleted `Core::discover_templates` and its POD. The line reference now dangles, and `:9029-9030`'s instruction to settle "both copies" in one task has one copy left.
+
+The task edited `BACKLOG.md` in this same diff to add the successor entry, so the "leave records alone" carve-out is not being applied uniformly within the file.
+
+**4. Minor — the "pattern exists once" claim is narrower than stated.** `WorkflowFiles.pm:91-95` says the predicate is "The single definition of what a workflow phase entry is named … so the pattern exists once", and `f-implementation-exec.md:46-47` states it "exists exactly once". True across its two callers. The tree holds three further encodings of a phase-shaped name: `template-copier-v2.1:303` `/^([a-j])-.*\.template$/` over the *same* directories, `Validate/Workflow.pm:65`, `Validate/TemplateRefs.pm:48`. The copier's is the material one, because it is looser: `a-task_plan.md.template` would be copied into a task and counted as a phase letter by `get_phase_sequence`, yet dropped by the derivation — the Task 260 shape reached by a new route. D5a's new `entry-name` category is the disclosed mitigation and it is in this diff, so this is an accuracy point about the claim, not an undisclosed defect. Scoping the comment ("this pattern exists once; the copier carries its own, see BACKLOG") would make it survive contact with a grep.
+
+Findings 1, 2 and 4 are one family: the code is honest and the design record is honest, but the *prose that ships* rounds a four-lister reality up to a one-lister claim. That matters more than usual here, because the artefacts overclaiming are the abstraction doc and `DESIGN.md` — the two files a later task consults to decide whether a second reader is allowed.
+
+```cwf-review
+state: findings
+summary: shipped docs claim a single reader of the template symlinks while three other readers of the same directories survive by explicit design decision, and two backlog work items describe a routing change that was reversed and a deleted function
+```

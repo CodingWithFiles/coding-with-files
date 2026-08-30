@@ -18,7 +18,8 @@ use lib File::Spec->catdir(
     File::Basename::dirname(__FILE__), '..', '..', '..', '.cwf', 'lib');
 use CWF::WorkflowFiles::V21;
 
-our @EXPORT_OK = qw(create_task_dir create_git_repo create_config);
+our @EXPORT_OK = qw(create_task_dir create_git_repo create_config
+                    create_templates_tree);
 
 # The per-type file list is DELEGATED to CWF::WorkflowFiles::V21, not mirrored
 # here. This module used to hold its own %V21_FILES copy, whose own header
@@ -61,6 +62,56 @@ sub create_task_dir {
     }
 
     return $task_dir;
+}
+
+# create_templates_tree($base_dir, $type, %opts)
+#
+# Builds a templates tree at $base_dir/templates containing a pool/ and one
+# type directory. Options:
+#
+#   entries       => \@names   symlinked to ../pool/<name>, with a real file
+#                              behind each (default: none, leaving the type
+#                              directory present and empty)
+#   regular_files => \@names   created as REGULAR FILES in the type directory,
+#                              where a symlink is expected
+#
+# Every name is used verbatim, so a caller can seed an adversarial one. The
+# mode is a named option rather than a prefix on the name itself: this fixture
+# exists to seed odd names, so a name beginning "file:" must be expressible.
+#
+# Exists so no derivation test touches the repo's own .cwf/templates/. Returns
+# the templates directory (the PARENT of the type directory — the shape
+# template_phase_entries takes).
+#
+sub create_templates_tree {
+    my ($base, $type, %opts) = @_;
+
+    my $templates = "$base/templates";
+    my $pool      = "$templates/pool";
+    my $type_dir  = "$templates/$type";
+    make_path($pool, $type_dir);
+
+    my @entries  = @{ $opts{entries}       // [] };
+    my @regulars = @{ $opts{regular_files} // [] };
+
+    for my $name (@entries, @regulars) {
+        open my $fh, '>', "$pool/$name" or die "Cannot create $pool/$name: $!";
+        print $fh "# template\n";
+        close $fh;
+    }
+
+    for my $name (@entries) {
+        symlink("../pool/$name", "$type_dir/$name")
+            or die "Cannot symlink $type_dir/$name: $!";
+    }
+    for my $name (@regulars) {
+        open my $fh, '>', "$type_dir/$name"
+            or die "Cannot create $type_dir/$name: $!";
+        print $fh "# regular file, not a symlink\n";
+        close $fh;
+    }
+
+    return $templates;
 }
 
 # create_git_repo($base_dir)

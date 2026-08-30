@@ -160,17 +160,23 @@ Adding a new task type (e.g. a future `spike`) requires three coordinated
 edits. All three are needed before the type is selectable:
 
 1. Create `.cwf/templates/<new-type>/` containing symlinks to the
-   appropriate templates in `.cwf/templates/pool/`.
+   appropriate templates in `.cwf/templates/pool/`. **Each entry must be
+   named `<a-j>-<lowercase-hyphen-slug>.md.template`** — that shape is what
+   the phase set is derived from, so an entry outside it (an underscore, an
+   uppercase letter, a letter past `j`) is copied into new tasks and then
+   counted by nothing. `cwf-manage validate` reports such an entry; the
+   copier does not.
 2. Add `<new-type>` to `cwf-project.json:supported-task-types`. The
    `template-copier-v2.1::validate_task_type` gate enforces this list.
 3. Add a row to the canonical-step-set table above:
    `<new-type> | (c,h,i tuple) | <step letters>`.
-4. Add the type's step list to `%WORKFLOW_FILES` in
-   `.cwf/lib/CWF/WorkflowFiles/V21.pm`. The symlinks decide what lands on
-   disk; `%WORKFLOW_FILES` decides what every consumer can *see*. Landing
-   either half alone writes a file nothing enumerates.
+4. Add `<new-type>` to `@SUPPORTED_TYPES` in
+   `.cwf/lib/CWF/WorkflowFiles.pm`. There is no second step list to write:
+   since Task 261 the step set is *derived* from the symlinks created in
+   step 1. This list only says which type names are real — a well-formed
+   type absent from it resolves to the feature set.
 
 The drift-detection test `t/task-type-inference-rubric.t` enforces
-consistency between the rubric's table, `%WORKFLOW_FILES` and the actual
-template directories — a missing or mismatched row, or a divergence between
-the symlinks and the hash, fails the test.
+consistency between the rubric's table and the actual template directories —
+a missing or mismatched row fails the test. It no longer has a hash to check
+the symlinks against, because there is no longer a second copy to disagree.

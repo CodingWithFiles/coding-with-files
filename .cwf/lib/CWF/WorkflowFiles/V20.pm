@@ -35,7 +35,13 @@ v2.0 format uses lettered naming:
 
 =cut
 
-# Workflow file lists by task type
+# Workflow file lists by task type.
+#
+# Deliberately still a literal, where V21's equivalent was deleted at Task 261
+# in favour of deriving the set from .cwf/templates/<type>/. There is nothing
+# to derive it from: v2.0 is a frozen legacy format read only to interpret task
+# directories created before v2.1, and no v2.0 template directories exist. A
+# literal describing a format that cannot change is not a second encoding.
 our %WORKFLOW_FILES = (
     feature => [
         'a-plan.md',

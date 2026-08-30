@@ -34,9 +34,9 @@ file as "nothing to check", not an error.
   exactly — no unknown types, no missing types. The canonical set is derived from
   `CWF::WorkflowFiles::V21::supported_types()`, currently:
   `feature`, `bugfix`, `hotfix`, `chore`, `discovery`.
-- **Why exact-match**: each type maps to a fixed workflow-file set (see
-  `%WORKFLOW_FILES`), so an unrecognised type has no template set and a missing type
-  would silently disable a workflow.
+- **Why exact-match**: each type maps to a fixed workflow-file set (the symlinks in
+  `.cwf/templates/<type>/`), so an unrecognised type has no template set and a missing
+  type would silently disable a workflow.
 
 ### `source-management` (required)
 - **Type**: Object.
@@ -93,8 +93,8 @@ validator will catch a mistake in them.
   default (1000) lives in `security-review-changeset`; set the key only to diverge.
 - **`workflow`**: `required-sections` and the `status-values` map used by status
   aggregation.
-- **`templates`**: a legacy per-type filename map. The active template source is
-  `%WORKFLOW_FILES` in `CWF::WorkflowFiles::V21`; this block is vestigial.
+- **`templates`**: a legacy per-type filename map. The active template source is the
+  per-type symlink set under `.cwf/templates/`; this block is vestigial.
 
 ## Minimal Valid Configuration
 

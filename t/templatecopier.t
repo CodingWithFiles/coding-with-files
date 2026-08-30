@@ -3,7 +3,7 @@
 # templatecopier.t - Unit tests for CWF::TemplateCopier::Core
 #
 # Tests only substitute_variables and copy_templates.
-# discover_templates and compute_variables are excluded: they call exit() or load_config().
+# compute_variables is excluded: it calls load_config().
 #
 use strict;
 use warnings;

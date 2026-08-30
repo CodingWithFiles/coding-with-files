@@ -49,10 +49,14 @@ reach a task, so it is not a discriminator.
 
 ### Central template pool with per-type symlinks
 Phase templates have a single source of truth in `.cwf/templates/pool/`, and each task
-type exposes its file set through symlinks. The authoritative per-type set lives in code
-(`%WORKFLOW_FILES` in `CWF::WorkflowFiles::V21`), not in prose, so the template laid down
-for a task and the set the validator expects cannot drift apart. This is the Rule of
-Three applied to templates: one definition, many consumers.
+type exposes its file set through symlinks. Those symlinks *are* the authoritative
+per-type set: `CWF::WorkflowFiles::template_phase_entries` reads them, so there is no
+hand-maintained second list to fall out of step with the templates. This is the Rule of
+Three applied to templates: one definition, many consumers. It removes *maintenance*
+drift, not *reader* drift — the copiers still apply their own, looser, filter when they
+lay a task down, so what is written and what is enumerated can still disagree on a
+malformed entry name. `CWF::Validate::Templates` reports that; reconciling the readers is
+backlog work.
 
 ### Token-efficient context inheritance via structural maps
 A subtask does not inherit its parents by reading their files in full. Instead it

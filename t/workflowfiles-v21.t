@@ -5,11 +5,27 @@
 use strict;
 use warnings;
 use Test::More;
+use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(create_templates_tree);
+use CWF::WorkflowFiles ();
 
 use_ok('CWF::WorkflowFiles::V21');
+
+# Run $code with warnings captured; returns the list of warnings emitted.
+# Every environment-failure case below asserts the WARNING and not merely the
+# empty return: an implementation that returns () silently would satisfy a
+# return-value-only assertion, and that silence is the defect this whole task
+# exists to remove.
+sub warnings_from {
+    my ($code) = @_;
+    my @warnings;
+    local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+    $code->();
+    return @warnings;
+}
 
 subtest 'get_workflow_files() - feature task type' => sub {
     plan tests => 2;
@@ -38,7 +54,7 @@ subtest 'get_workflow_files() - v2.1 differs from v2.0' => sub {
 };
 
 # Inverted at Task 260, not deleted: this is the only loud assertion over
-# %WORKFLOW_FILES membership. `b` became always-required because it is how the
+# phase-set membership. `b` became always-required because it is how the
 # standing requirements reach a task.
 subtest 'get_workflow_files() - every type includes b-requirements-plan.md' => sub {
     plan tests => 5;
@@ -86,6 +102,184 @@ subtest 'supported_types() - all types have workflow files defined' => sub {
         $all_have_files = 0 unless ref($files) eq 'ARRAY' && @$files > 0;
     }
     ok($all_have_files, 'all types from supported_types() have workflow files defined');
+};
+
+#==============================================================================
+# Derivation from the template symlinks (Task 261)
+#
+# No test below touches .cwf/templates/ — every one builds its own tree.
+#==============================================================================
+
+# TC-2: the symlinks are the source of truth, so changing them changes the
+# enumeration with nothing else edited.
+subtest 'template_phase_entries() - a symlink change moves the enumeration' => sub {
+    plan tests => 4;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature', entries =>
+        ['a-task-plan.md.template', 'j-retrospective.md.template']);
+
+    my @before = CWF::WorkflowFiles::template_phase_entries($dir, 'feature');
+    is_deeply(\@before, ['a-task-plan.md', 'j-retrospective.md'],
+        'derives the seeded set, sorted');
+
+    open my $fh, '>', "$dir/pool/c-design-plan.md.template"
+        or die "cannot create pool/c-design-plan.md.template: $!";
+    close $fh;
+    symlink('../pool/c-design-plan.md.template',
+            "$dir/feature/c-design-plan.md.template")
+        or die "cannot symlink feature/c-design-plan.md.template: $!";
+
+    my @added = CWF::WorkflowFiles::template_phase_entries($dir, 'feature');
+    is_deeply(\@added,
+        ['a-task-plan.md', 'c-design-plan.md', 'j-retrospective.md'],
+        'an added symlink appears, with no code edited');
+
+    unlink "$dir/feature/j-retrospective.md.template"
+        or die "cannot unlink feature/j-retrospective.md.template: $!";
+    my @removed = CWF::WorkflowFiles::template_phase_entries($dir, 'feature');
+    is_deeply(\@removed, ['a-task-plan.md', 'c-design-plan.md'],
+        'a removed symlink disappears');
+
+    ok(!grep({ $_ =~ /\.template\z/ } @removed),
+       'returns .md names, not .template names');
+};
+
+# TC-3: derivation is not a second, quieter validator. A regular file where a
+# symlink belongs is still enumerated here; CWF::Validate::Templates is what
+# reports it (asserted in t/validate-templates.t).
+subtest 'template_phase_entries() - a regular file is still a phase' => sub {
+    plan tests => 1;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'chore',
+        entries       => ['a-task-plan.md.template'],
+        regular_files => ['b-requirements-plan.md.template']);
+
+    my @got = CWF::WorkflowFiles::template_phase_entries($dir, 'chore');
+    is_deeply(\@got, ['a-task-plan.md', 'b-requirements-plan.md'],
+        'the list is unchanged by the entry not being a symlink');
+};
+
+# TC-4: missing directory - warns, returns empty.
+subtest 'template_phase_entries() - missing directory warns' => sub {
+    plan tests => 3;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    my @got;
+    my @warnings = warnings_from(
+        sub { @got = CWF::WorkflowFiles::template_phase_entries($dir, 'bugfix') });
+
+    is(scalar(@got), 0, 'returns an empty list');
+    is(scalar(@warnings), 1, 'warns exactly once');
+    like($warnings[0], qr{\Q$dir\E/bugfix},
+        'the warning names the directory it could not read');
+};
+
+# TC-6: directory present but holding nothing that is a phase entry.
+subtest 'template_phase_entries() - no accepted entry warns' => sub {
+    plan tests => 3;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'chore',
+        entries => ['README', '.keep', 'notes.md']);
+
+    my @got;
+    my @warnings = warnings_from(
+        sub { @got = CWF::WorkflowFiles::template_phase_entries($dir, 'chore') });
+
+    is(scalar(@got), 0, 'returns an empty list');
+    is(scalar(@warnings), 1, 'warns exactly once');
+    like($warnings[0], qr/no workflow phase templates/,
+        'the warning says what was wrong, not just that something was');
+};
+
+# TC-6a: the warned-set. Without it, one broken shared directory warns several
+# times per task across a whole-tree sweep, which is how a real signal is
+# learned as noise.
+#
+# The warned-set is process-scoped and has no reset, so this case depends on
+# its own tempdir giving it a fresh "$dir\0$type" key. A future case in this
+# file that reuses a directory and type pair will see ZERO warnings — which
+# looks like a missing warning rather than a spent one.
+subtest 'template_phase_entries() - warns once per process, not per call' => sub {
+    plan tests => 1;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    my @warnings = warnings_from(sub {
+        CWF::WorkflowFiles::template_phase_entries($dir, 'hotfix') for 1 .. 3;
+    });
+    is(scalar(@warnings), 1, 'three calls, one warning');
+};
+
+# TC-7: the type becomes a path component, so it is validated before any path
+# is formed. The empty string matters most: it would otherwise list the
+# templates directory itself, whose listing is non-empty and looks plausible.
+subtest 'template_phase_entries() - malformed types are rejected' => sub {
+    my @bad = ('..', '../pool', '/etc', 'a/b', '', 'Feature', 'feature ', undef);
+    plan tests => 4 * @bad;
+
+    # One entry, not the full ten: every assertion here is that the croak
+    # fires before a path is formed, so nothing lists this tree. Writing the
+    # ten names out would re-state, in the test file that proves the fact is
+    # kept in one place, the very fact this task moved there.
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    # `my $ok = eval {...; 1}; my $err = $@;` — the success sentinel is kept
+    # and $@ is captured into a lexical immediately. $@ is global and a
+    # destructor or nested eval unwinding can clobber it, and a false-but-
+    # defined error reads as success. This is the idiom c-design-plan.md D6
+    # states, applied to the code that tests the thing D6 is about.
+    #
+    # The prose match is a DELIBERATE pin, not an accident: D4 says the croak
+    # message is a human diagnostic and not a parsing surface, so no shipped
+    # caller regexes it — but a test asserting only "it threw" would pass on a
+    # croak from anywhere else in the call, which is exactly what this case
+    # must rule out. Reword the croak and this suite fails on purpose.
+    for my $type (@bad) {
+        my $label = defined $type ? "'$type'" : 'undef';
+
+        my $ok  = eval { CWF::WorkflowFiles::template_phase_entries($dir, $type); 1 };
+        my $err = $@;
+        ok(!$ok, "$label is refused by the lister");
+        like($err, qr/task type must match/, "$label croaks with the type contract");
+
+        $ok  = eval { CWF::WorkflowFiles::V21::get_workflow_files($type); 1 };
+        $err = $@;
+        ok(!$ok, "$label is refused through the wrapper");
+        like($err, qr/task type must match/, "$label croaks through the wrapper too");
+    }
+};
+
+# TC-8: `pool` is an [a-z]+ sibling of the type directories holding a complete
+# a-j set, so classifying anywhere but inside the lister lets a direct caller
+# ask for it and get a plausible ten-entry answer.
+subtest 'template_phase_entries() - pool is not a task type' => sub {
+    plan tests => 2;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature', entries =>
+        ['a-task-plan.md.template', 'j-retrospective.md.template']);
+    # Give pool/ an entry the feature set does not have, as the real tree does.
+    open my $fh, '>', "$dir/pool/h-rollout.md.template"
+        or die "cannot create pool/h-rollout.md.template: $!";
+    close $fh;
+
+    my @got = CWF::WorkflowFiles::template_phase_entries($dir, 'pool');
+    is_deeply(\@got, ['a-task-plan.md', 'j-retrospective.md'],
+        "'pool' resolves to the feature set, not to pool's own contents");
+
+    my @install = CWF::WorkflowFiles::template_phase_entries($dir, 'install');
+    is_deeply(\@install, ['a-task-plan.md', 'j-retrospective.md'],
+        "'install' likewise");
 };
 
 done_testing();
