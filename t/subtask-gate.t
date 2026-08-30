@@ -218,7 +218,7 @@ subtest 'TC-11: a partial file set blocks (regression: the D2 bug)' => sub {
               [('missing') x 4], 'each is reported missing');
 };
 
-# Task 260's legacy-directory carve-out. %WORKFLOW_FILES is keyed by task type
+# Task 260's legacy-directory carve-out. The phase set is keyed by task type
 # alone, so adding b- to bugfix/chore/hotfix is RETROACTIVE — it changed what
 # every already-existing directory of those types is expected to hold. This
 # consumer fails CLOSED with no override, so without the carve-out the change

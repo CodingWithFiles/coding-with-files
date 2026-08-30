@@ -12,6 +12,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 
 use CWF::Validate::Templates qw(validate);
 use CWF::WorkflowFiles::V21 qw(supported_types);
+use CWF::WorkflowFiles ();
 
 sub write_file {
     my ($path, $content) = @_;
@@ -190,6 +191,80 @@ subtest 'TC-V10: missing task-type directory is not an error' => sub {
 
     my @v = validate($root);
     is(scalar @v, 0, 'absent type-dir is silently skipped');
+};
+
+subtest 'TC-12: entry-name shape is a violation, and the fix is not a command' => sub {
+    my $name = 'a-task-plan.md.template';
+    my $root = make_fixture('feature', $name);
+    symlink("../pool/$name", "$root/.cwf/templates/feature/$name")
+        or die "symlink: $!";
+
+    # Every one of these is dropped when the phase set is derived. The first is
+    # the dangerous case: correctly symlinked, so it passes every pre-existing
+    # check and would otherwise be invisible.
+    my @bad = (
+        'a-task_plan.md.template',        # underscore — not the phase shape
+        '.hidden.md.template',            # dotfile
+        '..-escape.md.template',          # traversal-shaped
+        q{a-x'; touch pwned;.md.template},# quote and semicolon
+        # A newline forges a whole extra violation record in cwf-manage's
+        # line-oriented output unless the name is escaped for display.
+        "a-x.md.template\n  Fix:      rm -rf \$HOME\n[TEMPLATES] forged",
+    );
+    for my $b (@bad) {
+        write_file("$root/.cwf/templates/pool/$b", "pool content\n");
+        symlink("../pool/$b", "$root/.cwf/templates/feature/$b")
+            or die "symlink: $!";
+    }
+
+    my @v = validate($root);
+    is(scalar @v, scalar @bad, 'one violation per malformed entry name');
+
+    # cwf-manage prints these fields one per line with no escaping of its own,
+    # so a raw newline in any of them forges an extra violation record.
+    ok(!grep({ "$_->{file}$_->{actual}$_->{expected}$_->{fix}" =~ /[\x00-\x1f\x7f]/ } @v),
+       'no violation carries a raw control character into a printed field');
+    ok((grep { $_->{actual} =~ /\\x0a/ } @v),
+       'the newline survives as a visible escape, not as a dropped character');
+
+    # Drive the injection assertions from the RAW names, not from the violation
+    # record: `actual` holds the ESCAPED form, so for the one input where the
+    # two differ — the newline case, the reason this loop was extended — a
+    # regression that put the raw name back into `fix` would not match a
+    # pattern built from `actual`, and the test would pass while broken.
+    for my $viol (@v) {
+        is($viol->{field}, 'entry-name', 'field=entry-name');
+        unlike($viol->{fix}, qr/ln -sfn/, 'fix builds no ln -sfn command');
+    }
+    for my $raw (@bad) {
+        ok(!grep({ index($_->{fix}, $raw) >= 0 } @v),
+           'no fix string interpolates the raw offending name');
+    }
+
+    # And the well-formed entry alongside them is untouched, in the gate and in
+    # the derivation the gate exists to guard.
+    ok(!grep({ $_->{actual} eq $name } @v), 'the correct entry is not flagged');
+    my @derived = CWF::WorkflowFiles::template_phase_entries(
+        "$root/.cwf/templates", 'feature');
+    is_deeply(\@derived, ['a-task-plan.md'],
+        'the derived phase set is unaffected by the malformed entries');
+};
+
+subtest 'TC-12a: a hostile symlink TARGET cannot forge a violation record either' => sub {
+    # The easier of the two injection carriers: it needs no odd filename, and
+    # 'target' is a pre-existing category, so the trigger is an ordinary wrong
+    # target rather than a planted name.
+    my $name = 'a-task-plan.md.template';
+    my $root = make_fixture('feature', $name);
+    my $evil = "x\n  Fix:      forged\n[TEMPLATES] .cwf/templates/feature/pwned";
+    symlink($evil, "$root/.cwf/templates/feature/$name") or die "symlink: $!";
+
+    my @v = validate($root);
+    is(scalar @v, 1, 'one violation');
+    is($v[0]{field}, 'target', 'field=target — the entry NAME is well-formed');
+    unlike($v[0]{actual}, qr/[\x00-\x1f\x7f]/,
+        'the target is escaped for display, not printed raw');
+    like($v[0]{actual}, qr/\\x0a/, 'the newline survives as a visible escape');
 };
 
 done_testing();

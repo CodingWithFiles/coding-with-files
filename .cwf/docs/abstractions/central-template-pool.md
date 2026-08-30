@@ -21,16 +21,34 @@ symlinks and changing a phase's wording costs one edit rather than five.
 
 - `.cwf/templates/pool/*.template` — the single copies.
 - `.cwf/templates/<task-type>/` — the per-type symlink sets.
-- `%WORKFLOW_FILES` in `.cwf/lib/CWF/WorkflowFiles/V21.pm` — the **second**
-  encoding of the same selection. The symlinks decide what lands on disk;
-  this hash decides what every consumer can *see*. Its absence from this list
-  is what made the pool read as symlink-only, and landing either half alone
-  writes a file that status, enumeration and plan review are all blind to.
-  `t/task-type-inference-rubric.t` asserts the two agree.
+- `CWF::WorkflowFiles::template_phase_entries` — the reader every **consumer of
+  the phase set** goes through: status, enumeration, the subtask gate, the
+  checkpoint anchor. It is not the only reader of these directories; see
+  "Where it leaks".
+  Until Task 261 a hand-maintained `%WORKFLOW_FILES` in
+  `.cwf/lib/CWF/WorkflowFiles/V21.pm` held a second encoding of the same
+  selection: the symlinks decided what landed on disk, the hash decided what
+  every consumer could *see*, and landing either half alone wrote a file that
+  status, enumeration and plan review were all blind to. The hash is gone —
+  there is now one encoding, so there is nothing left to keep in agreement.
 - `.cwf/scripts/command-helpers/task-workflow.d/create` — copies the selection
   and substitutes the `{{...}}` variables.
 
 ## Where it leaks
+
+- **The type directories have four readers, and they do not agree.** Task 261
+  gave the *phase set* one definition, but it did not make
+  `template_phase_entries` the only code that lists these directories. The two
+  template copiers each carry their own entry pattern (`template-copier-v2.1`
+  twice, `template-copier-v2.0` once) and both are **looser** than the
+  derivation's `<a-j>-<slug>.md.template`. The consequence is the shape Task 260
+  was opened for, reached by a new route: a hand-created
+  `a-task_plan.md.template` is copied into a task by the copier and then
+  dropped by the derivation, so the file exists and nothing counts it.
+  `CWF::Validate::Templates` reports it, but only when someone runs
+  `cwf-manage validate` — not on the path that creates it. Reconciling the
+  readers is a recorded backlog item; until then, the invariant this
+  abstraction rests on is *documented*, not enforced at creation time.
 
 - **Selection is no longer the whole story: one section is spliced.** Since
   Task 260, `template-copier-v2.1` replaces the `## Standing Requirements`

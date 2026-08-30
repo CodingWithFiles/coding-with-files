@@ -247,10 +247,11 @@ sub phase_files_problem {
 sub next_wf_file {
     my ($task, $letter) = @_;
 
-    # Defensive, and NOT reachable today: both WorkflowFiles backends end
-    # `|| $WORKFLOW_FILES{feature}`, so expected_files always returns a
-    # non-empty arrayref. Kept as a guard on the callee's contract rather than
-    # on an observed failure — it is four lines and it fails wide. The anomaly
+    # Live since Task 261: the v2.1 backend derives the phase set from the
+    # template symlinks and returns an EMPTY arrayref when that directory is
+    # missing, unreadable or holds no phase template — having warned. This
+    # guard is what turns that into a stated outcome here rather than a
+    # zero-length loop that records no anchor and says nothing. The anomaly
     # it was reached for is one layer down and stays silent: an unrecognised
     # task type resolves to the feature set without saying so, and surfaces
     # here as a missing-file message that names the wrong cause. Recorded on

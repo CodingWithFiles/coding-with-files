@@ -183,7 +183,7 @@ sub _blocking_phases {
     my $task_dir = $child->{full_path};
     my $expected = expected_files($task_dir, $child->{type});
 
-    # Legacy-directory carve-out (Task 260). %WORKFLOW_FILES is keyed by task
+    # Legacy-directory carve-out (Task 260). The phase set is keyed by task
     # type ALONE, so adding b-requirements-plan.md to bugfix/chore/hotfix is
     # RETROACTIVE: it changed what every already-existing v2.1 directory of
     # those types is expected to hold. A task that predates the change must not

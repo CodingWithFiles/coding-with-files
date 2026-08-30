@@ -27,10 +27,10 @@ use Test::More;
 use FindBin;
 use File::Spec;
 use JSON::PP;
-# Neither of these was here before Task 260: the file loaded only Test::More,
-# FindBin and JSON::PP, so .cwf/lib was NOT on @INC.
+# Added at Task 260 for the since-retired Assertion 3b; kept because this file
+# is a drift test over the rubric and the template tree, and .cwf/lib on @INC is
+# what lets a future assertion reach the readers rather than re-implement them.
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
-use CWF::WorkflowFiles::V21;
 
 my $REPO_ROOT = "$FindBin::Bin/..";
 my $RUBRIC    = "$REPO_ROOT/.cwf/docs/skills/task-type-inference.md";
@@ -162,34 +162,18 @@ for my $type (@$types) {
 }
 
 #==============================================================================
-# Assertion 3b: %WORKFLOW_FILES matches the template symlinks (Task 260)
+# Assertion 3b: RETIRED at Task 261
 #==============================================================================
-# The per-type step set is encoded TWICE: the .cwf/templates/<type>/ symlinks
-# decide what lands on disk, and %WORKFLOW_FILES in CWF::WorkflowFiles::V21
-# decides what every consumer can SEE. Nothing reconciled them, so landing
-# either half alone was a silent failure — a file written to disk that status,
-# enumeration and plan review were all blind to. This is the gate on that.
+# It asserted that %WORKFLOW_FILES in CWF::WorkflowFiles::V21 agreed with the
+# .cwf/templates/<type>/ symlinks — the two encodings of the per-type step set,
+# which nothing else reconciled. Task 261 deleted the hash and derives the set
+# from the symlinks, so the assertion now compares the symlinks with themselves:
+# it cannot fail, and a test that cannot fail is not evidence.
 #
-# Detection is not removal: deriving %WORKFLOW_FILES from the symlinks stays a
-# High-priority backlog chore. Until then, this fails if they diverge.
-
-for my $type (@$types) {
-    subtest "type=$type %WORKFLOW_FILES matches templates" => sub {
-        my $discovered = discover_steps($type);
-        ok(defined $discovered, ".cwf/templates/$type/ exists");
-        my $files = CWF::WorkflowFiles::V21::get_workflow_files($type);
-        ok(ref $files eq 'ARRAY' && @$files,
-           "%WORKFLOW_FILES has a list for '$type'");
-        return unless defined $discovered && ref $files eq 'ARRAY';
-
-        my %letters;
-        for my $f (@$files) {
-            $letters{$1} = 1 if $f =~ /^([a-j])-/;
-        }
-        is_deeply([ sort keys %letters ], $discovered,
-            "%WORKFLOW_FILES step letters for '$type' match .cwf/templates/$type/");
-    };
-}
+# Retired rather than rewritten. What it was guarding is now structural, and
+# Assertion 3 above still pins the rubric's table to the same directories
+# through its own independent reader (discover_steps), which is the comparison
+# that retains two sides.
 
 #==============================================================================
 # Assertion 4: SKILL.md files do not inline rubric prose

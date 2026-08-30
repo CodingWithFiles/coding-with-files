@@ -8,14 +8,15 @@ CWF::TemplateCopier::Core - Version-agnostic template copying logic
 
     use CWF::TemplateCopier::Core;
 
-    my @templates = CWF::TemplateCopier::Core::discover_templates($templates_dir, $task_type);
     my %vars = CWF::TemplateCopier::Core::compute_variables(\%params);
     my ($created, $overwritten) = CWF::TemplateCopier::Core::copy_templates(\@templates, $dest, \%vars);
 
 =head1 DESCRIPTION
 
 Core template copying logic shared across v2.0 and v2.1 workflow versions.
-Handles template discovery, variable substitution, and file copying.
+Handles variable substitution and file copying. Template discovery is the
+caller's: each of the version-specific copiers has its own reader, and this
+module's unused third copy was deleted at Task 261.
 
 =cut
 
@@ -23,78 +24,11 @@ use strict;
 use warnings;
 use utf8;
 use File::Basename qw(basename);
-use File::Spec;
 use File::Path qw(make_path);
 use CWF::TaskPath qw(get_parent);
 use CWF::WorkflowFiles qw(load_config);
 
 =head1 FUNCTIONS
-
-=head2 discover_templates($base_dir, $task_type)
-
-Discover template files for a task type by reading symlinks.
-
-Parameters:
-  $base_dir   - Path to templates directory
-  $task_type  - Task type (feature, bugfix, hotfix, chore, discovery)
-
-Returns:
-  Array of hashes with 'name' and 'pool_file' keys
-
-=cut
-
-sub discover_templates {
-    my ($base, $type) = @_;
-
-    my $type_dir = "$base/$type";
-    unless (-d $type_dir) {
-        print STDERR "Error: Template directory not found: $type_dir\n";
-        exit 2;
-    }
-
-    opendir(my $dh, $type_dir) or do {
-        print STDERR "Error: Cannot read template directory: $type_dir\n";
-        print STDERR "Reason: $!\n";
-        exit 3;
-    };
-
-    my @templates;
-    while (my $file = readdir($dh)) {
-        next unless $file =~ /\.template$/;
-
-        my $symlink_path = "$type_dir/$file";
-        unless (-l $symlink_path) {
-            next;  # Skip non-symlinks
-        }
-
-        my $target = readlink($symlink_path);
-        unless ($target) {
-            print STDERR "Error: Cannot read symlink: $symlink_path\n";
-            exit 2;
-        }
-
-        # Resolve target relative to type directory
-        my $pool_file = File::Spec->rel2abs($target, $type_dir);
-        unless (-f $pool_file) {
-            print STDERR "Error: Broken symlink detected\n";
-            print STDERR "Symlink: $symlink_path\n";
-            print STDERR "Target: $pool_file (not found)\n";
-            exit 2;
-        }
-
-        push @templates, {
-            name => $file,
-            pool_file => $pool_file
-        };
-    }
-
-    closedir($dh);
-
-    # Sort templates alphabetically for consistent ordering
-    @templates = sort { $a->{name} cmp $b->{name} } @templates;
-
-    return @templates;
-}
 
 =head2 compute_variables(\%params)
 
@@ -175,7 +109,8 @@ sub substitute_variables {
 Copy templates to destination with variable substitution.
 
 Parameters:
-  \@templates - Array of template hashes from discover_templates()
+  \@templates - Array of hashrefs, each with a 'name' (destination filename)
+                and a 'pool_file' (absolute path to the source template)
   $dest       - Destination directory path
   \%vars      - Variables hash from compute_variables()
 

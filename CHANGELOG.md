@@ -2,6 +2,93 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 261: derive the per-type workflow phase set from the template symlinks
+
+### Status: Complete (2026-08-30)
+### Impact: The per-task-type phase set is now stated in exactly one place — the `.cwf/templates/<type>/` symlinks. Adding a phase to a task type really is one `ln -s`, with no second hand-maintained list to keep in step. Three encodings became one: `%WORKFLOW_FILES` (53 lines), V21's `=head1 WORKFLOW FILES` prose block (15 lines) and `Core::discover_templates` (52 lines) are deleted. 50 files changed (+4334/−221); suite 1556 → 1560; `cwf-manage validate` OK.
+
+### What shipped
+- **The derivation**: `template_phase_entries` and `phase_entry_name` in `CWF::WorkflowFiles`, reading `.cwf/templates/<type>/` and accepting only `<a-j>-<slug>.md.template`. `V21::get_workflow_files` is now a wrapper over it; `supported_types()` stays an explicit `@SUPPORTED_TYPES` literal, because deriving the *type* list from directory names would sweep in `pool/` and `install/` and make config validation self-referential. Type set and file set were treated as two separate questions throughout.
+- **A `stat` on every call, no memo** — owner decision. A set cached per process is stale within the run that caches it, and this module sits under every status and enumeration path.
+- **Warn, do not throw**: a missing, unreadable or empty per-type directory `carp`s once — guarded by a `%_warned_dirs` key on directory *and* type, so a loop over tasks does not emit the same warning hundreds of times — and returns empty. `get_workflow_files` could not fail before this task; the new contract is stated rather than inherited.
+- **A new `entry-name` violation category** in `CWF::Validate::Templates`, placed first in the loop, so a malformed template entry is reported as itself rather than as a confusing downstream symlink error.
+- **Task 260's interim drift gate retired in place**, with its reasoning recorded. Assertion 3b compared step letters across the two encodings; with one encoding left it would have asserted a tautology. Both testing-exec reviewers independently agreed the retirement is not a weakening.
+- **Documentation caught up with the deletion**: `central-template-pool.md` (softened claim, plus a "Where it leaks" bullet naming the four readers), `DESIGN.md`, `task-type-inference.md`, `workflow-overview.md`, `CWF-PROJECT-SPEC.md` (2 sites), `SubtaskGate.pm` and `V20.pm`. Six documents had claimed `%WORKFLOW_FILES` was the single source of truth.
+- **Retires**: "Derive %WORKFLOW_FILES from the template symlinks, deleting the second encoding".
+
+### The migration check had to not re-create what it was checking
+The obvious way to prove the five sets were unchanged is a golden list in `t/` — which would have committed a fresh copy of the exact encoding this task exists to delete. Instead the pre-change literal was recovered from git (`git show 4928fff7:…`) and compared against the derived output for all five types, order included: identical. Order was treated as contract rather than accident, because `readdir` is unordered and consumers render progress from the list. The end-to-end proof is `workflow-manager status 261 --workflow` listing the eight-phase bugfix set derived from `.cwf/templates/bugfix/`, with no other file edited.
+
+### The plan was wrong twice, and both were found by reading it against the tree
+The path literal `'/../../templates'` is correct for `Common.pm` but off by one for `V21.pm`'s depth — FR2 could not have passed against it. And the plan's code sketch carried a `.template` strip that its own step text contradicted. Neither was caught by three rounds of plan review, because both depend on facts about the destination file rather than on the plan's internal consistency. A plan's prose and its code sketch are two encodings of one intent — the same failure mode this task exists to remove — and they had already diverged.
+
+### A claim this task asserted three times was false
+`b-requirements-plan.md` FR4, `c-design-plan.md` D4 and a backlog entry all stated that `security-review-changeset` fails open on an empty phase set. Inspection at testing-exec refuted it: the helper **over-supplies** — the anchor falls back and widens the window, and the derived exclusion class empties so more files are supplied, not fewer. `CWF::SubtaskGate` is the one genuine fail-open site and now carries the whole case alone. The backlog entry is corrected, because it would otherwise have sent its implementer to a helper where the correct action is to change nothing. **The two plan files still carry it**: amending them requires re-entering the skills that own them, which is an owner decision rather than a unilateral exec-phase edit.
+
+### The escape was half a fix, and its test read as though it were whole
+Once the validator began printing untrusted filesystem input into agent-read output, the implementation-exec security reviewer required control-character escaping. The fix covered the entry *name*. The testing-exec reviewer found it had not covered the symlink *target* — the easier carrier, needing no odd filename — so a hostile target could still forge a complete violation record. Worse, the test asserting the fix scanned only `entry-name` violations while being named as though it scanned every printed field, and its guard compared against the *escaped* form, so for the one input where escaped and raw differ it could not have caught a regression. All closed, with TC-12a added for the path that was missed. A test whose name overstates its scope is worse than a missing test: it retires the suspicion.
+
+### Known limits carried into the release
+- **The defect class is only half closed.** The copier's filter (`\.template$` plus `-l`) is looser than the derivation's `\A([a-j]-[a-z-]+)\.md\.template\z`, so `template-copier-v2.1` will still write `a-task_plan.md.template` into a task and the derivation will drop it — a file on disk that nothing enumerates, which is the Task 260 shape reached by a new route. `cwf-manage validate` reports it, but the path that *creates* the file has no runtime signal for the partial-drop case. Design decision D7 put the live task-creation path out of scope; the fix is folded into the backlog entry "Task creation silently skips a non-symlink template entry" as its step 2.
+- **One entry per letter is now enforced by nothing.** `%WORKFLOW_FILES` guaranteed it implicitly; `security-review-changeset:775`'s comment "Letter ordering IS the array index" now rests on an unenforced invariant. Filed with the same entry.
+- **`CWF::SubtaskGate` gains a fail-open path**, disclosed in FR4/D4 before execution and deferred by owner decision with a named successor. Both exec reviewers recognised it as owned rather than re-raising it.
+- **The consumer recovery policy (FR6a/D6) and the missing-type-directory validator category were withdrawn in place**, with the analysis held by "Task status silently drops phases from both numerator and denominator".
+
+### A planning phase committed a failing test
+`t/backlog-roundtrip-live.t` went red at the phase-e checkpoint and would have reached main. The cause was this task's own backlog entry using `###` sub-headings inside an entry body, colliding with the heading level the contract reserves for entry metadata (`Task-Type`, `Priority`, `Identified in`), so the serialiser dropped four blank lines. It survived five commits because **the suite runs at exec checkpoints and nowhere else**. Planning phases that write live project files are not test-neutral. Fixed through `backlog-manager delete` and `add`, never a direct edit.
+
+### Estimate variance
+1 day estimated, ~3.5 hours actual — under by roughly 60%. The plan's risk register was accurate about the three things it named (list ordering, the newly introduced failure mode, and the `supported_types()` coupling) and all three were settled cheaply in requirements and design. The unregistered cost was rework: three commits over ~75 minutes rewrote decisions back through b, c, d and e — a longer block than any single workflow phase. The seven questions in `## Open Decisions` were enumerated correctly at planning time and simply answered after the plans built on them had been written.
+
+### Retired Backlog Items
+#### Derive %WORKFLOW_FILES from the template symlinks, deleting the second encoding
+
+The per-type workflow file set is encoded twice, independently, with nothing detecting
+divergence between them:
+
+- `.cwf/templates/<type>/` — one symlink per phase into `../pool/`. Read by
+  `CWF::TemplateCopier::Core`; decides **what lands on disk** at task creation.
+- `%WORKFLOW_FILES` in `.cwf/lib/CWF/WorkflowFiles/V21.pm:51` — a static hash literal,
+  typed out per task type. Read by `CWF::TaskState::expected_files`; decides **what every
+  consumer can see** (status aggregation, completeness percent, plan-review step 0d
+  enumeration, the retrospective status sweep).
+
+There is no `opendir`/`readdir`/`glob` anywhere in `V21.pm`, `WorkflowFiles.pm` or
+`TaskState.pm` — the hash is never reconciled against the directories. Both files' POD
+claims to be the "single source of truth" for the same fact, which is the tell.
+
+**Why it matters.** Divergence fails silently and in the worst direction: the copier
+writes a phase file to disk that no consumer enumerates. A written wf file then reads as
+"absent from the enumeration" to plan review (`plan-review.md:89`), so its content is
+withheld from later reviewers; completeness sums to 100% without it; the retrospective
+status sweep passes with an unfinished phase. Nothing is logged.
+
+This was hit for real in Task 260, whose design initially claimed that giving three task
+types a requirements phase was "three symlinks, no code change". It was caught in plan
+review, not by any test.
+
+**Fix**: derive `%WORKFLOW_FILES` from the symlink directories and delete the static
+hash, leaving one source of truth. Then adding a phase to a task type really is one
+`ln -s`.
+
+Design decisions this needs, and why it was not folded into Task 260:
+- Behaviour when `.cwf/templates/<type>/` is missing or unreadable — `get_workflow_files`
+  currently cannot fail, and derivation gives it a failure mode. Fail closed, or fall
+  back to a frozen list?
+- Cache per process, or `stat` on every call? Every helper depends on this module.
+- `V20.pm` has the same shape. It describes a historical file format, so the likely answer
+  is "leave frozen" — but that should be stated, not assumed.
+- Installed projects: is `.cwf/templates/` guaranteed present at every call site that
+  reaches `expected_files`?
+
+**Interim mitigation, if this is not scheduled soon**: a test asserting
+`get_workflow_files($type)` matches the symlinks in `.cwf/templates/<type>/`, for every
+type. `t/task-type-inference-rubric.t` already does the analogous check for the inference
+rubric's canonical table against the same directories, so the shape is established — but
+it does not cover the hash, which is the pair that matters at runtime.
+
+<!-- Note: Delivered. Three encodings became one; the copier-filter route is left open by design decision D7 and carried by "Task creation silently skips a non-symlink template entry". -->
+
 ## Task 260: seed every task with the correct/clear/simple/efficient requirements
 
 ### Status: Complete (2026-08-30)

@@ -8658,56 +8658,6 @@ different reason — `retire` would have falsely asserted the merged entries wer
 enforcement is reusable, this is small; if `add` builds its output ad hoc, the real work is
 factoring the contract out first, and that factoring is the actual deliverable.
 
-## Task: Derive %WORKFLOW_FILES from the template symlinks, deleting the second encoding
-
-### Task-Type: chore
-### Priority: High
-### Identified in: Task 260 design review
-
-The per-type workflow file set is encoded twice, independently, with nothing detecting
-divergence between them:
-
-- `.cwf/templates/<type>/` — one symlink per phase into `../pool/`. Read by
-  `CWF::TemplateCopier::Core`; decides **what lands on disk** at task creation.
-- `%WORKFLOW_FILES` in `.cwf/lib/CWF/WorkflowFiles/V21.pm:51` — a static hash literal,
-  typed out per task type. Read by `CWF::TaskState::expected_files`; decides **what every
-  consumer can see** (status aggregation, completeness percent, plan-review step 0d
-  enumeration, the retrospective status sweep).
-
-There is no `opendir`/`readdir`/`glob` anywhere in `V21.pm`, `WorkflowFiles.pm` or
-`TaskState.pm` — the hash is never reconciled against the directories. Both files' POD
-claims to be the "single source of truth" for the same fact, which is the tell.
-
-**Why it matters.** Divergence fails silently and in the worst direction: the copier
-writes a phase file to disk that no consumer enumerates. A written wf file then reads as
-"absent from the enumeration" to plan review (`plan-review.md:89`), so its content is
-withheld from later reviewers; completeness sums to 100% without it; the retrospective
-status sweep passes with an unfinished phase. Nothing is logged.
-
-This was hit for real in Task 260, whose design initially claimed that giving three task
-types a requirements phase was "three symlinks, no code change". It was caught in plan
-review, not by any test.
-
-**Fix**: derive `%WORKFLOW_FILES` from the symlink directories and delete the static
-hash, leaving one source of truth. Then adding a phase to a task type really is one
-`ln -s`.
-
-Design decisions this needs, and why it was not folded into Task 260:
-- Behaviour when `.cwf/templates/<type>/` is missing or unreadable — `get_workflow_files`
-  currently cannot fail, and derivation gives it a failure mode. Fail closed, or fall
-  back to a frozen list?
-- Cache per process, or `stat` on every call? Every helper depends on this module.
-- `V20.pm` has the same shape. It describes a historical file format, so the likely answer
-  is "leave frozen" — but that should be stated, not assumed.
-- Installed projects: is `.cwf/templates/` guaranteed present at every call site that
-  reaches `expected_files`?
-
-**Interim mitigation, if this is not scheduled soon**: a test asserting
-`get_workflow_files($type)` matches the symlinks in `.cwf/templates/<type>/`, for every
-type. `t/task-type-inference-rubric.t` already does the analogous check for the inference
-rubric's canonical table against the same directories, so the shape is established — but
-it does not cover the hash, which is the pair that matters at runtime.
-
 ## Task: Add a .cwf.local/ override root for shipped artefacts
 
 ### Task-Type: feature
@@ -8968,3 +8918,258 @@ Scope: the detection rule and where it hooks in (Stop hook, `cwf-checkpoint-comm
 `cwf-manage validate`). Deciding that placement is most of the work; the check itself is
 small. Note that this is a *record* validation, not a security control — it must report,
 never rewrite a verdict.
+
+## Task: Task creation silently skips a non-symlink template entry
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 261 design; corrected and widened by Task 261 implementation review
+
+`discover_templates` in `.cwf/scripts/command-helpers/template-copier-v2.1:238` — the live
+task-creation path — does `next unless -l $symlink_path` (`:258-260`), silently skipping a
+`.cwf/templates/<type>/` entry that is a regular file instead of a symlink into `../pool/`.
+
+That state is not hypothetical: `CWF::Validate::Templates` exists precisely because
+`cwf-manage update` has produced regular files where symlinks were expected, and its POD
+names that bug. In such a tree, task creation silently omits a phase file — no warning, no
+non-zero exit, just a task directory missing a phase.
+
+## Why it matters now: the copier and the enumerator disagree in BOTH directions
+
+Task 261 made the *enumerator* (`get_workflow_files`) derive the phase set from the entry
+**names** in `.cwf/templates/<type>/`, filtered through
+`CWF::WorkflowFiles::phase_entry_name` (`/\A([a-j]-[a-z-]+)\.md\.template\z/`). The copier
+kept its own, different, filters. Three patterns now decide what a phase template is, over
+the same directories:
+
+| Site | Pattern | Also requires |
+|---|---|---|
+| `CWF::WorkflowFiles::phase_entry_name` | `\A([a-j]-[a-z-]+)\.md\.template\z` | — |
+| `template-copier-v2.1:255` (`discover_templates`) | `\.template$` | `-l` |
+| `template-copier-v2.1:303` (`get_phase_sequence`) | `^([a-j])-.*\.template$` | — |
+
+They disagree on `a-task_plan.md.template`, `k-extra.md.template`, `a-foo.txt.template`,
+and on any entry that is a regular file rather than a symlink. Both directions are live:
+
+- **Copier narrower than enumerator** (the `-l` skip, the original finding): the enumerator
+  lists a phase the copier declined to write, so the task is created missing a file that
+  every consumer expects.
+- **Copier wider than enumerator** (found by Task 261's implementation review): the copier
+  writes `a-task_plan.md.template` into the task, `get_phase_sequence` counts it as a phase
+  letter, and the derivation drops it. **That is the Task 260 shape — a file on disk that
+  status, the subtask gate and the changeset builder are all blind to — reached by a new
+  route.** Before Task 261 the copier's width was harmless, because the enumerator was
+  type-keyed and letter-complete and never compared against a name filter. Now the widest
+  reader decides what lands on disk and the narrowest decides what is visible.
+
+`CWF::Validate::Templates` gained an `entry-name` shape category in Task 261 and does report
+the malformed entry — but only when someone runs `cwf-manage validate`. It is **not** on the
+path that creates the file, so creation still succeeds silently.
+
+## Fix
+
+Two things, and the second is the one that closes the defect:
+
+1. Decide what a non-symlink template entry means for the copy path. Either it is the
+   template itself (copy it directly, no pool resolution), or it is an error that stops task
+   creation naming the entry — but not a silent skip.
+2. **Make the copier refuse what the enumerator will drop.** Filter `discover_templates`'
+   a–j candidates through `CWF::WorkflowFiles::phase_entry_name` and take the existing
+   `exit 2` posture on a mismatch, so creation fails loudly instead of producing an invisible
+   file. This keeps the "one definition of a phase entry name" property Task 261 argued for
+   and moves detection onto the path that causes the damage.
+
+Consider also a duplicate-letter check while here: `%WORKFLOW_FILES` implicitly guaranteed
+one entry per letter and `phase_entry_name` does not. Consumers degrade acceptably today,
+but `security-review-changeset:775`'s standing comment "Letter ordering IS the array index"
+now rests on an invariant nothing enforces.
+
+**Correction to an earlier version of this entry**: it stated that Task 261 "routes
+`get_phase_sequence` through the shared lister". That was planned and then **reversed** by
+design decision D7 (`c-design-plan.md`) — Task 261 changed no copier code at all. Both
+copier listers are untouched and both are this item's work.
+
+## Task: CWF::TemplateCopier::Core is dead production code with a live test suite
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 261 design; corrected by Task 261 implementation review
+
+`.cwf/lib/CWF/TemplateCopier/Core.pm` has no production caller. The only references in the
+tree are from `t/templatecopier.t`, which tests it directly. `template-copier-v2.1` — the
+script that actually creates tasks — does not `use` it (its imports are at `:32-43`); it
+carries its own copies of the discovery and substitution/copy logic.
+
+So the module is dead production code with a live test suite, which is the worst of both:
+the tests pass, the coverage looks real, and nothing the tests exercise runs in production.
+
+## What Task 261 already removed, and what is left
+
+Task 261 deleted `Core::discover_templates` — a third copy of a directory-lister, with no
+production caller and no test (`t/templatecopier.t` excluded it explicitly). The rest of the
+module is untouched and still dead: `compute_variables`, `substitute_variables` and
+`copy_templates`, with `t/templatecopier.t` covering the latter two.
+
+The lister count after that deletion, over the same template directories:
+
+- `CWF::WorkflowFiles::template_phase_entries` — what every consumer of the phase set uses
+- `template-copier-v2.1:238` `discover_templates` — the live task-creation path
+- `template-copier-v2.1:292` `get_phase_sequence`
+- `template-copier-v2.0:163`
+- `t/task-type-inference-rubric.t:89` `discover_steps` — deliberately independent, so the
+  rubric's table is checked against the tree by something other than the code under test
+
+**Why the rest was not fixed in Task 261**: deleting dead code is right, and it was not that
+task's goal. `discover_templates` came out because it was a copy of the exact thing that task
+was consolidating; the remainder is a separate decision.
+
+## Fix
+
+Establish which direction to collapse it. Either the script is refactored to `use` the module
+(making the module live and the test meaningful), or the module and its test are deleted. The
+first is the larger change and the better end state — the script is ~700 lines with logic that
+has no unit tests at all — but it is a task in its own right, not a deletion.
+
+The `-l`-skip entry beside this one is now **independent**: its byte-identical twin in
+`Core::discover_templates` is gone, so only the live copy in `template-copier-v2.1` remains
+and that entry can be settled on its own. The two are still worth doing together if the
+chosen direction is "refactor the script to use the module", because that decides where the
+skip lives.
+
+## Task: Task status silently drops phases from both numerator and denominator
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 261 plan review; fail-open claim corrected by Task 261 implementation review
+
+Task status is computed over an intersection, and both halves of the intersection can drop a
+phase without saying so.
+
+`CWF::TaskState::_get_all_statuses` (`TaskState.pm:917-937`) takes `expected_files($task_dir,
+$task_type)` and then does `next unless -f $file_path`. So a phase contributes a status only if
+it is **both** enumerated **and** on disk. `state_done` (`:109-125`) reduces whatever survives
+with a MIN-bottleneck formula.
+
+The consequence is that a dropped phase does not drag the percentage down — it leaves the
+calculation entirely. It is absent from the numerator *and* from the denominator, so a task
+missing a phase reads 100% rather than reading short. Nothing warns in either direction:
+
+- **Enumerated but not on disk** — the file was never created, or was deleted, or is misnamed.
+  Silently skipped.
+- **On disk but not enumerated** — the per-type symlink set and whatever the enumerator returns
+  have diverged. This is the Task 260 failure: a phase file written by the copier that no
+  consumer counts.
+
+## What to do
+
+When calculating task status, reconcile the per-type template symlinks
+(`.cwf/templates/<type>/`) against the steps actually being counted, and report the difference:
+
+- **Missing** — a phase the symlinks say this type has, which is not being counted: **warn**,
+  naming the task and the phase. This is the case that currently inflates the percentage.
+- **Extra** — a phase file present or counted that the symlinks do not list: **warn, then
+  otherwise ignore it**. Do not fold it into the calculation and do not fail on it; an extra is
+  usually a leftover from a task whose type changed, and it is not evidence the status is wrong.
+
+## Relationship to Task 261 — this item supersedes its D6
+
+Task 261 designed a consumer-side recovery policy (`c-design-plan.md` D6, FR6a) in which
+`get_workflow_files` **threw** and each caller was classified as sweep-catches or
+propagate-and-abort. That was **deliberately not implemented**: 261 ships the minimal form —
+the enumerator warns and returns an empty list, and no caller is modified. This item is where
+the proper treatment lands, and it is scheduled **after 261**, not alongside it.
+
+D6's analysis is recorded here rather than left in a design that no longer proposes it,
+because it was verified against the tree and re-deriving it is the expensive part. Every line
+below was checked at source during 261's implementation review.
+
+#### Consumer classification
+
+| Caller | Shape | Intended posture |
+|---|---|---|
+| `status-aggregator-v2.1` (`cwf-status`) | the only true sweep — the per-task loop in `build_tree` | report per task, continue |
+| `cwf-checkpoint-commit` line 258 | single task | propagate |
+| `security-review-changeset` lines 785, 897, 911, 1022, 1082 | single task | propagate, abort |
+| `CWF::SubtaskGate` lines 133, 184 | loops children, but it is a **gate** | fail closed for the whole parent |
+| `context-inheritance-v2.1` line 183 | single task | propagate |
+
+#### Facts that cost effort to establish
+
+- **The recovery unit is the loop body, not the `get_workflow_files` call.**
+  `status-aggregator-v2.1:94` sits inside `list_v21`, which `calculate_progress` reaches only
+  *after* `CWF::TaskState::state_done($dir)` at `:115` — which itself reaches `expected_files`.
+  A guard around line 94 would never run.
+- **There is a second path, outside `build_tree` entirely.** The `--workflow` enrichment loop at
+  `:326-330` calls `get_workflow_status` → `list_v21` → `get_workflow_files` *after* `build_tree`
+  has returned. This is the path `workflow-manager status <n> --workflow` uses — i.e. the
+  retrospective status sweep. A plain `cwf-status` run does not exercise it, so it must be
+  tested separately.
+- **`eval` needs its guards**: capture into a lexical immediately, `if (my $err = $@)`, never
+  `if ($@)`. `$@` is global and can be clobbered by a destructor or nested `eval` during
+  unwinding, and a false-but-defined error false-negatives. `Try::Tiny` is non-core and native
+  `try`/`catch` needs 5.34, so raw `eval` is the mechanism; the guards are what make it safe.
+  Keep the `eval` **narrow** — loop control inside an `eval BLOCK` warns (`Exiting eval via
+  next`).
+- **A failed task must stay in the data, not just on `STDERR`.** A machine reader of
+  `cwf-status` that simply gets a tree one task shorter sees no failure at all. The record needs
+  `num`, `type`, `slug` (all in scope at `:260`) and a distinguishable `progress` — later passes
+  read those unconditionally: `:341` sorts on timestamps, `:359-363` read `num`/`type`/`slug`
+  and bucket `--limit`.
+- **Do not drop the failed task's subtree.** The recursion at `:286` sits inside the per-task
+  body; skipping it loses every subtask under the failed task. A subtask's type is parsed from
+  its own dirname (`:258`) and is usually unrelated to the parent's, so those children are
+  recoverable and should still be walked.
+
+#### The one fail-open site 261 knowingly leaves open
+
+**`CWF::SubtaskGate`** receives `[]`, the `for my $file_name (@$expected)` loop body never
+runs, `@blocking` is empty, and per the function's own header comment "Empty list means the
+child is terminal" (`SubtaskGate.pm:184-217`). A gate that could not evaluate a child passes
+it. Before 261 this was impossible — `get_workflow_files` ended `|| $WORKFLOW_FILES{feature}`
+and could not return empty. A warning is emitted, so it is not silent; but nobody reads a
+warning as a gate result. This site wants the gate half, not the warn half, and it is the
+argument for doing this item rather than deferring it indefinitely.
+
+**Correction, established by 261's implementation review — `security-review-changeset` is
+NOT a second fail-open site.** Earlier drafts of this entry, and of 261's `b-` and `c-`
+plans, claimed it "builds a changeset covering no files, which a reviewer reads as nothing
+changed". All five of its `expected_files` callsites were checked and none does that; the
+file list that becomes the changeset is not derived from `expected_files` at all. On an empty
+phase set the helper **over-supplies**, which is the safe direction:
+
+- `resolve_wf_step_file` (`:785-786`) returns `undef`, so `resolve_anchor_recorded` pushes
+  `no-wf-step-file` and rejects step 1 — the anchor falls back to the task baseline or
+  `merge-base` and the window **widens**.
+- `derived_stub_rules` (`:1022-1023`) returns `()`, so the derived exclusion class is empty
+  and **more** files are supplied. Its own comment at `:1010-1012` says that direction is
+  deliberate.
+- `later_or_current_wf_files` (`:897-898`) and `earlier_wf_files` (`:911-912`) return `()`
+  and are only reachable through a `$wf_step_file` that `resolve_wf_step_file` already
+  declined to produce.
+- `collect_prior_verdicts` (`:1082-1083`) returns `()`, costing disclosure context, not
+  coverage — its header calls it "purely ADDITIVE".
+
+This matters for whoever picks this item up: the correct action at
+`security-review-changeset` is to change **nothing**. "Fixing" it by aborting would move it
+away from the fail-wide posture it deliberately holds. `SubtaskGate` carries the whole case.
+
+#### Warning volume
+
+With no result cache in the enumerator (261's owner decision), a single broken shared directory
+warns on **every call** — several times per task across a 260-task sweep, which is how a real
+signal gets learned as noise. A warned-set keyed `"$dir\0$type"`, firing once per process, is a
+few lines and caches nothing that is returned.
+
+## Design questions this needs answering, not assuming
+
+- Where the check belongs. `_get_all_statuses` is the chokepoint, but it is called per task
+  inside whole-tree sweeps.
+- Whether the warning travels as data or only on `STDERR` (see the machine-reader point above).
+- Whether `state_achievable` and the completeness percent need the same treatment, or only
+  `state_done`.
+- Whether this subsumes or duplicates the `Validate::Templates` entry-name-shape category Task
+  261 adds. That checks the *templates tree*; this checks a *task* against it. Related, not the
+  same, but they must not grow two different answers to "what counts as a phase".
+
+**Identified in**: Task 261 plan review, from the observation that completeness sums to 100%
+precisely because a missing phase leaves the denominator too.

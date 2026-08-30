@@ -44,8 +44,9 @@ This is planning-driven development with TDD principles, not traditional TDD. Yo
 
 Not all task types require all steps. **The canonical per-type step sets live in
 [Canonical Step Sets](../skills/task-type-inference.md#canonical-step-sets)** — that
-table is the one doc-side copy under test (`t/task-type-inference-rubric.t` pins it to both the
-`.cwf/templates/<type>/` symlinks and `%WORKFLOW_FILES`), so it is the one to read.
+table is the one doc-side copy under test (`t/task-type-inference-rubric.t` pins it to the
+`.cwf/templates/<type>/` symlinks, which are what the step set is derived from), so it is
+the one to read.
 Do not restate the sets here: an untested second copy drifts silently.
 
 Every type includes `a` and `b`: `b` carries the standing requirements, which reach

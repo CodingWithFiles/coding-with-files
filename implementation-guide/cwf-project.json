@@ -43,7 +43,8 @@
           "implementation-guide/**"
         ],
         "review" : [
-          "implementation-guide/**/plan-reviews/**"
+          "implementation-guide/**/plan-reviews/**",
+          "implementation-guide/**/changeset-reviews/**"
         ]
       }
     },
@@ -70,7 +71,7 @@
     "system" : "github-issues"
   },
   "versioning" : {
-    "last_released" : "v1.1.260",
+    "last_released" : "v1.1.261",
     "major_minor" : "v1.1"
   },
   "wf_step_config" : {
