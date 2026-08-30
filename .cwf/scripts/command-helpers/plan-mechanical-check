@@ -47,9 +47,11 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent);
+use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
+                   standing_requirements_path md_section);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::ArtefactHelpers qw(atomic_write_text);
+use Encode ();
 
 check_perl5opt();
 
@@ -117,6 +119,8 @@ if (-f $plan_file) {
         push @findings, path_check($text);
         push @findings, symbol_check($text, $task_rel);
     }
+    push @findings, standing_requirements_check($plan_file)
+        if $opt{plan_type} eq 'requirements';
 } else {
     warn "$PROG: plan file $plan_file not present; nothing to check\n";
 }
@@ -132,7 +136,12 @@ unless (defined $scratch) {
     exit 1;
 }
 my $out = "$scratch/plan-mechanical-check-$opt{plan_type}.out";
-eval { atomic_write_text($out, render(\@findings), mode => 0600); 1 } or do {
+# atomic_write_text declares binmode ':raw' — its contract is BYTES, so the
+# caller owns the encoding. Encoding here rather than leaving it to an ambient
+# layer: findings carry repo-derived text (paths, symbols, and since Task 260
+# the requirements-check message), any of which can be non-ASCII, and a wide
+# character reaching a raw handle both warns and writes a mangled byte stream.
+eval { atomic_write_text($out, Encode::encode('UTF-8', render(\@findings)), mode => 0600); 1 } or do {
     warn "$PROG: cannot write $out: $@";
     exit 1;
 };
@@ -403,6 +412,97 @@ sub capture_git_z {
 }
 
 # ---------------------------------------------------------------------------
+# The standing requirements a task's b-file carries must be the project's, not
+# a task-local rewrite of them (CWF Task 260). Compares the b-file's
+# `## Standing Requirements` section against the resolved convention's.
+#
+# Both sides come from CWF::Common::md_section, so the splice that WROTE the
+# block and this check that READS it cannot disagree about what the section is.
+#
+# This is a finding, never a gate: it goes through the same @findings/render
+# path as the others, and the helper's contract is unchanged — findings are a
+# net, not a proof, and it never blocks.
+# ---------------------------------------------------------------------------
+sub standing_requirements_check {
+    my ($plan_file) = @_;
+
+    my $title      = 'Standing Requirements';
+    my $convention = standing_requirements_path("$ROOT/.cwf");
+
+    my ($berr, $btext) = md_section($plan_file, $title);
+
+    # The bound is the HEADING'S OWN PRESENCE, not a template-version stamp.
+    # Scoping to plan_type == requirements is not sufficient: a b-file written
+    # before this change is itself a requirements target with no block. Treating
+    # its absence as a finding would misfire on every in-flight task, and on
+    # every task straddling a CwF upgrade in an installed project.
+    #
+    # The cost, named rather than hidden: this cannot distinguish a pre-change
+    # file from one whose section was deleted outright. A reworded or gutted
+    # section IS caught; whole-section deletion is not. The changeset diff is the
+    # remaining control, where the deletion shows as removed lines.
+    return () if defined $berr && $berr eq 'nomatch';
+
+    # Silence is never the answer to a failure. The naive reading of
+    # "heading absent => not a finding" would report a READ FAILURE as clean.
+    if (defined $berr && $berr eq 'readfail') {
+        return { kind => 'requirements-high',
+                 text => "standing requirements: cannot read '$title' from the "
+                       . "requirements plan (reader failed); the comparison did "
+                       . "not run" };
+    }
+    if (defined $berr && $berr eq 'multiple') {
+        return { kind => 'requirements-high',
+                 text => "standing requirements: the requirements plan has more "
+                       . "than one '## $title' section, so the comparison has no "
+                       . "well-defined left side" };
+    }
+    if (defined $berr && $berr eq 'empty') {
+        return { kind => 'requirements-high',
+                 text => "standing requirements: the requirements plan's "
+                       . "'## $title' section is present but its body is empty" };
+    }
+    return { kind => 'requirements-high',
+             text => "standing requirements: cannot extract '$title' from the "
+                   . "requirements plan ($berr)" }
+        if defined $berr;
+
+    my ($cerr, $ctext) = md_section($convention, $title);
+    if (defined $cerr) {
+        # A missing, unreadable, empty or doubled convention is never normal:
+        # it is the definition of the four going absent, not a task-side edit.
+        return { kind => 'requirements-high',
+                 text => "standing requirements: cannot obtain the project "
+                       . "definition from $convention ($cerr); the comparison "
+                       . "did not run" };
+    }
+
+    return () if $btext eq $ctext;
+
+    # The finding reports the FACT of deviation and never quotes the deviating
+    # text at all. The left side is an author-editable file and the subversion
+    # this guards against is instruction-shaped prose; a finding quoting it
+    # verbatim would hand that text to every reviewer adjudicating the finding,
+    # under a TOOLING byline — making the check the delivery mechanism for the
+    # payload it detects. State the shape of the difference, and stop.
+    #
+    # No echo, and therefore no normaliser. plan-mechanical-check's existing
+    # echoes are safe only because their tokens are path-shaped by construction
+    # (extract_path_tokens); free prose is not, which is why the answer here is
+    # to emit none rather than to sanitise it.
+    my $bn = () = $btext =~ /\n/g;
+    my $cn = () = $ctext =~ /\n/g;
+    return { kind => 'requirements-high',
+             text => "standing requirements: the requirements plan's '## $title' "
+                   . "section differs from the project definition in "
+                   . "$convention ($bn lines vs $cn). The block belongs to the "
+                   . "project: to change it everywhere, edit that file. Note "
+                   . "that a CwF upgrade revising the shipped text also fires "
+                   . "this on b-files written before the upgrade — check that "
+                   . "file's last change before treating it as a task-side edit." };
+}
+
+# ---------------------------------------------------------------------------
 # Render the findings report.
 # ---------------------------------------------------------------------------
 sub render {
@@ -419,7 +519,10 @@ sub render {
            . "adjudication - a net, not a proof. A 'high-signal' path finding "
            . "is a likely typo; an 'advisory' one may simply be a new file. A "
            . "symbol finding lists live references to a symbol slated for "
-           . "deletion.\n\n";
+           . "deletion. A 'requirements-high' finding is a difference between "
+           . "the task's standing-requirements block and the project "
+           . "definition, or a failure to compare the two at all — it names "
+           . "the deviation and deliberately quotes none of the text.\n\n";
 
     for my $f (@$findings) {
         $body .= "- [$f->{kind}] $f->{text}\n";

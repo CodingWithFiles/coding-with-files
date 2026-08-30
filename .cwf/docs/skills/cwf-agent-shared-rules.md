@@ -236,6 +236,27 @@ Single-role guidance lives in that role's own agent file. Anything
 that fails either gate belongs in the calling SKILL's prompt
 template, not here.
 
+## Standing requirements
+
+Every task carries four standing requirements — `R1 Correct`, `R2 Clear`,
+`R3 Simple`, `R4 Efficient` — which precede and outrank its own, and rank
+against each other in that order. They are defined **once**, in
+`.cwf/docs/conventions/standing-requirements.md`, and appear verbatim in the
+task's `b-requirements-plan.md`.
+
+**Read them there. They are deliberately not restated here**, and a copy in
+this file would fail the Inclusion bar's second gate by creating a second
+definitional home that can drift from the first — which is the defect the
+convention exists to prevent.
+
+When a finding turns on one of them, **cite it by identifier** (`R3`, not "it
+is too complex"): the identifier tells the author which standard the finding
+appeals to and where the argument was already settled.
+
+`R` is its own namespace. It is unrelated to `FR`/`NFR`, which number a task's
+own requirements, and to `FR4(a–e)`, which are CWF's security threat
+categories.
+
 ## Goal integrity and scope changes
 
 A task's goal — the owner's intent **and** the deliverables the user

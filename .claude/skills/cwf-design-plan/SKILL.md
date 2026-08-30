@@ -39,7 +39,7 @@ allowed-tools:
 - Open c-design-plan.md (v2.1) or c-design.md (v2.0) or design.md (v1.0)
 - **Focus on**: Architecture decisions, component design, API contracts, data models, interface design
 - **Avoid**: Detailed implementation code, specific test cases, deployment procedures
-- Apply design priorities: Testability → Readability → Consistency → Simplicity → Reversibility
+- Apply design priorities: Testability → Readability → Consistency → Simplicity → Reversibility — subordinate to the standing requirements `R1`–`R4` in the task's `b-requirements-plan.md`, which rank the outcome. See `.cwf/docs/workflow/workflow-steps/design.md`.
 
 **Step 7**: Check decomposition signals. See `.cwf/docs/workflow/decomposition-guide.md`.
 

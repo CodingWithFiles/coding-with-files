@@ -42,12 +42,14 @@ This is planning-driven development with TDD principles, not traditional TDD. Yo
 
 ### Task Type Variations
 
-Not all task types require all steps:
-- **Feature**: All 10 steps (a-j)
-- **Bugfix**: 7 steps (a, c, d, e, f, g, h) - skips requirements, maintenance, retrospective
-- **Hotfix**: 5 steps (a, d, e, f, g) - emergency focus, minimal ceremony
-- **Chore**: 4 steps (a, d, f, h) - maintenance work, skips test planning/execution
-- **Discovery**: 7 steps (a, b, c, d, e, g, h) - research/analysis, skips implementation execution
+Not all task types require all steps. **The canonical per-type step sets live in
+[Canonical Step Sets](../skills/task-type-inference.md#canonical-step-sets)** — that
+table is the one doc-side copy under test (`t/task-type-inference-rubric.t` pins it to both the
+`.cwf/templates/<type>/` symlinks and `%WORKFLOW_FILES`), so it is the one to read.
+Do not restate the sets here: an untested second copy drifts silently.
+
+Every type includes `a` and `b`: `b` carries the standing requirements, which reach
+every task through its requirements file. `c`, `h` and `i` are the discriminators.
 
 ## Universal Decomposition Principle
 

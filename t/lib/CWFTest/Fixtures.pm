@@ -11,62 +11,20 @@ package CWFTest::Fixtures;
 use strict;
 use warnings;
 use Exporter 'import';
+use File::Basename ();
 use File::Path qw(make_path);
 use File::Spec;
+use lib File::Spec->catdir(
+    File::Basename::dirname(__FILE__), '..', '..', '..', '.cwf', 'lib');
+use CWF::WorkflowFiles::V21;
 
 our @EXPORT_OK = qw(create_task_dir create_git_repo create_config);
 
-# v2.1 workflow file lists by task type (mirrors CWF::WorkflowFiles::V21)
-my %V21_FILES = (
-    feature => [qw(
-        a-task-plan.md
-        b-requirements-plan.md
-        c-design-plan.md
-        d-implementation-plan.md
-        e-testing-plan.md
-        f-implementation-exec.md
-        g-testing-exec.md
-        h-rollout.md
-        i-maintenance.md
-        j-retrospective.md
-    )],
-    bugfix => [qw(
-        a-task-plan.md
-        c-design-plan.md
-        d-implementation-plan.md
-        e-testing-plan.md
-        f-implementation-exec.md
-        g-testing-exec.md
-        j-retrospective.md
-    )],
-    hotfix => [qw(
-        a-task-plan.md
-        d-implementation-plan.md
-        e-testing-plan.md
-        f-implementation-exec.md
-        g-testing-exec.md
-        h-rollout.md
-        j-retrospective.md
-    )],
-    chore => [qw(
-        a-task-plan.md
-        d-implementation-plan.md
-        e-testing-plan.md
-        f-implementation-exec.md
-        g-testing-exec.md
-        j-retrospective.md
-    )],
-    discovery => [qw(
-        a-task-plan.md
-        b-requirements-plan.md
-        c-design-plan.md
-        d-implementation-plan.md
-        e-testing-plan.md
-        f-implementation-exec.md
-        g-testing-exec.md
-        j-retrospective.md
-    )],
-);
+# The per-type file list is DELEGATED to CWF::WorkflowFiles::V21, not mirrored
+# here. This module used to hold its own %V21_FILES copy, whose own header
+# conceded it "mirrors" that hash — a third encoding of the fact Task 260 exists
+# to stop duplicating, and one that would have gone stale the moment `b` became
+# universal.
 
 # create_task_dir($base_dir, $task_type, @statuses)
 #
@@ -83,7 +41,8 @@ sub create_task_dir {
     my $task_dir = "$base/1-$type-test-task";
     make_path($task_dir);
 
-    my $files = $V21_FILES{$type} // $V21_FILES{feature};
+    # get_workflow_files already falls back to feature for an unknown type.
+    my $files = CWF::WorkflowFiles::V21::get_workflow_files($type);
 
     for my $i (0 .. $#$files) {
         my $file   = "$task_dir/$files->[$i]";

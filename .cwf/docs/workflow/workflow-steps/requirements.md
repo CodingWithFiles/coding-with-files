@@ -4,7 +4,20 @@
 
 **Purpose**: Define what the system must do (functional) and how well it must do it (non-functional) with clear acceptance criteria.
 
+**Every task has this phase.** All five task types include `b-`, because the standing
+requirements reach a task through its requirements file. A task with nothing of its own
+to elicit still has a b-phase; it is short.
+
 **Focus on**:
+- **Standing requirements (`R1`–`R4`)** — the block at the top of the file, above
+  `## Functional Requirements`. It is spliced in at task creation from
+  `.cwf/docs/conventions/standing-requirements.md`, and it is **not yours to edit**:
+  do not reword, reorder, renumber or delete it. It belongs to the project, not to this
+  task; to change it everywhere, edit that convention file. `plan-mechanical-check`
+  reports a difference between the two at requirements review.
+  `R` is its own namespace: `R1`–`R4` are unrelated to the `FR`/`NFR` numbering below,
+  and to `FR4(a–e)`, which are CWF's security threat categories.
+  Your task's own requirements go beneath it, starting at `FR1`.
 - Functional requirements (FR1-FRn) with specific acceptance criteria
 - Non-functional requirements across 5 dimensions:
   - NFR1: Performance (response time, throughput, resource usage)

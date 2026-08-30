@@ -228,7 +228,11 @@ sub phase_files_problem {
 }
 
 # The next wf file is the next entry of expected_files, NOT the next letter of
-# the alphabet: `bugfix` has no b-, and `hotfix`/`chore` have neither b- nor c-.
+# the alphabet: `hotfix` and `chore` have no c-, and none of the types is
+# gap-free. (Before Task 260 the examples given here were b-shaped; every type
+# now has b-, which changed this helper's BEHAVIOUR for legacy directories
+# without changing a line of its code — expected_files is keyed by task type
+# alone, so it now expects a b- in bugfix/chore/hotfix dirs that predate it.)
 #
 # Returns a single scalar — undef when there is no successor. The signature is
 # deliberately NOT a list: the sole caller uses it in scalar context, where
@@ -260,8 +264,8 @@ sub next_wf_file {
 
     my ($idx) = grep { $files->[$_] =~ /\A\Q$letter\E-/ } 0 .. $#$files;
     unless (defined $idx) {
-        # Reachable: a leftover b- file in a bugfix task dir resolves as phase
-        # b above and commits, but b- is not in bugfix's expected set.
+        # Reachable: a leftover c- file in a chore task dir resolves as phase
+        # c above and commits, but c- is not in chore's expected set.
         warn "$PROG: '$letter' is not a phase of this task type; no anchor recorded\n";
         return;
     }

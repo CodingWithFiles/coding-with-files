@@ -36,6 +36,7 @@ allowed-tools:
 
 **Step 6 (Execute)**:
 - Open b-requirements-plan.md (v2.1) or b-requirements.md (v2.0) or requirements.md (v1.0)
+- The `## Standing Requirements` block at the top is fixed project text, not yours to edit. Number this task's own requirements from `FR1` beneath it. See `.cwf/docs/conventions/standing-requirements.md`.
 - **Focus on**: Functional requirements (FR), non-functional requirements (NFR), acceptance criteria
 - **Avoid**: Implementation approaches, code structure, deployment details
 - Key questions: What must it do? How well? How do we verify? What are hard constraints?

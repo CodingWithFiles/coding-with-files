@@ -39,6 +39,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [provenance](#provenance)
 - [helper reference doc](#helper-reference-doc)
 - [squash commit](#squash-commit)
+- [standing requirement](#standing-requirement)
 - [tool-check](#tool-check)
 - [system metaphor](#system-metaphor)
 - [task branch](#task-branch)
@@ -472,6 +473,20 @@ at retrospective time. Created with `git reset --soft <base> && git commit`. The
 commit is what gets merged to main; the individual checkpoint commits are preserved only
 on the checkpoints branch.
 **See**: [checkpoints branch](#checkpoints-branch), [task branch](#task-branch)
+
+---
+
+## standing requirement
+
+One of the four project-wide requirements — `R1 — Correct`, `R2 — Clear`, `R3 — Simple`,
+`R4 — Efficient` — that precede and outrank every task's own requirements, and rank
+against each other in that order. Defined once in
+`.cwf/docs/conventions/standing-requirements.md`, spliced into each task's
+`b-requirements-plan.md` at task creation, and compared back against that file at
+requirements review. `R` is its own namespace: it is unrelated to `FR`/`NFR`, which
+number a task's own requirements from `FR1`, and to `FR4(a–e)`, which are CWF's security
+threat categories.
+**See**: [index entry](#index-entry)
 
 ---
 

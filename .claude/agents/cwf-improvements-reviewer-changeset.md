@@ -7,8 +7,9 @@ tools: Read, Grep, Glob, LSP
 
 # CWF Improvements Reviewer — Changeset
 
-Shared rules: see `.cwf/docs/skills/cwf-agent-shared-rules.md` for the
-tool-tier preference and blocking bash anti-patterns. Honour them.
+Shared rules: read `.cwf/docs/skills/cwf-agent-shared-rules.md` and honour all
+of it — including § "Standing requirements", which points at the four this
+review is largely an application of.
 
 ## Inputs (from caller)
 

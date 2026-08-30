@@ -37,13 +37,14 @@ my $ORIG_CWD         = getcwd();
 #==============================================================================
 
 # Full v2.1 file set per task type, mirroring CWF::WorkflowFiles::V21.
-my %FILES = (
-    bugfix => [qw(a-task-plan.md c-design-plan.md d-implementation-plan.md
-                  e-testing-plan.md f-implementation-exec.md g-testing-exec.md
-                  j-retrospective.md)],
-    chore  => [qw(a-task-plan.md d-implementation-plan.md e-testing-plan.md
-                  f-implementation-exec.md g-testing-exec.md j-retrospective.md)],
-);
+# Delegated to CWF::WorkflowFiles::V21 at Task 260 rather than restated. The
+# inline copy here predated b- becoming universal, so leaving it would have made
+# every fixture in this file legacy-shaped — and the new carve-out would then
+# have made them pass for the wrong reason, hiding TC-26 rather than isolating
+# it.
+require CWF::WorkflowFiles::V21;
+my %FILES = map { $_ => CWF::WorkflowFiles::V21::get_workflow_files($_) }
+            qw(bugfix chore);
 
 # Create a task directory holding one workflow file per entry in %statuses.
 # Passing a partial %statuses creates a partial (incomplete) task on purpose.
@@ -115,9 +116,13 @@ subtest 'TC-5: mixed terminal statuses across phases => permitted' => sub {
     my ($root, $base) = new_base();
     my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
 
-    my @mix = qw(Finished Skipped Cancelled Finished Skipped Cancelled);
+    # One terminal status per expected file, cycling: a short list would leave a
+    # file undef, i.e. Unknown, and this test would then be measuring
+    # parseability rather than the mix it names.
+    my @cycle = qw(Finished Skipped Cancelled);
     my %statuses;
-    @statuses{ @{ $FILES{chore} } } = @mix;
+    my $i = 0;
+    $statuses{$_} = $cycle[ $i++ % @cycle ] for @{ $FILES{chore} };
     mk_task($parent, '1.1', 'chore', 'child', \%statuses);
 
     is(scalar nonterminal_children('1', $base), 0, 'a mix of terminal statuses permits');
@@ -211,6 +216,46 @@ subtest 'TC-11: a partial file set blocks (regression: the D2 bug)' => sub {
               'exactly the four absent workflow files are named');
     is_deeply([map { $_->[1] } @{ $blocked[0]{blocking_phases} }],
               [('missing') x 4], 'each is reported missing');
+};
+
+# Task 260's legacy-directory carve-out. %WORKFLOW_FILES is keyed by task type
+# alone, so adding b- to bugfix/chore/hotfix is RETROACTIVE — it changed what
+# every already-existing directory of those types is expected to hold. This
+# consumer fails CLOSED with no override, so without the carve-out the change
+# would permanently block parents of already-finished legacy subtasks. There are
+# no such subtasks in this repo, so the fixture is constructed.
+subtest 'TC-26: a finished legacy subtask with no b- file does not block' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+
+    # The legacy shape: every file the type expected BEFORE Task 260, Finished,
+    # and no b- file at all.
+    my %legacy = %{ all_at('chore', 'Finished') };
+    delete $legacy{'b-requirements-plan.md'};
+    my $child = mk_task($parent, '1.1', 'chore', 'child', \%legacy);
+    ok(!-e "$child/b-requirements-plan.md", 'the fixture holds no b- file');
+
+    my @blocked = nonterminal_children('1', $base);
+    is(scalar @blocked, 0,
+       'a task that predates the change is not punished for a phase it never had');
+};
+
+# The carve-out is deliberately narrow: only a directory holding NO b- at all
+# qualifies. A partially written one is the case terminality condition 1 exists
+# for, and must still block.
+subtest 'TC-27: a Backlog b- file in the same subtask still blocks' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+
+    my %files = %{ all_at('chore', 'Finished') };
+    $files{'b-requirements-plan.md'} = 'Backlog';
+    mk_task($parent, '1.1', 'chore', 'child', \%files);
+
+    my @blocked = nonterminal_children('1', $base);
+    is(scalar @blocked, 1, 'the gate still fires');
+    is_deeply([map { $_->[0] } @{ $blocked[0]{blocking_phases} }],
+              ['b-requirements-plan.md'],
+              'and names the unfinished requirements phase');
 };
 
 subtest 'TC-11b: a child stripped of its v2.1 marker blocks as a v2.0 task' => sub {

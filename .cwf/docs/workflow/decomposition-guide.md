@@ -73,4 +73,8 @@ Use `/cwf-new-subtask <parent-path> <num> <type> "description"`:
 /cwf-new-subtask 1.1 1.1.1 feature "User model"
 ```
 
-Each subtask gets appropriate workflow files based on task type (feature: 10 files, bugfix: 7 files, hotfix: 7 files, chore: 6 files, discovery: 8 files) with explicit parent reference for context inheritance.
+Each subtask gets the workflow files its task type expects, with an explicit parent
+reference for context inheritance. For which files that is, see
+[Canonical Step Sets](../skills/task-type-inference.md#canonical-step-sets) — the table
+under test, rather than a count restated here that goes stale the next time a type
+changes shape.
