@@ -69,43 +69,8 @@
     "id-format" : "issues-{{number}}",
     "system" : "github-issues"
   },
-  "templates" : {
-    "bugfix" : [
-      "plan.md",
-      "implementation.md",
-      "testing.md",
-      "rollout.md"
-    ],
-    "chore" : [
-      "plan.md",
-      "implementation.md",
-      "validation.md",
-      "maintenance.md"
-    ],
-    "discovery" : [
-      "plan.md",
-      "requirements.md",
-      "design.md",
-      "implementation.md",
-      "testing.md",
-      "retrospective.md"
-    ],
-    "feature" : [
-      "plan.md",
-      "requirements.md",
-      "design.md",
-      "testing.md",
-      "rollout.md",
-      "maintenance.md"
-    ],
-    "hotfix" : [
-      "plan.md",
-      "implementation.md",
-      "rollout.md"
-    ]
-  },
   "versioning" : {
-    "last_released" : "v1.1.259",
+    "last_released" : "v1.1.260",
     "major_minor" : "v1.1"
   },
   "wf_step_config" : {

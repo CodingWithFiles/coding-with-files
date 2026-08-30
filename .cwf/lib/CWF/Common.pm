@@ -10,9 +10,10 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
+use File::Basename ();
 use POSIX ();
 
-our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic);
+our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic standing_requirements_path md_section md_normalise_section);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -37,7 +38,15 @@ sub check_perl5opt {
         warn "CWF installs env.PERL5OPT=-CDSLA into this project's .claude/settings.json;\n";
         warn "run 'cwf-manage update' if it is missing, then restart Claude Code so the\n";
         warn "session picks it up. A script run outside a Claude Code tool call won't\n";
-        warn "inherit that setting — export PERL5OPT=-CDSLA in your shell for those cases.\n\n";
+        # ASCII only, deliberately. This message fires precisely when the UTF-8
+        # layers are NOT configured, so a non-ASCII character here puts a wide
+        # character on an undeclared STDERR and the diagnostic emits
+        # "Wide character in warn" on top of itself — noise interleaved into the
+        # middle of its own explanation. A warning about missing Unicode support
+        # must not require Unicode support. (The em-dash that used to sit here
+        # was invisible until Task 260 called this guard from a script that can
+        # legitimately run without PERL5OPT.)
+        warn "inherit that setting - export PERL5OPT=-CDSLA in your shell for those cases.\n\n";
     }
 }
 
@@ -260,11 +269,17 @@ sub resolve_head_sha {
 # forked child could delete the parent's state (Task-159 convention).
 #
 # Args: @cmd (command and arguments)
-# Returns: the child's exit code ($? >> 8), or -1 if fork failed.
+# Returns: scalar context — the child's exit code ($? >> 8), or -1 if fork
+#          failed (unchanged, and what every existing caller uses).
+#          List context — ($code, $raw_status), where $raw_status is the full
+#          $? so a caller can distinguish SIGNAL DEATH from exit 0. `>> 8` is 0
+#          for a signal-killed child, so a caller for which 0 carries meaning
+#          cannot use the scalar form safely (md_section's duplicate probe reads
+#          0 as "a second section exists").
 sub run_quiet {
     my @cmd = @_;
     my $pid = fork();
-    return -1 unless defined $pid;
+    return wantarray ? (-1, undef) : -1 unless defined $pid;
     if ($pid == 0) {
         open(STDIN,  '<', '/dev/null');
         open(STDOUT, '>', '/dev/null');
@@ -272,7 +287,8 @@ sub run_quiet {
         exec(@cmd) or POSIX::_exit(127);
     }
     waitpid($pid, 0);
-    return $? >> 8;
+    my $status = $?;
+    return wantarray ? ($status >> 8, $status) : $status >> 8;
 }
 
 # Generate a slug from a free-text description.
@@ -448,6 +464,182 @@ sub append_diagnostic {
     # contract above — for a line that never reached the file.
     $ok = 0 unless close $fh;
     return $ok ? 1 : 0;
+}
+
+# The standing-requirements convention, resolved through ONE named point so the
+# copier's splice and plan-mechanical-check's comparison cannot disagree about
+# which file they are talking about. Today it returns a single path; the value is
+# in there being one place for the backlogged .cwf.local/ override to change.
+# Args: $cwf_root (i.e. find_git_root() . '/.cwf')
+# Returns: absolute path
+# The section-body normalisation, in ONE place because three consumers must
+# agree on it byte for byte: md_section (both callers read through it) and
+# template-copier-v2.1's anchor re-verification, which compares post-substitution
+# content that never passes through md_section and so cannot borrow its result.
+# An earlier revision carried these three lines in both files while asserting in
+# a comment that the rule was "stated in one place" — the exact drift this task
+# exists to close, in the task that closes it.
+#
+# The rule: trailing whitespace per line, and the final newline. NOTHING else.
+# Leading indentation, blank lines and internal spacing are all significant; an
+# editor touching either file must not be able to manufacture a finding, and
+# must not be able to hide one either.
+#
+# Args: $lines (arrayref of lines, each with its newline)
+# Returns: the normalised text
+sub md_normalise_section {
+    my ($lines) = @_;
+    my @out = @$lines;
+    s/[ \t]+$//mg for @out;
+    my $text = join '', @out;
+    $text =~ s/\n*\z/\n/ if length $text;
+    return $text;
+}
+
+sub standing_requirements_path {
+    my ($cwf_root) = @_;
+    return "$cwf_root/docs/conventions/standing-requirements.md";
+}
+
+# The markdown reader, resolved from THIS module's directory (.cwf/lib/CWF/ ->
+# ../../ is .cwf/), NOT the caller's $FindBin::Bin: FindBin::Bin is the
+# entry-point script's directory, so a caller under t/ would resolve it to a
+# non-existent t/cwf-markdown-reader. Package-scoped and overridable so a test
+# can `local`-point it at a missing path to exercise 'readfail' without a
+# fixture tree (mirrors $SCRATCH_BASE and CWF::SecurityReview::$CLASSIFIER).
+# __FILE__ also keeps the exec target inside the hash-recorded tree, which
+# $FindBin::Bin would not.
+our $MARKDOWN_READER = File::Basename::dirname(__FILE__)
+    . '/../../scripts/command-helpers/cwf-markdown-reader';
+
+# Extract one level-2 section by exact title. Owns the reader invocation, every
+# failure disposition and the body normalisation, so the two consumers cannot
+# disagree by so much as a trailing newline — two implementations differing that
+# way would produce a finding on every task that nobody wrote.
+#
+# Follows CWF::Validate::SectionRefs::_headings (SectionRefs.pm:273-324), which
+# already invokes this reader from library code on the `cwf-manage validate`
+# path: fixed-path target, -x pre-check, list-form open with a `--` terminator,
+# decoded pipe, and a full $? decode including signal death.
+#
+# Args: $path, $title
+# Returns: ($errkind, $text, $first_line, $last_line)
+#   $errkind is FIRST, not last: a caller writing `my ($text) = md_section(...)`
+#   would otherwise bind cleanly and silently discard the disposition.
+#   undef       success
+#   'nomatch'   no such section (reader exit 1)
+#   'readfail'  reader missing/not executable, fork failure, signal death, or
+#               reader exit >= 2
+#   'empty'     matched, but the body is empty
+#   'multiple'  more than one matching section (see the -n 2 probe below)
+# Callers decide the disposition; this sub never decides for them, because the
+# two callers dispose of 'nomatch' in OPPOSITE directions.
+sub md_section {
+    my ($path, $title) = @_;
+
+    return ('readfail', undef, undef, undef) unless -x $MARKDOWN_READER;
+
+    # --exact --level 2 -n 1 are all load-bearing: the reader's default match is
+    # a case-insensitive SUBSTRING at ANY level and with no -n it emits EVERY
+    # match, so a heading merely containing the needle would extract a doubled
+    # block at exit 0. The `--` is equally load-bearing rather than tidy: the
+    # reader configures permute, so a $title of `--title-pcre` with no
+    # terminator is consumed as an option (and compiles its argument as a
+    # regex). Line numbers are deliberately KEPT: the emitted prefix is what
+    # gives the splice its destination range, and re-deriving section boundaries
+    # by scanning /^## / would be fence-unaware — a second markdown parser.
+    my @argv = ('section', '--exact', '--level', '2', '-n', '1', '--', $title, $path);
+
+    my $pid = open my $fh, '-|', $MARKDOWN_READER, @argv;
+    return ('readfail', undef, undef, undef) unless $pid;
+    binmode $fh, ':encoding(UTF-8)';
+    my @lines = <$fh>;
+    # close is what reaps the child and sets $?; the exit status is unobtainable
+    # without it. stderr is inherited by design.
+    close $fh;
+    my $status = $?;
+
+    # Never a bare `>> 8`: $? >> 8 is 0 for a signal-killed child, so a reader
+    # dying mid-write would otherwise yield a TRUNCATED section at "exit 0,
+    # non-empty body" — spliced with no abort firing.
+    return ('readfail', undef, undef, undef) unless POSIX::WIFEXITED($status);
+    my $code = POSIX::WEXITSTATUS($status);
+    return ('nomatch',  undef, undef, undef) if $code == 1;
+    return ('readfail', undef, undef, undef) if $code >= 2;
+
+    my ($first, $last);
+    my @body;
+    for my $line (@lines) {
+        # The reader prefixes each line with its real file line number, as
+        # sprintf("%5d  %s") — a right-aligned number then exactly two spaces
+        # (cwf-markdown-reader:598). Anything after those two spaces is content,
+        # including its own leading indentation.
+        if ($line =~ s/\A *(\d+)  //) {
+            $first = $1 unless defined $first;
+            $last  = $1;
+        }
+        push @body, $line;
+    }
+
+    # Normalisation is trailing whitespace per line and the final newline, and
+    # NOTHING else. Stated in one place because the splice and the check must
+    # agree; an editor touching either file must not be able to manufacture a
+    # finding. This covers section BODIES. Heading matching is a separate
+    # question, and it is the FILE side that is safe: parse_headings strips
+    # trailing whitespace from every captured title
+    # (cwf-markdown-reader:222-224), so a trailing space after
+    # `## Standing Requirements` in either file still matches — reflowing the
+    # convention cannot break task creation, and cannot silence the check.
+    # Only the NEEDLE is untrimmed: --exact sets $needle = $title verbatim
+    # (:470) and compares eq (:484). Both callsites pass a literal constant, so
+    # that side is bounded by construction. Pinned in t/common.t.
+    my $text = md_normalise_section(\@body);
+
+    # A section we could not locate at all is a read failure, not an empty one.
+    return ('readfail', undef, undef, undef) unless defined $first;
+
+    # Emptiness is a property of the BODY, not of the section: $text always
+    # carries the heading, so testing $text would never be empty. A heading with
+    # a gutted body is precisely the deviation the check exists for.
+    #
+    # 'empty' STILL CARRIES ITS TEXT AND RANGE, unlike the other error kinds.
+    # The section was located; only its body is empty, and the heading line is a
+    # perfectly well-defined range. Returning undefs here was a real defect: the
+    # copier deliberately tolerates 'empty' on the template side (the anchor's
+    # placeholder body is about to be discarded anyway), so undef line numbers
+    # reached the splice, which then died INSIDE the copy loop — after the task
+    # directory and a-task-plan.md had been written, breaching the very
+    # abort-before-any-write invariant the pre-flight exists to uphold.
+    my $body_has_content = grep { /\S/ } @body[1 .. $#body];
+    return ('empty', $text, $first, $last) unless $body_has_content;
+
+    # A duplicate heading is invisible to -n 1: with -n supplied the reader notes
+    # only indices that DO NOT exist (cwf-markdown-reader:500-511), so two
+    # matching headings give exit 0, the FIRST body and no note — both consumers
+    # would silently take the first and the check would compare them and report
+    # clean. Probe for a second: `next unless @chosen` leaves the found flag
+    # false when index 2 does not exist, so exit 1 means exactly one and exit 0
+    # means a duplicate.
+    #
+    # The probe wants neither the child's stdout nor its stderr — on the
+    # ordinary single-section file the reader emits "note: no section #2", which
+    # is the SUCCESS signal here and would otherwise print on every task
+    # creation. That is exactly run_quiet's job, so use it rather than
+    # hand-rolling a fork: an earlier revision of this sub redirected the
+    # PROCESS-GLOBAL STDERR to /dev/null and restored it afterwards, which put
+    # the ability to report any failure at all on a code path that could itself
+    # fail. run_quiet redirects only in the child, so the class is gone rather
+    # than guarded.
+    #
+    # List context is required: `>> 8` alone is 0 for a signal-killed child, and
+    # 0 is precisely the value that means "a second section exists" here.
+    my @probe = ('section', '--exact', '--level', '2', '-n', '2', '--', $title, $path);
+    my ($pcode, $pstatus) = run_quiet($MARKDOWN_READER, @probe);
+    return ('readfail', undef, undef, undef) if $pcode == -1;
+    return ('readfail', undef, undef, undef) unless POSIX::WIFEXITED($pstatus);
+    return ('multiple', undef, undef, undef) if POSIX::WEXITSTATUS($pstatus) == 0;
+
+    return (undef, $text, $first, $last);
 }
 
 1;

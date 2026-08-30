@@ -63,6 +63,23 @@ skips files that do not exist and discards C<Unknown> statuses before aggregatin
 so a child holding nothing but a Finished C<a-task-plan.md> would otherwise
 aggregate to 100% and read as terminal.
 
+=head2 The legacy-directory carve-out
+
+Task 260 added C<b-requirements-plan.md> to the C<bugfix>, C<chore> and
+C<hotfix> expected sets. Because that set is keyed by task type alone, the
+change is B<retroactive>: it altered what every already-existing directory of
+those types is expected to hold. Completeness therefore ignores a missing
+C<b-requirements-plan.md> in a C<bugfix>/C<chore>/C<hotfix> child that holds
+B<no> C<b-> file at all — a task that predates the change is not punished for a
+phase it was never given. A partially written C<b-> still blocks, which is what
+condition 1 exists for. C<feature> and C<discovery> are unaffected: they always
+had the phase, so an absent C<b-> there is a genuine gap.
+
+Note the asymmetry this shares with the requirements check in
+C<plan-mechanical-check>: neither can distinguish a pre-change directory from
+one whose requirements phase was deliberately deleted. The changeset diff is the
+remaining control in both cases.
+
 =cut
 
 # Phases that consume a subtask's outcome, and so may not begin before it lands.
@@ -166,8 +183,26 @@ sub _blocking_phases {
     my $task_dir = $child->{full_path};
     my $expected = expected_files($task_dir, $child->{type});
 
+    # Legacy-directory carve-out (Task 260). %WORKFLOW_FILES is keyed by task
+    # type ALONE, so adding b-requirements-plan.md to bugfix/chore/hotfix is
+    # RETROACTIVE: it changed what every already-existing v2.1 directory of
+    # those types is expected to hold. A task that predates the change must not
+    # be punished for a phase it was never given, and this consumer is the one
+    # that fails CLOSED with no override — it would permanently block parents of
+    # already-finished legacy subtasks.
+    #
+    # Narrow deliberately: only a directory holding NO b- file at all qualifies.
+    # A partially written b- still blocks, which is exactly what terminality
+    # condition 1 exists for.
+    my %skip;
+    if (grep { $_ eq $child->{type} } qw(bugfix chore hotfix)) {
+        my $b = "$task_dir/b-requirements-plan.md";
+        $skip{'b-requirements-plan.md'} = 1 unless -e $b;
+    }
+
     my @blocking;
     for my $file_name (@$expected) {
+        next if $skip{$file_name};
         my $file_path = "$task_dir/$file_name";
 
         unless (-f $file_path) {

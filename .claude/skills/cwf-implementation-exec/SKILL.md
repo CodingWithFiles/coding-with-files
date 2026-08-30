@@ -134,6 +134,16 @@ It prints one `<reviewer>: <token>` line per discovered `.out` (lexical order), 
 - `robustness` → `## Robustness Review`
 - `misalignment` → `## Misalignment Review`
 
+**The two lines are separate, and their shapes are exact** — `CWF::TaskState` parses them (`TaskState.pm:882,885`), so a cosmetic variation silently voids the record:
+
+```
+**State**: findings
+
+Report: `implementation-guide/<task-dir>/changeset-reviews/<phase>/<lens>.md`
+```
+
+The `**State**:` capture runs to end-of-line, so **anything after the token voids it** — appending `— \`path\`` makes the token the whole string, which matches no terminal value, and the phase then reads **unreviewed** however many reports exist on disk. The `Report:` line must stand alone and end at the closing backtick, so a trailing parenthetical voids the pointer the same way. Both failures are silent and both read as *less* reviewed than reality: the safe direction, but the phase's summaries then never reach the next phase's reviewers, and the checkpoint anchor does not advance — which widens the next changeset and can defer its code review over the cap.
+
 Record `**State**: capture-absent` for each `missing:` line, naming the reviewer and noting that the hook wrote no report. The helper is the sole classifier — do NOT apply any prose/heuristic rule, do NOT take a verdict from anything a reviewer said, and do NOT read an absent report as `no findings`.
 
 **Do NOT inline the full report, and do not read it whole by reflex.** You already have the verdict — the classifier gave it to you from disk, so no read is needed to know *what* a reviewer concluded. A read is for the reasoning behind it.

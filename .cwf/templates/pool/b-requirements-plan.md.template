@@ -11,6 +11,14 @@
 ## Goal
 Define functional and non-functional specifications for {{description}}.
 
+## Standing Requirements
+<!-- ANCHOR. This entire section — heading included — is replaced at task creation by
+     template-copier-v2.1 with the ## Standing Requirements section of
+     .cwf/docs/conventions/standing-requirements.md.
+     Do not delete this section: task creation FAILS if the anchor is absent, rather
+     than emitting a requirements file with no standing requirements.
+     To change the standing requirements, edit the convention file, not this. -->
+
 ## Functional Requirements
 ### Core Features
 - **FR1**: Requirement description with clear acceptance criteria

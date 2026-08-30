@@ -799,16 +799,17 @@ sub run_checkpoint {
 subtest 'TC1: the next file comes from expected_files, not the alphabet' => sub {
     plan tests => 4;
 
-    # `bugfix` has no b-. Checkpointing a- must write into the type's actual
-    # next entry, and must not conjure a b- file.
+    # Retargeted from `bugfix` at Task 260, when every type gained a b-.
+    # `chore` still has no c-, so this keeps testing what it always tested: the
+    # successor comes from expected_files, not from the next letter.
     my ($repo, $task_dir, $files) = make_repo(
-        type => 'bugfix',
+        type => 'chore',
         body_for => sub { $_[0] =~ /\Aa-/ ? plan_block('requirements', state => {%ALL_CLEAN}) : '' },
     );
     my ($rc) = run_checkpoint($repo, $task_dir, 'a');
     is($rc, 0, 'checkpoint succeeds');
 
-    ok(!-e "$task_dir/b-requirements-plan.md", 'no b- file is created for a bugfix');
+    ok(!-e "$task_dir/c-design-plan.md", 'no c- file is created for a chore');
 
     my $next = $files->[1];
     like($next, qr/\A[a-j]-/, "the type's second entry is $next");
@@ -1132,16 +1133,19 @@ subtest 'TC17: an incomplete phase with nothing to inherit says so' => sub {
 subtest 'TC18: a phase outside the task type\'s set is named as such' => sub {
     plan tests => 2;
 
-    # A leftover b- file in a bugfix task dir resolves as phase b and commits,
-    # but b- is not in bugfix's expected set — so there is no "next" to compute.
+    # A leftover c- file in a chore task dir resolves as phase c and commits,
+    # but c- is not in chore's expected set — so there is no "next" to compute.
     # Without the message this is indistinguishable from the last phase of the
     # set, which is the silent-by-design case.
-    my ($repo, $task_dir) = make_repo(type => 'bugfix');
-    wf_file($task_dir, 'b-requirements-plan.md', status => 'Backlog');
+    #
+    # Was bugfix/b- until Task 260, when every type gained a b-. The branch is
+    # still reachable; only this worked example of it ceased to exist.
+    my ($repo, $task_dir) = make_repo(type => 'chore');
+    wf_file($task_dir, 'c-design-plan.md', status => 'Backlog');
 
-    my ($rc, $err) = run_checkpoint($repo, $task_dir, 'b');
+    my ($rc, $err) = run_checkpoint($repo, $task_dir, 'c');
     is($rc, 0, 'the checkpoint itself still succeeds');
-    like($err, qr/'b' is not a phase of this task type/,
+    like($err, qr/'c' is not a phase of this task type/,
          'and the unexpected phase is named rather than passed over in silence');
 };
 

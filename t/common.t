@@ -330,4 +330,174 @@ subtest 'owned_and_private — symlink and absent both fail' => sub {
     }
 };
 
+# ----- standing_requirements_path / md_section (Task 260) --------------------
+# md_section is the ONE place the splice (template-copier-v2.1) and the check
+# (plan-mechanical-check) obtain "the section". Two implementations differing by
+# a trailing newline would produce a finding on every task that nobody wrote, so
+# every disposition below is asserted here rather than at either callsite.
+
+sub _write_md {
+    my ($path, $text) = @_;
+    open my $fh, '>:encoding(UTF-8)', $path or die "open $path: $!";
+    print { $fh } $text;
+    close $fh or die "close $path: $!";
+    return $path;
+}
+
+subtest 'standing_requirements_path() - single resolution point' => sub {
+    plan tests => 1;
+    is(CWF::Common::standing_requirements_path('/x/.cwf'),
+       '/x/.cwf/docs/conventions/standing-requirements.md',
+       'resolves the convention beneath the passed .cwf root');
+};
+
+subtest 'md_section() - a matching section returns text and a correct range' => sub {
+    plan tests => 4;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $f = _write_md("$tmp/a.md", <<'MD');
+# Title
+
+## Alpha
+
+alpha body
+
+## Target
+
+target line one
+target line two
+
+## Omega
+
+omega body
+MD
+    my ($err, $text, $first, $last) = CWF::Common::md_section($f, 'Target');
+    is($err, undef, 'no error kind');
+    is($text, "## Target\n\ntarget line one\ntarget line two\n", 'heading plus body, one trailing newline');
+    is($first, 7, 'first line is the heading itself');
+    # 10, not 11: the reader trims trailing blank lines from the section, so the
+    # blank separating it from the next heading stays OUTSIDE the splice range.
+    is($last, 10, 'last line is the last non-blank line of the section');
+};
+
+subtest 'md_section() - the --level 2 and --exact bounds' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+
+    my $lvl3 = _write_md("$tmp/l3.md", "# T\n\n### Target\n\nbody\n");
+    my ($err) = CWF::Common::md_section($lvl3, 'Target');
+    is($err, 'nomatch', 'a level-3 heading of the same title does not match');
+
+    # Without --exact the reader matches a case-insensitive SUBSTRING, so this
+    # heading would match and a doubled block would be extracted at exit 0.
+    my $sub = _write_md("$tmp/sub.md", "# T\n\n## Target Extended\n\nbody\n");
+    ($err) = CWF::Common::md_section($sub, 'Target');
+    is($err, 'nomatch', 'a heading merely containing the needle does not match');
+};
+
+# Which side of --exact is untrimmed matters, because the copier turns a
+# 'nomatch' into an abort of ALL task creation. The FILE side is safe:
+# parse_headings strips trailing whitespace from every captured title
+# (cwf-markdown-reader:222-224), so reflowing the convention cannot break task
+# creation. The NEEDLE side is not: --exact sets $needle = $title verbatim
+# (:470) and compares eq (:484). Both callsites pass a literal, so the hazard is
+# bounded — but it is bounded by a fact worth pinning.
+subtest 'md_section() - --exact trims the heading, not the needle' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $f = _write_md("$tmp/sp.md", "# T\n\n## Target \n\nbody\n");
+
+    my ($err, $text) = CWF::Common::md_section($f, 'Target');
+    is($err, undef, 'a trailing space after the heading in the FILE still matches');
+    like($text, qr/\A\#\# Target\n/, 'and the emitted heading carries no trailing space');
+};
+
+# -n 1 CANNOT see a duplicate: the reader notes only indices that do not exist,
+# so two matching headings give exit 0, the FIRST body and no note. The -n 2
+# probe is the whole detection mechanism.
+subtest 'md_section() - two duplicate level-2 headings return multiple' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $f = _write_md("$tmp/dup.md", "# T\n\n## Target\n\nfirst\n\n## Target\n\nsecond\n");
+    my ($err) = CWF::Common::md_section($f, 'Target');
+    is($err, 'multiple', 'a duplicate heading is detected, not silently resolved');
+};
+
+subtest 'md_section() - empty body is empty, not success' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $f = _write_md("$tmp/e.md", "# T\n\n## Target\n\n## Omega\n\nbody\n");
+    my ($err) = CWF::Common::md_section($f, 'Target');
+    is($err, 'empty', 'a heading with a gutted body is reported, not returned as text');
+};
+
+subtest 'md_section() - readfail on an unreadable file' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my ($err) = CWF::Common::md_section("$tmp/does-not-exist.md", 'Target');
+    is($err, 'readfail', 'an absent file is a read failure, never an empty section');
+};
+
+# The case the overridable package variable exists for. $MARKDOWN_READER is
+# derived from __FILE__ rather than $FindBin::Bin precisely so that it is
+# fixed-path AND local-able; if it were caller-relative this test could not
+# exist and every case above would resolve to t/cwf-markdown-reader.
+# The disposition e-testing-plan.md named as the worst outcome, and the reason
+# md_section decodes $? with POSIX::WIFEXITED rather than a bare `>> 8`: for a
+# signal-killed child `>> 8` is 0, so a reader dying mid-write would present a
+# TRUNCATED section as "exit 0, non-empty body" — spliced with no abort firing,
+# and the deviation check comparing two differently-truncated captures.
+# Produced portably by pointing the overridable reader at a script that emits a
+# plausible partial section and then kills itself.
+subtest 'md_section() - a signal-killed reader is readfail, not a short section' => sub {
+    plan tests => 3;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $f = _write_md("$tmp/ok.md", "# T\n\n## Target\n\nbody line\n");
+
+    my $fake = "$tmp/dying-reader";
+    open my $fh, '>', $fake or die "open $fake: $!";
+    print { $fh } "#!/usr/bin/env perl\n",
+                  "print \"    3  ## Target\\n\";\n",
+                  "\$| = 1;\n",
+                  "kill 'TERM', \$\$;\n",
+                  "sleep 5;\n";
+    close $fh or die "close $fake: $!";
+    chmod 0700, $fake or die "chmod $fake: $!";
+
+    local $CWF::Common::MARKDOWN_READER = $fake;
+    my ($err, $text) = CWF::Common::md_section($f, 'Target');
+    is($err, 'readfail', 'signal death is a read failure');
+    is($text, undef, 'and no partial section is returned');
+
+    # Prove the fixture really died by signal rather than merely exiting
+    # non-zero — otherwise this case would pass for the wrong reason, and the
+    # bare `>> 8` it exists to reject would have handled it correctly.
+    my (undef, $raw) = CWF::Common::run_quiet($fake);
+    ok(($raw & 127) != 0 && ($raw >> 8) == 0,
+       'the fixture dies on a signal, and `$? >> 8` really is 0 for it');
+};
+
+subtest 'md_section() - a missing reader is readfail, via the local override' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $f = _write_md("$tmp/ok.md", "# T\n\n## Target\n\nbody\n");
+
+    ok(-x $CWF::Common::MARKDOWN_READER, 'the default reader resolves to an executable');
+
+    local $CWF::Common::MARKDOWN_READER = "$tmp/no-such-reader";
+    my ($err) = CWF::Common::md_section($f, 'Target');
+    is($err, 'readfail', 'an unreachable reader is a read failure, not a nomatch');
+};
+
+# Normalisation is trailing whitespace per line and the final newline, and
+# NOTHING else — leading indentation, blank lines and internal spacing all
+# survive, because the splice and the check must agree on the same bytes.
+subtest 'md_section() - normalisation is trailing whitespace and the final newline only' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $f = _write_md("$tmp/n.md", "# T\n\n## Target\n\n    indented   \n\nkept\t\n\n\n## Omega\n\nx\n");
+    my (undef, $text) = CWF::Common::md_section($f, 'Target');
+    is($text, "## Target\n\n    indented\n\nkept\n",
+       'trailing whitespace stripped, indentation and blank lines kept, one final newline');
+};
+
 done_testing();

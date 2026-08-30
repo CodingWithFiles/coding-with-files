@@ -14,6 +14,10 @@ Define architecture and design decisions for {{description}}.
 ## Design Priorities
 Testability → Readability → Consistency → Simplicity → Reversibility
 
+Subordinate to the standing requirements in this task's `b-requirements-plan.md`:
+`R1`–`R4` rank the outcome, these rank how to reach it. See
+`.cwf/docs/workflow/workflow-steps/design.md` for how the two lists relate.
+
 ## Architecture Preferences
 Composition over inheritance. Interfaces over singletons. Explicit over implicit.
 

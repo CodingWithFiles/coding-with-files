@@ -40,7 +40,12 @@ use File::Path qw(make_path);
 use Cwd qw(abs_path);
 use CWF::TaskPath qw(validate get_parent resolve_num);
 use CWF::WorkflowFiles qw(load_config);
-use CWF::Common qw(generate_slug resolve_head_sha find_git_root);
+use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section);
+
+# The anchor section replaced at creation. The heading text is the convention's
+# own, so it is never duplicated: the whole section, heading included, is
+# replaced by the convention's whole section.
+our $STANDING_TITLE = 'Standing Requirements';
 
 sub die_msg {
     print STDERR "[CWF] ERROR: @_\n";
@@ -433,9 +438,128 @@ sub name_to_action {
     return "/cwf-" . $name;
 }
 
+# Resolve, extract and locate the standing-requirements block BEFORE any write.
+#
+# Ordering is load-bearing. copy_templates make_paths the destination and then
+# writes one file per iteration over an alphabetically sorted list, and
+# b-requirements-plan.md.template sorts AFTER a-task-plan.md.template — so an
+# error raised mid-loop would leave a created task directory holding a written
+# a-task-plan.md: a partial v2.1 directory that expected_files and SubtaskGate
+# then judge against the full expected set. Failing before any write is what
+# makes "creates no task" true rather than aspirational.
+#
+# Args: $templates (arrayref from discover_templates), $templates_dir
+# Returns: undef when the selected set has no b-template (the check is a no-op),
+#          else a hashref { text, anchor_text, first, last } for that template.
+sub standing_requirements_preflight {
+    my ($templates, $templates_dir) = @_;
+
+    # A no-op unless the selected set actually contains the b-template. The set
+    # comes from the per-type symlink directory, so an installed project that
+    # removed a symlink, or a user-defined type, must not have ALL task creation
+    # aborted by a check about a file it does not use.
+    my ($b_template) =
+        grep { $_->{name} eq 'b-requirements-plan.md.template' } @$templates;
+    return undef unless $b_template;
+
+    # The .cwf root is derived from the ALREADY-RESOLVED templates dir
+    # (`<root>/.cwf/templates`), not from find_git_root().
+    #
+    # find_git_root() returns undef outside a repo, and concatenating that yields
+    # `/.cwf/docs/conventions/...` — an uninitialised warning and an abort of ALL
+    # task creation naming a filesystem-root path the user cannot act on. That
+    # matters here specifically because this script is written to tolerate a
+    # non-git tree: find_templates_directory carries three relative fallbacks for
+    # exactly that case, so a git-root dependency in this half would hard-abort
+    # the half the other half deliberately supports. plan-mechanical-check, the
+    # other consumer of the same resolution point, guards find_git_root and exits
+    # with a message; deriving from $templates_dir fails safe instead, and keeps
+    # both halves of this script reading from one tree.
+    my $convention = standing_requirements_path(dirname($templates_dir));
+
+    # Resolution is presence-based: it asks whether the file exists and nothing
+    # about what is inside it. Every defect in the CONTENT therefore surfaces
+    # here, as one of these aborts, and each names the resolved file — a project
+    # whose convention blocks task creation must be told which file to fix.
+    my ($cerr, $ctext) = md_section($convention, $STANDING_TITLE);
+    die_msg("cannot read '$STANDING_TITLE' from $convention (reader failed)")
+        if defined $cerr && $cerr eq 'readfail';
+    die_msg("$convention has no '## $STANDING_TITLE' section")
+        if defined $cerr && $cerr eq 'nomatch';
+    die_msg("$convention has an empty '## $STANDING_TITLE' section")
+        if defined $cerr && $cerr eq 'empty';
+    die_msg("$convention has more than one '## $STANDING_TITLE' section; "
+            . "the standing requirements have no well-defined value")
+        if defined $cerr && $cerr eq 'multiple';
+    die_msg("cannot extract '$STANDING_TITLE' from $convention ($cerr)")
+        if defined $cerr;
+
+    my $tpl = $b_template->{pool_file};
+    my ($terr, $ttext, $tfirst, $tlast) = md_section($tpl, $STANDING_TITLE);
+    die_msg("cannot read '$STANDING_TITLE' from $tpl (reader failed)")
+        if defined $terr && $terr eq 'readfail';
+    die_msg("$tpl has no '## $STANDING_TITLE' anchor section; refusing to create "
+            . "a requirements file with no standing requirements")
+        if defined $terr && $terr eq 'nomatch';
+    die_msg("$tpl has more than one '## $STANDING_TITLE' section")
+        if defined $terr && $terr eq 'multiple';
+    # 'empty' on the TEMPLATE is not an abort in its own right: the anchor's body
+    # is placeholder prose that is about to be discarded, and md_section still
+    # returns the located range for it.
+    die_msg("cannot extract '$STANDING_TITLE' from $tpl ($terr)")
+        if defined $terr && $terr ne 'empty';
+
+    # Belt and braces on the invariant this whole sub exists to uphold: a range
+    # that is not fully resolved must abort HERE, before copy_templates creates
+    # the destination directory — never reach splice_standing_requirements, which
+    # runs mid-loop with a-task-plan.md already written.
+    die_msg("cannot locate the '$STANDING_TITLE' anchor range in $tpl")
+        unless defined $tfirst && defined $tlast && defined $ttext;
+
+    return {
+        text        => $ctext,
+        anchor_text => $ttext,
+        first       => $tfirst,
+        last        => $tlast,
+    };
+}
+
+# Replace the anchor section in already-substituted b-file content.
+#
+# Runs AFTER substitute_variables, and the spliced text is never itself
+# variable-substituted: substitute_variables is a global s/\{\{key\}\}/value/g
+# over the whole file, so splicing first would rewrite any {{-shaped text in the
+# convention in the b-file but not in the convention — and plan-mechanical-check,
+# a comparison of exactly those two, would report a finding on every task,
+# forever.
+sub splice_standing_requirements {
+    my ($content, $pre, $path) = @_;
+
+    my @lines = split /^/, $content;
+    my ($i, $j) = ($pre->{first} - 1, $pre->{last} - 1);
+    die_msg("$path: standing-requirements anchor range $pre->{first}-$pre->{last} "
+            . "is outside the substituted file")
+        if $j > $#lines || $i < 0;
+
+    # The anchor heading and its placeholder body contain no {{}}, so the
+    # section is invariant under substitution — but that is an argument, not a
+    # guarantee. Assert it, so a line shift is a loud failure rather than a
+    # silent wrong splice.
+    # Through the shared normaliser, not a second copy of its three lines: this
+    # comparison and md_section's own must agree byte for byte or the assertion
+    # below fires on a file nobody touched.
+    my $found = md_normalise_section([ @lines[$i .. $j] ]);
+    die_msg("$path: the standing-requirements anchor moved or changed under "
+            . "variable substitution; refusing to splice")
+        if $found ne $pre->{anchor_text};
+
+    splice @lines, $i, $j - $i + 1, $pre->{text};
+    return join '', @lines;
+}
+
 # Copy templates to destination with variable substitution
 sub copy_templates {
-    my ($templates, $dest, $vars, $templates_dir, $task_type) = @_;
+    my ($templates, $dest, $vars, $templates_dir, $task_type, $standing) = @_;
 
     my @created;
     my @overwritten;
@@ -458,8 +582,20 @@ sub copy_templates {
         $filename =~ s/\.template$//;
         my $dest_file = "$dest/$filename";
 
-        # Read pool template
-        open(my $fh, '<', $pool_file) or do {
+        # Read pool template.
+        #
+        # The encoding is DECLARED, not inherited. md_section decodes its reader
+        # pipe, so the spliced convention text is a CHARACTER string containing
+        # U+2014 (`**R1 — Correct**`). Splicing that into byte-read lines works
+        # today only because PERL5OPT=-CDSLA supplies default layers — and this
+        # was the one script on the path that never called check_perl5opt. In a
+        # plain shell or a non-UTF-8 locale the write would emit "Wide character
+        # in print" and latin-1-upgrade any non-ASCII in {{description}} into
+        # mojibake, whereupon plan-mechanical-check — which decodes both sides —
+        # would report a standing-requirements deviation on that task forever.
+        # That is precisely the "a finding on every task that nobody wrote"
+        # failure the shared md_section exists to prevent.
+        open(my $fh, '<:encoding(UTF-8)', $pool_file) or do {
             print STDERR "Error: Cannot read template file: $pool_file\n";
             print STDERR "Reason: $!\n";
             exit 3;
@@ -475,12 +611,16 @@ sub copy_templates {
         # Substitute variables
         $content = substitute_variables($content, \%template_vars);
 
+        # Then, and only then, splice the standing requirements in.
+        $content = splice_standing_requirements($content, $standing, $dest_file)
+            if $standing && $filename eq 'b-requirements-plan.md';
+
         # Check if file exists (for idempotency tracking)
         my $exists = -f $dest_file;
 
         # Write atomically using temp file + rename
         my $temp_file = "$dest_file.tmp.$$";
-        open(my $out, '>', $temp_file) or do {
+        open(my $out, '>:encoding(UTF-8)', $temp_file) or do {
             print STDERR "Error: Cannot write to destination: $temp_file\n";
             print STDERR "Reason: $!\n";
             exit 3;
@@ -564,12 +704,19 @@ sub output_results {
 
 # Main execution
 sub main {
+    # The guard CwF has for exactly the encoding condition this script now
+    # depends on. plan-mechanical-check, the other consumer of md_section,
+    # already calls it; this script did not.
+    check_perl5opt();
     my %params = parse_parameters(@ARGV);
     my $templates_dir = find_templates_directory();
     my $config = validate_task_type($params{task_type});
     my @templates = discover_templates($templates_dir, $params{task_type});
     my %variables = compute_variables(\%params);
-    my ($created, $overwritten) = copy_templates(\@templates, $params{destination}, \%variables, $templates_dir, $params{task_type});
+    # Before copy_templates, which creates the destination directory: every
+    # standing-requirements failure must abort with no task on disk.
+    my $standing = standing_requirements_preflight(\@templates, $templates_dir);
+    my ($created, $overwritten) = copy_templates(\@templates, $params{destination}, \%variables, $templates_dir, $params{task_type}, $standing);
     output_results(\%params, $created, $overwritten);
     return;
 }

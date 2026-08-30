@@ -63,6 +63,7 @@ our %WORKFLOW_FILES = (
     ],
     bugfix => [
         'a-task-plan.md',
+        'b-requirements-plan.md',
         'c-design-plan.md',
         'd-implementation-plan.md',
         'e-testing-plan.md',
@@ -72,6 +73,7 @@ our %WORKFLOW_FILES = (
     ],
     hotfix => [
         'a-task-plan.md',
+        'b-requirements-plan.md',
         'd-implementation-plan.md',
         'e-testing-plan.md',
         'f-implementation-exec.md',
@@ -81,6 +83,7 @@ our %WORKFLOW_FILES = (
     ],
     chore => [
         'a-task-plan.md',
+        'b-requirements-plan.md',
         'd-implementation-plan.md',
         'e-testing-plan.md',
         'f-implementation-exec.md',

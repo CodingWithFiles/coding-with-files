@@ -11,7 +11,7 @@
 #      letters present in each .cwf/templates/<type>/ directory listed in
 #      cwf-project.json:supported-task-types.
 #   4. Neither cwf-new-task/SKILL.md nor cwf-new-subtask/SKILL.md inlines
-#      the rubric prose (no duplication of the (b,c,h,i) tuple or canonical
+#      the rubric prose (no duplication of the (c,h,i) tuple or canonical
 #      table rows).
 #   5. Both SKILL.md files reference the rubric path as a literal string.
 #
@@ -25,7 +25,12 @@ use warnings;
 use utf8;
 use Test::More;
 use FindBin;
+use File::Spec;
 use JSON::PP;
+# Neither of these was here before Task 260: the file loaded only Test::More,
+# FindBin and JSON::PP, so .cwf/lib was NOT on @INC.
+use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use CWF::WorkflowFiles::V21;
 
 my $REPO_ROOT = "$FindBin::Bin/..";
 my $RUBRIC    = "$REPO_ROOT/.cwf/docs/skills/task-type-inference.md";
@@ -157,16 +162,48 @@ for my $type (@$types) {
 }
 
 #==============================================================================
+# Assertion 3b: %WORKFLOW_FILES matches the template symlinks (Task 260)
+#==============================================================================
+# The per-type step set is encoded TWICE: the .cwf/templates/<type>/ symlinks
+# decide what lands on disk, and %WORKFLOW_FILES in CWF::WorkflowFiles::V21
+# decides what every consumer can SEE. Nothing reconciled them, so landing
+# either half alone was a silent failure — a file written to disk that status,
+# enumeration and plan review were all blind to. This is the gate on that.
+#
+# Detection is not removal: deriving %WORKFLOW_FILES from the symlinks stays a
+# High-priority backlog chore. Until then, this fails if they diverge.
+
+for my $type (@$types) {
+    subtest "type=$type %WORKFLOW_FILES matches templates" => sub {
+        my $discovered = discover_steps($type);
+        ok(defined $discovered, ".cwf/templates/$type/ exists");
+        my $files = CWF::WorkflowFiles::V21::get_workflow_files($type);
+        ok(ref $files eq 'ARRAY' && @$files,
+           "%WORKFLOW_FILES has a list for '$type'");
+        return unless defined $discovered && ref $files eq 'ARRAY';
+
+        my %letters;
+        for my $f (@$files) {
+            $letters{$1} = 1 if $f =~ /^([a-j])-/;
+        }
+        is_deeply([ sort keys %letters ], $discovered,
+            "%WORKFLOW_FILES step letters for '$type' match .cwf/templates/$type/");
+    };
+}
+
+#==============================================================================
 # Assertion 4: SKILL.md files do not inline rubric prose
 #==============================================================================
 
 my $skill_task    = slurp($NEW_TASK_SKILL);
 my $skill_subtask = slurp($NEW_SUBTASK_SKILL);
 
-unlike($skill_task, qr/\(b\s*,\s*c\s*,\s*h\s*,\s*i\)/,
-       "cwf-new-task/SKILL.md does not duplicate the (b,c,h,i) tuple");
-unlike($skill_subtask, qr/\(b\s*,\s*c\s*,\s*h\s*,\s*i\)/,
-       "cwf-new-subtask/SKILL.md does not duplicate the (b,c,h,i) tuple");
+# Narrowed from (b,c,h,i) at Task 260: `b` became always-required, so the old
+# regex can never match and the guard would have silently stopped guarding.
+unlike($skill_task, qr/\(c\s*,\s*h\s*,\s*i\)/,
+       "cwf-new-task/SKILL.md does not duplicate the (c,h,i) tuple");
+unlike($skill_subtask, qr/\(c\s*,\s*h\s*,\s*i\)/,
+       "cwf-new-subtask/SKILL.md does not duplicate the (c,h,i) tuple");
 
 # Grep negative for canonical-table rows like "| feature ", "| chore ", etc.
 for my $type (@$types) {

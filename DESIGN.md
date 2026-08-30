@@ -41,8 +41,11 @@ to the skill that owns it (`a-` → `/cwf-task-plan`, `f-` → `/cwf-implementat
 Planning and execution are deliberately separate files (`d-implementation-plan` vs
 `f-implementation-exec`, `e-testing-plan` vs `g-testing-exec`): the plan is committed and
 reviewed before the work it describes, so intent is recorded independently of outcome.
-Task types select which phases apply — a chore skips requirements, design, rollout, and
-maintenance; a hotfix keeps rollout but drops design — so the ceremony matches the risk.
+Task types select which phases apply — a chore skips design, rollout and maintenance; a
+hotfix keeps rollout but drops design — so the ceremony matches the risk. Planning,
+requirements, execution and retrospective are not selectable: every type carries `a`,
+`b`, `d`, `e`, `f`, `g` and `j`. `b` in particular is how the standing requirements
+reach a task, so it is not a discriminator.
 
 ### Central template pool with per-type symlinks
 Phase templates have a single source of truth in `.cwf/templates/pool/`, and each task

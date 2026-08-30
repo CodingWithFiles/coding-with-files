@@ -37,11 +37,17 @@ subtest 'get_workflow_files() - v2.1 differs from v2.0' => sub {
     isnt(join(',', @$v20), join(',', @$v21), 'v2.0 and v2.1 feature file lists differ');
 };
 
-subtest 'get_workflow_files() - bugfix omits b-requirements-plan.md' => sub {
-    plan tests => 1;
+# Inverted at Task 260, not deleted: this is the only loud assertion over
+# %WORKFLOW_FILES membership. `b` became always-required because it is how the
+# standing requirements reach a task.
+subtest 'get_workflow_files() - every type includes b-requirements-plan.md' => sub {
+    plan tests => 5;
 
-    my $files = CWF::WorkflowFiles::V21::get_workflow_files('bugfix');
-    ok(!grep { $_ eq 'b-requirements-plan.md' } @$files, 'bugfix has no b-requirements-plan.md');
+    for my $type (qw(feature bugfix hotfix chore discovery)) {
+        my $files = CWF::WorkflowFiles::V21::get_workflow_files($type);
+        ok(scalar(grep { $_ eq 'b-requirements-plan.md' } @$files),
+           "$type includes b-requirements-plan.md");
+    }
 };
 
 subtest 'get_workflow_files() - all supported task types return non-empty' => sub {

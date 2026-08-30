@@ -2308,18 +2308,6 @@ Refactor how CwF derives and uses per-task scratch / working directories so the 
 
 **Payoff:** removes a recurring class of friction (wrong scratch base across the sandbox boundary, ad-hoc `/tmp` assumptions, and Write-tool permission prompts) rather than the narrow prompt-suppression the original item scoped. Judged Medium as it touches a foundational convention; not urgent, since scratch writes currently function.
 
-## Task: Fix dangling challenge-requirements cross-reference for no-requirements-phase task types
-
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 226 retrospective (j-retrospective.md)
-
-Task 226 fenced "best part is no part" to the means in planning.md, pointing to "the requirements and implementation phases" for the fuller challenge-every-requirement discipline. That discipline text lives only in requirements.md, which bugfix/hotfix/chore tasks lack (no b phase). The maxim itself is still stated inline in planning.md for all types, so this is a dangling cross-reference, not a broken path.
-
-Fix: either give bugfix/hotfix/chore a dedicated downstream home for the challenge-requirements discipline (e.g. in the implementation-phase docs), or soften planning.md's cross-reference so it does not point at a phase those types lack.
-
-Low priority — cosmetic doc-consistency, no functional impact.
-
 ## Task: Verify harness auto-approval of redirection/substitution under Bash prefix allow rules
 
 ### Task-Type: discovery
@@ -8669,3 +8657,314 @@ different reason — `retire` would have falsely asserted the merged entries wer
 **Bounded by**: whatever `add` already does to enforce the contract on write. If that
 enforcement is reusable, this is small; if `add` builds its output ad hoc, the real work is
 factoring the contract out first, and that factoring is the actual deliverable.
+
+## Task: Derive %WORKFLOW_FILES from the template symlinks, deleting the second encoding
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 260 design review
+
+The per-type workflow file set is encoded twice, independently, with nothing detecting
+divergence between them:
+
+- `.cwf/templates/<type>/` — one symlink per phase into `../pool/`. Read by
+  `CWF::TemplateCopier::Core`; decides **what lands on disk** at task creation.
+- `%WORKFLOW_FILES` in `.cwf/lib/CWF/WorkflowFiles/V21.pm:51` — a static hash literal,
+  typed out per task type. Read by `CWF::TaskState::expected_files`; decides **what every
+  consumer can see** (status aggregation, completeness percent, plan-review step 0d
+  enumeration, the retrospective status sweep).
+
+There is no `opendir`/`readdir`/`glob` anywhere in `V21.pm`, `WorkflowFiles.pm` or
+`TaskState.pm` — the hash is never reconciled against the directories. Both files' POD
+claims to be the "single source of truth" for the same fact, which is the tell.
+
+**Why it matters.** Divergence fails silently and in the worst direction: the copier
+writes a phase file to disk that no consumer enumerates. A written wf file then reads as
+"absent from the enumeration" to plan review (`plan-review.md:89`), so its content is
+withheld from later reviewers; completeness sums to 100% without it; the retrospective
+status sweep passes with an unfinished phase. Nothing is logged.
+
+This was hit for real in Task 260, whose design initially claimed that giving three task
+types a requirements phase was "three symlinks, no code change". It was caught in plan
+review, not by any test.
+
+**Fix**: derive `%WORKFLOW_FILES` from the symlink directories and delete the static
+hash, leaving one source of truth. Then adding a phase to a task type really is one
+`ln -s`.
+
+Design decisions this needs, and why it was not folded into Task 260:
+- Behaviour when `.cwf/templates/<type>/` is missing or unreadable — `get_workflow_files`
+  currently cannot fail, and derivation gives it a failure mode. Fail closed, or fall
+  back to a frozen list?
+- Cache per process, or `stat` on every call? Every helper depends on this module.
+- `V20.pm` has the same shape. It describes a historical file format, so the likely answer
+  is "leave frozen" — but that should be stated, not assumed.
+- Installed projects: is `.cwf/templates/` guaranteed present at every call site that
+  reaches `expected_files`?
+
+**Interim mitigation, if this is not scheduled soon**: a test asserting
+`get_workflow_files($type)` matches the symlinks in `.cwf/templates/<type>/`, for every
+type. `t/task-type-inference-rubric.t` already does the analogous check for the inference
+rubric's canonical table against the same directories, so the shape is established — but
+it does not cover the hash, which is the pair that matters at runtime.
+
+## Task: Add a .cwf.local/ override root for shipped artefacts
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 260 design phase
+
+CwF ships artefacts under `.cwf/` that a project may legitimately want to override —
+conventions, and in time other shipped docs — without editing the shipped file, which is
+hash-recorded and must stay byte-identical to what was installed. There is no general
+mechanism for that today.
+
+Task 260 needed exactly one such override (a project's own standing requirements) and
+three candidate placements were examined and rejected:
+
+- `.cwf/docs/conventions/standing-requirements.local.md` — inside the shipped tree.
+  Rejected on two verified grounds. `alignment-resolve` assigns trust by **root**
+  (`:18-19`: `.cwf/docs` -> `provenance: cwf`, "shipped AND hash-recorded"), so an
+  unrecorded user-editable file there reaches reviewers under the trusted label; the
+  script explicitly refuses the mirror-image mistake at `:659-664`. And
+  `scripts/install.bash:260` does `rm -rf .cwf .cwf-skills .cwf-rules .cwf-agents` on
+  `--force`, so a forced upgrade deletes the override silently.
+- `docs/conventions/standing-requirements.md` — the project docs root that
+  `alignment-resolve` already reads as `provenance: project`. Correctly labelled and
+  upgrade-safe, but conceptually wrong: that root means "this project's own conventions",
+  not "this project's override of a CwF-shipped convention". Conflating them also loses
+  the shipped convention entirely rather than layering over it.
+- A `*.local.md` classification rule inside the shipped glob — works, but reverses
+  `alignment-resolve:276-279`'s deliberate keep-both-and-surface-the-collision behaviour,
+  and the `.local` naming defeats that collision detector anyway, since the entry name is
+  the basename minus `.md` (`standing-requirements.local` != `standing-requirements`).
+
+## Proposal
+
+A sibling override root, `.cwf.local/`, mirroring `.cwf/` path-for-path:
+`.cwf.local/docs/conventions/foo.md` overrides `.cwf/docs/conventions/foo.md`.
+
+Why a sibling solves what the others could not:
+
+- **Upgrade-safe with no new code.** `install.bash:260`'s removal list is literal and the
+  `cp -r` loop below it writes only the four staging dests, so `.cwf.local/` is untouched
+  by `--force`. No preserve/restore logic needed.
+- **Correct provenance by construction.** The mislabelling came from assigning trust by
+  root; a separate root is the shape `alignment-resolve` already has. It goes from two
+  roots to three rather than needing a special case inside the trusted glob.
+- **The two relationships stay distinct.** `.cwf.local` *overrides* `.cwf` — same
+  artefact, one wins. The project docs root remains a *separate* artefact, so
+  `alignment-resolve:276-279`'s keep-both-and-flag behaviour is untouched rather than
+  reversed.
+- **One rule, no per-file design.** Any shipped artefact gains an override path by
+  mirroring.
+
+## Scope
+
+1. Define and document the three-root precedence once: shipped `.cwf/`, local
+   `.cwf.local/` (overrides the shipped file of the same relative path), project docs root
+   (a separate artefact, existing behaviour).
+2. `alignment-resolve`: add `.cwf.local/docs` as a third root with `provenance: project`,
+   superseding the shipped entry of the same name rather than emitting a peer.
+3. Decide the name deliberately. Existing siblings (`.cwf-skills`, `.cwf-rules`,
+   `.cwf-agents`) are `read-tree` staging prefixes using `-`; a dot in `.cwf.local`
+   signals "not a staging prefix". Record the choice either way.
+4. `INSTALL.md` / installer: document the root, and settle whether to offer a `.gitignore`
+   line. The trade-off is real and points against ignoring by default — content resolved
+   from an override is spliced into committed task files, so an override CI cannot see
+   makes any comparison against it machine-dependent.
+5. Consider absorbing the existing in-tree override idiom
+   (`.cwf/tool-check/*/settings.local.json`, documented at `tool-check-rules.md:139-171`)
+   so CwF has one override scheme rather than two. This is the main compatibility
+   question and may warrant its own subtask.
+
+## Relationship to task 260
+
+Task 260 ships the standing-requirements convention at
+`.cwf/docs/conventions/standing-requirements.md` with **no override path**, and routes
+convention resolution through a single named point shared by `template-copier-v2.1`'s
+splice and `plan-mechanical-check`'s comparison. When this task lands, 260's override
+falls out of changing that one resolution point — provided 260 does not hardcode the path
+in both consumers, which is a constraint recorded in its design.
+
+## Task: Namespace reviewer captures per run instead of sweeping them
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 260 design phase (observed: five reviewer reports lost)
+
+Two helpers own a "run boundary" that deletes files: `plan-mechanical-check` (`:165-179`)
+and `security-review-changeset` (`:404-413`). Each `unlink`s the previous run's
+`<reviewer>-review-output-<phase>.out` captures from the task scratch directory and writes
+a marker naming the task and phase, which `subagentstop-changeset-review-capture` reads to
+derive where to write each reviewer's report.
+
+The deletion exists to keep the reconciler honest, and that is worth stating precisely
+because it is the constraint any fix must still satisfy. `security-review-classify` runs in
+**discovery mode**: it `readdir`s the directory and classifies *every* matching
+`*-review-output-<phase>.out` it finds (`:320-329`). With one fixed path per
+`(reviewer, phase)`, a leftover from a previous run is indistinguishable from this run's
+output, so the reconciliation "reads a stale success as a fresh one"
+(`plan-mechanical-check:145-147`). The two helpers are deliberately anchored the same way
+as the classifier (`security-review-classify:322-327`), because a name one matches and the
+other does not would be "a stale report surviving every run AND suppressing this reviewer's
+`missing:` line".
+
+So the staleness problem is real. Deletion is one solution to it, and it is the one that
+introduces a destructive operation into a command named `check`.
+
+## The proposal: namespace the capture path per run, and delete nothing
+
+Write captures to `<scratch>/<run-id>/<reviewer>-review-output-<phase>.out` instead of
+`<scratch>/<reviewer>-review-output-<phase>.out`, and point
+`security-review-classify --dir` at the run directory.
+
+Staleness then becomes structurally impossible rather than swept: a previous run's report
+is not in this run's directory, so the classifier cannot read it as fresh. The `missing:`
+line still fires correctly, because an absent report in *this* run's directory is a genuine
+absence. Nothing is deleted, so there is no destructive half to name, gate, or get wrong.
+
+**It is cheap.** The marker is already a generic `key=value` file, parsed with
+`/\A([a-z]+)=(.*)\z/a` into a hash (`subagentstop-changeset-review-capture:177`), so a
+`run=<id>` line costs the writer one line and the reader a validation. The hook's existing
+rule — "every path component of `$target` is hook-derived … a task number the marker reader
+validated" (`:136-137`) — gives the pattern to follow: bound the run id by charset before it
+becomes a path component. `\A[0-9a-f]{12}(-[0-9]+)?\z` is the bound `plan-review.md` § 0f
+already applies to run keys, so the two agree by construction.
+
+## What namespacing fixes beyond the naming defect
+
+**1. The unrecoverable first-write loss.** Today the destructive window runs from MAP launch
+until the reports have been appended to `plan-reviews/<type>/<run-key>/`. In that window the
+captures have never been committed, so there is no earlier version in git and checkpoint
+commits — which protect everything else in the workflow — do not protect this. A single
+re-invocation destroys the only copy that exists.
+
+Observed in task 260's design phase: five reviewers returned `findings`; `plan-mechanical-check`
+was re-run after the MAP to re-check path findings on the edited plan; all five captures were
+swept before preservation. The verdicts survived only because they were still in the session's
+context. The preserved files for that run carry the Author Response and an explicit
+`## Reviewer report NOT preserved` note instead of the reviewers' text — deliberately not
+reconstructed from the transcript, because those files' headers assert capture by the hook and
+a remembered approximation under that header would be indistinguishable from a real one.
+
+Downstream, a preserved report is the input to the next phase's same-lens reviewer (§ 0f), so
+a loss degrades that phase's review to `predecessor state unknown`.
+
+**2. The name stops lying.** With no sweep, `plan-mechanical-check` does what its name says:
+a read-only scan plus its own announced output. The helper's comment at `:157-160` already
+records that the scan half is advisory and the run-boundary half is not — two different
+failure postures behind one read-only-sounding name. Removing the deletion removes the
+mismatch rather than documenting it.
+
+**3. Better isolation of reviewer context than deletion ever gave.** Reviewers are never
+handed a `*-review-output-*.out` path. But `alignment-set-<phase>.out` and
+`best-practice-context-<phase>.out` live in that same scratch directory and *are* passed to
+reviewers, so every reviewer holds the directory path in context and has `Read`/`Glob`.
+Nothing points them at the reports; nothing stops them either. Deletion barely helps, since
+it only removes the *previous* run's files — this run's reports land during the MAP, as each
+SubagentStop fires, while sibling reviewers are still running. Namespacing puts every report
+in a directory reviewers are never given, which is strictly better isolation than clearing
+last run's files out of the directory you then hand them.
+
+## Bounds worth preserving
+
+Any fix should keep these two properties, which the current implementation has and which
+kept the observed incident from being worse:
+
+- **The sweep can only touch scratch.** It is `readdir` filtered to one filename shape; it
+  never looks at `plan-reviews/` or anything else committed. No committed artefact is
+  reachable from it under any invocation order.
+- **Under one invocation per phase, nothing is lost.** The files deleted are the previous
+  run's, which have already been appended to `plan-reviews/<type>/<run-key>/` and
+  checkpoint-committed. They are redundant copies. The sweep is phase-scoped, so this holds
+  across phases too.
+
+## Alternatives, recorded and not preferred
+
+- **Gate the sweep on a clean working tree.** Rejected: the tree is *always* dirty at run
+  time by design — the plan file is deliberately uncommitted at review time
+  (`plan-review.md` § 0e), so a clean-tree gate refuses every legitimate invocation. It also
+  asks the wrong question: the files being deleted live in scratch and are never in git, so
+  "does this exist in git?" has no answer for them.
+- **Gate on the marker.** Refuse when a marker for this phase is open and unpreserved
+  captures are present. This is the right invariant if the sweep stays, and is the fallback
+  if namespacing is judged too large — but it guards the hazard rather than removing it.
+- **Rename the helpers to admit they mutate state**, with a `--scan-only` for the re-run
+  case. Makes the safe path discoverable rather than documented; strictly worse than having
+  no destructive half.
+
+## Scope
+
+Both families: `plan-mechanical-check` (plan) and `security-review-changeset` (changeset),
+which carry the same sweep and the same marker design. `security-review-classify` takes the
+directory as `--dir` already, so that side is close to free.
+
+## Not in scope, noted
+
+A reviewer could in principle read a *sibling's* report from the same run — the hook writes
+on each SubagentStop, so lens A's output is on disk while B–E are still running. Namespacing
+does not address this, and neither does the sweep. Whether it is a real exposure depends on
+whether independence is expected to rest on reviewer prompts or on the filesystem; worth its
+own entry if pursued, not folded in here.
+
+## Task: Audit atomic_write_text callers for the bytes-vs-text contract
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 260
+
+`CWF::ArtefactHelpers::atomic_write_text` declares `binmode :raw` (ArtefactHelpers.pm:71), so its contract is BYTES and the caller owns the encoding. Task 260 hit this live: `plan-mechanical-check` passed a finding string containing an em-dash and Perl emitted `Wide character in print at ArtefactHelpers.pm line 73`, writing a mangled byte stream. Fixed at that one callsite by encoding with `Encode::encode("UTF-8", ...)` before the call.
+
+Eight other callers pass text to the same sub and were not audited: alignment-resolve, cwf-claude-settings-merge, cwf-apply-artefacts, subagentstop-changeset-review-capture, CWF::Backlog, security-review-changeset, best-practice-resolve, backlog-manager. Several interpolate repo-derived paths, task descriptions or model-generated report text, any of which can be non-ASCII, so the same defect is latent in each.
+
+Two candidate resolutions, and the choice is the point of the task: (a) audit and encode at each callsite, keeping the byte contract explicit; or (b) move the encoding into `atomic_write_text` and change its contract to text, which is one edit but silently double-encodes any caller already passing bytes. Decide deliberately rather than per-callsite.
+
+## Task: Widen the shared-rules pointer fix to the remaining eight agent definitions
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 260
+
+All ten reviewer agent definitions open with a pointer to `.cwf/docs/skills/cwf-agent-shared-rules.md` that is TOPIC-SCOPED: "see ... for the tool-tier preference and blocking bash anti-patterns". An agent following it literally reads those two sections and stops, so it never reaches the rest of the shared rules — including the report contract, the inclusion bar, goal integrity, and (since Task 260) the standing requirements. The failure is silent and looks clean: the agent reports nothing amiss about rules it never read.
+
+Task 260 corrected the line in the two improvements-lens agents, because those were the two its plan had in scope. The other eight still carry the narrow wording verbatim: cwf-robustness-reviewer-changeset, cwf-misalignment-reviewer-changeset, cwf-best-practice-reviewer-changeset, cwf-security-reviewer-changeset, cwf-plan-reviewer-best-practice, cwf-plan-reviewer-security, cwf-plan-reviewer-robustness, cwf-plan-reviewer-misalignment.
+
+This needs its own task rather than being folded into Task 260, for a specific reason: `cwf-plan-reviewer-misalignment.md` is on Task 260`s explicit NOT-EDITED list, with its sha256 required to be unchanged at the end — the guard against D5`s enforcement drifting back into a review lens. Editing it there would have broken an invariant that task verifies. All eight are hash-recorded at 0444, so each needs a sha256 refresh in the same commit.
+
+Replacement wording, as applied to the two: "Shared rules: read `.cwf/docs/skills/cwf-agent-shared-rules.md` and honour all of it." Consider also whether the per-agent line should exist at all, or whether the shared-rules reference belongs in one place the agent loader injects.
+
+## Task: A malformed **State**: verdict line silently voids a phase review
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 260 retrospective (j-retrospective.md)
+
+A `**State**:` verdict line whose token matches no terminal value is silent in both
+directions: nothing warns when it is written, and the only symptom is a phase quietly
+reading as unreviewed.
+
+Task 260 lost the code portion of its own testing-exec review this way. Five lines in
+`f-implementation-exec.md` were written as `**State**: findings — \`path\``.
+`CWF::TaskState` (`TaskState.pm:882`) captures to end-of-line, so the whole string
+became the token, it matched no terminal value, and a fully reviewed phase read as
+unreviewed. The review anchor therefore never advanced, the next phase's changeset was
+measured from the task baseline at 1121 production lines against a 1000 cap, and the
+code review was recorded `deferred`. The pointer was lost too, because `:885` requires a
+standalone `Report:` line — the same defect is present in that task's
+`c-design-plan.md`, where trailing parentheticals void five design-phase report
+pointers.
+
+Task 260 fixed the *contract* (both exec SKILLs now state the two line shapes
+literally), but nothing validates the line at the moment it is written.
+
+Proposal: validate `**State**:` lines the way `stop-stale-status-detector` already
+validates status. A verdict token that matches no known terminal value, or a `Report:`
+pointer that is not a standalone line, is a detectable defect in a workflow file and
+should be surfaced at write time rather than discovered by a reviewer reading the record
+one phase later.
+
+Scope: the detection rule and where it hooks in (Stop hook, `cwf-checkpoint-commit`, or
+`cwf-manage validate`). Deciding that placement is most of the work; the check itself is
+small. Note that this is a *record* validation, not a security control — it must report,
+never rewrite a verdict.

@@ -2,6 +2,48 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 260: seed every task with the correct/clear/simple/efficient requirements
+
+### Status: Complete (2026-08-30)
+### Impact: Correctness, clarity, simplicity and efficiency — in that order — are now the first four requirements carried by **every** CwF task, so a reviewer has standing grounds to fail a change for being more complex than the problem requires. They are defined in exactly one shipped file, spliced into every new task's requirements file by the copier, and compared back at requirements review, so they are cited rather than merely present. 95 files changed (+8963/−196); suite 1513 → 1556; `cwf-manage validate` OK.
+
+### What shipped
+- **One definitional home**: `.cwf/docs/conventions/standing-requirements.md`, carrying `R1`–`R4` in the owner's wording (US spelling included, verified by extraction and `diff` rather than by eye). `R` is a namespace of its own, deliberately separate from `FR` — `FR4(a–e)` is the security threat model and is a fixed identifier in three other files.
+- **A pre-flight and a splice in `template-copier-v2.1`**: the block is spliced into `b-requirements-plan.md` at an anchor section, with five abort cases, all of them **before** any file is written, so a failure leaves no half-created task directory.
+- **A deterministic comparison in `plan-mechanical-check`**: seven dispositions at requirements review, reporting a deviation rather than trusting the block's presence.
+- **A `b-` phase for `bugfix`, `chore` and `hotfix`** — not planned, but unavoidable once the four live in the requirements file. Three symlinks, three `%WORKFLOW_FILES` entries, and a `SubtaskGate` carve-out so a finished legacy subtask directory does not become permanently blocking.
+- **The design-priority ordering subordinated, not replaced**: `Testability → Readability → Consistency → Simplicity → Reversibility` is reconciled under the four in one place. No list deleted, no competing precedence asserted.
+- **Retires**: "Fix dangling challenge-requirements cross-reference for no-requirements-phase task types" (Task 226) — the cross-reference resolves for every type now that all five have a requirements phase.
+
+### Adding a phase to three types exposed a double encoding
+The per-type step set was recorded twice — the `.cwf/templates/<type>/` symlinks say what lands on disk, `%WORKFLOW_FILES` in `V21.pm` says what consumers see — and nothing had ever reconciled them. They had disagreed harmlessly for as long as no type's step set changed; this task was the first event that could break them. A drift gate now fails when the two diverge, and it was deliberately observed **green before the symlinks landed and red the moment they led**. An assertion never seen green proves nothing when it later goes red.
+
+### The suite was green through four real defects
+Every planned test passed. The implementation-exec changeset review then found four defects in code this task had just written: the copier had no encoding layer on either file handle while the shared reader returns decoded text; an empty template anchor carried `undef` line numbers into a mid-copy abort; `find_git_root()` was unguarded in a script that supports non-git trees; and the duplicate probe mutated process-global STDERR through a restore path whose own failure would silence every later diagnostic. Each is a failure of the **environment or the boundary**, not of the logic — and test fixtures normalise exactly those. Three of the four were found independently by more than one lens.
+
+### The checker found defects in its own author's work
+Its first live run — against this task's own requirements file — found a paragraph absorbed into the block's section, and a latent encoding defect underneath it: `atomic_write_text` declares `binmode ':raw'`, so its contract is bytes and the caller owns the encoding. The same gap is latent in **eight** other callers and is filed rather than swept in. Later, the new `PERL5OPT`-unset test failed on first run and found a further defect: `check_perl5opt`'s own warning carried an em-dash, so the diagnostic about missing UTF-8 support emitted "Wide character in warn" into its own middle. A warning about missing Unicode support must not require Unicode support.
+
+### Known limits carried into the release
+- **This task's own code review is recorded `deferred`, not passed.** Five `**State**:` lines written into `f-implementation-exec.md` were malformed — `TaskState.pm:882` captures to end-of-line, so a token followed by a report path matches no terminal value. A fully reviewed phase read as *unreviewed*, the review anchor never advanced, and the changeset was measured from the task baseline at 1121 production lines against a 1000 cap. The docs were reviewed; the code was not. All five lines are corrected and both exec SKILLs now state the two line shapes literally, but a deferred review is not a passed one.
+- **`c-design-plan.md` carries the mirror defect** (trailing parentheticals on its `Report:` lines) and **`g-testing-exec.md`'s suite figure is stale** (1551/+38 against an actual 1556/+43). Neither was corrected: both are Finished phase files owned by other skills, and editing around the skill that owns a file is what the rule exists to stop.
+- **Two owner decisions remain open**: whether `hotfix` should carry the requirements phase as `Skipped`, and whether to replace the anchor-and-splice with a `{{standingRequirements}}` token — whose cost is now concrete (it removes the second reader invocation, the range re-verification and the fenced-block boundary case) and which is blocked only by the stated preference for a self-documenting anchor.
+- **Three agent-definition and shared-rules edits are verified textually, not behaviourally**, because agent definitions are session-cached and are not live in the session that writes them. Stated as a Known Limit in the plan, not discovered late.
+
+### Estimate variance
+`<1 day` estimated, 2 days actual. The plan's own risk register named the placement question as the Medium-complexity half and then estimated as though edit volume dominated. Everything over budget descends from one decision — where the four live — which was taken once, written into a full design, and then reversed, invalidating the implementation and testing plans written against it. When a plan names a decision as the hard part, the estimate belongs to the decision.
+
+### Retired Backlog Items
+#### Fix dangling challenge-requirements cross-reference for no-requirements-phase task types
+
+Task 226 fenced "best part is no part" to the means in planning.md, pointing to "the requirements and implementation phases" for the fuller challenge-every-requirement discipline. That discipline text lives only in requirements.md, which bugfix/hotfix/chore tasks lack (no b phase). The maxim itself is still stated inline in planning.md for all types, so this is a dangling cross-reference, not a broken path.
+
+Fix: either give bugfix/hotfix/chore a dedicated downstream home for the challenge-requirements discipline (e.g. in the implementation-phase docs), or soften planning.md's cross-reference so it does not point at a phase those types lack.
+
+Low priority — cosmetic doc-consistency, no functional impact.
+
+<!-- Note: Resolved by construction: all five task types now carry a b-requirements-plan.md phase, so planning.md cross-reference to the requirements phase resolves for every type. -->
+
 ## Task 259: record clustering findings as backlog entries
 
 ### Status: Complete (2026-08-29)

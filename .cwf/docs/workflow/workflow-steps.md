@@ -39,8 +39,14 @@ Mark any workflow step as "Skipped" when it's not applicable. This is typically 
 Examples:
 - **Maintenance** for a specific bugfix (this fix doesn't need ongoing monitoring)
 - **Rollout** for internal tools (this tool has no external deployment)
-- **Requirements** for a specific hotfix (requirements already clear for this fix)
 - **Design** for a trivial change (this change needs no architecture)
+- **Testing execution** for a docs-only change (nothing to run)
+
+**Requirements is the exception, and it is not skippable in the same sense.** Every task
+type carries `b-`, because the standing requirements reach a task through it — see
+[Requirements](workflow-steps/requirements.md). The block is spliced in at task creation
+whatever status the phase later carries, so marking it `Skipped` never removes `R1`–`R4`;
+it only records that the task had no requirements of *its own* to elicit.
 
 "Skipped" phases are excluded from progress calculation. Example: 9 completed + 1 skipped = 9/9 = 100% (not 9/10 = 90%).
 

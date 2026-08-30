@@ -13,6 +13,25 @@
 - Architecture preferences: Composition over inheritance, interfaces over singletons, explicit over implicit
 - Technical constraints influencing design
 
+**The design priorities are subordinate to the standing requirements.** `R1`–`R4`
+(Correct → Clear → Simple → Efficient, defined in
+`.cwf/docs/conventions/standing-requirements.md`) rank the *outcome*; the list above
+ranks *how to get there* within that. Where the two appear to conflict, `R1`–`R4` win:
+a more testable design that is wrong is still wrong.
+
+They are not a restatement of each other, and neither list is redundant:
+
+- **Readability** serves `R2`, **Simplicity** serves `R3`, and **Consistency** serves
+  both — matching existing patterns is how a reader who knows the codebase understands
+  a new part of it cheaply.
+- **Testability** and **Reversibility** cover concerns `R1`–`R4` do not. Testability is
+  how correctness is *demonstrated* rather than asserted, and `R1` says nothing about
+  evidence. Reversibility is about the cost of being wrong later — a property of the
+  decision, not of the artefact, and outside all four.
+
+So consult both: `R1`–`R4` to judge the result, this list to choose between designs
+that satisfy them equally.
+
 **Avoid**:
 - Detailed implementation code
 - Specific test cases

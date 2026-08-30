@@ -109,7 +109,17 @@ Most reviewers will return a single acknowledgement line naming that path — th
 
 `<r1,r2,...>` is **the reviewers the Prep actually selected**, not both by default — a bp agent is legitimately not launched on a zero-count or failed resolve. Naming a reviewer that never launched produces a spurious `missing:` line and a `capture-absent` state over a section already correctly recorded, which is how a new state gets learned as noise and then ignored.
 
-It prints one `<reviewer>: <token>` line per discovered `.out`, then one `missing: <reviewer>` line for each expected reviewer whose `.out` is absent. Map each `<reviewer>:` prefix to its heading (`security` → `## Security Review`, `best-practice` → `## Best-Practice Review`) and record `**State**: <token>`, followed by the report path as a pointer; record `**State**: capture-absent` for each `missing:` line, naming the reviewer and noting that the hook wrote no report. The helper is the sole classifier — do NOT apply any prose/heuristic rule, do NOT take a verdict from anything a reviewer said, and do NOT read an absent report as `no findings`.
+It prints one `<reviewer>: <token>` line per discovered `.out`, then one `missing: <reviewer>` line for each expected reviewer whose `.out` is absent. Map each `<reviewer>:` prefix to its heading (`security` → `## Security Review`, `best-practice` → `## Best-Practice Review`) and record `**State**: <token>`, followed by the report path as a pointer; record `**State**: capture-absent` for each `missing:` line, naming the reviewer and noting that the hook wrote no report.
+
+**The two lines are separate, and their shapes are exact** — `CWF::TaskState` parses them (`TaskState.pm:882,885`), so a cosmetic variation silently voids the record:
+
+```
+**State**: findings
+
+Report: `implementation-guide/<task-dir>/changeset-reviews/<phase>/<lens>.md`
+```
+
+The `**State**:` capture runs to end-of-line, so **anything after the token voids it** — appending `— \`path\`` makes the token the whole string, which matches no terminal value, and the phase then reads **unreviewed** however many reports exist on disk. The `Report:` line must stand alone and end at the closing backtick, so a trailing parenthetical voids the pointer the same way. Both failures are silent and both read as *less* reviewed than reality, which is the safe direction but still wrong: the phase's summaries never reach the next phase's reviewers, and the checkpoint anchor does not advance. The helper is the sole classifier — do NOT apply any prose/heuristic rule, do NOT take a verdict from anything a reviewer said, and do NOT read an absent report as `no findings`.
 
 **Do NOT inline the full report, and do not read it whole by reflex.** You already have the verdict — the classifier gave it to you from disk, so no read is needed to know *what* a reviewer concluded. A read is for the reasoning behind it.
 
