@@ -101,7 +101,7 @@
     "alignment-abstraction-central-template-pool" : {
       "path" : ".cwf/docs/abstractions/central-template-pool.md",
       "permissions" : "0444",
-      "sha256" : "f4c03926822cc239fe6268b92631432d1191f33126dae28089881e87b843269f"
+      "sha256" : "6ad7c8ee99a18d3e49c47e3569984b61e297183784a9b82a64cae32af68d65f2"
     },
     "alignment-abstraction-decimal-hierarchical-numbering" : {
       "path" : ".cwf/docs/abstractions/decimal-hierarchical-numbering.md",
@@ -273,7 +273,7 @@
     },
     "CWF::Validate::Templates" : {
       "path" : ".cwf/lib/CWF/Validate/Templates.pm",
-      "sha256" : "074534d48e668a7ac2512a569a4413433936449b4a2b490a9d7678a119a5470f"
+      "sha256" : "2632eaaaf5b09d015abcc9d67ad478b9dfd39b32952d10bbb6d9ee31dbb7732f"
     },
     "CWF::Validate::Workflow" : {
       "path" : ".cwf/lib/CWF/Validate/Workflow.pm",
@@ -289,7 +289,7 @@
     },
     "CWF::WorkflowFiles" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles.pm",
-      "sha256" : "67252d9214e1582b8d6f999154ee23b7ed72f549314dfc283c7f7c8b51aa7c4e"
+      "sha256" : "beaf364e00097a08368c3bde7cb1987ce3b308b5e29eb7dd4f4e2695b347528d"
     },
     "CWF::WorkflowFiles::V20" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles/V20.pm",
@@ -534,7 +534,7 @@
     "template-copier-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/template-copier-v2.1",
       "permissions" : "0700",
-      "sha256" : "34469b66c742ba56ae7dd75749b613c9dfe14ad3ede7aa5cd76ef21448ffcb5c"
+      "sha256" : "cfed2a3672907f2b024024fd66e4aaa891e66b5b75ac007d9c4018039769561c"
     },
     "userpromptsubmit-context-inject" : {
       "path" : ".cwf/scripts/hooks/userpromptsubmit-context-inject",

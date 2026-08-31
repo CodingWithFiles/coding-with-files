@@ -26,8 +26,14 @@
 # Exit codes:
 #   0 - Success (files copied and substituted)
 #   1 - Invalid arguments (bad task-type, missing param, invalid format)
-#   2 - Not found (template directory missing, pool file missing)
+#   2 - Not found (template directory missing, pool file missing, or every
+#       entry in the type directory refused — see Warnings)
 #   3 - Permission error (can't read templates or write to destination)
+#
+# Warnings:
+#   [CWF] WARNING: an entry in .cwf/templates/<type>/ that is not a valid phase
+#   template symlink is REFUSED — named on stderr and left out of the task,
+#   never silently skipped. Run 'cwf-manage validate' for the detail and fix.
 
 use strict;
 use warnings;
@@ -41,6 +47,9 @@ use Cwd qw(abs_path);
 use CWF::TaskPath qw(validate get_parent resolve_num);
 use CWF::WorkflowFiles qw(load_config);
 use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section);
+# classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
+# CWF::Validate::Templates exports one of its own.
+use CWF::Validate::Templates qw(classify_entry);
 
 # The anchor section replaced at creation. The heading text is the convention's
 # own, so it is never duplicated: the whole section, heading included, is
@@ -50,6 +59,12 @@ our $STANDING_TITLE = 'Standing Requirements';
 sub die_msg {
     print STDERR "[CWF] ERROR: @_\n";
     exit 1;
+}
+
+# STDERR like die_msg, because stdout must stay parseable for --format=json.
+sub warn_msg {
+    print STDERR "[CWF] WARNING: @_\n";
+    return;
 }
 
 use constant SLUG_MAX_LEN => 50;
@@ -255,18 +270,66 @@ sub discover_templates {
         next unless $file =~ /\.template$/;
 
         my $symlink_path = "$type_dir/$file";
-        unless (-l $symlink_path) {
-            next;  # Skip non-symlinks
-        }
 
-        my $target = readlink($symlink_path);
-        unless ($target) {
-            print STDERR "Error: Cannot read symlink: $symlink_path\n";
+        # Validity is the validator's rule, applied here rather than restated:
+        # a bare -l test passed a wrong-target or escaping symlink, and dropped
+        # a regular file or a directory without a word.
+        #
+        # Success-flag form, NOT `my $v = eval {...}; if ($@)`. eval BLOCK
+        # returns undef on a throw, and classify_entry returns a bare `return;`
+        # — also undef — for a CLEAN entry. $@ alone would be the only thing
+        # separating "this entry is fine" from "readlink failed".
+        my $v;
+        my $ok = eval { $v = classify_entry($type_dir, $type, $file); 1 };
+        unless ($ok) {
+            # `||`, not `//`: $@ is the empty STRING when unset, never undef, so
+            # a `//` fallback here could never fire and this path would report an
+            # empty reason.
+            my $err = $@ || 'unknown error';
+            $err =~ s/\s+\z//;
+            # Bare 'Error:' matches every other message in this sub, including
+            # the broken-symlink text below that AC9 freezes. The canonical
+            # '[CWF] ERROR:' is used for the floor in main(); migrating this
+            # sub's whole block is the tracked die_msg-lifting backlog item.
+            print STDERR "Error: Cannot classify template entry: $type_dir/$file\n";
+            print STDERR "Reason: $err\n";
             exit 2;
         }
 
-        # Resolve target relative to type directory
-        my $pool_file = File::Spec->rel2abs($target, $type_dir);
+        if ($v) {
+            # One line, and the fix string is deliberately NOT rendered: the
+            # repair route is named instead, which keeps an untrusted entry name
+            # out of anything that reads as a command. 'file' and 'actual'
+            # arrive escaped from the validator. 'expected' is NOT module-authored
+            # text for every category — two of them interpolate the RAW entry
+            # name ("symlink to ../pool/$name"). It is safe here for the same
+            # POSITIONAL reason the fix string is: the entry-name gate returns
+            # first, so a name reaching this line already matches
+            # [a-j]-[a-z-]+\.md\.template. See the invariant note in
+            # CWF::Validate::Templates::classify_entry — move that gate and this
+            # sink re-opens too.
+            warn_msg("Refusing template entry $v->{file}: found $v->{actual}, "
+                   . "expected $v->{expected}. Run 'cwf-manage validate' for details.");
+            warn_msg('Standing requirements will not be injected into this task: '
+                   . 'the b-requirements-plan template was refused.')
+                if $file eq 'b-requirements-plan.md.template';
+            next;
+        }
+
+        # rel2abs RETAINED: $pool_file is not only tested, it is PRINTED below
+        # and by copy_templates, and a concatenated string would name the same
+        # file differently. Built from the literal "../pool/$file" rather than
+        # from the readlink value — classify_entry has just established the link
+        # is exactly that, so this is byte-identical to the previous derivation
+        # without re-reading a target that could have been swapped since.
+        my $pool_file = File::Spec->rel2abs("../pool/$file", $type_dir);
+        # DELIBERATELY still fatal, and deliberately inconsistent with the
+        # refusal above: a correctly-named link to an absent pool file aborts
+        # the run (AC9, pinned by t/template-copier-symlink-refusal.t TC-3),
+        # while a wrong-target link is merely refused (AC3 — one bad entry must
+        # not abort creation). Do not "fix" the asymmetry: the refusal path can
+        # report and continue because the entry is identifiably not ours; a
+        # missing pool file means the pool itself is damaged.
         unless (-f $pool_file) {
             print STDERR "Error: Broken symlink detected\n";
             print STDERR "Symlink: $symlink_path\n";
@@ -286,81 +349,6 @@ sub discover_templates {
     @templates = sort { $a->{name} cmp $b->{name} } @templates;
 
     return @templates;
-}
-
-# Get phase sequence from symlinks for a task type
-sub get_phase_sequence {
-    my ($templates_dir, $task_type) = @_;
-
-    my $type_dir = "$templates_dir/$task_type";
-    return () unless -d $type_dir;
-
-    opendir(my $dh, $type_dir) or return ();
-
-    my @phases;
-    while (my $file = readdir($dh)) {
-        # Extract phase letter from filename (e.g., "a-task-plan.md.template" -> "a")
-        if ($file =~ /^([a-j])-.*\.template$/) {
-            push @phases, $1;
-        }
-    }
-
-    closedir($dh);
-
-    # Sort alphabetically to get sequence
-    my @sorted = sort @phases;
-    return @sorted;
-}
-
-# Compute next action based on current phase and task type
-sub compute_next_action {
-    my ($templates_dir, $task_type, $template_file) = @_;
-
-    # Extract phase letter from template filename
-    my ($phase) = $template_file =~ /^([a-j])-/;
-    return "Begin next phase" unless $phase;
-
-    # Get sequence for this task type
-    my @sequence = get_phase_sequence($templates_dir, $task_type);
-    return "Unknown task type" unless @sequence;
-
-    # Find current phase index
-    my $current_idx;
-    for my $i (0..$#sequence) {
-        if ($sequence[$i] eq $phase) {
-            $current_idx = $i;
-            last;
-        }
-    }
-
-    return "Unknown phase" unless defined $current_idx;
-
-    # If last phase, return completion message
-    if ($current_idx >= $#sequence) {
-        return "Task complete";
-    }
-
-    # Get next phase letter
-    my $next_phase = $sequence[$current_idx + 1];
-
-    # Discover template filename for next phase
-    my @templates = discover_templates($templates_dir, $task_type);
-    my $next_file;
-    for my $t (@templates) {
-        if ($t->{name} =~ /^$next_phase-/) {
-            $next_file = $t->{name};
-            last;
-        }
-    }
-    return "Next phase template not found" unless $next_file;
-
-    # Transform filename to command
-    my $command_name = $next_file;
-    $command_name =~ s/^[a-j]-//;              # Remove phase prefix
-    $command_name =~ s/\.md\.template$//;      # Remove extension
-    my $command = "/cwf-" . $command_name;     # Prepend /cwf-
-
-    return $command;
 }
 
 # Compute template variables
@@ -559,7 +547,7 @@ sub splice_standing_requirements {
 
 # Copy templates to destination with variable substitution
 sub copy_templates {
-    my ($templates, $dest, $vars, $templates_dir, $task_type, $standing) = @_;
+    my ($templates, $dest, $vars, $standing) = @_;
 
     my @created;
     my @overwritten;
@@ -712,11 +700,28 @@ sub main {
     my $templates_dir = find_templates_directory();
     my $config = validate_task_type($params{task_type});
     my @templates = discover_templates($templates_dir, $params{task_type});
+    # The floor. Before this, a type directory whose entries were every one of
+    # them refused produced a silent success and an empty task directory.
+    # Placed before standing_requirements_preflight, so it lands before
+    # copy_templates' make_path: no task is left behind.
+    #
+    # The message must not assert a cause it has not established: an empty set
+    # means EITHER the directory holds no candidates at all OR every candidate
+    # was refused, and only the second is preceded by a warning. Naming just one
+    # would send half the callers to a `cwf-manage validate` that reports OK.
+    unless (@templates) {
+        print STDERR "[CWF] ERROR: No phase templates to copy from "
+                   . "$templates_dir/$params{task_type}. Either the directory holds no "
+                   . "<a-j>-<slug>.md.template entries, or every one of them was refused "
+                   . "(each refusal is named above). Run 'cwf-manage validate' to check "
+                   . "the template symlinks.\n";
+        exit 2;
+    }
     my %variables = compute_variables(\%params);
     # Before copy_templates, which creates the destination directory: every
     # standing-requirements failure must abort with no task on disk.
     my $standing = standing_requirements_preflight(\@templates, $templates_dir);
-    my ($created, $overwritten) = copy_templates(\@templates, $params{destination}, \%variables, $templates_dir, $params{task_type}, $standing);
+    my ($created, $overwritten) = copy_templates(\@templates, $params{destination}, \%variables, $standing);
     output_results(\%params, $created, $overwritten);
     return;
 }

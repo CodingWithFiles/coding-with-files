@@ -93,9 +93,13 @@ sub supported_types {
 # module's own version of the defect it was written to remove.
 #
 # Scope, so this comment survives a grep: it is the single definition for
-# every consumer of the derived phase set. The v2.1 and v2.0 template copiers
-# each carry their own, looser, entry pattern; reconciling those is a recorded
-# backlog item, not a claim made here.
+# every consumer of the derived phase set. Since Task 262 the v2.1 copier calls
+# it too, via CWF::Validate::Templates::classify_entry, and REFUSES an entry
+# that fails it rather than skipping in silence. Two looser readers remain —
+# template-copier-v2.0, which keeps its own pattern deliberately, and
+# template_phase_entries below, which derives names without testing that the
+# entry is a symlink at all. Reconciling those two is a recorded backlog item,
+# not a claim made here.
 #
 # Returns empty rather than undef: the primary caller feeds it through map,
 # where an explicit `return undef` would inject a spurious element that the
