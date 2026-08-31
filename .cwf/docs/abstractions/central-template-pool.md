@@ -36,19 +36,34 @@ symlinks and changing a phase's wording costs one edit rather than five.
 
 ## Where it leaks
 
-- **The type directories have four readers, and they do not agree.** Task 261
-  gave the *phase set* one definition, but it did not make
-  `template_phase_entries` the only code that lists these directories. The two
-  template copiers each carry their own entry pattern (`template-copier-v2.1`
-  twice, `template-copier-v2.0` once) and both are **looser** than the
-  derivation's `<a-j>-<slug>.md.template`. The consequence is the shape Task 260
-  was opened for, reached by a new route: a hand-created
-  `a-task_plan.md.template` is copied into a task by the copier and then
-  dropped by the derivation, so the file exists and nothing counts it.
-  `CWF::Validate::Templates` reports it, but only when someone runs
-  `cwf-manage validate` — not on the path that creates it. Reconciling the
-  readers is a recorded backlog item; until then, the invariant this
-  abstraction rests on is *documented*, not enforced at creation time.
+- **The type directories have more than one reader, and they still do not all
+  agree.** Task 261 gave the *phase set* one definition, but it did not make
+  `template_phase_entries` the only code that lists these directories.
+
+  Task 262 closed the worked example. `template-copier-v2.1` no longer carries
+  its own entry test: it calls `CWF::Validate::Templates::classify_entry`, the
+  same predicate `cwf-manage validate` uses, and **refuses** an entry that fails
+  it — named on stderr, left out of the task. So a hand-created
+  `a-task_plan.md.template` is no longer copied into a task and then dropped by
+  the derivation; the creating path now reports it.
+
+  **Two readers survive, and this is not enforced everywhere.** `template-copier-v2.0`
+  keeps its own looser pattern — deliberately, as the frozen v2.0 path.
+  `template_phase_entries` derives names without testing that the entry is a
+  symlink at all, so it will still count a regular file the copier refuses.
+  Reconciling those two remains a recorded backlog item.
+
+- **A refusal is transient; what it costs the task is permanent.** The warning is
+  printed once, at creation. The refused phase is still counted by
+  `template_phase_entries`, so `CWF::TaskState::expected_files` and
+  `status-aggregator-v2.1` report that task as missing a phase file for the rest
+  of its life, with no record of why. `copy_templates` also computes
+  `nextAction` from the already-filtered queue, so refusing `c-` makes the b-file
+  point straight at `/cwf-implementation-plan`, closing over the gap silently.
+  Half of this predates Task 262 — a non-symlink was skipped without a word and
+  had the same downstream effect. What that task *added* is the wrong-target
+  class: those entries used to be copied, so copier and derivation agreed;
+  refusing them makes the two disagree where they previously did not.
 
 - **Selection is no longer the whole story: one section is spliced.** Since
   Task 260, `template-copier-v2.1` replaces the `## Standing Requirements`

@@ -8925,6 +8925,21 @@ never rewrite a verdict.
 ### Priority: High
 ### Identified in: Task 261 design; corrected and widened by Task 261 implementation review
 
+**Status after Task 262: step 1 is done, step 2 and the duplicate-letter check are not.**
+Task 262 made `discover_templates` refuse a non-symlink entry — it now delegates to
+`CWF::Validate::Templates::classify_entry`, warns with `[CWF] WARNING:` naming the type and
+the entry, and exits 2 rather than creating a partial task. The copier's own phase-shape
+predicates were deleted in the process, so the *narrower-than-enumerator* direction below is
+closed. **The wider direction is not**: whether the copier's a–j candidates are filtered
+through `CWF::WorkflowFiles::phase_entry_name` was Task 262's open decision OD-1 and was left
+to the owner, out of that task's scope. The duplicate-letter check was OD-3, likewise open.
+Do not retire this entry on the strength of Task 262.
+
+Note for the implementer of step 2: `t/template-copier-symlink-refusal.t`'s TC-4 and TC-5 are
+marked **provisional on OD-1**. They pin a containment behaviour that fell out of Task 262's
+design at zero cost but that OD-1 has not ratified. If step 2 lands the other way, delete
+those two blocks; nothing else depends on them.
+
 `discover_templates` in `.cwf/scripts/command-helpers/template-copier-v2.1:238` — the live
 task-creation path — does `next unless -l $symlink_path` (`:258-260`), silently skipping a
 `.cwf/templates/<type>/` entry that is a regular file instead of a symlink into `../pool/`.
@@ -8970,9 +8985,10 @@ path that creates the file, so creation still succeeds silently.
 
 Two things, and the second is the one that closes the defect:
 
-1. Decide what a non-symlink template entry means for the copy path. Either it is the
-   template itself (copy it directly, no pool resolution), or it is an error that stops task
-   creation naming the entry — but not a silent skip.
+1. **Decided: a non-symlink entry is never used as a template.** A regular file in
+   `.cwf/templates/<type>/` is not a template source — the pool is the single source of truth
+   and the symlink is what selects from it. The copier must **warn**, naming the type and the
+   entry, and not copy it. What it must not do is what it does today: skip in silence.
 2. **Make the copier refuse what the enumerator will drop.** Filter `discover_templates`'
    a–j candidates through `CWF::WorkflowFiles::phase_entry_name` and take the existing
    `exit 2` posture on a mismatch, so creation fails loudly instead of producing an invisible
@@ -9013,9 +9029,13 @@ module is untouched and still dead: `compute_variables`, `substitute_variables` 
 The lister count after that deletion, over the same template directories:
 
 - `CWF::WorkflowFiles::template_phase_entries` — what every consumer of the phase set uses
-- `template-copier-v2.1:238` `discover_templates` — the live task-creation path
-- `template-copier-v2.1:292` `get_phase_sequence`
-- `template-copier-v2.0:163`
+- `template-copier-v2.1` `discover_templates` — the live task-creation path. Task 262
+  removed its private validity test: it now calls
+  `CWF::Validate::Templates::classify_entry`, which calls `phase_entry_name`, so it agrees
+  with the first entry above and **refuses** what fails rather than skipping it silently.
+- ~~`template-copier-v2.1:292` `get_phase_sequence`~~ — deleted in Task 262 (it and its
+  only caller, `compute_next_action`, were a closed dead cycle)
+- `template-copier-v2.0:163` — still its own looser pattern, deliberately
 - `t/task-type-inference-rubric.t:89` `discover_steps` — deliberately independent, so the
   rubric's table is checked against the tree by something other than the code under test
 
@@ -9173,3 +9193,251 @@ few lines and caches nothing that is returned.
 
 **Identified in**: Task 261 plan review, from the observation that completeness sums to 100%
 precisely because a missing phase leaves the denominator too.
+
+## Task: Status sweep picks one aggregator version for the whole tree, defaulting to v2.0
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 261 post-merge review
+
+A status sweep picks **one** aggregator version for the whole run, and picks the wrong
+one by default. It should pick per task, from that task's own wf step docs, and reduce.
+
+`CWF::VersionRouter::detect_version` (`VersionRouter.pm:21-32`) resolves a task number to
+its format — but with **no task argument it returns `'v2.0'`** unconditionally
+(`:30-31`). `workflow-manager.d/status:18` then execs `status-aggregator-v2.0`. So the
+everyday whole-tree sweep — `workflow-manager status` with no task num — runs the v2.0
+aggregator over a tree that is now almost entirely v2.1. The same defaulting applies to
+`context-manager.d/inheritance:18`.
+
+That default was never intended. A sweep has no single version to detect: the tree is
+mixed by construction, because the format is a property of each task directory.
+
+## The per-task dispatch already exists one layer down
+
+`CWF::TaskState::expected_files` (`TaskState.pm:308-314`) probes
+`-f "$task_dir/f-implementation-exec.md"` and calls `WorkflowFiles::V21` or
+`::V20` accordingly, per task. So the percentages a v2.0 sweep prints are mostly right —
+`calculate_progress` → `state_done` → `expected_files` re-detects underneath the script.
+
+What does not re-detect is everything the script does with its own version's file list.
+`status-aggregator-v2.0:96` calls `CWF::WorkflowFiles::list($dir)`, which walks
+`@WORKFLOW_MAPPINGS` (`WorkflowFiles.pm:185-210`) and knows only v1.0 and v2.0 names; the
+v2.1 script uses its own `list_v21` (`status-aggregator-v2.1:85`) instead. On a v2.1 task
+reached through the v2.0 sweep, that list comes back short or empty, so the unknown-status
+warning loop silently inspects nothing.
+
+The result is a sweep whose numbers are computed on one version's file set and whose
+diagnostics are computed on another's.
+
+## What it should do
+
+Dispatch per task, then reduce:
+
+- **Map** — for each task directory, detect its format from its own wf step docs and use
+  that version's aggregation for that task.
+- **Reduce** — combine the per-task results into the one tree, sort, `--limit` bucketing
+  and output pass that exists today.
+
+The detection rule should be the one already in use, not a third one: `expected_files`
+deliberately does not use `CWF::TaskPath::detect_format`, whose file-based rule is broader
+(it also accepts `e-testing-plan.md`) and would disagree with the aggregation — see the POD
+at `TaskState.pm:300-305`. Whatever the map step uses must agree with what `state_done`
+uses, or the percentage and the file list diverge again in a new place.
+
+## Shape of the fix
+
+The two aggregators are near-duplicates — 409 and 432 lines, five subs each, four of them
+same-named. The version-specific part is small: `list_v21` versus `WorkflowFiles::list`,
+plus whatever `build_tree` does with the result. So the likely end state is **one**
+aggregator that asks the library for a task's file list and lets the library dispatch,
+retiring `status-aggregator-v2.0`/`-v2.1` as a pair — the same collapse the
+`CWF::WorkflowFiles::list` / `list_v21` split is asking for.
+
+That is a design decision for the task, not a foregone conclusion; the minimum that closes
+the defect is the map/reduce above.
+
+## Also decide what a bare `detect_version` should mean
+
+Once the sweep no longer needs a whole-run version, `detect_version`'s no-task default has
+no correct answer to give. Either it stops being called on the sweep path, or it fails
+rather than guessing. Leaving it returning `'v2.0'` re-arms the same bug for the next
+caller that forgets to pass a task.
+
+`context-manager.d/inheritance` shares the defaulting and should be settled at the same
+time.
+
+## Task: Share the subprocess test harness across the whole `t/` suite
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 262 changeset review (improvements lens), widened by the owner post-review
+
+## Problem
+
+Two separate duplications sit on top of each other. The review found the narrower one; the
+wider one is the reason it keeps recurring.
+
+**1. `run_helper` — seven files, one job.** Every test that drives a command-helper as a
+real process defines its own private "fork, capture stdout/stderr, return the exit status":
+
+- `t/cwf-check-tree-symlinks.t:42`
+- `t/cwf-claude-settings-merge.t:79`
+- `t/cwf-apply-artefacts.t:113`
+- `t/tool-check-registration.t:155`
+- `t/security-review-changeset.t:151` (`run_helper_binary`, wrapped twice)
+- `t/template-copier-baseline-default.t:32`
+- `t/template-copier-standing-requirements.t:90`
+- `t/template-copier-symlink-refusal.t:82` (Task 262)
+
+They are not copy-paste clones, which is what makes this worth doing rather than merely
+untidy. They disagree on three things a reader has to re-derive at every call site:
+
+- **Return shape**: `($out, $err, $rc)` in the copier files, `($exit, $out, $err)` in
+  `cwf-apply-artefacts` and `cwf-claude-settings-merge`, `($exit, $err)` in
+  `cwf-check-tree-symlinks` and `tool-check-registration`. Same three values, three orders.
+- **Mechanism**: five fork/`exec` with a list argv; three shell out via
+  `system("$HELPER " . join(' ', map { "'$_'" } @args) . " >'$f' 2>'$f2'")`. The latter is
+  single-quote interpolation into a shell string — safe only while no argument contains a
+  single quote, which is a property of today's fixtures rather than of the code.
+- **cwd handling**: some `chdir` into the fixture and back, some require the caller to
+  have done it, some take the root as an argument.
+
+**2. The copier-specific fixtures — twice.** `make_repo` (`cp -a` the live `.cwf`, `git init`)
+and `create_task` (argument shape plus the `('0' x 40)` baseline trick for a synthetic repo
+with no commit) exist in both `template-copier-standing-requirements.t:57-129` and
+`template-copier-symlink-refusal.t:60-119`. `template-copier-baseline-default.t` runs against
+the **live** repo and needs neither — which is exactly why the narrow "share the copier
+harness" framing does not fit: the piece all three share is the generic one.
+
+`slurp` and `run_quiet` stay per-file either way. Those are five-line generics that know
+nothing about the script under test — house style, not duplication.
+
+## Why it was not fixed in Task 262
+
+Weighed at that task's implementation-planning phase and deliberately declined at the time:
+per-file private harnesses are the settled pattern in this suite, and a shared exec harness
+must absorb `$NO_PERL5OPT` and the baseline trick. Task 262's own FR5 budget was spent on
+the production change.
+
+The improvements lens raised it at planning *and* again at the exec changeset review, at
+which point `run_helper` had reached three copies **for the copier alone** — the rule of
+three is met several times over across the suite.
+
+## Fix
+
+Two steps, in order; the first stands alone if the second is never done.
+
+1. Add a `run_helper`-equivalent to `t/lib/CWFTest/` — list-argv `exec` only (never the
+   shell form), one return shape, cwd as a named option — and convert the seven call sites.
+   Converting them is where the value is: leaving the module beside seven survivors makes
+   eight, not one.
+2. Move `make_repo` / `create_task` there too, with `description` and `no_perl5opt` as named
+   options, for the two synthetic-repo copier files.
+
+`t/lib/CWFTest/Fixtures.pm` already serves ten test files, and its header (`:24-28`) records
+deleting a mirrored copy of a fact that belonged elsewhere. Adding to it is consistent with
+that stated position rather than against it. Whether the new code joins `Fixtures.pm` or
+lands as a sibling `CWFTest::Proc` is an open call — "fixtures" and "run a subprocess" are
+different responsibilities.
+
+**Verification**: `prove -r t/` before and after must report the same test count. This
+refactor changes no assertion, so any movement in the total is a defect in the conversion.
+
+## Task: Recorded review sections carry a verdict with no summary, so nothing crosses the phase boundary
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 262 retrospective (j-retrospective.md)
+
+A recorded review section is the only thing that crosses a phase boundary, and it currently
+carries a verdict token with nothing behind it.
+
+The exec skills instruct the recorder to write:
+
+```
+**State**: findings
+
+Report: `implementation-guide/<task-dir>/changeset-reviews/<phase>/<lens>.md`
+```
+
+`CWF::TaskState` parses exactly those two lines. Neither carries a **summary**. So when the
+next phase's reviewers read the previous phase's sections, they get the disposition and no
+substance.
+
+Observed in Task 262: all five `implementation-exec` verdicts reached the testing-exec
+security reviewer as `verdict implementation-exec <lens> findings unresolvable` with blank
+summaries. `f-implementation-exec.md` did carry ninety lines of careful per-finding
+disposition prose — under a different heading, which the boundary does not read. The
+testing-exec reviewer found the blanks itself and the author then transcribed all five
+summaries into `g-testing-exec.md` by hand.
+
+That workaround only worked because one session held both phases in context. Separate the
+phases in time — the normal case — and the next reviewer simply gets five blanks and no way
+to know that substance existed.
+
+## Why this is a contract gap, not an authoring slip
+
+`.cwf/docs/agents/cwf-agent-shared-rules.md` asks a reviewer to emit a summary. The exec
+skills' recorded section format has nowhere to put one. Two documents, one of which cannot
+honour the other. No amount of care at authoring time closes that, which is why Task 262 fixed
+its instance and not the cause.
+
+## Fix
+
+Add a summary line to the recorded-section contract and teach `CWF::TaskState` to parse it.
+Shape to settle, but the constraint is known: `**State**:` captures to end-of-line, so
+anything appended to that line voids the token and the phase silently reads *unreviewed*. The
+summary must therefore be its own line, like `Report:` is.
+
+Then update every skill that writes these sections (`cwf-implementation-exec`,
+`cwf-testing-exec`) and the classifier path that fills them, so the summary is populated from
+the report rather than typed by hand — a summary the recorder composes is a summary that can
+drift from the report it claims to summarise.
+
+**Verification**: run a task whose exec phase produces findings, and confirm the next phase's
+reviewer receives the summary text rather than `unresolvable`. A unit test on `TaskState`'s
+parser is necessary but not sufficient — the failure here was end-to-end, and the current
+parser passes its own tests while delivering blanks.
+
+## Task: Pool-hop containment is guarded only at laydown, not at task creation
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 262 implementation-exec security review; deferred as owner decision, recorded at retrospective
+
+Task 262 closed the containment hole at the **type-directory hop**: a `.cwf/templates/<type>/`
+entry must now be a symlink, and `classify_entry` refuses a target that is absolute or escapes
+the tree. The **pool hop** is still open.
+
+`template-copier-v2.1` tests the resolved pool file with `-f $pool_file`, which follows
+symlinks. Nothing on the creation path checks that `pool/<name>` is itself a regular file. A
+pool entry that is a symlink to `/etc/passwd` would be copied into a created task.
+
+## Why it is safe today, and why that is not the same as fixed
+
+`cwf-check-tree-symlinks` refuses absolute and `..`-escaping targets across the whole tree at
+install/update **laydown**. That is a real guard and it covers every route CWF itself uses to
+populate the pool.
+
+It is a *laydown* guard, not a creation-time one. Any future path that populates the pool
+without passing through laydown — a manual `cp` into `pool/`, a vendored tarball, a restore
+from backup, a partially-applied update — reopens the hole, and the creation path has no
+opinion about it. The security reviewer of Task 262's implementation-exec phase raised the
+belt-and-braces check; it was recorded as an owner decision rather than taken, because the
+task's goal was the type-directory hop and widening it silently would have been a scope grab.
+
+## Fix
+
+Add `-f $pool_file && !-l $pool_file` on the creation path, taking the same refusal posture as
+the type-directory hop (warn naming the entry, exit 2, no partial task).
+
+Weigh first whether the check belongs in the copier or in `CWF::Validate::Templates` alongside
+`classify_entry`. Task 262's evidence favours the latter: putting the type-directory rule
+where the knowledge already lived made that change net-negative in production lines, and a
+second copy of "what a valid pool entry looks like" is the exact duplication that task removed.
+
+**Verification**: a test that plants a `pool/` entry symlinked outside the tree and asserts the
+created task does not contain it. Note the harness constraint Task 262 hit —
+`use lib "$FindBin::Bin/../../lib"` makes the tree the script sits in authoritative, so the
+fixture must be planted in the *copied* tree and the *copied* helper invoked.

@@ -2,6 +2,38 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 262: only copy symlink templates, warn on stderr for non-symlink entries
+
+### Status: Complete (2026-08-31)
+### Impact: Task creation can no longer produce a task silently missing a phase file. A non-symlink entry in `.cwf/templates/<type>/` is now named on stderr and creation exits 2, instead of the entry being dropped with no warning and no non-zero exit. Net production lines are **negative** — `CWF::Validate::Templates` +18, `template-copier-v2.1` −23 — because the copier's two private phase-shape predicates were deleted rather than joined by a third. 31 files changed (+4287/−180); suite 1560 → 1604; `cwf-manage validate` OK.
+
+### What shipped
+- **`classify_entry` exported from `CWF::Validate::Templates`** and made the copier's validity rule. `discover_templates` no longer carries any phase-shape predicate of its own — the `[a-j]` pattern is gone from `template-copier-v2.1` entirely. The `\.template$` **candidacy** filter stays local, because deciding what to look at is a different question from deciding what is valid.
+- **A refusal is fatal**: `[CWF] WARNING:` naming the task type, the entry, what was found and what was expected, then `exit 2`. Refusing `b-` adds a second line naming the consequence, because the loss of standing-requirements injection is not inferable from the first.
+- **A floor** for the case where refusals leave nothing to copy — placed before `copy_templates`' `make_path`, so "a refusal never leaves a partial task on disk" is structural rather than aspirational.
+- **44 new assertions** across `t/template-copier-symlink-refusal.t` (42) and `t/validate-templates-classify-entry.t` (2).
+- **Retires**: nothing. See below.
+
+### It closed one direction of a two-direction defect, and the entry stays open
+The originating backlog item bundles a second fix — the copier is also *wider* than the enumerator, which produces the Task 260 shape (a file on disk that status, the subtask gate and the changeset builder are blind to). The owner was asked (OD-1) and left it out; the duplicate-letter invariant (OD-3) likewise. Both remain open, the backlog entry survives with a status header recording exactly which half is done, and `TC-4`/`TC-5` carry **provisional on OD-1** comments with an explicit instruction to delete them if OD-1 lands the other way. Taking a free consequence of a design decision is not the same as ratifying it as a contract.
+
+### The security fix was half a fix, and the second half was found a phase later
+Implementation-exec review escaped `$type` into the reported path — necessary, because the copier's new call widened `$type`'s source from a hardcoded list to `cwf-project.json`'s `supported-task-types`, an arbitrary JSON array. Testing-exec review found `$type` still raw in all three `fix` strings, which `cwf-manage:690` prints unescaped. It was safe **only** by a split no file states: the caller with a config-sourced type never renders `fix`, and the caller that renders `fix` gets its type from the hardcoded list. Making `validate` honour the project's configured types — an obvious next change — would have broken it silently. Now one `$safe_type` in every rendered field. The lesson is not "escape more": a fix resting on an invariant no file states is not a fix.
+
+### A test declared impossible, reopened by a reviewer
+TC-6 was foreclosed at test planning as "not constructible" — a real `readlink` failure on an entry `lstat` has already confirmed is a symlink needs root or a race. True of the **trigger**, and irrelevant to the **property**, which was the copier's translation of a module `die` into its own `exit 2`. That is constructible with a stub. The cost of the foreclosure was concrete: `$@ // 'unknown error'` — dead, because `$@` is the empty string when unset, never `undef` — lived on precisely that uncovered path and was caught by three review lenses instead of by a test. It is now `||` and TC-6 asserts it.
+
+### Five verdicts crossed a phase boundary with nothing behind them
+All five `implementation-exec` review sections carried `**State**: findings` and no summary line, so the next phase's reviewers received `findings unresolvable` five times. The dispositions existed — ninety lines of them, under a heading the boundary does not read. Worked around by transcribing them by hand into `g-testing-exec.md`, which only worked because one session held both phases. The cause is a contract gap: `cwf-agent-shared-rules.md` asks reviewers for a summary and the recorded-section format has nowhere to put one. Filed as a High bugfix rather than fixed in place.
+
+### Known limits carried into the release
+- **The pool hop is still open.** `-f $pool_file` follows symlinks and nothing on the *creation* path checks that `pool/<name>` is itself a regular file. Safe today only because `cwf-check-tree-symlinks` refuses absolute and `..`-escaping targets at install/update **laydown** — a laydown guard, not a creation-time one. Raised by review, deferred as an owner decision, now backlogged. An earlier draft of `f-implementation-exec.md` claimed the containment hole "is now closed"; it is closed at the type-directory hop, and the overclaim is corrected in place.
+- **A refusal is transient; the task it produces is permanent.** `template_phase_entries` still counts the refused phase, so a task created before the tree was fixed reports as incomplete forever. The wrong-target half of that class is new — those entries used to be copied, so copier and derivation used to agree. Recorded as a third leak bullet in `central-template-pool.md`.
+- **`template-copier-v2.0` left as-is** (OD-2): it carries the identical `-l` skip and has no reachable caller.
+
+### Estimate variance
+0.5 days estimated; ~2.2h of checkpoint wall time over 2 calendar days. Accurate on total, wrong on shape: design and test planning took 50 minutes against implementation's 31, because the real question was never "how do I detect a non-symlink" but "which of three disagreeing entry filters is the rule". When a bug's difficulty is *which existing rule applies*, the budget belongs in design.
+
 ## Task 261: derive the per-type workflow phase set from the template symlinks
 
 ### Status: Complete (2026-08-30)

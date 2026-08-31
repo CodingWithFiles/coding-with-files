@@ -13,8 +13,13 @@ package CWF::Validate::Templates;
 #   category, file, field, actual, expected, fix
 #
 # Usage:
-#   use CWF::Validate::Templates qw(validate);
+#   use CWF::Validate::Templates qw(validate classify_entry);
 #   my @violations = validate($git_root);
+#   my $v = classify_entry($type_dir, $type, $entry_name);
+#     Returns the violation hashref, or a bare `return;` when the entry is
+#     valid — the EMPTY LIST in list context, undef in scalar context.
+#     $type must be basename($type_dir); it is used only for display.
+#     THROWS if readlink fails on an entry lstat has confirmed is a symlink.
 #
 
 use strict;
@@ -24,7 +29,7 @@ use Exporter 'import';
 use CWF::WorkflowFiles::V21 qw(supported_types);
 use CWF::WorkflowFiles ();
 
-our @EXPORT_OK = qw(validate);
+our @EXPORT_OK = qw(validate classify_entry);
 
 sub validate {
     my ($git_root) = @_;
@@ -37,75 +42,111 @@ sub validate {
         my @names = sort grep { $_ ne '.' && $_ ne '..' } readdir($dh);
         closedir $dh;
         for my $name (@names) {
-            my $path = "$dir/$name";
-            # There are TWO untrusted inputs here — the entry name and, below,
-            # the symlink target — and every field that carries either into a
-            # report is built from its escaped form. cwf-manage prints 'file',
-            # 'actual' and 'expected' one per line with no escaping of its own,
-            # and both a readdir name and a readlink target may legally contain
-            # a newline, which would forge a whole extra violation record in
-            # output the conventions treat as agent-read and
-            # security-signalling.
-            my $safe = _escape($name);
-            my $rel  = ".cwf/templates/$type/$safe";
-
-            # The phase set is derived by filtering this directory through
-            # phase_entry_name, so an entry whose name fails that filter is
-            # dropped from the workflow without a word. Flagging it here is
-            # what stops the drop being silent — and it calls the same
-            # predicate the producer does, so the pattern is not restated.
-            #
-            # No 'ln -sfn' fix string for this category: _v interpolates the
-            # entry name into an unquoted shell command, and this is the one
-            # category whose trigger condition selects for odd names — a name
-            # carrying a quote or a ';' would yield a copy-pasteable command.
-            # The name appears only as escaped display text, never in a fix.
-            unless (defined CWF::WorkflowFiles::phase_entry_name($name)) {
-                push @violations, _v($rel, 'entry-name', $safe,
-                    'a phase template named <a-j>-<slug>.md.template',
-                    "Remove or rename the offending entry in .cwf/templates/$type/ — it is not a workflow phase template and is dropped when the phase set is derived.");
-                next;
-            }
-
-            lstat($path);
-            if (!-l _) {
-                push @violations, _v($rel, 'type',
-                    (-d _ ? 'directory' : 'regular file'),
-                    "symlink to ../pool/$name",
-                    "Re-run 'cwf-manage update' to restore symlinks, or 'ln -sfn ../pool/$name .cwf/templates/$type/$name'.");
-                next;
-            }
-            my $link = readlink($path)
-                // die "[CWF] Validate::Templates: readlink $path failed: $!\n";
-            # Single pattern check: anything other than the exact form
-            # "../pool/<name>" is a violation. This subsumes:
-            #   - wrong basename within pool/  ("../pool/other.template")
-            #   - subdirectory within pool/    ("../pool/sub/<name>")
-            #   - escape outside pool/         ("../../etc/passwd")
-            #   - absolute target              ("/etc/passwd")
-            my $expected_link = "../pool/$name";
-            if ($link ne $expected_link) {
-                # The RAW link decides; only the ESCAPED link is reported. A
-                # symlink target is the easier of the two injection carriers —
-                # it needs no odd filename at all — and this category predates
-                # the entry-name one, so its trigger is an ordinary wrong
-                # target rather than a planted name.
-                my $resolved = "$dir/$link";
-                my $field    = (-e $resolved) ? 'pool-name' : 'target';
-                # $name is bounded by the entry-name check above, which `next`s
-                # on anything outside [a-j]-[a-z-]+\.md\.template — no quote,
-                # ';', '$', backtick, space or newline can reach this command.
-                # The safety is POSITIONAL: move that check, or report an
-                # entry-name problem without `next`ing, and this re-opens.
-                my $hint     = ($field eq 'target')
-                    ? "Re-run 'cwf-manage update'."
-                    : "Re-symlink: 'ln -sfn ../pool/$name .cwf/templates/$type/$name'.";
-                push @violations, _v($rel, $field,
-                    _escape($link), $expected_link, $hint);
-            }
+            my $v = classify_entry($dir, $type, $name);
+            push @violations, $v if $v;
         }
     }
     return @violations;
+}
+
+# Classify ONE entry of .cwf/templates/<type>/. Returns the violation hashref,
+# or a bare `return;` — the empty list, never a one-element (undef) list — when
+# the entry is a valid phase-template symlink.
+#
+# DIES if readlink fails on an entry lstat has already confirmed is a symlink.
+# The caller must be prepared for that: the copier wraps this call in an eval
+# and converts the throw to its own exit status, because a module die reaching
+# the user as exit 255 is not a diagnostic.
+#
+# $type must be basename($dir). It is display-only — the classification reads
+# $dir — but a caller passing a mismatched pair reports the wrong type
+# directory, which is a wrong report rather than a crash.
+#
+# Extracted from validate so the template copier can apply the same rule at task
+# creation instead of carrying a weaker `-l` test of its own. Two consequences
+# of that second caller, both deliberate:
+#   - the classification runs on every /cwf-new-task, not only when someone
+#     runs `cwf-manage validate`;
+#   - so does the `-e` below, on a target the repo author chose. The exposure is
+#     existence-only — no open, no read — and it is what selects between the two
+#     'fix' strings, so it cannot simply be dropped.
+sub classify_entry {
+    my ($dir, $type, $name) = @_;
+    my $path = "$dir/$name";
+    # There are THREE untrusted inputs here — the entry name, the symlink
+    # target below, and $type — and every field that carries any of them
+    # into a report is built from its escaped form. cwf-manage prints
+    # 'file', 'actual' and 'expected' one per line with no escaping of its
+    # own, and a readdir name, a readlink target or a configured type name
+    # may all legally contain a newline, which would forge a whole extra
+    # violation record in output the conventions treat as agent-read and
+    # security-signalling.
+    #
+    # $type was trusted while validate was the only caller: it comes from
+    # supported_types(), a hardcoded list. The copier sources it from
+    # cwf-project.json's supported-task-types, an arbitrary JSON array, so
+    # the escaping now has to cover it too.
+    # $safe_type, not $type, in EVERY rendered field — including the three fix
+    # strings below. cwf-manage prints 'fix' with no escaping of its own
+    # (cwf-manage:690), so a raw $type there is the same forged-record carrier
+    # the name and target escaping closes.
+    my $safe      = _escape($name);
+    my $safe_type = _escape($type);
+    my $rel       = ".cwf/templates/$safe_type/$safe";
+
+    # The phase set is derived by filtering this directory through
+    # phase_entry_name, so an entry whose name fails that filter is
+    # dropped from the workflow without a word. Flagging it here is
+    # what stops the drop being silent — and it calls the same
+    # predicate the producer does, so the pattern is not restated.
+    #
+    # No 'ln -sfn' fix string for this category: _v interpolates the
+    # entry name into an unquoted shell command, and this is the one
+    # category whose trigger condition selects for odd names — a name
+    # carrying a quote or a ';' would yield a copy-pasteable command.
+    # The name appears only as escaped display text, never in a fix.
+    unless (defined CWF::WorkflowFiles::phase_entry_name($name)) {
+        return _v($rel, 'entry-name', $safe,
+            'a phase template named <a-j>-<slug>.md.template',
+            "Remove or rename the offending entry in .cwf/templates/$safe_type/ — it is not a workflow phase template and is dropped when the phase set is derived.");
+    }
+
+    lstat($path);
+    if (!-l _) {
+        return _v($rel, 'type',
+            (-d _ ? 'directory' : 'regular file'),
+            "symlink to ../pool/$name",
+            "Re-run 'cwf-manage update' to restore symlinks, or 'ln -sfn ../pool/$name .cwf/templates/$safe_type/$name'.");
+    }
+    my $link = readlink($path)
+        // die "[CWF] Validate::Templates: readlink $path failed: $!\n";
+    # Single pattern check: anything other than the exact form
+    # "../pool/<name>" is a violation. This subsumes:
+    #   - wrong basename within pool/  ("../pool/other.template")
+    #   - subdirectory within pool/    ("../pool/sub/<name>")
+    #   - escape outside pool/         ("../../etc/passwd")
+    #   - absolute target              ("/etc/passwd")
+    my $expected_link = "../pool/$name";
+    if ($link ne $expected_link) {
+        # The RAW link decides; only the ESCAPED link is reported. A
+        # symlink target is the easier of the two injection carriers —
+        # it needs no odd filename at all — and this category predates
+        # the entry-name one, so its trigger is an ordinary wrong
+        # target rather than a planted name.
+        my $resolved = "$dir/$link";
+        my $field    = (-e $resolved) ? 'pool-name' : 'target';
+        # $name is bounded by the entry-name check above, which RETURNS
+        # on anything outside [a-j]-[a-z-]+\.md\.template — no quote,
+        # ';', '$', backtick, space or newline can reach this command.
+        # The safety is POSITIONAL: move that check, or report an
+        # entry-name problem without returning, and this re-opens.
+        my $hint     = ($field eq 'target')
+            ? "Re-run 'cwf-manage update'."
+            : "Re-symlink: 'ln -sfn ../pool/$name .cwf/templates/$safe_type/$name'.";
+        return _v($rel, $field, _escape($link), $expected_link, $hint);
+    }
+
+    return;
 }
 
 # Render an untrusted string safe for a line-oriented report: control
