@@ -27,7 +27,9 @@
 #   0 - Success (files copied and substituted)
 #   1 - Invalid arguments (bad task-type, missing param, invalid format)
 #   2 - Not found (template directory missing, pool file missing, or every
-#       entry in the type directory refused — see Warnings)
+#       entry in the type directory refused — see Warnings), OR the type
+#       directory is not a usable phase set: two entries claiming the same
+#       workflow phase letter. No task directory is created in any case.
 #   3 - Permission error (can't read templates or write to destination)
 #
 # Warnings:
@@ -45,7 +47,7 @@ use File::Spec;
 use File::Path qw(make_path);
 use Cwd qw(abs_path);
 use CWF::TaskPath qw(validate get_parent resolve_num);
-use CWF::WorkflowFiles qw(load_config);
+use CWF::WorkflowFiles qw(load_config phase_entry_name duplicate_phase_letters);
 use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section);
 # classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
 # CWF::Validate::Templates exports one of its own.
@@ -240,6 +242,24 @@ sub validate_task_type {
     }
 
     my @supported_types = @{$config->{'supported-task-types'} // [qw(feature bugfix hotfix chore discovery)]};
+
+    # SHAPE, not just membership. supported-task-types is an arbitrary JSON
+    # array, and $type from it becomes a path component AND is interpolated raw
+    # into several stderr messages — including the collision report below, an
+    # agent-read sink where a control byte could forge a report line. Bounding
+    # it here closes every one of those sites at once, which is smaller than
+    # escaping each. Same pattern as CWF::Backlog::_load_supported_types, and
+    # hyphen-tolerant for the same reason: it must not foreclose a future
+    # hyphenated type token.
+    #
+    # Rejected here rather than filtered out: a configured type that is
+    # unusable should say so, not silently become "not supported".
+    my @malformed = grep { !/\A[a-z][a-z0-9-]{0,31}\z/ } @supported_types;
+    if (@malformed) {
+        print STDERR "Error: cwf-project.json lists a malformed task type\n";
+        print STDERR "Task types must match /\\A[a-z][a-z0-9-]{0,31}\\z/\n";
+        exit 1;
+    }
     unless (grep { $_ eq $type } @supported_types) {
         print STDERR "Error: Invalid task type '$type'\n";
         print STDERR "Supported types: " . join(", ", @supported_types) . "\n";
@@ -265,10 +285,53 @@ sub discover_templates {
         exit 3;
     };
 
-    my @templates;
-    while (my $file = readdir($dh)) {
-        next unless $file =~ /\.template$/;
+    # Read the directory into a list first, exactly as
+    # CWF::Validate::Templates::validate does, then check the set, then
+    # classify each entry. Two passes, not one, because the classification
+    # loop has two hard exits of its own (the classify_entry throw and the
+    # broken-pool-file path below): a set-level check placed after it is
+    # unreachable in precisely the mixed case it exists for — a colliding
+    # letter where one of the two entries is also individually invalid.
+    my @names = sort grep { $_ ne '.' && $_ ne '..' } readdir($dh);
+    closedir($dh);
 
+    # PASS ONE — the set-level check.
+    my @dups = duplicate_phase_letters(@names);
+    for my $dup (@dups) {
+        my ($letter, $colliding) = @$dup;
+        # Built ONLY from the predicate's return value, never from @names.
+        # Every name in it has matched phase_entry_name, so none can carry a
+        # newline, quote or control byte into this agent-read stderr sink —
+        # where a newline would forge an extra '[CWF] ERROR:' line. Pass one
+        # now holds every directory entry, dotfiles and subdirectories
+        # included, so widening this input re-opens the sink. Of $type_dir's
+        # two components only $type is bounded (in validate_task_type); $base
+        # is the checkout path and is bounded by nothing, an exposure shared
+        # with every other message in this file.
+        print STDERR "[CWF] ERROR: Phase letter '$letter' is claimed by more than one "
+                   . "template in $type_dir: " . join(', ', @$colliding) . "\n";
+    }
+    if (@dups) {
+        # The remedy is carried here rather than delegated to 'cwf-manage
+        # validate'. That validator iterates the HARDCODED supported_types(),
+        # while this copier accepts any type in cwf-project.json — so for a
+        # project-defined type it reports OK and never reads this directory.
+        # The floor message below (:790) states the same rule: naming a tool
+        # that cannot see the problem sends half the callers nowhere.
+        print STDERR "[CWF] ERROR: Each workflow phase must have exactly one template. "
+                   . "Remove or rename all but one of the entries named above.\n";
+        exit 2;
+    }
+
+    # PASS TWO — per-entry classification.
+    #
+    # NO PREFILTER. Every entry goes to classify_entry, which refuses what is
+    # not a phase template by name. Narrowing here — even to phase_entry_name —
+    # would drop a mis-named entry before it could be refused, which is the
+    # silent skip Task 262 removed, reintroduced one layer up. The refusal IS
+    # the gate; this pass only has to hand it everything.
+    my @templates;
+    for my $file (@names) {
         my $symlink_path = "$type_dir/$file";
 
         # Validity is the validator's rule, applied here rather than restated:
@@ -330,6 +393,23 @@ sub discover_templates {
         # not abort creation). Do not "fix" the asymmetry: the refusal path can
         # report and continue because the entry is identifiably not ours; a
         # missing pool file means the pool itself is damaged.
+        #
+        # The collision check above is a THIRD position, and it aborts for a
+        # reason of its own. NOT "the task could never be judged complete" —
+        # a single refused entry costs the task a phase file permanently too
+        # (template_phase_entries counts it either way; see
+        # .cwf/docs/abstractions/central-template-pool.md, "A refusal is
+        # transient; what it costs the task is permanent", and the open backlog
+        # item on reconciling that reader). That consequence is shared, so it
+        # cannot be the discriminator.
+        #
+        # What differs is which phase is affected and whether the operator can
+        # tell. A refusal names one entry and one lost phase: bounded and
+        # legible. A collision leaves TWO entries claiming one phase with no
+        # answer to which the task should get, so every downstream reader
+        # resolves it differently — an ambiguity the operator cannot see from
+        # the created task. Abort where the damage is unbounded; report and
+        # continue where it is not.
         unless (-f $pool_file) {
             print STDERR "Error: Broken symlink detected\n";
             print STDERR "Symlink: $symlink_path\n";
@@ -337,17 +417,31 @@ sub discover_templates {
             exit 2;
         }
 
+        # To a SCALAR first, never inline into the anonymous hash below:
+        # phase_entry_name returns a bare `return` — the empty list — on
+        # failure, which inside a hash constructor shifts every following pair
+        # by one rather than setting the key to undef. It cannot fail here (the
+        # entry-name gate in classify_entry returned above), which is exactly
+        # why the mistake would go unnoticed.
+        my $wf_file = phase_entry_name($file);
+
+        # ONE name, not two. The hashref carries the .md workflow filename and
+        # not the raw entry name, because two names for one thing is the defect
+        # class this task closes one layer up — and nothing prints the raw name
+        # anyway: both error paths above use the $file / $symlink_path
+        # lexicals. wf_file, not phase_name: cwf-checkpoint-commit:66 already
+        # uses $phase_name for the human phrase ("implementation plan").
         push @templates, {
-            name => $file,
+            wf_file => $wf_file,
             pool_file => $pool_file
         };
     }
 
-    closedir($dh);
-
-    # Sort templates alphabetically for consistent ordering
-    @templates = sort { $a->{name} cmp $b->{name} } @templates;
-
+    # No terminal sort: @names is already sorted and @templates is pushed in
+    # that order, and every wf_file is its name minus the same '.template'
+    # suffix, so the two orders agree. The sort moved UP to :295, where it also
+    # makes the per-entry refusal order deterministic — which a terminal sort
+    # could not do, because the refusals are printed during the loop.
     return @templates;
 }
 
@@ -420,9 +514,16 @@ sub substitute_variables {
 sub name_to_action {
     my $template = shift;
     return unless defined $template;
-    my $name = $template->{name};
-    $name =~ s/^[a-z]-//;
-    $name =~ s/\.md\.template$//;
+    # wf_file is 'd-implementation-plan.md' — phase_entry_name returns "$1.md"
+    # — so the '.md' must come off or every generated **Next Action** field
+    # names '/cwf-implementation-plan.md', which is not a skill.
+    #
+    # NOT a fourth restatement of the entry-name pattern: what this task
+    # forbids is a regex bound against a raw readdir name. This one runs on
+    # phase_entry_name's own output, which has already been validated, and the
+    # anchors say so.
+    my $name = $template->{wf_file};
+    $name =~ s/\A[a-j]-(.*)\.md\z/$1/;
     return "/cwf-" . $name;
 }
 
@@ -447,7 +548,7 @@ sub standing_requirements_preflight {
     # removed a symlink, or a user-defined type, must not have ALL task creation
     # aborted by a check about a file it does not use.
     my ($b_template) =
-        grep { $_->{name} eq 'b-requirements-plan.md.template' } @$templates;
+        grep { $_->{wf_file} eq 'b-requirements-plan.md' } @$templates;
     return undef unless $b_template;
 
     # The .cwf root is derived from the ALREADY-RESOLVED templates dir
@@ -564,10 +665,9 @@ sub copy_templates {
     while (@$templates) {
         my $template = shift @$templates;
         my $pool_file = $template->{pool_file};
-        my $filename = $template->{name};
-
-        # Remove .template extension for destination
-        $filename =~ s/\.template$//;
+        # Already the destination filename — phase_entry_name produced it in
+        # discover_templates, so there is no suffix to strip here.
+        my $filename = $template->{wf_file};
         my $dest_file = "$dest/$filename";
 
         # Read pool template.

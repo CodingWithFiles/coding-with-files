@@ -35,7 +35,7 @@ plan skip_all => 'helper not executable' unless -x $HELPER;
 # List form, not a single string: the string form invokes a shell.
 plan skip_all => 'no git' unless run_quiet('git', '--version');
 
-plan tests => 42;
+plan tests => 76;
 
 # TC-6 asserts the copier's TRANSLATION of a module die into its own exit 2 —
 # not that a real readlink failure can be produced, which would need root or a
@@ -118,17 +118,30 @@ sub create_task {
     return ($dest, $err, $rc);
 }
 
-# Replace one entry in .cwf/templates/<type>/ with a broken shape. The tree is
-# already a private copy, so these are one-liners on it rather than a shared
-# fixture option (nothing else would call one).
-sub break_entry {
+# Put one entry of .cwf/templates/<type>/ into a given shape, whether or not it
+# is already there — the unlink is guarded, so the same arms serve "break this
+# existing entry" and "plant a new one". The tree is already a private copy, so
+# these are one-liners on it rather than a shared fixture option.
+#
+# 'valid' is the one arm that is not a breakage: the collision cases need a
+# SECOND well-formed entry claiming a letter, which is a damaged set built
+# entirely from undamaged entries.
+sub plant_entry {
     my ($repo, $type, $name, $how) = @_;
     my $dir  = "$repo/.cwf/templates/$type";
     my $path = "$dir/$name";
     if (-l $path || -e $path) {
         unlink $path or die "unlink $path: $!";
     }
-    if ($how eq 'regular') {
+    if ($how eq 'valid') {
+        # The pool file has to exist too, or the copier's -f $pool_file check
+        # fires before the entry is ever classified.
+        open my $fh, '>', "$repo/.cwf/templates/pool/$name"
+            or die "open pool/$name: $!";
+        print { $fh } "# fixture\n";
+        close $fh or die "close pool/$name: $!";
+        symlink("../pool/$name", $path) or die "symlink $path: $!";
+    } elsif ($how eq 'regular') {
         open my $fh, '>', $path or die "open $path: $!";
         print { $fh } "not a symlink\n";
         close $fh or die "close $path: $!";
@@ -146,7 +159,7 @@ sub break_entry {
     } elsif ($how eq 'absolute') {
         symlink('/etc/hostname', $path) or die "symlink $path: $!";
     } else {
-        die "break_entry: unknown how '$how'";
+        die "plant_entry: unknown how '$how'";
     }
     return $path;
 }
@@ -156,6 +169,11 @@ sub warn_lines {
     return grep { /^\[CWF\] WARNING:/ } split /\n/, $err;
 }
 
+sub error_lines {
+    my ($err) = @_;
+    return grep { /^\[CWF\] ERROR:/ } split /\n/, $err;
+}
+
 my $TYPE = 'feature';
 
 # ---------------------------------------------------------------------------
@@ -163,7 +181,7 @@ my $TYPE = 'feature';
 # ---------------------------------------------------------------------------
 {
     my $repo = make_repo();
-    break_entry($repo, $TYPE, 'c-design-plan.md.template', 'regular');
+    plant_entry($repo, $TYPE, 'c-design-plan.md.template', 'regular');
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-1 run succeeds: one bad entry does not abort creation');
     my @w = warn_lines($err);
@@ -181,7 +199,7 @@ my $TYPE = 'feature';
 # ---------------------------------------------------------------------------
 {
     my $repo = make_repo();
-    break_entry($repo, $TYPE, 'c-design-plan.md.template', 'directory');
+    plant_entry($repo, $TYPE, 'c-design-plan.md.template', 'directory');
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-2 run succeeds');
     is(scalar warn_lines($err), 1, 'TC-2 exactly one warning line');
@@ -196,7 +214,7 @@ my $TYPE = 'feature';
 # ---------------------------------------------------------------------------
 {
     my $repo = make_repo();
-    break_entry($repo, $TYPE, 'c-design-plan.md.template', 'dangling');
+    plant_entry($repo, $TYPE, 'c-design-plan.md.template', 'dangling');
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 2, 'TC-3 dangling exact-form symlink still exits 2');
     like($err, qr/Broken symlink detected/, 'TC-3 keeps the broken-symlink message');
@@ -208,15 +226,13 @@ my $TYPE = 'feature';
 # not resolve "..", so before this change the entry was copied and the task
 # carried content from outside the pool.
 #
-# PROVISIONAL — TC-4 and TC-5 pin the containment widening, which falls out of
-# calling classify_entry at zero cost but which owner decision OD-1 has not yet
-# settled as a requirement (see b-requirements-plan.md). If OD-1 lands the other
-# way, delete these two blocks; they are not load-bearing for the defect this
-# task fixes.
+# Task 263 settled OD-1 in favour of classifying every entry, so TC-4 and TC-5
+# are no longer provisional: the containment widening they pin is a
+# requirement, not a free side effect awaiting a decision.
 # ---------------------------------------------------------------------------
 {
     my $repo = make_repo();
-    break_entry($repo, $TYPE, 'c-design-plan.md.template', 'foreign');
+    plant_entry($repo, $TYPE, 'c-design-plan.md.template', 'foreign');
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-4 run succeeds');
     is(scalar warn_lines($err), 1, 'TC-4 exactly one warning line');
@@ -231,7 +247,7 @@ my $TYPE = 'feature';
 # ---------------------------------------------------------------------------
 {
     my $repo = make_repo();
-    break_entry($repo, $TYPE, 'c-design-plan.md.template', 'absolute');
+    plant_entry($repo, $TYPE, 'c-design-plan.md.template', 'absolute');
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-5 run succeeds');
     is(scalar warn_lines($err), 1, 'TC-5 exactly one warning line');
@@ -305,7 +321,7 @@ STUB
     opendir(my $dh, $dir) or die "opendir $dir: $!";
     my @names = grep { /\.template$/ } readdir($dh);
     closedir $dh;
-    break_entry($repo, $TYPE, $_, 'regular') for @names;
+    plant_entry($repo, $TYPE, $_, 'regular') for @names;
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 2, 'TC-7 a fully refused set exits 2');
     ok(!-d $dest, 'TC-7 creates no task directory');
@@ -342,7 +358,7 @@ STUB
 # ---------------------------------------------------------------------------
 {
     my $repo = make_repo();
-    break_entry($repo, $TYPE, 'b-requirements-plan.md.template', 'regular');
+    plant_entry($repo, $TYPE, 'b-requirements-plan.md.template', 'regular');
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-8 run succeeds');
     my @w = warn_lines($err);
@@ -356,8 +372,11 @@ STUB
 }
 
 # ---------------------------------------------------------------------------
-# TC-9  PRESERVATION. A non-candidate entry (no .template suffix) is not a
-# phase template at all; the candidacy filter still drops it in silence.
+# TC-9  INVERTED by Task 263 (OD-1). The copier used to prefilter on
+# /\.template$/, so an entry outside it was dropped without a word — the same
+# silent skip Task 262 removed one layer down, surviving one layer up. There is
+# no prefilter now: every entry goes to classify_entry, so the copier and
+# 'cwf-manage validate' agree on this entry instead of disagreeing.
 # ---------------------------------------------------------------------------
 {
     my $repo = make_repo();
@@ -366,7 +385,10 @@ STUB
     close $fh or die "close README: $!";
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-9 run succeeds');
-    is(scalar warn_lines($err), 0, 'TC-9 a non-candidate entry warns nothing');
+    my @w = warn_lines($err);
+    is(scalar @w, 1, 'TC-9 a non-candidate entry is now refused, not skipped');
+    like($w[0], qr/README/, 'TC-9 the warning names the entry');
+    ok(!-e "$dest/README", 'TC-9 the entry is not copied into the task');
 }
 
 # ---------------------------------------------------------------------------
@@ -402,7 +424,7 @@ STUB
 # ---------------------------------------------------------------------------
 {
     my $refused = make_repo();
-    break_entry($refused, $TYPE, 'c-design-plan.md.template', 'regular');
+    plant_entry($refused, $TYPE, 'c-design-plan.md.template', 'regular');
     my (undef, undef, $rc_refused) = create_task($refused);
 
     my $absent = make_repo();
@@ -411,4 +433,140 @@ STUB
     my (undef, undef, $rc_absent) = create_task($absent);
 
     is($rc_refused, $rc_absent, 'TC-12 refused and absent share an exit status');
+}
+
+# ---------------------------------------------------------------------------
+# TC-13 Two entries claiming phase letter 'd' is a damaged SET, not a damaged
+# entry: both are individually valid, so no per-entry check can see it. The run
+# aborts before anything is written.
+# ---------------------------------------------------------------------------
+{
+    my $repo = make_repo();
+    plant_entry($repo, $TYPE, 'd-alternate-plan.md.template', 'valid');
+    my ($dest, $err, $rc) = create_task($repo);
+    isnt($rc, 0, 'TC-13 a duplicated phase letter aborts the run');
+    my @e = grep { /Phase letter/ } error_lines($err);
+    is(scalar @e, 1, 'TC-13 one error line for the one colliding letter');
+    like($e[0], qr/'d'/, 'TC-13 the line names the letter');
+    like($e[0], qr/d-alternate-plan\.md\.template/, 'TC-13 names the added entry');
+    like($e[0], qr/d-implementation-plan\.md\.template/, 'TC-13 names the existing entry');
+    ok(!-d $dest, 'TC-13 creates no task directory');
+    unlike($err, qr/ln -sfn/, 'TC-13 no copy-pasteable command text');
+}
+
+# ---------------------------------------------------------------------------
+# TC-14 Two letters colliding produce one line each. The formatting decision is
+# made at the emit site, so it is invisible to the predicate's own unit tests.
+# Asserted against the predicate's sorted order, never readdir order.
+# ---------------------------------------------------------------------------
+{
+    my $repo = make_repo();
+    plant_entry($repo, $TYPE, 'd-alternate-plan.md.template', 'valid');
+    plant_entry($repo, $TYPE, 'b-alternate-plan.md.template', 'valid');
+    my ($dest, $err, $rc) = create_task($repo);
+    isnt($rc, 0, 'TC-14 two colliding letters abort the run');
+    my @e = grep { /Phase letter/ } error_lines($err);
+    is(scalar @e, 2, 'TC-14 one line per colliding letter');
+    like($e[0], qr/'b'/, 'TC-14 letters are reported in sorted order: b first');
+    like($e[1], qr/'d'/, 'TC-14 letters are reported in sorted order: d second');
+    ok(!-d $dest, 'TC-14 creates no task directory');
+}
+
+# ---------------------------------------------------------------------------
+# TC-15 The mixed case, and the reason the collision check runs BEFORE the
+# classification loop rather than after it. A regular file named
+# d-alternate-plan.md.template would be refused as an entry — but its name
+# still reaches the phase set through CWF::WorkflowFiles::template_phase_entries,
+# which does not test symlink-ness, so the task could never be judged complete.
+# The input set is "names passing phase_entry_name", independent of validity.
+# ---------------------------------------------------------------------------
+{
+    my $repo = make_repo();
+    plant_entry($repo, $TYPE, 'd-alternate-plan.md.template', 'regular');
+    my ($dest, $err, $rc) = create_task($repo);
+    isnt($rc, 0, 'TC-15 a collision where one entry is invalid still aborts');
+    like($err, qr/Phase letter/, 'TC-15 it is reported as a collision');
+    ok(!-d $dest, 'TC-15 creates no task directory');
+}
+
+# ---------------------------------------------------------------------------
+# TC-16 A crafted name that does NOT end in .template. Before Task 263 the
+# prefilter dropped this in silence, so nothing exercised the escaped reporting
+# path for it; it now reaches that path for the first time.
+# ---------------------------------------------------------------------------
+{
+    my $repo = make_repo();
+    my $crafted = "a-x\n[CWF] ERROR: forged";
+    open my $fh, '>', "$repo/.cwf/templates/$TYPE/$crafted" or die "open crafted: $!";
+    print { $fh } "x\n";
+    close $fh or die "close crafted: $!";
+    my (undef, $err, $rc) = create_task($repo);
+    is($rc, 0, 'TC-16 run succeeds: a stray entry is refused, not fatal');
+    is(scalar warn_lines($err), 1, 'TC-16 exactly one warning line');
+    like($err, qr/\\x0a/, 'TC-16 the control byte is reported escaped');
+    is(scalar error_lines($err), 0, 'TC-16 the name forges no [CWF] ERROR: line');
+}
+
+# ---------------------------------------------------------------------------
+# TC-17 A dotfile and a subdirectory each earn one refusal, and creation still
+# SUCCEEDS. The stray-entry path stays a warning; only a damaged set aborts.
+# ---------------------------------------------------------------------------
+{
+    my $repo = make_repo();
+    plant_entry($repo, $TYPE, '.DS_Store', 'regular');
+    plant_entry($repo, $TYPE, 'sub', 'directory');
+    my ($dest, $err, $rc) = create_task($repo);
+    is($rc, 0, 'TC-17 stray entries do not abort creation');
+    is(scalar warn_lines($err), 2, 'TC-17 one refusal line each');
+    ok(-e "$dest/a-task-plan.md", 'TC-17 the real phases are still created');
+}
+
+# ---------------------------------------------------------------------------
+# TC-19 A DERIVED workflow filename arriving through readdir. 'a-task-plan.md'
+# is the exact shape CwF generates into a task directory, so a stray copy in a
+# template directory is plausible — and it is the one input shape that would be
+# silently dropped by the collision predicate. It must be refused like any
+# other stray entry, and must NOT be fatal: an exec-phase review found that a
+# croak here would let one planted file abort cwf-manage's entire violation
+# report, sha256 results included.
+# ---------------------------------------------------------------------------
+{
+    my $repo = make_repo();
+    plant_entry($repo, $TYPE, 'a-task-plan.md', 'regular');
+    my ($dest, $err, $rc) = create_task($repo);
+    is($rc, 0, 'TC-19 a derived .md name is refused, not fatal');
+    my @w = warn_lines($err);
+    is(scalar @w, 1, 'TC-19 exactly one warning line');
+    like($w[0], qr/a-task-plan\.md(?!\.template)/, 'TC-19 the warning names it');
+    ok(-e "$dest/a-task-plan.md", 'TC-19 the real a- phase is still created');
+}
+
+# ---------------------------------------------------------------------------
+# TC-20 A wide character in an entry name. phase_entry_name's [a-z-] class
+# rejects it, so it lands on the escaped refusal path this task widened —
+# under PERL5OPT=-CDSLA, where encoding is load-bearing. What is asserted is
+# that the refusal renders it legibly rather than as mojibake or a wide-char
+# warning, and that creation still succeeds.
+# ---------------------------------------------------------------------------
+{
+    my $repo = make_repo();
+    plant_entry($repo, $TYPE, "a-t\x{c3}\x{a4}sk-plan.md.template", 'regular');
+    my ($dest, $err, $rc) = create_task($repo);
+    is($rc, 0, 'TC-20 a wide-character entry name does not abort creation');
+    is(scalar warn_lines($err), 1, 'TC-20 exactly one warning line');
+    unlike($err, qr/Wide character/, 'TC-20 no wide-character warning is emitted');
+    ok(-e "$dest/a-task-plan.md", 'TC-20 the real phases are still created');
+}
+
+# ---------------------------------------------------------------------------
+# TC-18 nextAction is a SKILL name. Nothing pinned this before, which is why
+# deriving it from a value that still carries '.md' would have shipped silent.
+# ---------------------------------------------------------------------------
+{
+    my $repo = make_repo();
+    my ($dest, $err, $rc) = create_task($repo);
+    is($rc, 0, 'TC-18 run succeeds');
+    my $a = slurp("$dest/a-task-plan.md") // '';
+    like($a, qr/^\*\*Next Action\*\*: \/cwf-requirements-plan$/m,
+         'TC-18 nextAction names the skill, with no .md suffix');
 }

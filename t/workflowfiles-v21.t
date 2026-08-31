@@ -282,4 +282,53 @@ subtest 'template_phase_entries() - pool is not a task type' => sub {
         "'install' likewise");
 };
 
+subtest 'template_phase_entries() - a duplicated phase letter warns but does '
+      . 'NOT empty the set' => sub {
+    plan tests => 4;
+
+    # THE REGRESSION TEST FOR A GATE BYPASS. Refusing to answer here looks like
+    # the safe response and is the opposite: an empty phase set reaches
+    # CWF::SubtaskGate::_blocking_phases, where empty means "the child is
+    # terminal". Returning () on a collision would therefore let every subtask
+    # of the affected type through the gate it exists to hold. The enumerator
+    # reports and still answers; the copier is what refuses.
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'chore',
+        entries => ['a-task-plan.md.template',
+                    'd-implementation-plan.md.template',
+                    'd-alternate-plan.md.template']);
+
+    my @got;
+    my @warnings = warnings_from(
+        sub { @got = CWF::WorkflowFiles::template_phase_entries($dir, 'chore') });
+
+    is_deeply(\@got, ['a-task-plan.md', 'd-alternate-plan.md',
+                      'd-implementation-plan.md'],
+        'the FULL set is returned — not empty, not deduplicated');
+    is(scalar(@warnings), 1, 'warns exactly once');
+    like($warnings[0], qr/phase letter 'd'/, 'the warning names the letter');
+    like($warnings[0], qr/d-alternate-plan\.md\.template/,
+        'and the colliding entries');
+};
+
+subtest 'template_phase_entries() - the collision warning has its own key' => sub {
+    plan tests => 2;
+
+    # Distinct warned-set key: a shared one would let whichever condition fired
+    # first silence the other for the same directory. Here the directory is
+    # readable and non-empty, so only the collision can speak — but a second
+    # call must still be silent, which is what pins the key exists at all.
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'hotfix',
+        entries => ['a-task-plan.md.template', 'a-second-plan.md.template']);
+
+    my @first = warnings_from(
+        sub { CWF::WorkflowFiles::template_phase_entries($dir, 'hotfix') });
+    my @again = warnings_from(
+        sub { CWF::WorkflowFiles::template_phase_entries($dir, 'hotfix') });
+
+    is(scalar(@first), 1, 'the first call warns');
+    is(scalar(@again), 0, 'a repeat call for the same directory is silent');
+};
+
 done_testing();

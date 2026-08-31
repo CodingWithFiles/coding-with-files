@@ -2,6 +2,120 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 263: normalise the copier's phase filter and enforce one entry per phase letter
+
+### Status: Complete (2026-08-31)
+### Impact: `CWF::WorkflowFiles::phase_entry_name` is now the only rule deciding what counts as a phase template on the v2.1 path, and a task-type directory with two entries claiming the same phase letter can no longer produce a task. The copier's *second* pattern — the `/\.template$/` prefilter Task 262 left in place — is gone, so an entry the name gate rejects is reported rather than silently dropped one layer up. 35 files changed (+3827/−59); production portion +251/−27; suite 1604 → 1657; `cwf-manage validate` OK.
+
+### What shipped
+- **`duplicate_phase_letters`** in `CWF::WorkflowFiles`: takes raw `readdir` entries, returns sorted `[ $letter, \@entries ]` pairs. One predicate, three consumers, **three deliberately different dispositions** — the copier aborts (`exit 2`, no task directory), `cwf-manage validate` reports a `phase-letter` violation, and `template_phase_entries` warns once per directory and **returns the full set anyway**.
+- **That last one is not a lesser disposition, it is a correctness requirement.** An empty `expected_files` reads as "terminal" to `CWF::SubtaskGate::_blocking_phases`, so an enumerator that returned nothing on a collision would *open* the subtask gate. The safe-looking choice was the unsafe one.
+- **Two-pass `discover_templates`**: the set-level check runs before any per-entry classification, because the classification loop has two `exit 2` paths of its own that would pre-empt a trailing collision check — in exactly the mixed valid-plus-invalid case that most needs it reported.
+- **`$type` bounded by shape at source** (`/\A[a-z][a-z0-9-]{0,31}\z/`, following `Backlog.pm`) rather than escaped at each of five sinks. Task 262's lesson applied one layer earlier.
+- **53 new assertions**: `t/workflowfiles-duplicate-phase-letters.t` (new, U-1..U-9), `t/template-copier-symlink-refusal.t` 42 → 76, plus cases in `t/validate-templates.t` and `t/workflowfiles-v21.t`.
+
+### Refuse and abort are not the same thing, and the first rationale for that could not tell them apart
+An individually invalid *entry* is **refused** — one `[CWF] WARNING:`, the entry omitted, `exit 0`, task created (with one fewer file). Only a damaged *set* **aborts**. The comment justifying that split originally said a collision must abort because it "would create a task the workflow can never judge complete" — a consequence the refuse case shares exactly. A reader would have disproved it in one step and then reasonably "fixed" the inconsistency by making refusals fatal, reversing Task 262. Rewritten to the discriminator that actually holds: a refusal names one entry and one lost phase, bounded and visible; a collision leaves two entries claiming one phase with no answer the operator can see. `h-rollout.md` carries the same distinction for operators, because "the copier is stricter about templates" is exactly the summary that gets it wrong.
+
+### A guard added in one phase, removed in the next, for the reason that matters
+`f-` gave `duplicate_phase_letters` a `croak` for derived-`.md` input, on the reasoning that passing those instead of raw entry names is caller error. `g-`'s security review showed the reasoning inverted the ownership question: all three callers pass raw `readdir` output, so the guarded argument is **filesystem content**, not a caller-chosen value. A single planted file named `a-task-plan.md` — the exact shape CwF generates — would `die` inside `cwf-manage`'s one un-`eval`'d `my @all_violations = (...)` expression and abandon the *entire* violation report, sha256 and permission results included. One file, no output. Removed, replaced with a note explaining why it is deliberately unenforced, verified empirically. The wider fragility (any `die` in any validator silences the whole report) is backlogged, since no live trigger remains.
+
+The transferable form: whether a guard is defensible turns not on "is this misuse real" but on **who controls the argument**. A guard hostile content can trip is worse than the mistake it guards against.
+
+### Two comments claimed protections that did not exist
+One said the deleted prefilter had been a backstop; it had never excluded anything the name gate admits. The other said an escape defended the `", "` separator; `_escape` only touches `[\x00-\x1f\x7f]`, so the **name bound** is the actual defence. Both were review findings, both rewritten. A comment asserting a protection is worse than no comment, because the next reader stops checking — and in the second case the invariant note now says explicitly that the gate *ordering* is the only thing holding the line, with a warning not to restore the prefilter.
+
+### Upgrade behaviour
+One case gets stricter: a template directory with two entries claiming the same letter stops creating tasks. No shipped tree can trip it — all five type directories have one symlink per letter, asserted by TC-V15 against the real tree — so only a locally-added or locally-renamed entry can. It fails in pass one before anything is written, and `cwf-manage validate` reports the same condition non-fatally, so it is discoverable without attempting a creation.
+
+### Estimate variance
+0.5 days estimated; ~2.3h of checkpoint wall time in one day. Accurate, and unremarkable in shape — unlike Task 262, where design outweighed implementation. The reason is that 262 had already answered the expensive question (*which of three disagreeing entry filters is the rule*), so this task inherited the answer and spent its time applying it. Estimating a follow-on hotfix is easier than estimating its parent.
+
+### Retired Backlog Items
+#### Task creation silently skips a non-symlink template entry
+
+**Status after Task 262: step 1 is done, step 2 and the duplicate-letter check are not.**
+Task 262 made `discover_templates` refuse a non-symlink entry — it now delegates to
+`CWF::Validate::Templates::classify_entry`, warns with `[CWF] WARNING:` naming the type and
+the entry, and exits 2 rather than creating a partial task. The copier's own phase-shape
+predicates were deleted in the process, so the *narrower-than-enumerator* direction below is
+closed. **The wider direction is not**: whether the copier's a–j candidates are filtered
+through `CWF::WorkflowFiles::phase_entry_name` was Task 262's open decision OD-1 and was left
+to the owner, out of that task's scope. The duplicate-letter check was OD-3, likewise open.
+Do not retire this entry on the strength of Task 262.
+
+Note for the implementer of step 2: `t/template-copier-symlink-refusal.t`'s TC-4 and TC-5 are
+marked **provisional on OD-1**. They pin a containment behaviour that fell out of Task 262's
+design at zero cost but that OD-1 has not ratified. If step 2 lands the other way, delete
+those two blocks; nothing else depends on them.
+
+`discover_templates` in `.cwf/scripts/command-helpers/template-copier-v2.1:238` — the live
+task-creation path — does `next unless -l $symlink_path` (`:258-260`), silently skipping a
+`.cwf/templates/<type>/` entry that is a regular file instead of a symlink into `../pool/`.
+
+That state is not hypothetical: `CWF::Validate::Templates` exists precisely because
+`cwf-manage update` has produced regular files where symlinks were expected, and its POD
+names that bug. In such a tree, task creation silently omits a phase file — no warning, no
+non-zero exit, just a task directory missing a phase.
+
+## Why it matters now: the copier and the enumerator disagree in BOTH directions
+
+Task 261 made the *enumerator* (`get_workflow_files`) derive the phase set from the entry
+**names** in `.cwf/templates/<type>/`, filtered through
+`CWF::WorkflowFiles::phase_entry_name` (`/\A([a-j]-[a-z-]+)\.md\.template\z/`). The copier
+kept its own, different, filters. Three patterns now decide what a phase template is, over
+the same directories:
+
+| Site | Pattern | Also requires |
+|---|---|---|
+| `CWF::WorkflowFiles::phase_entry_name` | `\A([a-j]-[a-z-]+)\.md\.template\z` | — |
+| `template-copier-v2.1:255` (`discover_templates`) | `\.template$` | `-l` |
+| `template-copier-v2.1:303` (`get_phase_sequence`) | `^([a-j])-.*\.template$` | — |
+
+They disagree on `a-task_plan.md.template`, `k-extra.md.template`, `a-foo.txt.template`,
+and on any entry that is a regular file rather than a symlink. Both directions are live:
+
+- **Copier narrower than enumerator** (the `-l` skip, the original finding): the enumerator
+  lists a phase the copier declined to write, so the task is created missing a file that
+  every consumer expects.
+- **Copier wider than enumerator** (found by Task 261's implementation review): the copier
+  writes `a-task_plan.md.template` into the task, `get_phase_sequence` counts it as a phase
+  letter, and the derivation drops it. **That is the Task 260 shape — a file on disk that
+  status, the subtask gate and the changeset builder are all blind to — reached by a new
+  route.** Before Task 261 the copier's width was harmless, because the enumerator was
+  type-keyed and letter-complete and never compared against a name filter. Now the widest
+  reader decides what lands on disk and the narrowest decides what is visible.
+
+`CWF::Validate::Templates` gained an `entry-name` shape category in Task 261 and does report
+the malformed entry — but only when someone runs `cwf-manage validate`. It is **not** on the
+path that creates the file, so creation still succeeds silently.
+
+## Fix
+
+Two things, and the second is the one that closes the defect:
+
+1. **Decided: a non-symlink entry is never used as a template.** A regular file in
+   `.cwf/templates/<type>/` is not a template source — the pool is the single source of truth
+   and the symlink is what selects from it. The copier must **warn**, naming the type and the
+   entry, and not copy it. What it must not do is what it does today: skip in silence.
+2. **Make the copier refuse what the enumerator will drop.** Filter `discover_templates`'
+   a–j candidates through `CWF::WorkflowFiles::phase_entry_name` and take the existing
+   `exit 2` posture on a mismatch, so creation fails loudly instead of producing an invisible
+   file. This keeps the "one definition of a phase entry name" property Task 261 argued for
+   and moves detection onto the path that causes the damage.
+
+Consider also a duplicate-letter check while here: `%WORKFLOW_FILES` implicitly guaranteed
+one entry per letter and `phase_entry_name` does not. Consumers degrade acceptably today,
+but `security-review-changeset:775`'s standing comment "Letter ordering IS the array index"
+now rests on an invariant nothing enforces.
+
+**Correction to an earlier version of this entry**: it stated that Task 261 "routes
+`get_phase_sequence` through the shared lister". That was planned and then **reversed** by
+design decision D7 (`c-design-plan.md`) — Task 261 changed no copier code at all. Both
+copier listers are untouched and both are this item's work.
+
+<!-- Note: Closed across two tasks. Task 262 did step 1 (a non-symlink entry is refused, not silently skipped). Task 263 did step 2 and the duplicate-letter check the entry raised as 'consider also': the copier's /\.template$/ prefilter is gone, both copier listers now go through CWF::WorkflowFiles::phase_entry_name, and duplicate_phase_letters enforces one entry per letter across the copier, cwf-manage validate and the enumerator. The entry's own note about TC-4/TC-5 being 'provisional on OD-1' is discharged: OD-1 landed the way those tests assumed, so the provisional comments were deleted rather than the tests. -->
+
 ## Task 262: only copy symlink templates, warn on stderr for non-symlink entries
 
 ### Status: Complete (2026-08-31)

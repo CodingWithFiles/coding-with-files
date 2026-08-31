@@ -47,11 +47,27 @@ symlinks and changing a phase's wording costs one edit rather than five.
   `a-task_plan.md.template` is no longer copied into a task and then dropped by
   the derivation; the creating path now reports it.
 
-  **Two readers survive, and this is not enforced everywhere.** `template-copier-v2.0`
-  keeps its own looser pattern — deliberately, as the frozen v2.0 path.
-  `template_phase_entries` derives names without testing that the entry is a
-  symlink at all, so it will still count a regular file the copier refuses.
-  Reconciling those two remains a recorded backlog item.
+  Task 263 finished the copier's half. It held a *second* pattern of its own —
+  a `/\.template$/` prefilter deciding which entries `classify_entry` ever saw,
+  so an entry outside it was still dropped in silence. That is gone: every
+  directory entry is now classified, and the refusal is the only gate.
+
+  **One reader still diverges.** `template_phase_entries` derives names without
+  testing that the entry is a symlink at all, so it counts a regular file the
+  copier refuses — the residue that makes a refused phase permanent (below).
+  Reconciling it remains a recorded backlog item. (`template-copier-v2.0` keeps
+  its own looser pattern deliberately: it serves the v2.0 format, which this
+  definition does not describe, so it is not a divergence to close.)
+
+- **One entry per phase letter is a property of the set, and only two of the
+  three readers enforce it.** Task 263 added `duplicate_phase_letters` beside
+  `phase_entry_name` — the same single-definition move, one level up, because a
+  per-entry predicate cannot see that two entries claim the same phase. The
+  copier **aborts** on a collision (an ambiguous set makes a task the workflow
+  could never judge complete) and `cwf-manage validate` reports it. The
+  enumerator only *warns*: it must still return the full set, because an empty
+  phase set reads as "terminal" to `CWF::SubtaskGate` and would open the gate
+  it is meant to hold.
 
 - **A refusal is transient; what it costs the task is permanent.** The warning is
   printed once, at creation. The refused phase is still counted by

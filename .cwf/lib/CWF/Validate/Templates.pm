@@ -9,6 +9,14 @@ package CWF::Validate::Templates;
 # symlink expected) and hand-edit errors (wrong pool target,
 # dangling link, escaping target).
 #
+# Two levels of check, and the split is why validate does not simply loop
+# classify_entry:
+#   - PER ENTRY (classify_entry): categories 'entry-name', 'type', 'pool-name',
+#     'target'. Each is a property of one entry on its own.
+#   - PER DIRECTORY (validate): category 'phase-letter'. No single entry is
+#     wrong when two of them claim the same workflow phase; the pair is, and a
+#     per-entry classifier cannot see it.
+#
 # Returns a list of violation hashrefs, each with keys:
 #   category, file, field, actual, expected, fix
 #
@@ -44,6 +52,29 @@ sub validate {
         for my $name (@names) {
             my $v = classify_entry($dir, $type, $name);
             push @violations, $v if $v;
+        }
+        # Set-level, so it cannot live in classify_entry: no single entry is
+        # wrong when two of them claim the same phase letter — the pair is.
+        # Fully qualified to match the phase_entry_name call below; this
+        # module's `use CWF::WorkflowFiles ()` imports nothing, deliberately.
+        my $safe_type = _escape($type);
+        for my $dup (CWF::WorkflowFiles::duplicate_phase_letters(@names)) {
+            my ($letter, $colliding) = @$dup;
+            # Escape per name, THEN join. Note what actually holds the
+            # separator: _escape substitutes only [\x00-\x1f\x7f], so a
+            # literal ", " survives it in either order — the defence is the
+            # NAME BOUND, not the escape. Every name here matched
+            # \A[a-j]-[a-z-]+\.md\.template\z, so it cannot contain a comma at
+            # all. Widen that input and the separator needs a real defence.
+            #
+            # No 'ln -sfn' fix string. The trigger condition is two entries the
+            # repo author chose, so their names are not bounded the way the
+            # later categories' are; the fix names the route in prose, as the
+            # entry-name category does.
+            push @violations, _v(".cwf/templates/$safe_type/", 'phase-letter',
+                join(', ', map { _escape($_) } @$colliding),
+                'one entry per phase letter',
+                "Phase letter '$letter' is claimed more than once in .cwf/templates/$safe_type/. Remove or rename all but one of the listed entries.");
         }
     }
     return @violations;
@@ -140,6 +171,16 @@ sub classify_entry {
         # ';', '$', backtick, space or newline can reach this command.
         # The safety is POSITIONAL: move that check, or report an
         # entry-name problem without returning, and this re-opens.
+        #
+        # And that ordering is the ONLY thing holding the line — it always
+        # was. Task 263 removed the v2.1 copier's /\.template$/ prefilter,
+        # which sounds like a lost backstop and was not: every name the
+        # gate above admits ends in '.template', so it passed that filter
+        # too. The set reaching readlink and -e is byte-identical before
+        # and after. What the widening admits is more names to the ESCAPED
+        # REFUSAL path, which is the point of it. Do not "restore" the
+        # prefilter to get a backstop back: there is none to get, and it
+        # would reinstate the silent skip Task 262 removed.
         my $hint     = ($field eq 'target')
             ? "Re-run 'cwf-manage update'."
             : "Re-symlink: 'ln -sfn ../pool/$name .cwf/templates/$safe_type/$name'.";
