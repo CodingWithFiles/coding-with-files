@@ -16,7 +16,7 @@ use JSON::PP;
 use CWF::Common qw(find_git_root);
 
 our @EXPORT_OK = qw(list get_template_version status_to_percent load_config workflow_file_mappings
-                    template_phase_entries phase_entry_name);
+                    template_phase_entries phase_entry_name duplicate_phase_letters);
 
 # Workflow file mappings for v1.0 and v2.0 formats
 our @WORKFLOW_MAPPINGS = (
@@ -66,7 +66,9 @@ my $_status_map_cache;
 # task types and hand back a plausible answer for a type that does not exist.
 my @SUPPORTED_TYPES = qw(bugfix chore discovery feature hotfix);
 
-# Directories already warned about, keyed "$dir\0$type". A warned-set, not a
+# Directories already warned about, keyed "$dir\0$type" for the read/empty
+# conditions and "$dir\0$type\0dup" for a duplicated phase letter — distinct so
+# neither can silence the other. A warned-set, not a
 # result cache — it holds nothing that is returned. Without it one broken
 # shared directory warns several times per task across a whole-tree sweep,
 # which is how a real signal gets learned as noise.
@@ -95,11 +97,12 @@ sub supported_types {
 # Scope, so this comment survives a grep: it is the single definition for
 # every consumer of the derived phase set. Since Task 262 the v2.1 copier calls
 # it too, via CWF::Validate::Templates::classify_entry, and REFUSES an entry
-# that fails it rather than skipping in silence. Two looser readers remain —
-# template-copier-v2.0, which keeps its own pattern deliberately, and
-# template_phase_entries below, which derives names without testing that the
-# entry is a symlink at all. Reconciling those two is a recorded backlog item,
-# not a claim made here.
+# that fails it rather than skipping in silence; since Task 263 that copier
+# holds no second pattern of its own, so every name it considers is one this
+# sub admitted. One looser reader remains — template_phase_entries below,
+# which derives names without testing that the entry is a symlink at all.
+# (template-copier-v2.0 keeps its own pattern deliberately: it serves the v2.0
+# format, which this definition does not describe.)
 #
 # Returns empty rather than undef: the primary caller feeds it through map,
 # where an explicit `return undef` would inject a spurious element that the
@@ -114,6 +117,61 @@ sub phase_entry_name {
     return unless defined $entry;
     return "$1.md" if $entry =~ /\A([a-j]-[a-z-]+)\.md\.template\z/;
     return;
+}
+
+# The set-level twin of phase_entry_name: which phase letters are claimed by
+# more than one entry.
+#
+# Input is RAW DIRECTORY ENTRY NAMES — the shape all three callers already hold
+# — so no caller restates the filter. Names failing phase_entry_name are
+# ignored here because each caller deals with them on its own terms: refused
+# (copier), flagged (CWF::Validate::Templates), dropped (template_phase_entries
+# below).
+#
+# The letter comes from phase_entry_name's return value rather than a fresh
+# match. A second pattern here would be the very divergence this sub exists to
+# catch, planted in the code that catches it.
+#
+# Returns a SORTED LIST OF PAIRS, not a hash. A hash loses the ordering at the
+# call site — keys comes back in hash order, which Perl randomises per process
+# — and all three consumers emit one line per letter, so their output and their
+# tests would be non-deterministic. The pair list also makes scalar context
+# honest: the number of colliding letters, where a flat pair list would give
+# twice that.
+#
+# Args: @entries - directory entry names
+# Returns: list of [ $letter, \@colliding_entries ] arrayrefs, sorted by
+#          letter, each inner list sorted; the empty list when every letter is
+#          claimed at most once
+#
+sub duplicate_phase_letters {
+    my @entries = @_;
+
+    # ONE misuse is worth knowing about and is NOT enforced here: passing the
+    # DERIVED .md names, which this module's own template_phase_entries
+    # computes right beside the raw entries it correctly passes. Every one
+    # would be filtered out, returning "no collisions" — a vacuous clean answer
+    # to a caller whose job is to abort on one.
+    #
+    # It is not enforced because there is nothing to enforce it against. All
+    # three callers pass raw readdir output, so any guard on the ARGUMENT is a
+    # guard on filesystem content: a regular file named 'a-task-plan.md' in a
+    # template directory — the exact shape CwF itself generates, so a stray
+    # copy is plausible — would take down whatever called in. In cwf-manage
+    # that is the whole violation report, sha256 and permission results
+    # included, which turns a stray file into a way to silence the integrity
+    # gate. A guard that hostile content can trip is worse than the mistake it
+    # guards against.
+    my %by_letter;
+    for my $entry (@entries) {
+        my $phase = phase_entry_name($entry);
+        next unless defined $phase;
+        push @{ $by_letter{ substr($phase, 0, 1) } }, $entry;
+    }
+
+    return map  { [ $_, [ sort @{ $by_letter{$_} } ] ] }
+           grep { @{ $by_letter{$_} } > 1 }
+           sort keys %by_letter;
 }
 
 # List the workflow phase files a task type gets, derived from its template
@@ -160,8 +218,33 @@ sub template_phase_entries {
             unless $_warned_dirs{$key}++;
         return ();
     };
-    my @names = sort map { phase_entry_name($_) } readdir($dh);
+    my @entries = readdir($dh);
     closedir $dh;
+    my @names = sort map { phase_entry_name($_) } @entries;
+
+    # Report a letter claimed twice, then hand back the full set anyway. NOT an
+    # empty return: an empty phase set reaches CWF::SubtaskGate::_blocking_phases,
+    # where empty means "the child is terminal" — so refusing to answer here
+    # would open the subtask gate rather than close it. The three existing
+    # empty-list triggers above and below are the only ones.
+    #
+    # Distinct warned-set key: sharing the directory's key would let whichever
+    # condition fired first silence the other on a later call for the same
+    # directory.
+    #
+    # The message is built ONLY from duplicate_phase_letters' return value,
+    # never from @entries: every name in it has matched phase_entry_name, so
+    # none can carry a newline, quote or control byte into a diagnostic.
+    my @dups = duplicate_phase_letters(@entries);
+    if (@dups && !$_warned_dirs{"$key\0dup"}++) {
+        # Guarded once around the whole loop, not once per letter: a per-letter
+        # guard would report the first colliding letter and silence the rest.
+        for my $dup (@dups) {
+            my ($letter, $colliding) = @$dup;
+            carp "[CWF] WorkflowFiles: phase letter '$letter' claimed by more "
+               . "than one template in $dir: " . join(', ', @$colliding);
+        }
+    }
 
     unless (@names) {
         carp "[CWF] WorkflowFiles: no workflow phase templates in $dir"

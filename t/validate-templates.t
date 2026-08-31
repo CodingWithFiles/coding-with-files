@@ -267,4 +267,58 @@ subtest 'TC-12a: a hostile symlink TARGET cannot forge a violation record either
     like($v[0]{actual}, qr/\\x0a/, 'the newline survives as a visible escape');
 };
 
+subtest 'TC-V13: two entries claiming one phase letter → phase-letter' => sub {
+    # A SET-level violation: neither entry is wrong on its own, so no per-entry
+    # classification can produce it. This is the case classify_entry is
+    # structurally unable to see.
+    my $name  = 'd-implementation-plan.md.template';
+    my $other = 'd-alternate-plan.md.template';
+    my $root  = make_fixture('feature', $name);
+    write_file("$root/.cwf/templates/pool/$other", "pool content\n");
+    symlink("../pool/$name", "$root/.cwf/templates/feature/$name")
+        or die "symlink: $!";
+    symlink("../pool/$other", "$root/.cwf/templates/feature/$other")
+        or die "symlink: $!";
+
+    my @v = validate($root);
+    is(scalar @v, 1, 'one violation for the one colliding letter');
+    is($v[0]{category}, 'TEMPLATES', 'category=TEMPLATES');
+    is($v[0]{field}, 'phase-letter', 'field=phase-letter');
+    is($v[0]{file}, '.cwf/templates/feature/',
+        'file names the DIRECTORY — the violation is not any one entry');
+    like($v[0]{actual}, qr/\Qd-alternate-plan.md.template\E/, 'names one entry');
+    like($v[0]{actual}, qr/\Qd-implementation-plan.md.template\E/, 'names the other');
+    is($v[0]{expected}, 'one entry per phase letter', 'expected states the rule');
+    unlike($v[0]{fix}, qr/ln -sfn/,
+        'no copy-pasteable command: the names are author-chosen, not bounded');
+};
+
+subtest 'TC-V14: a collision where one entry is INVALID is still a collision' => sub {
+    # The copier and validate must agree on the input set — "names passing
+    # phase_entry_name", independent of symlink validity. A regular file here
+    # earns its own per-entry violation AND participates in the collision,
+    # because template_phase_entries counts it either way.
+    my $name  = 'd-implementation-plan.md.template';
+    my $other = 'd-alternate-plan.md.template';
+    my $root  = make_fixture('feature', $name);
+    symlink("../pool/$name", "$root/.cwf/templates/feature/$name")
+        or die "symlink: $!";
+    write_file("$root/.cwf/templates/feature/$other", "not a symlink\n");
+
+    my @v = validate($root);
+    my @letter = grep { $_->{field} eq 'phase-letter' } @v;
+    is(scalar @letter, 1, 'the collision is reported');
+    my @type = grep { $_->{field} eq 'type' } @v;
+    is(scalar @type, 1, 'and the invalid entry is reported on its own terms too');
+};
+
+subtest 'TC-V15: the real repository has no phase-letter collision' => sub {
+    # Read-only, against the actual tree: the property AC4.2 asserts and the
+    # one a wrong input set would break loudly.
+    my $repo = "$FindBin::Bin/..";
+    my @v = grep { $_->{field} eq 'phase-letter' } validate($repo);
+    is(scalar @v, 0, 'no colliding phase letters in the shipped template tree')
+        or diag(explain(\@v));
+};
+
 done_testing();
