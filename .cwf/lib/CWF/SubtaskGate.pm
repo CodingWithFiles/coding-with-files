@@ -5,7 +5,7 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use CWF::TaskPath qw(resolve find_children);
-use CWF::TaskState qw(state_done status_get status_is_terminal expected_files);
+use CWF::TaskState qw(state_done status_get status_is_terminal phase_set);
 
 our @EXPORT_OK = qw(
     nonterminal_children
@@ -104,9 +104,23 @@ sub phase_is_gated {
 =head2 nonterminal_children($num, $base_dir)
 
 Returns the list of direct children of task C<$num> that are not terminal, each
-as a hashref of C<num>, C<type>, C<percent>, and C<blocking_phases> (an arrayref
-of C<[ filename, status ]> pairs, where status is the literal C<missing> for an
-absent file).
+as a hashref of C<num>, C<type>, C<percent>, C<undeterminable>, and
+C<blocking_phases> (an arrayref of C<[ filename, status ]> pairs, where status is
+the literal C<missing> for an absent file).
+
+C<undeterminable> is true when the child's phase set could not be determined at
+all. That case has no denominator, so two fields change shape with it and a
+consumer must check the flag before reading either:
+
+=over
+
+=item * C<percent> is C<undef> rather than a number. C<state_done> would answer a
+confident C<0> over a set nobody could compute.
+
+=item * C<blocking_phases> carries one explanatory pair whose first element is
+B<not a filename>. Render the flag, not the pair; C<format_blocked> does.
+
+=back
 
 An empty list means the gate permits entry. Dies when C<$num> cannot be resolved —
 an unresolvable task must fail closed, never read as "no children".
@@ -124,13 +138,23 @@ sub nonterminal_children {
 
     my @blocked;
     for my $child (find_children($task->{num}, $base_dir)) {
-        my @blocking = _blocking_phases($child);
+        # Out of band, not encoded into the payload. The contract two layers
+        # down chose `determined => 0|1` precisely so this fact never has to be
+        # read back out of the value's content; signalling it here as a magic
+        # [ '(phase set)', 'undeterminable' ] pair and matching on the spelling
+        # would reintroduce that shape inside the function being fixed.
+        my ($undeterminable, @blocking) = _blocking_phases($child);
         next unless @blocking;
 
         push @blocked, {
             num             => $child->{num},
             type            => $child->{type},
-            percent         => state_done($child->{full_path}),
+            # state_done aggregates over the same set that could not be
+            # determined, so its answer here is 0 by default rather than by
+            # measurement. format_blocked prints nothing in its place.
+            percent         => $undeterminable ? undef
+                                               : state_done($child->{full_path}),
+            undeterminable  => $undeterminable,
             blocking_phases => \@blocking,
         };
     }
@@ -155,6 +179,15 @@ sub format_blocked {
             . "  $count $noun not in a terminal status:\n";
 
     for my $child (@$blocked) {
+        # One statement per fact. For an undeterminable child the substituted
+        # text replaces BOTH the percentage and the phase detail — the detail
+        # would otherwise render the same fact a second time as
+        # "(phase set): undeterminable".
+        if ($child->{undeterminable}) {
+            $msg .= "    $child->{num} ($child->{type}) — phase set undeterminable\n";
+            next;
+        }
+
         my $detail = join ', ',
             map { "$_->[0]: " . _clamp_status($_->[1]) } @{ $child->{blocking_phases} };
         $msg .= "    $child->{num} ($child->{type}) — $child->{percent}% — $detail\n";
@@ -171,17 +204,36 @@ sub format_blocked {
 
 =cut
 
-# Every expected workflow file that keeps this child from being terminal, as
-# [ filename, status ] pairs. Empty list means the child is terminal.
+# Returns ($undeterminable, @blocking): a flag, then every expected workflow
+# file that keeps this child from being terminal, as [ filename, status ] pairs.
+# An empty @blocking means the child is terminal.
 #
-# The expected set comes from CWF::TaskState::expected_files — the same helper
+# The flag is a separate return value rather than a distinguished entry in
+# @blocking, so no caller has to recognise the condition by the spelling of a
+# sentinel. When it is set, @blocking carries a single explanatory pair whose
+# first element is not a filename — format_blocked renders the flag and does not
+# read that pair.
+#
+# The expected set comes from CWF::TaskState::phase_set — the same helper
 # state_done aggregates over, so the completeness check and the closure check can
 # never disagree about which files should be present.
+#
+# "Empty list means terminal" is why this consumer, of the twelve, is the one
+# the phase-set contract was written for: before Task 264 an undeterminable set
+# arrived here as an empty arrayref, produced no blocking phases, and opened the
+# gate. An answer nobody could compute read as an answer of "nothing left to do".
 sub _blocking_phases {
     my ($child) = @_;
 
     my $task_dir = $child->{full_path};
-    my $expected = expected_files($task_dir, $child->{type});
+    my $set = phase_set($task_dir, $child->{type});
+
+    # Fail closed. There is no denominator here, so there is nothing to check
+    # the child against — and the one thing that must not happen is for that to
+    # be reported as a clean bill of health.
+    return (1, [ '(phase set)', 'undeterminable' ]) unless $set->{determined};
+
+    my $expected = $set->{files};
 
     # Legacy-directory carve-out (Task 260). The phase set is keyed by task
     # type ALONE, so adding b-requirements-plan.md to bugfix/chore/hotfix is
@@ -214,7 +266,7 @@ sub _blocking_phases {
         push @blocking, [ $file_name, $status ] unless status_is_terminal($status);
     }
 
-    return @blocking;
+    return (0, @blocking);
 }
 
 # status_get returns the raw text following "**Status**:" without validating it

@@ -80,21 +80,41 @@ if (defined $opts->{limit}) {
     }
 }
 
+# Task types already reported as undeterminable. A warned-set, not a cache: it
+# holds nothing that is returned. Keyed by type because that is the granularity
+# of the fault — the phase set is a function of type alone.
+my %_warned_types;
+
+# The task type this directory's name declares, defaulting to feature.
+#
+# Deliberately not CWF::TaskPath::parse_dirname, which captures (\w+) rather
+# than ([a-z]+) and has no default — the two disagree, and that disagreement is
+# itself a recorded backlog item. This keeps the local rule local until the
+# aggregation refactor retires all three copies of it.
+sub task_type_of {
+    my ($task_dir) = @_;
+    my ($type) = basename($task_dir) =~ /^[0-9.]+-([a-z]+)-/;
+    return $type || 'feature';
+}
+
 # List workflow files in a v2.1 task directory
-# Uses V21's file list and checks which exist
+# Uses V21's phase set and checks which exist
+#
+# Returns an arrayref of the files that exist, or UNDEF when the phase set could
+# not be determined. The two are different answers and must not share a value:
+# an empty arrayref means "this task holds none of its expected files", which is
+# a measurement; undef means there was nothing to measure against. Before Task
+# 264 both arrived as an empty list and the caller's loop simply did not run,
+# reporting 0% for a task nobody could assess.
 sub list_v21 {
     my ($task_dir) = @_;
 
-    # Detect task type from directory name
-    my $dir_name = basename($task_dir);
-    my ($task_type) = $dir_name =~ /^[0-9.]+-([a-z]+)-/;
-    $task_type ||= 'feature';  # Default
-
-    # Get expected workflow files for this task type
-    my $workflow_files = CWF::WorkflowFiles::V21::get_workflow_files($task_type);
+    # Get the expected phase set for this task type
+    my $set = CWF::WorkflowFiles::V21::phase_set(task_type_of($task_dir));
+    return undef unless $set->{determined};
 
     my @files;
-    for my $file_name (@$workflow_files) {
+    for my $file_name (@{ $set->{files} }) {
         my $file_path = "$task_dir/$file_name";
         if (-f $file_path) {
             push @files, {
@@ -108,15 +128,41 @@ sub list_v21 {
 }
 
 # Calculate progress for a task directory
+#
+# Returns undef when the task's phase set could not be determined. state_done
+# would answer 0 there, which is indistinguishable from a fresh task and is a
+# confident number over a denominator nobody knows.
 sub calculate_progress {
     my ($dir) = @_;
+
+    my $files = list_v21($dir);
+    unless (defined $files) {
+        # Advisory on stderr, exit status unchanged: this helper is consumed by
+        # machine callers, for which a non-zero exit is not a degradation path.
+        #
+        # Names the TYPE, not the task directory. The damaged thing is
+        # .cwf/templates/<type>/; the task is the innocent party, and pointing an
+        # operator at it sends them to the wrong path. The type is also the only
+        # constrained string available here — it has passed /^[0-9.]+-([a-z]+)-/,
+        # where the slug half is `.+` and carries whatever the directory name
+        # does.
+        #
+        # Keyed on the type for the same reason the producer keys its own
+        # warned-set: one broken type directory in a tree of N tasks of that type
+        # would otherwise emit N identical lines, which is how a real signal gets
+        # learned as noise.
+        my $type = task_type_of($dir);
+        print STDERR "Warning: phase set undeterminable for task type "
+                   . "'$type'; progress not assessed\n"
+            unless $_warned_types{$type}++;
+        return undef;
+    }
 
     # Use TaskState library for completion calculation
     my $progress = CWF::TaskState::state_done($dir);
 
     # Warn on unknown statuses (for backward compatibility)
-    my $files = list_v21($dir);
-    if ($files && @$files) {
+    if (@$files) {
         for my $file (@$files) {
             my $status = CWF::TaskState::status_get($file->{path});
             my $pct = CWF::TaskState::status_percent($status);
@@ -188,7 +234,11 @@ sub natural_cmp {
 sub get_workflow_status {
     my ($task_dir) = @_;
 
+    # undef, not an empty list: an undeterminable phase set has no file roster
+    # to report, and an empty one would read as "this task has no phases".
     my $files = list_v21($task_dir);
+    return undef unless defined $files;
+
     my @workflow_files;
 
     for my $file (@$files) {
@@ -264,7 +314,9 @@ sub build_tree {
 
         # Determine status indicator (single-width ASCII)
         my $indicator;
-        if ($progress >= 100) {
+        if (!defined $progress) {
+            $indicator = "?";  # Unassessable — distinct from "-", not started
+        } elsif ($progress >= 100) {
             $indicator = "*";  # Finished
         } elsif ($progress > 0) {
             $indicator = "+";  # In Progress
@@ -272,8 +324,12 @@ sub build_tree {
             $indicator = "-";  # Not Started
         }
 
+        # "phase set undeterminable" in place of a percentage, never beside one:
+        # a 0% printed here reads as a measured fact.
+        my $measure = defined $progress ? "${progress}%" : 'phase set undeterminable';
+
         push @output, {
-            line => "${indent}${indicator} ${num} (${type}): ${slug} - ${progress}%",
+            line => "${indent}${indicator} ${num} (${type}): ${slug} - ${measure}",
             task => $dir_name,
             num => $num,
             type => $type,
@@ -387,7 +443,9 @@ if ($format eq "json") {
         print "\"task\": \"$t->{task}\", ";
         print "\"num\": \"$t->{num}\", ";
         print "\"type\": \"$t->{type}\", ";
-        print "\"progress\": $t->{progress}";
+        # JSON null, not 0: a machine consumer must be able to tell an
+        # unassessable task from one measured at zero.
+        print "\"progress\": ", (defined $t->{progress} ? $t->{progress} : 'null');
 
         # Include workflow files if present
         if ($t->{workflow_files}) {

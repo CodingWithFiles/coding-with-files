@@ -7,7 +7,7 @@ use lib "$FindBin::Bin/../../lib";
 use File::Basename;
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(status_set status_get status_is_terminal
-                      expected_files anchor_get anchor_set review_complete);
+                      phase_set anchor_get anchor_set review_complete);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
 use CWF::Common qw(find_git_root resolve_head_sha);
 
@@ -227,11 +227,11 @@ sub phase_files_problem {
          . scalar(@$found) . " in $dir$consequence\n";
 }
 
-# The next wf file is the next entry of expected_files, NOT the next letter of
+# The next wf file is the next entry of the phase set, NOT the next letter of
 # the alphabet: `hotfix` and `chore` have no c-, and none of the types is
 # gap-free. (Before Task 260 the examples given here were b-shaped; every type
 # now has b-, which changed this helper's BEHAVIOUR for legacy directories
-# without changing a line of its code — expected_files is keyed by task type
+# without changing a line of its code — the phase set is keyed by task type
 # alone, so it now expects a b- in bugfix/chore/hotfix dirs that predate it.)
 #
 # Returns a single scalar — undef when there is no successor. The signature is
@@ -248,20 +248,21 @@ sub next_wf_file {
     my ($task, $letter) = @_;
 
     # Live since Task 261: the v2.1 backend derives the phase set from the
-    # template symlinks and returns an EMPTY arrayref when that directory is
-    # missing, unreadable or holds no phase template — having warned. This
-    # guard is what turns that into a stated outcome here rather than a
-    # zero-length loop that records no anchor and says nothing. The anomaly
-    # it was reached for is one layer down and stays silent: an unrecognised
-    # task type resolves to the feature set without saying so, and surfaces
-    # here as a missing-file message that names the wrong cause. Recorded on
-    # the backlog; fixing it belongs where the fallback happens.
-    my $files = expected_files($task->{full_path}, $task->{type});
-    if (!ref $files || ref $files ne 'ARRAY' || !@$files) {
+    # template symlinks, and since Task 264 says so explicitly rather than
+    # handing back an empty list that a caller has to interpret. This guard is
+    # what turns that into a stated outcome here rather than a zero-length loop
+    # that records no anchor and says nothing. The anomaly it was reached for is
+    # one layer down and stays silent: an unrecognised task type resolves to the
+    # feature set without saying so, and surfaces here as a missing-file message
+    # that names the wrong cause. Recorded on the backlog; fixing it belongs
+    # where the fallback happens.
+    my $set = phase_set($task->{full_path}, $task->{type});
+    unless ($set->{determined}) {
         warn "$PROG: could not determine the phase set for task type "
            . "'$task->{type}'; no anchor recorded\n";
         return;
     }
+    my $files = $set->{files};
 
     my ($idx) = grep { $files->[$_] =~ /\A\Q$letter\E-/ } 0 .. $#$files;
     unless (defined $idx) {

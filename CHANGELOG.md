@@ -2,6 +2,53 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 264: stop an empty phase set reading as terminal
+
+### Status: Complete (2026-09-01)
+### Impact: "The phase set could not be determined" is now a value a caller can see, not an absence it has to infer. `CWF::SubtaskGate` **blocks** on it where it previously read the child as terminal and opened the parent's closure gate; eleven other consumers each state their own disposition; and a `PerlConventions` rule makes reaching a version backend without handling the case a validation failure. 25 non-workflow files changed (+1704/−185); suite 1657 → 1685 tests; `cwf-manage validate` OK.
+
+### What shipped
+- **`CWF::WorkflowFiles::phase_set_from_dir($templates_dir, $type)`** — the hinge, returning `{ determined => 0|1, files => [...] | undef }`. `determined => 1` never carries an empty list. `files => undef` rather than `[]` is deliberate: a consumer that ignores `determined` crashes loudly instead of iterating nothing, which is the exact failure mode being removed.
+- **Three thin wrappers** over it — `V21::phase_set`, `V20::phase_set`, and the `CWF::TaskState::expected_files` → **`phase_set`** rename — with the contract stated once, above the hinge, and pointed at from each. The v2.0 backend satisfies the contract without ever producing the undeterminable value, and returns a **copy** of its table's arrayref.
+- **The gate fails closed.** `_blocking_phases` returns `($undeterminable, @blocking)` out of band; `nonterminal_children` reports `percent => undef`; `format_blocked` prints the fact once, naming the type's template directory rather than the task directory.
+- **`PerlConventions::phase_set_contract`**, matched call-shaped against POD- and comment-stripped source, with an exemption list of exactly **two** files.
+- **`t/phase-set-consumers.t`** (new, ~420 lines): TC-16/19/20/21, covering two helpers that had never had a test.
+
+### The hinge landed one layer below where any reviewer proposed it
+Design review had converged on the `CWF::TaskState` seam. Putting it in `CWF::WorkflowFiles` instead resolved three lenses at once — no duplication across backends (improvements), no new settable path (security, preserving D4), and no way for the v2.0 path to drift from the contract (robustness). Going lower was cheaper than any of the proposals.
+
+### A requirement was withdrawn because execution disproved it
+FR9 held that a child directory typed `Bug_Fix` reaches `_blocking_phases` and dies on the producer's `[a-z]+` croak. It does not: the path runs through `resolve_num` (`.cwf/lib/CWF/TaskPath.pm:148`), which re-matches with `([a-z]+)` and returns `undef`, so `find_children` never builds such a child. The claim was argued from two patterns that genuinely disagree — and carried through design, implementation planning, testing planning and five reviewers per round — because the third pattern *on the path between them* was never read. A five-line probe ended it. The `eval` stays (nothing in the contract may die), TC-18 was rewritten to pin the real boundary, and the defect the premise was groping toward — such a directory is **invisible** to the gate, neither blocking nor reported — is backlogged rather than absorbed.
+
+The transferable form: establishing that A and B disagree does not establish that a value travels from A to B.
+
+### "Literal croak texts are safe verbatim" secured half of what it claimed
+The texts are literal and that was checked. What was not is that `carp`/`croak` emit Carp's *rendering* of a message: under `PERL5OPT=-MCarp=verbose`, `croak` produces a longmess carrying each frame's **arguments** — the templates directory and the offending type. The invariant was a property of Carp's mode as much as of the text. The first fix, `local $Carp::Verbose = 0` immediately before the `carp`, reads correctly and does nothing, because the contamination happens at the `croak` one frame down; the scope belongs around the `eval`. A new test caught the bad fix.
+
+### The exemption list was wrong in both directions
+Two of the four planned exemptions were dead — the POD stripper already handles them. A fifth that seemed load-bearing (`PerlConventions.pm` matching its own message strings) was self-inflicted by two characters: dropping the parentheses from the violation literals removed the need entirely. Reasoning about which files "define and export" the symbol produced the wrong answer twice; running the validator against the real tree, then being asked *why* each exemption existed, produced the right one.
+
+### Eight call sites became twelve
+The plan's survey followed the gate's dependency chain and missed four helpers that reach a version backend directly, two of which had no test at all. The `phase_set_contract` rule is a mechanical enumeration of exactly what that survey was doing by hand — writing the guard before the survey, rather than after it, would have made the step a checklist rather than a search.
+
+### Every substantive testing-phase finding was against the new test file
+Which is the right place for them in a phase whose subject is assertions that cannot tell "did the right thing" from "never ran". Both reviewers independently found: a discarded `git init` status (a failed init leaves the fixture a plain directory and every later git call falls through to upward repository discovery); `PERL5OPT` **replaced** rather than appended, dropping the suite's ambient `-CDSLA` so each case differed from its own control by two variables; and `slurp` returning `''` on a failed open, which satisfies all six `unlike` assertions in the file. Also fixed: a bare `$? >> 8` reporting a signal death as success, three `open`s missing the encoding layer their five siblings carry, and five unchecked closes — the shim's being the one that matters, since a truncated shim still loads and its `INIT` override silently does not exist.
+
+TC-16's negative control asserted only an *absence*, over a fixture the file itself documents as bailing early — so any early exit satisfied it, including the exact one the positive case had already been corrected for. It now asserts what the run positively did.
+
+### Coverage is claimed, not measured
+C1–C5 and all twelve dispositions are asserted **by inspection**. The first draft declined `Devel::Cover` on the core-only rule; that reasoning was wrong and best-practice review said so — the rule governs what *shipped* code may `use`, and `cover -test` adds no `use` line. The tool is not installed here. In a phase about vacuous passes, that is the weakest warrant in the record and is named as such rather than glossed.
+
+### Estimate variance
+0.5–1 day estimated, one day actual — on the upper bound. Accurate because the estimate reasoned about the contract's reach rather than the diff's size; the hinge is roughly fifteen lines and would have predicted an hour.
+
+### Retired Backlog Items
+#### An empty expected_files set reads as 'terminal' and disarms the subtask gate
+
+Closed by this task, via the entry's own option 1 — a distinct unusable-set signal that consumers treat as blocking — extended on the owner's instruction to **all** consumers rather than the gate alone. All three named triggers (template directory missing, unreadable, holding no phase entry) are exercised and each blocks the parent with a message naming the cause. The entry's general property is the one tested: an undeterminable phase set must not read as terminal.
+
+Two related conditions are **not** closed and remain open: `state_done` still answers a confident `0` for an undeterminable set (requirements pinned it for this task), and a malformed subtask type is invisible to the gate one layer above it.
+
 ## Task 263: normalise the copier's phase filter and enforce one entry per phase letter
 
 ### Status: Complete (2026-08-31)

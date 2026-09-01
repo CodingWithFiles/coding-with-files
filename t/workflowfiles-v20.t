@@ -52,4 +52,18 @@ subtest 'get_workflow_files() - all supported task types return non-empty' => su
     }
 };
 
+# AC3: v2.0 reads a literal, so no undeterminable condition can arise. Asserted
+# rather than assumed, so a later edit that introduces an empty return is caught
+# here rather than at a consumer reading it as "this task is terminal".
+subtest 'phase_set() - v2.0 never reports undeterminable' => sub {
+    plan tests => 3 * 6;
+
+    for my $type (qw(feature bugfix hotfix chore discovery nonexistent)) {
+        my $set = CWF::WorkflowFiles::V20::phase_set($type);
+        is($set->{determined}, 1, "$type is determined");
+        is(ref($set->{files}), 'ARRAY', "$type carries an arrayref");
+        ok(scalar @{ $set->{files} } > 0, "$type carries a non-empty set");
+    }
+};
+
 done_testing();

@@ -129,7 +129,7 @@ use Errno ();
 use Encode qw(encode_utf8);
 use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent);
 use CWF::TaskPath qw(parse_branch resolve_num);
-use CWF::TaskState qw(expected_files anchor_get);
+use CWF::TaskState qw(phase_set anchor_get);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 
 check_perl5opt();
@@ -768,11 +768,20 @@ sub capture_git_soft {
     return $? == 0 ? ($out, 1) : ('', 0);
 }
 
+# The phase set as a plain ordered list, or undef when it could not be
+# determined. Five sites in this file ask the same question and take the same
+# disposition — return nothing, which widens the changeset — so the disposition
+# lives here once rather than as five copies of the same three lines.
+sub phase_files {
+    my $set = phase_set(@_);
+    return $set->{determined} ? $set->{files} : undef;
+}
+
 # ---------------------------------------------------------------------------
 # The wf file --wf-step names, repo-relative. Half of the floor, and the file
 # the recorded anchor is read from.
 #
-# Letter ordering IS the array index — expected_files returns the a..j list in
+# Letter ordering IS the array index — the phase set is the a..j list in
 # order, so there is no second step->letter map to drift out of step with
 # %WF_STEP. Returns undef when the task directory is unresolvable or the task
 # TYPE does not have this phase (`rollout` on a bugfix): both leave the floor
@@ -782,8 +791,7 @@ sub resolve_wf_step_file {
     my ($abs_dir, $rel_dir, $type, $step) = @_;
     return undef unless defined $rel_dir;
 
-    my $files = expected_files($abs_dir, $type);
-    return undef unless ref $files eq 'ARRAY' && @$files;
+    my $files = phase_files($abs_dir, $type) or return undef;
 
     my ($name) = grep { /\A[a-j]-\Q$step\E\.md\z/ } @$files;
     return undef unless defined $name;
@@ -888,14 +896,13 @@ sub resolve_anchor_recorded {
 }
 
 # This task's wf files lettered at or after $wf_step_file, repo-relative.
-# Derived from the same ordered expected_files list the rest of this helper
+# Derived from the same ordered phase set the rest of this helper
 # uses, so there is no second ordering to drift out of step.
 sub later_or_current_wf_files {
     my ($wf_step_file) = @_;
     return () unless defined $wf_step_file && $wf_step_file =~ m{\A(.*)/([^/]+)\z};
     my ($dir, $name) = ($1, $2);
-    my $files = expected_files($task_dir, $task_info->{type});
-    return () unless ref $files eq 'ARRAY' && @$files;
+    my $files = phase_files($task_dir, $task_info->{type}) or return ();
     my ($idx) = grep { $files->[$_] eq $name } 0 .. $#$files;
     return () unless defined $idx;
     return map { "$dir/$_" } @{$files}[$idx .. $#$files];
@@ -908,8 +915,7 @@ sub earlier_wf_files {
     my ($wf_step_file) = @_;
     return () unless defined $wf_step_file && $wf_step_file =~ m{\A(.*)/([^/]+)\z};
     my ($dir, $name) = ($1, $2);
-    my $files = expected_files($task_dir, $task_info->{type});
-    return () unless ref $files eq 'ARRAY' && @$files;
+    my $files = phase_files($task_dir, $task_info->{type}) or return ();
     my ($idx) = grep { $files->[$_] eq $name } 0 .. $#$files;
     return () unless defined $idx && $idx > 0;
     return map { "$dir/$_" } @{$files}[0 .. $idx - 1];
@@ -1019,8 +1025,7 @@ sub derived_stub_rules {
     my ($rel_dir, $type, $step, $untracked) = @_;
     return () unless defined $rel_dir;
 
-    my $files = expected_files($task_dir, $type);
-    return () unless ref $files eq 'ARRAY' && @$files;
+    my $files = phase_files($task_dir, $type) or return ();
 
     my ($idx) = grep { $files->[$_] =~ /\A[a-j]-\Q$step\E\.md\z/ } 0 .. $#$files;
     return () unless defined $idx && $idx < $#$files;
@@ -1079,8 +1084,7 @@ sub collect_prior_verdicts {
     my ($abs_dir, $rel_dir, $type, $step) = @_;
     return () unless defined $rel_dir;
 
-    my $files = expected_files($abs_dir, $type);
-    return () unless ref $files eq 'ARRAY' && @$files;
+    my $files = phase_files($abs_dir, $type) or return ();
     my ($idx) = grep { $files->[$_] =~ /\A[a-j]-\Q$step\E\.md\z/ } 0 .. $#$files;
     return () unless defined $idx && $idx > 0;
 

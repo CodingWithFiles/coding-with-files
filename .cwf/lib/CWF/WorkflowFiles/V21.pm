@@ -45,6 +45,8 @@ use Cwd ();
 use File::Basename ();
 use CWF::WorkflowFiles ();
 
+# phase_set is deliberately absent: every caller is fully qualified, and this
+# module's own convention is `use CWF::WorkflowFiles ()`, importing nothing.
 our @EXPORT_OK = qw(get_workflow_files supported_types);
 
 # Resolved from THIS module's directory (.cwf/lib/CWF/WorkflowFiles/ -> ../../../
@@ -86,6 +88,33 @@ sub get_workflow_files {
     my @names = CWF::WorkflowFiles::template_phase_entries(
         $TEMPLATES_DIR, $task_type);
     return \@names;
+}
+
+=head2 phase_set($task_type)
+
+Get the phase set for a task type as a determinability-carrying hashref.
+
+Prefer this over C<get_workflow_files>, which cannot distinguish "no phases"
+from "could not tell".
+
+Parameters:
+  $task_type - Task type (feature, bugfix, hotfix, chore, discovery)
+
+Returns:
+  { determined => 1, files => [ ordered a..j names, never empty ] }
+  { determined => 0, files => undef }
+
+Never dies. The full condition space (C1-C5) and the reasoning behind the two
+shapes are in the contract block above C<phase_set_from_dir> in
+F<.cwf/lib/CWF/WorkflowFiles.pm> — a source comment, not POD, because that
+module is comment-documented throughout.
+
+=cut
+
+sub phase_set {
+    my ($task_type) = @_;
+
+    return CWF::WorkflowFiles::phase_set_from_dir($TEMPLATES_DIR, $task_type);
 }
 
 =head2 supported_types()

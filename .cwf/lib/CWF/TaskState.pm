@@ -19,7 +19,7 @@ our @EXPORT_OK = qw(
     status_set
     status_is_valid
     status_is_terminal
-    expected_files
+    phase_set
     anchor_get
     anchor_set
     reviewers_launched_get
@@ -132,6 +132,7 @@ Cliff function implements: "The closer a task is to complete, the more we
 want to complete it" with linear ramp and cliff at 100%.
 
 Rules:
+- Nothing to assess → undef (UNKNOWN, distinct from the 0 cliff below)
 - 100% complete → 0 (CLIFF: no work left)
 - Fresh (0%, no active work) → 10 (baseline)
 - Dormant (started but no active) → completion * 0.3 (dampened)
@@ -149,8 +150,28 @@ sub state_achievable {
     my $completion = state_done($task_dir);
 
     # Step 2: Analyze statuses
+    #
+    # undef, NOT 0. Zero is this function's CLIFF value — "complete, no work
+    # left" — so returning it here scored a task with nothing to assess
+    # identically to a finished one, and inference ranked it last for the same
+    # reason it ranks a finished task last. That is the conflation this module's
+    # phase_set contract exists to remove, one layer out from the gate. undef
+    # means unknown, and every caller is expected to treat it as such.
+    #
+    # SCOPE, stated because the guard is wider than the case that motivated it:
+    # an empty @statuses covers three conditions — the phase set could not be
+    # determined, the set is fine but no expected file is on disk yet, and every
+    # status parsed as Unknown. All three are "nothing to assess", which is the
+    # one thing this return says; none of them is "finished". Telling them apart
+    # needs `determined` carried out of _get_all_statuses, which is the
+    # aggregation refactor's subject, not this task's. Recorded in BACKLOG.md.
+    #
+    # `return undef`, not bare `return`: this function's answer is a VALUE, and
+    # a bare return would yield the empty list in list context — zero values
+    # where the caller asked for one. perl-best-practices §124 addresses failure
+    # signalling; "unknown" here is an answer, and it must be exactly one.
     my @statuses = _get_all_statuses($task_dir);
-    return 0 unless @statuses;
+    return undef unless @statuses;
 
     my $active_count = grep { _is_active_work($_) } @statuses;
 
@@ -290,11 +311,22 @@ sub status_is_terminal {
     return ($status eq 'Finished' || $status eq 'Cancelled' || $status eq 'Skipped') ? 1 : 0;
 }
 
-=head2 expected_files($task_dir, $task_type)
+=head2 phase_set($task_dir, $task_type)
 
-Returns an arrayref of the workflow filenames C<$task_dir> is expected to hold,
-detecting v2.1 by the presence of C<f-implementation-exec.md> and falling back to
-v2.0 otherwise.
+Returns the phase set C<$task_dir> is expected to hold, detecting v2.1 by the
+presence of C<f-implementation-exec.md> and falling back to v2.0 otherwise.
+
+Returns:
+
+  { determined => 1, files => [ ordered a..j names, never empty ] }
+  { determined => 0, files => undef }
+
+Never dies. The full condition space (C1-C5) and the reasoning behind the two
+shapes are in the contract block above C<phase_set_from_dir> in
+F<.cwf/lib/CWF/WorkflowFiles.pm> — a source comment, not POD, because that
+module is comment-documented throughout. This function adds only the version
+dispatch; C<$task_dir> is read for that detection alone and plays no part in
+deriving the set, which is a function of type.
 
 Single source of truth for "which files should be here". Callers that measure a
 task's completeness must agree with C<state_done> on the expected set, so they
@@ -303,14 +335,18 @@ share this detection rather than re-deriving it.
 Deliberately not C<CWF::TaskPath::detect_format>, whose file-based rule is broader
 (it also accepts C<e-testing-plan.md>) and would disagree with the aggregation here.
 
+Replaced C<expected_files>, which returned a bare arrayref and so could not tell
+an empty phase set from one that could not be determined. C<CWF::SubtaskGate> read
+the first as "this child is terminal", which opened the gate on the second.
+
 =cut
 
-sub expected_files {
+sub phase_set {
     my ($task_dir, $task_type) = @_;
 
     return -f "$task_dir/f-implementation-exec.md"
-        ? CWF::WorkflowFiles::V21::get_workflow_files($task_type)
-        : CWF::WorkflowFiles::V20::get_workflow_files($task_type);
+        ? CWF::WorkflowFiles::V21::phase_set($task_type)
+        : CWF::WorkflowFiles::V20::phase_set($task_type);
 }
 
 =head2 anchor_get($file_path)
@@ -924,13 +960,13 @@ sub _get_all_statuses {
     my ($task_type) = $dir_name =~ /^[0-9.]+-([a-z]+)-/;
     $task_type ||= 'feature';  # Default
 
-    my $workflow_files = expected_files($task_dir, $task_type);
+    my $set = phase_set($task_dir, $task_type);
 
-    return () unless $workflow_files && @$workflow_files;
+    return () unless $set->{determined};
 
     # Extract statuses from existing files
     my @statuses;
-    for my $file_name (@$workflow_files) {
+    for my $file_name (@{ $set->{files} }) {
         my $file_path = "$task_dir/$file_name";
         next unless -f $file_path;
 

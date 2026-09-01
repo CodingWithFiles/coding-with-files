@@ -103,6 +103,47 @@ sub get_workflow_files {
     return $WORKFLOW_FILES{$task_type} || $WORKFLOW_FILES{feature};
 }
 
+=head2 phase_set($task_type)
+
+Get the phase set for a task type as a determinability-carrying hashref, so
+v2.0 and v2.1 answer the same question in the same shape.
+
+v2.0 reads a literal rather than a directory, so none of the undeterminable
+conditions can arise here and this always reports determined.
+
+The emptiness test is nevertheless written out rather than asserting
+C<determined =E<gt> 1> unconditionally: the invariant that a determined set is
+never empty should be structural in both producers, not structural in one and
+argued in the other.
+
+Parameters:
+  $task_type - Task type (feature, bugfix, hotfix, chore, discovery)
+
+Returns:
+  { determined => 1, files => [ ordered names, never empty ] }
+  { determined => 0, files => undef }   (unreachable here, see above)
+
+Never dies. The full condition space (C1-C5) and the reasoning behind the two
+shapes are in the contract block above C<phase_set_from_dir> in
+F<.cwf/lib/CWF/WorkflowFiles.pm> - a source comment, not POD, because that
+module is comment-documented throughout.
+
+=cut
+
+sub phase_set {
+    my ($task_type) = @_;
+
+    # A COPY, not the table. get_workflow_files hands back %WORKFLOW_FILES's own
+    # arrayref, and V21's equivalent documents "a fresh arrayref per call" - so
+    # without this the same contract returns an aliased package global on one
+    # branch and a private list on the other. No consumer mutates it today; the
+    # point is that none can start to and quietly edit the table.
+    my $files = get_workflow_files($task_type);
+
+    return ($files && @$files) ? { determined => 1, files => [ @$files ] }
+                               : { determined => 0, files => undef };
+}
+
 1;
 
 __END__

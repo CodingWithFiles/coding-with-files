@@ -331,4 +331,92 @@ subtest 'TC-U8: non-Perl files are ignored' => sub {
     is(scalar @v, 0, 'plain-text files are not Perl and are skipped');
 };
 
+#==============================================================================
+# Phase-set contract (Task 264)
+#
+# A source-matching rule's failure mode is silently never matching, which passes
+# a clean tree whether or not it works. So the POSITIVE case is planted, and the
+# comment-only negative is what proves the match is call-shaped rather than a
+# name grep.
+#==============================================================================
+
+subtest 'TC-P1: a direct get_workflow_files call is a violation' => sub {
+    plan tests => 3;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/lib/CWF/P1.pm', <<'PERL');
+package CWF::P1;
+use strict;
+use warnings;
+use utf8;
+sub go {
+    my $files = CWF::WorkflowFiles::V21::get_workflow_files('feature');
+    return scalar @$files;
+}
+1;
+PERL
+    my @v = validate($root);
+    is(scalar @v, 1, 'exactly one violation');
+    is($v[0]{field}, 'phase_set_contract', 'violation field = phase_set_contract');
+    is($v[0]{expected}, 'a phase_set call', 'the remediation names the replacement');
+};
+
+subtest 'TC-P2: the exempt files do not fire' => sub {
+    my @exempt = sort keys %CWF::Validate::PerlConventions::PHASE_SET_EXEMPT;
+    plan tests => scalar @exempt;
+
+    for my $rel (@exempt) {
+        my $root = fresh_root();
+        write_fixture($root, $rel, <<'PERL');
+package CWF::Exempt;
+use strict;
+use warnings;
+use utf8;
+sub go { return CWF::WorkflowFiles::V20::get_workflow_files('feature') }
+1;
+PERL
+        my @v = grep { $_->{field} eq 'phase_set_contract' } validate($root);
+        is(scalar @v, 0, "$rel is exempt");
+    }
+};
+
+subtest 'TC-P3: a mention in a comment or POD is not a call' => sub {
+    plan tests => 1;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/lib/CWF/P3.pm', <<'PERL');
+package CWF::P3;
+use strict;
+use warnings;
+use utf8;
+
+=head1 NAME
+
+Replaces get_workflow_files($type) with the phase-set contract.
+
+=cut
+
+# Historically this called get_workflow_files($type) directly.
+sub go { return 1 }
+1;
+PERL
+    my @v = grep { $_->{field} eq 'phase_set_contract' } validate($root);
+    is(scalar @v, 0, 'neither the POD nor the comment satisfies the rule');
+};
+
+subtest 'TC-P4: a sub definition and an export entry are not calls' => sub {
+    plan tests => 1;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/lib/CWF/P4.pm', <<'PERL');
+package CWF::P4;
+use strict;
+use warnings;
+use utf8;
+use Exporter 'import';
+our @EXPORT_OK = qw(get_workflow_files);
+sub get_workflow_files { return [] }
+1;
+PERL
+    my @v = grep { $_->{field} eq 'phase_set_contract' } validate($root);
+    is(scalar @v, 0, 'defining and exporting the function is not calling it');
+};
+
 done_testing();
