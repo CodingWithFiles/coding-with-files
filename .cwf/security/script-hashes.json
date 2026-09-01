@@ -101,7 +101,7 @@
     "alignment-abstraction-central-template-pool" : {
       "path" : ".cwf/docs/abstractions/central-template-pool.md",
       "permissions" : "0444",
-      "sha256" : "910614748d4f1523c05bd7d7b27036f787ac527cd9256499032b825ddc45a76b"
+      "sha256" : "ab5d43307d2569bb3b5beba342e87178e0482c872f583a4c728fa85abc269d2c"
     },
     "alignment-abstraction-decimal-hierarchical-numbering" : {
       "path" : ".cwf/docs/abstractions/decimal-hierarchical-numbering.md",
@@ -161,7 +161,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0444",
-      "sha256" : "1178109ceab6068431478f5830f27f8cca10b558f60832e7983a23b3abde53f2"
+      "sha256" : "e852c75f0ae6f6068c3264bc6b0a4f3bb3f00edbde59869f1d6b66e777f55e0c"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -209,7 +209,7 @@
     },
     "CWF::SubtaskGate" : {
       "path" : ".cwf/lib/CWF/SubtaskGate.pm",
-      "sha256" : "e049583df8715f67c7fdc6117767ddc1e597c60c4c53510fa5bdd8eed5b0330b"
+      "sha256" : "2a6436429979cc1b3f1c42b13bf0dc6a2000d78c8c018827cc3849c197fbafd3"
     },
     "CWF::TaskContextInference" : {
       "path" : ".cwf/lib/CWF/TaskContextInference.pm",
@@ -221,7 +221,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "82b15bc29fcabd1aeb5866ec27c7ed72258e4fcaada53cca97f4c8f326506017"
+      "sha256" : "b7b87e611acbd90a8318cada227ad459489757160e14917950acf8af1d868148"
     },
     "CWF::TemplateCopier::Core" : {
       "path" : ".cwf/lib/CWF/TemplateCopier/Core.pm",
@@ -257,7 +257,7 @@
     },
     "CWF::Validate::PerlConventions" : {
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
-      "sha256" : "f1984bec5c12748a08a4abf9ff061f7c949d83b01bc9ca8edeb10693f510344b"
+      "sha256" : "905668c21e69deec3f101956bd85af541ebeb6af27b317eb652aa51b4da1c50f"
     },
     "CWF::Validate::SectionRefs" : {
       "path" : ".cwf/lib/CWF/Validate/SectionRefs.pm",
@@ -289,15 +289,15 @@
     },
     "CWF::WorkflowFiles" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles.pm",
-      "sha256" : "8f7282845db98b0c398a6cc6abd1878bbe752c4d249768a189263bb0cecddfd4"
+      "sha256" : "3431172c9a0f06ff8815c4bca824efa034df17976fe59f51a69afceb91f1b6d3"
     },
     "CWF::WorkflowFiles::V20" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles/V20.pm",
-      "sha256" : "31a10cf3b60422a15b63d2ae3d1bad08be7f8cdf6029bf1ec3416c3e1f7755bd"
+      "sha256" : "e4342c391191e378df71082a25997750fd67629233fb811573447e2c66777ece"
     },
     "CWF::WorkflowFiles::V21" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles/V21.pm",
-      "sha256" : "d6b9368a60f440f692c959cfc4bee9dea92e6135139546716a2b0a93ee3a208d"
+      "sha256" : "93dadb4fa39cca9c41db157c264a415e588fc4ecfaf3ae575d23d8b8e0edaacf"
     }
   },
   "scripts" : {
@@ -334,7 +334,7 @@
     "context-inheritance-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/context-inheritance-v2.1",
       "permissions" : "0700",
-      "sha256" : "47c073e1f7a29fced6805b384af1c650b7919d781a44f83433e5965f250cc8f8"
+      "sha256" : "0877d707f63fdc759b8d0db2048296ceaf3f092235a390584c6bd632903a8eb4"
     },
     "context-manager" : {
       "path" : ".cwf/scripts/command-helpers/context-manager",
@@ -379,7 +379,7 @@
     "cwf-checkpoint-commit" : {
       "path" : ".cwf/scripts/command-helpers/cwf-checkpoint-commit",
       "permissions" : "0700",
-      "sha256" : "e4ad8660ebda7c0bfd5e7096130156252bf34eb4b919c9924581ec9d30a40207"
+      "sha256" : "95450916894f97a721bef1bab9d02039e6de242ed9989ac7401b943c0177d183"
     },
     "cwf-record-reviewers" : {
       "path" : ".cwf/scripts/command-helpers/cwf-record-reviewers",
@@ -444,7 +444,7 @@
     "status-aggregator-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/status-aggregator-v2.1",
       "permissions" : "0700",
-      "sha256" : "e57dce296bb828db51b354db4556e3f852e17cda9bd6e7eb0ca82e80fca8349e"
+      "sha256" : "7be8b161a070a29e43bc962385f3938977c51ac3f6478bdfcbf3bac82628afe4"
     },
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",
@@ -524,7 +524,7 @@
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",
       "permissions" : "0500",
-      "sha256" : "b4fdaf76aa5e6215a682e3eb579b1c758e57126fb5ba9218e371b25dce6a93a2"
+      "sha256" : "99acfa7c651aed15601cf6b63e666b652b72019a17e7c1976f6dfa584be9c317"
     },
     "security-review-classify" : {
       "path" : ".cwf/scripts/command-helpers/security-review-classify",
@@ -534,7 +534,7 @@
     "template-copier-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/template-copier-v2.1",
       "permissions" : "0700",
-      "sha256" : "72088cef0326d19a4c3fa9881df655bf4f8541616243d13f24cddb2e228ec285"
+      "sha256" : "e664c0682729cd5c452deb00b7e820fabffa2a580a50f8de4ce13b80f326a9af"
     },
     "userpromptsubmit-context-inject" : {
       "path" : ".cwf/scripts/hooks/userpromptsubmit-context-inject",

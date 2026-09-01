@@ -34,6 +34,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [section citation](#section-citation)
 - [skill](#skill)
 - [slug](#slug)
+- [phase set](#phase-set)
 - [plugin](#plugin)
 - [preserved report](#preserved-report)
 - [provenance](#provenance)
@@ -531,6 +532,32 @@ what its granted `Bash` may do. An agent with no `Bash` grant at all is a
 different case, and for both, `Read`/`Grep` are the primary and correct path
 rather than a degraded fallback. See
 [Tiers 3](../conventions/subagent-tool-selection.md#tiers-35-under-a-bounded-bash).
+
+## phase set
+
+The ordered set of lettered [wf](#wf) step files a task of a given type is
+expected to hold — `a-task-plan.md`, `b-requirements-plan.md`, and so on. It is a
+function of **task type alone**, derived from the symlinks in
+`.cwf/templates/<type>/` and nowhere else, so two tasks of the same type have the
+same phase set whatever either directory currently contains.
+
+It is read through `phase_set` (`CWF::TaskState`, and the two version backends),
+never through `get_workflow_files`, which returns a bare list and so cannot
+distinguish an empty set from one that could not be derived. `phase_set` answers
+with `determined` alongside the files; when `determined` is false the set is
+**undeterminable** — the template directory is missing, unreadable, or holds no
+phase template.
+
+**Undeterminable is not empty**, and the distinction is load-bearing rather than
+pedantic: an empty phase set reads as "this task is terminal" to
+`CWF::SubtaskGate`, so conflating the two opened the closure gate on exactly the
+tasks nobody could assess. Consumers report "could not assess" rather than a
+confident zero; `CWF::Validate::PerlConventions` enforces the boundary.
+
+**See**: [wf](#wf), and `.cwf/docs/abstractions/central-template-pool.md` for the
+contract and its condition space.
+
+---
 
 ## permit
 

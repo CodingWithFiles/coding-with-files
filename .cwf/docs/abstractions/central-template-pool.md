@@ -2,8 +2,15 @@
 
 ## Index Entry
 - **Summary**: One pool of workflow-file templates, with each task type selecting its subset by symlink, so a template's text exists in exactly one file.
-- **Applies-to**: .cwf/templates/**
-- **Applies-when**: a change adds, removes or edits a workflow-file template, or alters which files a task type receives.
+- **Applies-when**: a change adds, removes or edits a workflow-file template; alters which files a task type receives; or reads, passes on or acts on a task's phase set — this file carries the `phase_set` contract, and its consumers live under `.cwf/lib/` and `.cwf/scripts/`, not under `.cwf/templates/`.
+
+`Applies-to` is deliberately **omitted**. It read `.cwf/templates/**`, which
+stopped describing this file when the phase-set contract moved into it: a change
+adding a twelfth consumer under `.cwf/lib/` was filtered out and never shown the
+contract it had to honour. Per `alignment-review.md`, a glob must be a superset
+of every file in which the convention could be violated, and where none can be
+stated the field is omitted rather than narrowed — "a narrow-but-plausible glob
+hides the convention silently and permanently".
 
 ## What it is
 
@@ -69,9 +76,34 @@ symlinks and changing a phase's wording costs one edit rather than five.
   phase set reads as "terminal" to `CWF::SubtaskGate` and would open the gate
   it is meant to hold.
 
+  **That last clause was the leak, and Task 264 closed it.** "An empty phase set
+  reads as terminal" was true of every consumer, not just of a collision: a
+  missing template directory, an unreadable one, and one holding no phase entry
+  all produced the same empty arrayref, and `_blocking_phases` found nothing to
+  block on and let the parent through. The enumerator was answering "I could not
+  tell" in the same value it used for "there is nothing here".
+
+  The set is now read through `phase_set`, which returns
+  `{ determined => 0|1, files => ... }`. `determined => 1` never carries an
+  empty list — the two are the same fact — and `files` is `undef` rather than
+  `[]` when undeterminable, so a consumer that dereferences without checking
+  crashes instead of quietly reading "no phases". The contract, including the
+  full C1–C5 condition space, is stated once above
+  `CWF::WorkflowFiles::phase_set_from_dir`; the three `phase_set` wrappers point
+  at it rather than restating it.
+
+  `CWF::Validate::PerlConventions` enforces the boundary: a file under the scan
+  roots that *calls* `get_workflow_files` is a violation; the exemptions and
+  their reasons are in `%PHASE_SET_EXEMPT` and are not counted here, because a
+  count restated away from the list goes stale the first time one is added.
+  Without it the three consumers that reach a version backend
+  directly — `status-aggregator-v2.1`, `context-inheritance-v2.1` and
+  `CWF::Validate::TemplateRefs` — have no guard at all, since they never pass
+  through `CWF::TaskState` where the export list would catch them.
+
 - **A refusal is transient; what it costs the task is permanent.** The warning is
   printed once, at creation. The refused phase is still counted by
-  `template_phase_entries`, so `CWF::TaskState::expected_files` and
+  `template_phase_entries`, so `CWF::TaskState::phase_set` and
   `status-aggregator-v2.1` report that task as missing a phase file for the rest
   of its life, with no record of why. `copy_templates` also computes
   `nextAction` from the already-filtered queue, so refusing `c-` makes the b-file

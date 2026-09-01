@@ -796,12 +796,12 @@ sub run_checkpoint {
     return ($rc, $err);
 }
 
-subtest 'TC1: the next file comes from expected_files, not the alphabet' => sub {
+subtest 'TC1: the next file comes from the phase set, not the alphabet' => sub {
     plan tests => 4;
 
     # Retargeted from `bugfix` at Task 260, when every type gained a b-.
     # `chore` still has no c-, so this keeps testing what it always tested: the
-    # successor comes from expected_files, not from the next letter.
+    # successor comes from the phase set, not from the next letter.
     my ($repo, $task_dir, $files) = make_repo(
         type => 'chore',
         body_for => sub { $_[0] =~ /\Aa-/ ? plan_block('requirements', state => {%ALL_CLEAN}) : '' },

@@ -9356,73 +9356,6 @@ created task does not contain it. Note the harness constraint Task 262 hit —
 `use lib "$FindBin::Bin/../../lib"` makes the tree the script sits in authoritative, so the
 fixture must be planted in the *copied* tree and the *copied* helper invoked.
 
-## Task: An empty expected_files set reads as 'terminal' and disarms the subtask gate
-
-### Task-Type: bugfix
-### Priority: High
-### Status: Follow-up from Task 263 requirements plan review
-### Identified in: Task 263 requirements plan review (security lens; corroborated by robustness and improvements)
-
-## Problem
-
-`CWF::SubtaskGate::_blocking_phases` (`.cwf/lib/CWF/SubtaskGate.pm:180`) iterates the
-expected phase set, and the comment immediately above it
-(`.cwf/lib/CWF/SubtaskGate.pm:175`) states the reading explicitly:
-
-> Empty list means the child is terminal.
-
-So an **empty** `expected_files` does not merely produce a weak gate — it produces *no*
-gate. Every subtask of that type becomes vacuously terminal and the parent's closure
-gate opens. `CWF::TaskState::state_done` (`.cwf/lib/CWF/TaskState.pm:927`) aggregates
-over the same set and degrades the same way, as does
-`.cwf/scripts/command-helpers/cwf-checkpoint-commit:259`.
-
-The chain is `CWF::WorkflowFiles::template_phase_entries` →
-`CWF::WorkflowFiles::V21::get_workflow_files` (`.cwf/lib/CWF/WorkflowFiles/V21.pm:83`) →
-`CWF::TaskState::expected_files` (`.cwf/lib/CWF/TaskState.pm:308`) → the gate.
-
-`template_phase_entries` returns an empty list on **three** existing environment
-conditions, each of which therefore silently disarms the gate:
-
-1. the type's template directory is missing;
-2. it is unreadable (`opendir` fails);
-3. it holds no entry matching `phase_entry_name`.
-
-Each `carp`s — but a `carp` on stderr is not a gate, and the warned-set (`%_warned_dirs`)
-fires **once per process**, so a long-running consumer sees it at most once.
-
-## Why this is not Task 263
-
-Task 263's first-draft FR5 would have added a **fourth** empty-list trigger (a duplicate
-phase letter). Plan review caught it and FR5 was changed to `carp` and return the full
-set, so 263 adds no new exposure. But the three pre-existing triggers are untouched by
-that change, and they are the actual defect: the failure mode predates 263 and is wider
-than it.
-
-## Fix
-
-Distinguish "no phases expected" from "the phase set could not be determined". An
-unusable phase set must not be representable as the same value as a legitimately empty
-one. Options, in rough order of preference:
-
-1. Have `expected_files` return a distinct unusable-set signal (undef, or an error
-   object) that `_blocking_phases` and `state_done` treat as **blocking**, not terminal.
-2. Have the gate refuse to declare a child terminal on an empty set unless the task type
-   is known to have no phases — which, given every shipped type has a–j entries, is
-   never.
-
-Whichever is chosen, the property to test is stated the general way: **an empty
-`expected_files` must not read as terminal**, not "a duplicate letter must not".
-
-## Notes
-
-- Found by the security lens during Task 263's requirements plan review, and
-  corroborated independently by the robustness and improvements lenses. Preserved
-  reports:
-  `implementation-guide/263-hotfix-normalise-copier-phase-filter-unique-letters/plan-reviews/requirements/3e51de8053ff/security.md`
-- Recorded here per Task 263 AC-D rather than fixed in that hotfix: changing the
-  subtask-gate contract is not a template-copier change and deserves its own test plan.
-
 ## Task: One phase-letter definition, four independent inverse derivations
 
 ### Task-Type: chore
@@ -9450,34 +9383,6 @@ them through one helper. What is worth deciding is narrower: whether the
 Raised by the misalignment reviewer during Task 263's implementation-exec
 review; recorded rather than folded in because it crosses a hook/module
 boundary that a hotfix should not widen into.
-
-## Task: A stray template-directory entry warns on every task creation, forever
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 263 implementation-exec review
-
-Task 263 removed the v2.1 copier's `/\.template$/` prefilter, so every entry in
-`.cwf/templates/<type>/` is now classified and a non-phase-template entry earns
-one `[CWF] WARNING:` refusal line. OD-7 accepted the resulting noise on the
-basis that "the shipped trees contain no dotfiles, so day-one noise is zero".
-
-That is true of this repository and not of the installed population. A
-`.DS_Store` dropped into a type directory by macOS Finder — or an editor swap
-file, or a `README` a user added — produces a refusal line on **every**
-`/cwf-new-task`, indefinitely. The copier is a fresh process per invocation, so
-it has no equivalent of `CWF::WorkflowFiles`'s `%_warned_dirs`, whose own
-comment names this exact failure: "how a real signal gets learned as noise".
-
-The direction is fail-noisy rather than fail-unsafe, and OD-7 is a recorded
-owner decision — so this is not a request to reverse it. What needs deciding is
-whether a persistent, unsuppressable per-invocation warning is the right
-long-run shape for an entry the operator may have deliberately placed, or
-whether the copier should distinguish "not a phase template" from "damaged
-phase template". Note that AC-C verified "no new stderr" only against a tree
-the claim is trivially true of.
-
-Raised by the robustness reviewer during Task 263's implementation-exec review.
 
 ## Task: A die in any validator silences the whole cwf-manage report
 
@@ -9516,3 +9421,176 @@ than an aborted report. That is strictly better than protecting one call site,
 because it protects the report against every validator, present and future.
 
 Raised by the security reviewer during Task 263's testing-exec review.
+
+## Task: Aggregate the phase-set/task-directory cluster into one owned contract and step iterator
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 264 planning (owner-raised)
+
+Twelve open entries are all facets of one unowned question, asked in two halves:
+
+1. **What phase set does a task type have?** — derived from `.cwf/templates/{type}/`
+   symlinks since Task 261.
+2. **Does `implementation-guide/{num}-{type}-{slug}/` match it?** — and what does a
+   mismatch, in either direction, mean.
+
+No module owns the pair. `CWF::TaskState::expected_files` answers half of (1) and takes
+`$task_dir` only to sniff a format version; every consumer then hand-rolls its own
+comparison against the directory and its own disposition for each way that can fail.
+The result is the recurring shape behind all twelve: a check invented locally, correctly,
+seven or eight times, and omitted once.
+
+## The cluster
+
+**The phase set itself**
+- *An empty `expected_files` set reads as 'terminal' and disarms the subtask gate* —
+  being fixed by Task 264. Establishes the undeterminable-vs-empty distinction that the
+  rest of this cluster needs.
+- *Unrecognised task type falls back to the feature phase set silently* — **partly stale
+  and needs re-reading before use.** It says both V20 and V21 end
+  `|| $WORKFLOW_FILES{feature}`; Task 261 removed that from V21, which is precisely what
+  makes an empty set reachable and Task 264 necessary. Still true of V20. Its own closing
+  note — that `cwf-checkpoint-commit`'s "could not determine the phase set" guard cannot
+  fire today — was true when written and is not now.
+- *One phase-letter definition, four independent inverse derivations* — the inverse
+  derivation (strip the letter, sometimes the `.md`) written out at four sites with two
+  different anchorings.
+- *Document Workflow Phase Sequences by Task Type* — the reference that should be
+  derived from the symlinks rather than written.
+
+**Matching the set against the task directory**
+- *Task status silently drops phases from both numerator and denominator.*
+- *Status sweep picks one aggregator version for the whole tree, defaulting to v2.0* —
+  `expected_files` re-detects the version per task underneath a script that detected it
+  once per process.
+- *Exec skills suggest a Next Action the task type has no phase for* — a step **iterator**
+  consumer: the next phase must come from the resolved set, not fixed prose.
+- *Consolidate the five wf-layout derivations in `security-review-changeset`* — five
+  derivations of "where am I in the phase order" in one file.
+
+**The machinery underneath**
+- *Implement interface-based version dispatch for status-aggregator* — already proposes
+  the interface this refactor wants (`list_wf_steps`, `get_task_progress`), from the
+  status side.
+- *Versioned command-helpers duplicate their Core module* — the `status-aggregator` third
+  of it is this cluster; its own note warns `status-aggregator` will otherwise be rebuilt
+  twice.
+- *Unify implementation-guide directory-scan helpers* — the directory-enumeration
+  primitive the comparison half needs. Partly advanced by Task 235.
+- *`workflow-manager status` aggregate percentage weighting.*
+
+## Not yet recorded anywhere: the "over" direction
+
+A file present in a task directory that is **not** in the expected set is detected
+nowhere. That is the Task 260 shape by another route — a file on disk that status, the
+subtask gate and the changeset builder are all blind to — and the retired
+non-symlink-template entry named it explicitly.
+
+It is not the free symmetric twin of missing-file detection, because two carve-outs
+already say a legitimate mismatch exists:
+
+- `SubtaskGate.pm:186-201` — the Task 260 legacy carve-out. Adding `b-requirements-plan.md`
+  to bugfix/chore/hotfix was *retroactive*, so directories predating it legitimately lack it.
+- `cwf-checkpoint-commit:268` — "a leftover `c-` file in a chore task dir resolves as
+  phase c above and commits, but c- is not in chore's expected set."
+
+So "unexpected" needs a policy — which mismatches are damage and which are history —
+and that policy is the main design content this refactor owes. Detecting the missing
+direction, by contrast, is already done correctly at every consumer and needs nothing.
+
+## Why one task rather than twelve
+
+Each entry is individually small and individually correct to fix in place. Taken one at a
+time they produce twelve local guards, which is the disease rather than the treatment —
+the omission that Task 264 exists to fix happened because seven correct hand-rolled guards
+did not add up to one enforced contract. The value here is a single owned answer to both
+halves, plus a step iterator the phase-order consumers can share, so that the thirteenth
+consumer cannot repeat any of it.
+
+## Sequencing
+
+**After Task 264, not instead of it.** 264 settles the undeterminable-set contract for one
+question at eight call sites; this refactor generalises the pair. Starting here first
+would mean designing the general contract while the specific gate is still open.
+
+Before starting, re-read every member against the current tree: at least one
+(`Unrecognised task type falls back…`) is already partly stale from Task 261, and the
+cluster spans entries written across many tasks.
+
+## Task: A malformed subtask type makes the child invisible to the subtask gate
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 264
+
+A subtask directory whose type does not match `[a-z]+` — `1.1-Bug_Fix-child` —
+is invisible to `CWF::SubtaskGate`. It neither blocks its parent nor appears in
+the refusal message.
+
+`find_children` (`.cwf/lib/CWF/TaskPath.pm:561`) builds each child through
+`resolve()` → `resolve_num()`, which re-matches the basename with
+`^([0-9.]+)-([a-z]+)-(.+)$` at `TaskPath.pm:148` and returns `undef` on a
+mismatch. The child is then skipped by `push @children, $child_info if
+$child_info` — silently, with no diagnostic. `parse_dirname` (`:497`) uses the
+wider `(\w+)`, so the two patterns disagree about what a task directory is, and
+which one applies depends on the caller.
+
+The subtask gate fails closed on everything it can see. This is the case it
+cannot see: a non-terminal subtask with a mistyped directory name lets its
+parent through every gated phase, and the operator gets no signal that a child
+was dropped.
+
+Found while implementing Task 264, which had planned (FR9) for exactly the
+opposite behaviour — the plan reasoned from `parse_dirname`'s `(\w+)` and
+concluded the malformed type reached the producer and croaked there. It does not.
+`t/subtask-gate.t` TC-18 now pins the real boundary.
+
+Scope note: this is a `find_children` question, not a phase-set one, which is
+why it was recorded rather than folded into Task 264. Deciding it means choosing
+between refusing the directory outright, reporting it as a blocking child, and
+warning — a policy question the phase-set contract does not settle.
+
+## Task: state_done still answers 0 for an undeterminable phase set, so consumers hand-roll the guard
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 264
+
+`CWF::TaskState::phase_set` reports `determined`, and `_get_all_statuses`
+(`TaskState.pm:945`) consumes that signal and throws it away — it returns `()`
+for an undeterminable set exactly as it does for a determined set with no files
+on disk. So `state_done` (`:113`) still answers a confident `0`, which is the
+same value it uses for a fresh task, and `state_achievable`'s new `undef` (Task
+264) covers three conditions under one value.
+
+Two consumers now work around this by hand:
+
+- `SubtaskGate.pm` asks the phase set a second time and pre-checks, so it can
+  avoid calling `state_done` at all — its own comment concedes that `state_done`'s
+  answer there "is 0 by default rather than by measurement".
+- `status-aggregator-v2.1::calculate_progress` calls `list_v21` first purely to
+  learn whether `state_done`'s answer is meaningful.
+
+That is the hand-rolled-guard-at-each-consumer shape Task 264's NFR3 set out to
+drive to zero, reinstated one function over. It matters because the belt rule
+(`CWF::Validate::PerlConventions`, `phase_set_contract`) keys on
+`get_workflow_files`: a future consumer that calls only `state_done` reproduces
+the original defect and the validator cannot see it.
+`TaskContextInference.pm:397` already calls `state_done` unguarded — safe today
+only because `0 >= 100` is false, which is luck of direction rather than design.
+
+Two further duplications belong to the same cleanup:
+
+- The type sniff `/^[0-9.]+-([a-z]+)-/` with an `||= 'feature'` default is
+  written three times — `TaskState.pm:940`, `status-aggregator-v2.1` and
+  `context-inheritance-v2.1`. `CWF::TaskPath::parse_dirname` is not drop-in: it
+  captures `(\w+)` and has no default, which is the very disagreement recorded
+  in the malformed-subtask-type entry.
+- `security-review-changeset`'s five wf-layout derivations, already listed as a
+  member of the clustering entry.
+
+Raised by three reviewers (robustness, improvements, best-practice) at Task 264's
+implementation-exec review. Deliberately not fixed there: the requirements pinned
+`state_done` at `0`, and changing an exported completion metric is the
+aggregation refactor's subject rather than the gate fix's.

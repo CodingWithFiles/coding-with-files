@@ -15,6 +15,10 @@ use File::Basename;
 use JSON::PP;
 use CWF::Common qw(find_git_root);
 
+# phase_set_from_dir is deliberately NOT exported. Every caller is fully
+# qualified, and the house pattern for this module is `use CWF::WorkflowFiles ()`
+# — "imports nothing, deliberately". An export with no importer is surface for
+# nobody.
 our @EXPORT_OK = qw(list get_template_version status_to_percent load_config workflow_file_mappings
                     template_phase_entries phase_entry_name duplicate_phase_letters);
 
@@ -195,6 +199,12 @@ sub duplicate_phase_letters {
 sub template_phase_entries {
     my ($templates_dir, $type) = @_;
 
+    # BOTH croak texts must stay literal — no $templates_dir, no $type, no $!,
+    # no entry name. phase_set_from_dir catches them and carps $@ VERBATIM into
+    # operator- and model-visible stderr, so the safety of that pass-through is
+    # a property of this text rather than of the code around it. Interpolating
+    # anything filesystem-derived here reopens the unclamped-text category with
+    # nothing downstream to stop it. t/workflowfiles-v21.t asserts it.
     croak '[CWF] WorkflowFiles: templates directory is required'
         unless defined $templates_dir && length $templates_dir;
     croak '[CWF] WorkflowFiles: task type must match /\A[a-z]+\z/'
@@ -253,6 +263,85 @@ sub template_phase_entries {
     }
 
     return @names;
+}
+
+# THE PHASE-SET CONTRACT. Stated here once; the three phase_set wrappers
+# (CWF::WorkflowFiles::V21, ::V20, CWF::TaskState) point at this block rather
+# than restating it, because a contract written four times is a contract that
+# will drift.
+#
+#   phase_set_from_dir($templates_dir, $type) -> \%result   # ALWAYS a hashref
+#
+#     determined => 1   files => [ ordered a..j names, NEVER empty ]
+#     determined => 0   files => undef
+#
+# It NEVER dies. The condition space is closed, and every member is one of the
+# two shapes above:
+#
+#   C1  template directory missing        -> determined 0  (producer carps)
+#   C2  directory unreadable              -> determined 0  (producer carps)
+#   C3  no entry matching phase_entry_name-> determined 0  (producer carps)
+#   C4  well-formed but unsupported type  -> determined 1, the FEATURE set
+#   C5  type failing /\A[a-z]+\z/         -> determined 0  (croak caught here)
+#
+# One hashref rather than a list, so the answer is context-identical: the
+# defect this contract exists to remove is a list-context return that collapses
+# to nothing, and reproducing that shape one layer up would be self-defeating.
+#
+# `files => undef` rather than `[]` so a consumer that ignores `determined` and
+# dereferences anyway CRASHES rather than quietly reading "no phases" — the
+# undeterminable answer must never again be indistinguishable from an empty
+# one. Which is also why `determined => 1` can never carry an empty list: an
+# empty set reads as "this child is terminal" to CWF::SubtaskGate, opening the
+# gate it exists to close.
+#
+# There is deliberately no reason/error field. The contract reports THAT the
+# set could not be determined, not WHY: the why is already carped at the point
+# it is known, and a machine-readable reason would become a second thing to
+# keep in step with the diagnostics.
+#
+# Args: $templates_dir - path to the templates directory
+#       $type          - task type
+# Returns: hashref as above
+#
+sub phase_set_from_dir {
+    my ($templates_dir, $type) = @_;
+
+    # Scoped around the EVAL, not around the carp below, and the difference is
+    # the whole guarantee. Keeping the croak texts literal secures croak's
+    # message; under $Carp::Verbose croak renders longmess instead — a stack
+    # dump carrying each frame's arguments, which is precisely the templates
+    # directory and the offending type this sink must not carry. That rendering
+    # happens inside template_phase_entries, so $err is already contaminated by
+    # the time the carp runs and clamping at the carp is too late (observed,
+    # then moved). PERL5OPT='-CDSLA -MCarp=verbose' sets the mode process-wide
+    # and satisfies CWF::Common::check_perl5opt, which only asserts /-C/.
+    local $Carp::Verbose = 0;
+
+    my @names;
+    eval { @names = template_phase_entries($templates_dir, $type); 1 }
+        or do {
+            my $err = $@;
+
+            # $err is emitted verbatim. Both croaks above are fixed literals
+            # interpolating neither the type nor the directory, and each
+            # already opens '[CWF] WorkflowFiles: ' — re-prefixing would print
+            # it twice.
+            # ($Carp::Verbose is already clamped for this whole sub — above.)
+            #
+            # Keyed on the offending type, STORED and never emitted, giving one
+            # report per distinct bad type. An unkeyed carp fires once per call
+            # and floods stderr from eleven consumers; a single fixed key emits
+            # one context-free line for N distinct failures, which the
+            # duplicate-letter key below already records as the hazard.
+            my $key = defined $type ? "\0croak\0$type" : "\0croak\0(undef)";
+            carp $err unless $_warned_dirs{$key}++;
+
+            return { determined => 0, files => undef };
+        };
+
+    return @names ? { determined => 1, files => \@names }
+                  : { determined => 0, files => undef };
 }
 
 # Get workflow file mappings

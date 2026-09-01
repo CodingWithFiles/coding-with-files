@@ -345,6 +345,120 @@ subtest 'TC-15b: format_blocked pluralises' => sub {
 };
 
 #==============================================================================
+# TC-16/17/18: an undeterminable phase set blocks (Task 264 — THE DEFECT)
+#==============================================================================
+
+# The stub targets *CWF::SubtaskGate::phase_set — the IMPORTING package's glob.
+# SubtaskGate imports the symbol at compile time, so overriding
+# *CWF::TaskState::phase_set is inert: the real accessor would still answer, the
+# gate would still pass, and this test would report green having never entered
+# the branch it exists to prove. The call counter is what makes that failure
+# loud rather than silent.
+#
+# Pre-fix observation (run 2026-09-01, before _blocking_phases was changed):
+#   "Not an ARRAY reference at .cwf/lib/CWF/SubtaskGate.pm line 204" — the old
+#   code dereferenced the hashref as an arrayref. It died; it did not pass.
+subtest 'TC-16: an undeterminable phase set blocks the parent' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+    mk_task($parent, '1.1', 'chore', 'child', all_at('chore', 'Finished'));
+
+    my $calls = 0;
+    my @blocked;
+    {
+        no warnings 'redefine';
+        local *CWF::SubtaskGate::phase_set = sub {
+            $calls++;
+            return { determined => 0, files => undef };
+        };
+        @blocked = nonterminal_children('1', $base);
+    }
+
+    ok($calls > 0, 'the stub was actually reached — it is not inert');
+    is(scalar @blocked, 1, 'the child blocks despite every file being Finished');
+    is($blocked[0]{num}, '1.1', 'and it is named');
+};
+
+# TC-17: the rendered message. The percentage is REPLACED rather than printed
+# alongside: state_done folds terminal statuses to 100 and would read
+# confidently wrong over a denominator nobody knows. And the fact appears once
+# — not "phase set undeterminable — (phase set): undeterminable".
+subtest 'TC-17: the refusal says the set could not be determined, once' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+    mk_task($parent, '1.1', 'chore', 'child', all_at('chore', 'Finished'));
+
+    my @blocked;
+    {
+        no warnings 'redefine';
+        local *CWF::SubtaskGate::phase_set = sub {
+            return { determined => 0, files => undef };
+        };
+        @blocked = nonterminal_children('1', $base);
+    }
+
+    my $msg = format_blocked('1', 'f', \@blocked);
+
+    like($msg, qr/phase set undeterminable/, 'it says what went wrong');
+    unlike($msg, qr/\d+%/, 'no percentage is printed');
+    my $count = () = $msg =~ /undeterminable/g;
+    is($count, 1, 'the fact is stated once, not twice');
+    like($msg, qr/1\.1 \(chore\)/, 'the child is named');
+};
+
+# TC-18: where the C5 boundary ACTUALLY is — corrected here against the code
+# rather than carried forward from the plan.
+#
+# The plan (FR9) held that a child directory typed 'Bug_Fix' reaches
+# _blocking_phases and dies on the producer's croak, reasoning from
+# CWF::TaskPath::parse_dirname's (\w+) being wider than the producer's [a-z]+.
+# That gap is real in parse_dirname, but find_children does not use it to build
+# the child: it calls resolve() -> resolve_num(), which re-matches the basename
+# with ([a-z]+) at TaskPath.pm:148 and returns undef. A malformed type is
+# therefore filtered out one layer ABOVE the gate and never reaches the phase
+# set at all.
+#
+# So the eval at the hinge is a guard on a condition no CURRENT consumer can
+# deliver, not on a live crash. It stays — nothing in the contract may die, and
+# eleven consumers pass types this module does not control — but the honest
+# assertion here is where the boundary is, not a fabricated crash.
+#
+# Note what this also means, and what it does NOT mean: the malformed-typed
+# directory is invisible to the gate — it neither blocks nor is reported. That
+# is a find_children question rather than a phase-set one, and is recorded in
+# BACKLOG.md rather than widened into this task.
+subtest 'TC-18: a malformed child type is filtered above the gate' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+    mk_task($parent, '1.1', 'Bug_Fix', 'child', { 'a-task-plan.md' => 'Backlog',
+                                                  'f-implementation-exec.md' => 'Backlog' });
+
+    my @blocked;
+    my $ok = eval {
+        local $SIG{__WARN__} = sub { };
+        @blocked = nonterminal_children('1', $base);
+        1;
+    };
+
+    ok($ok, 'the gate returns rather than propagating any croak') or diag($@);
+    is(scalar @blocked, 0,
+        'resolve_num refuses the type, so the child never reaches the phase set');
+};
+
+# The Task 260 carve-out must be untouched by all of the above.
+subtest 'TC-19: the legacy b- carve-out still applies' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+
+    my %statuses = %{ all_at('chore', 'Finished') };
+    delete $statuses{'b-requirements-plan.md'};
+    mk_task($parent, '1.1', 'chore', 'legacy', \%statuses);
+
+    is(scalar nonterminal_children('1', $base), 0,
+        'a finished legacy subtask with no b- file still permits its parent');
+};
+
+#==============================================================================
 # CLI exit codes
 #==============================================================================
 

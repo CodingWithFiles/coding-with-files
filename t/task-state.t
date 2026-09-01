@@ -232,11 +232,26 @@ subtest 'state_done() - empty directory' => sub {
     is(state_done($tmpdir), 0, 'Empty directory = 0%');
 };
 
-subtest 'state_achievable() - empty directory' => sub {
-    plan tests => 1;
+# undef, not 0. Zero is this function's CLIFF value — "complete, no work left" —
+# so a task with nothing to assess must not carry it, or it ranks identically to
+# a finished one. Task 264.
+#
+# NOTE what this directory is and is not: its phase set resolves fine (the v2.0
+# branch reads a literal); what is empty is the set of statuses on disk. The
+# guard covers both that and the undeterminable case, because both mean "nothing
+# to assess" — telling them apart needs `determined` carried out of
+# _get_all_statuses, which is the aggregation refactor's subject. The caption
+# says what is actually being pinned.
+subtest 'state_achievable() - nothing to assess is unknown, not complete' => sub {
+    plan tests => 2;
 
     my $tmpdir = tempdir(CLEANUP => 1);
-    is(state_achievable($tmpdir), 0, 'Empty directory = 0% work potential');
+    # Scalar context deliberately: the assertion must not depend on the return
+    # yielding a one-element list, which is the shape distinction this task is
+    # about.
+    my $got = state_achievable($tmpdir);
+    is($got, undef, 'No statuses to assess = undef');
+    isnt($got, 0, 'and specifically NOT the 0 that means "complete, no work left"');
 };
 
 subtest 'state_done() - nonexistent directory' => sub {
@@ -248,7 +263,8 @@ subtest 'state_done() - nonexistent directory' => sub {
 subtest 'state_achievable() - nonexistent directory' => sub {
     plan tests => 1;
 
-    is(state_achievable('/nonexistent/path'), 0, 'Nonexistent directory = 0% work potential');
+    my $got = state_achievable('/nonexistent/path');   # scalar context, per above
+    is($got, undef, 'Nonexistent directory = undef (unassessable, not complete)');
 };
 
 #==============================================================================
@@ -306,6 +322,50 @@ subtest 'Integration - Task 11 and Task 32 comparison' => sub {
     # Task 11: Blocked=15%, so completion=25%, active_count=0 → DORMANT → int(25*0.3)=7
     is(state_achievable($task11), 7, 'Task 11 work potential = 7% (dormant, Blocked=15%)');
     is(state_achievable($task32), 25, 'Task 32 work potential = 25% (active)');
+};
+
+#==============================================================================
+# THE PHASE-SET SEAM (Task 264)
+#==============================================================================
+
+# AC7. The defect being fixed is a list-context return that collapses to
+# nothing; reproducing that shape at the seam would reintroduce it one layer up.
+subtest 'phase_set() - same result in list and scalar context' => sub {
+    plan tests => 3;
+
+    my $task_dir = create_test_task('bugfix', 'Finished', 'Finished');
+
+    my $scalar = CWF::TaskState::phase_set($task_dir, 'bugfix');
+    my ($list) = CWF::TaskState::phase_set($task_dir, 'bugfix');
+
+    is_deeply($list, $scalar, 'the two contexts agree');
+    is($scalar->{determined}, 1, 'and the answer is determined');
+    ok(scalar @{ $scalar->{files} } > 0, 'carrying a non-empty set');
+};
+
+# The C5 path through the real dispatch: a malformed type must come back as
+# undeterminable rather than propagating the producer's croak out of the seam.
+subtest 'phase_set() - a malformed type returns rather than dies' => sub {
+    plan tests => 3;
+
+    # v2.1 dispatch specifically: v2.0 reads a literal and cannot reach the
+    # producer, so a v2.0 directory would pass this case vacuously.
+    my $tmpdir = tempdir(CLEANUP => 1);
+    my $task_dir = "$tmpdir/1-bugfix-malformed-type";
+    make_path($task_dir);
+    open my $fh, '>', "$task_dir/f-implementation-exec.md"
+        or die "cannot create the v2.1 marker file: $!";
+    close $fh;
+
+    my ($set, $ok);
+    {
+        local $SIG{__WARN__} = sub { };
+        $ok = eval { $set = CWF::TaskState::phase_set($task_dir, 'Bug-Fix'); 1 };
+    }
+
+    ok($ok, 'it returned');
+    is($set->{determined}, 0, 'determined is 0');
+    is($set->{files}, undef, 'files is undef');
 };
 
 done_testing();

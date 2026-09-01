@@ -2345,7 +2345,7 @@ subtest 'TC-11: unlink failure other than ENOENT is fatal, not silently swept' =
 # dropped.
 #==============================================================================
 
-# v2.1 file set, in letter order. expected_files() detects v2.1 by probing for
+# v2.1 file set, in letter order. phase_set() detects v2.1 by probing for
 # f-implementation-exec.md, so a fixture that omits it routes to v2.0 — where
 # `implementation-exec` is not a phase at all.
 my @WF_V21 = qw(

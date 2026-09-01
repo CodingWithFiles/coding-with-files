@@ -9,6 +9,7 @@ use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use Carp ();
 use CWFTest::Fixtures qw(create_templates_tree);
 use CWF::WorkflowFiles ();
 
@@ -329,6 +330,223 @@ subtest 'template_phase_entries() - the collision warning has its own key' => su
 
     is(scalar(@first), 1, 'the first call warns');
     is(scalar(@again), 0, 'a repeat call for the same directory is silent');
+};
+
+# ---------------------------------------------------------------------------
+# phase_set_from_dir - the contract hinge (Task 264)
+#
+# The condition space is C1-C5 (b-requirements-plan.md). Every case below
+# asserts the DISCRIMINATION — determined 0 vs 1 — because the defect this
+# contract removes is exactly that an empty answer and an undeterminable one
+# were the same value.
+# ---------------------------------------------------------------------------
+
+# TC-1 (C1): the type directory does not exist.
+subtest 'phase_set_from_dir() - C1 missing directory is undeterminable' => sub {
+    plan tests => 3;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    my $set;
+    my @warnings = warnings_from(
+        sub { $set = CWF::WorkflowFiles::phase_set_from_dir($dir, 'bugfix') });
+
+    is($set->{determined}, 0, 'determined is 0');
+    is($set->{files}, undef, 'files is undef, not an empty arrayref');
+    is(scalar(@warnings), 1, 'the producer warned once');
+};
+
+# TC-2 (C2): the directory exists but cannot be read. C2 shares one opendir
+# branch with C1, and a mode-0000 directory is still readable by root — so this
+# case SKIPS with a stated reason rather than passing quietly when the
+# environment cannot produce the failure it exists to observe.
+subtest 'phase_set_from_dir() - C2 unreadable directory is undeterminable' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'discovery',
+        entries => ['a-task-plan.md.template']);
+
+    chmod 0000, "$dir/discovery"
+        or plan skip_all => "cannot chmod the type directory: $!";
+
+    if (opendir(my $probe, "$dir/discovery")) {
+        closedir $probe;
+        chmod 0700, "$dir/discovery";
+        plan skip_all =>
+            'this process can read a mode-0000 directory (running as root?), '
+          . 'so the unreadable branch cannot be reached here';
+    }
+
+    plan tests => 2;
+
+    my $set;
+    my @warnings = warnings_from(
+        sub { $set = CWF::WorkflowFiles::phase_set_from_dir($dir, 'discovery') });
+
+    is($set->{determined}, 0, 'determined is 0');
+    is(scalar(@warnings), 1, 'the producer warned once');
+
+    chmod 0700, "$dir/discovery";
+};
+
+# TC-3 (C3): the directory is readable and holds nothing that is a phase entry.
+subtest 'phase_set_from_dir() - C3 no phase entry is undeterminable' => sub {
+    plan tests => 3;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'chore',
+        entries => ['README', '.keep', 'notes.md']);
+
+    my $set;
+    my @warnings = warnings_from(
+        sub { $set = CWF::WorkflowFiles::phase_set_from_dir($dir, 'chore') });
+
+    is($set->{determined}, 0, 'determined is 0');
+    is($set->{files}, undef, 'files is undef');
+    is(scalar(@warnings), 1, 'the producer warned once');
+};
+
+# TC-4 (C4): a well-formed type that is not a supported type. DETERMINED, and
+# deliberately so: it resolves to the feature set, which is the largest, so an
+# unrecognised type over-blocks rather than opening the gate.
+subtest 'phase_set_from_dir() - C4 unsupported type is determined' => sub {
+    plan tests => 2;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template', 'j-retrospective.md.template']);
+
+    my $set = CWF::WorkflowFiles::phase_set_from_dir($dir, 'widget');
+
+    is($set->{determined}, 1, 'determined is 1');
+    is_deeply($set->{files}, ['a-task-plan.md', 'j-retrospective.md'],
+        'and it is the feature set');
+};
+
+# TC-5 (C5): the producer croaks on a malformed type. The hinge must RETURN,
+# not die — this is the condition that today propagates an uncaught exception
+# all the way out of the subtask gate.
+subtest 'phase_set_from_dir() - C5 malformed type returns rather than dies' => sub {
+    plan tests => 4;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    my ($set, $ok);
+    my @warnings = warnings_from(sub {
+        $ok = eval { $set = CWF::WorkflowFiles::phase_set_from_dir($dir, 'Bug-Fix'); 1 };
+    });
+
+    ok($ok, 'it returned rather than propagating the croak');
+    is($set->{determined}, 0, 'determined is 0');
+    is($set->{files}, undef, 'files is undef');
+    is(scalar(@warnings), 1, 'the caught error was carped');
+};
+
+# TC-6: diagnostic hygiene. The claim that $err is safe to emit verbatim is a
+# property of the CURRENT croak texts, not of the code — so it is asserted here
+# rather than trusted, and a later die interpolating a path or an entry name
+# fails this case instead of leaking into model-visible stderr.
+subtest 'phase_set_from_dir() - C5 diagnostic carries no filesystem-derived text'
+      => sub {
+    plan tests => 3;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    my @warnings = warnings_from(sub {
+        eval { CWF::WorkflowFiles::phase_set_from_dir($dir, 'Hot_Fix') };
+    });
+
+    unlike($warnings[0], qr/Hot_Fix/, 'the offending type does not appear');
+    unlike($warnings[0], qr{\Q$dir\E}, 'the templates directory does not appear');
+    my $prefixes = () = $warnings[0] =~ /\[CWF\]/g;
+    is($prefixes, 1, 'the [CWF] prefix appears exactly once, not twice');
+};
+
+# TC-6b: the same invariant under $Carp::Verbose, which is the half that keeping
+# the croak texts literal does NOT secure. carp emits Carp's RENDERING of the
+# message, and in verbose mode that is longmess — a stack dump carrying each
+# frame's arguments, i.e. the templates directory and the offending type.
+# PERL5OPT='-CDSLA -MCarp=verbose' sets it process-wide and satisfies
+# CWF::Common::check_perl5opt, which only asserts /-C/. Without this case TC-6
+# passes while documenting a guarantee that holds only by default.
+subtest 'phase_set_from_dir() - C5 diagnostic is clean under $Carp::Verbose'
+      => sub {
+    plan tests => 2;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    my @warnings = warnings_from(sub {
+        local $Carp::Verbose = 1;
+        eval { CWF::WorkflowFiles::phase_set_from_dir($dir, 'Verbose_Type') };
+    });
+
+    unlike($warnings[0], qr/Verbose_Type/,
+        'the offending type does not reach stderr through longmess');
+    unlike($warnings[0], qr{\Q$dir\E},
+        'nor does the templates directory');
+};
+
+# TC-7: the warned-set key. One carp per DISTINCT bad type: not one per call
+# (eleven consumers would flood model context), and not one per process (one
+# context-free line standing for N different failures).
+subtest 'phase_set_from_dir() - C5 warns once per distinct type' => sub {
+    plan tests => 2;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    my @repeat = warnings_from(sub {
+        eval { CWF::WorkflowFiles::phase_set_from_dir($dir, 'Repeat-Me') } for 1 .. 3;
+    });
+    my @other = warnings_from(sub {
+        eval { CWF::WorkflowFiles::phase_set_from_dir($dir, 'Other-Type') };
+    });
+
+    is(scalar(@repeat), 1, 'three calls with one bad type warn once');
+    is(scalar(@other), 1, 'a different bad type is not silenced by the first');
+};
+
+# TC-9: the invariant. determined => 1 NEVER carries an empty files list —
+# a determined-but-empty set is what reads as "terminal" to the subtask gate.
+subtest 'phase_set_from_dir() - determined is never empty' => sub {
+    my @types = CWF::WorkflowFiles::supported_types();
+    plan tests => 2 * @types;
+
+    for my $type (@types) {
+        my $set = CWF::WorkflowFiles::V21::phase_set($type);
+        is($set->{determined}, 1, "$type is determined against the real tree");
+        ok(scalar(@{ $set->{files} }) > 0, "$type carries a non-empty files list");
+    }
+};
+
+# TC-8: context identity. The defect's own shape — a list-context answer that
+# collapses — must not recur one layer up. One scalar can only be one scalar.
+subtest 'phase_set_from_dir() - same result in list and scalar context' => sub {
+    plan tests => 2;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = create_templates_tree($tmp, 'feature',
+        entries => ['a-task-plan.md.template']);
+
+    my $scalar = CWF::WorkflowFiles::phase_set_from_dir($dir, 'feature');
+    my ($list) = CWF::WorkflowFiles::phase_set_from_dir($dir, 'feature');
+    is_deeply($list, $scalar, 'determined case is context-identical');
+
+    my $s2;
+    my ($l2);
+    warnings_from(sub {
+        $s2 = CWF::WorkflowFiles::phase_set_from_dir($dir, 'bugfix');
+        ($l2) = CWF::WorkflowFiles::phase_set_from_dir($dir, 'bugfix');
+    });
+    is_deeply($l2, $s2, 'undeterminable case is context-identical');
 };
 
 done_testing();

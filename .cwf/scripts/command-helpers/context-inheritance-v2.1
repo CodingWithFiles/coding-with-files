@@ -161,6 +161,9 @@ sub count_lines {
     return $count;
 }
 
+# Task types already reported as undeterminable. A warned-set, not a cache.
+my %_warned_types;
+
 # Get task type from directory name
 sub get_task_type {
     my ($dir) = @_;
@@ -178,11 +181,33 @@ foreach my $parent (@parent_tasks) {
 
     my @files_data;
 
-    # Get workflow files for this parent's task type
+    # Get the phase set for this parent's task type
     my $task_type = get_task_type($parent_dir);
-    my $workflow_files = CWF::WorkflowFiles::V21::get_workflow_files($task_type);
+    my $set = CWF::WorkflowFiles::V21::phase_set($task_type);
 
-    foreach my $file_name (@$workflow_files) {
+    # An undeterminable phase set is not an empty parent. Before Task 264 both
+    # produced the same structural map — zero files — and the consuming model
+    # read "this parent has nothing to inherit" from an answer that meant "the
+    # parent could not be read". Say which one it is.
+    unless ($set->{determined}) {
+        # Names the TYPE, not the parent directory: the damaged thing is
+        # .cwf/templates/<type>/, and the type is the only constrained string
+        # here ($parent_name is a basename with no filter on it at all). Keyed
+        # on the type so one broken type directory does not emit a line per
+        # parent, matching the producer's own warned-set discipline.
+        print STDERR "Warning: phase set undeterminable for task type "
+                   . "'$task_type'; parent could not be read\n"
+            unless $_warned_types{$task_type}++;
+        push @parent_data, {
+            name           => $parent_name,
+            num            => $parent->{num},
+            files          => [],
+            undeterminable => 1,
+        };
+        next;
+    }
+
+    foreach my $file_name (@{ $set->{files} }) {
         my $file_path = "$parent_dir/$file_name";
 
         # Skip if file doesn't exist
@@ -224,6 +249,7 @@ if ($format eq "json") {
         print "    {\n";
         print "      \"task\": \"$parent->{name}\",\n";
         print "      \"task_num\": \"$parent->{num}\",\n";
+        print "      \"undeterminable\": true,\n" if $parent->{undeterminable};
         print "      \"files\": [\n";
 
         my @files = @{$parent->{files}};
@@ -270,6 +296,12 @@ if ($format eq "json") {
 
     foreach my $parent (@parent_data) {
         print "### Parent: $parent->{name}\n\n";
+
+        if ($parent->{undeterminable}) {
+            print "Parent could not be read: the phase set for its task type "
+                . "could not be determined.\n\n";
+            next;
+        }
 
         foreach my $file (@{$parent->{files}}) {
             print "**$file->{name}** [Status: $file->{status}] (`$file->{path}`):\n";

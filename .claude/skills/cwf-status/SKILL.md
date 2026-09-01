@@ -37,6 +37,13 @@ allowed-tools:
 ### 3. Display Visual Tree
 Format with indicators: check Finished (100%), gear In Progress (1-99%), circle Not Started (0%)
 
+There is a **fourth** state, and it must not be folded into "Not Started". The
+helper marks a task whose phase set could not be determined with a `?` indicator
+and prints `phase set undeterminable` in place of a percentage (`"progress":
+null` in JSON). That is "cannot assess", not "assessed at zero" — report it as
+such, and never render it as 0%. Its cause is the task type's template
+directory, not the task.
+
 ### 4. Provide Context
 For tasks in progress: current workflow step, next recommended action, blockers
 

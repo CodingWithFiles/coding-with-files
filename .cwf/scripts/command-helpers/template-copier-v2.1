@@ -533,7 +533,7 @@ sub name_to_action {
 # writes one file per iteration over an alphabetically sorted list, and
 # b-requirements-plan.md.template sorts AFTER a-task-plan.md.template — so an
 # error raised mid-loop would leave a created task directory holding a written
-# a-task-plan.md: a partial v2.1 directory that expected_files and SubtaskGate
+# a-task-plan.md: a partial v2.1 directory that the phase set and SubtaskGate
 # then judge against the full expected set. Failing before any write is what
 # makes "creates no task" true rather than aspirational.
 #
