@@ -20,7 +20,7 @@ use CWF::Common qw(find_git_root);
 # — "imports nothing, deliberately". An export with no importer is surface for
 # nobody.
 our @EXPORT_OK = qw(list get_template_version status_to_percent load_config workflow_file_mappings
-                    template_phase_entries phase_entry_name duplicate_phase_letters);
+                    template_phase_entries phase_entry_name phase_stem_of duplicate_phase_letters);
 
 # Workflow file mappings for v1.0 and v2.0 formats
 our @WORKFLOW_MAPPINGS = (
@@ -123,6 +123,36 @@ sub phase_entry_name {
     return;
 }
 
+# The INVERSE of phase_entry_name: given a workflow name, the phase stem.
+#
+#   'a-task-plan.md' -> 'task-plan'      'f-implementation-exec' -> 'implementation-exec'
+#
+# Five call sites re-derived this with their own substr or s///, which is one
+# forward definition (phase_entry_name, above) against five hand-written
+# inverses. They sit in the same file so a change to the naming convention
+# cannot move one without the other.
+#
+# The trailing '.md' is OPTIONAL because the callers are split on it and neither
+# form is wrong: the file-shaped callers hold 'a-task-plan.md', while
+# CWF::PlanningGuard matches against workflow-step tokens ('f-implementation-exec')
+# that never carried an extension. Requiring the extension would leave that
+# caller with the hand-rolled strip this sub exists to remove.
+#
+# Returns undef — not empty — for a name that is not phase-shaped. Unlike
+# phase_entry_name this is not called through map, and undef is the answer
+# ("there is no stem"), which every caller tests for. CWF::PlanningGuard adds
+# `// $step` on top to keep its own contract total.
+#
+# Args: $name - a workflow file name, or a phase token
+# Returns: the stem, or undef
+#
+sub phase_stem_of {
+    my ($name) = @_;
+    return undef unless defined $name;
+    return $1 if $name =~ /\A[a-j]-([a-z-]+)(?:\.md)?\z/;
+    return undef;
+}
+
 # The set-level twin of phase_entry_name: which phase letters are claimed by
 # more than one entry.
 #
@@ -210,11 +240,47 @@ sub template_phase_entries {
     croak '[CWF] WorkflowFiles: task type must match /\A[a-z]+\z/'
         unless defined $type && $type =~ /\A[a-z]+\z/;
 
-    # An unrecognised type resolves to the feature set. Preserved behaviour,
-    # but stated rather than falling out of a hash miss. It lives HERE and not
-    # in a caller so that a direct caller cannot pass `pool` — an [a-z]+
-    # sibling directory holding a full a-j set — and get a plausible answer.
-    $type = 'feature' unless grep { $_ eq $type } @SUPPORTED_TYPES;
+    # C4. An unrecognised type is UNDETERMINABLE, not the feature set.
+    #
+    # Until Task 265 this was `$type = 'feature' unless grep ...` — the one
+    # condition in the whole space that answered confidently and wrongly, and
+    # silently. A project with a task type outside this list got somebody else's
+    # phase set and no indication of it: its tasks were measured against phases
+    # they never had, and CWF::SubtaskGate blocked on files that were never going
+    # to exist. A stated unknown is worse for nobody.
+    #
+    # THE KEY IS THE ORIGINAL TYPE, and it has to be — the old $key below was
+    # computed AFTER the rewrite, so `chore-x` and `spike` both keyed on
+    # "$templates_dir/feature" and the second type's diagnostic was swallowed by
+    # the first's warned-set entry.
+    #
+    # THE REMEDY NAMES SOMETHING THAT WORKS. The obvious message — "add the type
+    # to cwf-project.json supported-task-types" — is INERT: @SUPPORTED_TYPES
+    # above is a hardcoded literal, and cwf-project.json's list is what
+    # CWF::Validate::Config checks against it. An operator following that advice
+    # still gets determined => 0, having spent a cycle to find out. The real
+    # remedy is a CwF change, and the message says so rather than sending them
+    # somewhere that cannot help.
+    #
+    # This check lives HERE and not in a caller so that a direct caller cannot
+    # pass `pool` — an [a-z]+ sibling directory holding a full a-j set — and get
+    # a plausible answer.
+    #
+    # $type IS interpolated here, unlike the two croak texts above, and the
+    # difference is not an inconsistency: those are reached with an
+    # UNVALIDATED type, while control only arrives here after $type has passed
+    # /\A[a-z]+\z/ — lowercase letters, no separators, no control bytes, nothing
+    # that can restructure a diagnostic. Naming the offending type is also what
+    # makes the message actionable rather than a context-free line.
+    unless (grep { $_ eq $type } @SUPPORTED_TYPES) {
+        carp "[CWF] WorkflowFiles: '$type' is not a supported task type; "
+           . "phase set undeterminable. Supported types are a property of CwF "
+           . "itself, not of a project's configuration: a new type needs both a "
+           . ".cwf/templates/<type>/ symlink set and an entry in "
+           . "\@SUPPORTED_TYPES"
+            unless $_warned_dirs{"\0unsupported\0$type"}++;
+        return ();
+    }
 
     my $dir = "$templates_dir/$type";
     my $key = "$dir\0$type";
@@ -281,8 +347,14 @@ sub template_phase_entries {
 #   C1  template directory missing        -> determined 0  (producer carps)
 #   C2  directory unreadable              -> determined 0  (producer carps)
 #   C3  no entry matching phase_entry_name-> determined 0  (producer carps)
-#   C4  well-formed but unsupported type  -> determined 1, the FEATURE set
+#   C4  well-formed but unsupported type  -> determined 0  (producer carps)
 #   C5  type failing /\A[a-z]+\z/         -> determined 0  (croak caught here)
+#
+# C4 answered `determined 1` over the FEATURE set until Task 265, and silently.
+# It was the only member of this space that answered confidently and wrongly:
+# every other undeterminable condition already said so. Folding it in needed a
+# carp of its own, because the "the producer already carps" that covers C1-C3
+# was simply false of C4 — it rewrote the type and then succeeded.
 #
 # One hashref rather than a list, so the answer is context-identical: the
 # defect this contract exists to remove is a list-context return that collapses

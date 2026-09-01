@@ -36,11 +36,23 @@ subtest 'get_workflow_files() - v2.0 uses old file names' => sub {
     ok(!grep { $_ eq 'a-task-plan.md' } @$files, 'v2.0 does not have a-task-plan.md');
 };
 
-subtest 'get_workflow_files() - unknown type falls back to feature' => sub {
-    plan tests => 1;
+# INVERTED at Task 265 (C4). The fallback to the feature set was the one
+# condition in the phase-set space that answered confidently and wrongly: a
+# project with an unsupported type got somebody else's phase set and no
+# indication of it.
+subtest 'get_workflow_files() - unknown type is an empty set, not the feature set'
+    => sub {
+    plan tests => 2;
 
+    # An EMPTY arrayref, matching V21's shape for the same condition. Two
+    # shapes for one answer are not interchangeable: `@{ $ref }` on an undef
+    # dies under strict refs where an empty arrayref is simply empty.
     my $files = CWF::WorkflowFiles::V20::get_workflow_files('nonexistent');
-    ok(ref($files) eq 'ARRAY' && @$files > 0, 'unknown type falls back to feature list');
+    is_deeply($files, [], 'unknown type answers an empty arrayref');
+
+    my $feature = CWF::WorkflowFiles::V20::get_workflow_files('feature');
+    ok(ref($feature) eq 'ARRAY' && @$feature > 0,
+       'while a supported type still answers with its set');
 };
 
 subtest 'get_workflow_files() - all supported task types return non-empty' => sub {
@@ -52,18 +64,38 @@ subtest 'get_workflow_files() - all supported task types return non-empty' => su
     }
 };
 
-# AC3: v2.0 reads a literal, so no undeterminable condition can arise. Asserted
-# rather than assumed, so a later edit that introduces an empty return is caught
-# here rather than at a consumer reading it as "this task is terminal".
-subtest 'phase_set() - v2.0 never reports undeterminable' => sub {
-    plan tests => 3 * 6;
+# AC3, NARROWED at Task 265: v2.0 reads a literal, so the ENVIRONMENT conditions
+# (C1-C3) still cannot arise here. Asserted rather than assumed, so a later edit
+# that introduces an empty return is caught here rather than at a consumer
+# reading it as "this task is terminal".
+subtest 'phase_set() - a supported type is always determined' => sub {
+    plan tests => 3 * 5;
 
-    for my $type (qw(feature bugfix hotfix chore discovery nonexistent)) {
+    for my $type (qw(feature bugfix hotfix chore discovery)) {
         my $set = CWF::WorkflowFiles::V20::phase_set($type);
         is($set->{determined}, 1, "$type is determined");
         is(ref($set->{files}), 'ARRAY', "$type carries an arrayref");
         ok(scalar @{ $set->{files} } > 0, "$type carries a non-empty set");
     }
+};
+
+# C4 in the v2.0 backend. The symmetry with v2.1 is required, not tidy: if only
+# one backend reported undeterminable, a directory's answer for the SAME type
+# would depend on which format it happened to be in.
+subtest 'phase_set() - C4: an unsupported type is undeterminable here too' => sub {
+    plan tests => 3;
+
+    my @warnings;
+    my $set;
+    {
+        local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+        $set = CWF::WorkflowFiles::V20::phase_set('nonexistent');
+    }
+
+    is($set->{determined}, 0,     'determined => 0');
+    is($set->{files},      undef, 'files => undef, never []');
+    ok((grep { /not a supported task type/ } @warnings),
+       'and it carps rather than answering silently — C4 had no diagnostic at all');
 };
 
 done_testing();

@@ -61,20 +61,166 @@ our @SCAN_ROOTS = ('.cwf/scripts', '.cwf/lib/CWF');
 #
 # These are not legacy — each has a stated reason to sit below the contract:
 #   V20.pm             its own phase_set is the wrapper; this is the callee.
-#   TemplateRefs.pm    a validator that must fail CLOSED on an unreadable
-#                      template tree, and already dies of its own accord. The
-#                      contract's "never dies" is the wrong behaviour there.
 #
-# NOT listed, deliberately: WorkflowFiles/V21.pm, TaskState.pm, and this file.
-# V21 names the function only in its SYNOPSIS and =head2, both of which the POD
-# stripper removes before the match; TaskState no longer calls it at all; and
-# this file's own mentions are comments (stripped) or message strings written
-# without parentheses, so none is call-shaped. An exemption that protects
-# nothing is a claim about the code that stops being true quietly — and the
-# enforcing file exempting itself is the worst place to keep a blind spot.
+# TemplateRefs.pm was REMOVED from this list in Task 265, in the same commit
+# that removed its two direct backend calls. It now asks the owner for the
+# union (CWF::TaskLayout::phase_names_union) and makes no get_workflow_files
+# call at all, so the exemption protected nothing — and the comment below says
+# exactly why that is the condition to remove one on. Its fail-closed die is
+# unaffected: it still refuses to run on an under-populated set, which is what
+# the exemption was originally reasoned from.
+#
+# NOT listed, deliberately: WorkflowFiles/V21.pm, TaskState.pm, TaskLayout.pm,
+# and this file. V21 names the function only in its SYNOPSIS and =head2, both of
+# which the POD stripper removes before the match; TaskState no longer calls it
+# at all; TaskLayout calls phase_set, which is the rule rather than an exception
+# to it; and this file's own mentions are comments (stripped) or message strings
+# written without parentheses, so none is call-shaped. An exemption that
+# protects nothing is a claim about the code that stops being true quietly — and
+# the enforcing file exempting itself is the worst place to keep a blind spot.
 our %PHASE_SET_EXEMPT = map { $_ => 1 } (
     '.cwf/lib/CWF/WorkflowFiles/V20.pm',
-    '.cwf/lib/CWF/Validate/TemplateRefs.pm',
+);
+
+# The owner of the phase-set/task-directory pair, and the two producers beneath
+# it. These files are where the derivations legitimately live, so the rules
+# below must not fire on them: a rule that flags its own implementation is a
+# rule everybody learns to ignore.
+our %PHASE_SET_OWNER = map { $_ => 1 } (
+    '.cwf/lib/CWF/TaskLayout.pm',
+    '.cwf/lib/CWF/WorkflowFiles.pm',
+    '.cwf/lib/CWF/WorkflowFiles/V20.pm',
+    '.cwf/lib/CWF/WorkflowFiles/V21.pm',
+    '.cwf/lib/CWF/TaskPath.pm',
+);
+
+# The phase-set rules, as a table rather than as a run of bespoke `if` blocks.
+#
+# Every row matches against COMMENT-AND-POD-STRIPPED source, so a comment or a
+# =head2 cannot satisfy one, and every row is CALL- or USE-SHAPED rather than
+# name-presence: a `sub` definition and a qw() export entry lack the paren.
+#
+# Each row's reasoning is carried as a comment on the row, not compressed into
+# its message string. The message tells an author what to do; the comment tells
+# the next maintainer why the rule exists, and those are different readers.
+our @PHASE_SET_RULES = (
+    # ROW 1 (Task 264) — call phase_set, not get_workflow_files.
+    #
+    # get_workflow_files returns a bare arrayref, so an EMPTY set and one that
+    # could NOT BE DETERMINED arrive as the same value. CWF::SubtaskGate read
+    # the first as "this child is terminal" and opened the parent's closure gate
+    # on the second. phase_set carries `determined` and cannot be read that way
+    # by accident.
+    {
+        field   => 'phase_set_contract',
+        pattern => qr/\bget_workflow_files\s*\(/,
+        exempt  => sub { $PHASE_SET_EXEMPT{ $_[0] } },
+        # No parentheses in either literal. With them, this very string is the
+        # only text in the file matching the rule's own pattern, and the file
+        # has to exempt itself from the rule it enforces — a blind spot bought
+        # for two characters.
+        actual   => 'a get_workflow_files call',
+        expected => 'a phase_set call',
+        fix      => sub {
+            "Call phase_set instead of get_workflow_files in $_[0] — a bare arrayref cannot distinguish an empty phase set from one that could not be determined, and consumers read the first as 'terminal' (see .cwf/docs/abstractions/central-template-pool.md)."
+        },
+    },
+
+    # ROW 2 (Task 265) — reach the phase set through the owner, not a backend.
+    #
+    # Row 1 stops the wrong SHAPE of answer; this stops the right shape obtained
+    # by the wrong route. A consumer calling V21::phase_set directly gets a
+    # correct hashref and then has to pick the backend, detect the format and
+    # sniff the type itself — which is the four-ingredient assembly Task 265
+    # removed from eleven consumers, and every one of those four had drifted.
+    {
+        field   => 'phase_set_owner',
+        pattern => qr/\bCWF::WorkflowFiles::V2[01]::(?:phase_set|get_workflow_files)\s*\(/,
+        exempt  => sub { $PHASE_SET_OWNER{ $_[0] } },
+        actual   => 'a direct version-backend call',
+        expected => 'a CWF::TaskLayout call',
+        fix      => sub {
+            "Call CWF::TaskLayout::resolve or ::compare in $_[0] rather than a version backend directly — the backend answers for a TYPE, and picking the backend, detecting the format and sniffing the type are exactly the derivations the owner exists to hold (see .cwf/docs/glossary.md#layout)."
+        },
+    },
+
+    # ROW 3 (Task 265) — the task-type sniff has one implementation.
+    #
+    # KEYED ON SHAPE, NOT ON THE LITERAL PATTERN. Three copies of this sniff
+    # existed and all three were written `/^[0-9.]+-([a-z]+)-/`, but this
+    # project's own convention is \A/\z anchors, so a row keyed to `^` would
+    # miss the next copy — the first one written to house style. A
+    # one-character gap in a rule written to catch a recurrence is not a net,
+    # it is a hole. The row matches either anchor, the numeric-dotted prefix,
+    # and the type capture.
+    {
+        field   => 'task_type_sniff',
+        pattern => qr/(?:\^|\\A)\[0-9\.\]\+-\(\[a-z\]\+\)-/,
+        exempt  => sub { $PHASE_SET_OWNER{ $_[0] } },
+        actual   => 'a hand-written task-type sniff',
+        expected => 'a CWF::TaskPath::task_type_of call',
+        fix      => sub {
+            "Call CWF::TaskPath::task_type_of in $_[0] rather than matching the dirname here — every previous copy of this sniff ended `||= 'feature'`, which is how a directory name that does not parse got measured against somebody else's phase set."
+        },
+    },
+
+    # ROW 4 (Task 265) — state_done/state_achievable are scalar-context only.
+    #
+    # The contract is stated in CWF::TaskState's POD, and a prose contract binds
+    # nobody. This is the one part of it that IS call-shaped and therefore
+    # mechanically checkable: `my @x = state_done(...)` assigns in list context,
+    # where the functions' `undef` becomes a ONE-ELEMENT LIST CONTAINING UNDEF —
+    # which is TRUE. So `if (my @r = state_done($d))` succeeds precisely when
+    # the answer is "unknown", and the reading is inverted in the quietest
+    # possible way.
+    #
+    # Added here rather than left to a per-task grep because this table is the
+    # project's canonical home for a source rule over these scan roots, and the
+    # task that built the table not using it for its own new rule is the gap
+    # this row closes. A grep in one task's testing plan protects that task; a
+    # row protects every file written afterwards.
+    {
+        field   => 'state_metric_context',
+        pattern => qr/\bmy\s*\(?\s*\@\w+\s*\)?\s*=\s*(?:CWF::TaskState::)?
+                      state_(?:done|achievable)\s*\(/x,
+        exempt  => sub { 0 },
+        actual   => 'a list-context call to a state metric',
+        expected => 'a scalar-context call',
+        fix      => sub {
+            "Assign state_done/state_achievable to a scalar in $_[0] — they answer undef when there is nothing to measure, and undef in list context is a one-element list containing undef, which is TRUE (see CWF::TaskState's contract under state_done)."
+        },
+    },
+
+    # NOT A ROW, deliberately, and the omission is reasoned rather than
+    # forgotten:
+    #
+    #   - The state_done NUMERIC-USE route. Row 4 above catches the CONTEXT
+    #     mistake, which is call-shaped. How a returned value is subsequently
+    #     USED — compared, interpolated, added to — is not: a textual rule
+    #     cannot see it, and a rule that fires on a shape gets trusted as
+    #     coverage it does not have. state_done has five consumers and each is
+    #     guarded explicitly; that is the protection, not a regex.
+    #   - The COMPARISON-SCAN route — a consumer re-implementing the -f loop
+    #     over an expected set. Not regex-detectable at all, and NOT closed:
+    #     reaching the set through the owner does not stop a consumer testing
+    #     presence itself.
+    #
+    #     This comment has now asserted closure twice and been wrong twice, so
+    #     it asserts none. Pass 1 of Task 265 said the route was "closed by the
+    #     set being reachable only through the owner" while
+    #     context-inheritance-v2.1 ran exactly that loop. Pass 2 said "every
+    #     consumer now takes presence from compare()" while
+    #     security-review-changeset tested it at two sites — :835 (a bare -f on
+    #     a layout-derived wf-step file) and :1116 (an lstat loop over
+    #     phases_before's names, written that way deliberately).
+    #
+    #     What is actually true, and all that is: compare() is the only
+    #     producer of `present`, so a consumer that wants presence WITHOUT
+    #     re-deriving it has exactly one place to get it. Consumers that test
+    #     it themselves still exist; the ones inside the phase-set completion
+    #     and gating path do not, because a wrong answer there is a wrong
+    #     status rather than a wider diff. Check the site, do not trust this
+    #     paragraph to have counted them for you.
 );
 
 # Path-emitting git subcommands the convention applies to.
@@ -140,30 +286,15 @@ sub _check_file {
         );
     }
 
-    # Phase-set contract: call phase_set, not get_workflow_files.
-    #
-    # get_workflow_files returns a bare arrayref, so an EMPTY set and one that
-    # could NOT BE DETERMINED arrive as the same value. CWF::SubtaskGate read
-    # the first as "this child is terminal" and opened the parent's closure gate
-    # on the second (Task 264). phase_set carries `determined` and cannot be
-    # read that way by accident.
-    #
-    # This is the only guard on the three consumers that reach a version backend
-    # directly rather than through CWF::TaskState, where the compile-time export
-    # list would have caught them.
-    #
-    # Call-shaped, not name presence: a `sub` definition, a qw() export entry
-    # and a POD mention all lack the paren, and the match runs against
-    # comment-and-POD-stripped source so a comment cannot satisfy it either.
-    if ($code =~ /\bget_workflow_files\s*\(/ && !$PHASE_SET_EXEMPT{$rel}) {
+    # The phase-set rules (see @PHASE_SET_RULES). One table, walked once, so
+    # adding a fourth route to the same defect is a row rather than a fourth
+    # bespoke `if` written in whatever shape its author reached for.
+    for my $rule (@PHASE_SET_RULES) {
+        next if $rule->{exempt}->($rel);
+        next unless $code =~ $rule->{pattern};
         push @$violations, _violation(
-            $rel, 'phase_set_contract',
-            # No parentheses in either literal. With them, this very string is
-            # the only text in the file matching the rule's own pattern, and the
-            # file has to exempt itself from the rule it enforces — a blind spot
-            # bought for two characters.
-            'a get_workflow_files call', 'a phase_set call',
-            "Call phase_set instead of get_workflow_files in $rel — a bare arrayref cannot distinguish an empty phase set from one that could not be determined, and consumers read the first as 'terminal' (see .cwf/docs/abstractions/central-template-pool.md).",
+            $rel, $rule->{field}, $rule->{actual}, $rule->{expected},
+            $rule->{fix}->($rel),
         );
     }
 

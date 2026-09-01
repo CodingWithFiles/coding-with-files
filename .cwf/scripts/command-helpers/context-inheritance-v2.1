@@ -24,10 +24,11 @@ use warnings;
 use utf8;
 use File::Basename;
 use FindBin;
+use JSON::PP ();
 use lib "$FindBin::Bin/../../lib";
 
 use CWF::TaskPath qw(normalize validate build_glob resolve get_parent get_depth find_base_dir);
-use CWF::WorkflowFiles::V21;
+use CWF::TaskLayout ();
 use CWF::TaskState qw(status_get);
 
 # Parse arguments
@@ -164,13 +165,10 @@ sub count_lines {
 # Task types already reported as undeterminable. A warned-set, not a cache.
 my %_warned_types;
 
-# Get task type from directory name
-sub get_task_type {
-    my ($dir) = @_;
-    my $dir_name = basename($dir);
-    my ($task_type) = $dir_name =~ /^[0-9.]+-([a-z]+)-/;
-    return $task_type || 'feature';  # Default
-}
+# The local get_task_type was deleted in Task 265 — one of three copies of the
+# same sniff, all of which defaulted to 'feature' and so measured an unparseable
+# directory name against somebody else's phase set. CWF::TaskLayout::resolve
+# calls the canonical strict sniff, which has no default.
 
 # Process each parent task
 my @parent_data;
@@ -181,37 +179,77 @@ foreach my $parent (@parent_tasks) {
 
     my @files_data;
 
-    # Get the phase set for this parent's task type
-    my $task_type = get_task_type($parent_dir);
-    my $set = CWF::WorkflowFiles::V21::phase_set($task_type);
+    # compare(), not resolve() plus a -f loop. The owner answers both halves
+    # in one call — which files the type's phase set expects, and which of
+    # them are really there — and its presence test is lstat-based, so a
+    # symlink is classified rather than followed. That matters more here than
+    # at any other consumer: extract_headers() below copies the target's
+    # heading lines VERBATIM into the structural map handed to a model, so a
+    # -f loop makes a symlink named after a phase a file-content read of
+    # whatever it points at. Git carries symlinks, so a clone can ship one.
+    my $cmp = CWF::TaskLayout::compare($parent_dir);
 
     # An undeterminable phase set is not an empty parent. Before Task 264 both
     # produced the same structural map — zero files — and the consuming model
     # read "this parent has nothing to inherit" from an answer that meant "the
     # parent could not be read". Say which one it is.
-    unless ($set->{determined}) {
+    #
+    # compare() reports determined => 0 for two unrelated faults, and they
+    # send the operator to different places: an undeterminable phase set is a
+    # property of the TYPE (a damaged .cwf/templates/<type>/), an unreadable
+    # directory is a property of THIS parent. Branch on the layout first so
+    # the second is never reported as the first. Both reach the consumer as
+    # "could not be read" — the flag is the disposition, `reason` is the cause.
+    unless ($cmp->{layout}{determined}) {
         # Names the TYPE, not the parent directory: the damaged thing is
         # .cwf/templates/<type>/, and the type is the only constrained string
         # here ($parent_name is a basename with no filter on it at all). Keyed
         # on the type so one broken type directory does not emit a line per
         # parent, matching the producer's own warned-set discipline.
-        print STDERR "Warning: phase set undeterminable for task type "
-                   . "'$task_type'; parent could not be read\n"
-            unless $_warned_types{$task_type}++;
+        #
+        # The type can now be undef (Task 265): a directory name that does not
+        # parse has no type. Its own condition, its own key.
+        my $task_type = CWF::TaskPath::task_type_of($parent_dir);
+        if (!defined $task_type) {
+            print STDERR "Warning: task directory name carries no task type; "
+                       . "parent could not be read\n"
+                unless $_warned_types{"\0notype"}++;
+        }
+        else {
+            print STDERR "Warning: phase set undeterminable for task type "
+                       . "'$task_type'; parent could not be read\n"
+                unless $_warned_types{$task_type}++;
+        }
         push @parent_data, {
             name           => $parent_name,
             num            => $parent->{num},
             files          => [],
             undeterminable => 1,
+            reason         => 'the phase set for its task type could not be '
+                            . 'determined',
         };
         next;
     }
 
-    foreach my $file_name (@{ $set->{files} }) {
-        my $file_path = "$parent_dir/$file_name";
+    unless ($cmp->{determined}) {
+        # Path-free by the same rule as the branch above: the directory name
+        # is unfiltered text. Keyed per parent because this fault IS per
+        # parent — unlike a broken type directory, which is shared.
+        print STDERR "Warning: task directory could not be read; "
+                   . "parent context omitted\n"
+            unless $_warned_types{"\0unreadable\0$parent_dir"}++;
+        push @parent_data, {
+            name           => $parent_name,
+            num            => $parent->{num},
+            files          => [],
+            undeterminable => 1,
+            reason         => 'its task directory could not be read',
+        };
+        next;
+    }
 
-        # Skip if file doesn't exist
-        next unless -f $file_path;
+    foreach my $file_name (@{ $cmp->{present} }) {
+        my $file_path = "$parent_dir/$file_name";
 
         # Extract status using shared library
         my $status = status_get($file_path);
@@ -240,56 +278,51 @@ foreach my $parent (@parent_tasks) {
 
 # Output results
 if ($format eq "json") {
-    # JSON output
-    print "{\n";
-    print "  \"parent_tasks\": [\n";
-
-    for my $i (0 .. $#parent_data) {
-        my $parent = $parent_data[$i];
-        print "    {\n";
-        print "      \"task\": \"$parent->{name}\",\n";
-        print "      \"task_num\": \"$parent->{num}\",\n";
-        print "      \"undeterminable\": true,\n" if $parent->{undeterminable};
-        print "      \"files\": [\n";
-
-        my @files = @{$parent->{files}};
-        for my $j (0 .. $#files) {
-            my $file = $files[$j];
-            print "        {\n";
-            print "          \"name\": \"$file->{name}\",\n";
-            print "          \"path\": \"$file->{path}\",\n";
-            print "          \"status\": \"$file->{status}\",\n";
-            print "          \"sections\": [\n";
-
-            my @sections = @{$file->{sections}};
-            for my $k (0 .. $#sections) {
-                my $sect = $sections[$k];
-                my $limit = $sect->{end} - $sect->{start} + 1;
-                print "            {\n";
-                print "              \"title\": \"$sect->{title}\",\n";
-                print "              \"start_line\": $sect->{start},\n";
-                print "              \"end_line\": $sect->{end},\n";
-                print "              \"read_offset\": $sect->{start},\n";
-                print "              \"read_limit\": $limit\n";
-                print "            }";
-                print "," if $k < $#sections;
-                print "\n";
-            }
-
-            print "          ]\n";
-            print "        }";
-            print "," if $j < $#files;
-            print "\n";
+    # ENCODED, not interpolated. Every string here is untrusted text: a section
+    # title is a heading lifted verbatim out of a parent's wf file, and
+    # $parent_name is a directory basename with no filter on it. The emitter
+    # this replaces built the document by interpolating those between literal
+    # quotes, so a heading carrying a `"` closed the string and injected keys
+    # into the structural map an agent then reads as its picture of the parent —
+    # the same sink the symlink fix above protects, reached without a symlink.
+    #
+    # A data structure rather than an escape helper because the recurrence is
+    # the point: Pass 2 added a print line to this block and did not escape it.
+    # A print line that no longer exists cannot forget.
+    #
+    # ->utf8 is deliberately NOT set: PERL5OPT=-CDSLA already puts a UTF-8 layer
+    # on STDOUT, and encoding here as well would double-encode every non-ASCII
+    # heading.
+    my @out;
+    for my $parent (@parent_data) {
+        my %record = (
+            task     => $parent->{name},
+            task_num => $parent->{num},
+            files    => [ map { +{
+                name     => $_->{name},
+                path     => $_->{path},
+                status   => $_->{status},
+                sections => [ map { +{
+                    title       => $_->{title},
+                    # +0 so these encode as JSON numbers, as they always have.
+                    start_line  => $_->{start} + 0,
+                    end_line    => $_->{end} + 0,
+                    read_offset => $_->{start} + 0,
+                    read_limit  => $_->{end} - $_->{start} + 1,
+                } } @{ $_->{sections} } ],
+            } } @{ $parent->{files} } ],
+        );
+        if ($parent->{undeterminable}) {
+            $record{undeterminable} = JSON::PP::true;
+            $record{reason}         = $parent->{reason};
         }
-
-        print "      ]\n";
-        print "    }";
-        print "," if $i < $#parent_data;
-        print "\n";
+        push @out, \%record;
     }
 
-    print "  ]\n";
-    print "}\n";
+    # ->canonical, so the key order is stable across runs rather than following
+    # Perl's hash randomisation.
+    print JSON::PP->new->pretty->indent_length(2)->canonical
+                  ->encode({ parent_tasks => \@out });
 } else {
     # Markdown output
     print "## Parent Context\n\n";
@@ -298,8 +331,7 @@ if ($format eq "json") {
         print "### Parent: $parent->{name}\n\n";
 
         if ($parent->{undeterminable}) {
-            print "Parent could not be read: the phase set for its task type "
-                . "could not be determined.\n\n";
+            print "Parent could not be read: $parent->{reason}.\n\n";
             next;
         }
 

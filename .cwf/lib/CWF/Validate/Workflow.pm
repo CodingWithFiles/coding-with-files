@@ -15,14 +15,33 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use CWF::TaskState qw(status_get status_is_valid);
+use CWF::TaskLayout ();
 
-our @EXPORT_OK = qw(validate);
+our @EXPORT_OK = qw(validate off_set_files);
+
+# Off-set phase files seen by the last validate() call: files SHAPED like a
+# workflow phase file that are not in their task type's phase set. A leftover
+# c-design-plan.md in a chore directory is the worked example.
+#
+# REPORTED, NEVER BLOCKING — which is why these come back through an accessor
+# rather than as violations, following the same split CWF::Validate::SectionRefs
+# already uses for its coverage gaps. An off-set file is not evidence of damage:
+# a task created before its type's phase set changed, or migrated between format
+# versions, carries them legitimately. This repository has five such directories
+# today, all of them v1.0/v2.0-era, and reporting them as violations would make
+# `cwf-manage validate` permanently red over artefacts nobody should touch —
+# which is how a gate stops being read.
+#
+# Each entry is { task => <dirname>, names => [...], hidden => N }.
+my @OFF_SET;
+sub off_set_files { return @OFF_SET }
 
 # validate($git_root) - scan all workflow files and check status values
 # Returns: list of violation hashrefs
 sub validate {
     my ($git_root) = @_;
     my @violations;
+    @OFF_SET = ();
 
     my $ig_dir = "$git_root/implementation-guide";
     return () unless -d $ig_dir;
@@ -41,9 +60,54 @@ sub validate {
             my $file = "$task_path/$md_file";
             push @violations, _check_file($file);
         }
+
+        _collect_off_set($task_path, $task_dir);
     }
 
     return @violations;
+}
+
+# The off-set report for one task directory.
+#
+# This validator keeps its OWN classifier (_is_workflow_file below) and does not
+# delegate the loop above to CWF::TaskLayout — a decision, not an oversight.
+# validate() scans EVERY task directory, including ones whose name does not
+# parse and whose type is unsupported; those now resolve determined => 0, so a
+# delegating validator would check no files at all in precisely the most
+# malformed directories. That is a validator regression wearing a
+# consolidation's clothes. It takes the owner's off_set report as an ADDITION to
+# what it already does, not as a replacement for it.
+sub _collect_off_set {
+    my ($task_path, $task_dir) = @_;
+
+    my $cmp = do {
+        # An undeterminable directory produces no off-set report, and that is
+        # right: "not in this type's set" has no meaning when there is no set.
+        # The condition is already carped one layer down; silence here would be
+        # the only place it went unreported, which is why the carp is left to
+        # reach the operator rather than being trapped.
+        CWF::TaskLayout::compare($task_path);
+    };
+    return unless $cmp->{determined} && @{ $cmp->{off_set} };
+
+    # CLAMPED. These names come from readdir and end up in operator- and
+    # model-visible text; a name that fails the clamp is counted, never echoed.
+    # An escaped rendering would still put attacker-chosen structure in front of
+    # whoever reads the report, and the count is the whole of what an operator
+    # needs in order to go and look.
+    my (@safe, $hidden);
+    $hidden = 0;
+    for my $name (@{ $cmp->{off_set} }) {
+        my $ok = CWF::TaskLayout::clamp_name($name);
+        defined $ok ? push(@safe, $ok) : $hidden++;
+    }
+
+    # The TASK DIRECTORY name is clamped too. It is the one identifier this
+    # report needs, and it carries an unfiltered slug.
+    my $task = CWF::TaskLayout::clamp_name($task_dir) // '(unprintable task directory)';
+
+    push @OFF_SET, { task => $task, names => \@safe, hidden => $hidden };
+    return;
 }
 
 # A task directory holds workflow step files and, since Task 251, sidecar artefacts that

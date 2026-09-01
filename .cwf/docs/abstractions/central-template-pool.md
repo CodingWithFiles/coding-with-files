@@ -28,10 +28,15 @@ symlinks and changing a phase's wording costs one edit rather than five.
 
 - `.cwf/templates/pool/*.template` — the single copies.
 - `.cwf/templates/<task-type>/` — the per-type symlink sets.
-- `CWF::WorkflowFiles::template_phase_entries` — the reader every **consumer of
-  the phase set** goes through: status, enumeration, the subtask gate, the
-  checkpoint anchor. It is not the only reader of these directories; see
-  "Where it leaks".
+- `CWF::TaskLayout` — the **owner of the pair *(task directory, phase set)***,
+  and what every consumer of the phase set now goes through: status,
+  enumeration, the subtask gate, the checkpoint anchor. `resolve` answers what a
+  directory's type expects, `compare` answers which of those files are really
+  there. Since Task 265 a consumer asks the owner, not the backend.
+- `CWF::WorkflowFiles::template_phase_entries` — the layer **below** the owner:
+  the reader that turns a type's symlink directory into a phase set. It is what
+  `TaskLayout::resolve` calls, not what consumers call. It is not the only reader
+  of these directories; see "Where it leaks".
   Until Task 261 a hand-maintained `%WORKFLOW_FILES` in
   `.cwf/lib/CWF/WorkflowFiles/V21.pm` held a second encoding of the same
   selection: the symlinks decided what landed on disk, the hash decided what
@@ -89,21 +94,56 @@ symlinks and changing a phase's wording costs one edit rather than five.
   `[]` when undeterminable, so a consumer that dereferences without checking
   crashes instead of quietly reading "no phases". The contract, including the
   full C1–C5 condition space, is stated once above
-  `CWF::WorkflowFiles::phase_set_from_dir`; the three `phase_set` wrappers point
-  at it rather than restating it.
+  `CWF::WorkflowFiles::phase_set_from_dir`; the `phase_set` wrappers point at it
+  rather than restating it.
+
+  Since Task 265 there is one consumer-facing owner, `CWF::TaskLayout`, and the
+  wrappers below it are the two version backends. It pairs the set with a task
+  directory — `resolve`, `compare`, and a stem-keyed iterator — so the type
+  sniff, the version detection, the backend choice and the membership test are
+  each written once rather than per consumer. `CWF::TaskState::phase_set`, which
+  was a third wrapper adding only the version dispatch, was retired into it.
 
   `CWF::Validate::PerlConventions` enforces the boundary: a file under the scan
   roots that *calls* `get_workflow_files` is a violation; the exemptions and
   their reasons are in `%PHASE_SET_EXEMPT` and are not counted here, because a
   count restated away from the list goes stale the first time one is added.
-  Without it the three consumers that reach a version backend
-  directly — `status-aggregator-v2.1`, `context-inheritance-v2.1` and
-  `CWF::Validate::TemplateRefs` — have no guard at all, since they never pass
-  through `CWF::TaskState` where the export list would catch them.
+  Without it the consumers that reach a version backend directly have no guard
+  at all, since they never pass through the owner where the export list would
+  catch them.
+
+- **`status-aggregator-v2.0` is a live, deliberate exception to all of the
+  above.** Task 265 made `CWF::TaskState::state_done` answer `undef` when there
+  is nothing to measure against, and guarded every consumer **except** this one:
+  an owner decision, on the grounds that v2.0 is deprecated and slated for
+  removal, so guarding it would be work spent twice.
+
+  The consequence is that the abstraction's central promise — a consumer reports
+  "could not assess" rather than a confident wrong number — **does not hold on
+  this path**. `:245` warns on an uninitialised value, `:254` renders `- %`, and
+  `:368` emits `"progress": ` with nothing after the colon, which is malformed
+  JSON to a machine consumer.
+
+  **It is bounded by the router, not by the aggregator.** The exposure was
+  briefly reachable from an ordinary v2.1 tree: `detect_version` returned `v2.0`
+  for any invocation with no task argument, so a plain `/cwf-status` routed
+  here, and this aggregator's walk has no format gate. Task 265 changed that
+  default to `v2.1` — the correct default independently, since a whole-tree
+  sweep spans both formats and only the v2.1 helpers ask the format question
+  **per directory**, through `CWF::TaskLayout::resolve`.
+
+  **What remains** is reachable only by *explicitly naming* a v2.0-format task
+  whose type is unsupported. Measured, not assumed: that invocation still emits
+  `{"progress": }`, while the same directory through the default emits
+  `{"progress": null}`. `t/versionrouter.t` pins both halves.
+
+  Recorded here because this section is what a reviewer is handed. The removal
+  is BACKLOG's *Remove the v2.0 workflow-file format and its aggregator*, and
+  the test characterises the defect rather than asserting it away.
 
 - **A refusal is transient; what it costs the task is permanent.** The warning is
   printed once, at creation. The refused phase is still counted by
-  `template_phase_entries`, so `CWF::TaskState::phase_set` and
+  `template_phase_entries`, so `CWF::TaskLayout` and
   `status-aggregator-v2.1` report that task as missing a phase file for the rest
   of its life, with no record of why. `copy_templates` also computes
   `nextAction` from the already-filtered queue, so refusing `c-` makes the b-file

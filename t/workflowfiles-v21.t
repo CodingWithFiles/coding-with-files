@@ -76,11 +76,21 @@ subtest 'get_workflow_files() - all supported task types return non-empty' => su
     }
 };
 
-subtest 'get_workflow_files() - unknown type falls back to feature' => sub {
-    plan tests => 1;
+# INVERTED at Task 265 (C4). get_workflow_files still returns an arrayref
+# rather than undef here, because it maps template_phase_entries' list return —
+# an empty list is this backend's existing "could not derive" answer, and it is
+# what phase_set turns into determined => 0.
+subtest 'get_workflow_files() - unknown type derives nothing' => sub {
+    plan tests => 2;
 
-    my $files = CWF::WorkflowFiles::V21::get_workflow_files('nonexistent');
-    ok(ref($files) eq 'ARRAY' && @$files > 0, 'unknown type falls back to feature list');
+    my $files;
+    { local $SIG{__WARN__} = sub { };
+      $files = CWF::WorkflowFiles::V21::get_workflow_files('nonexistent'); }
+    is_deeply($files, [], 'unknown type derives an empty set, not the feature one');
+
+    my $feature = CWF::WorkflowFiles::V21::get_workflow_files('feature');
+    ok(ref($feature) eq 'ARRAY' && @$feature > 0,
+       'while a supported type still answers with its set');
 };
 
 subtest 'supported_types() - returns canonical list' => sub {
@@ -263,8 +273,14 @@ subtest 'template_phase_entries() - malformed types are rejected' => sub {
 # TC-8: `pool` is an [a-z]+ sibling of the type directories holding a complete
 # a-j set, so classifying anywhere but inside the lister lets a direct caller
 # ask for it and get a plausible ten-entry answer.
+#
+# STRENGTHENED at Task 265 (C4). The guarantee this subtest exists for —
+# "pool is not a task type" — is unchanged and is now served directly: pool
+# resolves to NOTHING rather than to the feature set. The old assertion reached
+# the right conclusion through the wrong mechanism, since answering with some
+# other type's set is exactly the confident wrong answer C4 removed.
 subtest 'template_phase_entries() - pool is not a task type' => sub {
-    plan tests => 2;
+    plan tests => 3;
 
     my $tmp = tempdir(CLEANUP => 1);
     my $dir = create_templates_tree($tmp, 'feature', entries =>
@@ -274,13 +290,19 @@ subtest 'template_phase_entries() - pool is not a task type' => sub {
         or die "cannot create pool/h-rollout.md.template: $!";
     close $fh;
 
-    my @got = CWF::WorkflowFiles::template_phase_entries($dir, 'pool');
-    is_deeply(\@got, ['a-task-plan.md', 'j-retrospective.md'],
-        "'pool' resolves to the feature set, not to pool's own contents");
+    my (@got, @install, @warnings);
+    {
+        local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+        @got     = CWF::WorkflowFiles::template_phase_entries($dir, 'pool');
+        @install = CWF::WorkflowFiles::template_phase_entries($dir, 'install');
+    }
 
-    my @install = CWF::WorkflowFiles::template_phase_entries($dir, 'install');
-    is_deeply(\@install, ['a-task-plan.md', 'j-retrospective.md'],
-        "'install' likewise");
+    is_deeply(\@got, [], "'pool' derives nothing — not its own contents, and "
+                       . "not some other type's set either");
+    is_deeply(\@install, [], "'install' likewise");
+    is(scalar(grep { /not a supported task type/ } @warnings), 2,
+       'each is reported separately — the warned-set is keyed on the ORIGINAL '
+     . 'type, so one bad type cannot swallow the next one\'s diagnostic');
 };
 
 subtest 'template_phase_entries() - a duplicated phase letter warns but does '
@@ -407,21 +429,36 @@ subtest 'phase_set_from_dir() - C3 no phase entry is undeterminable' => sub {
     is(scalar(@warnings), 1, 'the producer warned once');
 };
 
-# TC-4 (C4): a well-formed type that is not a supported type. DETERMINED, and
-# deliberately so: it resolves to the feature set, which is the largest, so an
-# unrecognised type over-blocks rather than opening the gate.
-subtest 'phase_set_from_dir() - C4 unsupported type is determined' => sub {
-    plan tests => 2;
+# TC-4 (C4): a well-formed type that is not a supported type. INVERTED at Task
+# 265 — this is the one condition in the space that answered confidently and
+# wrongly, and the "over-blocks rather than opening the gate" argument the old
+# assertion rested on was answering the wrong question. Over-blocking on
+# somebody else's phase set is not a safe default; it is a wrong denominator
+# that reads as a real measurement everywhere downstream.
+subtest 'phase_set_from_dir() - C4 unsupported type is undeterminable' => sub {
+    plan tests => 4;
 
     my $tmp = tempdir(CLEANUP => 1);
     my $dir = create_templates_tree($tmp, 'feature',
         entries => ['a-task-plan.md.template', 'j-retrospective.md.template']);
 
-    my $set = CWF::WorkflowFiles::phase_set_from_dir($dir, 'widget');
+    my ($set, @warnings);
+    {
+        local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+        $set = CWF::WorkflowFiles::phase_set_from_dir($dir, 'widget');
+    }
 
-    is($set->{determined}, 1, 'determined is 1');
-    is_deeply($set->{files}, ['a-task-plan.md', 'j-retrospective.md'],
-        'and it is the feature set');
+    is($set->{determined}, 0,     'determined is 0');
+    is($set->{files},      undef, 'files is undef, never []');
+    ok((grep { /not a supported task type/ } @warnings),
+       'C4 gained a diagnostic — it had none, because it used to succeed');
+
+    # The remedy has to name something that WORKS. "Add it to cwf-project.json
+    # supported-task-types" is inert: @SUPPORTED_TYPES is a hardcoded literal
+    # and the config list is what Validate::Config checks against it, so an
+    # operator following that advice still gets determined => 0.
+    ok((grep { /SUPPORTED_TYPES/ && /templates/ } @warnings),
+       'and the remedy names the symlink set AND the source list, not the config');
 };
 
 # TC-5 (C5): the producer croaks on a malformed type. The hinge must RETURN,

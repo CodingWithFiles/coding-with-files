@@ -15,10 +15,11 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Basename;
+use JSON::PP ();
 use List::Util qw(max);
 
 use CWF::TaskPath qw(normalize validate resolve find_base_dir);
-use CWF::WorkflowFiles::V21;
+use CWF::TaskLayout ();
 use CWF::TaskState qw(state_done status_percent status_get);
 use CWF::Options;
 
@@ -85,20 +86,14 @@ if (defined $opts->{limit}) {
 # of the fault — the phase set is a function of type alone.
 my %_warned_types;
 
-# The task type this directory's name declares, defaulting to feature.
-#
-# Deliberately not CWF::TaskPath::parse_dirname, which captures (\w+) rather
-# than ([a-z]+) and has no default — the two disagree, and that disagreement is
-# itself a recorded backlog item. This keeps the local rule local until the
-# aggregation refactor retires all three copies of it.
-sub task_type_of {
-    my ($task_dir) = @_;
-    my ($type) = basename($task_dir) =~ /^[0-9.]+-([a-z]+)-/;
-    return $type || 'feature';
-}
+# The local task_type_of was deleted in Task 265. It was the third copy of the
+# same sniff, and the only one of the three that defaulted to 'feature' — which
+# is how an unparseable directory name got measured against somebody else's
+# phase set. The canonical strict sniff is CWF::TaskPath::task_type_of, which
+# CWF::TaskLayout::resolve calls; it has no default, and a name that does not
+# parse is undeterminable.
 
 # List workflow files in a v2.1 task directory
-# Uses V21's phase set and checks which exist
 #
 # Returns an arrayref of the files that exist, or UNDEF when the phase set could
 # not be determined. The two are different answers and must not share a value:
@@ -106,25 +101,17 @@ sub task_type_of {
 # a measurement; undef means there was nothing to measure against. Before Task
 # 264 both arrived as an empty list and the caller's loop simply did not run,
 # reporting 0% for a task nobody could assess.
+#
+# `present` rather than a -f loop of its own (Task 265): the owner classifies on
+# lstat, so a symlinked phase file is malformed rather than counted.
 sub list_v21 {
     my ($task_dir) = @_;
 
-    # Get the expected phase set for this task type
-    my $set = CWF::WorkflowFiles::V21::phase_set(task_type_of($task_dir));
-    return undef unless $set->{determined};
+    my $cmp = CWF::TaskLayout::compare($task_dir);
+    return undef unless $cmp->{determined};
 
-    my @files;
-    for my $file_name (@{ $set->{files} }) {
-        my $file_path = "$task_dir/$file_name";
-        if (-f $file_path) {
-            push @files, {
-                path => $file_path,
-                name => $file_name,
-            };
-        }
-    }
-
-    return \@files;
+    return [ map { { path => "$task_dir/$_", name => $_ } }
+                 @{ $cmp->{present} } ];
 }
 
 # Calculate progress for a task directory
@@ -143,23 +130,47 @@ sub calculate_progress {
         # Names the TYPE, not the task directory. The damaged thing is
         # .cwf/templates/<type>/; the task is the innocent party, and pointing an
         # operator at it sends them to the wrong path. The type is also the only
-        # constrained string available here — it has passed /^[0-9.]+-([a-z]+)-/,
-        # where the slug half is `.+` and carries whatever the directory name
-        # does.
+        # constrained string available here — CWF::TaskPath::task_type_of admits
+        # only [a-z]+ — where the directory name carries an unfiltered slug.
         #
         # Keyed on the type for the same reason the producer keys its own
         # warned-set: one broken type directory in a tree of N tasks of that type
         # would otherwise emit N identical lines, which is how a real signal gets
         # learned as noise.
-        my $type = task_type_of($dir);
+        #
+        # The type can now be undef — a directory name that does not parse has
+        # no type, which since Task 265 is stated rather than defaulted away.
+        # That is its own condition and gets its own key, so it cannot silence
+        # the per-type reports or be silenced by them.
+        my $type = CWF::TaskPath::task_type_of($dir);
+        unless (defined $type) {
+            print STDERR "Warning: task directory name carries no task type; "
+                       . "progress not assessed\n"
+                unless $_warned_types{"\0notype"}++;
+            return undef;
+        }
         print STDERR "Warning: phase set undeterminable for task type "
                    . "'$type'; progress not assessed\n"
             unless $_warned_types{$type}++;
         return undef;
     }
 
-    # Use TaskState library for completion calculation
-    my $progress = CWF::TaskState::state_done($dir);
+    # Use TaskState library for completion calculation. Scalar context, per that
+    # function's contract.
+    my $progress = scalar CWF::TaskState::state_done($dir);
+
+    # The THIRD condition, which has no type-level cause and so cannot use the
+    # warning above (Task 265): the phase set resolved and the files are on
+    # disk, but not one of their statuses could be parsed. Keyed by task
+    # directory, because that is the granularity of this fault — one damaged
+    # directory, not one damaged type — and the directory name is the KEY, never
+    # the message: it carries an unfiltered slug, and this line goes verbatim to
+    # operator- and model-visible stderr.
+    if (!defined $progress) {
+        print STDERR "Warning: no parseable status in a task directory; "
+                   . "progress not assessed\n"
+            unless $_warned_types{"\0unparseable\0$dir"}++;
+    }
 
     # Warn on unknown statuses (for backward compatibility)
     if (@$files) {
@@ -324,9 +335,18 @@ sub build_tree {
             $indicator = "-";  # Not Started
         }
 
-        # "phase set undeterminable" in place of a percentage, never beside one:
-        # a 0% printed here reads as a measured fact.
-        my $measure = defined $progress ? "${progress}%" : 'phase set undeterminable';
+        # Something in place of a percentage, never beside one: a 0% printed
+        # here reads as a measured fact.
+        #
+        # "not measurable", not "phase set undeterminable". $progress is undef
+        # for three reasons after Task 265 and only one of them is the phase
+        # set — the other two (files present but nothing parseable; statuses
+        # parse but none maps to a percentage) arrive with a determined set and
+        # a supported type. Naming the phase set for all three sends the
+        # operator to .cwf/templates/<type>/ for a fault that is not there. The
+        # specific cause is already on stderr, keyed per directory; this column
+        # is one cell wide and says only that there is no number to print.
+        my $measure = defined $progress ? "${progress}%" : 'not measurable';
 
         push @output, {
             line => "${indent}${indicator} ${num} (${type}): ${slug} - ${measure}",
@@ -436,35 +456,39 @@ if (defined $opts->{limit} && $opts->{limit} > 0) {
 
 # Output
 if ($format eq "json") {
-    print "{\n  \"tasks\": [\n";
-    for my $i (0 .. $#tree) {
-        my $t = $tree[$i];
-        print "    {";
-        print "\"task\": \"$t->{task}\", ";
-        print "\"num\": \"$t->{num}\", ";
-        print "\"type\": \"$t->{type}\", ";
-        # JSON null, not 0: a machine consumer must be able to tell an
-        # unassessable task from one measured at zero.
-        print "\"progress\": ", (defined $t->{progress} ? $t->{progress} : 'null');
-
-        # Include workflow files if present
+    # ENCODED, not interpolated. `task` is a task-directory BASENAME, carried
+    # here unfiltered, and the old emitter put it between literal quotes — so a
+    # directory named `1-feature-a", "injected": "yes` forged a key into the
+    # status map an agent reads. Demonstrated by execution at the Pass 3 review,
+    # not inferred. Same defect, same class of sink and the same fix as
+    # context-inheritance's two emitters; fixed in the same commit because a
+    # rule that holds at two of three consumers is not a rule.
+    #
+    # progress stays JSON null when undef — a machine consumer must be able to
+    # tell an unassessable task from one measured at zero — which the encoder
+    # gives for free rather than through a ternary. percent gains the same
+    # property: the old line interpolated it bare, so an undef would have
+    # emitted `"percent": }` and broken the document outright.
+    my @tasks;
+    for my $t (@tree) {
+        my %record = (
+            task     => $t->{task},
+            num      => $t->{num},
+            type     => $t->{type},
+            progress => defined $t->{progress} ? $t->{progress} + 0 : undef,
+        );
         if ($t->{workflow_files}) {
-            print ", \"workflow_files\": [";
-            for my $j (0 .. $#{$t->{workflow_files}}) {
-                my $wf = $t->{workflow_files}[$j];
-                print "{\"name\": \"$wf->{name}\", ";
-                print "\"status\": \"$wf->{status}\", ";
-                print "\"percent\": $wf->{percent}}";
-                print "," if $j < $#{$t->{workflow_files}};
-            }
-            print "]";
+            $record{workflow_files} = [ map { +{
+                name    => $_->{name},
+                status  => $_->{status},
+                percent => defined $_->{percent} ? $_->{percent} + 0 : undef,
+            } } @{ $t->{workflow_files} } ];
         }
-
-        print "}";
-        print "," if $i < $#tree;
-        print "\n";
+        push @tasks, \%record;
     }
-    print "  ]\n}\n";
+
+    print JSON::PP->new->pretty->indent_length(2)->canonical
+                  ->encode({ tasks => \@tasks });
 } else {
     print "Task Progress:\n\n";
     for my $t (@tree) {

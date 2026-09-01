@@ -36,8 +36,7 @@ use utf8;
 use Exporter 'import';
 use File::Spec;
 use CWF::WorkflowFiles ();
-use CWF::WorkflowFiles::V20 ();
-use CWF::WorkflowFiles::V21 ();
+use CWF::TaskLayout ();
 
 our @EXPORT_OK = qw(validate);
 
@@ -104,12 +103,12 @@ sub _known_names {
         closedir $dh;
     }
 
-    # V20 has no supported_types(); reuse V21's (get_workflow_files falls back
-    # to the feature set for any type V20 does not enumerate).
-    for my $type (CWF::WorkflowFiles::V21::supported_types()) {
-        $known{$_}++ for @{ CWF::WorkflowFiles::V21::get_workflow_files($type) };
-        $known{$_}++ for @{ CWF::WorkflowFiles::V20::get_workflow_files($type) };
-    }
+    # One owner call, not two direct backend calls (Task 265, D5b). This
+    # validator asks the UNION question — is this name a workflow file at all —
+    # rather than the per-directory question the rest of CWF::TaskLayout
+    # answers, so the union is what it gets. The fail-closed assertion below is
+    # what makes deriving this safe rather than listing it.
+    $known{$_}++ for @{ CWF::TaskLayout::phase_names_union() };
 
     # workflow_file_mappings() returns an arrayref of {old,new} hashrefs; one
     # entry has an empty 'old' (no v1.0 predecessor), so guard on length.

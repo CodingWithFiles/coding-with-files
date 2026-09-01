@@ -394,7 +394,14 @@ sub _get_recency_signal {
         # by merges, commits and hash refreshes — which would let a finished task
         # win recency and disagree with branch/progress (false uncorrelated).
         # Gate via the same CWF::TaskState framework progress relies on. (Task 171)
-        next if CWF::TaskState::state_done($task->{full_path}) >= 100;
+        #
+        # `defined` first (Task 265): state_done answers undef when there is
+        # nothing to measure against, and `undef >= 100` is a warning and a
+        # false — so an unassessable task would silently stay in the recency
+        # race rather than being excluded from it. Keeping it IN is the right
+        # disposition; doing so by accident, with a warning, is not.
+        my $done = CWF::TaskState::state_done($task->{full_path});
+        next if defined $done && $done >= 100;
         my $max_mtime = _get_dir_max_mtime($task->{full_path});
         $task_mtimes{$task->{num}} = $max_mtime if $max_mtime;
     }
@@ -517,10 +524,20 @@ sub _get_dir_max_mtime {
 
 sub _calculate_task_progress {
     my ($task_dir) = @_;
-    return unless -d $task_dir;
 
-    # Use TaskState library for work potential calculation (cliff function)
-    return CWF::TaskState::state_achievable($task_dir);
+    # `return undef`, not a bare `return` (Task 265). This function's answer is
+    # a VALUE — a percentage or "unknown" — and a bare return yields the empty
+    # list in list context, which is zero values where the caller asked for one.
+    return undef unless -d $task_dir;
+
+    # Use TaskState library for work potential calculation (cliff function).
+    #
+    # `scalar` is load-bearing, not decoration: a bare `return f()` propagates
+    # THIS function's caller's context into state_achievable, so a caller in
+    # list context would put that function in list context — the one thing its
+    # contract prohibits, and the shape in which its undef becomes a true
+    # one-element list.
+    return scalar CWF::TaskState::state_achievable($task_dir);
 }
 
 sub _infer_workflow_step {

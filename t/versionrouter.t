@@ -4,36 +4,185 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
+use File::Temp qw(tempdir);
+use File::Path qw(make_path);
+use Cwd qw(getcwd);
+use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
 BEGIN { use_ok('CWF::VersionRouter', qw(detect_version get_script_dir)) }
 
+sub write_stub {
+    my ($path) = @_;
+    open my $fh, '>:encoding(UTF-8)', $path or die "cannot write $path: $!";
+    print $fh "# stub\n\n## Status\n\n**Status**: Backlog\n";
+    close $fh;
+}
+
 #==============================================================================
 # detect_version()
 #==============================================================================
 
-subtest 'detect_version() - empty string returns v2.0' => sub {
+# CHANGED at Task 265: the no-task default was v2.0 and is now v2.1.
+#
+# The default decides which helper runs for every WHOLE-TREE sweep, since a
+# sweep has no task argument to detect a format from. v2.0's helpers have no
+# per-directory format awareness — status-aggregator-v2.0 applies the v2.0 name
+# set to every directory it walks — while the v2.1 helpers resolve each
+# directory's own format through CWF::TaskLayout. Routing the DEFAULT invocation
+# into a deprecated, deliberately unguarded helper is also how Task 265's
+# accepted v2.0 exposure reached ordinary use.
+subtest 'detect_version() - empty string returns v2.1' => sub {
     plan tests => 1;
 
     my $v = detect_version('');
-    is($v, 'v2.0', 'empty arg → v2.0');
+    is($v, 'v2.1', 'empty arg → v2.1');
 };
 
-subtest 'detect_version() - undef returns v2.0' => sub {
+subtest 'detect_version() - undef returns v2.1' => sub {
     plan tests => 1;
 
     my $v = detect_version(undef);
-    is($v, 'v2.0', 'undef → v2.0');
+    is($v, 'v2.1', 'undef → v2.1');
 };
 
-subtest 'detect_version() - non-task string returns v2.0' => sub {
+subtest 'detect_version() - non-task string returns v2.1' => sub {
     plan tests => 1;
 
     my $v = detect_version('not-a-task-number');
-    is($v, 'v2.0', 'non-task string → v2.0');
+    is($v, 'v2.1', 'non-task string → v2.1');
+};
+
+# The default is a FALLBACK, not an override: an explicit task argument still
+# routes by that task's real on-disk format, so a v2.0 directory named directly
+# keeps its own helpers.
+subtest 'detect_version() - an explicit task still routes by its own format' => sub {
+    plan tests => 2;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+
+    # v2.0-format: v2.0 names, no f-implementation-exec.md.
+    make_path("$ig/1-feature-old");
+    write_stub("$ig/1-feature-old/$_") for qw(a-plan.md e-testing.md);
+
+    # v2.1-format.
+    make_path("$ig/2-feature-new");
+    write_stub("$ig/2-feature-new/$_")
+        for qw(a-task-plan.md f-implementation-exec.md);
+
+    my $cwd = getcwd();
+    chdir $tmp or die "cannot chdir to the fixture: $!";
+    my ($old, $new) = (detect_version('1'), detect_version('2'));
+    chdir $cwd or die "cannot chdir back: $!";
+
+    is($old, 'v2.0', 'a v2.0 task routes to v2.0 despite the new default');
+    is($new, 'v2.1', 'and a v2.1 task routes to v2.1');
+};
+
+#==============================================================================
+# What the default actually buys, end to end (Task 265)
+#
+# These go through `workflow-manager status` — the real routed entry point —
+# because the ROUTING is the fix. Asserting detect_version's return value alone
+# would keep passing if the routing were rewired around it.
+#==============================================================================
+
+my $WM = "$FindBin::Bin/../.cwf/scripts/command-helpers/workflow-manager";
+
+# Build a task tree in $tmp and run the routed status helper in it.
+sub status_json {
+    my ($tmp, @args) = @_;
+    my $cwd = getcwd();
+    chdir $tmp or die "cannot chdir to the fixture: $!";
+    open(my $p, '-|', $WM, 'status', @args, '--format=json')
+        or die "cannot run workflow-manager: $!";
+    my $out = do { local $/; <$p> };
+    close $p;
+    chdir $cwd or die "cannot chdir back: $!";
+    return $out // '';
+}
+
+# The same, in the default rendered format. The v2.0 residual moved here when
+# its JSON emit was fixed, so the test that pins it has to read the text.
+sub status_text {
+    my ($tmp, @args) = @_;
+    my $cwd = getcwd();
+    chdir $tmp or die "cannot chdir to the fixture: $!";
+    open(my $p, '-|', $WM, 'status', @args)
+        or die "cannot run workflow-manager: $!";
+    my $out = do { local $/; <$p> };
+    close $p;
+    chdir $cwd or die "cannot chdir back: $!";
+    return $out // '';
+}
+
+subtest 'the no-argument default emits valid JSON for an unsupported type' => sub {
+    plan tests => 2;
+
+    # THE REGRESSION THIS EXISTS FOR. With the old v2.0 default, this exact
+    # fixture emitted `{"progress": }` — malformed JSON to a machine consumer —
+    # and rendered `- %`, because the default routed a v2.1 tree into the
+    # deprecated, deliberately unguarded v2.0 aggregator.
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = "$tmp/implementation-guide/1-spike-unsupported";
+    make_path($dir);
+    write_stub("$dir/$_") for qw(a-task-plan.md f-implementation-exec.md);
+
+    my $out = status_json($tmp);
+    my $data = eval { JSON::PP->new->decode($out) };
+    ok($data, 'the default path emits parseable JSON')
+        or diag("raw: $out");
+    is($data->{tasks}[0]{progress}, undef,
+       'and reports the unassessable task as null, not as a confident number');
+};
+
+# The residual, characterised rather than asserted away. status-aggregator-v2.0
+# is deliberately unguarded (owner decision; it is slated for removal), so this
+# test pins WHERE that exposure still is now the default no longer routes into
+# it: an EXPLICITLY named v2.0-format task whose type is unsupported.
+#
+# NARROWED at Task 265 Pass 3, by exactly the mechanism the old note asked for.
+# It read: "this test passes while the defect is present. If it starts FAILING,
+# someone has guarded status-aggregator-v2.0 rather than removing it — check
+# which, do not simply delete this test." It started failing, and the check is
+# recorded here: the JSON half of the exposure was guarded incidentally when the
+# hand-built emitter was replaced with a JSON::PP encode to close an injection.
+# `progress => undef` now encodes as `null` rather than emitting `"progress": }`.
+#
+# So the malformed-JSON half is GONE and its assertion is inverted. The
+# unguarded arithmetic is untouched and still the residual: three uninitialised
+# warnings and a bare `%` in the rendered tree line. The polarity note applies
+# to that half now, and to nothing else.
+subtest 'residual: an explicitly named v2.0 task with an unsupported type still renders no number' => sub {
+    plan tests => 3;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    # v2.0 FORMAT: v2.0 names, no f-implementation-exec.md.
+    my $dir = "$tmp/implementation-guide/1-spike-old-format";
+    make_path($dir);
+    write_stub("$dir/$_") for qw(a-plan.md e-testing.md);
+
+    my $named = status_json($tmp, '1');
+    ok(eval { JSON::PP->new->decode($named); 1 },
+       'the JSON half of the residual is closed — the emit is well-formed now')
+        or diag("raw: $named");
+
+    # The residual proper: the tree line, whose arithmetic is still unguarded.
+    # Asserted on the RENDERED text because that is where it now shows.
+    my $text = status_text($tmp, '1');
+    like($text, qr/-\s*%/,
+         'while the unguarded arithmetic still renders a bare % with no number');
+
+    # The same directory through the default is fine — which is the whole point
+    # of the router change, and what bounds the residual.
+    my $default = status_json($tmp);
+    ok(eval { JSON::PP->new->decode($default); 1 },
+       'and the default path handles the same directory correctly');
 };
 
 #==============================================================================
