@@ -35,6 +35,9 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [skill](#skill)
 - [slug](#slug)
 - [phase set](#phase-set)
+- [layout](#layout)
+- [off-set](#off-set)
+- [phase stem](#phase-stem)
 - [plugin](#plugin)
 - [preserved report](#preserved-report)
 - [provenance](#provenance)
@@ -541,10 +544,10 @@ function of **task type alone**, derived from the symlinks in
 `.cwf/templates/<type>/` and nowhere else, so two tasks of the same type have the
 same phase set whatever either directory currently contains.
 
-It is read through `phase_set` (`CWF::TaskState`, and the two version backends),
-never through `get_workflow_files`, which returns a bare list and so cannot
-distinguish an empty set from one that could not be derived. `phase_set` answers
-with `determined` alongside the files; when `determined` is false the set is
+It is read through `phase_set` (the two version backends), never through
+`get_workflow_files`, which returns a bare list and so cannot distinguish an
+empty set from one that could not be derived. `phase_set` answers with
+`determined` alongside the files; when `determined` is false the set is
 **undeterminable** — the template directory is missing, unreadable, or holds no
 phase template.
 
@@ -554,8 +557,68 @@ pedantic: an empty phase set reads as "this task is terminal" to
 tasks nobody could assess. Consumers report "could not assess" rather than a
 confident zero; `CWF::Validate::PerlConventions` enforces the boundary.
 
-**See**: [wf](#wf), and `.cwf/docs/abstractions/central-template-pool.md` for the
-contract and its condition space.
+**With one deliberate exception**: `status-aggregator-v2.0` is unguarded, by
+owner decision, because the v2.0 format is slated for removal. On that path an
+unassessable task renders as `- %` and as malformed JSON rather than as "could
+not assess". It is reached only by *explicitly naming* a v2.0-format task — the
+no-argument default routes to the v2.1 helpers, which resolve each directory's
+format individually. See
+[central-template-pool.md](../abstractions/central-template-pool.md)
+§ "Where it leaks".
+
+Consumers do not call a backend directly. `CWF::TaskLayout` is the owner of the
+pair *(task directory, phase set)*: `resolve` gives the set a directory expects,
+`compare` says which of those files are actually there, and a stem-keyed
+iterator answers where a phase sits in the order.
+
+**See**: [layout](#layout), [off-set](#off-set), [phase stem](#phase-stem), and
+`.cwf/docs/abstractions/central-template-pool.md` for the contract and its
+condition space.
+
+## layout
+
+A [phase set](#phase-set) that has been *resolved against a particular task
+directory* — the set, plus the task type it was derived from and the workflow
+file format version the directory is in. The phase set is a function of type
+alone; a layout is what you get when you ask that question about a directory.
+
+`CWF::TaskLayout::resolve` produces one. It is undeterminable under exactly the
+conditions the phase set is, plus one of its own: a directory name that carries
+no task type. There is deliberately no default to `feature` — measuring a task
+against somebody else's phase set is the confident wrong answer this whole
+cluster exists to remove.
+
+## off-set
+
+A file in a task directory that is *shaped like* a workflow phase file — a
+letter `a`–`j`, a hyphen, a lowercase phase phrase, `.md` — but is not in that
+task type's [phase set](#phase-set). A leftover `c-design-plan.md` in a `chore`
+directory is the worked example: `chore` has no `c-` phase, so the file is real,
+readable, and expected by nothing.
+
+Off-set files are **reported, never blocking**. They are not evidence of damage
+— a task migrated between formats or created before a phase set changed will
+carry them legitimately — so `CWF::Validate::Workflow` surfaces them and no gate
+acts on them.
+
+Anything *not* phase-shaped is silent, not off-set: sidecars, evidence
+directories, review reports and censuses are simply not phase files. That
+default needs no allowlist, which is what makes it work in an installing project
+whose artefacts CwF has never seen.
+
+## phase stem
+
+A [wf](#wf) file name with its phase letter and `.md` removed —
+`f-implementation-exec.md` has the stem `implementation-exec`. The stem is what
+identifies a phase *across* format versions and task types, because the letters
+are not stable: v2.0's `f-` is rollout and v2.1's `f-` is implementation-exec.
+
+`CWF::WorkflowFiles::phase_stem_of` is the single inverse of
+`phase_entry_name`, which is the forward derivation; they sit in the same file
+so the two cannot drift apart. Lookups into a [layout](#layout) are keyed on the
+stem for the same reason.
+
+**See**: [wf](#wf), [phase set](#phase-set), [layout](#layout)
 
 ---
 

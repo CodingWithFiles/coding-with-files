@@ -47,7 +47,7 @@ use File::Spec;
 use File::Path qw(make_path);
 use Cwd qw(abs_path);
 use CWF::TaskPath qw(validate get_parent resolve_num);
-use CWF::WorkflowFiles qw(load_config phase_entry_name duplicate_phase_letters);
+use CWF::WorkflowFiles qw(load_config phase_entry_name phase_stem_of duplicate_phase_letters);
 use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section);
 # classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
 # CWF::Validate::Templates exports one of its own.
@@ -518,12 +518,11 @@ sub name_to_action {
     # — so the '.md' must come off or every generated **Next Action** field
     # names '/cwf-implementation-plan.md', which is not a skill.
     #
-    # NOT a fourth restatement of the entry-name pattern: what this task
-    # forbids is a regex bound against a raw readdir name. This one runs on
-    # phase_entry_name's own output, which has already been validated, and the
-    # anchors say so.
-    my $name = $template->{wf_file};
-    $name =~ s/\A[a-j]-(.*)\.md\z/$1/;
+    # The one inverse of phase_entry_name (Task 265), not a local restatement of
+    # the pattern. phase_entry_name is what produced wf_file, so the forward and
+    # inverse derivations now sit in the same file and cannot drift apart.
+    my $name = phase_stem_of($template->{wf_file});
+    return unless defined $name;
     return "/cwf-" . $name;
 }
 

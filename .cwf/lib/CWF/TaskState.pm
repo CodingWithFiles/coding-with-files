@@ -7,8 +7,7 @@ use Exporter 'import';
 use Carp qw(carp croak);
 use File::Basename;
 use CWF::WorkflowFiles qw(load_config);
-use CWF::WorkflowFiles::V20;
-use CWF::WorkflowFiles::V21;
+use CWF::TaskLayout ();
 use CWF::MarkdownParser qw(find_field_line);
 
 our @EXPORT_OK = qw(
@@ -19,7 +18,6 @@ our @EXPORT_OK = qw(
     status_set
     status_is_valid
     status_is_terminal
-    phase_set
     anchor_get
     anchor_set
     reviewers_launched_get
@@ -97,23 +95,65 @@ Functions follow MSB (Most Significant Byte) ordering - category first:
 
 =head2 state_done($task_dir)
 
-Returns retrospective completion percentage (0-100) using MIN bottleneck formula.
+Returns retrospective completion percentage (0-100), or C<undef> when there is
+nothing to measure against, using the MIN bottleneck formula.
 
 Formula: MAX(MIN(all status percentages), base 25% if any step >= 25%)
 
 This represents "how far we've got" - the task is only as complete as its
 slowest step (bottleneck).
 
+Three conditions were collapsed into one C<0> before Task 265, and each now has
+a stated answer:
+
+  phase set undeterminable                 undef
+  set determined, no expected file yet     0      (a fresh task; a measurement)
+  files present, every status unparseable  undef
+
+The middle row is the one that must not move. C<0> is the value a fresh task
+legitimately has, which is exactly why returning it for "could not tell" was the
+conflation: consumers cannot distinguish a task at the start from a task nobody
+can assess.
+
+B<CONTRACT — SCALAR CONTEXT ONLY.> No consumer may call C<state_done> or
+C<state_achievable> in list context. Both answer with a VALUE, and C<undef> in
+list context is a one-element list containing C<undef>, which is B<true> — so
+C<if (my @r = state_done($d))> succeeds precisely when the answer is "unknown".
+This binds the consumers, not just this file, and it is stated here because
+C<CWF::Validate::PerlConventions> does not catch C<my @x = state_done(...)>.
+
 =cut
 
 sub state_done {
     my ($task_dir) = @_;
 
-    my @statuses = _get_all_statuses($task_dir);
-    return 0 unless @statuses;
+    my $agg = _get_all_statuses($task_dir);
+
+    # `return undef`, not a bare `return` — see the contract above. The same
+    # explicit form is already used unmarked at CWF::Backlog.pm, and
+    # CWF::SecurityReview.pm, so the reason is what matters here rather than an
+    # annotation syntax the tree does not otherwise carry (there is no
+    # .perlcriticrc and no critic run).
+    return undef unless $agg->{determined};
+
+    my @statuses = @{ $agg->{statuses} };
+
+    # Row 2 vs row 3, and this is the discrimination files_seen exists for.
+    # Both reach here with an empty @statuses: a fresh task whose files are not
+    # written yet (measure it: 0) and a task whose files are all present but
+    # unparseable (nothing to measure: undef).
+    unless (@statuses) {
+        return 0 unless $agg->{files_seen};
+        return undef;
+    }
 
     my @percentages = grep { defined $_ } map { _is_closed($_) ? 100 : status_percent($_) } @statuses;
-    return 0 unless @percentages;
+
+    # The fourth zero-return, reached when every status parsed but none maps to
+    # a percentage — a value outside the project's workflow.status-values. D3's
+    # table has no row for it; it folds into row 3 by that table's own
+    # rationale, which is "nothing to measure against".
+    return undef unless @percentages;
 
     # MIN bottleneck formula
     my $max_pct = _max(@percentages);
@@ -141,6 +181,8 @@ Rules:
 This represents "how much room to progress" - tasks near completion score
 higher (momentum to finish), blocked tasks score 0 (can't work).
 
+B<Scalar context only> — the contract is stated in full under C<state_done>.
+
 =cut
 
 sub state_achievable {
@@ -158,20 +200,27 @@ sub state_achievable {
     # phase_set contract exists to remove, one layer out from the gate. undef
     # means unknown, and every caller is expected to treat it as such.
     #
-    # SCOPE, stated because the guard is wider than the case that motivated it:
-    # an empty @statuses covers three conditions — the phase set could not be
-    # determined, the set is fine but no expected file is on disk yet, and every
-    # status parsed as Unknown. All three are "nothing to assess", which is the
-    # one thing this return says; none of them is "finished". Telling them apart
-    # needs `determined` carried out of _get_all_statuses, which is the
-    # aggregation refactor's subject, not this task's. Recorded in BACKLOG.md.
+    # SCOPE. Task 265 split the three conditions this guard used to cover.
+    # state_done now answers undef for two of them (undeterminable set; files
+    # present but nothing parseable) and 0 for the third (a fresh task, which is
+    # a real measurement) — so the discrimination happens there and this
+    # function reads the result.
+    #
+    # THE GUARD IS ON $completion, NOT ON @statuses, and the difference is a
+    # wrong answer. `unless @statuses` fires only when the list is empty, so
+    # D3's third row — files present, every status unparseable — reached the
+    # arithmetic below with an undef $completion, warned twice, and fell through
+    # to 10 (FRESH): the exact "nothing to assess scored as a real task" this
+    # return exists to prevent.
     #
     # `return undef`, not bare `return`: this function's answer is a VALUE, and
     # a bare return would yield the empty list in list context — zero values
     # where the caller asked for one. perl-best-practices §124 addresses failure
     # signalling; "unknown" here is an answer, and it must be exactly one.
-    my @statuses = _get_all_statuses($task_dir);
-    return undef unless @statuses;
+    return undef unless defined $completion;
+
+    my $agg = _get_all_statuses($task_dir);
+    my @statuses = @{ $agg->{statuses} };
 
     my $active_count = grep { _is_active_work($_) } @statuses;
 
@@ -309,44 +358,6 @@ sub status_is_terminal {
     my ($status) = @_;
     return 0 unless defined $status;
     return ($status eq 'Finished' || $status eq 'Cancelled' || $status eq 'Skipped') ? 1 : 0;
-}
-
-=head2 phase_set($task_dir, $task_type)
-
-Returns the phase set C<$task_dir> is expected to hold, detecting v2.1 by the
-presence of C<f-implementation-exec.md> and falling back to v2.0 otherwise.
-
-Returns:
-
-  { determined => 1, files => [ ordered a..j names, never empty ] }
-  { determined => 0, files => undef }
-
-Never dies. The full condition space (C1-C5) and the reasoning behind the two
-shapes are in the contract block above C<phase_set_from_dir> in
-F<.cwf/lib/CWF/WorkflowFiles.pm> — a source comment, not POD, because that
-module is comment-documented throughout. This function adds only the version
-dispatch; C<$task_dir> is read for that detection alone and plays no part in
-deriving the set, which is a function of type.
-
-Single source of truth for "which files should be here". Callers that measure a
-task's completeness must agree with C<state_done> on the expected set, so they
-share this detection rather than re-deriving it.
-
-Deliberately not C<CWF::TaskPath::detect_format>, whose file-based rule is broader
-(it also accepts C<e-testing-plan.md>) and would disagree with the aggregation here.
-
-Replaced C<expected_files>, which returned a bare arrayref and so could not tell
-an empty phase set from one that could not be determined. C<CWF::SubtaskGate> read
-the first as "this child is terminal", which opened the gate on the second.
-
-=cut
-
-sub phase_set {
-    my ($task_dir, $task_type) = @_;
-
-    return -f "$task_dir/f-implementation-exec.md"
-        ? CWF::WorkflowFiles::V21::phase_set($task_type)
-        : CWF::WorkflowFiles::V20::phase_set($task_type);
 }
 
 =head2 anchor_get($file_path)
@@ -949,32 +960,80 @@ sub _find_status_line {
     return find_field_line($file_path, $STATUS_SECTION_RE, $STATUS_KEY_RE);
 }
 
-# Get all status values from workflow files in task directory
+# Get all status values from workflow files in task directory.
+#
+# RETURNS A HASHREF, not a list. Until Task 265 this returned () at three sites
+# and the callers guarded on `@statuses` — which is the very list-context
+# collapse this cluster exists to remove, one function inward from where it was
+# fixed. `(\@statuses, $determined)` would reintroduce it just as surely.
+#
+#   { determined => 0|1,   # the phase set could be resolved at all
+#     files_seen => N,     # expected files actually on disk
+#     statuses   => [...] } # parsed, 'Unknown' dropped
+#
+# `files_seen` IS THE POINT, and without it the caller cannot answer correctly.
+# `determined` is two-way but state_done's table has three rows, and two of them
+# produce an EMPTY statuses list:
+#
+#   row 2  set determined, no expected file on disk yet  -> must stay 0 (a fresh
+#          task is a real measurement over a known denominator)
+#   row 3  files present, every status unparseable       -> must become undef
+#
+# A guard on `@statuses` alone cannot tell them apart and flips row 2 — the
+# commonest case in the tree — from a right answer to a new wrong one.
 sub _get_all_statuses {
     my ($task_dir) = @_;
 
-    return () unless -d $task_dir;
+    return { determined => 0, files_seen => 0, statuses => [] }
+        unless -d $task_dir;
 
-    # Detect task type from directory name
-    my $dir_name = basename($task_dir);
-    my ($task_type) = $dir_name =~ /^[0-9.]+-([a-z]+)-/;
-    $task_type ||= 'feature';  # Default
+    # The type sniff, the version detection and the backend choice were all
+    # done here by hand. They are now one call to the owner (Task 265), which
+    # is also where the "no default to feature" rule lives — a directory name
+    # that does not parse is undeterminable rather than silently measured
+    # against the feature set.
+    my $cmp = CWF::TaskLayout::compare($task_dir);
 
-    my $set = phase_set($task_dir, $task_type);
+    return { determined => 0, files_seen => 0, statuses => [] }
+        unless $cmp->{determined};
 
-    return () unless $set->{determined};
-
-    # Extract statuses from existing files
+    # `present`, not a -f loop of this function's own. There must be ONE owner
+    # of the word "present" for a phase file, and compare() is it — it
+    # classifies on lstat, so a SYMLINKED expected name is malformed rather
+    # than counted.
+    #
+    # The divergence this closes was real and sat directly under tranche 2's
+    # correctness argument: a -f loop here would have called a symlinked
+    # a-task-plan.md "seen" while compare() called it malformed, so files_seen —
+    # the discriminator between D3's row 2 and row 3 — disagreed with the
+    # subtask gate about the same file. Worse, status_get FOLLOWS the symlink,
+    # so a planted link could inject a Finished status into the completion
+    # metric: the same fail-open shape that -f opened in CWF::SubtaskGate.
     my @statuses;
-    for my $file_name (@{ $set->{files} }) {
-        my $file_path = "$task_dir/$file_name";
-        next unless -f $file_path;
-
-        my $status = status_get($file_path);
+    for my $file_name (@{ $cmp->{present} }) {
+        my $status = status_get("$task_dir/$file_name");
         push @statuses, $status if $status ne "Unknown";
     }
 
-    return @statuses;
+    # files_seen counts what is ON DISK, which is not the same set as what is
+    # readable. `present` alone would answer 0 for a directory whose expected
+    # files are all there but none of them a regular file — every one a symlink,
+    # say — and 0 files_seen with 0 statuses is row 2: "a fresh task, measure it
+    # as 0%". That is the row D3 says must not move, and it would be moved by
+    # the exact planted-symlink case the presence rule was tightened to catch.
+    #
+    # The discrimination row 2 needs is "is there anything here yet", so it must
+    # count the entries compare() rejected as well as the ones it accepted —
+    # everything except `absent`. A directory full of unreadable expected names
+    # then reaches row 3 and answers undef: nothing to measure, which is true.
+    my $on_disk = @{ $cmp->{present} }
+                + grep { $_->{reason} ne 'absent' } @{ $cmp->{missing} };
+
+    return {
+        determined => 1,
+        files_seen => $on_disk,
+        statuses   => \@statuses,
+    };
 }
 
 # Check if status indicates step is intentionally ended (not a progress bottleneck)

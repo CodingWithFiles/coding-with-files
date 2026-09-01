@@ -354,10 +354,113 @@ sub go {
 }
 1;
 PERL
+    # TWO violations since Task 265, and the fixture earns both: it takes a bare
+    # arrayref (row 1) AND reaches a version backend directly (row 2). They are
+    # distinct defects with distinct remedies — fixing row 1 alone, by switching
+    # to V21::phase_set, leaves row 2 standing and the caller still picking the
+    # backend, detecting the format and sniffing the type for itself.
+    my @v = sort { $a->{field} cmp $b->{field} } validate($root);
+    is(scalar @v, 2, 'two violations — the call breaks two rules');
+    is_deeply([ map { $_->{field} } @v ],
+              [ 'phase_set_contract', 'phase_set_owner' ],
+              'the shape rule and the route rule both fire');
+    is_deeply([ map { $_->{expected} } @v ],
+              [ 'a phase_set call', 'a CWF::TaskLayout call' ],
+              'and each names its own replacement');
+};
+
+subtest 'TC-P1a: the route rule fires on its own for a correctly-shaped call' => sub {
+    plan tests => 2;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/lib/CWF/P1a.pm', <<'PERL');
+package CWF::P1a;
+use strict;
+use warnings;
+use utf8;
+sub go {
+    my $set = CWF::WorkflowFiles::V21::phase_set('feature');
+    return $set->{determined};
+}
+1;
+PERL
+    # The RIGHT shape by the WRONG route: this call gets a proper
+    # determinability-carrying hashref, so row 1 is satisfied. What is still
+    # wrong is that the caller picked the backend itself.
     my @v = validate($root);
     is(scalar @v, 1, 'exactly one violation');
-    is($v[0]{field}, 'phase_set_contract', 'violation field = phase_set_contract');
-    is($v[0]{expected}, 'a phase_set call', 'the remediation names the replacement');
+    is($v[0]{field}, 'phase_set_owner',
+       'row 2 catches what row 1 cannot: the right answer by the wrong route');
+};
+
+subtest 'TC-P1c: a list-context state metric is caught' => sub {
+    plan tests => 3;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/lib/CWF/P1c.pm', <<'PERL');
+package CWF::P1c;
+use strict;
+use warnings;
+use utf8;
+sub bad {
+    my @r = CWF::TaskState::state_done('/some/dir');
+    return @r ? $r[0] : undef;
+}
+1;
+PERL
+    my @v = grep { $_->{field} eq 'state_metric_context' } validate($root);
+    is(scalar @v, 1, 'the list-context assignment is caught');
+
+    # The hazard the rule exists for: `@r` is TRUE when state_done answered
+    # undef, so `@r ? ...` above reads "unknown" as "got a value".
+    like($v[0]{fix}, qr/one-element list containing undef/,
+         'and the remediation names why, not just what');
+
+    # Scalar context is not flagged.
+    my $ok = fresh_root();
+    write_fixture($ok, '.cwf/lib/CWF/P1d.pm', <<'PERL');
+package CWF::P1d;
+use strict;
+use warnings;
+use utf8;
+sub good {
+    my $r = CWF::TaskState::state_done('/some/dir');
+    return defined $r ? $r : undef;
+}
+1;
+PERL
+    my @none = grep { $_->{field} eq 'state_metric_context' } validate($ok);
+    is(scalar @none, 0, 'a scalar-context call is not flagged');
+};
+
+subtest 'TC-P1b: the sniff rule is keyed on shape, not on one anchor' => sub {
+    plan tests => 3;
+
+    # Three copies of this sniff existed and all three used `^`. A row keyed to
+    # that literal would miss the next copy — the first one written to this
+    # project's own \A convention.
+    for my $anchor ('^', '\\A') {
+        my $root = fresh_root();
+        write_fixture($root, '.cwf/lib/CWF/P1b.pm', <<"PERL");
+package CWF::P1b;
+use strict;
+use warnings;
+use utf8;
+sub sniff {
+    my (\$dir) = \@_;
+    my (\$type) = \$dir =~ /$anchor\[0-9.\]+-(\[a-z\]+)-/;
+    return \$type || 'feature';
+}
+1;
+PERL
+        my @v = grep { $_->{field} eq 'task_type_sniff' } validate($root);
+        is(scalar @v, 1, "the $anchor-anchored copy is caught");
+    }
+
+    # And the owner is not flagged for holding the one implementation. Run
+    # against the REAL repo, because that is where the canonical sniff lives —
+    # a fixture copy would be testing the exemption list against itself.
+    my @owner = grep { $_->{field} eq 'task_type_sniff' }
+                validate("$FindBin::Bin/..");
+    is(scalar @owner, 0, 'the canonical implementation is not flagged as a copy');
 };
 
 subtest 'TC-P2: the exempt files do not fire' => sub {

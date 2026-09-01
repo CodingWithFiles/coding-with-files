@@ -129,7 +129,9 @@ use Errno ();
 use Encode qw(encode_utf8);
 use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent);
 use CWF::TaskPath qw(parse_branch resolve_num);
-use CWF::TaskState qw(phase_set anchor_get);
+use CWF::TaskState qw(anchor_get);
+use CWF::TaskLayout ();
+use CWF::WorkflowFiles qw(phase_stem_of);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 
 check_perl5opt();
@@ -768,13 +770,18 @@ sub capture_git_soft {
     return $? == 0 ? ($out, 1) : ('', 0);
 }
 
-# The phase set as a plain ordered list, or undef when it could not be
-# determined. Five sites in this file ask the same question and take the same
-# disposition — return nothing, which widens the changeset — so the disposition
-# lives here once rather than as five copies of the same three lines.
-sub phase_files {
-    my $set = phase_set(@_);
-    return $set->{determined} ? $set->{files} : undef;
+# The resolved layout, or undef when the phase set could not be determined.
+# Three sites in this file ask the same question and take the same disposition —
+# return nothing, which WIDENS the changeset — so the disposition lives here
+# once rather than as three copies of the same three lines. Widening is the
+# fail-safe direction here: more is sent for review, never less.
+#
+# Returns the whole layout hashref (Task 265) rather than just its file list,
+# because the callers below hand it to the owner's iterator, which is what
+# retired their three hand-written stem searches.
+sub phase_layout {
+    my $layout = CWF::TaskLayout::resolve(@_);
+    return $layout->{determined} ? $layout : undef;
 }
 
 # ---------------------------------------------------------------------------
@@ -791,11 +798,11 @@ sub resolve_wf_step_file {
     my ($abs_dir, $rel_dir, $type, $step) = @_;
     return undef unless defined $rel_dir;
 
-    my $files = phase_files($abs_dir, $type) or return undef;
+    my $layout = phase_layout($abs_dir, $type) or return undef;
 
-    my ($name) = grep { /\A[a-j]-\Q$step\E\.md\z/ } @$files;
-    return undef unless defined $name;
-    return "$rel_dir/$name";
+    my $at = CWF::TaskLayout::index_of($layout, $step);
+    return undef unless exists $at->{index};
+    return "$rel_dir/" . $layout->{files}[ $at->{index} ];
 }
 
 # ---------------------------------------------------------------------------
@@ -902,10 +909,11 @@ sub later_or_current_wf_files {
     my ($wf_step_file) = @_;
     return () unless defined $wf_step_file && $wf_step_file =~ m{\A(.*)/([^/]+)\z};
     my ($dir, $name) = ($1, $2);
-    my $files = phase_files($task_dir, $task_info->{type}) or return ();
-    my ($idx) = grep { $files->[$_] eq $name } 0 .. $#$files;
-    return () unless defined $idx;
-    return map { "$dir/$_" } @{$files}[$idx .. $#$files];
+    my $layout = phase_layout($task_dir, $task_info->{type}) or return ();
+    my $at = CWF::TaskLayout::index_of($layout, $name);
+    return () unless exists $at->{index};
+    my $files = $layout->{files};
+    return map { "$dir/$_" } @{$files}[ $at->{index} .. $#$files ];
 }
 
 # The complement: this task's wf files lettered strictly earlier. A valid anchor
@@ -915,10 +923,10 @@ sub earlier_wf_files {
     my ($wf_step_file) = @_;
     return () unless defined $wf_step_file && $wf_step_file =~ m{\A(.*)/([^/]+)\z};
     my ($dir, $name) = ($1, $2);
-    my $files = phase_files($task_dir, $task_info->{type}) or return ();
-    my ($idx) = grep { $files->[$_] eq $name } 0 .. $#$files;
-    return () unless defined $idx && $idx > 0;
-    return map { "$dir/$_" } @{$files}[0 .. $idx - 1];
+    my $layout = phase_layout($task_dir, $task_info->{type}) or return ();
+    my $before = CWF::TaskLayout::phases_before($layout, $name);
+    return () unless $before->{names};
+    return map { "$dir/$_" } @{ $before->{names} };
 }
 
 # ---------------------------------------------------------------------------
@@ -1025,10 +1033,14 @@ sub derived_stub_rules {
     my ($rel_dir, $type, $step, $untracked) = @_;
     return () unless defined $rel_dir;
 
-    my $files = phase_files($task_dir, $type) or return ();
+    my $layout = phase_layout($task_dir, $type) or return ();
 
-    my ($idx) = grep { $files->[$_] =~ /\A[a-j]-\Q$step\E\.md\z/ } 0 .. $#$files;
-    return () unless defined $idx && $idx < $#$files;
+    my $at = CWF::TaskLayout::index_of($layout, $step);
+    return () unless exists $at->{index};
+
+    my $files = $layout->{files};
+    my $idx   = $at->{index};
+    return () unless $idx < $#$files;
 
     my %untracked = map { $_ => 1 } @$untracked;
     my @later = grep { $untracked{$_} }
@@ -1084,16 +1096,26 @@ sub collect_prior_verdicts {
     my ($abs_dir, $rel_dir, $type, $step) = @_;
     return () unless defined $rel_dir;
 
-    my $files = phase_files($abs_dir, $type) or return ();
-    my ($idx) = grep { $files->[$_] =~ /\A[a-j]-\Q$step\E\.md\z/ } 0 .. $#$files;
-    return () unless defined $idx && $idx > 0;
+    my $layout = phase_layout($abs_dir, $type) or return ();
+
+    # Every phase BEFORE this one, which is what the owner's phases_before
+    # answers. Not prev_phase: this wants the whole prefix, not the immediate
+    # predecessor.
+    my $before = CWF::TaskLayout::phases_before($layout, $step);
+    return () unless $before->{names};
 
     my @out;
-    for my $name (@{$files}[0 .. $idx - 1]) {
+    for my $name (@{ $before->{names} }) {
         my $path = "$abs_dir/$name";
-        next unless -f $path;
-        (my $phase = $name) =~ s/\A[a-j]-//;
-        $phase =~ s/\.md\z//;
+        # lstat, not -f: -f follows symlinks, and read_verdicts below lifts
+        # the target's text into the changeset header the next reviewer reads.
+        # Same rule as CWF::TaskLayout::compare — a symlink under an expected
+        # phase name is classified, never followed. (Predates Task 265; fixed
+        # here because the owner's presence rule has to hold at every consumer
+        # or it is not a rule.)
+        next unless lstat($path) && -f _;
+        my $phase = phase_stem_of($name);
+        next unless defined $phase;
         push @out, map { { phase => $phase, %$_ } } read_verdicts($path);
     }
     return @out;

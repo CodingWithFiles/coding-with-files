@@ -7,7 +7,9 @@ use lib "$FindBin::Bin/../../lib";
 use File::Basename;
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(status_set status_get status_is_terminal
-                      phase_set anchor_get anchor_set review_complete);
+                      anchor_get anchor_set review_complete);
+use CWF::TaskLayout ();
+use CWF::WorkflowFiles qw(phase_stem_of);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
 use CWF::Common qw(find_git_root resolve_head_sha);
 
@@ -63,13 +65,17 @@ if ($@) {
 system('git', 'add', $wf_file) == 0
     or do { warn "$PROG: git add failed\n"; exit 1 };
 
-my $phase_name = basename($wf_file) =~ s/^[a-j]-//r =~ s/\.md$//r =~ s/-/ /gr;
+# The stem, derived ONCE. It is what the commit subject renders and what
+# next_wf_file indexes the phase set with, and those had been two separate
+# hand-written derivations of the same thing.
+my $stem = phase_stem_of(basename($wf_file));
+my $phase_name = defined $stem ? ($stem =~ s/-/ /gr) : $letter;
 my $msg = "Task $task->{num}: Complete $phase_name phase\n\n$why\n\nCo-developed-by: Claude Opus 4.6 <noreply\@anthropic.com>";
 
 system('git', 'commit', '-m', $msg) == 0
     or do { warn "$PROG: git commit failed\n"; exit 1 };
 
-record_review_anchor($task, $letter, $wf_file);
+record_review_anchor($task, $letter, $stem, $wf_file);
 
 my $validate_exit = system("$FindBin::Bin/../cwf-manage", 'validate');
 if ($validate_exit != 0) {
@@ -102,9 +108,9 @@ if ($validate_exit != 0) {
 # wider pre-anchor window rather than to a broken checkpoint.
 # ---------------------------------------------------------------------------
 sub record_review_anchor {
-    my ($task, $letter, $wf_file) = @_;
+    my ($task, $letter, $stem, $wf_file) = @_;
 
-    my $next = next_wf_file($task, $letter);
+    my $next = next_wf_file($task, $letter, $stem);
     return unless defined $next;    # no successor: j-, or a type whose set ends earlier
 
     # Two terms, because trackedness was a proxy for two different facts and was
@@ -244,42 +250,49 @@ sub phase_files_problem {
 # design and not an anomaly. Everything else says why, because a silent wrong
 # answer indistinguishable from a silent right one is the defect this task is
 # fixing.
+#
+# STEM-KEYED, LETTER-REPORTED. This script is letter-keyed end to end — $letter
+# is the CLI argument — but the phase set's letters are not stable across format
+# versions or types, so the owner's iterator keys on the stem. The caller derives
+# the stem ONCE from the wf file it already holds and passes both: the stem does
+# the lookup, the letter goes in the operator messages, where it is what the
+# operator typed.
 sub next_wf_file {
-    my ($task, $letter) = @_;
+    my ($task, $letter, $stem) = @_;
 
     # Live since Task 261: the v2.1 backend derives the phase set from the
     # template symlinks, and since Task 264 says so explicitly rather than
-    # handing back an empty list that a caller has to interpret. This guard is
-    # what turns that into a stated outcome here rather than a zero-length loop
-    # that records no anchor and says nothing. The anomaly it was reached for is
-    # one layer down and stays silent: an unrecognised task type resolves to the
-    # feature set without saying so, and surfaces here as a missing-file message
-    # that names the wrong cause. Recorded on the backlog; fixing it belongs
-    # where the fallback happens.
-    my $set = phase_set($task->{full_path}, $task->{type});
-    unless ($set->{determined}) {
+    # handing back an empty list that a caller has to interpret. Since Task 265
+    # the three outcomes below are the owner's three answers rather than
+    # conditions reconstructed here.
+    my $layout = CWF::TaskLayout::resolve($task->{full_path}, $task->{type});
+    my $next = CWF::TaskLayout::next_phase($layout, $stem);
+
+    if ($next->{undeterminable}) {
         warn "$PROG: could not determine the phase set for task type "
            . "'$task->{type}'; no anchor recorded\n";
         return;
     }
-    my $files = $set->{files};
-
-    my ($idx) = grep { $files->[$_] =~ /\A\Q$letter\E-/ } 0 .. $#$files;
-    unless (defined $idx) {
+    if ($next->{unknown}) {
         # Reachable: a leftover c- file in a chore task dir resolves as phase
         # c above and commits, but c- is not in chore's expected set.
         warn "$PROG: '$letter' is not a phase of this task type; no anchor recorded\n";
         return;
     }
-    return if $idx == $#$files;    # the only silent exit: last phase, by design
+    return if $next->{last};    # the only silent exit: last phase, by design
 
-    my $next_letter = substr $files->[$idx + 1], 0, 1;
     # Same `== 1` guard the phase file itself gets above, and the same message:
     # an ambiguous phase is not a phase to write into, and a missing one is not
     # either.
-    my @m = phase_files($task->{full_path}, $next_letter);
+    #
+    # phase_files stays the LETTER GLOB it is, deliberately — it is not a
+    # set-membership test and must not become one. next_wf_file's "leftover c-"
+    # case above depends on the glob finding a file the set does not list;
+    # driving it off membership would make an off-set file invisible and fire
+    # the ambiguity guard on the wrong condition.
+    my @m = phase_files($task->{full_path}, $next->{letter});
     return $m[0] if @m == 1;
-    warn phase_files_problem($task->{full_path}, $next_letter, \@m,
+    warn phase_files_problem($task->{full_path}, $next->{letter}, \@m,
                              '; no anchor recorded');
     return;
 }

@@ -258,6 +258,39 @@ subtest 'TC-27: a Backlog b- file in the same subtask still blocks' => sub {
               'and names the unfinished requirements phase');
 };
 
+# TC-27b pins the primitive, not just the outcome. Pass 1 wrote the carve-out
+# with -e and a comment claiming it caught "a b- on disk in ANY form (including a
+# symlink)". -e stats THROUGH the link, so a dangling one is invisible to it: the
+# carve-out fires and the entry compare() classified not-a-regular-file stops
+# blocking. The gate's disposition happens to be the same either way — an absent
+# b- is skipped too — which is exactly why this needs a test rather than an
+# argument: nothing about the blocked/not-blocked answer distinguishes the two
+# primitives, so the wrong one could sit here indefinitely.
+subtest 'TC-27b: a DANGLING b- symlink is on disk, so the carve-out does not fire'
+    => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+
+    my %legacy = %{ all_at('chore', 'Finished') };
+    delete $legacy{'b-requirements-plan.md'};
+    my $child = mk_task($parent, '1.1', 'chore', 'child', \%legacy);
+
+    my $b = "$child/b-requirements-plan.md";
+    symlink("$child/nothing-is-here.md", $b)
+        or plan skip_all => 'filesystem does not support symlinks';
+
+    # The distinction the whole subtest rests on: present to lstat, absent to -e.
+    ok(lstat($b), 'the entry exists as a directory entry');
+    ok(!-e $b,    'and -e cannot see it, because it dangles');
+
+    my @blocked = nonterminal_children('1', $base);
+    is(scalar @blocked, 1,
+       'so the directory does not predate the change and the entry still blocks');
+    is_deeply([map { $_->[0] } @{ $blocked[0]{blocking_phases} }],
+              ['b-requirements-plan.md'],
+              'named as the malformed phase it is');
+};
+
 subtest 'TC-11b: a child stripped of its v2.1 marker blocks as a v2.0 task' => sub {
     # Deleting f-implementation-exec.md flips _get_all_statuses to the v2.0 file
     # names (a-plan.md, ...), none of which exist, so state_done reports 0. The
@@ -348,12 +381,14 @@ subtest 'TC-15b: format_blocked pluralises' => sub {
 # TC-16/17/18: an undeterminable phase set blocks (Task 264 — THE DEFECT)
 #==============================================================================
 
-# The stub targets *CWF::SubtaskGate::phase_set — the IMPORTING package's glob.
-# SubtaskGate imports the symbol at compile time, so overriding
-# *CWF::TaskState::phase_set is inert: the real accessor would still answer, the
-# gate would still pass, and this test would report green having never entered
-# the branch it exists to prove. The call counter is what makes that failure
-# loud rather than silent.
+# The stub targets *CWF::TaskLayout::compare — the OWNER's glob, which is what
+# SubtaskGate calls, fully qualified, since Task 265. (Before that the call was
+# an imported phase_set and the stub had to target the IMPORTING package's glob,
+# because overriding the defining package's would have been inert against a
+# compile-time import. Fully-qualified calls do not have that hazard, which is
+# one fewer way for this test to report green having never entered the branch it
+# exists to prove.) The call counter is kept regardless: it is what makes an
+# inert stub loud rather than silent.
 #
 # Pre-fix observation (run 2026-09-01, before _blocking_phases was changed):
 #   "Not an ARRAY reference at .cwf/lib/CWF/SubtaskGate.pm line 204" — the old
@@ -367,9 +402,12 @@ subtest 'TC-16: an undeterminable phase set blocks the parent' => sub {
     my @blocked;
     {
         no warnings 'redefine';
-        local *CWF::SubtaskGate::phase_set = sub {
+        local *CWF::TaskLayout::compare = sub {
             $calls++;
-            return { determined => 0, files => undef };
+            return { determined => 0, present => undef, missing => undef,
+                     off_set => undef,
+                     layout => { determined => 0, files => undef,
+                                 type => undef, version => undef } };
         };
         @blocked = nonterminal_children('1', $base);
     }
@@ -391,8 +429,11 @@ subtest 'TC-17: the refusal says the set could not be determined, once' => sub {
     my @blocked;
     {
         no warnings 'redefine';
-        local *CWF::SubtaskGate::phase_set = sub {
-            return { determined => 0, files => undef };
+        local *CWF::TaskLayout::compare = sub {
+            return { determined => 0, present => undef, missing => undef,
+                     off_set => undef,
+                     layout => { determined => 0, files => undef,
+                                 type => undef, version => undef } };
         };
         @blocked = nonterminal_children('1', $base);
     }

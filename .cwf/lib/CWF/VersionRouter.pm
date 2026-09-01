@@ -27,8 +27,30 @@ sub detect_version {
         return "v$result->{format}" if $result;
     }
 
-    # No task specified: default to v2.0
-    return 'v2.0';
+    # NO TASK SPECIFIED: v2.1.
+    #
+    # This was 'v2.0' until Task 265, and the default is not a stylistic
+    # preference — it decides which helper runs for every WHOLE-TREE sweep,
+    # because a sweep has no task argument to detect a format from. Two things
+    # make v2.1 the right answer and v2.0 the wrong one:
+    #
+    #   - A whole-tree sweep spans BOTH formats, so the question "which format
+    #     is this?" has no single answer at this level. It has to be asked per
+    #     directory, and only the v2.1 helpers do that: since Task 265 they go
+    #     through CWF::TaskLayout::resolve, which detects each directory's own
+    #     format and picks its backend. status-aggregator-v2.0 has no format
+    #     awareness at all — it walks every `^[0-9.]+-[a-z]+-` directory and
+    #     applies the v2.0 name set to all of them.
+    #   - The v2.0 helpers are deprecated and slated for removal, and were
+    #     deliberately NOT given the undef-handling the v2.1 ones got in Task
+    #     265. Routing the DEFAULT invocation into an unguarded deprecated
+    #     helper is how that accepted exposure reached ordinary use: a plain
+    #     no-argument status call over a v2.1 tree rendered `- %` and emitted
+    #     malformed JSON for any task type outside @SUPPORTED_TYPES.
+    #
+    # An explicit task argument still routes by that task's real format, so
+    # v2.0 directories keep their own helpers when named directly.
+    return 'v2.1';
 }
 
 # Route to version-specific script
@@ -77,7 +99,10 @@ Args: $task_arg (task path like "41" or "1.2.3", or empty)
 Returns: "v2.0" or "v2.1"
 
 If a specific task is provided, resolves the task path to determine its format.
-If no task is provided or resolution fails, defaults to "v2.0" for backward compatibility.
+If no task is provided or resolution fails, defaults to "v2.1" (Task 265): a
+whole-tree sweep spans both formats, so the format question can only be answered
+per directory, and only the v2.1 helpers ask it. See the reasoning at
+C<detect_version> itself.
 
 =head2 route_to_version($base_name, $version, @args)
 

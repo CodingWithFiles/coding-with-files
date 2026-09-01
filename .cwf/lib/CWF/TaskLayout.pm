@@ -1,0 +1,378 @@
+package CWF::TaskLayout;
+#
+# CWF::TaskLayout - what a task directory is expected to hold, and where a
+# phase sits in that expectation.
+#
+# THE SUBJECT IS THE PAIR (task directory, phase set), not either alone.
+# CWF::WorkflowFiles owns the NAMING — what a phase entry is called, what its
+# stem is, which names a type's templates yield. This module owns everything
+# that needs a directory as well as a set: which of the expected files are
+# actually there, which phase-shaped files are there that should not be, and
+# what comes next.
+#
+# It exists because eleven consumers had each assembled that pair themselves,
+# out of four ingredients — a type sniffed from the directory name, a format
+# detected from the files, a backend chosen from the format, and a membership
+# test written by hand. Every one of those four had drifted somewhere.
+#
+# THE PHASE-SET CONTRACT IS NOT RESTATED HERE. Its condition space (C1-C5), the
+# reason every answer is a hashref, and the reason `files` is undef rather than
+# [] are stated once, above phase_set_from_dir in .cwf/lib/CWF/WorkflowFiles.pm.
+# This module adds the directory half and inherits that contract unchanged:
+# every function returns a hashref, none throws, and `determined` is the first
+# field a caller reads.
+#
+# NOT CWF::TaskPath::detect_format, and the collision is named rather than
+# resolved. detect_format answers "which format is this directory, per its
+# header, for migration and reporting"; this module answers "which phase set
+# does this directory expect, for aggregation". Their rules genuinely differ —
+# detect_format also accepts e-testing-plan.md — and making them agree would
+# change migration's answer to suit aggregation. The existing note at
+# .cwf/lib/CWF/TaskState.pm's phase_set POD recorded the same decision; this
+# block is its new home.
+#
+
+use strict;
+use warnings;
+use utf8;
+use Exporter 'import';
+use Carp qw(carp);
+use File::Basename ();
+use CWF::WorkflowFiles ();
+use CWF::WorkflowFiles::V20 ();
+use CWF::WorkflowFiles::V21 ();
+use CWF::TaskPath ();
+
+our @EXPORT_OK = qw(resolve compare index_of next_phase phases_before
+                    phase_names_union clamp_name);
+
+# Directories already warned about, keyed by path. Same shape and the same
+# reason as CWF::WorkflowFiles' %_warned_dirs: a whole-tree sweep touches every
+# task directory, and one unreadable directory warning 265 times is how a real
+# signal gets learned as noise.
+#
+# A warned-SET, not a result cache. It holds nothing that is returned, so it
+# cannot serve a stale layout to a caller.
+my %_warned_dirs;
+
+# The clamp for anything filesystem-derived that reaches a diagnostic.
+#
+# It is EXPORTED, and that is deliberate rather than incidental: off_set names
+# come from readdir and end up in operator- and model-visible violation text at
+# CWF::Validate::Workflow. Leaving the obligation with the consumer is how it
+# gets forgotten by the second consumer. The owner that produces the names
+# ships the clamp that makes them safe to print.
+#
+# A name that fails is NEVER echoed — not truncated, not escaped, not rendered
+# with the bad bytes stripped. The caller reports it by count and class. An
+# escaped rendering still puts attacker-chosen structure in front of whoever
+# reads the report, and the count is the whole of what the operator needs to go
+# and look.
+#
+# Args: $name - a filesystem-derived name
+# Returns: $name if it is safe to interpolate, otherwise undef
+#
+sub clamp_name {
+    my ($name) = @_;
+    return undef unless defined $name && length $name;
+    return undef if length($name) > 255;             # POSIX NAME_MAX
+    return undef unless $name =~ /\A[A-Za-z0-9._-]+\z/;
+    return $name;
+}
+
+# Every workflow file name any supported type gets, in either format version.
+#
+# ONE caller: CWF::Validate::TemplateRefs, which asks the union question — is
+# this name a workflow file at all — rather than the per-directory question the
+# rest of this module answers. It previously called both backends'
+# get_workflow_files directly, which is the shape D7's validator rule forbids,
+# so it would have shipped as a standing violation of a rule added in the same
+# task.
+#
+# BOTH backends, deliberately. TemplateRefs asserts a minimum from each era
+# (a-task-plan.md, f-implementation-exec.md, e-testing.md) and refuses to run if
+# the derivation under-populates, so a v2.1-only union would take the validator
+# down rather than quietly narrow it. That fail-closed check is why this is safe
+# to derive rather than list.
+#
+# It lives HERE and not in CWF::WorkflowFiles — a deviation from
+# d-implementation-plan.md, recorded in f-implementation-exec.md — because
+# CWF::WorkflowFiles::V21 uses CWF::WorkflowFiles, so the base module cannot
+# reach the backend that knows where the templates directory is without either
+# a circular use or a second copy of that path resolution. This module already
+# uses both backends for the version dispatch, and a cross-version union is a
+# question about the pair of backends rather than about naming.
+#
+# Returns: arrayref of names, sorted, deduped
+#
+sub phase_names_union {
+    my %seen;
+
+    for my $type (CWF::WorkflowFiles::supported_types()) {
+        for my $set (CWF::WorkflowFiles::V21::phase_set($type),
+                     CWF::WorkflowFiles::V20::phase_set($type)) {
+            next unless $set->{determined};
+            $seen{$_}++ for @{ $set->{files} };
+        }
+    }
+
+    return [ sort keys %seen ];
+}
+
+# The phase set a task directory is expected to hold.
+#
+# Args: $task_dir  - path to the task directory
+#       $task_type - OPTIONAL. When the caller already holds a type (every
+#                    enumerator-driven caller does), it is used as given.
+#
+# The optional type is not a convenience. Callers that hold one got it from
+# CWF::TaskPath's enumerators, whose (\w+) charset is looser than the sniff
+# below; re-deriving it here would invent a disagreement — a directory the
+# enumerator typed 'Feature' would resolve determined => 0 inside this function
+# while its caller carried on with a type — that this module would be creating
+# rather than inheriting.
+#
+# Returns:
+#   { determined => 1, files => [ ordered a..j names ], type => $t, version => $v }
+#   { determined => 0, files => undef, type => undef, version => undef }
+#
+# `version` is reported rather than left implicit because two consumers branch
+# on it and both had detected it themselves.
+#
+sub resolve {
+    my ($task_dir, $task_type) = @_;
+
+    return _undeterminable() unless defined $task_dir && length $task_dir;
+
+    my $type = defined $task_type && length $task_type
+             ? $task_type
+             : CWF::TaskPath::task_type_of($task_dir);
+
+    # No default to 'feature'. A directory name that does not parse has no type,
+    # and the whole cluster exists because answering confidently over somebody
+    # else's phase set is worse than saying so. The carp is keyed on the
+    # directory and its text is literal — see _carp_once.
+    unless (defined $type) {
+        _carp_once("type:$task_dir",
+                   '[CWF] TaskLayout: task directory name does not carry a '
+                 . 'task type; phase set undeterminable');
+        return _undeterminable();
+    }
+
+    # Same detection CWF::TaskState::phase_set carried, moved rather than
+    # rewritten: v2.1 is the presence of f-implementation-exec.md, which is the
+    # one name the letter reassignment gave to v2.1 alone.
+    #
+    # `-f` HERE, and compare()'s "PRESENCE IS lstat, NEVER -f" rule below does
+    # NOT bind on this line. The rule is about MEMBERSHIP — is this expected file
+    # really here — where following a symlink is a fail-open. This is a
+    # DISCRIMINATOR, and its failure direction is the opposite: a planted symlink
+    # can only make a v2.0 directory read as v2.1, which selects the LARGER
+    # expected set, and compare() then classifies that same symlinked entry
+    # not-a-regular-file. It widens and then refuses; it cannot open anything.
+    #
+    # Stated because the two lines are thirty apart and the rule below is
+    # absolute in its own scope: copy this `-f` into a membership or gate check
+    # and it stops being safe.
+    my $version = -f "$task_dir/f-implementation-exec.md" ? '2.1' : '2.0';
+
+    my $set = $version eq '2.1' ? CWF::WorkflowFiles::V21::phase_set($type)
+                                : CWF::WorkflowFiles::V20::phase_set($type);
+
+    return _undeterminable() unless $set->{determined};
+
+    return {
+        determined => 1,
+        files      => $set->{files},
+        type       => $type,
+        version    => $version,
+    };
+}
+
+# What the directory actually holds, against what resolve says it should.
+#
+# Args: $task_dir, $task_type (optional, as resolve)
+#
+# Returns:
+#   { determined => 1,
+#     present => [ names ],                    # in the set, and a regular file
+#     missing => [ { name, reason } ],         # absent | not-a-regular-file
+#     off_set => [ names ],                    # phase-shaped, not in THIS set
+#     layout  => <the resolve hashref> }
+#   { determined => 0, present => undef, missing => undef, off_set => undef,
+#     layout => <the resolve hashref> }
+#
+# EXACTLY ONE directory listing per call (NFR1). The expected names are then
+# checked with lstat, which is a stat per name and not a second traversal.
+#
+# PRESENCE IS lstat, NEVER -f. -f follows symlinks, so a symlinked
+# a-task-plan.md pointing anywhere at all would satisfy a blocking-phase check
+# in CWF::SubtaskGate — a fail-OPEN in the one consumer written to fail closed.
+# A non-regular entry of an expected name (symlink live or dangling, directory,
+# fifo) is expected-malformed: counted missing, with its own reason so the
+# operator is not told a file they can see in `ls` is absent.
+#
+sub compare {
+    my ($task_dir, $task_type) = @_;
+
+    my $layout = resolve($task_dir, $task_type);
+    return { determined => 0, present => undef, missing => undef,
+             off_set => undef, layout => $layout }
+        unless $layout->{determined};
+
+    unless (-d $task_dir) {
+        _carp_once("dir:$task_dir",
+                   '[CWF] TaskLayout: task directory is missing or is not a '
+                 . 'directory; layout comparison skipped');
+        return { determined => 0, present => undef, missing => undef,
+                 off_set => undef, layout => $layout };
+    }
+
+    opendir(my $dh, $task_dir) or do {
+        # $! and the directory name are the dedup key and the caller's own
+        # argument; neither is interpolated. The caller knows which directory it
+        # asked about, and this text is printed verbatim into operator- and
+        # model-visible stderr.
+        _carp_once("open:$task_dir:$!",
+                   '[CWF] TaskLayout: cannot read task directory; layout '
+                 . 'comparison skipped');
+        return { determined => 0, present => undef, missing => undef,
+                 off_set => undef, layout => $layout };
+    };
+    my @entries = readdir $dh;
+    closedir $dh;
+
+    my %expected = map { $_ => 1 } @{ $layout->{files} };
+
+    my (@present, @missing);
+    for my $name (@{ $layout->{files} }) {
+        my @st = lstat("$task_dir/$name");
+        unless (@st) {
+            push @missing, { name => $name, reason => 'absent' };
+            next;
+        }
+        # -f _ reuses the lstat buffer: the mode already read, not a fresh stat
+        # and not a symlink-following one.
+        if (-f _) { push @present, $name }
+        else      { push @missing, { name => $name, reason => 'not-a-regular-file' } }
+    }
+
+    # Off-set: phase-SHAPED and not in this type's set. Everything else in the
+    # directory is silent — sidecars, evidence directories, review reports and
+    # censuses are simply not phase files, here and in an installing project
+    # whose artefacts CwF has never seen. That default is the rule
+    # CWF::Validate::Workflow already follows; a list of known-good extras would
+    # be a per-repo allowlist that goes stale the first time a project adds one.
+    my @off_set = sort
+                  grep { !$expected{$_} }
+                  grep { defined CWF::WorkflowFiles::phase_stem_of($_) }
+                  grep { /\A[a-j]-/ && /\.md\z/ }
+                  @entries;
+
+    return {
+        determined => 1,
+        present    => [ sort @present ],
+        missing    => \@missing,
+        off_set    => \@off_set,
+        layout     => $layout,
+    };
+}
+
+# Where a phase sits in a resolved set.
+#
+# KEYED ON THE STEM, not the letter and not the full name. The letters are not
+# stable across format versions or across types — v2.0's f- is rollout and
+# v2.1's f- is implementation-exec — so a letter key would make the iterator
+# agree with its callers only by accident. Every call site that had hand-rolled
+# this already matched on the stem.
+#
+# Args: $layout - a resolve hashref
+#       $stem   - a phase stem ('task-plan'), or a name phase_stem_of accepts
+# Returns: { index => N } | { unknown => 1 } | { undeterminable => 1 }
+#
+sub index_of {
+    my ($layout, $stem) = @_;
+
+    return { undeterminable => 1 }
+        unless ref $layout eq 'HASH' && $layout->{determined};
+    return { unknown => 1 } unless defined $stem && length $stem;
+
+    # Accept a full name as well as a bare stem: callers hold both shapes, and
+    # normalising here is one call to the same inverse the comparison uses.
+    my $key = CWF::WorkflowFiles::phase_stem_of($stem) // $stem;
+
+    my $files = $layout->{files};
+    for my $i (0 .. $#$files) {
+        my $s = CWF::WorkflowFiles::phase_stem_of($files->[$i]);
+        return { index => $i } if defined $s && $s eq $key;
+    }
+
+    return { unknown => 1 };
+}
+
+# The next phase of the set after $stem.
+#
+# FOUR answers, not one. `{ last => 1 }` (this is the final phase — by design,
+# not an anomaly), `{ unknown => 1 }` (that stem is not in this set — reachable:
+# a leftover c- file in a chore directory) and `{ undeterminable => 1 }` (the
+# set could not be resolved) are three different conditions that
+# cwf-checkpoint-commit already prints three different messages for. Collapsing
+# them into a bare undef is the same defect this module exists to remove, one
+# layer further in.
+#
+# Returns: { name, letter, stem } | { last => 1 } | { unknown => 1 }
+#        | { undeterminable => 1 }
+#
+sub next_phase {
+    my ($layout, $stem) = @_;
+
+    my $at = index_of($layout, $stem);
+    return $at unless exists $at->{index};
+
+    my $files = $layout->{files};
+    return { last => 1 } if $at->{index} == $#$files;
+
+    my $name = $files->[ $at->{index} + 1 ];
+    return {
+        name   => $name,
+        letter => substr($name, 0, 1),
+        stem   => CWF::WorkflowFiles::phase_stem_of($name),
+    };
+}
+
+# Every phase of the set BEFORE $stem, in set order.
+#
+# Not the mirror of next_phase: the one caller
+# (security-review-changeset) wants the whole prefix, not the immediate
+# predecessor. A prev_phase with no caller was specified and then dropped.
+#
+# Returns: { names => [...] } | { unknown => 1 } | { undeterminable => 1 }
+#
+sub phases_before {
+    my ($layout, $stem) = @_;
+
+    my $at = index_of($layout, $stem);
+    return $at unless exists $at->{index};
+
+    return { names => [ @{ $layout->{files} }[ 0 .. $at->{index} - 1 ] ] };
+}
+
+# --- internals -------------------------------------------------------------
+
+# The single undeterminable shape, written once. Four sites return it, and a
+# hand-written literal at each is how one of them acquires a fifth key or loses
+# `type`.
+sub _undeterminable {
+    return { determined => 0, files => undef, type => undef, version => undef };
+}
+
+# carp, not warn: a bare report from inside a library tells nobody which caller
+# provoked it. The message is a fixed literal and the key carries everything
+# filesystem-derived, so no path, errno or entry name reaches stderr from here.
+sub _carp_once {
+    my ($key, $message) = @_;
+    carp $message unless $_warned_dirs{$key}++;
+    return;
+}
+
+1;

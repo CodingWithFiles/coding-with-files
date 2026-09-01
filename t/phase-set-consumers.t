@@ -195,7 +195,7 @@ sub make_tree {
 #==============================================================================
 
 subtest 'TC-19: status-aggregator reports unassessable rather than 0%' => sub {
-    plan tests => 6;
+    plan tests => 7;
 
     my ($root) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
     my $shim = make_shim('CWF::WorkflowFiles::V21::phase_set');
@@ -208,9 +208,16 @@ subtest 'TC-19: status-aggregator reports unassessable rather than 0%' => sub {
     );
 
     is($status, 0, 'exit status is unchanged — 0, not a degradation path');
-    like($out, qr/phase set undeterminable/,
-        'the tree line says the set could not be determined');
-    unlike($out, qr/\b0%/, 'and does NOT print a confident 0%');
+    # The tree line reports that there is no number, NOT why. Pass 2 of Task
+    # 265 split these: $progress is undef for three reasons and only this one
+    # is the phase set, so a tree line naming the phase set is right here and
+    # wrong for the other two — while the stderr advisory, which is emitted at
+    # the point the cause is actually known, can name it. Asserting the cause
+    # is absent from the line is the half that stops the conflation returning.
+    like($out, qr/not measurable/, 'the tree line says there is no number');
+    unlike($out, qr/phase set undeterminable/,
+        'and does NOT diagnose from a column one cell wide');
+    unlike($out, qr/\b0%/, 'nor print a confident 0%');
     like($out, qr/\?/, 'the indicator is the unassessable one');
     like($err, qr/phase set undeterminable for task type 'bugfix'/,
         'the advisory names the TYPE — the template directory is the fault');
@@ -248,6 +255,43 @@ subtest 'TC-19c: the healthy path is unchanged' => sub {
     is($status, 0, 'exit 0');
     like($out, qr/100%/, 'an all-Finished task still reports 100%');
     unlike($err, qr/undeterminable/, 'and says nothing about determinability');
+};
+
+# TC-19d: the third consumer of the injection class, found by the Pass 3
+# security reviewer and demonstrated by execution rather than inferred. `task`
+# is a task-directory BASENAME carried unfiltered into the status map an agent
+# reads, and the emitter put it between literal quotes — so the directory name
+# below forged a top-level key. Both aggregator backends are asserted: the
+# defect is in the emitter, which they share line for line.
+subtest 'TC-19d: a task-directory name cannot inject keys into the status map'
+    => sub {
+    plan tests => 6;
+
+    my $payload = 'a", "injected": "yes';
+    for my $backend (qw(status-aggregator-v2.1 status-aggregator-v2.0)) {
+        my $root = tempdir(CLEANUP => 1);
+        my $dir  = "$root/implementation-guide/1-feature-$payload";
+        make_path($dir);
+        open my $fh, '>:encoding(UTF-8)', "$dir/a-task-plan.md" or die $!;
+        print $fh "# t\n\n## Status\n**Status**: Finished\n";
+        close $fh or die $!;
+        run_ok(cwd => $root, argv => ['git', 'init', '-q']);
+
+        my (undef, $out) = run_cmd(
+            cwd  => $root,
+            argv => ["$HELPERS/$backend", '1', '--format=json'],
+        );
+
+        require JSON::PP;
+        my $doc = eval { JSON::PP->new->decode($out) };
+        ok(defined $doc, "$backend: the document is parseable JSON")
+            or diag("decode failed: $@\noutput was:\n$out");
+        ok(!(grep { exists $_->{injected} } @{ $doc->{tasks} || [] }),
+           "$backend: no forged key");
+        ok((grep { defined $_->{task} && $_->{task} =~ /\Q$payload\E/ }
+                @{ $doc->{tasks} || [] }),
+           "$backend: and the name is still reported, as a value");
+    }
 };
 
 #==============================================================================
@@ -304,13 +348,200 @@ subtest 'TC-20b: the healthy path is unchanged' => sub {
         'the parent structural map is still produced');
 };
 
+# TC-20c is the reason Pass 2 of Task 265 exists. Pass 1 migrated this helper to
+# the owner for the SET but left it testing presence with its own -f loop, and
+# then recorded in CWF::Validate::PerlConventions that the comparison-scan route
+# was "closed by construction". It was not: -f follows symlinks, and this
+# consumer is the worst place in the tree for that, because extract_headers()
+# copies every heading line of whatever it opens VERBATIM into the structural
+# map handed to a model. A percentage leak is a wrong number; this is a
+# file-content read chosen by whoever planted the link. Git carries symlinks, so
+# it does not need local write access — a cloned CwF-using repo can ship one.
+subtest 'TC-20c: a symlinked phase name is classified, never followed' => sub {
+    plan tests => 4;
+
+    my ($root, $base, $parent) = make_tree(num => 1, type => 'feature', slug => 'parent');
+    my $child = "$parent/1.1-chore-child";
+    make_path($child);
+    open my $cfh, '>:encoding(UTF-8)', "$child/a-task-plan.md"
+        or die "cannot write the child: $!";
+    print $cfh "# child\n\n## Status\n**Status**: In Progress\n";
+    close $cfh or die "cannot close the fixture file: $!";
+
+    # The target is outside the task tree and its headings are the payload.
+    my $secret = "$root/not-a-task-file.md";
+    open my $sfh, '>:encoding(UTF-8)', $secret or die "cannot write the target: $!";
+    print $sfh "# INJECTEDSECRETHEADING\n\n## ANOTHERINJECTEDLINE\ncontent\n";
+    close $sfh or die "cannot close the target: $!";
+
+    # Replace a real phase file with a symlink of the same name. The name is in
+    # the feature phase set, so the expected-set half is satisfied and only the
+    # presence test decides what happens next.
+    my $planted = "$parent/c-design-plan.md";
+    unlink $planted or die "cannot remove the real phase file: $!";
+    symlink($secret, $planted)
+        or plan skip_all => 'filesystem does not support symlinks';
+
+    my ($status, $out) = run_cmd(
+        cwd  => $root,
+        argv => ["$HELPERS/context-inheritance-v2.1", '1.1'],
+    );
+
+    is($status, 0, 'exit status unchanged — this is a classification, not an error');
+    unlike($out, qr/INJECTEDSECRETHEADING/,
+        'the target\'s headings do NOT reach the structural map');
+    unlike($out, qr/ANOTHERINJECTEDLINE/, 'nor any of its other headings');
+
+    # NON-VACUITY. Without this the subtest would pass just as well if the
+    # helper had produced nothing at all, or died before reading anything.
+    like($out, qr/\*\*a-task-plan\.md\*\*/,
+        'while the real phase files are still mapped — the map was produced');
+};
+
+# NOT TESTED, deliberately, and recorded here rather than left as a gap someone
+# else has to rediscover: the second determined => 0 branch this helper gained in
+# Pass 2 — the one for an unreadable task directory — cannot be reached through
+# the helper's own front door. Resolving `1.1` means reading `1-feature-parent`
+# to find the child in it, so a parent this process cannot read is a parent whose
+# child never resolves, and the run ends before any phase set is asked for. The
+# branch remains because compare() genuinely answers determined => 0 for a
+# directory that vanished or changed type between resolution and the comparison,
+# and because the alternative is reporting that fault as a broken
+# .cwf/templates/<type>/ — a message that would send the operator to a directory
+# with nothing wrong with it. It is asserted by inspection, not by this file.
+
+# TC-20d: the same sink as TC-20c, reached without a symlink. TC-20c stops a
+# planted link putting a chosen FILE's headings into the structural map; this
+# stops a heading in a legitimate parent file putting chosen KEYS into it. The
+# emitter interpolated titles between literal quotes, so a `"` in a heading
+# closed the string and everything after it was parsed as map structure by the
+# agent reading it. Anyone who can write a heading in a parent wf file could
+# forge the map its child's agent works from.
+subtest 'TC-20d: a heading cannot inject structure into the JSON map' => sub {
+    plan tests => 4;
+
+    my ($root, $base, $parent) = make_tree(num => 1, type => 'feature', slug => 'parent');
+    my $child = "$parent/1.1-chore-child";
+    make_path($child);
+    open my $cfh, '>:encoding(UTF-8)', "$child/a-task-plan.md"
+        or die "cannot write the child: $!";
+    print $cfh "# child\n\n## Status\n**Status**: In Progress\n";
+    close $cfh or die "cannot close the fixture file: $!";
+
+    # A heading that closes the title string and opens a key of its own. Also a
+    # backslash, because an escaper that handles `"` and forgets `\` leaves the
+    # same hole one character further along.
+    my $payload = '", "injected": "yes", "x": "back\\slash';
+    open my $pfh, '>:encoding(UTF-8)', "$parent/c-design-plan.md"
+        or die "cannot rewrite the parent phase file: $!";
+    print $pfh "# $payload\n\n## Status\n**Status**: Finished\n";
+    close $pfh or die "cannot close the parent phase file: $!";
+
+    my ($status, $out) = run_cmd(
+        cwd  => $root,
+        argv => ["$HELPERS/context-inheritance-v2.1", '1.1', '--format=json'],
+    );
+    is($status, 0, 'exit status unchanged');
+
+    require JSON::PP;
+    my $doc = eval { JSON::PP->new->decode($out) };
+    ok(defined $doc, 'the emitted document is parseable JSON at all')
+        or diag("decode failed: $@\noutput was:\n$out");
+
+    # The heading must arrive as a VALUE, byte for byte. An escaper that mangles
+    # the title still closes the hole, and would still pass an "injected key is
+    # absent" assertion on its own — so the round-trip is asserted too.
+    my @titles = map  { $_->{title} }
+                 map  { @{ $_->{sections} } }
+                 @{ $doc->{parent_tasks}[0]{files} };
+    ok((grep { $_ eq $payload } @titles),
+       'the heading round-trips as a title value, unmangled');
+
+    ok(!(grep { exists $_->{injected} }
+         map { @{ $_->{sections} } }
+         @{ $doc->{parent_tasks}[0]{files} }),
+       'and injected no key of its own into any section');
+};
+
+# TC-20e: BOTH of TC-20c's and TC-20d's holes, in the v2.0 backend.
+#
+# It is here because "the v2.1 backend is safe" is not the property that
+# matters: v2.0 is still routed to for a v2.0 project, it feeds the SAME
+# extract_headers sink, and it reaches it through a `-f` loop of its own —
+# v2.1's was removed by delegating to the owner, v2.0 resolves from
+# workflow_file_mappings and so kept a loop. A fix that holds in one backend and
+# not its sibling is not a fix; that is the finding that produced Pass 2.
+subtest 'TC-20e: the v2.0 backend classifies symlinks and encodes its JSON'
+    => sub {
+    plan tests => 5;
+
+    my $root = tempdir(CLEANUP => 1);
+    my $base = "$root/implementation-guide";
+    my $parent = "$base/1-feature-parent";
+    my $child  = "$parent/1.1-chore-child";
+    make_path($child);
+
+    # A v2.0 tree, built from the same mapping table the backend reads so the
+    # fixture cannot drift from what the code looks for. `{new}` is the v2.0
+    # column of that table — `{old}` is v1.0 (`plan.md`), one format older
+    # still. Named explicitly because "v2.0" and "new" read as opposites.
+    require CWF::WorkflowFiles;
+    my @v20 = map { $_->{new} } @{ CWF::WorkflowFiles::workflow_file_mappings() };
+    my $payload = '", "injected": "yes", "x": "back\\slash';
+    for my $name (@v20) {
+        open my $fh, '>:encoding(UTF-8)', "$parent/$name" or die $!;
+        print $fh "# $name\n\n## Status\n**Status**: Finished\n";
+        close $fh or die $!;
+    }
+    open my $cfh, '>:encoding(UTF-8)', "$child/a-plan.md" or die $!;
+    print $cfh "# child\n\n## Status\n**Status**: In Progress\n";
+    close $cfh or die $!;
+
+    # The injection heading goes in a real parent file...
+    open my $pfh, '>:encoding(UTF-8)', "$parent/c-design.md" or die $!;
+    print $pfh "# $payload\n\n## Status\n**Status**: Finished\n";
+    close $pfh or die $!;
+
+    # ...and a planted symlink replaces another.
+    my $secret = "$root/not-a-task-file.md";
+    open my $sfh, '>:encoding(UTF-8)', $secret or die $!;
+    print $sfh "# INJECTEDSECRETHEADING\n\ncontent\n";
+    close $sfh or die $!;
+    unlink "$parent/b-requirements.md" or die $!;
+    symlink($secret, "$parent/b-requirements.md")
+        or plan skip_all => 'filesystem does not support symlinks';
+
+    run_ok(cwd => $root, argv => ['git', 'init', '-q']);
+
+    my ($status, $out) = run_cmd(
+        cwd  => $root,
+        argv => ["$HELPERS/context-inheritance-v2.0", '1.1', '--format=json'],
+    );
+    is($status, 0, 'exit status unchanged');
+
+    require JSON::PP;
+    my $doc = eval { JSON::PP->new->decode($out) };
+    ok(defined $doc, 'the emitted document is parseable JSON at all')
+        or diag("decode failed: $@\noutput was:\n$out");
+
+    my @sections = map { @{ $_->{sections} } } @{ $doc->{parent_tasks}[0]{files} };
+    ok((grep { $_->{title} eq $payload } @sections),
+       'the heading round-trips as a title value, unmangled');
+    ok(!(grep { exists $_->{injected} } @sections),
+       'and injected no key of its own');
+    unlike($out, qr/INJECTEDSECRETHEADING/,
+       'while the symlinked phase name was classified, not followed');
+};
+
 #==============================================================================
 # TC-16: cwf-checkpoint-commit records no anchor, and says so
 #
-# This consumer imports phase_set at compile time, so the shim targets the
-# importing package's glob (main::) rather than CWF::TaskState's — the same
-# distinction t/subtask-gate.t's stub rests on. Its warning has had no test at
-# all until now.
+# Since Task 265 this consumer calls the owner fully qualified, so the shim
+# targets CWF::TaskLayout::resolve directly. (Before that it imported phase_set
+# at compile time and the shim had to target the IMPORTING package's glob —
+# main:: — rather than the defining module's, the same distinction
+# t/subtask-gate.t's stub rested on. A fully-qualified call removes that trap.)
+# Its warning has had no test at all until Task 264.
 #==============================================================================
 
 # Build the fixture TC-16 needs: a committed task whose a- file is NON-terminal.
@@ -347,7 +578,7 @@ subtest 'TC-16: cwf-checkpoint-commit warns and records no anchor' => sub {
     plan tests => 5;
 
     my ($root) = make_committed_tree();
-    my $shim = make_shim('main::phase_set');
+    my $shim = make_shim('CWF::TaskLayout::resolve');
 
     my ($status, undef, $err) = run_cmd(
         cwd      => $root,
@@ -391,11 +622,23 @@ subtest 'TC-16: cwf-checkpoint-commit warns and records no anchor' => sub {
 };
 
 #==============================================================================
-# TC-21: CWF::Validate::TemplateRefs is deliberately NOT converted
+# TC-21: CWF::Validate::TemplateRefs is CONVERTED, and its exemption is gone
+#
+# INVERTED at Task 265, deliberately. Until then TemplateRefs was the one
+# consumer left on get_workflow_files — it asks the UNION question rather than
+# the per-directory one, and no wrapper answered that — so it sat in
+# %PHASE_SET_EXEMPT and this subtest asserted the exemption was intentional.
+# Task 265 gave the owner phase_names_union, so the reason expired and the
+# exemption came out in the same commit as the calls.
+#
+# The subtest is inverted rather than deleted because the thing worth pinning
+# never was the exemption: it is that this file's state and the exemption list
+# AGREE. An exemption protecting nothing is a claim about the code that stops
+# being true quietly, which is what the enforcing module's own comment says.
 #==============================================================================
 
-subtest 'TC-21: TemplateRefs keeps its own fail-closed die' => sub {
-    plan tests => 3;
+subtest 'TC-21: TemplateRefs is converted, unexempt, and still fails closed' => sub {
+    plan tests => 4;
 
     # Non-vacuity first. "No violation for this file" is a clean result only if
     # the walker looked at it; if the file sat outside every scan root the same
@@ -404,13 +647,9 @@ subtest 'TC-21: TemplateRefs keeps its own fail-closed die' => sub {
              @CWF::Validate::PerlConventions::SCAN_ROOTS),
         'the file is inside a scan root, so an empty result means "looked, found nothing"');
 
-    # A validator must fail CLOSED on an unreadable template tree, so the
-    # contract's "never dies" is the wrong behaviour there. TemplateRefs is
-    # therefore the one consumer deliberately left on get_workflow_files.
-    #
-    # The source read is unavoidable and is the point: "still calls it" is a
-    # claim about this file's text, and nothing observable distinguishes a
-    # deliberate exemption from a consumer that quietly stopped calling it.
+    # The source read is the point, as it was before the inversion: "no longer
+    # calls it" is a claim about this file's text, and nothing observable
+    # distinguishes a converted consumer from an exempt one that still calls it.
     my $src = do {
         open my $fh, '<:encoding(UTF-8)',
             "$ROOT/.cwf/lib/CWF/Validate/TemplateRefs.pm"
@@ -418,22 +657,145 @@ subtest 'TC-21: TemplateRefs keeps its own fail-closed die' => sub {
         local $/;
         <$fh>;
     };
-    like($src, qr/get_workflow_files\s*\(/,
-        'it still calls get_workflow_files directly');
+    unlike($src, qr/get_workflow_files\s*\(/,
+        'it no longer calls get_workflow_files directly');
 
-    # The second half goes through the public API rather than reading
-    # %PHASE_SET_EXEMPT across a module boundary — which would make that hash
-    # part of the interface, and would keep passing after a rename that broke the
-    # exemption. What matters is the OBSERVABLE fact: the belt rule does not fire
-    # for this file on the real tree, even though the assertion above proves it
-    # is doing the very thing the rule forbids.
+    ok(!$CWF::Validate::PerlConventions::PHASE_SET_EXEMPT{
+           '.cwf/lib/CWF/Validate/TemplateRefs.pm' },
+        'and it carries no exemption it would not use');
+
+    # The belt rule still does not fire — but now because there is nothing to
+    # fire on, not because the file was excused. Same observable, opposite
+    # reason, which is why the two assertions above are both needed.
     my @violations = grep { $_->{field} eq 'phase_set_contract'
                             && $_->{file} =~ /TemplateRefs\.pm\z/ }
                      CWF::Validate::PerlConventions::validate($ROOT);
-    is(scalar @violations, 0,
-        'and the belt rule does not fire for it — exempt by intent, not accident');
+    is(scalar @violations, 0, 'the belt rule does not fire for it');
 };
 
-BEGIN { require CWF::Validate::PerlConventions }
+# The fail-closed die is unaffected by the conversion and is asserted on its
+# own: it was the ORIGINAL reason for the exemption, so a reader arriving at the
+# inverted subtest above must not conclude the guarantee left with it.
+subtest 'TC-21a: TemplateRefs still refuses to run on an under-populated set' => sub {
+    plan tests => 2;
+
+    # The KNOWN set has THREE sources — the template pool listing, the union,
+    # and the v1.0/v2.0 name mappings — and the assertion guards their SUM. So
+    # emptying the union alone does not trip it, which is a property worth
+    # knowing and not a reason to weaken the test: the fixture removes the pool
+    # as well, leaving only the mappings, which carry no v2.1 name at all.
+    my $bare = tempdir(CLEANUP => 1);       # no .cwf/templates/pool
+    my $died = 0;
+    my $msg  = '';
+    {
+        no warnings 'redefine';
+        local *CWF::TaskLayout::phase_names_union = sub { return [] };
+        eval { CWF::Validate::TemplateRefs::validate($bare); 1 }
+            or do { $died = 1; $msg = $@ };
+    }
+
+    ok($died, 'an under-populated KNOWN set is fatal, not silently permissive');
+    like($msg, qr/refusing to run/, 'and it says why');
+};
+
+#==============================================================================
+# TC-21 (Task 265): deleting v2.1's list_v21 pre-check must not delete its
+# diagnostic. The warning names the TYPE and not the task directory — the
+# damaged thing is .cwf/templates/<type>/, and the type is the only constrained
+# string available, where a directory name carries an unfiltered slug — and it
+# fires ONCE for N tasks of that type, because a per-task line is how a real
+# signal gets learned as noise.
+#==============================================================================
+
+subtest 'TC-21: the type-keyed diagnostic survives, and fires once for N tasks' => sub {
+    plan tests => 4;
+
+    my $root = tempdir(CLEANUP => 1);
+    my $base = "$root/implementation-guide";
+
+    # THREE tasks of the same unsupported type. One warning is the assertion.
+    for my $n (1 .. 3) {
+        my $dir = "$base/$n-spike-thing-$n";
+        make_path($dir);
+        for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
+            open my $fh, '>:encoding(UTF-8)', "$dir/$name" or die $!;
+            print $fh "# x\n\n## Status\n**Status**: In Progress\n";
+            close $fh;
+        }
+    }
+
+    my (undef, undef, $err) = run_cmd(
+        cwd  => $root,
+        argv => ["$HELPERS/status-aggregator-v2.1", '--depth=-1'],
+    );
+
+    my @typed = $err =~ /phase set undeterminable for task type 'spike'/g;
+    is(scalar @typed, 1, 'the type-keyed warning fires exactly once for three tasks');
+    like($err, qr/'spike'/, 'and it names the type');
+    unlike($err, qr/thing-2/, 'not the task directory, whose slug is unfiltered');
+
+    # Non-vacuity: three tasks really were walked, so "once" is a dedup result
+    # and not an artefact of the aggregator never reaching them.
+    my (undef, $out) = run_cmd(
+        cwd  => $root,
+        argv => ["$HELPERS/status-aggregator-v2.1", '--depth=-1'],
+    );
+    my @seen = $out =~ /spike/g;
+    ok(scalar @seen >= 3, 'all three tasks were walked');
+};
+
+#==============================================================================
+# TC-25 (Task 265): C4's availability change at the subtask gate, through the
+# REAL path rather than a shim.
+#
+# TC-16 above proves the gate blocks on an undeterminable set by forcing that
+# answer. This proves the answer actually arises: a child whose task type is
+# outside @SUPPORTED_TYPES now resolves undeterminable, so the parent cannot
+# enter a gated phase. Fail-closed is the right direction and the wrong thing to
+# discover after upgrading, which is why it is a stated outcome with a test and
+# a rollout note rather than a surprise.
+#==============================================================================
+
+subtest 'TC-25: a child with an unsupported type blocks its parent' => sub {
+    plan tests => 3;
+
+    my ($root, $base, $parent) = make_tree(num => 1, type => 'bugfix', slug => 'parent');
+
+    # A child with a well-formed but unsupported type, every file Finished — so
+    # nothing but the type can be what blocks.
+    my $child = "$parent/1.1-spike-child";
+    make_path($child);
+    for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
+        open my $fh, '>:encoding(UTF-8)', "$child/$name" or die $!;
+        print $fh "# child\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
+                . "## Status\n**Status**: Finished\n";
+        close $fh;
+    }
+
+    my @blocked;
+    {
+        local $SIG{__WARN__} = sub { };
+        my $cwd = Cwd::getcwd();
+        chdir $root or die "cannot chdir: $!";
+        @blocked = CWF::SubtaskGate::nonterminal_children('1', $base);
+        chdir $cwd or die "cannot chdir back: $!";
+    }
+
+    is(scalar @blocked, 1, 'the child blocks despite every file being Finished');
+    ok($blocked[0]{undeterminable},
+       'and it blocks because the phase set is undeterminable, not for some other reason');
+
+    my $msg = CWF::SubtaskGate::format_blocked('1', 'f', \@blocked);
+    like($msg, qr/phase set undeterminable/,
+         'the operator is told why, rather than being shown a missing-file list');
+};
+
+BEGIN {
+    require CWF::Validate::PerlConventions;
+    require CWF::Validate::TemplateRefs;
+    require CWF::TaskLayout;
+    require CWF::SubtaskGate;
+    require Cwd;
+}
 
 done_testing();

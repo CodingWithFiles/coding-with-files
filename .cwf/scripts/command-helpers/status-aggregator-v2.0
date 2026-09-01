@@ -20,6 +20,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Basename;
+use JSON::PP ();
 use List::Util qw(max);
 
 use CWF::TaskPath qw(normalize validate resolve find_base_dir);
@@ -358,33 +359,29 @@ if (defined $opts->{limit} && $opts->{limit} > 0) {
 
 # Output
 if ($format eq "json") {
-    print "{\n  \"tasks\": [\n";
-    for my $i (0 .. $#tree) {
-        my $t = $tree[$i];
-        print "    {";
-        print "\"task\": \"$t->{task}\", ";
-        print "\"num\": \"$t->{num}\", ";
-        print "\"type\": \"$t->{type}\", ";
-        print "\"progress\": $t->{progress}";
-
-        # Include workflow files if present
+    # ENCODED, not interpolated — see the same block in status-aggregator-v2.1
+    # for the demonstration. Same emitter, same unfiltered task-directory
+    # basename, same agent-read sink; a v2.0 project reaches this one.
+    my @tasks;
+    for my $t (@tree) {
+        my %record = (
+            task     => $t->{task},
+            num      => $t->{num},
+            type     => $t->{type},
+            progress => defined $t->{progress} ? $t->{progress} + 0 : undef,
+        );
         if ($t->{workflow_files}) {
-            print ", \"workflow_files\": [";
-            for my $j (0 .. $#{$t->{workflow_files}}) {
-                my $wf = $t->{workflow_files}[$j];
-                print "{\"name\": \"$wf->{name}\", ";
-                print "\"status\": \"$wf->{status}\", ";
-                print "\"percent\": $wf->{percent}}";
-                print "," if $j < $#{$t->{workflow_files}};
-            }
-            print "]";
+            $record{workflow_files} = [ map { +{
+                name    => $_->{name},
+                status  => $_->{status},
+                percent => defined $_->{percent} ? $_->{percent} + 0 : undef,
+            } } @{ $t->{workflow_files} } ];
         }
-
-        print "}";
-        print "," if $i < $#tree;
-        print "\n";
+        push @tasks, \%record;
     }
-    print "  ]\n}\n";
+
+    print JSON::PP->new->pretty->indent_length(2)->canonical
+                  ->encode({ tasks => \@tasks });
 } else {
     print "Task Progress:\n\n";
     for my $t (@tree) {

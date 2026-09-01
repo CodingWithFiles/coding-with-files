@@ -20,6 +20,11 @@ use lib "$FindBin::Bin/lib";
 # Load TaskState module
 BEGIN { use_ok('CWF::TaskState', qw(state_done state_achievable status_percent status_get)) }
 
+# Named rather than relied on transitively: one subtest asserts the split
+# between compare()'s `present` and _get_all_statuses' `files_seen`, so it reads
+# the owner directly.
+use CWF::TaskLayout ();
+
 #==============================================================================
 # HELPER FUNCTIONS
 #==============================================================================
@@ -225,39 +230,241 @@ subtest 'state_achievable() - all blocked task' => sub {
 # EDGE CASES
 #==============================================================================
 
-subtest 'state_done() - empty directory' => sub {
-    plan tests => 1;
-
-    my $tmpdir = tempdir(CLEANUP => 1);
-    is(state_done($tmpdir), 0, 'Empty directory = 0%');
-};
-
-# undef, not 0. Zero is this function's CLIFF value — "complete, no work left" —
-# so a task with nothing to assess must not carry it, or it ranks identically to
-# a finished one. Task 264.
+#==============================================================================
+# D3's THREE ROWS (Task 265)
 #
-# NOTE what this directory is and is not: its phase set resolves fine (the v2.0
-# branch reads a literal); what is empty is the set of statuses on disk. The
-# guard covers both that and the undeterminable case, because both mean "nothing
-# to assess" — telling them apart needs `determined` carried out of
-# _get_all_statuses, which is the aggregation refactor's subject. The caption
-# says what is actually being pinned.
-subtest 'state_achievable() - nothing to assess is unknown, not complete' => sub {
+# Before this task all three collapsed into one `0`, and the whole point is that
+# they are different answers. Each row gets its own subtest and its own fixture;
+# testing two rows through one fixture is how the weaker one stops being tested.
+#
+#   row 1  phase set undeterminable                 state_done undef, achievable undef
+#   row 2  set determined, no expected file yet      state_done 0,     achievable 10
+#   row 3  files present, every status unparseable   state_done undef, achievable undef
+#==============================================================================
+
+# ROW 2 — THE ONE THAT MUST NOT MOVE. A fresh task is a real measurement over a
+# known denominator, and reclassifying it as unknown would trade the old wrong
+# answer for a new one. It is also the commonest shape in the tree, and the row
+# a fast implementation flips by guarding on `@statuses` alone rather than on
+# files_seen.
+subtest 'D3 row 2: a fresh task is measured, not unknown' => sub {
     plan tests => 2;
 
     my $tmpdir = tempdir(CLEANUP => 1);
-    # Scalar context deliberately: the assertion must not depend on the return
-    # yielding a one-element list, which is the shape distinction this task is
-    # about.
-    my $got = state_achievable($tmpdir);
-    is($got, undef, 'No statuses to assess = undef');
-    isnt($got, 0, 'and specifically NOT the 0 that means "complete, no work left"');
+    my $task_dir = "$tmpdir/1-feature-empty";
+    make_path($task_dir);
+
+    is(state_done($task_dir), 0,
+       'state_done = 0 — a measurement over a set that resolved fine');
+    is(state_achievable($task_dir), 10,
+       'state_achievable = 10 (FRESH), not undef');
+};
+
+# ROW 1 — the "no default to feature" rule (D6). Every previous copy of the type
+# sniff ended `||= 'feature'`, so a directory name that does not parse was
+# measured against somebody else's phase set and answered confidently.
+subtest 'D3 row 1: an undeterminable phase set is unknown, and says so' => sub {
+    plan tests => 3;
+
+    my $tmpdir = tempdir(CLEANUP => 1);   # basename does not parse
+    my @warnings;
+    my ($done, $ach);
+    {
+        local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+        $done = state_done($tmpdir);
+        $ach  = state_achievable($tmpdir);
+    }
+    is($done, undef, 'state_done = undef, not a confident 0');
+    is($ach,  undef, 'state_achievable = undef');
+    ok((grep { /does not carry a task type/ } @warnings),
+       'and it is not silent about not knowing which set to measure');
+};
+
+# ROW 3 — the row with no diagnostic of its own before Task 265, and the one
+# state_achievable got WRONG: its old guard was `unless @statuses`, which fires
+# only on an empty list, so this row reached the arithmetic with an undef
+# completion, warned twice, and fell through to 10 (FRESH).
+subtest 'D3 row 3: files present but nothing parseable is unknown' => sub {
+    plan tests => 3;
+
+    my $tmpdir = tempdir(CLEANUP => 1);
+    my $task_dir = "$tmpdir/1-feature-unparseable";
+    make_path($task_dir);
+
+    # Real, readable, expected files — with no **Status**: field at all, so
+    # status_get answers Unknown for every one and @statuses comes back empty
+    # exactly as it does for row 2. files_seen is what tells them apart.
+    for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
+        open my $fh, '>:encoding(UTF-8)', "$task_dir/$name" or die $!;
+        print $fh "# no status section here\n";
+        close $fh;
+    }
+
+    my $done = state_done($task_dir);
+    is($done, undef, 'state_done = undef — the files are there, the statuses are not');
+    isnt($done, 0,   'and specifically NOT the 0 that row 2 legitimately carries');
+    is(state_achievable($task_dir), undef,
+       'state_achievable = undef, not the 10 its old @statuses guard fell through to');
+};
+
+# TC-17 — THE FOURTH ZERO-RETURN, `return undef unless @percentages`.
+#
+# CORRECTED at testing-exec: this is much harder to reach than d- assumed, and
+# the plan's stated trigger does not reach it at all. d- said it fires when "a
+# status parsed but is outside workflow.status-values". It does not:
+# status_percent (`:261-281`) ends `return 0` for an unrecognised status and
+# NEVER returns undef, so `grep { defined }` drops nothing and @percentages is
+# empty exactly when @statuses is — which the row-2/row-3 branch above has
+# already handled.
+#
+# The branch is therefore reachable only through a project whose
+# cwf-project.json maps a status to JSON `null`, since that null flows through
+# the map lookup unchanged. That is a config shape no test can produce without
+# writing to the real repo config (load_config uses find_git_root), so the
+# guard is exercised through the shim pattern instead — the same one
+# t/phase-set-consumers.t uses for branches unreachable in the live tree.
+#
+# It is kept rather than deleted because it is correct defence: it costs one
+# line, and it is what stops a future status-map change from turning "no
+# measurable status" into a confident 0.
+subtest 'D3: the fourth zero-return answers undef, not 0' => sub {
+    plan tests => 2;
+
+    my $tmpdir = tempdir(CLEANUP => 1);
+    my $task_dir = "$tmpdir/1-feature-unmapped";
+    make_path($task_dir);
+    for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
+        open my $fh, '>:encoding(UTF-8)', "$task_dir/$name" or die $!;
+        print $fh "# $name\n\n## Status\n\n**Status**: In Progress\n";
+        close $fh;
+    }
+
+    # Non-vacuity: without the shim this directory is an ordinary measurable
+    # task, so a pass below cannot come from having built a row-2 or row-3
+    # fixture by accident.
+    isnt(state_done($task_dir), undef,
+         'unshimmed, this directory measures fine — the shim is what moves it');
+
+    my $got;
+    {
+        no warnings 'redefine';
+        local *CWF::TaskState::status_percent = sub { return undef };
+        $got = state_done($task_dir);
+    }
+    is($got, undef,
+       'every status unmappable => undef, folding into row 3 rather than 0');
+};
+
+# ROW 1, reached the OTHER way — and this is the end-to-end case the whole task
+# exists for, so it is asserted through the real chain rather than through a
+# shim: an unsupported task type on disk (C4) makes the phase set
+# undeterminable, which makes the completion answer unknown.
+#
+# At the baseline commit this directory answered a confident 25%: C4 handed back
+# the FEATURE set, the one file present parsed, and the wrong answer looked
+# perfectly healthy all the way out.
+subtest 'D3 row 1 via C4: an unsupported task type is unknown, not 25%' => sub {
+    plan tests => 3;
+
+    my $tmpdir = tempdir(CLEANUP => 1);
+    my $task_dir = "$tmpdir/1-spike-unsupported-type";
+    make_path($task_dir);
+    # A parseable dirname with a well-formed type that is not supported, and the
+    # v2.1 marker so the v2.1 backend answers.
+    open my $fh, '>:encoding(UTF-8)', "$task_dir/f-implementation-exec.md" or die $!;
+    print $fh "# f\n\n## Status\n\n**Status**: In Progress\n";
+    close $fh;
+
+    my (@warnings, $done, $ach);
+    {
+        local $SIG{__WARN__} = sub { push @warnings, $_[0] };
+        $done = state_done($task_dir);
+        $ach  = state_achievable($task_dir);
+    }
+
+    is($done, undef, 'state_done = undef, not the 25% the feature set produced');
+    is($ach,  undef, 'state_achievable = undef');
+    ok((grep { /not a supported task type/ } @warnings),
+       'and the operator is told which type, and how to add one that works');
+};
+
+# One owner of the word "present". Before this, _get_all_statuses ran its own
+# -f loop while CWF::SubtaskGate consumed compare()'s lstat classification, so
+# the two disagreed about the same file — and status_get FOLLOWS a symlink, so
+# the disagreement was a way to inject a status into the completion metric.
+subtest 'a symlinked phase file cannot inject a status' => sub {
+    plan tests => 3;
+
+    my $tmpdir = tempdir(CLEANUP => 1);
+    my $task_dir = "$tmpdir/1-feature-symlinked";
+    make_path($task_dir);
+
+    open my $fh, '>:encoding(UTF-8)', "$task_dir/f-implementation-exec.md" or die $!;
+    print $fh "# f\n\n## Status\n\n**Status**: Backlog\n";
+    close $fh;
+
+    # A readable, Finished file outside the task, linked in under an expected
+    # phase name. -f would count it; lstat does not.
+    open my $out, '>:encoding(UTF-8)', "$tmpdir/elsewhere.md" or die $!;
+    print $out "# elsewhere\n\n## Status\n\n**Status**: Finished\n";
+    close $out;
+    symlink("$tmpdir/elsewhere.md", "$task_dir/a-task-plan.md")
+        or plan skip_all => 'symlinks unavailable on this filesystem';
+
+    my $agg = CWF::TaskState::_get_all_statuses($task_dir);
+    my $cmp = CWF::TaskLayout::compare($task_dir);
+
+    ok(!(grep { $_ eq 'a-task-plan.md' } @{ $cmp->{present} }),
+       'the symlink is not counted as an expected file PRESENT');
+    ok(!(grep { $_ eq 'Finished' } @{ $agg->{statuses} }),
+       'and its Finished status never reaches the completion metric');
+
+    # files_seen is a DIFFERENT question from `present`, and this assertion is
+    # the one that keeps them apart. The symlink is unreadable-as-a-phase-file
+    # and on disk, and files_seen answers the second — see the row-3 subtest
+    # below for what counting only `present` does to a directory of them.
+    is($agg->{files_seen}, 2,
+       'but it IS counted as something on disk');
+};
+
+# The all-symlink directory: `present` is empty and @statuses is empty, so
+# counting files_seen from `present` alone put this in row 2 and answered a
+# confident fresh 0% — the row D3 says must not move, moved by the planted
+# symlink the presence rule was tightened to catch. It is row 3: the files are
+# there, none of them is measurable.
+subtest 'D3 row 3: a directory of symlinked phase files is unknown, not fresh'
+    => sub {
+    plan tests => 3;
+
+    my $tmpdir = tempdir(CLEANUP => 1);
+    my $task_dir = "$tmpdir/1-feature-all-symlinks";
+    make_path($task_dir);
+
+    open my $out, '>:encoding(UTF-8)', "$tmpdir/elsewhere.md" or die $!;
+    print $out "# elsewhere\n\n## Status\n\n**Status**: Finished\n";
+    close $out;
+    for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
+        symlink("$tmpdir/elsewhere.md", "$task_dir/$name")
+            or plan skip_all => 'symlinks unavailable on this filesystem';
+    }
+
+    my $agg = CWF::TaskState::_get_all_statuses($task_dir);
+    ok($agg->{files_seen} > 0,
+       'the links are on disk, so files_seen is not the 0 that means "fresh"');
+
+    my $done = state_done($task_dir);
+    is($done, undef, 'state_done = undef — nothing here is measurable');
+    isnt($done, 0,
+         'and specifically NOT the confident fresh 0% of row 2');
 };
 
 subtest 'state_done() - nonexistent directory' => sub {
     plan tests => 1;
 
-    is(state_done('/nonexistent/path'), 0, 'Nonexistent directory = 0%');
+    # Nothing to measure against, so undef rather than 0 (Task 265). A missing
+    # directory is not a task at 0%.
+    is(state_done('/nonexistent/path'), undef,
+       'Nonexistent directory = undef (unassessable, not 0%)');
 };
 
 subtest 'state_achievable() - nonexistent directory' => sub {
@@ -265,6 +472,18 @@ subtest 'state_achievable() - nonexistent directory' => sub {
 
     my $got = state_achievable('/nonexistent/path');   # scalar context, per above
     is($got, undef, 'Nonexistent directory = undef (unassessable, not complete)');
+};
+
+# The contract's own hazard, asserted rather than assumed: `undef` in list
+# context is a ONE-ELEMENT LIST CONTAINING UNDEF, which is TRUE. This is why the
+# contract prohibits list context, and the test is here so a maintainer meets
+# the reason rather than the rule.
+subtest 'the list-context hazard the contract exists to prevent is real' => sub {
+    plan tests => 2;
+
+    my @r = state_done('/nonexistent/path');
+    is(scalar @r, 1, 'list context yields one element, not none');
+    ok(@r, 'and that list is TRUE — which is why consumers must use scalar context');
 };
 
 #==============================================================================
@@ -327,45 +546,11 @@ subtest 'Integration - Task 11 and Task 32 comparison' => sub {
 #==============================================================================
 # THE PHASE-SET SEAM (Task 264)
 #==============================================================================
-
-# AC7. The defect being fixed is a list-context return that collapses to
-# nothing; reproducing that shape at the seam would reintroduce it one layer up.
-subtest 'phase_set() - same result in list and scalar context' => sub {
-    plan tests => 3;
-
-    my $task_dir = create_test_task('bugfix', 'Finished', 'Finished');
-
-    my $scalar = CWF::TaskState::phase_set($task_dir, 'bugfix');
-    my ($list) = CWF::TaskState::phase_set($task_dir, 'bugfix');
-
-    is_deeply($list, $scalar, 'the two contexts agree');
-    is($scalar->{determined}, 1, 'and the answer is determined');
-    ok(scalar @{ $scalar->{files} } > 0, 'carrying a non-empty set');
-};
-
-# The C5 path through the real dispatch: a malformed type must come back as
-# undeterminable rather than propagating the producer's croak out of the seam.
-subtest 'phase_set() - a malformed type returns rather than dies' => sub {
-    plan tests => 3;
-
-    # v2.1 dispatch specifically: v2.0 reads a literal and cannot reach the
-    # producer, so a v2.0 directory would pass this case vacuously.
-    my $tmpdir = tempdir(CLEANUP => 1);
-    my $task_dir = "$tmpdir/1-bugfix-malformed-type";
-    make_path($task_dir);
-    open my $fh, '>', "$task_dir/f-implementation-exec.md"
-        or die "cannot create the v2.1 marker file: $!";
-    close $fh;
-
-    my ($set, $ok);
-    {
-        local $SIG{__WARN__} = sub { };
-        $ok = eval { $set = CWF::TaskState::phase_set($task_dir, 'Bug-Fix'); 1 };
-    }
-
-    ok($ok, 'it returned');
-    is($set->{determined}, 0, 'determined is 0');
-    is($set->{files}, undef, 'files is undef');
-};
+#
+# The two subtests that lived here pinned CWF::TaskState::phase_set — the
+# context-identity of its answer and its C5 croak-catching. Task 265 retired
+# that wrapper into CWF::TaskLayout::resolve, and both moved to t/tasklayout.t
+# with it rather than being deleted: the conditions they cover are unchanged,
+# only the owner is.
 
 done_testing();

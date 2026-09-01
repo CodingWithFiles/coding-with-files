@@ -1,0 +1,44 @@
+I read the changeset in full (6303 lines, six passes) and the alignment set, then checked the entries whose `applies-when` the change actually meets.
+
+## Degradation
+
+The set header reports `sources: 18 entries: 17 dropped: 0 skipped: 0 defects: 1 filtered: 1`. Two consequences I worked around rather than ignored:
+
+- `defects: central-template-pool (applies-when-truncated)` — the abstraction most directly in scope for this change had its `applies-when` cut at the 200-character cap (`…this file carries the `phase_set` contract, and i…[truncated]`). I judged applicability from the visible prefix and from the file itself, which I read. Its condition is plainly met.
+- `filtered: wf-phase` — one entry was withheld by the `Applies-to` pre-filter and I never saw its text, so nothing below is judged against it.
+
+`dropped: 0`, so no source failed to be read.
+
+## What I checked
+
+The change creates one owner (`CWF::TaskLayout`) for the pair *(task directory, phase set)*, adds `phase_stem_of` and `task_type_of`, retires `CWF::TaskState::phase_set`, reshapes the completion metrics to answer `undef`, adds a validator rule table, an off-set report and a router-default flip — plus Pass 2's six fixes on top of Pass 1's code.
+
+Several alignment points are met well and are worth naming so they are not re-litigated. `off_set_files` is a deliberate copy of `CWF::Validate::SectionRefs`' existing accessor idiom (`unscanned_files`, `SectionRefs.pm:52,65-67`) rather than a new reporting channel. `task_type_of` was placed in `CWF::TaskPath`, which is exactly where `.cwf/docs/abstractions/decimal-hierarchical-numbering.md` § "Where it is realised" says dirname arithmetic lives, beside the two readers already there. `.cwf/docs/conventions/hash-updates.md` is honoured in shape and in detail: digests refreshed in the same commit as the edit, derived with `sha256sum` rather than the verifier's own library, and the new `.pm` entry correctly carries no `permissions` key (that file's "Lib `.pm` modules carry no `permissions` key"), which also discharges the plan-review concern that it would. `docs/conventions/perl.md` holds — `use utf8;` on the new module, core modules only, and V20.pm's missing `=encoding utf8` fixed rather than worked around. `docs/conventions/design-alignment.md` § 5's glossary rule is met: three new terms were added for three new concepts.
+
+The findings below are all documentation- or claim-level. I found no case where the diff reinvents an existing library it should have called.
+
+## Findings
+
+**1. The rewritten closure claim in `PerlConventions.pm` is still not true — same shape as the one Pass 2 was convened to fix.** `.cwf/lib/CWF/Validate/PerlConventions.pm:208-213` now reads "The copies are gone (Pass 2) and every consumer now takes presence from `compare()`". `security-review-changeset` does not. It tests presence itself at two sites over names it got from the owner:
+
+- `:1116` — `next unless lstat($path) && -f _;` over `phases_before`'s names (added by this pass, with a comment saying it is doing so);
+- `:835` — `unless (-f $abs)` on the wf-step file `resolve_wf_step_file` derived from the layout, i.e. a bare `-f` on a phase-set name.
+
+`:835`'s failure direction is widening, so this is not the security hole Pass 1 had. The defect is the claim, not the code: this is a hash-recorded file that a future maintainer reads to decide whether the route needs checking, and Pass 1's own lesson — recorded four lines above, at `:206-208` — is that a false closure claim there is what stops the next person checking. The true statement is narrower again: the copies inside the *phase-set consumers* are gone, and `compare()` is the only producer of `present`. Cite `.cwf/docs/abstractions/central-template-pool.md`, which names this file as the enforcer of the boundary.
+
+**2. The abstraction's "Where it is realised" was not updated, though "Where it leaks" was.** `.cwf/docs/abstractions/central-template-pool.md:31-34` still says `CWF::WorkflowFiles::template_phase_entries` is "the reader every **consumer of the phase set** goes through: status, enumeration, the subtask gate, the checkpoint anchor". Since this change, every one of those four reaches it through `CWF::TaskLayout`, which the same file describes two sections later as "one consumer-facing owner". A reader auditing consumers from the realisation list looks one layer below the owner and finds the backends. In the same paragraph the enforcement note says "the exemptions and their reasons are in `%PHASE_SET_EXEMPT`" — this change adds a second exemption hash, `%PHASE_SET_OWNER` (`PerlConventions.pm:199-205`), which rows 2 and 3 key on and which the doc does not name, so an audit of exemptions from the doc sees half of them. `f-implementation-exec.md` records this as carried to `h-`; I am raising it because the argument the task itself used for updating "Where it leaks" — that this file is what `alignment-resolve` hands the next reviewer — applies identically to the section above it.
+
+**3. The glossary's `**See**:` line was orphaned onto the wrong term.** `.cwf/docs/glossary.md` — three new terms (`layout`, `off-set`, `phase stem`) were inserted between the `phase set` body and the `**See**: [wf](#wf), and .cwf/docs/abstractions/central-template-pool.md for the contract and its condition space` line that closed it. That line now closes `## phase stem` (`:616-617`), so `phase set` — the entry the pointer was written for — no longer points at its own contract, and `phase stem` carries a pointer to a contract that is not about it. Also recorded in `f-` as a `h-` item; it is a one-line move and the glossary is a shipped, hash-recorded, always-applicable alignment source.
+
+**4. A new cross-doc reference was authored in the retired `§ "Heading"` form.** `docs/conventions/cross-doc-references.md:23-31,43-49` states the `§ "Heading"` form is **superseded** (Task 253) and that new references must be authored as a markdown link — `[Heading](path/to/file.md#heading)` — while existing citations are left alone. The new glossary text at `.cwf/docs/glossary.md:565-567` writes `See [central-template-pool.md](../abstractions/central-template-pool.md) § "Where it leaks"`, combining a file link with the retired section form where `[Where it leaks](../abstractions/central-template-pool.md#where-it-leaks)` was available. `f-implementation-exec.md` adds two more (`§ Review Disposition`, and `.cwf/lib/CWF/Validate/Workflow.pm § \`_collect_off_set\``, which points a section citation at a Perl file that has no headings). The glossary one is the one that matters: it is shipped.
+
+**5. `CWF::TaskLayout`'s export list contravenes a rule written in the file next to it.** `.cwf/lib/CWF/TaskLayout.pm:46-47` exports seven names; every call site in the changeset is fully qualified (`CWF::TaskLayout::compare(...)`, `::resolve`, `::index_of`, `::phases_before`, `::clamp_name`, `::phase_names_union`), and the tests deliberately rely on that. `.cwf/lib/CWF/WorkflowFiles.pm:19-21` states the project's position on exactly this — *"An export with no importer is surface for nobody"* — as the reason its own list is trimmed. `use File::Basename ()` at `TaskLayout.pm:40` is likewise unused. Both are listed in `f-` § "Findings NOT acted on" as deliberate deferrals on the grounds that an export list is an interface change; the note is fair, but the rule being deferred is one the neighbouring module states in the imperative, so it is worth a line rather than silence.
+
+**6. The warn-once idiom is now written five times, in a task whose NFR3 drives derivation counts to zero.** Private `%_warned_*` hashes with a `unless $h{$key}++` guard exist at `WorkflowFiles.pm:79`, `WorkflowFiles/V20.pm:31` (added here), `TaskLayout.pm:56` (added here), `status-aggregator-v2.1:86` and `context-inheritance-v2.1:165`. `TaskLayout` even wraps it as `_carp_once` (`:373-376`) and keeps that private. Each copy keys differently and the state is genuinely per-process-per-module, so this is advisory rather than a defect — but the task's own scorecard counts five derivation families down to zero while adding two instances of a sixth, and if it is not worth extracting, that is worth saying once rather than leaving the count to imply it did not happen.
+
+None of the above is blocking. 1 is the one I would fix in this pass rather than at `h-`: it is a claim in a hash-recorded, agent-read file, it is the precise failure mode Pass 2 exists to correct, and the true statement is already written three lines below it.
+
+```cwf-review
+state: findings
+summary: a hash-recorded validator comment claims every consumer takes presence from the new owner while two sites still test it themselves; the abstraction's realisation list and the glossary's See pointer were left naming the pre-change layer
+```

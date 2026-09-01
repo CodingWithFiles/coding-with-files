@@ -19,7 +19,7 @@ our @EXPORT_OK = qw(
     normalize validate build_glob find_base_dir get_parent get_depth
     resolve_num resolve_branch resolve_path resolve
     resolve_any resolve_arg enumerate_tasks
-    format_dirname parse_dirname format_branch parse_branch
+    format_dirname parse_dirname task_type_of format_branch parse_branch
     task_exists branch_exists parent_branch_ancestry
     find_parent find_children find_siblings find_ancestors find_descendants
     find_first_free next_task_num version_compare
@@ -499,6 +499,42 @@ sub parse_dirname {
     }
 
     return ();
+}
+
+# The canonical STRICT task-type sniff: the type token of a task directory,
+# from its path or its basename.
+#
+#   'implementation-guide/265-feature-own-the-thing' -> 'feature'
+#
+# It lives here, beside the two dirname readers this module already owns
+# (resolve_path's match above and parse_dirname), because a third reader in a
+# third file is exactly what D6 of Task 265 removed: status-aggregator-v2.1 and
+# context-inheritance-v2.1 each carried their own copy, and CWF::TaskState
+# sniffed inline in _get_all_statuses.
+#
+# Two deliberate differences from parse_dirname, and both are the point:
+#
+#   - The charset is [a-z]+, not (\w+). The type becomes a path component of
+#     .cwf/templates/<type>/ and is validated against that charset one layer
+#     down (CWF::WorkflowFiles::template_phase_entries croaks otherwise), so
+#     admitting 'Feature' or 'feature_2' here only defers the same refusal to a
+#     place with less context. parse_dirname keeps (\w+) because its callers
+#     want the number and tolerate a loose type; the disagreement between the
+#     two is recorded on the backlog and is NOT resolved here.
+#   - There is no 'feature' default. Every previous copy of this sniff ended
+#     `||= 'feature'`, which is how an unparseable directory name became a
+#     confident answer over somebody else's phase set. undef is the answer, and
+#     CWF::TaskLayout::resolve turns it into `determined => 0`.
+#
+# Args: $path - a task directory path or basename
+# Returns: the type token, or undef when the name does not parse
+#
+sub task_type_of {
+    my ($path) = @_;
+    return undef unless defined $path && length $path;
+    my $dirname = basename($path);
+    return $1 if $dirname =~ /\A[0-9.]+-([a-z]+)-/;
+    return undef;
 }
 
 # Format git branch name from components

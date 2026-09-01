@@ -5,7 +5,8 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use CWF::TaskPath qw(resolve find_children);
-use CWF::TaskState qw(state_done status_get status_is_terminal phase_set);
+use CWF::TaskState qw(state_done status_get status_is_terminal);
+use CWF::TaskLayout ();
 
 our @EXPORT_OK = qw(
     nonterminal_children
@@ -106,21 +107,25 @@ sub phase_is_gated {
 Returns the list of direct children of task C<$num> that are not terminal, each
 as a hashref of C<num>, C<type>, C<percent>, C<undeterminable>, and
 C<blocking_phases> (an arrayref of C<[ filename, status ]> pairs, where status is
-the literal C<missing> for an absent file).
+the literal C<missing> for an absent file, or C<not a regular file> for one
+present in some other form — a symlink, a directory).
 
 C<undeterminable> is true when the child's phase set could not be determined at
-all. That case has no denominator, so two fields change shape with it and a
-consumer must check the flag before reading either:
+all:
 
 =over
-
-=item * C<percent> is C<undef> rather than a number. C<state_done> would answer a
-confident C<0> over a set nobody could compute.
 
 =item * C<blocking_phases> carries one explanatory pair whose first element is
 B<not a filename>. Render the flag, not the pair; C<format_blocked> does.
 
 =back
+
+C<percent> is C<undef> whenever there was nothing to measure — which is B<not>
+the same set of cases as C<undeterminable>, and the difference is why they are
+two fields rather than one. An undeterminable set has no denominator; but a
+directory whose phase set resolved and whose files are all present, with not one
+parseable status among them, also has nothing to measure and is B<not>
+undeterminable. Check C<defined> on C<percent> in its own right.
 
 An empty list means the gate permits entry. Dies when C<$num> cannot be resolved —
 an unresolvable task must fail closed, never read as "no children".
@@ -149,11 +154,12 @@ sub nonterminal_children {
         push @blocked, {
             num             => $child->{num},
             type            => $child->{type},
-            # state_done aggregates over the same set that could not be
-            # determined, so its answer here is 0 by default rather than by
-            # measurement. format_blocked prints nothing in its place.
-            percent         => $undeterminable ? undef
-                                               : state_done($child->{full_path}),
+            # The hand-rolled pre-check that used to sit here — `$undeterminable
+            # ? undef : state_done(...)` — is gone (Task 265). state_done now
+            # answers undef itself when there is nothing to measure against, so
+            # asking it and reading the answer is the whole of it. Scalar
+            # context, per that function's contract.
+            percent         => scalar state_done($child->{full_path}),
             undeterminable  => $undeterminable,
             blocking_phases => \@blocking,
         };
@@ -190,7 +196,16 @@ sub format_blocked {
 
         my $detail = join ', ',
             map { "$_->[0]: " . _clamp_status($_->[1]) } @{ $child->{blocking_phases} };
-        $msg .= "    $child->{num} ($child->{type}) — $child->{percent}% — $detail\n";
+
+        # percent can be undef WITHOUT the phase set being undeterminable
+        # (Task 265): the set resolved, the files are on disk, and not one of
+        # their statuses could be parsed. That is a third state, and printing
+        # "%" after nothing — or worse, letting an uninitialised value render as
+        # "0%" — would report the most damaged directory in the tree as the
+        # least progressed one.
+        my $pct = defined $child->{percent} ? "$child->{percent}%"
+                                            : 'completion unknown';
+        $msg .= "    $child->{num} ($child->{type}) — $pct — $detail\n";
     }
 
     $msg .= "\nA subtask blocks its parent until it is Finished, Skipped, or Cancelled.\n"
@@ -214,9 +229,16 @@ sub format_blocked {
 # first element is not a filename — format_blocked renders the flag and does not
 # read that pair.
 #
-# The expected set comes from CWF::TaskState::phase_set — the same helper
-# state_done aggregates over, so the completeness check and the closure check can
-# never disagree about which files should be present.
+# The expected set comes from CWF::TaskLayout — the same owner state_done
+# aggregates over, so the completeness check and the closure check can never
+# disagree about which files should be present.
+#
+# It takes compare()'s answer rather than running its own -f loop, and the
+# difference is a fail-open this consumer could not afford: -f FOLLOWS SYMLINKS,
+# so a symlinked a-task-plan.md pointing at any readable Finished file would
+# have satisfied the check here and let the child stop blocking its parent.
+# compare() classifies on lstat, so a symlink of an expected name is malformed,
+# not present.
 #
 # "Empty list means terminal" is why this consumer, of the twelve, is the one
 # the phase-set contract was written for: before Task 264 an undeterminable set
@@ -226,14 +248,12 @@ sub _blocking_phases {
     my ($child) = @_;
 
     my $task_dir = $child->{full_path};
-    my $set = phase_set($task_dir, $child->{type});
+    my $cmp = CWF::TaskLayout::compare($task_dir, $child->{type});
 
     # Fail closed. There is no denominator here, so there is nothing to check
     # the child against — and the one thing that must not happen is for that to
     # be reported as a clean bill of health.
-    return (1, [ '(phase set)', 'undeterminable' ]) unless $set->{determined};
-
-    my $expected = $set->{files};
+    return (1, [ '(phase set)', 'undeterminable' ]) unless $cmp->{determined};
 
     # Legacy-directory carve-out (Task 260). The phase set is keyed by task
     # type ALONE, so adding b-requirements-plan.md to bugfix/chore/hotfix is
@@ -245,26 +265,43 @@ sub _blocking_phases {
     #
     # Narrow deliberately: only a directory holding NO b- file at all qualifies.
     # A partially written b- still blocks, which is exactly what terminality
-    # condition 1 exists for.
+    # condition 1 exists for. lstat, not compare()'s classification and not -e:
+    # a b- that is on disk in ANY form (including a symlink, which compare
+    # calls malformed) means the directory does not predate the change, so the
+    # carve-out does not apply and the malformed entry goes on blocking. -e
+    # stats THROUGH the link and so cannot see a dangling one — it would fire
+    # the carve-out on exactly the entry compare classified malformed, which is
+    # the case the lstat rule thirty lines above exists for.
     my %skip;
     if (grep { $_ eq $child->{type} } qw(bugfix chore hotfix)) {
         my $b = "$task_dir/b-requirements-plan.md";
-        $skip{'b-requirements-plan.md'} = 1 unless -e $b;
+        $skip{'b-requirements-plan.md'} = 1 unless lstat($b);
     }
 
     my @blocking;
-    for my $file_name (@$expected) {
+
+    # Missing carries its reason so the operator is not told that a file they
+    # can see in `ls` is absent. Both reasons block identically — the split is
+    # diagnostic, not dispositional.
+    for my $miss (@{ $cmp->{missing} }) {
+        next if $skip{ $miss->{name} };
+        push @blocking, [ $miss->{name}, $miss->{reason} eq 'absent'
+                                       ? 'missing'
+                                       : 'not a regular file' ];
+    }
+
+    for my $file_name (@{ $cmp->{present} }) {
         next if $skip{$file_name};
-        my $file_path = "$task_dir/$file_name";
-
-        unless (-f $file_path) {
-            push @blocking, [ $file_name, 'missing' ];
-            next;
-        }
-
-        my $status = status_get($file_path);
+        my $status = status_get("$task_dir/$file_name");
         push @blocking, [ $file_name, $status ] unless status_is_terminal($status);
     }
+
+    # Set order, not the order the two loops above happen to produce: the
+    # message lists phases and an operator reads it as a sequence.
+    my %rank;
+    my $files = $cmp->{layout}{files};
+    $rank{ $files->[$_] } = $_ for 0 .. $#$files;
+    @blocking = sort { ($rank{ $a->[0] } // 0) <=> ($rank{ $b->[0] } // 0) } @blocking;
 
     return (0, @blocking);
 }

@@ -2,6 +2,198 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 265: own the phase set task directory contract
+
+### Status: Complete (2026-09-01)
+### Impact: `CWF::TaskLayout` owns the pair *(task directory, phase set)*. Nine consumers stopped deriving it themselves — hand-written phase-letter strips 5 → 0, local task-type sniffs 4 → 0, direct version-backend calls outside the owner 4 → 0, hand-rolled completion pre-checks 2 → 0 — and there is no longer a default to `feature` for a directory name that will not parse. Three `PerlConventions` rows make the boundary mechanical. 34 non-workflow files changed (+3533/−765); suite 1685 → 1726 tests; `cwf-manage validate` OK. One user-visible cost: the router default moved v2.0 → v2.1, so a no-argument whole-tree sweep pays +0.10s (+61%) for per-directory format resolution.
+
+### What shipped
+- **`CWF::TaskLayout`** — `resolve($dir)` gives the phase set a directory expects (type sniffed once, format detected once, backend chosen once); `compare($dir)` gives `{determined, present, missing, off_set, layout}`; a stem-keyed iterator answers where a phase sits in the order. Presence is classified on `lstat` + `-f _` reusing the stat buffer, never a bare `-f` — a symlinked expected name lands in `missing` with `reason => 'not-a-regular-file'`, an absent one with `reason => 'absent'`.
+- **The undeterminable signal reaches the completion answers.** `state_done` returns `undef` rather than a confident `0` for a set nobody could determine, and both hand-rolled consumer pre-checks are gone.
+- **C4**: an unrecognised task type no longer falls back to the feature phase set in **either** backend. It answers `determined => 0`, and `CWF::SubtaskGate` fails closed on it. This is an availability change for any project carrying a type outside `@SUPPORTED_TYPES`.
+- **Three new `PerlConventions` rows** — `phase_set_owner` (no direct backend call), `task_type_sniff` (one implementation, keyed on *shape* so the next copy written to house style is still caught), `state_metric_context` (no list-context call to a state metric, where `undef` becomes a one-element list that is **true**).
+- **The router default moved from v2.0 to v2.1**, because a whole-tree sweep spans both formats and only the v2.1 helpers resolve each directory individually.
+- **Four agent-read JSON emitters replaced with `JSON::PP` encodes.**
+
+### Three security passes for one class, each opened by a reviewer
+The suite was green at every point; no test found any of them.
+
+Pass 2 came from *robustness*: `context-inheritance-v2.1` tested presence with a bare `-f`, so a symlink planted at an expected phase name read as a present, readable phase file — and that file is opened and its headings copied verbatim into the structural map an agent parses.
+
+Pass 3 came from two more: the emitter at the end of that same sink **hand-built its JSON by interpolation**, so a heading containing `"` injects arbitrary keys into the map; and `files_seen` was computed from `present` alone, so a directory whose expected names are *all* symlinks measured as a confident fresh 0%.
+
+Then the security reviewer found Pass 3 had stopped one helper short, and proved it by execution rather than by pattern: a task directory named `1-feature-a", "injected": "yes` forged a top-level key into `status-aggregator-v2.1`'s output. The finding used this pass's own sentence — *a rule that holds in one backend and not its sibling is not a rule* — against a pass that had stopped one helper short of exactly such a sibling.
+
+### An encode, not an escaper
+The escape helper was the smaller diff and the worse fix. The evidence is first-hand: Pass 2 added an unescaped `print` line to that emitter **in the same commit** as the paragraph explaining that the sink was dangerous. A print line that no longer exists cannot be forgotten.
+
+### Closure was claimed twice and falsified twice
+Pass 1 recorded the bare-`-f` presence route as "closed by the set being reachable only through the owner" while `context-inheritance-v2.1` ran exactly that loop. Pass 2 recorded "every consumer now takes presence from `compare()`" while `security-review-changeset` tested it at two sites. Pass 3 found a third loop in `context-inheritance-v2.0`.
+
+The comment now claims nothing. It states only what is true — `compare()` is the sole producer of `present` — and tells the reader to check the site. **A closure claim over a route that cannot be mechanically checked is worth less than no claim**, because it gets trusted as coverage it does not have.
+
+### A test written to fail on purpose did its job
+`t/versionrouter.t`'s residual subtest was written to pass *while* a defect was present, carrying an instruction for the day it stopped: *"if it starts FAILING, someone has guarded status-aggregator-v2.0 rather than removing it — check which, do not simply delete this test."* It failed. The check found that replacing the emitter had guarded the malformed-JSON half **incidentally** (`progress => undef` now encodes as `null` instead of emitting `"progress": }`). That half is inverted; the unguarded arithmetic is untouched and re-pinned on the rendered text, where the exposure moved to. A plain green suite would have told nobody the exposure had changed shape.
+
+### The rollout phase found two defects in the backlog tooling
+Both by *using* it to record a finding, not by reading it. `context-manager inheritance` is documented at four sites as taking a **path** and accepts only a **number** — one of those sites is `workflow-preamble.md` Step 3, which runs at the top of every phase, so its failure mode is a phase whose parent context loads as nothing and reads as genuinely top-level. And `backlog-manager validate` returned OK on a `BACKLOG.md` that `t/backlog-roundtrip-live.t` rejects. Both filed **High**.
+
+### Estimate variance
+3–5 days estimated, one day actual. The estimate's reasoning about the cluster's reach was correct; what it cannot price is an agent executing the reading. **The useful number is where the day went**: ~30% of it was rework on defects this task introduced, not on the original problem.
+
+### Retired Backlog Items
+#### Aggregate the phase-set/task-directory cluster into one owned contract and step iterator
+
+Twelve open entries are all facets of one unowned question, asked in two halves:
+
+1. **What phase set does a task type have?** — derived from `.cwf/templates/{type}/`
+   symlinks since Task 261.
+2. **Does `implementation-guide/{num}-{type}-{slug}/` match it?** — and what does a
+   mismatch, in either direction, mean.
+
+No module owns the pair. `CWF::TaskState::expected_files` answers half of (1) and takes
+`$task_dir` only to sniff a format version; every consumer then hand-rolls its own
+comparison against the directory and its own disposition for each way that can fail.
+The result is the recurring shape behind all twelve: a check invented locally, correctly,
+seven or eight times, and omitted once.
+
+## The cluster
+
+**The phase set itself**
+- *An empty `expected_files` set reads as 'terminal' and disarms the subtask gate* —
+  being fixed by Task 264. Establishes the undeterminable-vs-empty distinction that the
+  rest of this cluster needs.
+- *Unrecognised task type falls back to the feature phase set silently* — **partly stale
+  and needs re-reading before use.** It says both V20 and V21 end
+  `|| $WORKFLOW_FILES{feature}`; Task 261 removed that from V21, which is precisely what
+  makes an empty set reachable and Task 264 necessary. Still true of V20. Its own closing
+  note — that `cwf-checkpoint-commit`'s "could not determine the phase set" guard cannot
+  fire today — was true when written and is not now.
+- *One phase-letter definition, four independent inverse derivations* — the inverse
+  derivation (strip the letter, sometimes the `.md`) written out at four sites with two
+  different anchorings.
+- *Document Workflow Phase Sequences by Task Type* — the reference that should be
+  derived from the symlinks rather than written.
+
+**Matching the set against the task directory**
+- *Task status silently drops phases from both numerator and denominator.*
+- *Status sweep picks one aggregator version for the whole tree, defaulting to v2.0* —
+  `expected_files` re-detects the version per task underneath a script that detected it
+  once per process.
+- *Exec skills suggest a Next Action the task type has no phase for* — a step **iterator**
+  consumer: the next phase must come from the resolved set, not fixed prose.
+- *Consolidate the five wf-layout derivations in `security-review-changeset`* — five
+  derivations of "where am I in the phase order" in one file.
+
+**The machinery underneath**
+- *Implement interface-based version dispatch for status-aggregator* — already proposes
+  the interface this refactor wants (`list_wf_steps`, `get_task_progress`), from the
+  status side.
+- *Versioned command-helpers duplicate their Core module* — the `status-aggregator` third
+  of it is this cluster; its own note warns `status-aggregator` will otherwise be rebuilt
+  twice.
+- *Unify implementation-guide directory-scan helpers* — the directory-enumeration
+  primitive the comparison half needs. Partly advanced by Task 235.
+- *`workflow-manager status` aggregate percentage weighting.*
+
+## Not yet recorded anywhere: the "over" direction
+
+A file present in a task directory that is **not** in the expected set is detected
+nowhere. That is the Task 260 shape by another route — a file on disk that status, the
+subtask gate and the changeset builder are all blind to — and the retired
+non-symlink-template entry named it explicitly.
+
+It is not the free symmetric twin of missing-file detection, because two carve-outs
+already say a legitimate mismatch exists:
+
+- `SubtaskGate.pm:186-201` — the Task 260 legacy carve-out. Adding `b-requirements-plan.md`
+  to bugfix/chore/hotfix was *retroactive*, so directories predating it legitimately lack it.
+- `cwf-checkpoint-commit:268` — "a leftover `c-` file in a chore task dir resolves as
+  phase c above and commits, but c- is not in chore's expected set."
+
+So "unexpected" needs a policy — which mismatches are damage and which are history —
+and that policy is the main design content this refactor owes. Detecting the missing
+direction, by contrast, is already done correctly at every consumer and needs nothing.
+
+## Why one task rather than twelve
+
+Each entry is individually small and individually correct to fix in place. Taken one at a
+time they produce twelve local guards, which is the disease rather than the treatment —
+the omission that Task 264 exists to fix happened because seven correct hand-rolled guards
+did not add up to one enforced contract. The value here is a single owned answer to both
+halves, plus a step iterator the phase-order consumers can share, so that the thirteenth
+consumer cannot repeat any of it.
+
+## Sequencing
+
+**After Task 264, not instead of it.** 264 settles the undeterminable-set contract for one
+question at eight call sites; this refactor generalises the pair. Starting here first
+would mean designing the general contract while the specific gate is still open.
+
+Before starting, re-read every member against the current tree: at least one
+(`Unrecognised task type falls back…`) is already partly stale from Task 261, and the
+cluster spans entries written across many tasks.
+
+<!-- Note: Implemented as CWF::TaskLayout (resolve/compare/index_of/next_phase/phases_before) plus CWF::WorkflowFiles::phase_stem_of and CWF::TaskPath::task_type_of. Two deviations from the design, both recorded in f-implementation-exec.md: phase_names_union lives in CWF::TaskLayout rather than CWF::WorkflowFiles (the base module cannot reach the backend that knows the templates directory without a circular use); and the off-set report is emitted through cwf-manage's log_msg advisory channel rather than as a violation, because the violation structure has no advisory tier and five legitimate legacy directories would have made validate permanently red. -->
+
+#### state_done still answers 0 for an undeterminable phase set, so consumers hand-roll the guard
+
+`CWF::TaskState::phase_set` reports `determined`, and `_get_all_statuses`
+(`TaskState.pm:945`) consumes that signal and throws it away — it returns `()`
+for an undeterminable set exactly as it does for a determined set with no files
+on disk. So `state_done` (`:113`) still answers a confident `0`, which is the
+same value it uses for a fresh task, and `state_achievable`'s new `undef` (Task
+264) covers three conditions under one value.
+
+Two consumers now work around this by hand:
+
+- `SubtaskGate.pm` asks the phase set a second time and pre-checks, so it can
+  avoid calling `state_done` at all — its own comment concedes that `state_done`'s
+  answer there "is 0 by default rather than by measurement".
+- `status-aggregator-v2.1::calculate_progress` calls `list_v21` first purely to
+  learn whether `state_done`'s answer is meaningful.
+
+That is the hand-rolled-guard-at-each-consumer shape Task 264's NFR3 set out to
+drive to zero, reinstated one function over. It matters because the belt rule
+(`CWF::Validate::PerlConventions`, `phase_set_contract`) keys on
+`get_workflow_files`: a future consumer that calls only `state_done` reproduces
+the original defect and the validator cannot see it.
+`TaskContextInference.pm:397` already calls `state_done` unguarded — safe today
+only because `0 >= 100` is false, which is luck of direction rather than design.
+
+Two further duplications belong to the same cleanup:
+
+- The type sniff `/^[0-9.]+-([a-z]+)-/` with an `||= 'feature'` default is
+  written three times — `TaskState.pm:940`, `status-aggregator-v2.1` and
+  `context-inheritance-v2.1`. `CWF::TaskPath::parse_dirname` is not drop-in: it
+  captures `(\w+)` and has no default, which is the very disagreement recorded
+  in the malformed-subtask-type entry.
+- `security-review-changeset`'s five wf-layout derivations, already listed as a
+  member of the clustering entry.
+
+Raised by three reviewers (robustness, improvements, best-practice) at Task 264's
+implementation-exec review. Deliberately not fixed there: the requirements pinned
+`state_done` at `0`, and changing an exported completion metric is the
+aggregation refactor's subject rather than the gate fix's.
+
+<!-- Note: Implemented per c-design-plan.md D3: state_done and state_achievable answer undef when there is nothing to measure against, _get_all_statuses returns { determined, files_seen, statuses }, and the two hand-rolled pre-checks (SubtaskGate, status-aggregator-v2.1) are deleted. files_seen is what discriminates D3 row 2 (fresh task, stays 0) from row 3 (files present, nothing parseable, becomes undef); without it both present an empty status list. status-aggregator-v2.0 is deliberately NOT guarded - owner decision, v2.0 is deprecated; the accepted exposure is recorded on the v2.0-removal backlog entry. -->
+
+#### Unrecognised task type falls back to the feature phase set silently
+
+`CWF::WorkflowFiles::V21::get_workflow_files` and its V20 counterpart both end `return $WORKFLOW_FILES{$task_type} || $WORKFLOW_FILES{feature};`. An unrecognised task type therefore resolves silently to the **feature** ten-file set.
+
+`CWF::TaskPath::parse_dirname` accepts any `[a-z]+` as the type, so a hand-created or mistyped directory such as `254-refactor-foo` yields type `refactor` and gets the feature set without a word.
+
+**The cost is mis-attributed diagnostics in every consumer.** In `cwf-checkpoint-commit` the operator sees `expected 1 wf file for phase 'b', found 0 …; no anchor recorded` — a message naming a missing file when the actual cause is an unrecognised type. This is exactly the "unchecked premise reported as a different, plausible-looking cause" class Task 254 existed to fix, one layer below where Task 254 could reach.
+
+**Where the fix belongs**: at the fallback, not at each caller. Having `get_workflow_files` report the substitution — or having callers test `$task->{type}` against `supported_types()` — makes every consumer of that function correct at once, rather than having each invent a guard for a condition the callee has already swallowed. The fail direction is already wide (no anchor written), so this is diagnostic quality rather than correctness.
+
+**Related**: Task 254 added a defensive `could not determine the phase set for task type '<type>'` branch in `cwf-checkpoint-commit`. It guards the callee's contract but cannot fire today, precisely because of this `||` fallback; that is noted in the code. Fixing this entry is what would make a real check possible there.
+
+Identified by the robustness changeset reviewer during Task 254's implementation-exec phase.
+
+<!-- Note: Fully resolved, not partly: the entry was recorded as partly stale from Task 261, but Task 265's C4 change removes the || fallback in BOTH backends (WorkflowFiles.pm and V20.pm), so an unrecognised type answers determined => 0 rather than the feature set. Fixed at the fallback, as this entry asked, not at each caller. The diagnostic names the type and a remedy that works - the obvious remedy, adding it to cwf-project.json supported-task-types, is inert because SUPPORTED_TYPES is a hardcoded literal that the config list is checked against. The Related note is now discharged: cwf-checkpoint-commit's could-not-determine branch, added defensively in Task 254 and unable to fire, is reachable and tested. -->
+
 ## Task 264: stop an empty phase set reading as terminal
 
 ### Status: Complete (2026-09-01)

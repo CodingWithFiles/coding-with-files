@@ -20,6 +20,7 @@ use warnings;
 use utf8;
 use File::Basename;
 use FindBin;
+use JSON::PP ();
 use lib "$FindBin::Bin/../../lib";
 
 use CWF::TaskPath qw(normalize validate build_glob resolve get_parent get_depth find_base_dir);
@@ -147,6 +148,15 @@ sub calculate_boundaries {
     return @sections;
 }
 
+# A regular file, tested WITHOUT following a symlink. One definition rather than
+# two call sites, so the two branches of the format check cannot drift apart.
+sub _is_phase_file {
+    my ($path) = @_;
+    # -f _ reuses the lstat buffer: the mode already read, not a fresh stat and
+    # not a symlink-following one.
+    return lstat($path) && -f _;
+}
+
 # Function to count lines in file
 sub count_lines {
     my ($file_path) = @_;
@@ -172,11 +182,19 @@ foreach my $parent (@parent_tasks) {
         my $file_path;
         my $file_name;
 
-        # Check new format first, then old format
-        if ($wf->{new} && -f "$parent_dir/$wf->{new}") {
+        # Check new format first, then old format.
+        #
+        # lstat + `-f _`, not `-f`: this backend feeds the same extract_headers
+        # sink as v2.1, so a symlink under an expected phase name puts the
+        # target's heading lines verbatim into the structural map. v2.1's copy
+        # of this loop was removed in Pass 2 by delegating to
+        # CWF::TaskLayout::compare(), which classifies on lstat. v2.0 resolves
+        # its set from workflow_file_mappings rather than from the owner, so it
+        # keeps a loop — but not the following one.
+        if ($wf->{new} && _is_phase_file("$parent_dir/$wf->{new}")) {
             $file_path = "$parent_dir/$wf->{new}";
             $file_name = $wf->{new};
-        } elsif ($wf->{old} && -f "$parent_dir/$wf->{old}") {
+        } elsif ($wf->{old} && _is_phase_file("$parent_dir/$wf->{old}")) {
             $file_path = "$parent_dir/$wf->{old}";
             $file_name = $wf->{old};
         } else {
@@ -210,55 +228,33 @@ foreach my $parent (@parent_tasks) {
 
 # Output results
 if ($format eq "json") {
-    # JSON output
-    print "{\n";
-    print "  \"parent_tasks\": [\n";
-
-    for my $i (0 .. $#parent_data) {
-        my $parent = $parent_data[$i];
-        print "    {\n";
-        print "      \"task\": \"$parent->{name}\",\n";
-        print "      \"task_num\": \"$parent->{num}\",\n";
-        print "      \"files\": [\n";
-
-        my @files = @{$parent->{files}};
-        for my $j (0 .. $#files) {
-            my $file = $files[$j];
-            print "        {\n";
-            print "          \"name\": \"$file->{name}\",\n";
-            print "          \"path\": \"$file->{path}\",\n";
-            print "          \"status\": \"$file->{status}\",\n";
-            print "          \"sections\": [\n";
-
-            my @sections = @{$file->{sections}};
-            for my $k (0 .. $#sections) {
-                my $sect = $sections[$k];
-                my $limit = $sect->{end} - $sect->{start} + 1;
-                print "            {\n";
-                print "              \"title\": \"$sect->{title}\",\n";
-                print "              \"start_line\": $sect->{start},\n";
-                print "              \"end_line\": $sect->{end},\n";
-                print "              \"read_offset\": $sect->{start},\n";
-                print "              \"read_limit\": $limit\n";
-                print "            }";
-                print "," if $k < $#sections;
-                print "\n";
-            }
-
-            print "          ]\n";
-            print "        }";
-            print "," if $j < $#files;
-            print "\n";
-        }
-
-        print "      ]\n";
-        print "    }";
-        print "," if $i < $#parent_data;
-        print "\n";
+    # ENCODED, not interpolated — see the same block in context-inheritance-v2.1
+    # for the reasoning. Fixed here in the same commit because the injection is
+    # in the emitter, not in the phase set: a v2.0 project reaches this backend
+    # through the same router and hands the same structural map to the same
+    # agent. A rule that holds in one backend and not its sibling is not a rule.
+    my @out;
+    for my $parent (@parent_data) {
+        push @out, {
+            task     => $parent->{name},
+            task_num => $parent->{num},
+            files    => [ map { +{
+                name     => $_->{name},
+                path     => $_->{path},
+                status   => $_->{status},
+                sections => [ map { +{
+                    title       => $_->{title},
+                    start_line  => $_->{start} + 0,
+                    end_line    => $_->{end} + 0,
+                    read_offset => $_->{start} + 0,
+                    read_limit  => $_->{end} - $_->{start} + 1,
+                } } @{ $_->{sections} } ],
+            } } @{ $parent->{files} } ],
+        };
     }
 
-    print "  ]\n";
-    print "}\n";
+    print JSON::PP->new->pretty->indent_length(2)->canonical
+                  ->encode({ parent_tasks => \@out });
 } else {
     # Markdown output
     print "## Parent Context\n\n";

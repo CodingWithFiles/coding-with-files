@@ -677,6 +677,23 @@ sub cmd_validate {
         }
     }
 
+    # Off-set phase files: reported, never blocking (Task 265). Files shaped
+    # like a workflow phase but not in their task type's set — a leftover
+    # c-design-plan.md in a chore directory. NOT a violation and deliberately
+    # not in the exit code: a task created before its type's phase set changed,
+    # or migrated between format versions, carries them legitimately, so
+    # counting them would make this gate permanently red over artefacts nobody
+    # should touch. Same split, and the same reasoning, as the SECTION_REFS
+    # coverage notes above.
+    for my $r (CWF::Validate::Workflow::off_set_files()) {
+        my $detail = join ', ', @{ $r->{names} };
+        $detail .= sprintf '%s%d name(s) withheld as unprintable',
+                           (@{ $r->{names} } ? '; ' : ''), $r->{hidden}
+            if $r->{hidden};
+        log_msg("validate: WORKFLOW - $r->{task} holds phase-shaped file(s) "
+              . "outside its task type's phase set (reported, not a violation): $detail");
+    }
+
     if (!@all_violations) {
         log_msg("validate: OK");
         return;
