@@ -244,6 +244,49 @@ subtest 'TC-3: unreadable sources are dropped, never `Unknown`' => sub {
 };
 
 # ---------------------------------------------------------------------------
+# Task 266 TC-42 — three dispositions, not two. A doc whose fence never CLOSES
+# has every heading after the opener classified as fenced, so `has_section`
+# answers 0 and the doc lands under `skipped:` — the count a reader takes to
+# mean "ordinary documentation that is not an index entry". A real index entry
+# would leave the review set silently.
+# ---------------------------------------------------------------------------
+subtest 'TC-42: an unclosed fence is DROPPED with its own reason, not skipped' => sub {
+    my $repo = new_repo();
+    write_source("$repo/.cwf/docs/conventions/ok.md",
+                 summary => 'Fine', applies_when => 'always');
+
+    # Genuinely not an index entry: no `## Index Entry` section at all.
+    write_text("$repo/.cwf/docs/conventions/plain.md",
+               "# Just a doc\n\nProse, no index entry.\n");
+
+    # An index entry whose fence opens and never closes. Under the fence rule
+    # every line after the opener — including `## Index Entry` — is fenced.
+    write_text("$repo/.cwf/docs/conventions/unclosed.md", <<'MD');
+# Doc
+
+```
+an opener with no closer
+
+## Index Entry
+- **Summary**: Never reached
+- **Applies-when**: always
+MD
+
+    my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=plan');
+    is($rc, 0, 'exit 0 — a malformed source is not a fatal error');
+    my $b = out_body($out);
+
+    is(entry_count($b), 1, 'only the well-formed source becomes an entry');
+    like($b, qr{^dropped: \.cwf/docs/conventions/unclosed\.md \(unclosed fence\)$}m,
+         'the unclosed doc is DROPPED, with its own reason');
+    like($b, qr{^skipped: \.cwf/docs/conventions/plain\.md$}m,
+         'and a doc that is genuinely not an index entry is still SKIPPED');
+    unlike($b, qr{^skipped: \.cwf/docs/conventions/unclosed\.md$}m,
+           'the two dispositions are not conflated');
+    assert_invariant($b, 'TC-42');
+};
+
+# ---------------------------------------------------------------------------
 # TC-4 — Containment, including the symlinked-PARENT case a leaf-only check
 # misses. The escaping target is made unreadable-by-content: if it were opened,
 # its summary would appear.

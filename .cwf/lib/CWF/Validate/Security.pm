@@ -44,6 +44,7 @@ my @ALLOWED_DEST_PREFIXES = (
     '.claude/rules/',
     'CLAUDE.md',
     '.gitignore',
+    '.gitattributes',
 );
 
 # validate($git_root)

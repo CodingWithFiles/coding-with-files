@@ -48,6 +48,7 @@ use Exporter 'import';
 use Cwd ();
 use JSON::PP ();
 use CWF::Common ();
+use CWF::MarkdownParser qw(fence_map);
 
 our @EXPORT_OK = qw(validate skipped_count unscanned_files);
 
@@ -219,33 +220,23 @@ sub _slurp {
 # count - so a scanner that disagreed with the repo's own Markdown parser about
 # what a fence is would eventually mask or manufacture a violation.
 #
+# The rule itself now lives in `CWF::MarkdownParser::fence_map` — this sub
+# donated its body and became a caller. See the roster at
+# `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
+#
+# `split /^/`, not `split /\n/, -1`: the closing patterns end `[ \t]*\R?\z`, so
+# a CRLF source no longer leaves a stray \r that `[ \t]*\z` could not match —
+# which used to report unclosed=1 and blank every line from the opening fence to
+# EOF. Either half of the change fixes that instance; only the split removes the
+# class. Nothing here depended on the trailing empty field `-1` invented.
+#
 # Returns (\@lines, $unclosed).
 sub _blank_fenced_lines {
     my ($src) = @_;
-    my (@out, $fence_re, $fence_len);
-    for my $line (split /\n/, $src, -1) {
-        if (defined $fence_re) {
-            push @out, '';
-            if ($line =~ $fence_re && length($1) >= $fence_len) {
-                ($fence_re, $fence_len) = (undef, undef);
-            }
-            next;
-        }
-        # A backtick fence's info string may not itself contain a backtick; a
-        # tilde fence's may. Four spaces is an indented code block, not a fence.
-        if ($line =~ /\A[ ]{0,3}(`{3,})[^`]*\z/a) {
-            ($fence_re, $fence_len) = (qr/\A[ ]{0,3}(`+)[ \t]*\z/a, length $1);
-            push @out, '';
-        }
-        elsif ($line =~ /\A[ ]{0,3}(~{3,})/a) {
-            ($fence_re, $fence_len) = (qr/\A[ ]{0,3}(~+)[ \t]*\z/a, length $1);
-            push @out, '';
-        }
-        else {
-            push @out, $line;
-        }
-    }
-    return (\@out, defined $fence_re ? 1 : 0);
+    my @lines = split /^/, $src;
+    my ($fence, $unclosed) = fence_map(\@lines);
+    my @out = map { $fence->[$_] ? '' : $lines[$_] } 0 .. $#lines;
+    return (\@out, $unclosed);
 }
 
 # Repo-relative first, then sibling of the citing file. Containment is the

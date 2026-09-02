@@ -45,7 +45,7 @@ None - single file documentation update
 ### Before
 Current Step 9 in `.claude/commands/cig-retrospective.md` (lines ~117-136):
 
-```markdown
+````markdown
 9. **Update BACKLOG.md**:
 
 Synchronise BACKLOG.md with task completion and retrospective findings:
@@ -66,7 +66,7 @@ Synchronise BACKLOG.md with task completion and retrospective findings:
    ```
 
 **Rationale**: BACKLOG.md synchronisation ensures completed work is tracked and new discoveries captured atomically with task completion.
-```
+````
 
 **Problems**:
 - "Mark items complete" is ambiguous (mark how? where?)
@@ -77,7 +77,7 @@ Synchronise BACKLOG.md with task completion and retrospective findings:
 ### After
 Enhanced Step 9 with explicit 4-substep workflow:
 
-```markdown
+````markdown
 9. **Update CHANGELOG.md and BACKLOG.md**:
 
 Document completed work and synchronize backlog with task completion:
@@ -124,7 +124,7 @@ Document completed work and synchronize backlog with task completion:
 - Use Grep to find task headers with line numbers (efficient task discovery)
 - Use Edit for targeted changes (preserves formatting, more reliable than Write)
 - Let agent match existing patterns rather than rigid templates
-```
+````
 
 **Improvements**:
 - Explicit CHANGELOG update instruction (9.1)

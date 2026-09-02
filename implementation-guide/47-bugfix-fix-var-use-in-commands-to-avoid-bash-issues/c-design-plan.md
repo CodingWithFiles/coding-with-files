@@ -61,7 +61,7 @@ Found primarily in frontmatter `argument-hint` fields:
 **Identification**: Markdown formatting (`**Note**:`, `*italics*`, list markers) inside ```bash blocks
 **Strategy**: Move explanatory prose outside code block, keep only executable bash
 **Example**:
-```
+````
 Before:
 ```bash
 git checkout -b "$BRANCH_NAME"
@@ -73,7 +73,7 @@ After:
 git checkout -b "{branch-name}"
 ```
 **Note**: This creates the branch
-```
+````
 
 ### Execution Flow
 1. **Audit phase**: Use Grep to find ALL `$VAR` and `<placeholder>` patterns, catalog occurrences

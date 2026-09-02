@@ -86,7 +86,7 @@ use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint path_contained);
 use CWF::TaskPath qw(resolve_arg validate);
 use CWF::ArtefactHelpers qw(atomic_write_text);
-use CWF::MarkdownParser qw(find_field_line has_section);
+use CWF::MarkdownParser qw(find_field_line has_section fence_unclosed);
 use CWF::Options ();
 use Encode qw(decode encode);
 use File::Basename qw(basename dirname);
@@ -242,6 +242,18 @@ for my $s (@sources) {
     # Counted separately from `dropped:` so "not an index entry" stays
     # distinguishable from "broken index entry".
     unless (has_section($s->{path}, $SECTION_RE)) {
+        # ...but "no ## Index Entry section" and "the fence rule could not
+        # finish parsing this file" are different facts, and has_section
+        # returns 0 for both. A doc whose fence never closes has every heading
+        # after the opener classified as fenced, so a real index entry leaves
+        # the review set silently under `skipped:` — the count a reader uses to
+        # mean "ordinary documentation". Route it to `dropped:` with its own
+        # reason instead. Costs one extra read, on this branch only.
+        my $unclosed = fence_unclosed($s->{path});
+        if (defined $unclosed && $unclosed) {
+            push @dropped, "$rel (unclosed fence)";
+            next;
+        }
         push @skipped, $rel;
         next;
     }

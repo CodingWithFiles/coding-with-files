@@ -111,7 +111,7 @@ Brief introduction explaining purpose
 ```
 
 **Example Application (Step 9 - BACKLOG.md Update)**:
-```markdown
+````markdown
 9. **Update BACKLOG.md**:
 
 Synchronise BACKLOG.md with task completion and retrospective findings:
@@ -133,7 +133,7 @@ Synchronise BACKLOG.md with task completion and retrospective findings:
 
 **Rationale**: BACKLOG.md synchronisation ensures completed work
 is tracked and new discoveries captured atomically with task completion.
-```
+````
 
 ## Constraints
 ### Technical Constraints

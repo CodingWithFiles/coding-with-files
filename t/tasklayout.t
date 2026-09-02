@@ -212,8 +212,9 @@ subtest 'compare() - present, missing and off_set' => sub {
 };
 
 subtest 'compare() - presence is lstat, never -f' => sub {
-    plan tests => 3;
-
+    # Plan after the symlink probe: `plan tests` before `plan skip_all` croaks
+    # "You tried to plan twice", making the degraded-environment fallback fail
+    # hard instead of skipping.
     my $root = tempdir(CLEANUP => 1);
     my $dir  = make_task_dir($root, '904-feature-links', 'f-implementation-exec.md');
 
@@ -225,6 +226,7 @@ subtest 'compare() - presence is lstat, never -f' => sub {
     close $fh;
     symlink("$root/elsewhere.md", "$dir/a-task-plan.md")
         or plan skip_all => 'symlinks unavailable on this filesystem';
+    plan tests => 3;
 
     # A dangling symlink, and a directory wearing an expected name.
     symlink("$root/nowhere.md", "$dir/b-requirements-plan.md") or die $!;

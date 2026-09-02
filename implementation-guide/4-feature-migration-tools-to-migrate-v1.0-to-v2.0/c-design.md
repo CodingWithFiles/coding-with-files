@@ -394,7 +394,7 @@ Warning: Unknown status "Ready for Rollout" in f-rollout.md (defaulting to 0%)
 **Purpose**: Instruct LLM to use only valid status values from cig-project.json
 
 **workflow-steps.md Addition**:
-```markdown
+````markdown
 ## Status Values
 
 When updating the **Status** field in workflow files, use ONLY valid status values from `cig-project.json`.
@@ -422,16 +422,16 @@ jq -r '.workflow["status-values"]["In Progress"]' \
 - **Finished**: 100% - Fully complete
 
 **IMPORTANT**: Do not use arbitrary status values. Always select from this list.
-```
+````
 
 **Workflow Command Addition** (add to each cig-*.md):
-```markdown
+````markdown
 **Status Field**: When updating status, use only valid values from the project configuration:
 ```bash
 jq -r '.workflow["status-values"] | keys[]' implementation-guide/cig-project.json
 ```
 See `.cig/docs/workflow/workflow-steps.md#status-values` for details.
-```
+````
 
 **Rationale**:
 - Central documentation (workflow-steps.md) = single source of truth

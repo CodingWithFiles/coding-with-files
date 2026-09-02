@@ -71,7 +71,12 @@ sub validate {
         my $src = _slurp("$git_root/$rel");
         next unless defined $src;
         my $lineno = 0;
-        for my $line (split /\n/, $src, -1) {
+        # Scan-only: $TOKEN cannot reach a retained terminator, so this is
+        # converted for one line model rather than to fix anything. It is one of
+        # the two validators whose output genuinely is "line N", and the counter
+        # is unaffected — `split /^/` produces the same lines minus the trailing
+        # empty field that `-1` invented, and nothing here counted that.
+        for my $line (split /^/, $src) {
             $lineno++;
             while ($line =~ /$TOKEN/g) {
                 my $tok = $1;

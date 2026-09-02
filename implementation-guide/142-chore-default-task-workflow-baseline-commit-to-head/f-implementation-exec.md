@@ -100,7 +100,7 @@ None.
 
 Verbatim subagent output:
 
-```
+````
 Now I'll analyze the changeset against each threat category:
 
 **Category (a) — Bash injection / unsafe command construction:**
@@ -136,7 +136,7 @@ Similarly, at line 174, the same pattern appears with `$repo` from `create_git_r
 ---
 
 `no findings` The changeset safely internalizes baseline-commit resolution into the helper script. The new `resolve_head_sha()` function is well-validated; backticks are used only for hardcoded commands or git-internal paths; test coverage is comprehensive.
-```
+````
 
 ## Status
 **Status**: Finished

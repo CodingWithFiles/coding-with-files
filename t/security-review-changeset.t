@@ -2765,7 +2765,12 @@ subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
     my @reads = ($src =~ /CWF::Versioning::(\w+)/g);
     ok(scalar @reads, 'the helper reads config at all');
     my %seen = map { $_ => 1 } @reads;
-    is_deeply([sort keys %seen], ['read_config'],
+    # base_path_checked is the shared base-path ladder, extracted from this
+    # helper so cwf-apply-artefacts could stop copying it. It is admitted here
+    # because it reads config THROUGH read_config — asserted below — so the
+    # invariant this case protects (one resolved path, no overlay merge) is
+    # unchanged. Any other symbol is still a second reader and still fails.
+    is_deeply([sort keys %seen], ['base_path_checked', 'read_config'],
               'every config read goes through read_config — no second reader');
 
     # And read_config itself resolves one path with no overlay merge.
@@ -2773,6 +2778,16 @@ subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
     open my $vfh, '<:encoding(UTF-8)', $vpath or die "open $vpath: $!";
     my $vsrc = do { local $/; <$vfh> };
     close $vfh;
+    # BOUNDED TO THE SUB BODY. `.*?` under /s crosses subroutine boundaries,
+    # and Versioning.pm has five further read_config() calls after this one —
+    # so an unbounded match would pass on the strength of any of them, on the
+    # single day this assertion is supposed to fire.
+    my ($body) = $vsrc =~ /^sub base_path_checked\b(.*?)^\}/ms;
+    ok(defined $body, 'base_path_checked body located');
+    like($body, qr/\bread_config\(\)/,
+         'base_path_checked reads through read_config, not a second path');
+    unlike($body, qr/config\.local|local\.json|overlay/i,
+           'and does not introduce an overlay read of its own');
     like($vsrc, qr{sub config_path.*?implementation-guide/cwf-project\.json}s,
          'config_path resolves the committed project config');
     unlike($vsrc, qr/config\.local|local\.json|overlay/i,

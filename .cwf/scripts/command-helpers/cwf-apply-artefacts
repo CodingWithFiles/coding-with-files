@@ -66,6 +66,7 @@ my @ALLOWED_DEST_PREFIXES = (
     '.claude/rules/',
     'CLAUDE.md',
     '.gitignore',
+    '.gitattributes',
 );
 
 # Files whose diffs may contain secrets — option D suppresses the diff and
@@ -81,6 +82,24 @@ my $REDACT_PATTERN = qr/\.env(?:\..*)?$/;
 my @INVENTORY = (
     { id => 'gitignore-entries',     strategy => 'line-additive',
       baseline_source => 'install-manifest' },
+    { id => 'gitattributes-entries', strategy => 'line-additive',
+      baseline_source => 'install-manifest',
+      # `<base-path>` is a TOKEN in the manifest, never a baked value. `lines`
+      # is manifest data, which the apply path treats as trusted-by-position;
+      # base-path comes from host-editable cwf-project.json. Baking it at
+      # generation time would let a host config value inherit manifest trust
+      # without ever meeting the validator.
+      #
+      # The attribute is `text=auto`, NOT bare `text`. The path scoping was
+      # argued at length; the TYPE scoping was not, and `**` is every file
+      # under the task-doc tree, not only markdown. Bare `text` disables git's
+      # binary detection and normalises unconditionally on check-in, so the
+      # first task committing a plot or an archive as evidence would have it
+      # silently mangled in the index. `text=auto` gives the identical LF
+      # guarantee for text and leaves binaries alone — the same fail-safe
+      # reasoning that made this task's fixtures generated rather than
+      # committed.
+      substitute => { '<base-path>' => \&derive_base_path } },
     { id => 'cwf-rules-bundle',      strategy => 'tree-replace',
       baseline_source => 'install-manifest' },
     { id => 'claude-md-preamble',    strategy => 'embedded-block',
@@ -201,7 +220,15 @@ sub load_manifests {
             next unless defined $a->{$f};
             eval {
                 my @prefixes = $f eq 'source' ? @ALLOWED_SOURCE_PREFIXES : @ALLOWED_DEST_PREFIXES;
-                # "CLAUDE.md" / ".gitignore" are exact, allow them.
+                # The bare-filename entries ("CLAUDE.md", ".gitignore",
+                # ".gitattributes") are matched as PREFIXES, not exactly —
+                # validate_write_path_allowlist tests `index($path,$p) == 0 ||
+                # $path eq $p`, so ".gitignore-old", "CLAUDE.md.bak" and
+                # ".gitattributesX" all pass today. The check's stated purpose
+                # is manifest-tampering defence, so the looseness matters
+                # exactly at this boundary. Anchoring it is BACKLOG'd, not done
+                # here: it changes what a security check accepts, in two
+                # mirrored copies, with nothing in this task that observes it.
                 validate_write_path_allowlist($a->{$f}, \@prefixes);
                 1;
             } or do {
@@ -293,7 +320,76 @@ sub _shellquote {
     return "'" . ($s =~ s/'/'\\''/gr) . "'";
 }
 
-# --- Strategy: line-additive (.gitignore) -----------------------------------
+# --- Apply-time derivation ---------------------------------------------------
+
+# The validated `directory-structure.base-path`, or undef.
+#
+# The ladder itself lives in CWF::Versioning::base_path_checked, shared with
+# security-review-changeset's doc_pathspec. THIS caller's fail-safe consequence
+# is the REVERSE of that one's: there, a rejected base-path means task-doc
+# markdown counts as production; here it means the .gitattributes entry is not
+# written, so a checkout re-introduces CRLF and every write re-smashes it.
+sub derive_base_path {
+    my $bp = eval {
+        require CWF::Versioning;
+        CWF::Versioning::base_path_checked(
+            $PROG, 'the .gitattributes entry is not written');
+    };
+    return defined $bp && length $bp ? $bp : undef;
+}
+
+# Substitute a row's tokens into its manifest entry's `lines`, BEFORE the
+# strategy is dispatched. Returns 0 to DROP THE ROW entirely.
+#
+# Order is load-bearing. apply_line_additive's [\r\n] rejection iterates
+# $entry->{lines} at the TOP of the sub, before %seen and before the append, so
+# it covers a derived value only if the substitution has already happened.
+# Substituting inside the strategy, or on @to_add after the loop, would leave
+# the ladder's own \A[A-Za-z0-9._/-]+\z as the ONLY layer rather than the second
+# one this design credits.
+#
+# Dropping the row is a CODE requirement, not a test assertion, and the
+# distinction is the whole point: base_path_checked returns the validated value
+# or nothing, and an implementer reading "the content is `<base-path>/** text
+# eol=lf`" writes an interpolation. With the ladder rejecting, that yields
+#
+#     /** text=auto eol=lf
+#
+# and in .gitattributes a leading `/` anchors at the REPO ROOT, so `/**` matches
+# every file in the host repository. Appended under last-match-wins that is a
+# whole-repo renormalisation event — whole-file diffs, damaged blame, conflicts
+# in open PRs — arriving by the FAIL-SAFE path rather than the success path. It
+# also destroys the premise that justifies letting CwF's entry win at all, which
+# rests entirely on the entry naming `<base-path>/**` and nothing else.
+#
+# "Assert no entry" and "interpolate the derived value" are both satisfied by
+# code that emits that line. Only refusing to enumerate the row excludes it.
+sub substitute_entry_lines {
+    my ($row, $entry) = @_;
+    return 1 unless ref $row->{substitute} eq 'HASH';
+    return 1 unless ref $entry->{lines} eq 'ARRAY';
+
+    my %value;
+    for my $token (sort keys %{ $row->{substitute} }) {
+        my $v = $row->{substitute}{$token}->();
+        unless (defined $v && length $v) {
+            log_warn("$row->{id}: $token could not be derived; entry not written");
+            return 0;
+        }
+        $value{$token} = $v;
+    }
+
+    my @lines;
+    for my $l (@{ $entry->{lines} }) {
+        my $s = $l;
+        $s =~ s/\Q$_\E/$value{$_}/g for sort keys %value;
+        push @lines, $s;
+    }
+    $entry->{lines} = \@lines;
+    return 1;
+}
+
+# --- Strategy: line-additive (.gitignore, .gitattributes) --------------------
 
 sub apply_line_additive {
     my ($opts, $entry) = @_;
@@ -597,7 +693,11 @@ sub _split_block {
 # whose first matched line contains 'CWF.*is installed'. Wraps that run.
 sub _wrap_legacy_block {
     my ($text) = @_;
-    my @lines = split /\n/, $text, -1;
+    # `split /^/` keeps each line's terminator, so all three joins below become
+    # `join ''` and the manual `.= "\n"` on $pre goes. Left half-converted this
+    # DOUBLES every newline in a file it writes back to the user's CLAUDE.md —
+    # invisible to a line-count check, obvious to a byte compare.
+    my @lines = split /^/, $text;
     my ($start, $end);
     for (my $i = 0; $i < @lines; $i++) {
         if ($lines[$i] =~ /CWF.*is installed/i) {
@@ -611,10 +711,12 @@ sub _wrap_legacy_block {
         }
     }
     return ($text, undef, '') unless defined $start;
-    my $pre   = join("\n", @lines[0 .. $start - 1]);
-    $pre .= "\n" if length $pre || $start > 0;
-    my $block = join("\n", @lines[$start .. $end]) . "\n";
-    my $post  = ($end + 1 <= $#lines) ? join("\n", @lines[$end + 1 .. $#lines]) : '';
+    my $pre   = join('', @lines[0 .. $start - 1]);
+    # The block is terminated even when it was the last line of an unterminated
+    # file — the property the old `. "\n"` supplied unconditionally.
+    my $block = join('', @lines[$start .. $end]);
+    $block .= "\n" unless $block =~ /\n\z/;
+    my $post  = ($end + 1 <= $#lines) ? join('', @lines[$end + 1 .. $#lines]) : '';
     return ($pre, $block, $post);
 }
 
@@ -750,6 +852,9 @@ sub main {
                 log_warn("$row->{id}: not found in source manifest; skipping");
                 next;
             }
+            # Shallow copy: the substitution must not mutate the loaded manifest.
+            $entry = { %$entry };
+            next unless substitute_entry_lines($row, $entry);
         } else {
             $entry = { id => $row->{id} };
         }

@@ -144,214 +144,6 @@ ceiling model", "validate cannot see under-permissive drift (ceiling model has n
 and "Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling".
 Task 247 is a fourth sighting of the same thing, not a fourth item.
 
-## Task: `CWF::MarkdownParser` mis-parses nested fences — status extraction reads a decoy
-
-### Task-Type: bugfix
-### Priority: High
-### Status: Measured in Task 247 c-design-plan. **Not** absorbed by 247 — design review reversed that intent (see below); this is live work.
-### Identified in: Task 247, by direct measurement
-
-`.cwf/lib/CWF/MarkdownParser.pm` tracks fenced code blocks by **toggling on any line
-matching `/^```/`** (lines 33, 64). It tracks neither the fence character nor the fence
-length, so it does not implement CommonMark's rule that a closing fence must be at least
-as long as the opening one. A nested four-backtick block — a ```` ``` ```` example inside
-a ```` ```` ```` fence, which is a construct CwF's own docs use (e.g.
-`.cwf/docs/skills/cwf-agent-shared-rules.md:97-102`) — desynchronises the scan.
-
-**Measured, not inferred.** Against a fixture whose nested fence contains an *example*
-`## Status` / `**Status**: Decoy` block followed by the real `## Status` /
-`**Status**: Finished`:
-
-```
-has_section(## Status) = 1
-extract_field(Status)  = Decoy
-```
-
-It returns the value from inside the fenced example. `find_field_line` is the same scan,
-and it is used for **writes** as well as reads.
-
-**Why this matters beyond a parsing curiosity**: `CWF::TaskState` and
-`alignment-resolve` consume these functions, and `cwf-set-status` /
-`cwf-checkpoint-commit` depend on them to locate the `**Status**:` line in a wf file. A
-wf file that documents a status block inside a nested fence — exactly what a
-CWF-documenting-CWF repo writes — can therefore have its status read, or written, at the
-wrong line. No such file is known to exist today; the defect is latent, not observed in
-production, which is why this is filed rather than hot-fixed.
-
-**Also affected, same root cause**: the upstream `markdown-reader` script has the same
-bug in `parse_headings` (it tracks the fence *char* but not its *length*, closing on
-`\Q$fence\E{3,}`). Measured: it reports an in-fence `# Not A Heading` as a real heading.
-Tilde fences are handled correctly by that script and not at all by
-`CWF::MarkdownParser`.
-
-**Fix**: one shared fence scanner that records the opening fence's char *and* length and
-closes only on a same-char run of at least that length; also handle `~~~`. **Port it from
-`.cwf/scripts/command-helpers/cwf-markdown-reader`'s `parse_headings` — do not
-re-derive it.** That is the canonical copy as of Task 247: char *and* length, indent
-bounded at three spaces (`[ ]{0,3}`, not `\s{0,3}`), tildes, frontmatter skipped, `/a` on
-every pattern, `\z` anchors, and CRLF normalised at the single read choke point — and it
-is covered by `t/cwf-markdown-reader.t`.
-
-This entry previously named `security-review-classify:192-214` as the port source. That
-was right when written and is wrong now: it implements only the **length** half
-(backticks only, `^\s*` rather than indent ≤ 3, no char tracking, no tildes), so porting
-from it re-derives by hand everything Task 247 already wrote and tested. Its
-independence is deliberate — it is a verifier at a trust boundary — so it stays as it is
-and is *not* what this task converges.
-
-Use `/a` on the fence and heading patterns (under `PERL5OPT=-CDSLA` input is decoded
-text, so `\s` is Unicode-aware and a U+00A0 after a fence would close it) and anchor with
-`\z`, not `$`.
-
-**Task 247 deliberately does NOT do this.** Its design review measured why, and the
-measurements are the scope of this task:
-
-- **The fix is not a strict improvement — it is a behaviour change on 120 files.**
-  CommonMark opens a fence at indent ≤ 3; the current scanner only at column 0.
-  **120 tracked `.md` files** contain an indented fence, each a region currently parsed
-  as prose that a corrected scanner parses as code.
-- **Two consumers fail *quiet*, which is why this needs its own task.**
-  `alignment-resolve:229-244` pushes a doc onto `@skipped` when `has_section` is false —
-  so a convention doc with a newly-recognised fence before its `## Index Entry` silently
-  drops out of the alignment review set, and `has_section` cannot distinguish "no
-  section" from "unopenable" from "swallowed by a fence".
-  `CWF::Validate::Consistency.pm:148` / `CWF::TaskState.pm:331` return `Unknown`, feeding
-  the status read **and write** path.
-- **An unclosed-fence-to-EOF rule is hazardous here specifically.** `## Status` is the
-  last section of every wf file, so any dangling fence swallows it and `cwf-set-status`
-  reports "No **Status**: field found" for a file that works today. (Checked: no tracked
-  `.md` currently has an odd count of column-0 fence lines, so this is not live — but it
-  becomes reachable the moment indented fences start counting.)
-- **`find_field_line` returns `@all_lines` layer-less by contract.**
-  `alignment-resolve:351` comments that "decoding is the caller's job" and
-  `CWF::TaskState` writes that list back to disk. Byte-identity of `@all_lines` is part
-  of the signature; a shared scanner must not impose an encoding layer on that path.
-
-**Acceptance is the differential sweep, not a checkbox**: run old and new scanners over
-every tracked `.md`; diff (a) `extract_field` for `**Status**`/`**Task**`/`**Branch**`,
-(b) `has_section` for the index-entry regex, (c) the heading set. Classify every delta as
-intended-fix or regression before landing. Write the `Decoy` fixture as a **failing**
-test on `extract_field` first.
-
-**Scope note — twelve implementations, three rules.** Re-counted in Task 255; the earlier
-"seven scanners" undercounted because it counted *subs*, not *scans* — `TaskState.pm`
-alone carries six.
-
-| Rule | Sites | Count |
-|------|-------|-------|
-| Correct (char + length + tildes + indent ≤3 + CRLF + `/a`) | `cwf-markdown-reader::parse_headings` | 1 |
-| Length only, backticks only — **deliberate carve-out** | `security-review-classify:192-214` | 1 |
-| Naive `/^```/` toggle | see below | 9 |
-| No fence awareness at all | `CWF::ContextInheritance::Core.pm:40,79` (`extract_headers` / `calculate_boundaries`), copy-pasted into `context-inheritance-v2.0:89,116` and `v2.1:93,120` | 3 |
-
-The nine naive ones: `CWF::MarkdownParser::has_section` and `::find_field_line`;
-`CWF::Backlog.pm:133` `_build_fence_map`; `security-review-changeset::read_verdicts`; and
-**six inside `CWF::TaskState.pm`** — `_task_reference_key_scan`,
-`_task_reference_insert_point`, `_has_deferred_code_review`, and three separate loops in
-`_collect_review_states`.
-
-`security-review-classify` **stays separate** — it is a verifier at a trust boundary, where
-independent implementation is a feature. Record the reason beside it so the next
-consolidation pass does not "finish the job".
-
-**Also affected: the `**Reviewers launched**` roster** (Task 255). The field is read by
-`reviewers_launched_get` through `_task_reference_key_scan`, so a wf file carrying a
-nested four-backtick fence around a roster example can have that example read as the live
-roster — the same decoy shape as the `**Status**: Decoy` case measured above, now on the
-input to the review-anchor decision. Task 255 fixed the *plain* fenced-example case
-(`t/checkpoint-anchor.t` TC-C11); the nested case is this task's.
-
-### Where the commonality belongs — three layers, not one
-A single "shared scanner" is the wrong target. These are three questions that got
-conflated, and they consolidate differently.
-
-**Layer 1 — fence state. The right shape is already in the tree.**
-`CWF::Backlog::_build_fence_map(\@lines) → \@bool` — lines in, one boolean per line out.
-Domain-free, composable, and it works on **already-slurped** lines. Its own comment calls
-it *"single source of fence truth — never rebuild per-rule"*. Its **shape is correct and
-its rule is the naive one**: lift the shape out, give it `cwf-markdown-reader`'s rule.
-
-**Layer 2 — section scoping, and the root cause of the whole duplication.**
-`CWF::MarkdownParser` is the designated utility, but `has_section` and `find_field_line`
-both take a **path and open the file themselves**. Every `TaskState` scanner works on
-already-slurped lines *deliberately* — so the roster and the review states are judged from
-one read, and so `@all_lines` can be written back byte-identical. **A path-taking utility
-cannot be called by any of them.** The duplication is not carelessness; it is a utility
-whose interface excludes its most demanding callers. The fix is a lines-taking variant,
-not a new module.
-
-**Layer 3 — the duplicated review-record reader.** Split out as its own entry; see
-"Two independent readers of the same wf review record". It shares the fence symptom but is
-a different defect with a different fix.
-
-### Consolidating without a flag matrix
-- **Fence strictness must NOT be a flag.** In eight of the nine naive sites the naive rule
-  is simply a bug; making it selectable lets a caller opt back into the decoy defect, and
-  every future caller faces a choice it has no basis to make. One rule. The single
-  legitimate variant (`security-review-classify`) does not want a flag — it wants not to
-  consume the pipeline at all.
-- **The real variation is the per-line action, and that is an iterator, not configuration.**
-  Find first key in section; find in-section *and* out-of-section positions; find an insert
-  point; does a section exist; collect heading-scoped records; extract headings with levels.
-  Resolve fence state and section state once, yield `($index, $text, $state)`, let the
-  caller decide. All nine collapse into callers of one walk.
-- **Section scoping is composition, not a mode** — a `within($section_re)` filter over the
-  walk. Adding it as a flag is what starts the matrix.
-- **Three knobs survive, and two are entry points rather than flags:**
-  - `from_file($path)` / `from_lines(\@lines)` — two doors, one core. This is Layer 2.
-  - `newline => 'preserve' | 'normalise'` — load-bearing and easy to miss.
-    `cwf-markdown-reader` normalises CRLF at its read choke point; `find_field_line` is
-    layer-less by contract because `TaskState` writes its list back to disk. The
-    read-for-analysis and read-for-rewrite paths cannot share a default.
-  - `frontmatter => 'skip' | 'keep'` — small, real, and the two families genuinely differ.
-
-  Named values, not booleans: `newline => 'preserve'` says what you get, `raw => 1` does not.
-- **One legitimate boolean, with a death date.** `legacy_fence => 1` exists so the
-  differential sweep above can run old and new over the same tree and diff them. It is
-  deleted when the sweep is signed off. A migration scaffold that ships permanently is how
-  this entry gets written again.
-
-The test matrix stays small because the axes are orthogonal: one thorough suite for the
-fence rule (nested fences, tildes, indent ≤3, CRLF, unclosed-to-EOF), and each caller tests
-its own per-line logic against fixed fence behaviour. No cross-product.
-
-**Per-scanner disposition:**
-
-| Site | Outcome |
-|------|---------|
-| 6 × `CWF::TaskState.pm` | callers of `from_lines(...)` + the per-line callback |
-| 2 × `CWF::MarkdownParser` | keep the signatures as thin wrappers; `from_file` delegates to `from_lines` |
-| `CWF::Backlog::_build_fence_map` | replaced by the lifted version — same shape, correct rule |
-| `security-review-changeset::read_verdicts` | Layer 3 — see the separate entry |
-| 3 × `ContextInheritance` (+ the two script copies) | gain fence awareness they never had; the copies stop being copies |
-| `security-review-classify` | **carved out**, unchanged, reason recorded beside it |
-
-### Independently corroborated (2026-08-29, Task 258 clustering)
-Task 258 clustered every Perl sub in the repository with HDBSCAN over
-all-MiniLM-L6-v2 embeddings, with no knowledge of this entry, and recovered two of the
-rows above as distinct high-ranking clusters:
-
-- **The `ContextInheritance` row.** `extract_headers` / `calculate_boundaries` clustered
-  with their `context-inheritance-v2.0` and `-v2.1` copies (11 units, 5 files, mean
-  cosine 0.712) — the same three-way copy this entry's table names, found from the
-  duplication side rather than the fence-rule side.
-- **The `TaskState` row.** `has_section` / `find_field_line` clustered with
-  `TaskState.pm`'s `review_complete`, `_task_reference_set`,
-  `_task_reference_key_scan` and `_task_reference_insert_point` (24 units, 3 files) —
-  i.e. the measurement agrees that the `MarkdownParser` pair and the `TaskState`
-  scanners are the same function, which is precisely the Layer 2 claim above.
-
-The `security-review-classify` carve-out did **not** cluster with them, which is the
-result the carve-out predicts. Recorded because the two analyses were independent: this
-entry was derived by reading the code, the clustering by embedding it, and they agree on
-the scope. Evidence:
-`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
-
-The clustering also raised a *sibling* of this defect that this entry does not cover:
-`CWF::TaskState::status_percent` and `CWF::WorkflowFiles::status_to_percent` are the
-same lookup with divergent case handling — see the separate bugfix entry. Same file,
-different subject; do not fold it in here.
-
 ## Task: Fresh-session exec-review-redaction spike and gated --dir retirement
 
 ### Task-Type: discovery
@@ -5742,7 +5534,7 @@ file under `.claude/agents/`.
 
 ### Task-Type: bugfix
 ### Priority: Very High
-### Identified in: Task 251 g-testing-exec TC15 (fifth sighting); consolidates eight entries from Tasks 143, 149, 185, 188, 238, 239, 245
+### Identified in: Task 251 g-testing-exec TC15 (fifth sighting); consolidates eight entries from Tasks 143, 149, 185, 188, 238, 239, 245; write-path half added from Task 266's deferred-code review
 
 Close the permission-model contradiction permanently: make the ceiling model
 self-consistent across validate, fix-security, the test suite and git checkout,
@@ -5826,6 +5618,78 @@ direction regardless of whether it sticks.
 developers to run `umask 0022` fixes the symptom by loosening the environment,
 which is the same wrong direction one layer out.
 
+## The other half: the write path hands out 0644 regardless of umask
+
+Everything above is about *reading* modes. There is a second, independent
+mechanism producing exactly the lax default this entry objects to, and it is a
+writer: `CWF::ArtefactHelpers::atomic_write_text`.
+
+`ArtefactHelpers.pm:56` takes `my $mode = exists $opts{mode} ? $opts{mode} : 0644`
+and `:77` applies it with an explicit `chmod` before the rename. Because the
+strategy is same-directory temp plus rename, the mode is imposed on a *new inode*
+every time -- so umask never gets a say, and an existing file's mode is not
+preserved but replaced. A caller that omits `mode` therefore widens its
+destination to `0644` permanently, on every write.
+
+Measured in this repo (`umask 0077`): `.gitignore` is `-rw-------`, and the first
+`apply_line_additive` run that actually adds a line rewrites it `0644`.
+
+Five call sites omit `mode`, and they are not a uniform class:
+
+    cwf-apply-artefacts:438   apply_line_additive  -> host .gitignore, .gitattributes
+    cwf-apply-artefacts:512   file artefact        -> installed artefact dest
+    cwf-apply-artefacts:736   sentinel block       -> host container file (CLAUDE.md)
+    cwf-claude-settings-merge:631                  -> .claude/settings.json
+    Backlog.pm:370                                 -> BACKLOG.md
+
+Every other caller in the tree passes `mode => 0600` explicitly, which is what
+makes the five omissions read as oversight rather than intent.
+
+Two things make this belong here rather than in its own entry. First, it is the
+same defect this entry already describes, seen from the writing side: a
+permissive default that was inherited rather than chosen, and that only a
+restrictive umask reveals. Second, `validate` cannot catch any of it -- none of
+these destinations is in `script-hashes.json`, and the check is allowlist-based,
+so it verifies only what it already records and never scans. The ceiling model
+has no opinion about a file it does not know exists.
+
+Note the shape of the near-miss. Task 266 diagnosed this default correctly in
+`CWF::TaskState::_read_normalised_for_write`, wrote the fix there (stat the
+destination, pass `mode => $st[2] & 07777`), and stated in a comment that
+inheriting `0644` would be "a silent, permanent widening" that validation
+"structurally cannot catch" -- and in the same changeset added a new consumer
+(`.gitattributes`) to the unfixed path. One writer was hardened; a second was
+added beside it. Two independent reviewers found this in the deferred half.
+
+The *uniform* fix is not a one-liner, which is why it is deferred here rather
+than patched. `atomic_write_text` currently has no way to express "preserve the
+existing mode" or "let umask decide on create" -- it always chmods. That
+vocabulary has to be added to the shared helper before the five callers can be
+corrected *consistently*, and each destination needs its own answer (a host's
+git control file, a host's `CLAUDE.md`, `.claude/settings.json` and `BACKLOG.md`
+do not want the same mode).
+
+**Correction, recorded rather than quietly edited.** An earlier draft of this
+paragraph said the vocabulary "has to be added to the shared helper before any
+call site can be corrected". That is false, and a reviewer caught it. Neither
+half needs new vocabulary to be fixed *individually*: `apply_line_additive`
+already stats `$dest` twice, so `mode => (stat $dest)[2] & 07777` preserves an
+existing mode today -- the very pattern Task 266 implemented at
+`TaskState.pm:880-881` -- and the create case is expressible as
+`mode => 0666 & ~umask()`. What is genuinely deferred is the design decision,
+not the mechanism. The distinction matters because the original wording would
+have told a later reader that a fix was impossible when it was in fact declined.
+
+**One open decision for the owner**, arising because Task 266 both introduced a
+new destination and authored its deferral. The `gitattributes-entries` artefact
+is new in that task, so CwF now *creates* `.gitattributes` at `0644` on a
+`umask 0077` host -- a widening this project's own position says must be argued
+for, and one `cwf-manage validate` cannot see. Either pass an explicit `mode` at
+`cwf-apply-artefacts:438` so the newly added artefact does not widen (narrowing
+this entry to the four pre-existing callers), or accept the new destination into
+the deferral deliberately. The task recorded the deferral; it did not decide
+this.
+
 ## Scope -- what "once and for all" requires
 
 1. **Invert TC-8's assertion** to the ceiling form: `(actual & ~recorded) == 0`.
@@ -5849,7 +5713,18 @@ which is the same wrong direction one layer out.
    with `validate` clean. Either add an under-permissive report (distinct from a
    violation) or record that under-permissive is by-design invisible and TC-8 was
    the only thing catching it.
-4. **Retire the superseded entries** rather than leaving a ninth alongside eight:
+4. **Give `atomic_write_text` a mode vocabulary, then fix the five omitting callers.**
+   The helper needs to express three intents, not one: an explicit mode, "preserve
+   the destination's current mode", and "create under the caller's umask". Only then
+   decide each of the five destinations on its merits -- and put the burden on the
+   wider mode, exactly as item 2 does for `.claude/agents/*.md`. Do not simply change
+   the `0644` default to `0600`: that swaps one inherited default for another and
+   leaves the same "no way to say preserve" gap that produced this.
+
+   Include a regression assertion that a write does not widen an existing
+   destination. `validate` structurally cannot cover it -- these paths are not in
+   `script-hashes.json` -- so the suite is the only place this can be held.
+5. **Retire the superseded entries** rather than leaving a ninth alongside eight:
    - "fix-security TC-8 asserts a 0444 floor that contradicts the recorded-perms ceiling model" (Task 188, Low)
    - "Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling" (Task 245, High)
    - "cwf-manage-fix-security.t TC-8 asserts a permissions floor against ceiling semantics" (High)
@@ -5868,6 +5743,9 @@ which is the same wrong direction one layer out.
   eight entries.
 - `cwf-manage validate` clean, with no recorded mode that only a permissive umask
   can produce.
+- No CwF write path widens an existing file's mode. Verified against a `0600`
+  destination under `umask 0077` for each of the five call sites above, since
+  `validate` cannot see any of them.
 - The cluster is one entry or zero, never nine.
 
 ## Why this is Very High rather than another Low
@@ -6147,7 +6025,30 @@ model-written prose. A `deferred-code:` line in discovery mode would close that.
 added an in-band `# deferred-code` record to the docs artefact, which is the disclosure half;
 the classifier half is still open.
 
-**Identified in**: Task 252 g-testing-exec, security changeset reviewer (findings 1 and 2).
+**Update (Task 266)**: the first option above — a scoped re-review of the code half, run
+once — was **executed manually**, at the owner's instruction, and it works. 4034 lines split
+at the production/test boundary, two sequential MAPs against the same anchor the helper uses,
+nine reviewers, 71 findings, 11 confirmed, 10 fixed. Reports preserved under
+`changeset-reviews/deferred-code-production/` and `deferred-code-tests/`.
+
+Two things that exercise taught, and both belong here rather than in a new entry:
+
+- **The MAPs must be sequential.** The capture hook derives its target filename from a run
+  marker's phase, so two concurrent MAPs write to the same paths and the monotonic gate
+  silently refuses the second set. Any realisation of the scoped-re-review option has to
+  serialise, or give each run its own marker.
+- **There is no way to record that a deferral was discharged.** The code was reviewed more
+  thoroughly than the automated path manages, and `review_complete` still reads the phase's
+  `## Changeset Review — Code (Deferred)` heading as decisive, so the anchor still does not
+  advance. That is the third option above ("allowing the anchor to advance on an accepted
+  deferral") with its precondition already met — the acceptance exists, as a manual review
+  with committed evidence; what is missing is a state the record can carry. Whatever shape it
+  takes must be **evidence-bearing** (a resolvable `Report:` path), not a bare token: a
+  section claiming discharge with nothing behind it is forgeable in exactly the way
+  `cwf-testing-exec`'s own gotcha warns about.
+
+**Identified in**: Task 252 g-testing-exec, security changeset reviewer (findings 1 and 2);
+updated from Task 266 j-retrospective.md.
 
 ## Task: An NFR may constrain the running system, not the size or shape of the artefact implementing it
 
@@ -9718,3 +9619,245 @@ two checks, not just this one.
 ### Provenance
 Task 265 `h-rollout`, adding the `context-manager inheritance` entry above.
 Reproduced by reverting the four blank-line deletions in that entry.
+
+## Task: Workflow-file writes do not preserve CRLF line terminators
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 266 design review
+
+`CWF::TaskState::status_set` writes its replacement status line as a literal
+`"**Status**: $new_status\n"` (`.cwf/lib/CWF/TaskState.pm:325`), while every other line in
+`@lines` is written back with whatever terminator it was read with. On a CRLF workflow
+file the rewritten file therefore carries one mixed-terminator line. `_task_reference_set`
+(`:750-781`) has the same shape.
+
+Not reachable from the current corpus: `git grep -lI $'\r' -- '*.md'` returns zero tracked
+files, so every file the tooling writes today is LF and the literal `\n` is correct by
+accident.
+
+Found during Task 266's design review, and deliberately **not** folded in. Fixing it
+properly means preserving the file's own terminator across a read-modify-write — record
+the dominant terminator at read and re-apply it at write — which is a change to the write
+path, not to the fence rule Task 266 owns. The two mechanisms that look like shortcuts are
+both wrong and were measured as such in Task 266's `c-design-plan.md` D4: a paired PerlIO
+`:crlf` layer rewrites every LF file as CRLF, and a read-only `:crlf` layer normalises
+every CRLF file to LF. Neither preserves; `:crlf` is a translation layer, not a
+preservation one.
+
+Related fact recorded in the same design (D11 roster): `chomp` on a CRLF line leaves the
+`0d` behind, so the six `CWF::TaskState` scan loops' `chomp(my $t = ...)` idiom is
+half-correct on CRLF input. Same root cause, same non-reachability, same fix.
+
+## Task: Declare a line-ending policy for CwF-owned paths; advise, never write, at the host root
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: 266
+
+CwF contracts for byte-identity when it rewrites workflow files, but nothing declares a
+line-ending policy for the files it owns. Task 266 measured this repository: no
+`.gitattributes` at any level, `core.autocrlf` unset, `git check-attr text eol` reporting
+`unspecified` for `.md` and `.pm` alike — so the uniformly-LF tree is an accident of the
+contributors' platforms, not an invariant.
+
+Two pieces of work, deliberately separated by who owns the file:
+
+1. **Ship a `.gitattributes` scoped to CwF-owned paths.** Git applies a
+   `.gitattributes` per subdirectory, so `.cwf/` (installed tooling) and
+   `implementation-guide/` (the workflow files CwF reads and writes) can pin
+   `* text=auto eol=lf` with a blast radius of exactly those trees. This pins the
+   terminator on the files whose byte-identity CwF actually contracts for.
+
+2. **At the host root: detect and advise, never write.** Add an install pre-flight check
+   that reports when a host repository declares no line-ending policy *and* carries mixed
+   terminators in markdown, printing the recommended line for the maintainer to apply.
+
+**Do not** have the installer write or merge `*.md text eol=lf` into the host's root
+`.gitattributes`. Three independent reasons, recorded so the idea is not re-proposed:
+
+- The root file is the **host project's** policy surface; `*.md` reaches every document
+  CwF never touches.
+- It can trigger a **renormalisation event** — a repository with committed CRLF markdown
+  and `autocrlf=false` gets every markdown file rewritten on next touch, producing
+  whole-file diffs, damaged blame and conflicts in open PRs, caused by an install.
+- **CwF does not need it.** Task 266 D14 establishes that preserving whatever terminator
+  the caller holds is what makes CwF correct under `autocrlf` `true`, `input` and `false`
+  alike. Shipping a policy would impose a preference the design engineered itself not to
+  require.
+
+Merging is additionally unsafe as an operation: `.gitattributes` is last-match-wins and
+may already carry `*.md`, `-text` or `binary` rules, so an append either overrides the
+host's deliberate policy or is silently overridden by it.
+
+**Identified in**: Task 266, design phase (D14). The owner's decision for this repository
+was `input` semantics, expressed as the committed attribute form because `core.autocrlf`
+is per-clone and cannot be shipped.
+
+## Task: cwf-apply-artefacts authors LF lines into a CRLF CLAUDE.md
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 266 requirements review (run fc0a1e6e2031)
+
+`cwf-apply-artefacts` treats `CLAUDE.md` as a preserve-terminators file, but the lines it
+authors into the managed block are LF regardless of the host file's convention.
+
+`_write_container` builds
+`$pre . $sep_pre . $ms . "\n" . $block . $me . "\n" . $sep_post . $post`
+(`.cwf/scripts/command-helpers/cwf-apply-artefacts:633`). The marker terminators are
+hard-coded LF and `$block` is the shipped source, which is LF. Host lines outside the
+block keep their own terminators only incidentally — `_wrap_legacy_block` splits `/\n/`
+and rejoins with `"\n"` (`:600`, `:614-617`), so a host `\r` survives as trailing content
+rather than as a preserved terminator.
+
+**Consequence**: on a host whose `CLAUDE.md` is CRLF, CwF writes LF marker lines and an LF
+block into a CRLF file — a mixed-terminator file introduced by CwF, which is the same
+defect Task 266 FR4a closes for `CWF::TaskState`. The host's own lines are untouched, so
+this is invisible until someone diffs the file or a CRLF-strict tool reads it.
+
+**Why it is filed rather than fixed in Task 266**: Task 266 converges thirteen fence-scan
+sites and scopes its write contract to the two `CWF::TaskState` writers. `CLAUDE.md` is
+that task's single named preservation carve-out, and the defect predates the task — no
+part of the convergence causes or worsens it. Fixing it means new terminator-translation
+code in a writer Task 266 otherwise does not touch, acquired by a requirement (FR4b)
+whose stated purpose is to assert that nothing changes. Task 266's AC3b was rewritten to
+assert only that **host** lines are preserved, so that criterion no longer bundles this
+defect with its actual negative control.
+
+**Shape of the fix**: have `_write_container` detect the host file's dominant terminator
+and emit its own marker and block lines in that convention — or, if the owner prefers,
+move `CLAUDE.md` into the normalising set, which Task 266 FR4b already records as a
+reversible owner decision with its revisit condition stated.
+
+**Identified in**: Task 266, requirements phase, second review run (`fc0a1e6e2031`) —
+raised independently by the improvements and robustness lenses.
+
+## Task: Artefact dest allowlist is a prefix match where its comment claims exact
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 266 implementation plan review
+
+`validate_write_path_allowlist` and `CWF::Validate::Security::_check_path_allowlist` both
+match with `index($path, $prefix) == 0 || $path eq $prefix` — a **prefix** match — while
+`cwf-apply-artefacts:204` comments that the bare-filename entries are exact:
+
+```perl
+# "CLAUDE.md" / ".gitignore" are exact, allow them.
+```
+
+They are not. With the current `@ALLOWED_DEST_PREFIXES`, these all pass the check:
+
+- `.gitignore-old`
+- `CLAUDE.md.bak`
+- `.gitattributesX` (once Task 266 adds `.gitattributes`)
+
+The check's stated purpose is manifest-tampering defence (`ArtefactHelpers.pm:89-92`), so
+the looseness sits exactly at the trust boundary it exists to hold. The list is mirrored in
+two files (`cwf-apply-artefacts:64-69` and `Validate/Security.pm:42-47`), so any fix touches
+both.
+
+**Fix**: anchor the bare-filename entries — `$path eq $prefix` for entries not ending in
+`/`, prefix match retained for the directory entries — and correct the comment.
+
+**Why this is its own entry rather than part of Task 266.** Task 266 extends this allowlist
+(adding `.gitattributes`) and therefore reads the check closely, but anchoring changes what
+a security check *accepts*, in two mirrored copies, and Task 266 has no comparison axis that
+observes it and no fixture that would catch a regression in it. Task 266 corrects the
+comment only. "While the file is already open" is the argument that grows an edit set, and
+Task 266's own line-model discriminator rejects the same reasoning one step earlier for
+`security-review-classify` ("editing it costs a hash refresh plus a re-review of a
+security-critical parser to buy nothing").
+
+## Task: A double-encoded em dash in task 48's retrospective
+
+### Task-Type: bugfix
+### Priority: Very Low
+### Identified in: Task 266
+
+A single em dash in `implementation-guide/48-bugfix-fix-nextaction-template-substitution-in-template-copier/j-retrospective.md:105` is double-encoded: the bytes are `C3 A2 C2 80 C2 94` where they should be `E2 80 94`. The line reads `**Next Action**: Task complete â /cig-retrospective` — note `cig-`, the pre-rebrand command name, which dates the damage to well before Task 59.
+
+Found by a detector written during Task 266, not by anything routine: reverse one round of double-encoding (decode UTF-8, encode Latin-1) and check the result is still valid UTF-8. Run over all 2500 tracked `.md` files, this was the only hit besides the file Task 266 had just damaged itself and repaired.
+
+Not fixed there because it is archived content in a completed task's retrospective, breaks no tooling (`cwf-manage validate` is clean, the fence and section rules are unaffected), and repairing archived prose is a different concern from the parser work that found it. One character, one file.
+
+Worth doing because the detector exists and is cheap, and because a double-encoded byte sequence in the corpus is the kind of thing that silently survives every future rewrite of that file.
+
+### Suggested approach
+- Reuse the reversal: read bytes, `decode('UTF-8', …, FB_CROAK)`, assert every codepoint is below U+0100, `encode('ISO-8859-1', …)`, assert the result is valid UTF-8. The assertions are what stop it running on a file that was merely fine.
+- Consider whether the check belongs as a `CWF::Validate` row over the task-doc tree rather than as a one-off — the same argument that made the line-model rule a `PerlConventions` row rather than a grep in one task's validation step.
+
+## Task: Converge the four fence-unaware context-inheritance sites and collapse their script copies
+
+### Task-Type: feature
+### Priority: Medium
+### Status: Follow-up from Task 266 — split by owner-adopted recommendation, not deferred silently
+### Identified in: Task 266 c-/d- (split adopted), reaffirmed in j-retrospective.md
+
+Four sites still read markdown headings with **no fence rule at all** — not a
+wrong one, an absent one — so a `##` inside a fenced block is a heading to them:
+
+- `CWF::ContextInheritance::Core::extract_headers`
+- `CWF::ContextInheritance::Core::calculate_boundaries`
+- `.cwf/scripts/command-helpers/context-inheritance-v2.0` (script copy)
+- `.cwf/scripts/command-helpers/context-inheritance-v2.1` (script copy)
+
+They were excluded from Task 266 deliberately — three plan reviews recommended
+the split and `c-` adopted it — on the grounds that folding them in would widen
+the differential comparison axes for a class of defect distinct from the one that
+task existed to fix.
+
+**Two problems, and they are one piece of work.** The two script copies are a
+duplication defect in their own right: the same scan exists in the module and
+twice more in scripts. Converging them onto `fence_map` and collapsing the copies
+into the module is one movement, not two — doing either alone leaves the other
+harder.
+
+### Scope
+- Route all four through `CWF::MarkdownParser::fence_map` / `section_bounds`.
+- Collapse the two script copies into the module they duplicate.
+- Run the differential comparison harness (`evidence/` in Task 266's directory)
+  with a heading-set axis before and after; every delta classified.
+
+### Note on timing
+`context-inheritance-v2.0` disappears when the v2.0 format is removed, which
+halves this. Doing it before that removal is not wasted — the module and the
+v2.1 copy remain either way — but the sequencing is worth a moment's thought.
+
+## Task: Rollout template asks nothing about corpus migration
+
+### Task-Type: chore
+### Priority: Low
+### Status: Follow-up from Task 266
+### Identified in: Task 266 retrospective (j-retrospective.md)
+
+`h-rollout.md`'s template prompts ask for deployment strategy, phased rollout
+percentages, canary populations, uptime targets, alerting channels and business
+KPIs. For a single-maintainer documentation-and-helper system with no runtime,
+**every one of those is inapplicable**, and every CwF rollout to date has
+answered them by writing "direct merge, no staged rollout".
+
+The one question that would have mattered is not there: **does this change how
+data or documents that already exist get interpreted?**
+
+Task 266 is the worked example. It changed `CWF::MarkdownParser` to agree with
+CommonMark on fence pairing, which reclassified twelve of this repository's own
+task documents from parseable to malformed — and would do the same to a host's
+documents on upgrade. That is a corpus migration wearing a code change's
+clothing. The signal was available from the first day of the exec phase (twelve
+documents broke *here*) and the inference "then they will break there too" was
+only made at `h-`, because nothing asked.
+
+### Scope
+- Add a prompt to `.cwf/templates/pool/h-rollout.md` along the lines of:
+  *"Does this change how existing files, documents or stored data are
+  interpreted? If yes: what is the affected population, what is the
+  pre-migration check, and does the host have a detector or only this
+  repository's `t/`?"*
+- Consider the parallel question for `i-maintenance.md`: which of this change's
+  new invariants are **not** mechanically checkable.
+- The `Lightweight Rollout/Maintenance Templates for Internal/Developer-Tool
+  Tasks` entry already in this backlog is adjacent — it proposes trimming the
+  inapplicable prompts. These should probably be one task: trim what never
+  applies, add the one thing that does.

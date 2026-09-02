@@ -393,8 +393,9 @@ subtest 'D3 row 1 via C4: an unsupported task type is unknown, not 25%' => sub {
 # the two disagreed about the same file — and status_get FOLLOWS a symlink, so
 # the disagreement was a way to inject a status into the completion metric.
 subtest 'a symlinked phase file cannot inject a status' => sub {
-    plan tests => 3;
-
+    # The plan comes AFTER the symlink probe below: `plan tests` then
+    # `plan skip_all` croaks "You tried to plan twice", which would turn the
+    # graceful skip on a filesystem without symlinks into a hard failure.
     my $tmpdir = tempdir(CLEANUP => 1);
     my $task_dir = "$tmpdir/1-feature-symlinked";
     make_path($task_dir);
@@ -410,6 +411,7 @@ subtest 'a symlinked phase file cannot inject a status' => sub {
     close $out;
     symlink("$tmpdir/elsewhere.md", "$task_dir/a-task-plan.md")
         or plan skip_all => 'symlinks unavailable on this filesystem';
+    plan tests => 3;
 
     my $agg = CWF::TaskState::_get_all_statuses($task_dir);
     my $cmp = CWF::TaskLayout::compare($task_dir);
@@ -434,8 +436,7 @@ subtest 'a symlinked phase file cannot inject a status' => sub {
 # there, none of them is measurable.
 subtest 'D3 row 3: a directory of symlinked phase files is unknown, not fresh'
     => sub {
-    plan tests => 3;
-
+    # Plan after the symlink probe -- see the sibling subtest above.
     my $tmpdir = tempdir(CLEANUP => 1);
     my $task_dir = "$tmpdir/1-feature-all-symlinks";
     make_path($task_dir);
@@ -447,6 +448,7 @@ subtest 'D3 row 3: a directory of symlinked phase files is unknown, not fresh'
         symlink("$tmpdir/elsewhere.md", "$task_dir/$name")
             or plan skip_all => 'symlinks unavailable on this filesystem';
     }
+    plan tests => 3;
 
     my $agg = CWF::TaskState::_get_all_statuses($task_dir);
     ok($agg->{files_seen} > 0,

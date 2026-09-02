@@ -8,7 +8,9 @@ use Carp qw(carp croak);
 use File::Basename;
 use CWF::WorkflowFiles qw(load_config);
 use CWF::TaskLayout ();
-use CWF::MarkdownParser qw(find_field_line);
+use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map);
+use CWF::ArtefactHelpers qw(atomic_write_text);
+use Encode qw(decode encode FB_CROAK LEAVE_SRC);
 
 our @EXPORT_OK = qw(
     state_done
@@ -304,8 +306,78 @@ sub status_get {
 Updates the status value in a workflow markdown file.
 
 Validates C<$new_status> against C<cwf-project.json> status-values.
-Idempotent: returns 1 if changed, 0 if already at target value.
-Dies on invalid status, missing file, or missing status field.
+Idempotent in content: returns 1 if the status line changed, 0 if it was already
+at the target value. The zero case still rewrites the file once when its on-disk
+terminators are not already LF, after which the early return holds forever.
+
+The write is a whole-file rewrite through C<atomic_write_text> -- same-directory
+temp plus rename -- with the target's own mode read by C<stat> and passed
+through. The helper's C<< mode => 0644 >> default is B<wider> than a workflow
+file under this project's umask, and inheriting it would make every task
+document group- and world-readable on the first C<status_set>: a silent,
+permanent widening produced by a line-ending change, and one that C<cwf-manage
+validate> structurally cannot catch because workflow files are not in
+C<script-hashes.json>.
+
+=head3 DIAGNOSTICS
+
+C<status_set> has B<six> distinct failure classes. They are listed rather than
+quoted, because the strings are read by an agent and the classes are the
+contract:
+
+=over
+
+=item 1. Invalid status value
+
+C<$new_status> is not in C<cwf-project.json>'s status-values. C<die>.
+
+=item 2. No C<**Status**:> field
+
+The file parses, and has no status line in a C<## Status> section outside a
+fence. C<die>.
+
+=item 3. Unclosed code fence
+
+The file ends inside a fence, so every line after the opener reads as fenced and
+class 2 would be the wrong diagnosis. Checked B<before> class 2. C<croak>.
+
+The answer comes from C<fence_map> over the lines already in hand -- there is no
+second read of the file, and therefore no chance of two reads disagreeing.
+
+=item 4. Cannot read the file
+
+Reported with C<$!>. C<croak>.
+
+=item 5. Refusing a symlinked target
+
+Checked B<first>, before the C<stat>: C<stat> follows symlinks, so without this
+the mode copied onto the replacement would be the link I<target's> rather than
+the entry's. The residual TOCTOU between this check and the rename is recorded,
+not closed. C<croak>.
+
+=item 6. Cannot C<stat> the target
+
+Reported with C<$!>. C<croak>. B<A missing file reaches this class>, where it
+previously reached class 2 -- the parse returning empty for a file it could not
+open. That is a deliberate change to an existing message.
+
+=back
+
+Classes 1 and 2 C<die>; the four new classes C<croak>, so the reported file and
+line blame the caller rather than a line inside this module. Converting the
+existing pair is a separate, wider edit with its own test surface, and the split
+is stated here rather than left to look like an oversight. C<atomic_write_text>
+throws plain C<die> with its own C<[CWF] ERROR:> prefix; that mix is accepted
+rather than wrapped for cosmetic consistency.
+
+The messages name the B<class only>: no line number (the fence map's answer is a
+boolean and cannot supply one) and no echo of the offending line, which is
+model-written markdown from the artefact under review. Two exemptions, both
+deliberate: C<$!> is a libc string, and C<$file_path> is caller-supplied rather
+than artefact content. The residual on the second is real -- a POSIX filename
+may contain a newline -- and is accepted only because these messages go to
+STDERR on a dying path rather than into a structured report. A future caller
+routing them into a report inherits it.
 
 =cut
 
@@ -318,15 +390,41 @@ sub status_set {
         die "Invalid status \"$new_status\" — valid: $list\n";
     }
 
-    my ($line_idx, $current, @lines) = _find_status_line($file_path);
-    die "No **Status**: field found in $file_path\n" unless defined $line_idx;
-    return 0 if $current eq $new_status;    # idempotent no-op
+    # Classes 4 (cannot read), 5 (symlinked target) and 6 (cannot stat) are
+    # raised here, before the parse. A missing file therefore now reports class
+    # 6 rather than reaching class 2 with "No **Status**: field found" — the
+    # better message, and a deliberate change to an existing string.
+    my ($lines, $mode, $normalised) = _read_normalised_for_write($file_path);
 
-    $lines[$line_idx] = "**Status**: $new_status\n";
+    my ($line_idx, $current) = _find_status_line_lines($lines);
 
-    open my $wfh, '>', $file_path or die "Cannot write $file_path: $!\n";
-    print $wfh @lines;
-    close $wfh;
+    unless (defined $line_idx) {
+        # Class 3 is checked BEFORE class 2: an unclosed fence hides every line
+        # after it, so "no **Status**: field" would be the wrong diagnosis for a
+        # file that has one. The map is built from the lines already in hand —
+        # no second read, and no chance of the two reads disagreeing.
+        #
+        # The message names the CLASS only: no line number (the map's answer is
+        # a boolean) and no echo of the line, which is model-written markdown
+        # from the artefact under review and this string is read by an agent.
+        # $file_path is exempt because it is caller-supplied, not artefact
+        # content; $! is exempt because a libc string is neither.
+        croak "Unclosed code fence in $file_path" if (fence_map($lines))[1];
+        die "No **Status**: field found in $file_path\n";
+    }
+
+    if ($current eq $new_status) {
+        # Idempotent in CONTENT — the status line is never rewritten — but the
+        # file is normalised once if its on-disk terminators were not already
+        # LF, after which this early return holds forever. Without it a CRLF
+        # workflow file already at its target status would never be normalised,
+        # no matter how many times it is set.
+        _write_normalised($file_path, $lines, $mode) if $normalised;
+        return 0;
+    }
+
+    _replace_keeping_terminator($lines, $line_idx, "**Status**: $new_status\n");
+    _write_normalised($file_path, $lines, $mode);
 
     return 1;
 }
@@ -648,6 +746,12 @@ sub review_complete {
     my @lines = _read_lines($file_path);
     return 0 unless @lines;
 
+    # An unclosed fence means every review record after it reads as fenced, so
+    # the file would judge as "no record at all" rather than "unreviewed". This
+    # function may only ever fail WIDE: refuse to return 1 for a document the
+    # fence rule cannot finish parsing.
+    return 0 if (fence_map(\@lines))[1];
+
     # A deferred code review is decisive on its own: it says the code was not
     # reviewed. Checked first so no lens tally can outvote it.
     return 0 if _has_deferred_code_review(\@lines);
@@ -728,6 +832,119 @@ sub _read_lines {
     return @lines;
 }
 
+# --- The normalising write path ---------------------------------------------
+#
+# WHAT THIS PARTITION IS. These two writers are confined by what the target
+# CONTAINS, not by where it lives. `cwf-set-status` is an arity check that
+# passes @ARGV straight through, and status_set performs no path check at all —
+# it proceeds on finding a `**Status**:` line. A file carrying that line IS a
+# workflow file by CwF's own reckoning; there is no registry to consult.
+#
+# Rejected: a path allowlist at the writer. ArtefactHelpers'
+# validate_write_path_allowlist refuses absolute paths, which is exactly what
+# the recorded guidance tells cwf-set-status callers to pass, so adopting it
+# would break the documented invocation.
+
+# The write-path prologue, shared by both writers.
+#
+# Returns (\@lines, $mode, $normalised). The ORDER of the steps is load-bearing
+# and safety-relevant, which is why this is one sub rather than seven lines
+# stated in prose and copied twice:
+#
+#   1. refuse a symlinked target FIRST — `stat` follows symlinks, so without
+#      this the mode copied onto the replacement would be the link TARGET's,
+#      not the entry's. Residual TOCTOU between the check and the rename is
+#      recorded, not closed;
+#   2. read the mode by `stat` and pass it on explicitly — atomic_write_text's
+#      `mode => 0644` default is WIDER than a workflow file under this project's
+#      umask, and falling back to it would make every task document group- and
+#      world-readable on the first status_set: a silent, permanent widening
+#      produced by a line-ending change, which NFR4 structurally cannot catch
+#      because workflow files are not in script-hashes.json;
+#   3. normalise BEFORE splitting, so the writer never chooses terminators per
+#      line.
+#
+# $normalised is true when the on-disk bytes were not already LF. It is returned
+# rather than re-derived by a second read because both callers' idempotent early
+# returns need it, and a second read is what this task is removing elsewhere.
+# Replace line $idx with $new, keeping the terminator state of the line being
+# replaced. THE one home for that rule.
+#
+# It had four hand-written copies in three spellings before this, and two of the
+# four write sites simply lacked it -- which is the failure mode of a rule with
+# no owner: there is nothing to fail to call, so an omission looks like ordinary
+# code. The splice in _task_reference_set is the deliberate exception (it MOVES
+# the absence to the new last line rather than preserving it in place) and it
+# names this sub to say so.
+#
+# $new is always passed terminated; this strips it when the target was not.
+# Normalisation rewrites the terminators a file has, it never manufactures one,
+# so a file that ended without a final newline still does.
+sub _replace_keeping_terminator {
+    my ($lines, $idx, $new) = @_;
+    $lines->[$idx] = ($lines->[$idx] =~ /\n\z/) ? $new : ($new =~ s/\n\z//r);
+    return;
+}
+
+sub _read_normalised_for_write {
+    my ($file_path) = @_;
+
+    croak "Refusing to write through a symlink: $file_path" if -l $file_path;
+
+    my @st = stat $file_path or croak "Cannot stat $file_path: $!";
+    my $mode = $st[2] & 07777;
+
+    # `<:raw` plus an EXPLICIT decode, not a plain open. The plain open's layers
+    # depend on the ambient PERL5OPT, and MEASURED: inside this module it yields
+    # BYTES even with -CDSLA set, while the same call in a script yields decoded
+    # characters. That asymmetry is invisible until it meets the encode in
+    # _write_normalised, and then every non-ASCII character in a workflow file
+    # is written double-encoded -- silently, because there is no wide character
+    # to warn about. Pinning both ends removes the dependency rather than
+    # guarding against it. (SectionRefs::_slurp pins its layer for the same
+    # class of reason.)
+    #
+    # FB_CROAK, not the substitution default: this is a write path, and turning
+    # a malformed byte into U+FFFD would rewrite the document with the damage
+    # baked in. Backlog.pm decodes the same way.
+    open my $fh, '<:raw', $file_path or croak "Cannot read $file_path: $!";
+    my $bytes = do { local $/; <$fh> };
+    defined $bytes or croak "Cannot read $file_path: $!";
+    close $fh      or croak "Cannot read $file_path: $!";
+
+    my $text = eval { decode('UTF-8', $bytes, FB_CROAK | LEAVE_SRC) };
+    defined $text or croak "Cannot decode $file_path as UTF-8";
+
+    # `\x0D\x0A?`, NOT `\R`. \R is (?>\x0D\x0A|\v) and \v also matches U+000B,
+    # U+000C, U+0085, U+2028 and U+2029 — so \R would invent lines and change
+    # content the contract says is otherwise unchanged. `?` is greedy, so a CRLF
+    # is consumed whole before the lone-CR reading, yielding one \n per line.
+    # This does NOT add a missing final terminator: a file that ended without
+    # one still does.
+    my $normalised = ($text =~ s/\x0D\x0A?/\n/g) ? 1 : 0;
+
+    # `split /^/` is the one line model: terminator-preserving, and the same
+    # list `readline` would have produced.
+    return ([split /^/, $text], $mode, $normalised);
+}
+
+# The write-path epilogue.
+#
+# atomic_write_text writes through a same-directory temp file and renames, so a
+# failure leaves the target byte-identical rather than truncated — which matters
+# now that the write re-emits every line of the document instead of one line.
+# It also does binmode ':raw', so it takes BYTES: @$lines are decoded characters
+# under PERL5OPT=-CDSLA, and printing those to a :raw handle would write each
+# U+0080-U+00FF codepoint as ONE byte — Latin-1 where UTF-8 is expected, with no
+# warning at all. Only codepoints above U+00FF raise "Wide character in print",
+# which is exactly the wrong way round for noticing it.
+sub _write_normalised {
+    my ($file_path, $lines, $mode) = @_;
+    atomic_write_text($file_path, encode('UTF-8', join('', @$lines)),
+                      mode => $mode);
+    return 1;
+}
+
 # The single-key replacement rule for a `## Task Reference` field, shared by
 # anchor_set and reviewers_launched_set. Two lines carrying the same key would
 # let a first-wins reader and a last-wins reader disagree, so this replaces and
@@ -747,39 +964,67 @@ sub _task_reference_set {
 
     my $new = "- **$key**: $value\n";
 
-    my ($line_idx, $current, @lines) =
-        find_field_line($file_path, $REF_SECTION_RE, $strict_re);
+    my ($lines, $mode, $normalised) = _read_normalised_for_write($file_path);
+
+    my ($line_idx, $current) =
+        find_field_line_lines($lines, $REF_SECTION_RE, $strict_re);
 
     if (defined $line_idx) {
-        return 0 if $current eq $value;             # idempotent no-op
-        $lines[$line_idx] = $new;
+        if ($current eq $value) {                   # idempotent in content
+            _write_normalised($file_path, $lines, $mode) if $normalised;
+            return 0;
+        }
+        _replace_keeping_terminator($lines, $line_idx, $new);
     }
     else {
-        @lines = _read_lines($file_path);
+        # The field-absent branch is the FIRST-TIME set, i.e. the common path,
+        # and it used to re-read the file here — discarding the normalised lines
+        # and then scanning, splicing and writing the un-normalised array. On a
+        # CRLF file the inserted line was bare LF among CRLF lines, emitting
+        # mixed terminators silently; on a lone-CR file the re-read returned one
+        # line and this sub croaked "No ## Task Reference section" against a
+        # file that has one. The normalised lines are reused instead.
+        #
         # SECTION-SCOPED and fence-aware. An unscoped whole-file grep was the
         # defect: a wf file quoting this field in a fenced example had that
         # quoted line silently rewritten, `## Task Reference` got nothing, and
         # the reader then reported the phase incomplete forever with no way
         # back. A line outside the section is never touched — it is the
         # reader's job to call that invalid, not this writer's to relocate it.
-        my ($loose) = _task_reference_key_scan(\@lines, $loose_re);
+        my ($loose) = _task_reference_key_scan($lines, $loose_re);
         if (defined $loose) {
-            $lines[$loose] = $new;
+            _replace_keeping_terminator($lines, $loose, $new);
         }
         else {
-            my $insert = _task_reference_insert_point(\@lines);
+            my $insert = _task_reference_insert_point($lines);
             croak "No ## Task Reference section in $file_path" unless defined $insert;
-            splice @lines, $insert, 0, $new;
+
+            # Inserting at end-of-array onto a file whose last line has NO
+            # terminator would weld the two into one physical line, because
+            # _write_normalised joins with ''. The `^`-anchored key scan could
+            # then never see either key again, and the next anchor_set would
+            # append a duplicate -- precisely the "reported incomplete forever
+            # with no way back" failure the comment above names.
+            #
+            # The file's terminator state is MOVED, not added: the old last
+            # line gains the newline it needs to be a line, and the inserted
+            # line -- now last -- carries the absence instead. A file that
+            # ended without a final terminator still does.
+            #
+            # This is the deliberate exception to _replace_keeping_terminator:
+            # an insert has no line to take the state FROM, so the rule cannot
+            # be a replacement here. Named rather than left to look like a site
+            # that forgot to call the helper.
+            my $line = $new;
+            if ($insert >= scalar @$lines && @$lines && $lines->[-1] !~ /\n\z/) {
+                $lines->[-1] .= "\n";
+                $line =~ s/\n\z//;
+            }
+            splice @$lines, $insert, 0, $line;
         }
     }
 
-    open my $wfh, '>', $file_path or croak "Cannot write $file_path: $!";
-    # `open '>'` truncates immediately, so an unchecked write can leave a
-    # truncated or empty wf file while this sub still returns success. It is
-    # the one path in this mechanism where failure destroys the artefact
-    # rather than widening the window; everything else here fails wide.
-    print   $wfh @lines or croak "Cannot write $file_path: $!";
-    close   $wfh        or croak "Cannot write $file_path: $!";
+    _write_normalised($file_path, $lines, $mode);
     return 1;
 }
 
@@ -795,12 +1040,12 @@ sub _task_reference_key_scan {
     my ($lines, $loose_re) = @_;
 
     my ($in_idx, $out_idx);
-    my ($in_code, $in_section, $seen_section) = (0, 0, 0);
+    my ($in_section, $seen_section) = (0, 0);
+    my $fence = scalar fence_map($lines);
 
     for my $i (0 .. $#$lines) {
+        next if $fence->[$i];
         chomp(my $t = $lines->[$i]);
-        if ($t =~ /^```/) { $in_code = !$in_code; next }
-        next if $in_code;
 
         if (!$in_section && !$seen_section && $t =~ $REF_SECTION_RE) {
             ($in_section, $seen_section) = (1, 1);
@@ -823,13 +1068,11 @@ sub _task_reference_insert_point {
     my ($lines) = @_;
 
     my $in_section = 0;
-    my $in_code = 0;
     my $insert;
+    my $fence = scalar fence_map($lines);
     for my $i (0 .. $#$lines) {
-        my $line = $lines->[$i];
-        chomp(my $t = $line);
-        if ($t =~ /^```/) { $in_code = !$in_code; next }
-        next if $in_code;
+        next if $fence->[$i];
+        chomp(my $t = $lines->[$i]);
         if (!$in_section) {
             next unless $t =~ $REF_SECTION_RE;
             $in_section = 1;
@@ -849,11 +1092,10 @@ sub _task_reference_insert_point {
 # happened).
 sub _has_deferred_code_review {
     my ($lines) = @_;
-    my $in_code = 0;
-    for my $line (@$lines) {
-        chomp(my $t = $line);
-        if ($t =~ /^```/) { $in_code = !$in_code; next }
-        next if $in_code;
+    my $fence = scalar fence_map($lines);
+    for my $i (0 .. $#$lines) {
+        next if $fence->[$i];
+        chomp(my $t = $lines->[$i]);
         return 1 if $t =~ /^## Changeset Review\b.*\bDeferred\b/i;
     }
     return 0;
@@ -873,12 +1115,21 @@ sub _collect_review_states {
     # here. Two live derivations of the same table is the drift the hoist
     # exists to remove: the moment they diverge, the section recogniser and the
     # roster canonicaliser disagree and every rostered file reads incomplete.
+    # ONE whole-file map for all three loops below. This is a semantic change,
+    # not a mechanical substitution: the two sub-range loops used to reset their
+    # own fence parity to 0 at $from, and now they inherit the file's. The
+    # effect is null, but NOT because "$from is never inside a fence" — $from is
+    # $last_plan_block + 1 and that line can be a fence OPENING delimiter, which
+    # counts as inside. What holds: the whole-file parity at $from is 0 whenever
+    # $last_plan_block is outside a fence, and in the delimiter case the old
+    # local loop toggled on that same line and skipped it, giving an identical
+    # result.
+    my $fence = scalar fence_map($lines);
+
     my $last_plan_block;
-    my $in_code = 0;
     for my $i (0 .. $#$lines) {
+        next if $fence->[$i];
         chomp(my $t = $lines->[$i]);
-        if ($t =~ /^```/) { $in_code = !$in_code; next }
-        next if $in_code;
         $last_plan_block = $i if $t =~ /^## Plan Review\b/;
     }
 
@@ -889,11 +1140,9 @@ sub _collect_review_states {
         $to    = $#$lines;
         # Bound the block at the next top-level heading so a later `## Status`
         # section cannot contribute states.
-        my $code = 0;
         for my $i ($from .. $#$lines) {
+            next if $fence->[$i];
             chomp(my $t = $lines->[$i]);
-            if ($t =~ /^```/) { $code = !$code; next }
-            next if $code;
             if ($t =~ /^## /) { $to = $i - 1; last }
         }
     }
@@ -909,11 +1158,9 @@ sub _collect_review_states {
 
     my %states;
     my $current;
-    $in_code = 0;
     for my $i ($from .. $to) {
+        next if $fence->[$i];
         chomp(my $t = $lines->[$i]);
-        if ($t =~ /^```/) { $in_code = !$in_code; next }
-        next if $in_code;
 
         if ($t =~ $head_re) {
             my $name = $lens_of{ lc $1 };
@@ -958,6 +1205,16 @@ my $STATUS_KEY_RE     = qr/^\*\*Status\*\*:\s*(.+?)\s*$/;
 sub _find_status_line {
     my ($file_path) = @_;
     return find_field_line($file_path, $STATUS_SECTION_RE, $STATUS_KEY_RE);
+}
+
+# The lines-taking sibling, for the write path — which must parse the text it
+# has already slurped and normalised, not re-open the file. The two regexes stay
+# private to this file-scope block rather than being lifted above status_set,
+# which is why status_set calls this rather than find_field_line_lines directly.
+# Returns: ($line_index, $status_value, @all_lines) or ().
+sub _find_status_line_lines {
+    my ($lines) = @_;
+    return find_field_line_lines($lines, $STATUS_SECTION_RE, $STATUS_KEY_RE);
 }
 
 # Get all status values from workflow files in task directory.

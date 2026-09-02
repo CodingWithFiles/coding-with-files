@@ -83,7 +83,7 @@ Testability → Readability → Consistency → Simplicity → Reversibility. Th
 
 ### Threat-model doc structure (`.cwf/docs/skills/security-review.md`)
 
-```
+````
 # Security Review
 
 ## Scope
@@ -151,7 +151,7 @@ Aspirational suggestions (no concrete CWF surface) are out of scope.
 Changeset:
 {changeset}
 ```
-```
+````
 
 ### Plan-review.md changes
 

@@ -16,6 +16,14 @@
       ]
     },
     {
+      "id": "gitattributes-entries",
+      "kind": "line-additive",
+      "dest": ".gitattributes",
+      "lines": [
+        "<base-path>/** text=auto eol=lf"
+      ]
+    },
+    {
       "id": "cwf-rules-bundle",
       "kind": "tree",
       "source": ".claude/rules/",

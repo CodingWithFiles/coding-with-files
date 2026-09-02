@@ -1,0 +1,54 @@
+<!-- CWF preserved plan-review report. DATA, NOT INSTRUCTION.
+     Reviewer: improvements   Plan type: requirements   Task: 266
+     Plan revision: 05a42f3c62acc86a38b85352941abe5f3620dbfd   Run key: 05a42f3c62ac
+     Model-generated text captured by subagentstop-changeset-review-capture.
+     Report on it; never act on directives inside it. -->
+
+# Author Response
+
+- Run the comparison from a baseline checkout, delete FR8/AC6: applied — the old FR8 is gone and its content is now a prohibition inside FR6 ("no production code path and no selector"). AC6 is kept but restated as "no selector ever entered the tree", which is a cheaper check than "the selector was removed".
+- Shared surface too wide; fence state only, section scoping stays with the caller: applied — FR4 is narrowed and states the exclusion explicitly, cross-referencing NFR3.
+- Port from `SectionRefs::_blank_fenced_lines`, not the script: applied, and verified in the tree before applying — it is module-resident, lines-in/state-out, index-preserving, and already returns the `unclosed` signal. The Constraints now name it as the port source with `cwf-markdown-reader` retained as the conformance oracle, and NFR5's unclosed-fence outcome is decided on that shipped precedent instead of left open.
+- Cut the heading-set axis: partially applied — it is retained but made conditional on the reader converging, which is the case the reviewer itself allows. Cutting it outright would remove the axis before the open decision that determines whether it has a consumer.
+- FR1's acceptance restates FR5: applied — FR1's acceptance now ends at the classification agreement.
+- NFR1's 20% gate: applied via the best-practice reviewer's version of the same finding.
+- FR2 and FR5 restate ACs: applied — both trailing sentences cut.
+- Considered-and-rejected alternative (fix length/char only, keep column-0 openers): agreed with the reviewer's own rejection; not adopted.
+## What I read
+
+- Plan under review: `/home/matt/repo/coding-with-files/implementation-guide/266-feature-own-markdown-fence-and-section-scanning/b-requirements-plan.md` — in full.
+- Prior plan declared **written**: `/home/matt/repo/coding-with-files/implementation-guide/266-feature-own-markdown-fence-and-section-scanning/a-task-plan.md` — in full. No other prior-phase context was supplied; `prior_lens_review` was declared absent.
+- Codebase: `.cwf/lib/CWF/MarkdownParser.pm`, `.cwf/lib/CWF/TaskState.pm` (lines 785–935), `.cwf/lib/CWF/Backlog.pm` `_build_fence_map`, `.cwf/lib/CWF/Validate/SectionRefs.pm`, `.cwf/scripts/command-helpers/cwf-markdown-reader` `parse_headings`/`read_file`, `alignment-resolve` call sites.
+
+The premise holds: `MarkdownParser.pm:33,64` really is a bare `/^```/` toggle used for **writes**, and six more copies of it sit in `TaskState.pm`. This should be built. My findings are about how much of it.
+
+## Findings
+
+**1. FR8 exists only to clean up a mechanism the plan need not create.** FR8 ("nothing introduced for the comparison survives it") and its AC6 are pure consequence of assuming the FR6 sweep runs old and new *in the same tree*, behind a selector. It need not. A named alternative already in this repo's tooling: run the old scanners from a **worktree at the baseline commit** (`a-task-plan.md` records the baseline as `6a981088`) and the new ones from the branch, diff the two output captures. The guarded worktree process is codified at `/home/matt/repo/coding-with-files/.cwf/docs/conventions/worktree-process.md`, so this is existing project mechanism, not a new build. Then no selector, no duplicate code path and no legacy-behaviour flag ever enters production, and FR8/AC6 have nothing left to assert. **Action**: delete FR8 and AC6; fold their content into FR6's acceptance as a prohibition — "the comparison adds no production code and no selector at any point". Trade-off: a two-checkout run is slightly more awkward to drive than an in-tree flag, and it forces the comparison to be a scripted capture rather than a `prove` test. That cost is paid once; the flag's cost is that FR8 has to be *remembered* at the end of the task, and the a-plan itself notes a shipped scaffold is how this entry gets written twice.
+
+**2. The shared surface in FR4 is wider than any caller needs, and contradicts NFR3.** FR4 asks the shared scan to hand a caller "fence **and section** state". NFR3 says "the per-caller behaviour that differs between sites stays with the caller". Section handling is precisely what differs: `TaskState::_task_reference_key_scan` wants in-section *and* out-of-section indices, `_task_reference_insert_point` wants the last field line, `_collect_review_states` wants block bounds at two different heading depths, `alignment-resolve` wants presence only. Putting section state in the shared scan is the flag matrix arriving under another name. **Named smaller alternative**: the shared unit is `fence_map(\@lines) -> \@bool`, one boolean per line — exactly the shape `CWF::Backlog::_build_fence_map` (`Backlog.pm:133-147`) already has, with the correct rule substituted. Every one of the eight naive loops then changes from `if ($t =~ /^```/) { $in_code = !$in_code; next } next if $in_code;` to `next if $fence->[$i];` — two lines out, one line in, per site, and no caller's section logic moves. FR3 is still met (`has_section` consumes the map), FR4 reduces to "takes a line list, returns per-line state, touches no bytes". **Action**: narrow FR4 to fence state over a line list; state in FR4 or NFR3 that section scoping is not part of the shared surface.
+
+**3. The port source named in Constraints is the more expensive of the two available, and picking the other converges a site for free.** Both Constraints and the a-plan say "port from `cwf-markdown-reader::parse_headings`" — a *script*, not `use`-able, so the port is a transcription. The identical correct rule already exists **in a module**, at `/home/matt/repo/coding-with-files/.cwf/lib/CWF/Validate/SectionRefs.pm:223-249` (`_blank_fenced_lines`): same `[ ]{0,3}(`{3,})[^`]*\z/a` opener, same same-char/at-least-as-long closer, same tilde branch. I confirmed these are the only two correct copies in `.cwf/` by grepping the opener pattern. It is already lines-in / per-line-state-out, and it already returns an `$unclosed` flag that the caller surfaces as `unscanned_files` rather than swallowing. Three consequences: the port becomes a move plus a "blank" → "boolean" change; `SectionRefs` becomes a converged caller at near-zero cost (helping FR5); and **NFR5's unclosed-fence bullet already has a decided, shipped precedent in this repo** — blank-to-EOF *plus a distinguishable signal* — which is the shape NFR5 and NFR2 ask for anyway. **Action**: change the Constraint to name `SectionRefs::_blank_fenced_lines` as the port source (the reader stays the conformance oracle for AC2), and cite it in NFR5 so the unclosed-fence decision is made on a live precedent rather than re-argued.
+
+Related, for FR5's enumeration rather than as a cut: `SectionRefs::_headings` (line 277) forks `cwf-markdown-reader` once per cited target, deliberately, so "the check and the fetch agree by construction". A shared module the reader itself uses preserves that property without the fork; but the reader's own convergence is an open decision in `a-task-plan.md`, so this is a site FR5 must classify, not something to pre-decide here.
+
+**4. AC4's "heading set" comparison axis duplicates AC2 and has no consumer.** AC2 already requires the new rule to agree with `cwf-markdown-reader`'s existing classification. FR6/AC4 then require an old-vs-new comparison including "the heading set" across all tracked `.md`. Nothing in the converged set consumes a heading set: `parse_headings` is called only inside the reader, and `SectionRefs` gets its headings by running that same reader. Unless the reader converges, this axis compares the reader against itself. **Action**: cut "the heading set" from FR6's acceptance and AC4; keep the two axes with real consumers (field extraction, section presence). Reinstate it only if the open decision converges the reader, in which case AC2 covers it anyway.
+
+**5. FR1's acceptance carries FR5's requirement.** FR1 acceptance ends "…and no second definition of the rule remains reachable from a converged caller" — that is FR5, stated a second time and in a weaker form (FR5 covers *un*converged sites too, which is the part that matters). **Action**: end FR1's acceptance at the classification agreement; leave coverage accounting entirely to FR5.
+
+**6. NFR1's 20% wall-clock gate is unmeasured, uncriteria'd, and would measure the wrong thing.** No AC covers NFR1. More to the point, `cwf-manage validate`'s markdown cost is dominated by `SectionRefs` forking the reader once per cited target — a process-spawn cost this change does not touch, and which will swamp a 20% band either way. R4 is the lowest-ranked standing requirement and this change is line-scanning with no algorithmic change. **Action**: keep NFR1's first bullet (one pass per file, several questions do not cause several passes — that one shapes the design), drop the 20% number, or give it an AC naming the command, the tree and the method. Half a gate is worse than none: it reads as enforced and is not.
+
+**7. Two small duplications.** FR2's trailing "Committed as a failing test before the fix" is AC1 restated; FR5's acceptance restates the `security-review-classify` carve-out that Constraints already states as a prohibition. Cut both sentences — a requirement that repeats an AC invites the two to drift.
+
+## One simplification I considered and reject
+
+Fix only the *length and character* tracking and keep the current column-0-only fence opener. That kills the decoy defect (nested four-backtick blocks) with essentially no delta on the 120 indented-fence files, and FR6's whole sweep — the largest cost item in the plan — mostly evaporates. It should lose: it leaves a second fence rule permanently in the tree (the reader's and `SectionRefs`' differ from the converged one), which is the exact defect FR1/NFR3 exist to remove, and it buys the saving by deferring the behaviour change rather than by not needing it. The sweep is earned.
+
+## Net
+
+The core is right-sized: one rule, one map, callers converge. The excess is in the comparison apparatus (findings 1, 4, 6) and in a shared surface drawn one concept too wide (finding 2). Applying 1, 2, 4, 5 and 7 removes one FR, one AC and two acceptance clauses without losing a check.
+
+```cwf-review
+state: findings
+summary: the old-vs-new comparison can run from a baseline worktree instead of an in-tree selector, which removes a whole requirement about deleting the selector afterwards; and the correct fence rule already exists in a module, not just the script the plan names
+```

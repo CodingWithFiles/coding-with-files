@@ -185,6 +185,9 @@ sub fail_stdout {
 # \s matches U+00A0 and friends, and a fence line padded with a non-breaking
 # space would close a block that CommonMark says stays open. Line ends are
 # \z, never $, so a stray trailing newline cannot satisfy an anchor.
+#
+# This helper is the ORACLE for the fence rule and stays unconverged for that
+# reason: `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
 sub parse_headings {
     my ($lines) = @_;
     my @headings;
