@@ -103,7 +103,13 @@ subtest 'TC-F4: file not found' => sub {
 
     my ($exit, $out) = run_script('/tmp/no-such-file-cwf-test.md', 'Finished');
     is($exit, 1, 'exit 1 on missing file');
-    like($out, qr/No \*\*Status\*\*:/, 'error reports no status field');
+    # A missing file used to reach "No **Status**: field found" — the parse
+    # returning empty for a file it could not open. The write path now stats the
+    # target before parsing it, so the diagnosis names the actual failure. The
+    # message class changed deliberately; the old pin is the one that was wrong.
+    like($out, qr/Cannot stat /, 'error reports the file could not be stat-ed');
+    unlike($out, qr/No \*\*Status\*\*:/,
+           'a missing file is not reported as a missing status field');
 };
 
 subtest 'TC-F5: missing arguments' => sub {

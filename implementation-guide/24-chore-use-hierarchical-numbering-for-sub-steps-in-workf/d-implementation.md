@@ -86,7 +86,7 @@ None - this is a pure documentation formatting change
 ### Example: cig-retrospective.md Step 2 (Verify Git Branch)
 
 **Before:**
-```markdown
+````markdown
 2. **Verify Git Branch**:
 
 Before proceeding with retrospective, verify you're on the correct task branch:
@@ -107,10 +107,10 @@ Before proceeding with retrospective, verify you're on the correct task branch:
    - Inform user they should be on task branch for retrospective
    - Suggest checking out correct branch: `git checkout <task-branch>`
    - Do not proceed with retrospective until on correct branch
-```
+````
 
 **After:**
-```markdown
+````markdown
 2. **Verify Git Branch**:
 
 Before proceeding with retrospective, verify you're on the correct task branch:
@@ -131,7 +131,7 @@ Before proceeding with retrospective, verify you're on the correct task branch:
    - Inform user they should be on task branch for retrospective
    - Suggest checking out correct branch: `git checkout <task-branch>`
    - Do not proceed with retrospective until on correct branch
-```
+````
 
 **Pattern:** Within Step N context, sub-steps numbered "1., 2., 3." become "N.1., N.2., N.3."
 

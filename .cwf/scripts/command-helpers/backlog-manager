@@ -331,7 +331,12 @@ sub cmd_add {
     push @metadata, { key => 'Identified in', value => $opts{'identified-in'}, lineno => undef }
         if defined $opts{'identified-in'};
 
-    my @body_lines = map { "$_\n" } split /\n/, $body, -1;
+    # `split /^/` keeps each line's terminator, so the `map { "$_\n" }` goes.
+    # Deleting it is NOT a no-op: it also APPENDED a terminator the final line
+    # may not have had, so restore that property explicitly rather than
+    # inheriting it from the split's old shape.
+    my @body_lines = split /^/, $body;
+    $body_lines[-1] .= "\n" if @body_lines && $body_lines[-1] !~ /\n\z/;
     trim_blank_lines(\@body_lines);
 
     my $new_entry = {

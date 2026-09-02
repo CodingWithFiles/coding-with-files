@@ -2,6 +2,286 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 266: own markdown fence and section scanning
+
+### Status: Complete (2026-09-02)
+### Impact: One fence walk (`fence_map`/`fence_unclosed`) and one section-scoping rule (`section_bounds`), ported from `cwf-markdown-reader::parse_headings` rather than re-derived. Twelve naive scans converged; the `**Status**` decoy defect is closed on reads **and** writes. Both `CWF::TaskState` writers now read-normalise and write through `atomic_write_text`, so CRLF and lone CR are smashed to LF on any write. 33 non-workflow files changed (+3320/−225); suite 1726 → 1782 tests; `cwf-manage validate` OK. **This task has a host-facing deployment surface** — the corrected fence rule reclassifies documents a host already has, and twelve of this repository's own were malformed and repaired. Cost: `cwf-manage validate` 0.798s → 1.036s (+30%), over the 20% advisory budget and argued rather than accepted.
+
+### What shipped
+- `CWF::MarkdownParser`: `fence_map` and `fence_unclosed` — fence char *and*
+  length, opening indent bounded `[ ]{0,3}`, tildes, `/a`, `\z` anchors,
+  unclosed-to-EOF as a distinguishable value. `section_bounds` returns a list and
+  only a list; `has_section` and `find_field_line_lines` compose onto it.
+- `CWF::TaskState`: `_read_normalised_for_write` / `_write_normalised` at both
+  writers, with `_replace_keeping_terminator` as the one home for the terminator
+  rule and the end-of-array splice as the named exception.
+- Line model: `docs/conventions/perl.md` gained the `split /^/` rule and its
+  discriminator; `PerlConventions` gained `line_model` (with a four-entry
+  `%LINE_MODEL_EXEMPT`, each reason stated) and `pod_wellformed`.
+- `base_path_checked` hosted in `CWF::Versioning`; `.gitattributes` added to both
+  mirrored artefact allowlists and applied as a `line-additive` row.
+- `t/markdown-fences.t` — the corpus-side detector, which states in its own
+  header that it cannot see an even-count mis-pairing.
+
+### The change made twelve live defects visible
+The convergence made the parser agree with CommonMark on an outer fence quoting a
+document that itself contains a fenced block — the inner closer closes the outer
+fence. Twelve task documents from tasks 4–142 had unreachable `**Status**` lines
+and would have dropped into `StatusAggregator`'s warning-suppressed 0%. Repaired
+by lengthening the outer delimiters. **Eleven of the twelve were mechanical; the
+twelfth needed a human**, because two bare delimiters were both openers and the
+pairing heuristic chose wrong — and the repair tool's byte-equality assertion is
+structurally blind to exactly that error.
+
+The task was chartered against a *latent* defect. No tracked file had a decoy
+status block. It shipped having fixed twelve live ones nobody knew about, found
+by the differential sweep rather than by review.
+
+### The code review was deferred twice, then discharged manually
+Both exec MAPs breached the review cap, so only the documentation half was
+reviewed automatically. At the owner's instruction the deferred half was reviewed
+by hand: 4034 lines split at the production/test boundary, two **sequential**
+five- and four-reviewer MAPs (sequential because the capture hook names its
+target from a run marker's phase, so concurrent MAPs collide and the monotonic
+gate silently refuses the second set). Nine reviewers, 71 findings, 11 confirmed,
+10 fixed in a second exec pass, 1 refuted by measurement, 1 deferred by owner
+decision.
+
+**Six of the ten fixed were one defect wearing six hats**: a check that passes
+without measuring anything. `qr/A/ && qr/B/` asserts only `B`; four subtests
+planned before `skip_all`; a comparison exiting 0 on an empty corpus; a died
+validator recorded as "0 violations"; a failed exec timed as a very fast run;
+three negatives discarding `rc`. **A seventh instance was written while fixing
+the sixth** and caught by the Pass 2 review; an eighth was written in the
+retrospective *about* the shape, caught before merge and recorded there.
+
+### One committed measurement was wrong
+Pass 1 recorded a library-level elapsed figure of 1.519s → 2.276s. It does not
+reproduce and it reverses: two Pass 2 runs agree within 8ms on before 2.220/2.222
+and after 1.562/1.554. A single unreplicated wall-clock sample had been committed
+as a directional finding. Recorded as a replication rather than a quiet edit.
+NFR1's headline +30% does replicate (Pass 2 median 1.050s).
+
+### BACKLOG
+Addressed: "`CWF::MarkdownParser` mis-parses nested fences — status extraction
+reads a decoy". Amended: the Very High permission-model entry gained a write-path
+section for `atomic_write_text`'s `0644` default, **plus an explicit correction**
+— the deferral rationale first written there was false, and a reviewer verified
+both halves are individually expressible today.
+
+### Retired Backlog Items
+#### `CWF::MarkdownParser` mis-parses nested fences — status extraction reads a decoy
+
+`.cwf/lib/CWF/MarkdownParser.pm` tracks fenced code blocks by **toggling on any line
+matching `/^```/`** (lines 33, 64). It tracks neither the fence character nor the fence
+length, so it does not implement CommonMark's rule that a closing fence must be at least
+as long as the opening one. A nested four-backtick block — a ```` ``` ```` example inside
+a ```` ```` ```` fence, which is a construct CwF's own docs use (e.g.
+`.cwf/docs/skills/cwf-agent-shared-rules.md:97-102`) — desynchronises the scan.
+
+**Measured, not inferred.** Against a fixture whose nested fence contains an *example*
+`## Status` / `**Status**: Decoy` block followed by the real `## Status` /
+`**Status**: Finished`:
+
+```
+has_section(## Status) = 1
+extract_field(Status)  = Decoy
+```
+
+It returns the value from inside the fenced example. `find_field_line` is the same scan,
+and it is used for **writes** as well as reads.
+
+**Why this matters beyond a parsing curiosity**: `CWF::TaskState` and
+`alignment-resolve` consume these functions, and `cwf-set-status` /
+`cwf-checkpoint-commit` depend on them to locate the `**Status**:` line in a wf file. A
+wf file that documents a status block inside a nested fence — exactly what a
+CWF-documenting-CWF repo writes — can therefore have its status read, or written, at the
+wrong line. No such file is known to exist today; the defect is latent, not observed in
+production, which is why this is filed rather than hot-fixed.
+
+**Also affected, same root cause**: the upstream `markdown-reader` script has the same
+bug in `parse_headings` (it tracks the fence *char* but not its *length*, closing on
+`\Q$fence\E{3,}`). Measured: it reports an in-fence `# Not A Heading` as a real heading.
+Tilde fences are handled correctly by that script and not at all by
+`CWF::MarkdownParser`.
+
+**Fix**: one shared fence scanner that records the opening fence's char *and* length and
+closes only on a same-char run of at least that length; also handle `~~~`. **Port it from
+`.cwf/scripts/command-helpers/cwf-markdown-reader`'s `parse_headings` — do not
+re-derive it.** That is the canonical copy as of Task 247: char *and* length, indent
+bounded at three spaces (`[ ]{0,3}`, not `\s{0,3}`), tildes, frontmatter skipped, `/a` on
+every pattern, `\z` anchors, and CRLF normalised at the single read choke point — and it
+is covered by `t/cwf-markdown-reader.t`.
+
+This entry previously named `security-review-classify:192-214` as the port source. That
+was right when written and is wrong now: it implements only the **length** half
+(backticks only, `^\s*` rather than indent ≤ 3, no char tracking, no tildes), so porting
+from it re-derives by hand everything Task 247 already wrote and tested. Its
+independence is deliberate — it is a verifier at a trust boundary — so it stays as it is
+and is *not* what this task converges.
+
+Use `/a` on the fence and heading patterns (under `PERL5OPT=-CDSLA` input is decoded
+text, so `\s` is Unicode-aware and a U+00A0 after a fence would close it) and anchor with
+`\z`, not `$`.
+
+**Task 247 deliberately does NOT do this.** Its design review measured why, and the
+measurements are the scope of this task:
+
+- **The fix is not a strict improvement — it is a behaviour change on 120 files.**
+  CommonMark opens a fence at indent ≤ 3; the current scanner only at column 0.
+  **120 tracked `.md` files** contain an indented fence, each a region currently parsed
+  as prose that a corrected scanner parses as code.
+- **Two consumers fail *quiet*, which is why this needs its own task.**
+  `alignment-resolve:229-244` pushes a doc onto `@skipped` when `has_section` is false —
+  so a convention doc with a newly-recognised fence before its `## Index Entry` silently
+  drops out of the alignment review set, and `has_section` cannot distinguish "no
+  section" from "unopenable" from "swallowed by a fence".
+  `CWF::Validate::Consistency.pm:148` / `CWF::TaskState.pm:331` return `Unknown`, feeding
+  the status read **and write** path.
+- **An unclosed-fence-to-EOF rule is hazardous here specifically.** `## Status` is the
+  last section of every wf file, so any dangling fence swallows it and `cwf-set-status`
+  reports "No **Status**: field found" for a file that works today. (Checked: no tracked
+  `.md` currently has an odd count of column-0 fence lines, so this is not live — but it
+  becomes reachable the moment indented fences start counting.)
+- **`find_field_line` returns `@all_lines` layer-less by contract.**
+  `alignment-resolve:351` comments that "decoding is the caller's job" and
+  `CWF::TaskState` writes that list back to disk. Byte-identity of `@all_lines` is part
+  of the signature; a shared scanner must not impose an encoding layer on that path.
+
+**Acceptance is the differential sweep, not a checkbox**: run old and new scanners over
+every tracked `.md`; diff (a) `extract_field` for `**Status**`/`**Task**`/`**Branch**`,
+(b) `has_section` for the index-entry regex, (c) the heading set. Classify every delta as
+intended-fix or regression before landing. Write the `Decoy` fixture as a **failing**
+test on `extract_field` first.
+
+**Scope note — twelve implementations, three rules.** Re-counted in Task 255; the earlier
+"seven scanners" undercounted because it counted *subs*, not *scans* — `TaskState.pm`
+alone carries six.
+
+| Rule | Sites | Count |
+|------|-------|-------|
+| Correct (char + length + tildes + indent ≤3 + CRLF + `/a`) | `cwf-markdown-reader::parse_headings` | 1 |
+| Length only, backticks only — **deliberate carve-out** | `security-review-classify:192-214` | 1 |
+| Naive `/^```/` toggle | see below | 9 |
+| No fence awareness at all | `CWF::ContextInheritance::Core.pm:40,79` (`extract_headers` / `calculate_boundaries`), copy-pasted into `context-inheritance-v2.0:89,116` and `v2.1:93,120` | 3 |
+
+The nine naive ones: `CWF::MarkdownParser::has_section` and `::find_field_line`;
+`CWF::Backlog.pm:133` `_build_fence_map`; `security-review-changeset::read_verdicts`; and
+**six inside `CWF::TaskState.pm`** — `_task_reference_key_scan`,
+`_task_reference_insert_point`, `_has_deferred_code_review`, and three separate loops in
+`_collect_review_states`.
+
+`security-review-classify` **stays separate** — it is a verifier at a trust boundary, where
+independent implementation is a feature. Record the reason beside it so the next
+consolidation pass does not "finish the job".
+
+**Also affected: the `**Reviewers launched**` roster** (Task 255). The field is read by
+`reviewers_launched_get` through `_task_reference_key_scan`, so a wf file carrying a
+nested four-backtick fence around a roster example can have that example read as the live
+roster — the same decoy shape as the `**Status**: Decoy` case measured above, now on the
+input to the review-anchor decision. Task 255 fixed the *plain* fenced-example case
+(`t/checkpoint-anchor.t` TC-C11); the nested case is this task's.
+
+### Where the commonality belongs — three layers, not one
+A single "shared scanner" is the wrong target. These are three questions that got
+conflated, and they consolidate differently.
+
+**Layer 1 — fence state. The right shape is already in the tree.**
+`CWF::Backlog::_build_fence_map(\@lines) → \@bool` — lines in, one boolean per line out.
+Domain-free, composable, and it works on **already-slurped** lines. Its own comment calls
+it *"single source of fence truth — never rebuild per-rule"*. Its **shape is correct and
+its rule is the naive one**: lift the shape out, give it `cwf-markdown-reader`'s rule.
+
+**Layer 2 — section scoping, and the root cause of the whole duplication.**
+`CWF::MarkdownParser` is the designated utility, but `has_section` and `find_field_line`
+both take a **path and open the file themselves**. Every `TaskState` scanner works on
+already-slurped lines *deliberately* — so the roster and the review states are judged from
+one read, and so `@all_lines` can be written back byte-identical. **A path-taking utility
+cannot be called by any of them.** The duplication is not carelessness; it is a utility
+whose interface excludes its most demanding callers. The fix is a lines-taking variant,
+not a new module.
+
+**Layer 3 — the duplicated review-record reader.** Split out as its own entry; see
+"Two independent readers of the same wf review record". It shares the fence symptom but is
+a different defect with a different fix.
+
+### Consolidating without a flag matrix
+- **Fence strictness must NOT be a flag.** In eight of the nine naive sites the naive rule
+  is simply a bug; making it selectable lets a caller opt back into the decoy defect, and
+  every future caller faces a choice it has no basis to make. One rule. The single
+  legitimate variant (`security-review-classify`) does not want a flag — it wants not to
+  consume the pipeline at all.
+- **The real variation is the per-line action, and that is an iterator, not configuration.**
+  Find first key in section; find in-section *and* out-of-section positions; find an insert
+  point; does a section exist; collect heading-scoped records; extract headings with levels.
+  Resolve fence state and section state once, yield `($index, $text, $state)`, let the
+  caller decide. All nine collapse into callers of one walk.
+- **Section scoping is composition, not a mode** — a `within($section_re)` filter over the
+  walk. Adding it as a flag is what starts the matrix.
+- **Three knobs survive, and two are entry points rather than flags:**
+  - `from_file($path)` / `from_lines(\@lines)` — two doors, one core. This is Layer 2.
+  - `newline => 'preserve' | 'normalise'` — load-bearing and easy to miss.
+    `cwf-markdown-reader` normalises CRLF at its read choke point; `find_field_line` is
+    layer-less by contract because `TaskState` writes its list back to disk. The
+    read-for-analysis and read-for-rewrite paths cannot share a default.
+  - `frontmatter => 'skip' | 'keep'` — small, real, and the two families genuinely differ.
+
+  Named values, not booleans: `newline => 'preserve'` says what you get, `raw => 1` does not.
+- ~~**One legitimate boolean, with a death date.** `legacy_fence => 1` exists so the
+  differential sweep above can run old and new over the same tree and diff them.~~
+  **SUPERSEDED by Task 266 (FR6/AC6).** The sweep runs old against new by extracting the
+  **baseline commit's** tree and comparing two whole runs, so no selector enters the
+  production tree at all — and Task 266 makes that a prohibition rather than a preference,
+  on the grounds that a fence-strictness flag lets a caller opt back into the defect and
+  forces every future caller to make a choice it has no basis for. The concern recorded
+  here — "a migration scaffold that ships permanently is how this entry gets written
+  again" — is met more strongly by never shipping one. Struck rather than deleted so the
+  reasoning survives; a later reader finding this clause would otherwise take it as
+  authority for adding the flag.
+
+The test matrix stays small because the axes are orthogonal: one thorough suite for the
+fence rule (nested fences, tildes, indent ≤3, CRLF, unclosed-to-EOF), and each caller tests
+its own per-line logic against fixed fence behaviour. No cross-product.
+
+**Per-scanner disposition:**
+
+| Site | Outcome |
+|------|---------|
+| 6 × `CWF::TaskState.pm` | callers of `from_lines(...)` + the per-line callback |
+| 2 × `CWF::MarkdownParser` | keep the signatures as thin wrappers; `from_file` delegates to `from_lines` |
+| `CWF::Backlog::_build_fence_map` | replaced by the lifted version — same shape, correct rule |
+| `security-review-changeset::read_verdicts` | Layer 3 — see the separate entry |
+| 3 × `ContextInheritance` (+ the two script copies) | gain fence awareness they never had; the copies stop being copies |
+| `security-review-classify` | **carved out**, unchanged, reason recorded beside it |
+
+### Independently corroborated (2026-08-29, Task 258 clustering)
+Task 258 clustered every Perl sub in the repository with HDBSCAN over
+all-MiniLM-L6-v2 embeddings, with no knowledge of this entry, and recovered two of the
+rows above as distinct high-ranking clusters:
+
+- **The `ContextInheritance` row.** `extract_headers` / `calculate_boundaries` clustered
+  with their `context-inheritance-v2.0` and `-v2.1` copies (11 units, 5 files, mean
+  cosine 0.712) — the same three-way copy this entry's table names, found from the
+  duplication side rather than the fence-rule side.
+- **The `TaskState` row.** `has_section` / `find_field_line` clustered with
+  `TaskState.pm`'s `review_complete`, `_task_reference_set`,
+  `_task_reference_key_scan` and `_task_reference_insert_point` (24 units, 3 files) —
+  i.e. the measurement agrees that the `MarkdownParser` pair and the `TaskState`
+  scanners are the same function, which is precisely the Layer 2 claim above.
+
+The `security-review-classify` carve-out did **not** cluster with them, which is the
+result the carve-out predicts. Recorded because the two analyses were independent: this
+entry was derived by reading the code, the clustering by embedding it, and they agree on
+the scope. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+The clustering also raised a *sibling* of this defect that this entry does not cover:
+`CWF::TaskState::status_percent` and `CWF::WorkflowFiles::status_to_percent` are the
+same lookup with divergent case handling — see the separate bugfix entry. Same file,
+different subject; do not fold it in here.
+
+<!-- Note: Implemented as a full convergence rather than a point fix: twelve scans onto one walk, plus section scoping as composition (owner override of b- FR4). The four ContextInheritance sites were split to a follow-up. -->
+
 ## Task 265: own the phase set task directory contract
 
 ### Status: Complete (2026-09-01)

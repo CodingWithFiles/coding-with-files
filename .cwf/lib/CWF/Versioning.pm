@@ -18,6 +18,7 @@ our @EXPORT_OK = qw(
     tag_at
     config_path
     is_subtask_num
+    base_path_checked
 );
 
 our $VERSION = '1.0.0';
@@ -71,6 +72,106 @@ sub wf_step_setting {
     $cfg //= read_config();
     my $val = $cfg->{wf_step_config}{$step}{$key};
     return defined $val ? $val : $default;
+}
+
+# The validated `directory-structure.base-path`, or nothing.
+#
+# ONE home for the ladder. It used to be a private sub inside
+# security-review-changeset — not `use`-able, so a second caller could only
+# copy it, which is the parallel-implementation defect this repo keeps paying
+# for. Hosted here because this module already owns read_config, already
+# exposes a config accessor of the same shape, and is already registered in
+# script-hashes.json. (Stated against the choice: config_path hardcodes
+# "$git_root/implementation-guide/cwf-project.json", so this puts base-path
+# validation in a module whose own path resolution ignores base-path. The
+# config file's location is not the task-doc tree's, but it is a fact.)
+#
+# Two other readings of this key exist and are DELIBERATELY unchanged:
+#   template-copier-v2.1 reads {directory_structure}{base_path} in snake_case,
+#     which never matches and falls through to 'implementation-guide' — a known
+#     latent bug whose fix changes where tasks are created, with its own blast
+#     radius and its own task;
+#   CWF::TaskPath::find_base_dir consults no config and probes for the tree,
+#     which answers a different question from "is this configured value safe to
+#     write into a git control file".
+#
+# `\A..\z` NOT `^..$` — `$` matches before a trailing newline, so `^..$` would
+# admit "docs-tree\n", a porous-anchor hole in a guard.
+#
+# THE MESSAGE IS SPLIT, and this is the one non-mechanical part of the move.
+# This sub owns the generic half — which key, the rejected value, the reason —
+# and the CALLER supplies its own consequence clause, because the consequences
+# are opposites: for security-review-changeset a rejected base-path means
+# task-doc markdown counts as production; for cwf-apply-artefacts it means the
+# .gitattributes entry is not written at all. One shared message would tell an
+# apply-artefacts user about production counting. The two halves are joined and
+# emitted HERE so "exactly one line, terminated" is structural rather than a
+# convention each caller has to remember.
+#
+# Returns the validated value, or an EMPTY LIST. A caller must check that and
+# not interpolate: with the ladder rejecting, "<base-path>/** text=auto eol=lf"
+# yields "/** text=auto eol=lf", and in .gitattributes a leading / anchors at the
+# repo root, so /** matches every file in the host repository.
+#
+# Args: $prefix      - program name for the diagnostic ($PROG in a script).
+#       $consequence - the caller's own consequence clause, appended to the
+#                      generic diagnostic. Required when a caller wants the
+#                      malformed case reported at all.
+#       $cfg         - optional pre-read config.
+sub base_path_checked {
+    my ($prefix, $consequence, $cfg) = @_;
+    $prefix //= 'CWF';
+
+    $cfg //= eval { read_config() };
+    return unless $cfg && ref $cfg eq 'HASH';
+
+    my $ds = $cfg->{'directory-structure'};
+    return unless ref $ds eq 'HASH';
+
+    my $bp = $ds->{'base-path'};
+    return unless defined $bp && !ref $bp;   # missing/JSON-null/non-scalar => silent
+    return if $bp eq '';                      # empty => silent fail-safe
+
+    # Present but rejected => name the reason. Absent and empty stay SILENT:
+    # that three-way split (silent / warned / accepted) is the behaviour, not
+    # an accident of where the returns landed.
+    my $bad;
+    if    ($bp !~ m{\A[A-Za-z0-9._/-]+\z})       { $bad = 'contains disallowed characters' }
+    elsif ($bp eq '.' || $bp eq './')            { $bad = 'resolves to the repo root' }
+    elsif ($bp =~ m{\A\./})                      { $bad = 'has a leading ./' }
+    elsif ($bp =~ m{/\z})                        { $bad = 'has a trailing /' }
+    elsif ($bp =~ m{//})                         { $bad = 'contains //' }
+    elsif ($bp =~ m{(?:\A|/)\.\.(?:/|\z)})       { $bad = 'contains ..' }
+    elsif ($bp =~ m{\A/})                        { $bad = 'is absolute' }
+    elsif ($bp eq '.cwf' || $bp =~ m{\A\.cwf/})  { $bad = 'names or is under .cwf' }
+
+    if (defined $bad) {
+        # SANITISE BEFORE ECHOING, and note WHICH branch this is: the value
+        # reaches here having just failed the character allowlist, so it may
+        # carry newlines, ANSI escapes, or text shaped like another line of
+        # this program's output. Both callers write to a STDERR blob that an
+        # agent parses for a confirmation line, so an embedded newline plus a
+        # forged line is a live injection path, not a theoretical one.
+        #
+        # The repo already holds this rule and applies it in both directions:
+        # alignment-resolve sanitises every filename-derived emitted value, and
+        # `.cwf/docs/skills/security-review.md`'s roster diagnostic names the
+        # field and the class and never echoes the line, "because this sink is
+        # read by an agent". The value is kept rather than dropped because it is
+        # what makes the diagnostic actionable — capped and stripped, not raw.
+        my $shown = $bp;
+        $shown =~ s/[\x00-\x1f\x7f]+/ /g;
+        $shown =~ s/\A\s+|\s+\z//g;
+        $shown = substr($shown, 0, 60) . '…' if length($shown) > 60;
+        $shown = '(empty after stripping control characters)' unless length $shown;
+
+        my $msg = "$prefix: warning: directory-structure.base-path '$shown' $bad";
+        $msg .= "; $consequence" if defined $consequence && length $consequence;
+        warn "$msg\n";
+        return;
+    }
+
+    return $bp;
 }
 
 # True iff $n is a hierarchical subtask number (one or more dotted segments,

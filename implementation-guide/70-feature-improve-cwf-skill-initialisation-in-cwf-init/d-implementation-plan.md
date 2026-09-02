@@ -31,7 +31,7 @@ Edit the existing "### 4. Update CLAUDE.md" section. Replace the current content
 
 With:
 
-```
+````
 ### 4. Update CLAUDE.md
 - Check for existing preamble (idempotency):
   `grep -q "CWF.*is installed" CLAUDE.md 2>/dev/null`
@@ -45,7 +45,7 @@ With:
   ```
 - Preserve all existing CLAUDE.md content after the preamble
 - Add CWF system integration hints, section extraction commands, and standard section names reference
-```
+````
 
 ### Step 2: Insert New Step 6 (Register Skill Permissions) for FR1
 
@@ -74,7 +74,7 @@ Change `### 7. Commit Init Output` to `### 8. Commit Init Output`.
 
 Replace the current step 7 content:
 
-```
+````
 - Stage all files created or modified by init:
   ```bash
   git add implementation-guide/ .gitignore
@@ -82,11 +82,11 @@ Replace the current step 7 content:
 - Also stage CLAUDE.md if it was modified in step 4
 - Offer to commit with message: "Initialise CWF project configuration"
 - Follow the project's commit conventions (see `docs/conventions/commit-messages.md` if present)
-```
+````
 
 With:
 
-```
+````
 - Stage all files created or modified by init:
   ```bash
   git add implementation-guide/ .gitignore CLAUDE.md .claude/settings.json
@@ -97,7 +97,7 @@ With:
   ```
 - Follow the project's commit conventions (see `docs/conventions/commit-messages.md` if present)
 - **Do not begin task work until this commit is made**
-```
+````
 
 ### Step 5: Update Success Criteria
 

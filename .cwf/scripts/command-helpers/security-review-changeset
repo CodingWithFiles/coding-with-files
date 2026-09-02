@@ -1123,6 +1123,14 @@ sub collect_prior_verdicts {
 
 # One wf file's per-lens records. Recognises both record shapes: `### <Lens>
 # Review` inside a plan block and top-level `## <Lens> Review` for exec.
+#
+# Unconverged, and its FAILURE DIRECTION is why: this reads verdicts at the same
+# trust boundary security-review-classify writes them at, so it fails toward not
+# trusting a verdict. Its line model is `readline` under the default $/ with
+# chomp -- NOT a `split /\n/` -- which means the PerlConventions `line_model`
+# row and the `git grep 'split /\n/'` check are both blind to it. See
+# `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`, which is
+# the only place that records the mechanism.
 sub read_verdicts {
     my ($path) = @_;
     open my $fh, '<:encoding(UTF-8)', $path or return ();
@@ -1491,32 +1499,15 @@ sub list_untracked_files {
 # (which key, the rejected value, that counting-as-production is the fallback).
 # ---------------------------------------------------------------------------
 sub doc_pathspec {
-    my $cfg = eval {
+    # The ladder now lives in CWF::Versioning::base_path_checked — one home,
+    # two callers. THIS call site keeps its own fail-safe consequence, because
+    # the other caller's is the reverse.
+    my $bp = eval {
         require CWF::Versioning;
-        CWF::Versioning::read_config();
+        CWF::Versioning::base_path_checked(
+            $PROG, 'task-doc markdown counts as production (not discounted)');
     };
-    return unless $cfg && ref $cfg eq 'HASH';
-    my $ds = $cfg->{'directory-structure'};
-    return unless ref $ds eq 'HASH';
-    my $bp = $ds->{'base-path'};
-    return unless defined $bp && !ref $bp;   # missing/JSON-null/non-scalar => silent
-    return if $bp eq '';                      # empty => silent fail-safe
-
-    # Present but rejected => name the reason, then fail toward counting.
-    my $bad;
-    if    ($bp !~ m{\A[A-Za-z0-9._/-]+\z})       { $bad = 'contains disallowed characters' }
-    elsif ($bp eq '.' || $bp eq './')            { $bad = 'resolves to the repo root' }
-    elsif ($bp =~ m{\A\./})                      { $bad = 'has a leading ./' }
-    elsif ($bp =~ m{/\z})                        { $bad = 'has a trailing /' }
-    elsif ($bp =~ m{//})                         { $bad = 'contains //' }
-    elsif ($bp =~ m{(?:\A|/)\.\.(?:/|\z)})       { $bad = 'contains ..' }
-    elsif ($bp =~ m{\A/})                        { $bad = 'is absolute' }
-    elsif ($bp eq '.cwf' || $bp =~ m{\A\.cwf/})  { $bad = 'names or is under .cwf' }
-    if (defined $bad) {
-        warn "$PROG: warning: directory-structure.base-path '$bp' $bad; "
-           . "task-doc markdown counts as production (not discounted)\n";
-        return;
-    }
+    return unless defined $bp && length $bp;
 
     return {
         exclude => ":(glob,exclude)$bp/**/*.md",

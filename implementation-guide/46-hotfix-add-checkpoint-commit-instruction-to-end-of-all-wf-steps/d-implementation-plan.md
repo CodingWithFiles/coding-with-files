@@ -88,7 +88,7 @@ Analyze the planning outcome and suggest the next step:
 ### After
 New Step 9 added before "Suggest Next Steps":
 
-```markdown
+````markdown
 9. **Create Checkpoint Commit**:
 
 After completing the planning phase, create a checkpoint commit to preserve progress:
@@ -108,7 +108,7 @@ See `.cig/docs/workflow/workflow-steps.md#planning` for detailed checkpoint comm
 
 10. **Suggest Next Steps with Reasoning**:
 ...
-```
+````
 
 **Improvements**:
 - Explicit checkpoint commit instruction after phase complete

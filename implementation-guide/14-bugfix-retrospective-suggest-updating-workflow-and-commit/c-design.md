@@ -216,7 +216,7 @@ Complete h-retrospective.md with:
 
 ### Step 8 Guidance Structure (Final Commit)
 
-```markdown
+````markdown
 ### Step 8: Prepare Final Commit and Suggest Next Steps
 
 1. **Stage all files**:
@@ -240,7 +240,7 @@ Complete h-retrospective.md with:
    git checkout main
    git merge --ff-only <task-branch>
    ```
-```
+````
 
 ### Integration with Task 13 Workflow Pattern
 

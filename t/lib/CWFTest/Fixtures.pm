@@ -2,10 +2,12 @@ package CWFTest::Fixtures;
 #
 # CWFTest::Fixtures - Shared test helpers for the CWF Perl test suite
 #
-# Provides three helpers used across multiple test tiers:
-#   create_task_dir  - build a v2.1 task directory with workflow files
-#   create_git_repo  - initialise a minimal git repo for Tier C tests
-#   create_config    - write a minimal cwf-project.json
+# Provides shared helpers used across multiple test tiers:
+#   create_task_dir       - build a v2.1 task directory with workflow files
+#   create_git_repo       - initialise a minimal git repo for Tier C tests
+#   create_config         - write a minimal cwf-project.json
+#   create_templates_tree - build a template pool plus per-type symlink sets
+#   create_fence_fixtures - build the markdown fence corpus (byte-exact)
 #
 
 use strict;
@@ -19,7 +21,7 @@ use lib File::Spec->catdir(
 use CWF::WorkflowFiles::V21;
 
 our @EXPORT_OK = qw(create_task_dir create_git_repo create_config
-                    create_templates_tree);
+                    create_templates_tree create_fence_fixtures);
 
 # The per-type file list is DELEGATED to CWF::WorkflowFiles::V21, not mirrored
 # here. This module used to hold its own %V21_FILES copy, whose own header
@@ -179,6 +181,177 @@ sub create_config {
 END_JSON
     close $fh;
     return $path;
+}
+
+# create_fence_fixtures($dir)
+#
+# Writes the markdown fence corpus into $dir, one file per rule-difference
+# category, and returns a hashref of { name => path }.
+#
+# Every fixture carries a `##` heading INSIDE its fence and another OUTSIDE it.
+# That is not decoration: the fence rule is observable to the oracle
+# (cwf-markdown-reader) only as which headings it omits, so a fixture with no
+# heading inside the fence cannot demonstrate anything the oracle can see.
+#
+# Bytes are written through a ':raw' handle and every terminator is spelled out,
+# because four of the categories - CRLF, lone CR, no-final-newline and BOM - are
+# *byte* properties that a committed t/fixtures/ tree could not carry: git
+# normalisation and editors both rewrite them. (69 of 86 t/*.t already build
+# their inputs in a File::Temp dir for the same reason.)
+sub create_fence_fixtures {
+    my ($dir) = @_;
+    make_path($dir);
+
+    # Bodies are written as LF-terminated line lists; the terminator variants
+    # below re-join the same list with different bytes, so a CRLF fixture and
+    # its LF twin differ in nothing else.
+    my @plain = (
+        '# Fixture',
+        '',
+        '```',
+        '## Fenced Heading',
+        '```',
+        '',
+        '## Live Heading',
+        'body',
+    );
+
+    my %body = (
+        # The whole corpus baseline, and the case whose absence let an earlier
+        # ':crlf' design measure as correct.
+        'plain-lf'  => join("\n", @plain) . "\n",
+        'crlf'      => join("\r\n", @plain) . "\r\n",
+        'lone-cr'   => join("\r", @plain) . "\r",
+        # A final line with no terminator at all: normalisation must not add one.
+        'no-final-newline' => join("\n", @plain),
+        'empty'     => '',
+
+        # A four-backtick block whose interior contains a three-backtick run.
+        # The inner run is NOT a closer - a closer must be at least as long as
+        # its opener - so the `## Nested Heading` is fenced.
+        'nested' => join("\n",
+            '# Fixture',
+            '',
+            '````',
+            '```',
+            '## Nested Heading',
+            '```',
+            '````',
+            '',
+            '## Live Heading',
+        ) . "\n",
+
+        # Tilde fences are invisible to a /^```/ toggle, which is the widening
+        # Backlog.pm's private map does not have.
+        'tilde' => join("\n",
+            '# Fixture',
+            '',
+            '~~~',
+            '## Fenced Heading',
+            '~~~',
+            '',
+            '## Live Heading',
+        ) . "\n",
+
+        # Up to three leading spaces still opens a fence...
+        'indent3' => join("\n",
+            '# Fixture',
+            '',
+            '   ```',
+            '   ## Fenced Heading',
+            '   ```',
+            '',
+            '## Live Heading',
+        ) . "\n",
+
+        # ...four is an indented code block, not a fence, so the run of
+        # backticks opens nothing and the heading beneath it stays live.
+        'indent4' => join("\n",
+            '# Fixture',
+            '',
+            '    ```',
+            '',
+            '## Live Heading',
+        ) . "\n",
+
+        # A backtick fence's info string may not itself contain a backtick.
+        'info-string' => join("\n",
+            '# Fixture',
+            '',
+            '```perl',
+            '## Fenced Heading',
+            '```',
+            '',
+            '## Live Heading',
+        ) . "\n",
+
+        # Opened and never closed: everything after it is fenced to EOF, and
+        # fence_map reports $unclosed.
+        'unclosed' => join("\n",
+            '# Fixture',
+            '',
+            '```',
+            '## Fenced Heading',
+            '',
+            '## Also Fenced',
+        ) . "\n",
+
+        # Leading UTF-8 BOM. Three bytes, not a character: the file has no
+        # `use utf8`, so this string is already the byte sequence.
+        'bom' => "\xEF\xBB\xBF" . join("\n", @plain) . "\n",
+
+        # A fence-like line inside YAML frontmatter. The oracle classifies
+        # nothing above the frontmatter boundary, so this fixture is an
+        # EXPECTED DIVERGENCE rather than a conformance case.
+        'frontmatter' => join("\n",
+            '---',
+            'title: x',
+            '```',
+            '---',
+            '',
+            '```',
+            '## Fenced Heading',
+            '```',
+            '',
+            '## Live Heading',
+        ) . "\n",
+
+        # The Task 247 decoy: an example ## Status block inside a NESTED fence,
+        # followed by the real one. The inner ``` run is not a closer for a
+        # ```` opener, so under the correct rule everything down to the ````
+        # is fenced. A /^```/ toggle flips ON at ````markdown and OFF at the
+        # inner run, leaves the fence one line early, and reads `Decoy`.
+        #
+        # The count of inner fence-like lines before the decoy status is ODD on
+        # purpose: an even count leaves the toggle's parity accidentally
+        # correct, and a fixture the broken rule happens to answer right proves
+        # nothing.
+        'decoy' => join("\n",
+            '# Fixture',
+            '**Task**: 247 (feature)',
+            '',
+            '## Example',
+            '````markdown',
+            '```',
+            '## Status',
+            '**Status**: Decoy',
+            '````',
+            '',
+            '## Status',
+            '**Status**: Finished',
+        ) . "\n",
+    );
+
+    my %path;
+    for my $name (sort keys %body) {
+        my $p = "$dir/$name.md";
+        open my $fh, '>', $p or die "Cannot create $p: $!";
+        binmode $fh, ':raw';
+        print $fh $body{$name} or die "Cannot write $p: $!";
+        close $fh              or die "Cannot write $p: $!";
+        $path{$name} = $p;
+    }
+    return \%path;
 }
 
 1;

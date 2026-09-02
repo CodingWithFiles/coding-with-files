@@ -54,15 +54,15 @@ Each is a deliberate fork point.
 
 The pristine parser tracked the fence *character* but not its *length*, so a
 three-backtick run closed a four-backtick fence and every heading in the nested
-example leaked out as a real heading. The fork tracks char **and** length: a fence
-closes only on a run of the same character, at least as long as the opener, with
-nothing else on the line. Tilde fences are handled the same way, and an unclosed
-fence runs to end of file.
+example leaked out as a real heading. **The rule this fork adopted is stated once,
+in [The fence-rule roster](#the-fence-rule-roster)** — enumerating it a second
+time here would make this hash-registered doc a rival source of truth, which is
+the same reasoning that deleted `Backlog.pm`'s private copy.
 
-Fence and heading patterns carry `/a` and anchor with `\z` rather than `$`. Without
-`/a`, `\s` is Unicode-aware on decoded input, so a fence line padded with U+00A0
-would close a block CommonMark says stays open. Indentation is `[ ]{0,3}`, not
-`\s{0,3}`: four spaces is an indented code block, and a tab is not three spaces.
+What is specific to *this* helper: fence and heading patterns carry `/a` and
+anchor with `\z` rather than `$`. Without `/a`, `\s` is Unicode-aware on decoded
+input, so a fence line padded with U+00A0 would close a block CommonMark says
+stays open.
 
 `parse_headings` now skips a leading YAML frontmatter block, so a `#` comment
 inside frontmatter is not a heading.
@@ -330,15 +330,35 @@ security disposition, and may be left unregistered when it is purely descriptive
 
 ## Two things nothing else records
 
-### The fence rule is triplicated
+### The fence-rule roster
 
-Three copies of "which lines are inside a fence" now exist:
+**This section is the roster.** Every in-tree answer to "which lines are inside a
+fence" is listed here with its disposition, and the in-code annotations at each
+site are one-line pointers back to this heading rather than restatements of the
+rule.
 
-| Copy | Status |
-|---|---|
-| `.cwf/scripts/command-helpers/cwf-markdown-reader` | **canonical** — char + length + indent ≤ 3 + tildes + `/a` |
-| `.cwf/scripts/command-helpers/security-review-classify` | deliberately independent, and stays so |
-| `.cwf/lib/CWF/MarkdownParser.pm` | known-wrong; converged by the filed backlog bugfix |
+The roster has **two axes**, because Task 266 converged two rules rather than one:
+the **fence** rule, and **section scoping** — "where does this `##` section start
+and end". They are separate questions and a site can be dispositioned differently
+on each.
+
+| Site | Fence rule | Section scoping |
+|---|---|---|
+| `.cwf/lib/CWF/MarkdownParser.pm` | **converged home** — `fence_map`; char + length + indent ≤ 3 + tildes + `/a`, both delimiters inside | **converged home** — `section_bounds` |
+| `.cwf/scripts/command-helpers/cwf-markdown-reader` | **unchanged, with reason** — the oracle | n/a — reports headings, not section bounds |
+| `.cwf/lib/CWF/Validate/SectionRefs.pm` | **converged** — `_blank_fenced_lines` donated its body and became a caller | n/a |
+| `.cwf/lib/CWF/Backlog.pm` | **converged** — private `_build_fence_map` deleted | n/a |
+| `.cwf/lib/CWF/TaskState.pm` | **converged** — six loops, one map each (three of them share one) | via `find_field_line_lines` |
+| `.cwf/lib/CWF/Common.pm` (`md_section`) | **unchanged by delegation** — shells out to the reader | **unchanged, with reason** (below) |
+| `.cwf/scripts/command-helpers/security-review-classify` | **unchanged, with reason** — deliberately independent | n/a |
+| `.cwf/scripts/command-helpers/security-review-changeset` (`read_verdicts`) | **unchanged, with reason** (below) | n/a |
+| `.cwf/lib/CWF/ContextInheritance/Core.pm` and the two script copies | **out of scope** — they have *no* fence rule rather than a wrong one; split to a follow-up | n/a |
+
+`cwf-markdown-reader` stays unconverged because it is the **oracle**: the
+conformance test compares `fence_map`'s answer against this helper's heading set,
+and an oracle that shared an implementation with its subject would check nothing.
+Its rule and `fence_map`'s are deliberately identical in behaviour and
+deliberately separate in code.
 
 `security-review-classify`'s copy is a **carve-out, not drift**. It sits at a trust
 boundary, classifying subagent output, and a verifier that shares an implementation
@@ -346,10 +366,42 @@ with the thing it verifies stops being independent evidence. It covers only the
 length half (backticks only, `^\s*`, no char tracking) and that is acceptable for
 its input.
 
-`CWF::MarkdownParser`'s copy is the naive `if (/^```/) { toggle }` and mis-parses
-nested fences — measurably, it reads a decoy `**Status**:` out of a fenced example.
-That is a live defect with a blast radius of about 120 tracked `.md` files, filed
-as its own backlog bugfix precisely so it does not ride along here.
+`security-review-changeset::read_verdicts` is unchanged, and **its failure
+direction and its mechanism both matter**. It reads verdicts at the same trust
+boundary, so it fails toward *not* trusting a verdict. Its line model is
+`open '<:encoding(UTF-8)'` plus `while (my $line = <$fh>)` under the default `$/`
+with `chomp` — a **`readline`** model, not a `split /\n/`. Both enforcement paths
+Task 266 built are split-keyed (the `PerlConventions` `line_model` row, and the
+`git grep 'split /\n/'` check), so a `readline`-based model at the verdict trust
+boundary is invisible to the row *and* to the row's own test. This row is the only
+place that records it.
+
+`CWF::Common::md_section` answers "where does this section end" too, so it is on
+the section-scoping axis as well. Its own comment objects to re-deriving section
+boundaries by scanning `/^## /` on the grounds that doing so "would be
+fence-unaware — a second markdown parser". **That objection is satisfied, not
+superseded**: `section_bounds` takes the fence map as an argument and cannot run
+without one, so the property the comment protects holds by construction. They stay
+separate because `md_section`'s **subprocess boundary is load-bearing** — its
+correctness comes from using the same rule the citation *fetch* uses. Collapsing
+them would either put a subprocess on the write path or break that guarantee.
+
+**The rule, stated once, here.** A fenced block opens on a run of three or more
+backticks or tildes indented by at most three spaces, and closes on a run of the
+same character at least as long as the opener with nothing but whitespace after
+it. Four spaces is an indented code block, not a fence. A backtick fence's info
+string may not contain a backtick; a tilde fence's may. **Both delimiters count as
+inside the fence.** The prose that used to enumerate these rules separately
+elsewhere in this document has been folded in here, because a hash-registered doc
+restating the rule is a rival source of truth on exactly the reasoning already
+applied to `Backlog.pm`'s deleted private copy.
+
+The defect that produced this convergence: `CWF::MarkdownParser`'s copy was the
+naive `if (/^```/) { toggle }`, which reads a decoy `**Status**:` out of a nested
+fenced example. Fixing it also surfaced twelve historical workflow documents whose
+fences were genuinely malformed — an outer ``` block quoting a document that
+itself contained a ```lang block — whose `**Status**` lines had silently become
+unreachable under the correct rule.
 
 ### The derived `Bash(...:*)` allowlist entry is a decision
 

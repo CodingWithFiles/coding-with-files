@@ -358,8 +358,8 @@ subtest 'TC-20b: the healthy path is unchanged' => sub {
 # file-content read chosen by whoever planted the link. Git carries symlinks, so
 # it does not need local write access — a cloned CwF-using repo can ship one.
 subtest 'TC-20c: a symlinked phase name is classified, never followed' => sub {
-    plan tests => 4;
-
+    # Plan after the symlink probe: `plan tests` before `plan skip_all` croaks
+    # "You tried to plan twice", so the intended skip would fail the suite.
     my ($root, $base, $parent) = make_tree(num => 1, type => 'feature', slug => 'parent');
     my $child = "$parent/1.1-chore-child";
     make_path($child);
@@ -381,6 +381,7 @@ subtest 'TC-20c: a symlinked phase name is classified, never followed' => sub {
     unlink $planted or die "cannot remove the real phase file: $!";
     symlink($secret, $planted)
         or plan skip_all => 'filesystem does not support symlinks';
+    plan tests => 4;
 
     my ($status, $out) = run_cmd(
         cwd  => $root,
@@ -473,8 +474,7 @@ subtest 'TC-20d: a heading cannot inject structure into the JSON map' => sub {
 # not its sibling is not a fix; that is the finding that produced Pass 2.
 subtest 'TC-20e: the v2.0 backend classifies symlinks and encodes its JSON'
     => sub {
-    plan tests => 5;
-
+    # Plan after the symlink probe -- see TC-20c above.
     my $root = tempdir(CLEANUP => 1);
     my $base = "$root/implementation-guide";
     my $parent = "$base/1-feature-parent";
@@ -510,6 +510,7 @@ subtest 'TC-20e: the v2.0 backend classifies symlinks and encodes its JSON'
     unlink "$parent/b-requirements.md" or die $!;
     symlink($secret, "$parent/b-requirements.md")
         or plan skip_all => 'filesystem does not support symlinks';
+    plan tests => 5;
 
     run_ok(cwd => $root, argv => ['git', 'init', '-q']);
 

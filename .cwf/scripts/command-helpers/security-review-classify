@@ -195,6 +195,12 @@ sub classify_text {
     # closes with a line of at least as many backticks (and nothing else). This
     # length rule means a shorter nested fence inside the block does not close it
     # early.
+    #
+    # DELIBERATELY INDEPENDENT of CWF::MarkdownParser::fence_map, and of the
+    # `split /^/` line model with it. This is a verifier at a trust boundary, and
+    # a verifier that shares an implementation with the thing it verifies stops
+    # being independent evidence. See
+    # `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
     my @valid_states;
     my @lines = split /\n/, $input, -1;
     my $in_block   = 0;

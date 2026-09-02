@@ -27,6 +27,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use CWF::Common qw(generate_slug find_git_root);
 use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::MarkdownParser qw(fence_map);
 use CWF::WorkflowFiles qw(load_config);
 
 our @EXPORT_OK = qw(
@@ -125,26 +126,15 @@ sub _read_file_with_global_checks {
 #==============================================================================
 # Fence-state map (shared across parsers, serialiser, validators)
 #==============================================================================
-
-# Returns an arrayref of booleans, one per input line: true when the line is
-# inside a fenced code block. A line containing exactly `^```` toggles the
-# fence and is itself considered "in fence" (delimiter lines are not editable
-# content). Single source of fence truth — never rebuild per-rule.
-sub _build_fence_map {
-    my ($lines) = @_;
-    my @map;
-    my $in = 0;
-    for my $line (@$lines) {
-        if ($line =~ /^```/) {
-            push @map, 1;
-            $in = !$in;
-        }
-        else {
-            push @map, $in ? 1 : 0;
-        }
-    }
-    return \@map;
-}
+#
+# The map comes from `CWF::MarkdownParser::fence_map` — this module's private
+# `_build_fence_map` was deleted, not wrapped. Its delimiter treatment (opener
+# and closer both inside the fence) matched; its rule WIDTH did not: it saw only
+# /^```/ at column 0, so no tilde fence, no 0-3 space indent, no closer-length
+# match and no info-string rule. That map feeds the serialiser as well as the
+# parsers, so the widening is a round-trip question over BACKLOG.md.
+#
+# See `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
 
 #==============================================================================
 # Tree parser: heading-based tree, no `---` separators
@@ -196,7 +186,7 @@ sub _parse_path {
     # validator can reuse them (avoids a second serialise + tokenise + fence
     # rebuild per validate call).
     $tree->{_source_lines} = $lines;
-    $tree->{_source_fence} = _build_fence_map($lines);
+    $tree->{_source_fence} = scalar fence_map($lines);
     return ($tree, $global_errors);
 }
 
@@ -223,7 +213,7 @@ sub _check_heading_control {
 
 sub _parse_tree {
     my ($lines, $kind) = @_;
-    my $fence = _build_fence_map($lines);
+    my $fence = scalar fence_map($lines);
     my $tree  = { intro => [], entries => [] };
     my @errs;
 
@@ -540,7 +530,7 @@ sub _file_lines_and_fence {
         if $tree->{_source_lines} && $tree->{_source_fence};
     my @lines = (serialize_tree($tree) =~ /[^\n]*\n?/g);
     pop @lines while @lines && $lines[-1] eq '';
-    return (\@lines, _build_fence_map(\@lines));
+    return (\@lines, scalar fence_map(\@lines));
 }
 
 sub _check_required_keys {

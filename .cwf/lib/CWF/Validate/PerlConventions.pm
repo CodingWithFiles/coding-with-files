@@ -43,6 +43,7 @@ use utf8;
 use Exporter 'import';
 use File::Find ();
 use File::Spec;
+use Pod::Checker ();
 
 our @EXPORT_OK = qw(validate);
 
@@ -82,10 +83,46 @@ our %PHASE_SET_EXEMPT = map { $_ => 1 } (
     '.cwf/lib/CWF/WorkflowFiles/V20.pm',
 );
 
-# The owner of the phase-set/task-directory pair, and the two producers beneath
-# it. These files are where the derivations legitimately live, so the rules
-# below must not fire on them: a rule that flags its own implementation is a
-# rule everybody learns to ignore.
+# Sites where `split /\n/` is CORRECT, each with its reason. Same idiom and
+# same reasoning as @GRANDFATHERED: hard-coded, so adding one is a source edit
+# visible in review.
+#
+# This header used to read "on file contents", which three of the four entries
+# below contradict -- they split command output. The source of the bytes was
+# never what the list turned on; the DISCRIMINATOR below is.
+#
+# The rule cannot see intent, and that is the point of the list rather than a
+# defect in it: a genuinely new command-output split is EXPECTED to be added
+# here with its reason. Visible, cheap, and reviewable.
+#
+# The discriminator (docs/conventions/perl.md): a split owes the file's line
+# model when its output is written back, or when positions in it are reported
+# as `line N`. It owes nothing when it classifies and discards, because no
+# terminator survives into the answer. Every entry below is the second kind.
+our %LINE_MODEL_EXEMPT = map { $_ => 1 } (
+    # The verdict verifier at a trust boundary. Its patterns already tolerate a
+    # retained terminator, so converting it would be behaviour-neutral — which
+    # is the argument AGAINST: it costs a hash refresh and a re-review of a
+    # security-critical parser to buy nothing.
+    '.cwf/scripts/command-helpers/security-review-classify',
+    # `git worktree list` output; governed by docs/conventions/git-path-output.md.
+    '.cwf/lib/CWF/TaskContextInference.pm',
+    # git command output, same governance.
+    '.cwf/scripts/command-helpers/security-review-changeset',
+    # A plan DOCUMENT's text, not git output -- `read_deletes` splits the plan
+    # file's contents scanning for the `- **Deletes**:` line. It is exempt
+    # under the same discriminator (it classifies and discards, so no
+    # terminator reaches the answer) but for a different reason from the two
+    # above, and it is the reason a later reviewer re-checks the entry against.
+    '.cwf/scripts/command-helpers/plan-mechanical-check',
+);
+
+# The owner of the phase-set/task-directory pair (TaskLayout), the phase-set
+# producer family beneath it (WorkflowFiles and its V20/V21 backends), and the
+# task-directory producer (TaskPath) -- five files, two families. These are
+# where the derivations legitimately live, so the rules below must not fire on
+# them: a rule that flags its own implementation is a rule everybody learns to
+# ignore.
 our %PHASE_SET_OWNER = map { $_ => 1 } (
     '.cwf/lib/CWF/TaskLayout.pm',
     '.cwf/lib/CWF/WorkflowFiles.pm',
@@ -188,6 +225,30 @@ our @PHASE_SET_RULES = (
         expected => 'a scalar-context call',
         fix      => sub {
             "Assign state_done/state_achievable to a scalar in $_[0] — they answer undef when there is nothing to measure, and undef in list context is a one-element list containing undef, which is TRUE (see CWF::TaskState's contract under state_done)."
+        },
+    },
+
+    # ROW 5 (Task 266) — one line model: `split /^/`, not `split /\n/`.
+    #
+    # `split /\n/` drops the terminator, so the reassembly has to invent one —
+    # and the two halves drift. Measured instances: a CRLF source left a stray
+    # \r that a `[ \t]*\z` fence closer could not match, so a validator blanked
+    # every line from the opening fence to EOF; and a half-converted rejoin in
+    # cwf-apply-artefacts DOUBLED every newline in a file it writes back to the
+    # user's CLAUDE.md. `split /^/` is terminator-preserving and is the same
+    # list `readline` produces, which is why there are two line producers in
+    # this codebase rather than three.
+    #
+    # The rule is deliberately NOT a blanket ban — see %LINE_MODEL_EXEMPT for
+    # the discriminator and the sites it exempts.
+    {
+        field   => 'line_model',
+        pattern => qr/\bsplit\s*\(?\s*(?:m?\/|qr\/)\\n\//,
+        exempt  => sub { $LINE_MODEL_EXEMPT{ $_[0] } },
+        actual   => 'a split on a bare newline',
+        expected => 'split /^/, or an entry in %LINE_MODEL_EXEMPT',
+        fix      => sub {
+            "Use `split /^/` in $_[0] — it preserves each line's terminator, so the reassembly is `join ''` and there is nothing to re-invent. If this split CLASSIFIES AND DISCARDS (command output, a token scan) it owes nothing to the file's line model: add it to %LINE_MODEL_EXEMPT in this file with its reason (see docs/conventions/perl.md)."
         },
     },
 
@@ -298,6 +359,32 @@ sub _check_file {
         );
     }
 
+    # POD well-formedness. Carried as a standing check here rather than as a
+    # one-off command in a task's validation step, which is what makes it a
+    # gate instead of a moment: Test::Pod is not installed and this project is
+    # core-modules-only, so the obvious tool is the one the constraint forbids.
+    # Pod::Checker is core.
+    #
+    # num_errors() returns -1 for a file with NO POD, which is not a failure —
+    # most files here have none. Only a positive count is a violation.
+    {
+        my $report = '';
+        if (open my $sink, '>', \$report) {
+            my $checker = Pod::Checker->new(-warnings => 0);
+            eval { $checker->parse_from_file($abs, $sink); 1 };
+            close $sink;
+            my $errs = $checker->num_errors;
+            if (defined $errs && $errs > 0) {
+                $report =~ s/\s+\z//;
+                push @$violations, _violation(
+                    $rel, 'pod_wellformed',
+                    "$errs podchecker error(s)", 'POD that podchecker accepts',
+                    "Fix the POD in $rel — podchecker reports: $report",
+                );
+            }
+        }
+    }
+
     return unless $is_script;
 
     # Shebang: every Perl script in scan roots uses '#!/usr/bin/env perl'.
@@ -347,7 +434,14 @@ sub _strip_pod_and_comments {
     $src =~ s/^=\w+.*?^=cut\s*$//msg;
 
     my @out;
-    my @lines = split /\n/, $src, -1;
+    # `split /^/` keeps each line's terminator, so the blanking sentinel and
+    # the rejoin both change with it. All three are one conversion: a blanked
+    # line must still carry its "\n" or the join glues it to its neighbour, and
+    # $code is matched ^-anchored below — so a glued line makes a rule stop
+    # matching, or start, against text that no longer has the line structure it
+    # was written for. (This module reports no line numbers; the hazard here is
+    # the violation SET changing, not a shifted "line N".)
+    my @lines = split /^/, $src;
     for my $i (0 .. $#lines) {
         my $ln = $lines[$i];
         if ($i == 0 && $ln =~ /\A\#!/) {
@@ -358,10 +452,10 @@ sub _strip_pod_and_comments {
         # then '#'. Inline trailing comments after code are left in place to
         # avoid mangling regex literals like qr/#/, which are rare in our
         # scripts but possible.
-        $ln = '' if $ln =~ /\A\s*\#/;
+        $ln = "\n" if $ln =~ /\A\s*\#/;
         push @out, $ln;
     }
-    return join "\n", @out;
+    return join '', @out;
 }
 
 # Find captured git invocations of path-emitting subcommands. Returns the

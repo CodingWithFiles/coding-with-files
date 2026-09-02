@@ -94,7 +94,7 @@ allowed-tools: Read, Write, Edit, Bash(.cig/scripts/command-helpers/hierarchy-re
 **Location**: After "### Step 1: Resolve Task Directory" section in each workflow command
 
 **Text to Insert**:
-```markdown
+````markdown
 ### Step 1.5: Verify Git Branch
 Check if user is on the correct git branch for this task:
 - Extract expected branch name from task's a-plan.md Task Reference section
@@ -127,7 +127,7 @@ Check if user is on the correct git branch for this task:
 
      Continuing with workflow on current branch...
      ```
-```
+````
 
 **Applied to**: All 8 workflow command files after their respective Step 1 sections
 

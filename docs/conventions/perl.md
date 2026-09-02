@@ -29,6 +29,20 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   (installed automatically by CWF via `cwf-claude-settings-merge`), or your
   shell's startup file for invocations outside a Claude Code tool call.
 
+- **Line model**: one producer, `split /^/` (or `readline`, which yields the
+  same list). Not `split /\n/`.
+
+  A split **owes the file's line model** when its output is **written back**, or
+  when **positions in it are reported** (`line N`). Those must preserve
+  terminators, and **both the split and its reassembly are part of the
+  conversion** — a `split /^/` left with a `join "\n"` beside it doubles every
+  newline, and a blanking sentinel of `''` glues its neighbours together.
+
+  A split **owes nothing** when it **classifies and discards** — extracting a
+  token, deciding a boolean, matching a pattern — because no terminator survives
+  into the answer. Command output is the usual case (see
+  `docs/conventions/git-path-output.md`).
+
 The `-CDSLA` flags decode `STDIN`, `STDOUT`, `STDERR`, the default
 I/O layer, and `@ARGV` as UTF-8. The `A` flag matters: it is what allows a
 Perl script to read non-ASCII bytes from `@ARGV` correctly (the failure mode
@@ -64,6 +78,14 @@ commit. The check walks `.cwf/scripts/` and `.cwf/lib/CWF/` and asserts:
 - `use utf8;` is declared in every Perl file (unconditional).
 - Every Perl script's shebang is `#!/usr/bin/env perl`. Any hardcoded
   `-C` form is rejected.
+- No `split /\n/` on file contents. Exempt sites live in
+  `%CWF::Validate::PerlConventions::LINE_MODEL_EXEMPT`, each with its reason —
+  the rule cannot see intent, so a genuinely new classify-and-discard split is
+  *expected* to be added there rather than to defeat the rule. Same hard-coded
+  idiom as `@GRANDFATHERED`: extending it is a source edit, visible in review.
+- POD is well-formed, checked with core `Pod::Checker`. (`Test::Pod` is not
+  installed and this project is core-modules-only, so the obvious tool is the
+  one the constraint forbids.) A file with no POD at all is not a failure.
 
 Grandfathered exceptions live in
 `@CWF::Validate::PerlConventions::GRANDFATHERED` — a hard-coded list that

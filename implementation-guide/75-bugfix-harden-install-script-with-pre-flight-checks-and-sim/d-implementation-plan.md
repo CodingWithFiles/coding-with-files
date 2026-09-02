@@ -36,7 +36,7 @@ bootstrap update in `INSTALL.md`. Plus security hash update for `install.bash`.
 - [ ] Replace the `### Quick Install (Any Git Host)` section (lines 54-65):
 
   **Before**:
-  ```
+  ````
   ### Quick Install (Any Git Host)
 
   ```bash
@@ -47,10 +47,10 @@ bootstrap update in `INSTALL.md`. Plus security hash update for `install.bash`.
   ```
 
   This fetches only the install script (~few KB) via sparse checkout, then runs it. Works with any git host (GitHub, GitLab, Gitea, etc.).
-  ```
+  ````
 
   **After**:
-  ```
+  ````
   ### Quick Install
 
   **GitHub**:
@@ -62,7 +62,7 @@ bootstrap update in `INSTALL.md`. Plus security hash update for `install.bash`.
   ```bash
   git archive --remote=<cwf-repo-url> HEAD scripts/install.bash | tar -xO | bash
   ```
-  ```
+  ````
 
 ### Step 3: Update INSTALL.md bootstrap block
 - [ ] Replace the `### Any Git Host (Sparse Checkout)` section (lines 9-18) with a
@@ -70,7 +70,7 @@ bootstrap update in `INSTALL.md`. Plus security hash update for `install.bash`.
   section to `### GitHub`:
 
   **Before** (lines 9-24):
-  ```
+  ````
   ### Any Git Host (Sparse Checkout)
 
   Works with any git host — GitHub, GitLab, Gitea, self-hosted, etc. Fetches only the install script (~few KB) rather than the full repository.
@@ -87,10 +87,10 @@ bootstrap update in `INSTALL.md`. Plus security hash update for `install.bash`.
   ```bash
   curl -fsSL https://raw.githubusercontent.com/mattkeenan/coding-with-files/main/scripts/install.bash | bash
   ```
-  ```
+  ````
 
   **After**:
-  ```
+  ````
   ### GitHub
 
   ```bash
@@ -102,7 +102,7 @@ bootstrap update in `INSTALL.md`. Plus security hash update for `install.bash`.
   ```bash
   git archive --remote=<cwf-repo-url> HEAD scripts/install.bash | tar -xO | bash
   ```
-  ```
+  ````
 
 ### Step 4: Update security hash
 - [ ] Run `sha256sum scripts/install.bash`
