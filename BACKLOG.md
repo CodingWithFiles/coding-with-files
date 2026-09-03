@@ -1201,25 +1201,6 @@ Carried over from the sister "Document Bugfix Workflow Differences" entry (retir
 - The bugfix-specific entry was motivated by Task 36's confusion about an attempted /cwf-rollout invocation on a bugfix task that had no h-rollout.md. The per-type docs should make the "missing phase" cases discoverable from the docs alone, not only via failure.
 - Per-type comparison table (Feature / Bugfix / Hotfix / Chore × phase) is the discoverable shape; document rollout alternatives for workflows without h-rollout.
 
-## Task: Research Compaction Failure Frequency via LMM Memory Analysis
-
-### Task-Type: discovery
-### Priority: Medium
-### Status: Backlog
-### Problem: Best practices recommend adding compaction preservation instructions to CLAUDE.md (e.g., "When compacting, always preserve: current task number, current workflow phase, list of modified files, task branch name"). Before implementing, we need to know whether compaction-related context loss is actually a frequent problem in CWF usage.
-### Approach: 
-### Identified in: Claude Code best practices analysis (2026-04-16)
-
-Analyse conversation history via LMM memory MCP to determine how often compaction causes loss of critical CWF context, and whether custom compaction instructions in CLAUDE.md would mitigate it.
-
-
-1. Query LMM for conversations where the agent lost track of task context mid-session
-2. Look for patterns: agent asking "which task are we on?", re-reading files it already read, repeating completed work
-3. Correlate with session length (longer sessions more likely to compact)
-4. Assess frequency and impact
-5. If frequent: recommend specific compaction instructions for CLAUDE.md
-6. If rare: deprioritise
-
 ## Task: Add Conflict-State Regression Test for stop-uncommitted-changes-warning
 
 ### Task-Type: chore
@@ -3007,36 +2988,6 @@ than creating it — which is exactly why it should be closed once for the modul
 per-task.
 
 Identified in Task 239 f-implementation-exec changeset review (best-practice, round 1).
-
-## Task: A phase can close with every reviewer capture-absent
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 239
-
-`capture-absent` is a State with no gate. Nothing in `.cwf/docs/skills/security-review.md`
-§ Classification, nor either exec SKILL, stops a phase closing when **every** launched
-reviewer was uncaptured. Task 239 phases f closed Finished with 5-of-5 `capture-absent` in
-round 1 and again in round 2.
-
-This is a softer form of the exact failure Task 239 exists to close: a quality gate that has
-quietly stopped producing evidence still reports green. It was safe there only because the
-owner read all five reports from task notifications in-context and eight findings were
-backlogged from them — i.e. safe by human attention, not by contract.
-
-The residue is that **no verbatim report exists on disk** for rounds 1 or 2, so every
-disposition recorded for them is unverifiable. Task 239's Pass 2 had to retract five of them
-for precisely this reason.
-
-Scope: a phase in which every launched reviewer is `capture-absent` must surface that at
-closure rather than only per-section. The contract owner is
-`.cwf/docs/skills/security-review.md`; both exec SKILLs consume it.
-
-Note the interaction with the `--expect` work already shipped: `--expect` makes the shortfall
-*visible per reviewer*; this entry is about making an all-absent round *consequential at
-phase level*.
-
-Identified in Task 239 f-implementation-exec changeset review (security, round 4).
 
 ## Task: t/backlog-roundtrip-live.t CHANGELOG round-trip fails
 
@@ -9861,3 +9812,446 @@ only made at `h-`, because nothing asked.
   Tasks` entry already in this backlog is adjacent — it proposes trimming the
   inapplicable prompts. These should probably be one task: trim what never
   applies, add the one thing that does.
+
+## Task: Find what is causing rework and quality escapes, and whether pre-packaged prior learning cuts turns per task
+
+### Task-Type: discovery
+### Priority: High
+### Status: Backlog
+### Identified in: Session token-accounting analysis, 2026-09-03 (tasks 236-266 transcripts); merges the former "Research Compaction Failure Frequency via LMM Memory Analysis" entry
+
+Find out what is driving the growth in main-chain turns per task, how much of it is
+rework (returning to an earlier wf phase and re-running a plan or an exec), and whether
+prior learning can be pre-packaged so the agent either does not take the wrong path in
+the first place, or reaches the right one in fewer turns.
+
+**Why now — measured, 2026-09-03, from `~/.claude/projects/*/*.jsonl` (main chain plus
+the per-session `subagents/` transcripts) over tasks 236-266**
+
+Cost per task is rising and the cause is turn count, not context size:
+
+| | tasks 236-245 | tasks 257-266 |
+|---|---:|---:|
+| main-chain tokens/task | 149.9M | 262.6M |
+| reviewer tokens/task | 40.4M | 71.6M |
+| reviewer share | 21.2% | 21.4% |
+| cost/task (Opus 5 list rates) | ~$207 | ~$303 |
+
+- Main-chain **requests per task went 890 -> 2,876** across the range. Context per
+  request is flat (~150-260k, no trend) and cache-read share was already 97-99% at task
+  236. Caching is saturated; per-turn context is tuned out. **The bill is turns.**
+- Reviewers are a stable ~21% of tokens and are not the driver. Within them, changeset
+  reviewers take 61% of reviewer tokens on 36% of runs (3.86M/run, 40.8 turns) against
+  the plan reviewers' 1.38M/run and 27.9 turns — a gap that tracks `effort: high` (pinned
+  on the five changeset agents since Task 210) versus the plan reviewers' inherited
+  `medium`. Opening briefs are the same size in both families (15.6-18.5k), so the
+  difference is exploration, not supply.
+- Pre-supplying content does **not** cap exploration: the family that already receives an
+  assembled changeset reads *more* (22.9 reads/run vs 17.0), which refutes the obvious
+  "show the plan reviewers everything" lever.
+- Reviewer inline output is ~1.5k tokens/run and output is ~13% of spend — already
+  optimised, nothing left there.
+- Caveat for anyone re-running this: `output_tokens` per request drops ~7x at the harness
+  2.1.241 -> 2.1.243 boundary (tasks 253 -> 254) with thinking-block counts unchanged.
+  That is an accounting change; do not read it as a behaviour change.
+
+Rework is the working hypothesis for the turn growth: the maintainer's observation is
+that recent tasks increasingly revert to an earlier wf phase and re-run planning or
+execution. Rework is both a cost multiplier (every re-run replays the whole accumulated
+context) and a quality escape (the work should have been right the first time), so the
+same investigation serves both.
+
+**Discovery questions**
+
+1. **Size the rework.** What fraction of turns and tokens per task is spent re-doing a
+   phase already marked terminal? Derive it from wf step file status transitions, the
+   checkpoints branches (one commit per phase — a phase committed twice is a re-run), and
+   the session transcripts. Report per phase, so it is clear whether plans or execs are
+   the ones being torn up.
+2. **Classify the causes.** For each re-run, what triggered it — a requirement discovered
+   late, a design decision falsified at implementation, a reviewer finding, a failing
+   gate, a harness or sandbox surprise, or a correction from the maintainer? The
+   retrospectives and `error-patterns.md` already carry much of this in prose; the point
+   is to make it countable.
+3. **Find the recurring escapes.** Which causes repeat across tasks? A cause that has
+   fired three times is a candidate for a gate, a convention, or a seeded default rather
+   than a lesson re-learned per task.
+4. **Test the pre-packaging idea.** Would a knowledge store — graph, database, generated
+   doc, seeded phase context, or an extension of the existing conventions/abstractions/
+   system-metaphor index — have prevented each escape, and could it be delivered in a
+   token budget smaller than the turns it saves? State the budget explicitly; a store
+   that costs more to consult than the rework it avoids is a loss. Note that CwF already
+   has partial machinery here (`.cwf/docs/conventions/`, `.cwf/docs/abstractions/`,
+   `.cwf/docs/system-metaphors/`, `alignment-resolve`, the retrospective chain) — the
+   question is what it is missing, not whether to start from nothing.
+5. **Compaction as one probe** (merged in from the former *Research Compaction Failure
+   Frequency via LMM Memory Analysis* entry, identified in the Claude Code best-practices
+   analysis of 2026-04-16). Best practice recommends compaction-preservation instructions
+   in `CLAUDE.md`; CWF has never established whether compaction-induced context loss is
+   actually a frequent cause of repeated work. Query LMM and the transcripts for the
+   signature — the agent asking which task or phase it is on, re-reading files it has
+   already read, repeating completed work — correlate with session length and compaction
+   events, and either recommend specific preservation instructions or record the question
+   as answered and deprioritised. `CLAUDE.md` § Compact instructions and
+   `.cwf/docs/conventions/session-hygiene.md` are the current position this would revise.
+
+**Method notes**
+
+- The per-session subagent transcripts live in
+  `~/.claude/projects/<project>/<session-id>/subagents/agent-*.jsonl`, each with a
+  `.meta.json` giving `agentType` — main-chain-only analysis misses roughly a fifth of
+  the tokens and all of the reviewer detail. An earlier pass in this session did exactly
+  that and under-counted Task 266 by 174M tokens.
+- LMM `list_sessions` costs are estimates from client-asserted counts and priced only
+  ~38% of turns in this corpus; take token figures from the transcripts and use LMM for
+  the narrative and cross-session search. See also the open *Investigate LMM subagent
+  under-ingest* entry, which bears directly on whether LMM sees the subagent corpus at
+  all.
+- Sessions do not map one-to-one onto tasks; bucket transcript records by timestamp
+  against the `Task NNN:` commit times on main.
+
+**Scoped out** — the `effort: medium` experiment for the five changeset reviewers is a
+separate, much smaller lever (~5% of spend) and should not be bundled here. The
+work-allocation framework entry (*Discover a deterministic/stochastic work-allocation
+framework for CwF*) is adjacent and its tier-boundary question may share evidence with
+question 2, but it is answering a different question.
+
+## Task: Two config readers and two config worlds: one tiered with a trust model, one first-match-wins
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 267 design discussion, 2026-09-03
+
+CwF has **two config worlds**, and nothing records that they diverged. One is tiered with a
+worked-out trust model; the other is first-match-wins over a single file. `cwf-project.json`
+— the one adopters actually configure — is in the second.
+
+**The untiered world**
+
+- `CWF::WorkflowFiles::load_config` searches `implementation-guide/cwf-project.json`,
+  `<root>/cwf-project.json`, `<root>/.cwf/cwf-project.json` and the same three relative, and
+  **returns the first one it can parse**. No merge, no user layer, no local overlay, and a
+  single process-global `$_config_cache`.
+- `CWF::Versioning::read_config` is a **second** reader with its own consumers
+  (`security-review-changeset` alone calls it three times — see the *Shared cached config
+  read* entry, which de-duplicates within that one helper and does not touch this).
+- Consumers between them include `status-values`, `directory-structure`,
+  `supported-task-types`, `security.review.*` and the sandbox keys — i.e. everything a
+  project tunes.
+
+**The tiered world, already shipped and already proven**
+
+- `tool-check` runs three layers — user-global `~/.cwf/tool-check/…`, checked-in, and
+  project-local — in explicit precedence order, and `CWF::ToolCheck::trusted_layers` returns
+  only `[project-local, user-global]`. The **hard question is already answered there**: a
+  checked-in layer travels with a clone and therefore may not be trusted to widen, which is
+  why it is excluded by construction rather than by policy.
+- `best-practice-resolve` independently reads both `<git-root>/.cwf/best-practices.json` and
+  `~/.cwf/best-practices.json` and merges them, project winning.
+
+**Why this matters more than "some duplication"**
+
+The expensive part of a config-tiering design is deciding *which layers may be trusted with
+what*, and that has been settled once already, in `ToolCheck`, on a threat model (clone
+travel) that applies unchanged to `cwf-project.json`. A future task that designs tiering from
+scratch will re-derive it, probably less well, and will then have three answers in the tree
+instead of one. Meanwhile any new adopter-facing knob has to choose between the two worlds
+and will pick the one its neighbours use, deepening the split.
+
+**Scope**
+
+1. Name the tiers and their trust rules **once**, reusing `ToolCheck`'s conclusion rather
+   than re-deriving it. Note the naming constraint: the local file is
+   `.cwf/config.local.json`, **not** `settings.local.json` — that name is harness-owned and
+   is rewritten on permission grants, which is a two-writer clobber.
+2. Decide merge semantics (deep vs shallow, list replace vs append) and, critically, **what a
+   local or user layer may override**. A `.local` file that can weaken a `security.*` key is
+   an unreviewed hole, since local files are not committed.
+3. Collapse `load_config` and `read_config` into the one resolver, keeping the memoisation.
+4. Migrate consumers; the process-global cache is the compatibility risk to watch.
+
+**Adjacent, deliberately not merged**
+
+*Add a `.cwf.local/` override root for shipped artefacts* (feature, Medium, Task 260) covers
+overriding shipped **files** — conventions and docs — and is driven by `alignment-resolve`
+assigning trust by root and by `install.bash --force` doing `rm -rf .cwf`. This entry is
+about resolving config **values**. The two share a naming question and nothing else; whichever
+lands first should fix the `.local` naming convention for the other.
+
+**A first consumer that has now shipped** *(updated after Task 267 closed; this paragraph
+previously described the knob as it was proposed mid-design, naming a key and a vocabulary
+that were both rejected before implementation)*
+
+Task 267 shipped **`workflow.closure.refuse-on-states`** — a flat, additive list of recorded
+**lens states** that refuse phase closure, over an unconfigurable floor. The vocabulary is
+`findings`, `error`, `capture-absent`, `deferred`; `no findings` is not a permitted value.
+Default `[]`.
+
+Note what changed from the design discussion, because both changes matter to this entry:
+the key sits under `workflow.` beside `status-values`, **not** under `security.review.*`
+(that namespace belongs to `security-review-changeset`); and the floor — `evidence-free` and
+`undecidable` — is **outside the vocabulary entirely** rather than being a default member of
+it. The floor is computed from terminality and never read from the list, so there is no
+value a project can write that turns the gate off. That is a stronger form of the
+additive-only constraint than the one this paragraph originally recorded, and it should
+survive into any tiering design: **union, never replace.** Union is monotone, so no tier can
+narrow another — a setting becomes a floor the next tier can raise. A layer that can
+configure an integrity gate off is tooling that turns a signal into a silent no-op.
+
+**Two residuals Task 267 recorded and did not guard.** Both are this entry's to resolve,
+because both are properties of *how config is resolved* rather than of the gate:
+
+1. **The strictness list is read from the process's cwd, not from the wf file's repo.**
+   `CWF::WorkflowFiles::_config_search_paths` ends in three cwd-relative names pushed
+   unconditionally, with no git root required — so any directory holding a
+   `cwf-project.json` supplies the list, and it need not be a repository. `cwf-set-status`
+   is the reachable caller precisely because it spawns no git, so given an absolute path it
+   anchors itself nowhere. Characterised in both directions by `t/closure-gate.t` TC-53: a
+   stray cwd config refuses a round the file's own repo would have closed, and the file's
+   own repo config is not consulted from elsewhere — with **no diagnostic either way**.
+   Bounded (it can only lose strictness or add a refusal, never close a round the floor
+   would refuse), which is why it was characterised rather than fixed. **Design for "any
+   cwd", not for repository-to-repository trust.**
+2. **The config cache is unkeyed.** `$_refuse_on_states_cache` and `load_config`'s
+   `$_config_cache` are both bare file-scope lexicals, so the safe-direction argument above
+   is conditional on one root per process. Harmless while every caller is a one-shot CLI,
+   but it already bit: every Task 267 Group H test case runs as a subprocess because an
+   in-process test cannot present a second config. **Remedy, one line of scope: key the
+   cache by resolved root.** That converts the safe-direction argument from a precondition
+   into a property, and is the natural first move for this entry.
+
+**A third, from the same round**: `load_config` wraps `decode_json` in a bare `eval` and
+falls through, so a parse failure is indistinguishable from "no file". Task 267 compensated
+with a proximity heuristic — `carp` when `load_config` returns `undef` *and* a config file
+exists on a search path — rather than propagating the error `load_config` already held and
+discarded. Capturing the real error inside `load_config` would make the diagnostic exact and
+would shorten residual 1, because a wrong-source read would then be a *different* answer
+from a failed read rather than indistinguishable from one.
+
+## Task: plan-review.md contradicts its own bare-token State rule in its worked example
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 267 design re-review, 2026-09-03
+
+`.cwf/docs/skills/plan-review.md` states the bare-token rule for `**State**:` lines twice,
+then violates it in its own worked example two sections later.
+
+**The rule**, stated at `:42` and again at `:521-526`:
+
+> **Qualify every degraded case** as `<token>: <reason>`, with the bare token on the
+> `**State**:` line and the qualifier on its own line beneath … A qualified token written
+> *on* the `**State**:` line is not a terminal token and reads as unreviewed.
+
+`:42` adds the reason it matters: loosening the token match to a prefix or a split-on-colon
+"would make `no findings: <any reason>` terminal for every lens in every phase, deleting the
+closed-token-set guarantee the anchor rests on".
+
+**The violation**, at `:606`, in the same document's § "Preserving the reports":
+
+> `capture-absent` — **nothing preserved.** The State carries it:
+> `capture-absent: no report captured (see .cwf/changeset-review-capture.log)`, pointer
+> omitted.
+
+That is a colon-qualified token presented as the value of the State line — the exact shape the
+document twice says is not terminal and reads as unreviewed.
+
+**Why it matters beyond tidiness.** An agent following `:606` writes a State that
+`%REVIEW_TERMINAL`'s exact match rejects. The direction is fail-safe (the phase reads *less*
+reviewed, the anchor stalls), so nothing goes visibly wrong — which is why it has survived.
+But it also misleads readers about what the corpus contains: Task 267's design phase built a
+colon-splitting matcher on the strength of this example, and it took a reviewer plus a corpus
+survey to establish that **no** recorded State in `implementation-guide/` is colon-qualified.
+Measured there: 446 bare `findings`, 288 `no findings`, 33 `error`, 15 `deferred`; every
+qualified line uses an em-dash, period, comma, arrow or parenthesis, never a colon.
+
+**Resolution** — pick one and make the document self-consistent:
+
+1. Correct `:606` to the two-line shape the rule mandates (`**State**: capture-absent`, with
+   `capture-absent: no report captured (…)` on its own line beneath). Cheapest, and consistent
+   with what the corpus actually contains.
+2. Or, if the one-line form is genuinely wanted for this case, say so explicitly at `:42` and
+   `:521-526` as a named exception, and state what it costs — an exception here is a hole in
+   the closed-token guarantee, so this option needs an argument rather than a rewrite.
+
+Option 1 is the expected answer; option 2 is recorded only so a reader can see it was
+considered.
+
+**Scope**: one document. Check whether the same one-line shape has been copied into any wf
+file or skill — a grep for a colon-qualified `**State**:` line across `implementation-guide/`,
+`.claude/skills/` and `.cwf/docs/` is the whole of the sweep, and the survey above suggests it
+has not spread.
+
+Identified during Task 267's design re-review, where the robustness lens caught the design
+relying on the bad example and the corpus survey settled it.
+
+## Task: Skill bodies bind agent behaviour but no skill file is hash- or install-registered
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 267 implementation-exec changeset review, 2026-09-03
+
+Every file under `.claude/skills/` and the installed `.cwf-skills/` tree is absent from
+both `.cwf/security/script-hashes.json` and `.cwf/install-manifest.json`. Measured: **zero**
+entries for the class in either file.
+
+**Why it matters more than it looks.** `script-hashes.json` tracks *instructions that bind
+agent behaviour*, not merely executables — the manifest already carries `.cwf/docs/skills/*`
+entries for exactly that reason, and Task 267 added `skill-doc-checkpoint-commit` (0444)
+because that file states the closure gate's normative contract.
+
+The SKILL bodies are the other half of the same contract. Task 267 wrote into both exec
+SKILLs:
+
+> **Two things do block, and neither is yours to decide.**
+
+and the sentence it qualifies is:
+
+> Do NOT block on `findings` from either reviewer. Surface them; the user decides.
+
+So a silent revert of that clause in a consumer's installed tree returns the agent to an
+instruction that says the opposite of the gate — and produces **no diagnostic from any CWF
+tool**, because `cwf-manage validate` is allowlist-based and never scans for what it was
+not told about. The gate itself still fires (it is enforced in Perl, not in the SKILL), so
+the damage is confined to what the agent believes and does about it; that is still the
+difference between an agent that stops and asks and one that reaches for a workaround.
+
+**Scope**: the class, not two files. Adding only the two exec SKILLs would leave the same
+hole for every other skill that binds behaviour, and would make the next reader think the
+question was settled.
+
+Work to do:
+1. Decide whether the unit of coverage is each `SKILL.md`, or the skill directory.
+2. Whether install-time (`install-manifest.json`) or integrity-time (`script-hashes.json`)
+   coverage is the right instrument — they answer different questions, and skills are
+   copied into consumer trees, which is the case `install-manifest.json` exists for.
+3. Cost check first: skills change often, and a manifest entry per skill means a hash
+   refresh on every skill edit. If that cost is judged too high, **record the decision and
+   the residual** rather than leaving the absence to read as an oversight — the absence is
+   currently indistinguishable from one, which is what this entry exists to fix.
+
+Identified by the security lens during Task 267's implementation-exec changeset review.
+Task 267 corrected its own plan wording ("Do not add one" → "no manifest step is possible
+today, because the class is unregistered") but the class-wide gap is out of its scope.
+
+## Task: The deferred-code-review scan is whole-file, and D9 turned it into a refusal
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 267 implementation-exec changeset review, 2026-09-03
+
+`CWF::TaskState::_has_deferred_code_review` scans **every unfenced line of the whole file**
+for a `## Changeset Review … Deferred` heading. Its sibling `_collect_review_states` is
+careful to read only the **last** `## Plan Review` block, precisely because a superseded
+block is evidence rather than a record.
+
+Before Task 267 the unscoped scan was harmless: a deferred heading pushed the round to
+`partial`, and `partial` closes. Task 267's D9 knob changes that — with `deferred`
+configured, that same whole-file scan **refuses closure**, and a `configured-state` refusal
+is deliberately **not** clearable by an off-record evidence marker.
+
+**The trap.** CwF institutionalises retaining superseded review blocks as evidence (Task
+267's own `c-` carries a block headed `(run 1, SUPERSEDED — retained as evidence)`). The
+retention rule strips live `**State**:` lines to prose — it does **not** touch a
+`## Changeset Review — Code (Deferred)` *heading*. A wf file that retains an exec round
+carrying that heading would be permanently un-closable for any project with `deferred`
+configured, and the refusal message's stated remedy ("act on that review state, or change
+the setting") names a recorded state that does not exist on this path. The operator's real
+options would be deleting a heading from a block retained as evidence, or disabling the
+knob repo-wide.
+
+**Reachability, measured rather than assumed.** Not currently reachable: the retention rule
+that produces superseded blocks is documented for `## Plan Review` blocks, which carry
+`### <Lens> Review` subsections and no `## Changeset Review` heading. The deferred heading
+is an exec-phase artefact and there is no documented exec-block retention rule. So this is
+a **boundary**, not live damage — which is why Task 267 recorded it rather than
+restructuring a function whose scope also feeds the review anchor.
+
+**Fix**: scope the deferred scan to the current round the way `_collect_review_states`
+scopes the states — last block wins. That makes the trap structurally impossible instead of
+documented-around. Note that this changes `review_complete`'s existing behaviour for any
+file carrying a stale deferred heading (it would become *more* likely to read complete), so
+it needs its own regression case rather than being folded into an unrelated task.
+
+Identified by the robustness lens during Task 267's implementation-exec changeset review.
+
+## Task: The one helper that relaxes the closure gate is auto-derived into the Bash allow tier
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 267 testing-exec changeset review, 2026-09-03
+
+`cwf-claude-settings-merge`'s `partition_manifest` derives a `Bash(<path>:*)` **allow** entry
+for every `.cwf/scripts/command-helpers/<name>` recorded in `script-hashes.json`. That is
+right for the helpers it was designed around — status reads, backlog queries, changeset
+construction — and Task 267 relied on it deliberately, so that no hand-authored
+`.claude/settings.json` entry became a second source for a fact the manifest already holds.
+
+`cwf-mark-off-record-evidence` is the one helper where the class default is the wrong answer,
+and it got there without anyone deciding.
+
+**Why it is different.** It is the *only* command that converts a refused phase closure into
+an allowed one. Task 267's own design names the D7 **self-certification residual** twice: the
+marker is written by whoever is doing the work, and nothing in the mechanism can make it more
+than a self-certification. `e-`'s traceability calls the marker "owner-only" — but nothing
+enforces that. The permission prompt was the only thing standing between "an agent decided to
+mark its own round off-record" and "an agent did", and the derived allow entry removes it.
+
+Task 267's `f-` recorded the consequence as benign — *"it affects whether the helper prompts,
+not whether the gate works"* — which is true of the gate and misses the point of the marker:
+for an owner-only action, **the prompt is the enforcement**. The best-practice corpus says the
+allow tier is for "safe, repeatable commands (build, test, lint, git status)" and to "grant
+the narrowest set of allow rules that keeps routine work unprompted, and leave everything else
+to the default prompt tier". Recording a review round as off-record is not routine work.
+
+**What to decide** (this is a decision, not a bug — the current behaviour is defensible, it
+was simply never chosen):
+
+1. Whether `partition_manifest` needs an **exclusion** concept at all, or whether the one
+   helper is better handled by a `deny`/`ask` entry that a derived `allow` cannot override.
+   Check the precedence rules in the harness's settings model before assuming either works.
+2. If an exclusion is added, where it is declared. A field in `script-hashes.json` beside
+   `permissions` keeps one source of truth for "what this helper is"; a list inside
+   `cwf-claude-settings-merge` keeps the manifest purely about integrity. The first is
+   probably right, and it must be a **positive** marker ("prompt for this") rather than an
+   opt-out list that a new helper can be forgotten from.
+3. Whether any *other* current or future helper is in the same class — one whose whole
+   purpose is to relax a gate. Answering this once is worth more than answering it for one
+   helper, and the criterion is nameable: **a helper that widens what is permitted should not
+   itself be permitted silently.**
+
+**Not urgent.** The gate is enforced in Perl and is unaffected; a marker still fails closed,
+is bound to the file, is single-use, and does not advance the review anchor. What is lost is
+the friction, and Task 267's own documentation is explicit that on this path the friction is
+the feature.
+
+Identified by the best-practice lens during Task 267's testing-exec changeset review.
+
+## Task: A design decision section can outgrow the repo own heading-addressable read path
+
+### Task-Type: chore
+### Priority: Low
+
+**Task-Type**: chore
+**Priority**: Low
+**Status**: Follow-up from Task 267
+
+A design decision's section can grow past the point where this repo's own partial-read
+mechanism can address it. Task 267's design decision D9 (the closure strictness knob) runs
+~265 lines under a single heading, and `cwf-markdown-reader section` keys on headings — so
+D9's sub-decisions (the vocabulary, the floor, the additive-list shape, the two accepted
+residuals) cannot be fetched individually. The largest decision in the document is therefore
+the most expensive one to consult later, which is exactly backwards: the sections most worth
+re-reading are the ones a reader most needs to reach without loading the whole file.
+
+Scope: restructure D9 into sub-headings so each sub-decision is section-addressable, and
+consider whether a heading-span guideline belongs in the design-plan conventions. This is a
+readability and tooling-fit matter, not a correctness one — the content is right, and the
+reviewer explicitly checked and rejected the opposite reading, that the correction-layering
+should be compressed. Audit text should not be optimised for tokens; it should be optimised
+for retrieval.
+
+Not fixed in Task 267: the finding landed during `g-`, and restructuring the design document
+at that point would have rewritten the artefact the two changeset reviewers had just read.
+
+**Identified in**: Task 267 retrospective (j-retrospective.md)

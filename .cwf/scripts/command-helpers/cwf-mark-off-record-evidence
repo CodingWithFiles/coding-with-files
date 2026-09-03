@@ -1,0 +1,183 @@
+#!/usr/bin/env perl
+#
+# cwf-mark-off-record-evidence - Record that a phase's review evidence exists
+# somewhere the wf file cannot show.
+#
+# The closure gate refuses a phase whose review round produced no terminal state
+# at all. That refusal is right almost always, and wrong in the cases where the
+# round genuinely happened and its evidence lives off the record — a reviewer run
+# by hand, a capture path that failed after the review, a round reconstructed
+# from a log. The marker is the owner's written acknowledgement of exactly that,
+# and it is the ONLY thing that clears the evidence-free refusal.
+#
+# It is a SELF-CERTIFICATION, and nothing here can make it more than one. What it
+# buys is a record: who exempted what, for what stated reason, bound to the file
+# as it stood. That is the difference between an exemption and a bypass.
+#
+# `CWF::TaskState` is a library and no skill can invoke a Perl sub, so without
+# this helper the two remaining exits are hand-typing the markdown (which skips
+# every guard in off_record_evidence_set) or an inline `perl -e` (prohibited).
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::TaskState qw(review_round_state off_record_evidence_set
+                      ROUND_EVIDENCE_FREE);
+use CWF::Common qw(find_git_root);
+
+my $PROG = 'cwf-mark-off-record-evidence';
+
+my ($file, $phase, $reason);
+for my $arg (@ARGV) {
+    if    ($arg =~ /\A--file=(.*)\z/s)   { $file   = $1 }
+    elsif ($arg =~ /\A--phase=(.*)\z/s)  { $phase  = $1 }
+    elsif ($arg =~ /\A--reason=(.*)\z/s) { $reason = $1 }
+    else {
+        warn "$PROG: unrecognised argument: $arg\n";
+        usage();
+    }
+}
+
+usage() unless defined $file && length $file
+            && defined $phase && length $phase
+            && defined $reason;
+
+unless (-f $file) {
+    warn "$PROG: not a file: $file\n";
+    exit 1;
+}
+
+unless ($phase =~ /\A[a-j]\z/) {
+    warn "$PROG: invalid phase letter: $phase (expected a-j)\n";
+    exit 1;
+}
+
+# THE ONE PLACE A SUBPROCESS IS WORTH IT. The refusal below names the round's
+# state, and telling ROUND_PARTIAL from ROUND_COMPLETE needs the repo root to
+# resolve `Report:` pointers. Without it a complete round would report as partial
+# and the message would misdescribe why the marker was refused.
+my $root = find_git_root();
+
+my $state;
+eval { $state = review_round_state($file, $root, $phase); 1 }
+    or do {
+        my $err = $@ || 'unknown error';
+        $err =~ s/\s+\z//;
+        warn "$PROG: $err\n";
+        exit 1;
+    };
+
+# The guard prevents PRE-PLANTING a marker on a healthy phase, and only that. It
+# cannot remove a marker already written, and it is not a second opinion on the
+# gate. This message is also the only consumer of ROUND_PARTIAL and ROUND_NONE,
+# and it is where an owner actually meets the distinction.
+unless ($state eq ROUND_EVIDENCE_FREE) {
+    warn "$PROG: refusing — the round for phase '$phase' is $state;"
+       . " a marker may only be recorded on an evidence-free round\n";
+    exit 1;
+}
+
+my $wrote;
+# `eval { …; 1 } or do { … }`, not `if ($@)`: $@ can be cleared by a destructor
+# running during stack unwinding, and a silent miss here exits 0 having recorded
+# nothing — while the operator believes the phase is now markable.
+#
+# The digest is NOT computed here. CWF::TaskState computes it from the same
+# normalised lines it is about to write, which is the only shape in which a
+# freshly recorded marker is guaranteed to validate on the file that results.
+eval { $wrote = off_record_evidence_set($file, $reason); 1 }
+    or do {
+        my $err = $@ || 'unknown error';
+        $err =~ s/\s+\z//;
+        warn "$PROG: $err\n";
+        exit 1;
+    };
+
+# Both outcomes reported distinctly — "already recorded" and "nothing happened"
+# looking identical to the calling agent is the indistinguishability this whole
+# mechanism exists to remove. NEITHER message echoes the reason: not the argument
+# just passed, and not an existing line's. The reason is operator-written free
+# text that lands in a file an agent reads.
+print $wrote ? "$PROG: recorded off-record evidence marker in $file\n"
+             : "$PROG: off-record evidence marker already recorded in $file\n";
+exit 0;
+
+sub usage {
+    warn "Usage: $PROG --file=<wf-file> --phase=<a-j> --reason=<text>\n";
+    exit 1;
+}
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+cwf-mark-off-record-evidence - acknowledge review evidence the wf file cannot show
+
+=head1 SYNOPSIS
+
+    cwf-mark-off-record-evidence --file=<wf-file> --phase=<a-j> --reason=<text>
+
+=head1 DESCRIPTION
+
+Writes C<< - **Off-record evidence**: <digest> <reason> >> into the wf file's
+C<## Task Reference> section. It is the only thing that clears the closure gate's
+B<evidence-free> refusal — the case where a phase's review round produced no
+terminal state at all.
+
+It is a B<self-certification>. What it buys is not assurance but a record: a
+stated reason, in the file, bound to the file.
+
+B<Bound to the file as it stood.> The digest covers the wf file's lines with the
+marker's own line excluded, so any later edit to that file invalidates the
+marker and it must be recorded again. That makes a marker effectively
+single-use, and it is why a marker cannot become a standing exemption.
+
+B<Refuses on any round that is not evidence-free>, naming the round's state. That
+prevents pre-planting a marker on a healthy phase, and B<only> that: it cannot
+remove a marker already written, and a marker recorded on one phase does not
+validate on another.
+
+B<It does not clear a C<configured-state> refusal> — the one raised by
+C<< workflow.closure.refuse-on-states >>. A project's configured strictness is
+deliberately out of reach of this command.
+
+=head1 OPTIONS
+
+=over 4
+
+=item B<--file=>I<path>
+
+The wf file to record into. Must exist and carry a C<## Task Reference> section.
+
+=item B<--phase=>I<letter>
+
+The phase C<a>-C<j> whose round is being marked. The marker is bound to this
+file, so a marker recorded for one phase does not validate for another.
+
+=item B<--reason=>I<text>
+
+Why the evidence is off the record. Required, and the one field that makes the
+exemption auditable, so a blank reason is refused. Rejected outright — never
+sanitised — when it carries a control character, looks like a Task Reference
+key, or exceeds 200 characters. A newline would otherwise write a second
+physical line into C<## Task Reference>, up to and including a forged
+C<< - **Review Anchor**: >>.
+
+B<The reason is never echoed> by this command, on either outcome.
+
+=back
+
+=head1 EXIT STATUS
+
+0 on success (whether or not the file changed), 1 on a usage error, a missing
+file, a round that is not evidence-free, or a rejected reason.
+
+=head1 SEE ALSO
+
+L<The closure gate|.cwf/docs/skills/checkpoint-commit.md#the-closure-gate>.
+
+=cut

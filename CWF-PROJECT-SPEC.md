@@ -91,8 +91,15 @@ validator will catch a mistake in them.
   `cwf-project.json.template` (generic test/generated/vendored/doc-only globs) for
   new projects. `review.max-lines` is **not** template-seeded — the built-in cap
   default (1000) lives in `security-review-changeset`; set the key only to diverge.
-- **`workflow`**: `required-sections` and the `status-values` map used by status
-  aggregation.
+- **`workflow`**: `required-sections`, the `status-values` map used by status
+  aggregation, and `closure.refuse-on-states` — the phase-closure strictness knob.
+  It is an array of recorded review states (`findings`, `error`, `capture-absent`,
+  `deferred`; `no findings` is not a permitted value) that must **refuse** phase
+  closure, over and above the unconfigurable floor. Default `[]`, and **not**
+  template-seeded — the default is today's behaviour, so set the key only to
+  diverge. Any tiering added later **unions** rather than replaces, so a setting
+  is a floor another tier can raise but none can narrow. See
+  [The closure gate](.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
 - **`templates`**: a legacy per-type filename map. The active template source is the
   per-type symlink set under `.cwf/templates/`; this block is vestigial.
 

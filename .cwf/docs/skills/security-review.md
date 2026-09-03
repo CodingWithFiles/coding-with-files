@@ -575,6 +575,14 @@ capture-absent` for it — a distinct state from `deferred`, and never
 absent line, indistinguishable from a reviewer that was never launched,
 which is exactly how a silent capture failure reads as a clean review.
 
+**A round in which EVERY reviewer is `capture-absent` stops the phase
+closing.** `capture-absent` is non-terminal, so it already refused to
+advance the review anchor; since Task 267 it also refuses closure — the
+phase cannot be marked Finished or committed until the round is re-run or
+the owner records an off-record evidence marker.
+[The closure gate](checkpoint-commit.md#the-closure-gate) is where that
+rule is stated and where the marker is documented.
+
 Shortfall is not itself an error: `missing:` lines are reported with
 **exit 0**, because a missing report is a finding to record rather than a
 broken invocation. Exit 1 means the *call* was wrong (bad or absent
