@@ -7,7 +7,8 @@ use lib "$FindBin::Bin/../../lib";
 use File::Basename;
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(status_set status_get status_is_terminal
-                      anchor_get anchor_set review_complete);
+                      anchor_get anchor_set review_complete
+                      closure_refusal closure_refusal_explain);
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles qw(phase_stem_of);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
@@ -55,6 +56,32 @@ unless (@matches == 1) {
     exit 1;
 }
 my $wf_file = $matches[0];
+
+# THE CLOSURE GATE, and it runs BEFORE status_set — not after, and not after the
+# commit. A phase whose review round produced no evidence at all must not be
+# recorded Finished, and a refusal that leaves the status written but the phase
+# uncommitted is a half-closed phase nobody asked for.
+#
+# $letter is the already-validated @ARGV argument; re-deriving it from the
+# filename here would be a second answer to a question already settled above.
+#
+# `eval { …; 1 } or do { … }`, not `if ($@)`: $@ can be cleared by a destructor
+# running during stack unwinding. A thrown error REFUSES — fail closed — so no
+# uncaught croak escapes the enforcement path with a library-worded message and
+# a different exit code.
+my ($refusal, $refusal_detail);
+eval { ($refusal, $refusal_detail) = closure_refusal($wf_file, $letter); 1 }
+    or do {
+        my $err = $@ || 'unknown error';
+        $err =~ s/\s+\z//;
+        warn "$PROG: refusing to close '$letter' — the closure gate could not run: $err\n";
+        exit 4;
+    };
+if (defined $refusal) {
+    warn "$PROG: refusing to close '$letter' — "
+       . closure_refusal_explain($refusal, $refusal_detail);
+    exit 4;
+}
 
 eval { status_set($wf_file, 'Finished') };
 if ($@) {

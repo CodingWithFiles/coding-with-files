@@ -6,7 +6,8 @@ use utf8;
 use Exporter 'import';
 use Carp qw(carp croak);
 use File::Basename;
-use CWF::WorkflowFiles qw(load_config);
+use CWF::WorkflowFiles qw(load_config config_file_present);
+use Digest::SHA qw(sha256_hex);
 use CWF::TaskLayout ();
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map);
 use CWF::ArtefactHelpers qw(atomic_write_text);
@@ -25,9 +26,50 @@ our @EXPORT_OK = qw(
     reviewers_launched_get
     reviewers_launched_set
     review_complete
+    review_round_state
+    closure_refusal
+    closure_refusal_explain
+    off_record_evidence_get
+    off_record_evidence_set
+    ROUND_COMPLETE
+    ROUND_EVIDENCE_FREE
+    ROUND_PARTIAL
+    ROUND_NONE
+    ROUND_UNDECIDABLE
+    REFUSAL_EVIDENCE_FREE
+    REFUSAL_UNDECIDABLE_FENCE
+    REFUSAL_UNDECIDABLE_ROSTER
+    REFUSAL_MARKER_UNUSABLE
+    REFUSAL_CONFIGURED_STATE
 );
 
 our $VERSION = '1.0.0';
+
+# The round taxonomy. `review_complete` answers one question — "may the anchor
+# advance?" — and collapses everything else into false. The gate needs the shape
+# of that false, because the four non-complete rounds call for four different
+# actions, and one of them (evidence-free) must stop the phase closing at all.
+#
+# GOTCHA that bites exactly once: `use constant` names are inlined subs, so a
+# hash key written bare (`{ REFUSAL_EVIDENCE_FREE => ... }`) autoquotes to the
+# literal NAME rather than the value. Every table below writes
+# `REFUSAL_X() => ...` or `+REFUSAL_X`. The failure is silent: the exit code is
+# right and the message is empty.
+use constant {
+    ROUND_COMPLETE      => 'complete',        # every lens terminal AND corroborated
+    ROUND_EVIDENCE_FREE => 'evidence-free',   # a round ran and produced NO terminal state
+    ROUND_PARTIAL       => 'partial',         # some evidence, not all of it
+    ROUND_NONE          => 'none',            # no round was launched at all
+    ROUND_UNDECIDABLE   => 'undecidable',     # the record cannot be read as a round
+};
+
+use constant {
+    REFUSAL_EVIDENCE_FREE      => 'evidence-free',
+    REFUSAL_UNDECIDABLE_FENCE  => 'undecidable-fence',
+    REFUSAL_UNDECIDABLE_ROSTER => 'undecidable-roster',
+    REFUSAL_MARKER_UNUSABLE    => 'marker-unusable',
+    REFUSAL_CONFIGURED_STATE   => 'configured-state',
+};
 
 # Default status value mappings (if not in cwf-project.json)
 my %DEFAULT_STATUS_MAP = (
@@ -493,6 +535,12 @@ my $ANCHOR_KEY_RE  = qr/^- \*\*Review Anchor\*\*:\s*([0-9a-f]{40})\s*$/;
 my $ROSTER_KEY_RE  = qr/^- \*\*Reviewers launched\*\*:\s*([a-z][a-z-]*(?:,[a-z][a-z-]*)*)\s*\z/;
 my $ROSTER_LOOSE_RE = qr/^- \*\*Reviewers launched\*\*:/i;
 
+# The third Task Reference key, same shape as the other two. The strict form
+# captures the whole value (digest + reason) so _task_reference_set's idempotence
+# test compares what was actually recorded.
+my $MARKER_KEY_RE   = qr/^- \*\*Off-record evidence\*\*:\s*([0-9a-f]{12} \S.*?)\s*\z/;
+my $MARKER_LOOSE_RE = qr/^- \*\*Off-record evidence\*\*:/i;
+
 # The canonical review lenses. `our` rather than `my` — unexported and outside
 # the documented interface, but t/checkpoint-anchor.t reads
 # @CWF::TaskState::REVIEW_LENSES to assert this list agrees with
@@ -743,81 +791,336 @@ sub review_complete {
     croak 'review_complete requires a phase letter a-j'
         unless defined $phase_letter && $phase_letter =~ /\A[a-j]\z/;
 
-    my @lines = _read_lines($file_path);
-    return 0 unless @lines;
+    return (_judge_round($file_path, $repo_root, $phase_letter))[0] eq ROUND_COMPLETE ? 1 : 0;
+}
 
-    # An unclosed fence means every review record after it reads as fenced, so
-    # the file would judge as "no record at all" rather than "unreviewed". This
-    # function may only ever fail WIDE: refuse to return 1 for a document the
-    # fence rule cannot finish parsing.
-    return 0 if (fence_map(\@lines))[1];
+=head2 review_round_state($file_path, $repo_root, $phase_letter)
 
-    # A deferred code review is decisive on its own: it says the code was not
-    # reviewed. Checked first so no lens tally can outvote it.
-    return 0 if _has_deferred_code_review(\@lines);
+Returns the round's C<ROUND_*> classification — the taxonomy C<review_complete>
+collapses into a boolean. Same arguments, same C<croak> contract.
 
-    my ($shape, $states) = _collect_review_states(\@lines);
-    return 0 unless $shape;
+C<ROUND_COMPLETE> is exactly C<review_complete>. The other four are the shapes of
+its false, and they are not interchangeable:
 
-    # `//`, not `||`: behaviourally identical today, but it is what makes a
-    # future empty entry take the guard below instead of silently falling back
-    # to the five-lens default.
-    my $expected = $PHASE_LENS_OVERRIDE{$phase_letter} // \@REVIEW_LENSES;
+=over 4
 
-    # The empty-set prohibition, enforced rather than commented. `[]` is truthy
-    # in Perl, so without this a phase mapped to an empty list would iterate no
-    # expected lenses, iterate no recorded ones, and return TRUE for a file with
-    # no review record at all — the worst reachable value.
-    return 0 unless @$expected;
+=item * C<ROUND_EVIDENCE_FREE> — a round B<was> launched and B<no> lens recorded a
+terminal state. This is the condition that must stop a phase closing: the phase
+produced no review evidence at all.
 
-    my ($recorded, $why) = reviewers_launched_get(\@lines);
-    if ($why) {    # $why is a CLASS, never the offending text
-        carp "review_complete: unusable **Reviewers launched** line in $file_path: $why";
-        return 0;
+=item * C<ROUND_PARTIAL> — some evidence, not all of it. One terminal lens among
+four C<capture-absent> is B<partial>, and closes. That is the requirement's scope
+(a round that produced I<no> evidence, not one that produced I<poor> evidence),
+stated here so a later reader does not "fix" it.
+
+=item * C<ROUND_NONE> — no round was launched: neither a usable roster nor any
+lens carrying a C<< **State**: >> line. C<a>, C<e>, C<h>, C<i> and C<j> reach this
+for free, without a phase-set constant to maintain.
+
+=item * C<ROUND_UNDECIDABLE> — the record cannot be read as a round: an empty or
+unreadable file, an unclosed fence, an empty declared lens set, or an unusable
+roster. It B<gates>; a record that cannot be parsed is not a clean one.
+
+=back
+
+=cut
+
+sub review_round_state {
+    my ($file_path, $repo_root, $phase_letter) = @_;
+
+    croak 'review_round_state requires a phase letter a-j'
+        unless defined $phase_letter && $phase_letter =~ /\A[a-j]\z/;
+
+    return (_judge_round($file_path, $repo_root, $phase_letter))[0];
+}
+
+=head2 closure_refusal($file_path, $phase_letter)
+
+The gate's answer: C<undef> when C<$phase_letter> may be closed, or one of the
+five C<REFUSAL_*> classes when it may not.
+
+B<Context-sensitive return, deliberately.> In scalar context the class; in list
+context C<($class, \%detail)>, where C<%detail> carries what a message needs and
+a bare class cannot hold — the roster for C<REFUSAL_EVIDENCE_FREE>, the failure
+class for C<REFUSAL_MARKER_UNUSABLE>, the lens and token for
+C<REFUSAL_CONFIGURED_STATE>. Both enforcement points take the list form; the
+scalar form exists so a caller that only asks "may this close?" reads as one.
+Note the consequence a dual-context return always has: C<my $c = closure_refusal(…)>
+and C<my ($c) = closure_refusal(…)> agree, but C<return closure_refusal(…)> from
+a list-context sub propagates the pair.
+
+B<Two arguments, no C<$repo_root>> — unlike its C<review_complete> and
+C<review_round_state> siblings. B<The FLOOR is root-independent>:
+C<ROUND_EVIDENCE_FREE> is judged on bare C<%REVIEW_TERMINAL> membership, and the
+fence, roster and marker classes do not consult a root either. So no argument any
+caller could pass would change a floor refusal, and the parameter would be one
+every caller must compute, one caller (C<cwf-set-status>) cannot compute without
+a subprocess it does not otherwise need, and no caller can influence.
+
+B<The configured layer above the floor is NOT root-independent>, and saying
+otherwise would be false. C<_refuse_on_states> reaches C<load_config>, whose
+search path ends in three B<cwd-relative> names pushed unconditionally — no git
+root is required for them. So the strictness list is read from B<the process's
+current directory>, which need not be a repository at all: any directory holding
+a C<cwf-project.json> supplies it. C<cwf-set-status> is the reachable caller
+exactly because it spawns no git, so given an absolute path it anchors itself
+nowhere.
+
+The direction is bounded: a wrong-source read can only B<lose> configured
+strictness or B<add> a refusal from a stray file. It can never close a round the
+floor would refuse. That is why this is characterised (C<t/closure-gate.t>,
+TC-53) rather than guarded — but "the list comes from the process's cwd" is a
+different statement from "may lose strictness", and it is the one that matters
+when config tiering lands: design for I<any cwd>, not for
+repository-to-repository trust.
+
+The floor is unconfigurable: C<ROUND_EVIDENCE_FREE> and C<ROUND_UNDECIDABLE>
+always refuse. Above it, C<< workflow.closure.refuse-on-states >> may add lens
+states a project wants closure refused on — see C<_refuse_on_state>. A project
+may only ever raise the strictness, never lower it.
+
+B<The off-record evidence marker clears the C<evidence-free> floor case only.> A
+configured-state refusal is deliberately not markable: the marker is a
+self-certification, and letting it clear the owner's own configured strictness
+would put that strictness back within reach of the thing it was set to constrain.
+
+=cut
+
+sub closure_refusal {
+    my ($file_path, $phase_letter) = @_;
+
+    my ($round, $lines, $states) = _judge_round($file_path, undef, $phase_letter);
+
+    # --- The floor -------------------------------------------------------
+    if ($round eq ROUND_UNDECIDABLE) {
+        # Both classes come from the SAME read the judgement used. Re-reading
+        # the file to tell them apart would let the two answers disagree.
+        return _refusal(REFUSAL_UNDECIDABLE_FENCE)
+            if @$lines && (fence_map($lines))[1];
+        # Everything else undecidable — an empty or unreadable file, an empty
+        # declared lens set, an unusable roster — lands here. The message says
+        # so rather than naming only the roster, which would send an operator
+        # looking for a line that may not exist.
+        return _refusal(REFUSAL_UNDECIDABLE_ROSTER);
     }
 
-    # Judge the union of "what this phase must record", "what it recorded that it
-    # launched" and "what it did record". A lens outside the phase's set is not
-    # required, but a non-terminal one is evidence of an incomplete review
-    # wherever it appears — and running the SAME body over all three keeps the
-    # shape-specific `Report:` corroboration applied to it. A separate second
-    # pass checking only the state token would drop that, and a dangling pointer
-    # on an out-of-set lens would newly pass.
-    my %want = map { $_ => 1 } (@$expected, @$recorded, keys %$states);
-    for my $lens (sort keys %want) {
-        my $rec = $states->{$lens};
-        return 0 unless $rec && defined $rec->{state};
-        return 0 unless $REVIEW_TERMINAL{ $rec->{state} };
+    if ($round eq ROUND_EVIDENCE_FREE) {
+        my ($roster) = reviewers_launched_get($lines);    # same lines, no second read
+        my ($value, $why) = off_record_evidence_get($lines);
+        return _refusal(REFUSAL_EVIDENCE_FREE, {roster => $roster})
+            unless defined $value;
+        return _refusal(REFUSAL_MARKER_UNUSABLE, {class => $why}) if $why;
+        # Bound to the file as it stood when the marker was recorded, so an edit
+        # between marking and closing invalidates it. Friction in the safe
+        # direction, and it makes a marker effectively single-use.
+        return _refusal(REFUSAL_MARKER_UNUSABLE, {class => '<stale>'})
+            unless substr($value, 0, 12) eq _marker_digest($lines);
+        return _refusal(undef);
+    }
 
-        if ($shape eq 'plan') {
-            next unless $rec->{state} eq 'findings';
-            return 0 unless defined $repo_root && defined $rec->{report};
-            return 0 unless -f "$repo_root/$rec->{report}";
-            next;
+    # --- The configured layer, above the floor ---------------------------
+    my $listed = _refuse_on_states();
+    return _refusal(undef) unless @$listed;
+
+    # `deferred` is never a lens state: both exec SKILLs write it under
+    # `## Changeset Review — Code (Deferred)`, a heading that does not end in
+    # " Review" and so is never collected as one. Without this clause the token
+    # is dead and the over-cap case — the one an operator configuring it means —
+    # still closes.
+    if (grep { $_ eq 'deferred' } @$listed) {
+        return _refusal(REFUSAL_CONFIGURED_STATE,
+                        {token => 'deferred',
+                         where => '## Changeset Review — Code (Deferred)'})
+            if _has_deferred_code_review($lines);
+    }
+
+    # The domain is the recorded states of the union denominator — NEVER the
+    # roster. A roster-scoped test would make a deleted `- **Reviewers
+    # launched**:` line a silent off switch: an absent roster returns
+    # `([], undef)`, the normal non-diagnostic state, so nothing else would fire.
+    for my $lens (sort keys %$states) {
+        my $state = $states->{$lens}{state};
+        next unless defined $state;
+        for my $token (@$listed) {
+            next unless _state_matches($state, $token);
+            return _refusal(REFUSAL_CONFIGURED_STATE, {token => $token, where => $lens});
         }
-
-        # Exec shape: BEST-EFFORT corroboration. A recorded `Report:` pointer
-        # that does not resolve makes the lens non-terminal.
-        #
-        # This is weaker than the plan shape's rule and deliberately so — exec
-        # reports are swept scratch files, so REQUIRING one would make `f` and
-        # `g` permanently incomplete. But the earlier "no corroboration at all"
-        # rule left the only NARROWING path in the design: a `**State**: no
-        # findings` line typed into an exec file with no review behind it
-        # advances the anchor and drops that phase's content out of every later
-        # window. Everything else here fails wide; this was the exception.
-        #
-        # Residual, stated rather than left to be found: a state recorded with
-        # NO `Report:` line at all still counts as terminal, because that is the
-        # legitimate shape for a phase whose scratch has been swept. What is
-        # closed is the case where a pointer is recorded and does not resolve.
-        next unless defined $rec->{report};
-        my $path = $rec->{report} =~ m{\A/}
-                 ? $rec->{report}
-                 : (defined $repo_root ? "$repo_root/$rec->{report}" : $rec->{report});
-        return 0 unless -e $path;
     }
-    return 1;
+
+    return _refusal(undef);
+}
+
+=head2 closure_refusal_explain($class, \%detail)
+
+The body of the refusal message for C<$class>: what happened, and what the
+operator can do about it. Each enforcement point supplies its own lead-in
+("refusing to close C<f>", "refusing to set Finished on I<file>") and appends
+this, so the two speak their own dialect while the B<remedy> — the part an
+operator acts on — cannot drift between them.
+
+What is never echoed: a marker's reason, and a lens's recorded qualifier. Both
+are model-written text and the sink is read by an agent. What is always named:
+the configured token and its key, which are owner-written config.
+
+Returns a string ending in a newline. Never returns empty, for any class — an
+empty C<warn> beside a correct exit code is the C<use constant> hash-key trap,
+and it is indistinguishable from a silent success.
+
+=cut
+
+sub closure_refusal_explain {
+    my ($class, $detail) = @_;
+    $detail ||= {};
+
+    # `CONSTANT() =>`, never a bare name: `use constant` names are inlined subs
+    # and a bare one autoquotes to the literal NAME. That failure is silent.
+    my %BODY = (
+        REFUSAL_EVIDENCE_FREE() => sub {
+            my $roster = $detail->{roster} || [];
+            my $who = @$roster ? scalar(@$roster) . " launched reviewers ("
+                               . join(',', map { lc } @$roster) . ')'
+                               : 'the launched reviewers';
+            return "the review round produced no evidence: all $who are non-terminal.\n"
+                 . "  Why: read the last lines of .cwf/changeset-review-capture.log.\n"
+                 . "  Then either re-run the review round, or ask the owner to record an\n"
+                 . "  off-record evidence marker:\n"
+                 . "  .cwf/scripts/command-helpers/cwf-mark-off-record-evidence"
+                 . " --file=… --phase=… --reason=…\n";
+        },
+        REFUSAL_UNDECIDABLE_FENCE() => sub {
+            return "the review round cannot be judged (undecidable-fence:"
+                 . " an unclosed \`\`\` fence). Fix the file, then re-run.\n";
+        },
+        REFUSAL_UNDECIDABLE_ROSTER() => sub {
+            return "the review round cannot be judged (undecidable-roster: the file is"
+                 . " empty or unreadable,\n  or its **Reviewers launched** line is"
+                 . " unusable). Fix the file, then re-run.\n";
+        },
+        REFUSAL_MARKER_UNUSABLE() => sub {
+            my $why = $detail->{class} // '<unusable>';
+            return "an off-record evidence marker is present but unusable ($why).\n"
+                 . "  It is not being read as an exemption. A marker is bound to the file as\n"
+                 . "  it stood when it was recorded, so any later edit invalidates it.\n";
+        },
+        REFUSAL_CONFIGURED_STATE() => sub {
+            my $where = $detail->{where} // 'a review record';
+            my $token = $detail->{token} // '?';
+            return "$where recorded a state named in"
+                 . " workflow.closure.refuse-on-states ($token).\n"
+                 . "  Either act on that review state, or change the setting. An off-record\n"
+                 . "  evidence marker does NOT clear this refusal.\n";
+        },
+    );
+
+    my $body = $BODY{ $class // '' };
+    return $body ? $body->() : "closure was refused (unrecognised class: "
+                             . (defined $class ? $class : 'undef') . ").\n";
+}
+
+=head2 off_record_evidence_get(\@lines)
+
+Returns C<($value, $why)> for the C<< **Off-record evidence** >> line in the
+already-slurped C<\@lines>, exactly as C<reviewers_launched_get> does for the
+roster — one fence-aware scan, and C<$why> naming a failure B<class>
+(C<< <outside Task Reference> >>, C<< <empty> >>, C<< <malformed> >>), never the
+offending text, which is model-written markdown read by an agent.
+
+An absent marker returns a bare C<return>, so C<my ($v, $w) = ...> binds both to
+C<undef> rather than to the C<(undef)>-is-true trap.
+
+B<Scalar context returns the value>, deliberately, rather than being left
+undefined. A bare two-element C<return> yields the LAST element in scalar context
+— the C<$why> — so C<< my $m = off_record_evidence_get(…) >> would read a healthy
+marker (C<$why> undef) as absent and a malformed one as present. A comment saying
+"list context only" does not bind a caller; C<wantarray> does.
+
+=cut
+
+sub off_record_evidence_get {
+    my ($lines) = @_;
+
+    my ($in_idx, $out_idx) = _task_reference_key_scan($lines, $MARKER_LOOSE_RE);
+
+    unless (defined $in_idx) {
+        return unless defined $out_idx;
+        return _marker(undef, '<outside Task Reference>');
+    }
+
+    chomp(my $line = $lines->[$in_idx]);
+    my ($raw) = $line =~ /^- \*\*Off-record evidence\*\*:\s*(.*?)\s*\z/i;
+    $raw //= '';
+
+    return _marker(undef, '<empty>') if $raw eq '';
+    # A digest with no reason after it is malformed, not empty: the reason is
+    # the one field that makes the exemption auditable.
+    return _marker(undef, '<malformed>') unless $raw =~ /\A[0-9a-f]{12} \S/;
+
+    return _marker($raw, undef);
+}
+
+# The scalar-or-pair shape for off_record_evidence_get, in one place. Scalar
+# context gets the VALUE — the answer to "is there a usable marker?" — never the
+# $why, which is what a bare `return ($v, $w)` would hand it.
+sub _marker {
+    my ($value, $why) = @_;
+    return wantarray ? ($value, $why) : $value;
+}
+
+=head2 off_record_evidence_set($file_path, $reason)
+
+B<The digest is computed here, not passed in.> C<_task_reference_set> NORMALISES
+line terminators on the way through, so a digest computed by the caller from its
+own read describes the file B<before> that normalisation — and on a CRLF file the
+marker would be stale the instant it was written. Computing it from the same
+normalised lines the write is about to produce is the only shape in which a
+freshly recorded marker is guaranteed to validate.
+
+That costs one extra read of the file on the WRITE path. The "one read" rule this
+module holds to is about the JUDGEMENT path, where two reads can disagree about
+whether a phase may close; here both reads precede a write that has not happened
+yet, and the second is the write's own.
+
+
+Records C<< - **Off-record evidence**: <digest> <reason> >> in C<$file_path>'s
+C<## Task Reference> section, under the same single-key replacement rule as
+C<anchor_set> and C<reviewers_launched_set>.
+
+B<The reason is validated before the line is formed.> C<_task_reference_set>
+forms its line from the value verbatim and documents that it does not guard it,
+so this is the caller-side guard it names. C<croak>s — refusing the whole call,
+never sanitising — when C<$reason> contains a C0 control character, C<\x{2028}>
+or C<\x{2029}>; matches C<< /\A- \*\*/ >>; has no non-whitespace character; or
+exceeds 200 characters.
+
+The newline case is the one that matters: a reason carrying C<\n> writes a second
+physical line into C<## Task Reference>, and that line can be a forged
+C<< - **Review Anchor**: <sha> >>. That advances the anchor past unreviewed
+content, is invisible in the rendered document, and is unreachable by any
+read-side check, because the injected line is not the marker line.
+
+=cut
+
+sub off_record_evidence_set {
+    my ($file_path, $reason) = @_;
+
+    croak 'off_record_evidence_set: reason is required'
+        unless defined $reason;
+    # One anchored class covers the line-forging case (\n, \r), the ANSI-escape
+    # variants (\e) and the Unicode line/paragraph separators in one stroke.
+    croak 'off_record_evidence_set: reason contains a control character'
+        if $reason =~ /[\x00-\x1f\x7f\x{2028}\x{2029}]/;
+    croak 'off_record_evidence_set: reason may not look like a Task Reference key'
+        if $reason =~ /\A- \*\*/;
+    croak 'off_record_evidence_set: reason must not be blank'
+        unless $reason =~ /\S/;
+    croak 'off_record_evidence_set: reason exceeds 200 characters'
+        if length($reason) > 200;
+
+    my ($lines) = _read_normalised_for_write($file_path);
+    my $digest = _marker_digest($lines);
+
+    return _task_reference_set($file_path, 'Off-record evidence', $MARKER_KEY_RE,
+                               $MARKER_LOOSE_RE, "$digest $reason");
 }
 
 =head1 PRIVATE FUNCTIONS
@@ -830,6 +1133,288 @@ sub _read_lines {
     my @lines = <$fh>;
     close $fh;
     return @lines;
+}
+
+# The round taxonomy, in one walk. Returns ($round, \@lines, \%states) so that
+# closure_refusal can consult the marker, the fence and the recorded states from
+# the SAME read that produced the judgement. Two reads is the defect this shape
+# exists not to introduce: they can disagree, and the disagreement is invisible.
+#
+# ORDER IS THE CORRECTNESS ARGUMENT, and each step is load-bearing:
+#
+#   1. the phase letter is a caller-contract assertion, so it croaks;
+#   2. an empty or unreadable file is UNDECIDABLE, not clean. `_read_lines`
+#      returns () for empty, missing and unreadable alike, so this one branch is
+#      the gate's answer to "the wf file could not be read" — it must gate;
+#   3. an unclosed fence means every review record after it reads as fenced, so
+#      the file would judge as "no record at all" rather than "unreviewed";
+#   4. the empty declared lens set. This guard is NOT subsumed by the tally: with
+#      an empty override and terminal sections, %want would be keys %$states,
+#      $full would equal $seen, and the round would newly read COMPLETE — the
+#      worst reachable value. It runs BEFORE the launch test so it fires whatever
+#      shape the file has;
+#   5. an unusable roster is UNDECIDABLE with a diagnostic, never a degrade to
+#      the map alone: otherwise malforming the line would be the way to defeat it.
+#
+# Only then the launch test, and only then the tally.
+sub _judge_round {
+    my ($file_path, $repo_root, $phase_letter) = @_;
+
+    croak '_judge_round requires a phase letter a-j'
+        unless defined $phase_letter && $phase_letter =~ /\A[a-j]\z/;
+
+    my @lines = _read_lines($file_path);
+    return (ROUND_UNDECIDABLE, \@lines, {}) unless @lines;
+    return (ROUND_UNDECIDABLE, \@lines, {}) if (fence_map(\@lines))[1];
+
+    my ($shape, $states) = _collect_review_states(\@lines);
+
+    # `//`, not `||`: behaviourally identical today, but it is what makes a
+    # future empty entry take the guard below instead of silently falling back
+    # to the five-lens default.
+    my $expected = $PHASE_LENS_OVERRIDE{$phase_letter} // \@REVIEW_LENSES;
+    return (ROUND_UNDECIDABLE, \@lines, $states) unless @$expected;
+
+    my ($recorded, $why) = reviewers_launched_get(\@lines);
+    if ($why) {    # $why is a CLASS, never the offending text
+        carp "review round: unusable **Reviewers launched** line in $file_path: $why";
+        return (ROUND_UNDECIDABLE, \@lines, $states);
+    }
+
+    # A phase bears a round when the FILE carries evidence one was launched: a
+    # usable roster, or at least one lens with a recorded `**State**:` line.
+    # This replaces a hardcoded set of review-bearing phases — it is FR1's own
+    # wording, and it covers a/e/h/i/j for free.
+    #
+    # The `**State**:` qualifier is load-bearing, not defensive: a bare
+    # `## Security Review` heading quoted as PROSE (a j-retrospective discussing
+    # the mechanism, say) gives _collect_review_states a shape with no state, and
+    # without this qualifier such a file would tally zero members and be REFUSED
+    # closure — a new false failure on a phase that has no review concept.
+    #
+    # Accepted loss, stated: a review-bearing phase whose sections AND roster
+    # line were both removed reads NONE. The roster is written at MAP launch and
+    # alone makes the denominator non-empty, so deleting sections with the roster
+    # intact is still caught.
+    my $launched = (@$recorded ? 1 : 0)
+                || (grep { defined $states->{$_}{state} } keys %$states);
+    return (ROUND_NONE, \@lines, $states) unless $launched;
+
+    # Judge the union of "what this phase must record", "what it recorded that it
+    # launched" and "what it did record". Nothing here can shrink it: a window
+    # judged too wide costs tokens, a window judged too narrow drops unreviewed
+    # content out of every later reviewer's view.
+    #
+    # A TALLY, not an early return: telling "no evidence at all" from "some
+    # evidence" needs both counts, and the early-return form could not produce
+    # either.
+    my %want = map { $_ => 1 } (@$expected, @$recorded, keys %$states);
+    my ($seen, $members, $full) = (0, 0, 0);
+    for my $lens (sort keys %want) {
+        $seen++;
+        my $rec = $states->{$lens};
+        next unless $rec && defined $rec->{state};
+        $members++ if $REVIEW_TERMINAL{ $rec->{state} };     # membership ONLY
+        $full++    if _lens_corroborated($shape, $rec, $repo_root);
+    }
+
+    # THE BOUNDARY, stated so it is not "fixed" later: one terminal lens among
+    # four `capture-absent` is PARTIAL and closes. The requirement is a round
+    # that produced NO evidence, not one that produced POOR evidence. This branch
+    # also covers roster-present-with-zero-sections, which is the same condition.
+    return (ROUND_EVIDENCE_FREE, \@lines, $states) if $members == 0;
+
+    # `deferred` bars COMPLETE only. It used to short-circuit the whole function,
+    # which would now make a deferred round with non-terminal lenses read PARTIAL
+    # instead of EVIDENCE_FREE — and so close.
+    return (ROUND_COMPLETE, \@lines, $states)
+        if $full == $seen && !_has_deferred_code_review(\@lines);
+
+    return (ROUND_PARTIAL, \@lines, $states);
+}
+
+# The FULL terminality test: %REVIEW_TERMINAL membership AND the shape's
+# corroboration. Split out from the membership test because the two notions are
+# not the same question, and conflating them is what would advance the review
+# anchor past uncorroborated content.
+sub _lens_corroborated {
+    my ($shape, $rec, $repo_root) = @_;
+
+    return 0 unless $rec && defined $rec->{state};
+    return 0 unless $REVIEW_TERMINAL{ $rec->{state} };
+
+    if (defined $shape && $shape eq 'plan') {
+        # Plan reports are PRESERVED, so a `findings` record whose report is not
+        # on disk means the record outran what was kept.
+        return 1 unless $rec->{state} eq 'findings';
+        return 0 unless defined $repo_root && defined $rec->{report};
+        return -f "$repo_root/$rec->{report}" ? 1 : 0;
+    }
+
+    # Exec shape: BEST-EFFORT corroboration. Weaker than the plan shape's rule
+    # and deliberately so — exec reports are swept scratch files, so REQUIRING
+    # one would make `f` and `g` permanently incomplete and every later window
+    # would re-ship the whole implementation phase.
+    #
+    # Residual, stated rather than left to be found: a state recorded with NO
+    # `Report:` line at all still counts, because that is the legitimate shape
+    # for a phase whose scratch has been swept. What is closed is the case where
+    # a pointer IS recorded and does not resolve.
+    return 1 unless defined $rec->{report};
+    my $path = $rec->{report} =~ m{\A/}
+             ? $rec->{report}
+             : (defined $repo_root ? "$repo_root/$rec->{report}" : $rec->{report});
+    return -e $path ? 1 : 0;
+}
+
+# Scalar-or-pair return for closure_refusal, in one place so the two shapes
+# cannot drift.
+sub _refusal {
+    my ($class, $detail) = @_;
+    return wantarray ? ($class, $detail) : $class;
+}
+
+# The digest that binds a marker to the file it was recorded against.
+#
+# Over the wf file's LINES, with the marker's own line removed so it never
+# hashes itself. The alternative — digesting the lens states — is constant across
+# every evidence-free round of a fixed roster, which is the only case the digest
+# is ever consulted in; it would make a marker a standing exemption. The file
+# changes between rounds; the states need not.
+#
+# This is a BINDING digest, not integrity verification, so the
+# implementation-diversity argument for shelling out to sha256sum does not apply.
+sub _marker_digest {
+    my ($lines) = @_;
+
+    my $buf = '';
+    for my $l (@$lines) {
+        next if $l =~ $MARKER_LOOSE_RE;
+        $buf .= $l;
+    }
+    # The lines may arrive decoded or as bytes depending on the process's IO
+    # layers, and sha256_hex croaks on wide characters. Encode when they are
+    # characters so the digest is the same either way.
+    utf8::encode($buf) if utf8::is_utf8($buf);
+    return substr(sha256_hex($buf), 0, 12);
+}
+
+# The vocabulary of `workflow.closure.refuse-on-states`. Every recorded state a
+# lens can carry EXCEPT `no findings`, which is the one value that must never
+# refuse — configuring it would turn the gate into a stop-everything switch.
+#
+# `capture-absent` IS accepted. It is not the floor (the floor is computed from
+# terminality and never read from this list), and barring it would leave a
+# four-clean-plus-one-absent round both closing by default and unconfigurable.
+my %REFUSE_VOCABULARY = map { $_ => 1 } ('findings', 'error', 'capture-absent', 'deferred');
+
+my $_refuse_on_states_cache;
+
+# The ONE read of the strictness knob. Returns a validated arrayref of tokens;
+# the empty list is the default and means "floor only".
+#
+# PLURAL, matching the key it reads and the many-valued thing it returns. It is
+# not a predicate and it does not refuse anything — it answers "which states did
+# this project ask to be refused on?".
+#
+# Cached like _ensure_status_map: load_config caches the DOCUMENT but not the
+# validation, and this is consulted once per closure.
+#
+# DEGRADE PER ENTRY, NOT WHOLESALE. An unrecognised entry drops THAT ENTRY and
+# keeps the rest. The wholesale form — first bad token returns [] — is fail-open
+# on a security gate's configuration in the most likely operator error there is:
+# `["findings", "not-a-state"]` would silently stop refusing on `findings`
+# too, leaving a project that has configured strictness quietly back at the
+# floor. Per-entry is strictly stricter, and free.
+#
+# A STRUCTURAL fault (a non-array value) is different and still degrades whole:
+# there are no entries to keep.
+#
+# Diagnostics name the KEY and the ENTRY'S INDEX, never the offending value. The
+# index leaks nothing and is the difference between an operator who can fix a
+# four-entry list and one who must bisect it. `carp` rather than `warn` so the
+# diagnostic blames the caller holding the bad config, not this module.
+#
+# ROOT-DEPENDENT, and stated because a sibling claim in this module is not:
+# load_config resolves the git root from the process's cwd, so unlike the rest
+# of closure_refusal this read depends on where the caller was standing. The
+# cache below is unkeyed, so a process that changed root mid-run would inherit
+# the first root's policy. Both are boundaries rather than live defects — every
+# caller is a one-shot CLI — and both are recorded rather than designed around.
+sub _refuse_on_states {
+    return $_refuse_on_states_cache if $_refuse_on_states_cache;
+
+    my $key = 'workflow.closure.refuse-on-states';
+    my $config = load_config();
+
+    unless ($config) {
+        # load_config wraps decode_json in a bare eval and returns undef, so an
+        # unparseable cwf-project.json is otherwise indistinguishable from an
+        # unconfigured project — and silently drops a configured strictness back
+        # to the floor. Only the FIRST of those is a fault, which is why this
+        # asks whether a file exists at all.
+        carp "closure gate: cwf-project.json could not be read; $key ignored"
+            if config_file_present();
+        return $_refuse_on_states_cache = [];
+    }
+
+    my $raw = $config->{workflow} && ref $config->{workflow} eq 'HASH'
+            && $config->{workflow}{closure} && ref $config->{workflow}{closure} eq 'HASH'
+            ? $config->{workflow}{closure}{'refuse-on-states'}
+            : undef;
+    return $_refuse_on_states_cache = [] unless defined $raw;
+
+    unless (ref $raw eq 'ARRAY') {
+        carp "closure gate: $key must be an array; ignoring it";
+        return $_refuse_on_states_cache = [];
+    }
+
+    my @tokens;
+    for my $i (0 .. $#$raw) {
+        my $entry = $raw->[$i];
+        unless (defined $entry && !ref $entry) {
+            carp "closure gate: $key entry $i is not a string; ignoring that entry";
+            next;
+        }
+        my $tok = lc $entry;
+        $tok =~ s/\A\s+//;
+        $tok =~ s/\s+\z//;
+        unless ($REFUSE_VOCABULARY{$tok}) {
+            carp "closure gate: $key entry $i is not a recognised state"
+               . " (expected one of: "
+               . join(', ', sort keys %REFUSE_VOCABULARY)
+               . "); ignoring that entry";
+            next;
+        }
+        push @tokens, $tok;
+    }
+
+    return $_refuse_on_states_cache = \@tokens;
+}
+
+# Does a recorded state match a configured token?
+#
+# NOT a colon split — that rule was written against a premise the corpus refutes.
+# Measured over implementation-guide/: 446 bare `findings`, 288 `no findings`, 33
+# `error`, 15 `deferred`, and every qualified line uses an em-dash, period,
+# comma, arrow or parenthesis. Zero are colon-qualified. A colon split would have
+# closed a round recording `findings — <reason>`.
+#
+# The token must be the whole value, or be followed by a NON-ALPHANUMERIC, so
+# `findings` cannot match `no findings` (it is not a prefix of it) and cannot
+# match a longer word beginning with it.
+#
+# %REVIEW_TERMINAL is deliberately NOT loosened this way: it stays an exact
+# lookup on the whole value. Loosening THAT match would make
+# `no findings: <any reason>` terminal for every lens in every phase, deleting
+# the closed-token-set guarantee the review anchor rests on.
+sub _state_matches {
+    my ($state, $token) = @_;
+    return 0 unless defined $state;
+    my $lc = lc $state;
+    return 1 if $lc eq $token;
+    return 1 if $lc =~ /\A\Q$token\E[^a-z0-9]/;
+    return 0;
 }
 
 # --- The normalising write path ---------------------------------------------

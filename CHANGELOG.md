@@ -2,6 +2,128 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 267: gate phase closure on an all-absent review round
+
+### Status: Complete (2026-09-03)
+### Impact: `capture-absent` was a State with no gate — a phase could record five `capture-absent` sections and close `Finished` all the same, which Task 239 did twice. It now cannot: a round in which **no** lens recorded a terminal state refuses closure, and `cwf-checkpoint-commit` exits 4 having written nothing. The binary the backlog entry implied became a five-value round taxonomy, because a record can also be *undecidable* (unclosed fence, unusable roster, empty lens set) and abstaining is not the same as passing. The override is a single-use, digest-bound off-record evidence marker that is recorded in the file and does **not** advance the review anchor. 51 files changed (+7539/−121); suite 1782 → 1815 tests across 102 files; `cwf-manage validate` OK. Estimated 1 day, took 1 day.
+
+### What shipped
+- `CWF::TaskState`: the round taxonomy (`complete` / `evidence-free` / `partial` /
+  `none` / `undecidable`) and the refusal classes (`evidence-free`,
+  `undecidable-fence`, `undecidable-roster`, `marker-unusable`,
+  `configured-state`), composed by `closure_refusal` /
+  `closure_refusal_explain`. Marker read/write via `off_record_evidence_get` /
+  `_set`, digest computed by the setter from normalised lines.
+- Two enforcement points: `cwf-checkpoint-commit` (gate before `status_set`) and
+  `cwf-set-status`, rewritten from 20 to ~68 lines around a three-condition gate —
+  terminal status, a resolvable phase letter, and a task-directory containment
+  test.
+- `cwf-mark-off-record-evidence` (new, 0500) — refuses unless the round is
+  `evidence-free`, and names the state when it refuses.
+- `CWF::WorkflowFiles`: `config_file_present` and `phase_letter_of` extracted from
+  what were previously inline derivations.
+- The strictness knob `workflow.closure.refuse-on-states` — a flat additive list
+  over an unconfigurable floor, vocabulary `findings|error|capture-absent|deferred`,
+  default `[]`. Per-entry degrade: one bad entry carps and is ignored, the rest of
+  the list stays live.
+- `t/closure-gate.t` (new, 29 subtests) and 4 new subtests in
+  `t/checkpoint-anchor.t`, whose 39 pre-existing subtests are untouched.
+- Contract homes: `checkpoint-commit.md` § "The closure gate" (normative),
+  `glossary.md` § "closure gate" and § "off-record evidence marker".
+
+### Which phases are gated is a property, not a list
+The first shape had a hardcoded `%PHASE_BEARS_REVIEW`. It shipped as a
+**recorded-launch test** instead: a phase is subject to the gate because its file
+records that reviewers were launched, not because its letter appears in a table.
+That answers the planning question "which phases are in scope" without an
+enumeration that drifts when a phase's MAP changes.
+
+### Two notions of terminality, and conflating them was the bug
+Bare `%REVIEW_TERMINAL` membership feeds `evidence-free`; membership **plus**
+`Report:` corroboration feeds `complete`. A section can carry a terminal token
+with no report behind it — which is precisely how Task 239 closed green with no
+verbatim report on disk and every recorded disposition unverifiable.
+
+### The gate's first two live exercises were this task's own checkpoints
+Both `f-` and `g-` ran through the new code: each judged `partial` (findings plus
+a deferred-code section), closure was permitted, and the review anchor
+**inherited** rather than advanced — which is what keeps deferred code inside the
+next changeset window. Dog-fooding supplied the live confirmation the plan had
+budgeted a fresh session for.
+
+### A claim was corrected twice, and the second correction is a test
+The design asserted the gate was independent of the repository root. Two `f-`
+reviewers refuted it; `f-` narrowed the claim to "the floor only" with the
+residual named as "a different repository". `g-`'s security lens showed that was
+still too narrow: `_config_search_paths` ends in three **cwd-relative** names
+pushed unconditionally, so strictness comes from whatever directory the process is
+standing in, which need not be a repository at all. **TC-53** now measures it in
+both directions rather than arguing about it. The lesson recorded is the
+methodological one: correct a refuted claim by re-deriving it from source, not by
+narrowing the wording to exclude the counter-example that was just shown.
+
+### A superseded requirement reached the test plan unnoticed
+`b-` NFR4 recorded "no new environment input" — true when written, and untrue
+after the strictness knob introduced exactly that. `e-` inherited the clause
+verbatim, so nothing tested it. Corrected in `g-`, with TC-53 as the
+characterisation. Inheritance between plan files is verbatim by default, and a
+decision taken downstream can invalidate a clause upstream with nothing in the
+phase order forcing a backward sweep.
+
+### BACKLOG
+Four entries filed during the task, none of them fixed in it:
+- The one helper that relaxes the closure gate is auto-derived into the Bash
+  **allow** tier by `partition_manifest`, deleting its permission prompt. For an
+  owner-only action whose self-certification gap the design names twice, the
+  prompt is the enforcement. The gate itself is unaffected — a marker still fails
+  closed, is single-use, and does not advance the anchor — so this is a decision to
+  make, not a defect to fix here.
+- The deferred-code-review scan is whole-file, and the strictness knob turned it
+  into a refusal.
+- Skill bodies bind agent behaviour but no skill file is hash- or
+  install-registered. (Recorded after a reviewer claim that both exec SKILLs
+  *were* registered was refuted from `script-hashes.json`.)
+- A design decision section can outgrow the repo's own heading-addressable read
+  path — this task's D9 runs ~265 lines under one heading, so its sub-decisions
+  cannot be reached by `cwf-markdown-reader section`.
+
+The pre-existing "Two config readers and two config worlds" entry was rewritten:
+its "waiting first consumer" paragraph still described the knob as *proposed*
+mid-design (`security.review.closure-refuse-on`, with the floor as a default
+member of the vocabulary), both of which were rejected before implementation. It
+now names the shipped key and records the stronger invariant — the floor is
+outside the vocabulary entirely, so no configured value can turn the gate off —
+with both residuals folded in.
+
+### Retired Backlog Items
+#### A phase can close with every reviewer capture-absent
+
+`capture-absent` is a State with no gate. Nothing in `.cwf/docs/skills/security-review.md`
+§ Classification, nor either exec SKILL, stops a phase closing when **every** launched
+reviewer was uncaptured. Task 239 phases f closed Finished with 5-of-5 `capture-absent` in
+round 1 and again in round 2.
+
+This is a softer form of the exact failure Task 239 exists to close: a quality gate that has
+quietly stopped producing evidence still reports green. It was safe there only because the
+owner read all five reports from task notifications in-context and eight findings were
+backlogged from them — i.e. safe by human attention, not by contract.
+
+The residue is that **no verbatim report exists on disk** for rounds 1 or 2, so every
+disposition recorded for them is unverifiable. Task 239's Pass 2 had to retract five of them
+for precisely this reason.
+
+Scope: a phase in which every launched reviewer is `capture-absent` must surface that at
+closure rather than only per-section. The contract owner is
+`.cwf/docs/skills/security-review.md`; both exec SKILLs consume it.
+
+Note the interaction with the `--expect` work already shipped: `--expect` makes the shortfall
+*visible per reviewer*; this entry is about making an all-absent round *consequential at
+phase level*.
+
+Identified in Task 239 f-implementation-exec changeset review (security, round 4).
+
+<!-- Note: Shipped broader than the entry asked: a five-value round taxonomy rather than a binary, plus a project strictness knob (workflow.closure.refuse-on-states, default empty) and a recorded single-use override. The entry named security-review.md as contract owner; the normative home is checkpoint-commit.md "The closure gate", because the rule is enforced at closure, not at classification. -->
+
 ## Task 266: own markdown fence and section scanning
 
 ### Status: Complete (2026-09-02)

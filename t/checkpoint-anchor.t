@@ -27,7 +27,10 @@ use File::Spec;
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
 
-use CWF::TaskState qw(anchor_get anchor_set review_complete reviewers_launched_set);
+use CWF::TaskState qw(anchor_get anchor_set review_complete reviewers_launched_set
+                      review_round_state
+                      ROUND_COMPLETE ROUND_EVIDENCE_FREE ROUND_PARTIAL
+                      ROUND_NONE ROUND_UNDECIDABLE);
 use CWF::Common qw(changeset_reviewers);
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
@@ -1147,6 +1150,194 @@ subtest 'TC18: a phase outside the task type\'s set is named as such' => sub {
     is($rc, 0, 'the checkpoint itself still succeeds');
     like($err, qr/'c' is not a phase of this task type/,
          'and the unexpected phase is named rather than passed over in silence');
+};
+
+# ---------------------------------------------------------------------------
+# The round taxonomy (Task 267). `review_complete` collapses four different
+# rounds into one false; these assert the shape of that false, and that
+# `review_complete` still returns exactly what it returned before.
+# ---------------------------------------------------------------------------
+
+my @ALL_LENSES = @CWF::TaskState::REVIEW_LENSES;
+my $FULL_ROSTER = join(',', map { lc } @ALL_LENSES);
+sub all_lenses { my ($tok) = @_; return map { $_ => $tok } @ALL_LENSES }
+
+subtest 'TC-2..TC-11: the round taxonomy' => sub {
+    my @cases = (
+        # [label, expected round, wf_file options]
+        ['TC-2 complete: all terminal, corroborated',
+         ROUND_COMPLETE,
+         {roster => $FULL_ROSTER, body => exec_block(state => {all_lenses('no findings')})}],
+
+        ['TC-3 evidence-free: roster present, every lens capture-absent',
+         ROUND_EVIDENCE_FREE,
+         {roster => $FULL_ROSTER, body => exec_block(state => {all_lenses('capture-absent')})}],
+
+        # The case a `eq 'capture-absent'` token test would have missed. The
+        # rule is MEMBERSHIP of the terminal set, not equality with one token.
+        ['TC-4 evidence-free: mixed non-terminal states',
+         ROUND_EVIDENCE_FREE,
+         {roster => $FULL_ROSTER,
+          body => exec_block(state => {all_lenses('capture-absent'), Security => 'error'})}],
+
+        # The second case a token test would have missed: the qualified form
+        # plan-review.md prescribes.
+        ['TC-5 evidence-free: qualified states',
+         ROUND_EVIDENCE_FREE,
+         {roster => $FULL_ROSTER,
+          body => exec_block(state => {all_lenses('capture-absent: no report captured (see log)')})}],
+
+        ['TC-6 evidence-free: roster present, zero sections',
+         ROUND_EVIDENCE_FREE,
+         {roster => $FULL_ROSTER, body => ''}],
+
+        # THE STATED BOUNDARY. One terminal lens among four capture-absent is
+        # PARTIAL and closes: the requirement is a round that produced NO
+        # evidence, not one that produced POOR evidence. This is the case an
+        # implementer might "fix"; this test is what stops them.
+        ['TC-7 partial: one terminal lens among four absent',
+         ROUND_PARTIAL,
+         {roster => $FULL_ROSTER,
+          body => exec_block(state => {all_lenses('capture-absent'),
+                                       Security => 'no findings'})}],
+
+        # Orthogonality: `deferred` bars COMPLETE, and nothing else. It does not
+        # make an otherwise-evidenced round evidence-free.
+        ['TC-8 partial: all terminal but a deferred code review',
+         ROUND_PARTIAL,
+         {roster => $FULL_ROSTER,
+          body => exec_block(state => {all_lenses('no findings')})
+                . "## Changeset Review — Code (Deferred)\n\n**State**: deferred\n"}],
+
+        # The regression guard for the design's largest correction: membership
+        # is satisfied, corroboration is not, so the round is not COMPLETE and
+        # the anchor must not advance.
+        ['TC-9 partial: all terminal, dangling Report:',
+         ROUND_PARTIAL,
+         {roster => $FULL_ROSTER,
+          body => exec_block(state  => {all_lenses('no findings')},
+                             report => {map { $_ => '/nonexistent/report.md' } @ALL_LENSES})}],
+
+        ['TC-10 none: no review content at all',
+         ROUND_NONE,
+         {body => "Just prose.\n"}],
+
+        # The false-refusal path, and the reason launch evidence requires a
+        # **State**: line rather than a section SHAPE.
+        ['TC-11 none: stray review-shaped prose, no state line',
+         ROUND_NONE,
+         {body => "As discussed:\n\n## Security Review\n\n…and so on.\n"}],
+    );
+    plan tests => 2 * scalar @cases;
+
+    for my $case (@cases) {
+        my ($label, $expect, $opt) = @$case;
+        my $dir = tempdir(CLEANUP => 1);
+        my $f = wf_file($dir, 'f-implementation-exec.md', %$opt);
+        is(review_round_state($f, undef, 'f'), $expect, $label);
+        # Non-regression: the boolean has not moved under any of them.
+        is(review_complete($f, undef, 'f') ? 1 : 0,
+           ($expect eq ROUND_COMPLETE ? 1 : 0),
+           "$label — review_complete agrees");
+    }
+};
+
+subtest 'TC-12..TC-14: undecidable gates rather than passes' => sub {
+    plan tests => 8;
+
+    my $dir = tempdir(CLEANUP => 1);
+
+    my $fenced = wf_file($dir, 'f-fence.md',
+                         roster => $FULL_ROSTER,
+                         body => exec_block(state => {all_lenses('no findings')})
+                               . "```\nnever closed\n");
+    is(review_round_state($fenced, undef, 'f'), ROUND_UNDECIDABLE, 'TC-12 unclosed fence');
+
+    # TC-13: an unusable roster is UNDECIDABLE with a diagnostic naming a
+    # CLASS. A degrade to the map alone would make malforming the line the way
+    # to defeat it.
+    my $secret = 'ROSTER-payload-4471';
+    my %rosters = (
+        'empty'        => '',
+        'unknown name' => $secret,
+    );
+    for my $label (sort keys %rosters) {
+        my $f = wf_file($dir, "f-roster-$label.md", roster => $rosters{$label},
+                        body => exec_block(state => {all_lenses('no findings')}));
+        my @warned;
+        local $SIG{__WARN__} = sub { push @warned, $_[0] };
+        is(review_round_state($f, undef, 'f'), ROUND_UNDECIDABLE, "TC-13 roster: $label");
+        my $all = join '', @warned;
+        unlike($all, qr/\Q$secret\E/, "TC-13 roster: $label — the text is never echoed");
+    }
+
+    # TC-14: empty, absent and unreadable all arrive as () from _read_lines, and
+    # all three must GATE. This is the gate's answer to "the file could not be
+    # read", and reading it as clean is the one forbidden direction.
+    my $empty = write_file("$dir/f-empty.md", '');
+    is(review_round_state($empty, undef, 'f'), ROUND_UNDECIDABLE, 'TC-14 empty file');
+    is(review_round_state("$dir/f-absent.md", undef, 'f'), ROUND_UNDECIDABLE,
+       'TC-14 absent file');
+
+    my $unreadable = write_file("$dir/f-mode0.md", "x\n");
+    chmod 0, $unreadable;
+  SKIP: {
+        skip 'running as root: mode 0 is still readable', 1 if $> == 0;
+        is(review_round_state($unreadable, undef, 'f'), ROUND_UNDECIDABLE,
+           'TC-14 unreadable file');
+    }
+};
+
+subtest 'TC-15: an empty declared lens set is undecidable, never complete' => sub {
+    plan tests => 2;
+
+    # TC-A6's successor. The guard is NOT subsumed by the tally: with an empty
+    # override and terminal sections recorded, %want would be keys %$states,
+    # $full would equal $seen, and the round would newly read COMPLETE — the
+    # worst reachable value. It is ordered BEFORE the launch test so it fires
+    # whatever shape the fixture has.
+    my $dir = tempdir(CLEANUP => 1);
+    my $f = wf_file($dir, 'f-implementation-exec.md',
+                    roster => $FULL_ROSTER,
+                    body => exec_block(state => {all_lenses('no findings')}));
+
+    local $CWF::TaskState::PHASE_LENS_OVERRIDE{f} = [];
+    is(review_round_state($f, undef, 'f'), ROUND_UNDECIDABLE,
+       'an empty lens set cannot be judged');
+    is(review_complete($f, undef, 'f') ? 1 : 0, 0, 'and is certainly not complete');
+};
+
+subtest 'TC-267-1: a round in which EVERY reviewer was capture-absent refuses closure' => sub {
+    plan tests => 4;
+
+    # Task 267's defect, end to end. `capture-absent` is non-terminal, so the
+    # anchor correctly refuses to advance — but nothing stopped the phase being
+    # marked Finished and committed. A phase could close having produced no
+    # review evidence at all, and the only trace was a stderr line saying the
+    # window had stalled.
+    my ($repo, $task_dir, $files) = make_repo(
+        type => 'feature',
+        body_for => sub {
+            return '' unless $_[0] =~ /\Af-/;
+            return exec_block(state => {map { $_ => 'capture-absent' }
+                                        @CWF::TaskState::REVIEW_LENSES});
+        },
+    );
+    my ($f) = grep { /\Af-/ } @$files;
+    reviewers_launched_set("$task_dir/$f", [map { lc } @CWF::TaskState::REVIEW_LENSES]);
+
+    my $before = slurp("$task_dir/$f");
+    my $head_before = git_capture($repo, 'rev-parse', 'HEAD');
+
+    my ($rc, $err) = run_checkpoint($repo, $task_dir, 'f');
+
+    is($rc, 4, 'closure is refused with the documented exit code');
+    like($err, qr/the review round produced no evidence/,
+         'and the refusal names the condition');
+    is(slurp("$task_dir/$f"), $before,
+       'the wf file is byte-identical: the gate runs BEFORE the status write');
+    is(git_capture($repo, 'rev-parse', 'HEAD'), $head_before,
+       'and nothing was committed');
 };
 
 done_testing();

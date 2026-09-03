@@ -510,6 +510,12 @@ Report: `implementation-guide/<task-dir>/plan-reviews/requirements/<run-key>/sec
   `capture-absent` for a `missing:` line, and the catch-all `error` for a launched
   reviewer appearing in neither list. A launched reviewer with no disposition at all is
   `error`, never `no findings`.
+- **A block in which no lens is terminal stops the phase closing.** Since Task 267 a
+  round that was launched and recorded no `no findings` or `findings` for any lens is
+  refused closure, not merely refused the anchor: the phase cannot be marked Finished
+  until the round is re-run or the owner records an off-record evidence marker. The rule
+  and the marker are stated in
+  [The closure gate](checkpoint-commit.md#the-closure-gate).
 - **A reviewer that was NOT launched still gets a section**, and it is the only section
   here the classifier does not produce: the conditional Best-Practice column when step 0a
   skipped it (`no findings: no applicable best practices`, or `error: …` on its exit-1

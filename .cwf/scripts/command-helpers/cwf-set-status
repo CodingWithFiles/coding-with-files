@@ -4,7 +4,11 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::TaskState qw(status_set);
+use File::Basename qw(basename dirname);
+use CWF::TaskState qw(status_set status_is_terminal
+                      closure_refusal closure_refusal_explain);
+use CWF::WorkflowFiles qw(phase_letter_of);
+use CWF::TaskPath qw(task_type_of);
 
 my $PROG = 'cwf-set-status';
 
@@ -13,7 +17,50 @@ unless (@ARGV == 2) {
     exit 1;
 }
 
-eval { status_set(@ARGV) };
+my ($file, $new_status) = @ARGV;
+
+# THE SECOND ENFORCEMENT POINT. cwf-checkpoint-commit is the ordinary way a phase
+# closes, but `cwf-set-status <file> Finished` closes one just as well and used to
+# bypass the gate entirely — a one-command way round it, which is not a gate.
+#
+# Gated only when ALL THREE hold. Failing any of them passes through unjudged,
+# exactly as this script did before:
+#
+#   1. the new status is terminal — a phase moving to In Progress is not closing;
+#   2. the basename yields a phase letter — this script is called on files that
+#      are not wf files at all;
+#   3. the file resolves inside a task directory. NOT OPTIONAL: status_set is
+#      confined by file CONTENT, not by path, so without this any file anywhere
+#      named `f-something.md` carrying a `**Status**:` line would be judged and
+#      could be refused — a new failure on a path that works today.
+#
+# task_type_of is the canonical strict sniff (CWF::TaskPath), not a fourth copy
+# of the dirname pattern, and it is a pure string test: no subprocess is added.
+my $letter = phase_letter_of(basename($file));
+if (status_is_terminal($new_status)
+    && defined $letter
+    && defined task_type_of(dirname($file))) {
+
+    # Same wrapping as cwf-checkpoint-commit, for the same reason: `if ($@)` can
+    # miss when a destructor clears $@ during unwinding, and a thrown error must
+    # REFUSE rather than escape with a library-worded message.
+    my ($refusal, $detail);
+    eval { ($refusal, $detail) = closure_refusal($file, $letter); 1 }
+        or do {
+            my $err = $@ || 'unknown error';
+            $err =~ s/\s+\z//;
+            warn "$PROG: refusing to set '$new_status' on $file"
+               . " — the closure gate could not run: $err\n";
+            exit 4;
+        };
+    if (defined $refusal) {
+        warn "$PROG: refusing to set '$new_status' on $file — "
+           . closure_refusal_explain($refusal, $detail);
+        exit 4;
+    }
+}
+
+eval { status_set($file, $new_status) };
 if ($@) {
     warn "$PROG: error: $@";
     exit 1;

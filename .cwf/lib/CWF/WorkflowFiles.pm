@@ -20,7 +20,8 @@ use CWF::Common qw(find_git_root);
 # — "imports nothing, deliberately". An export with no importer is surface for
 # nobody.
 our @EXPORT_OK = qw(list get_template_version status_to_percent load_config workflow_file_mappings
-                    template_phase_entries phase_entry_name phase_stem_of duplicate_phase_letters);
+                    template_phase_entries phase_entry_name phase_stem_of phase_letter_of
+                    duplicate_phase_letters config_file_present);
 
 # Workflow file mappings for v1.0 and v2.0 formats
 our @WORKFLOW_MAPPINGS = (
@@ -127,6 +128,10 @@ sub phase_entry_name {
 #
 #   'a-task-plan.md' -> 'task-plan'      'f-implementation-exec' -> 'implementation-exec'
 #
+# ONE pattern for the phase-file naming convention, read by both halves of it
+# (phase_stem_of and phase_letter_of). Declared here, above the first sub that
+# closes over it: a file-scope `my` is invisible to any sub compiled earlier.
+#
 # Five call sites re-derived this with their own substr or s///, which is one
 # forward definition (phase_entry_name, above) against five hand-written
 # inverses. They sit in the same file so a change to the naming convention
@@ -146,11 +151,36 @@ sub phase_entry_name {
 # Args: $name - a workflow file name, or a phase token
 # Returns: the stem, or undef
 #
+my $PHASE_NAME_RE = qr/\A[a-j]-([a-z-]+)(?:\.md)?\z/;
+
 sub phase_stem_of {
     my ($name) = @_;
     return undef unless defined $name;
-    return $1 if $name =~ /\A[a-j]-([a-z-]+)(?:\.md)?\z/;
+    return $1 if $name =~ $PHASE_NAME_RE;
     return undef;
+}
+
+# The letter half of the same name, for the caller that has a filename and needs
+# the phase it belongs to.
+#
+# Derived from $PHASE_NAME_RE, the SAME pattern phase_stem_of uses, rather than
+# from a second regex: two patterns for one naming convention is exactly the
+# drift duplicate_phase_letters exists to catch, and planting it here would put
+# it in the module that owns the convention.
+#
+# `undef`, not empty, for a name that is not phase-shaped — including one with a
+# path separator, which the anchored pattern rejects because '/' is outside
+# [a-z-]. Callers pass a basename; a caller that passes a path gets undef rather
+# than a letter lifted out of a directory name.
+#
+# Args: $name - a workflow file name, or a phase token
+# Returns: 'a'..'j', or undef
+#
+sub phase_letter_of {
+    my ($name) = @_;
+    return undef unless defined $name;
+    return undef unless $name =~ $PHASE_NAME_RE;
+    return substr($name, 0, 1);
 }
 
 # The set-level twin of phase_entry_name: which phase letters are claimed by
@@ -514,6 +544,46 @@ sub status_to_percent {
     return 0;
 }
 
+# The paths load_config reads, in order. Extracted so `config_file_present` can
+# ask "is there a config file at all?" against the SAME list rather than a second
+# copy of it — the two answers only mean anything together (load_config returning
+# undef with a file present is an unparseable config; with no file present it is
+# an unconfigured project, which is not a fault).
+#
+# Git root first (worktree-safe: main tree, not a linked worktree), then the
+# same three names relative to cwd.
+sub _config_search_paths {
+    my @paths;
+    my $git_root = find_git_root();
+    push @paths,
+        "$git_root/implementation-guide/cwf-project.json",
+        "$git_root/cwf-project.json",
+        "$git_root/.cwf/cwf-project.json"
+        if $git_root;
+    push @paths,
+        'implementation-guide/cwf-project.json',
+        'cwf-project.json',
+        '.cwf/cwf-project.json';
+    return @paths;
+}
+
+=head2 config_file_present()
+
+True when a C<cwf-project.json> exists on any path C<load_config> searches.
+
+C<load_config> wraps its C<decode_json> in a bare C<eval> and returns C<undef> on
+a parse failure, so C<undef> alone cannot tell an B<unparseable> config from an
+B<unconfigured> project. A caller that must diagnose the former asks this.
+
+=cut
+
+sub config_file_present {
+    for my $path (_config_search_paths()) {
+        return 1 if -f $path;
+    }
+    return 0;
+}
+
 # Load CWF configuration from cwf-project.json
 #
 # Returns: hashref of config or undef
@@ -521,26 +591,7 @@ sub status_to_percent {
 sub load_config {
     return $_config_cache if $_config_cache;
 
-    # Find config file
-    my @search_paths;
-
-    # Try git root first (worktree-safe: main tree, not a linked worktree)
-    my $git_root = find_git_root();
-
-    if ($git_root) {
-        push @search_paths,
-            "$git_root/implementation-guide/cwf-project.json",
-            "$git_root/cwf-project.json",
-            "$git_root/.cwf/cwf-project.json";
-    }
-
-    # Add relative paths
-    push @search_paths,
-        'implementation-guide/cwf-project.json',
-        'cwf-project.json',
-        '.cwf/cwf-project.json';
-
-    for my $path (@search_paths) {
+    for my $path (_config_search_paths()) {
         if (-f $path) {
             eval {
                 open(my $fh, '<', $path) or die;

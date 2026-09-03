@@ -25,6 +25,8 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [checkpoint commit](#checkpoint-commit)
 - [review anchor](#review-anchor)
 - [reviewers launched](#reviewers-launched)
+- [closure gate](#closure-gate)
+- [off-record evidence marker](#off-record-evidence-marker)
 - [hook](#hook)
 - [checkpoints branch](#checkpoints-branch)
 - [rule](#rule)
@@ -377,7 +379,58 @@ unprompted it is simply a report with no verdict block, and is captured and clas
 Named here rather than left to each site because it is quoted from ten agent definitions and two
 exec SKILLs, and a second name for it in any one of them is how a contract drifts.
 
-**See**: [run marker](#run-marker), [hook](#hook)
+**See**: [run marker](#run-marker), [hook](#hook),
+[off-record evidence marker](#off-record-evidence-marker) — an acknowledgement says
+*where a report is*; an off-record evidence marker says *why there is none*. Both are
+lines a party writes about its own review, and that is the whole of what they share.
+
+---
+
+## closure gate
+
+The refusal that stands between a review round and a **phase** being marked Finished:
+`cwf-checkpoint-commit` and `cwf-set-status` both exit 4, before writing the status, when
+the phase's round is [evidence-free](#off-record-evidence-marker) or cannot be judged at
+all. Its floor is unconfigurable; a project may raise it with
+`workflow.closure.refuse-on-states`. Stated in full in
+[The closure gate](skills/checkpoint-commit.md#the-closure-gate).
+
+**Second, unrelated sense.** `CWF::SubtaskGate` decides whether a **task** may close —
+whether a parent's phase is blocked by a non-terminal child — and the same phrase is used
+for it (see [phase set](#phase-set), where an undeterminable set "opened the closure gate
+on exactly the tasks nobody could assess"). One is about a phase's *review evidence*, the
+other about a task's *children*. Which sense applies is decided by whether the subject is
+a phase or a task; they share no code and neither consults the other.
+
+**See**: [off-record evidence marker](#off-record-evidence-marker),
+[review anchor](#review-anchor), [checkpoint commit](#checkpoint-commit)
+
+---
+
+## off-record evidence marker
+
+The line an owner records to say that a phase's review round genuinely happened and its
+evidence lives somewhere the wf file cannot show: `- **Off-record evidence**: <digest>
+<reason>`, in `## Task Reference`. It is the one documented way past the closure gate's
+**evidence-free** refusal, and it is written by
+`cwf-mark-off-record-evidence`, never by hand.
+
+It is a **self-certification**, and nothing about it pretends otherwise. What it buys is
+a record — a stated reason, in the file, attributable — rather than assurance. The name
+says "evidence exists off the record", not "the review was fine".
+
+**Bound to the file as it stood.** The digest covers the wf file's lines with the
+marker's own line excluded, so any later edit invalidates it. That makes a marker
+effectively single-use and stops it becoming a standing exemption; a **stale** marker is
+inert and is reported as unusable rather than silently ignored.
+
+**What it does not do**: it does not advance the [review anchor](#review-anchor) — the
+phase's content stays in the next reviewer's window — and it does not clear a refusal
+raised by `workflow.closure.refuse-on-states`, because a project's configured strictness
+is deliberately out of reach of a self-certification.
+
+**See**: [review anchor](#review-anchor), [reviewers launched](#reviewers-launched),
+[acknowledgement](#acknowledgement), [checkpoint commit](#checkpoint-commit)
 
 ---
 
