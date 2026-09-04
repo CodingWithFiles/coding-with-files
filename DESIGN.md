@@ -83,9 +83,12 @@ place to maintain each fact.
 ## Security Model
 
 CWF treats its own installed files as integrity-critical. Each hash-tracked file carries a
-recorded permission ceiling (`0700`/`0500` for executables, `0444` for read-only data) — an
-upper bound `cwf-manage validate` flags only when a file is *more* permissive than recorded —
-and a recorded SHA256 in `.cwf/security/script-hashes.json`. `cwf-manage validate` (and
+recorded permission ceiling — an upper bound `cwf-manage validate` flags only when a file
+is *more* permissive than recorded — and a recorded SHA256 in
+`.cwf/security/script-hashes.json`. Every recorded mode carries **owner bits only**, which
+is what makes it reachable from a checkout under any umask — see
+[Recorded permissions are a ceiling](.cwf/docs/conventions/hash-updates.md#recorded-permissions-are-a-ceiling)
+for why. `cwf-manage validate` (and
 `/cwf-security-check`) compare on-disk content against those hashes; a content change
 that is not accompanied by a matching hash refresh in the same commit fails validation.
 

@@ -15,6 +15,7 @@ use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
+use File::Find;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use JSON::PP;
@@ -153,6 +154,60 @@ subtest 'TC-8: removed copy-laydown subs and orphaned imports are gone' => sub {
     unlike($src, qr/^use File::Spec\b/m,     'File::Spec import removed');
     unlike($src, qr/^use File::Basename\b/m, 'File::Basename import removed');
 };
+
+# --- Task 268: `exact` mode has exactly one caller -------------------------
+#
+# `exact` is the one place _apply_recorded_perms may RAISE a permission bit, and
+# it is safe only because of WHO calls it: cmd_update, immediately after the
+# installer has laid the tree down, so the files it raises are files the laydown
+# just wrote. That invariant is about the call site, not about the sub, so
+# nothing inside cwf-manage can hold it — this grep does.
+#
+# It scans .cwf/scripts AND .cwf/lib, not just cwf-manage: a single-file grep
+# would still pass green if the sub were lifted into a module, which is exactly
+# the refactor that would defeat it.
+subtest 'apply_exact_perms_or_die has one call site' => sub {
+    my @sources;
+    for my $dir ("$REPO/.cwf/scripts", "$REPO/.cwf/lib") {
+        push @sources, _find_files($dir);
+    }
+    # A whole-tree scan whose green result is indistinguishable from a scan that
+    # read nothing is not a control. Assert that the scan actually reached the
+    # file the call site is in, so an empty or mis-rooted walk fails loudly.
+    ok(@sources >= 1, 'found sources to scan');
+    ok(scalar(grep { m{/\.cwf/scripts/cwf-manage$} } @sources),
+       'the scan reached cwf-manage itself');
+
+    my @calls;
+    for my $f (@sources) {
+        my $src = read_file($f) // next;
+        for my $line (split /\n/, $src) {
+            next if $line =~ /^\s*#/;                       # a comment is not a call
+            next unless $line =~ /apply_exact_perms_or_die\s*\(/;
+            next if $line =~ /^\s*sub\s+apply_exact_perms_or_die/;   # nor the definition
+            push @calls, $f;
+        }
+    }
+
+    is(scalar @calls, 1, 'exactly one call site')
+        or diag("call sites: @calls");
+    like($calls[0] // '', qr{/cwf-manage$},
+         'and it is in cwf-manage (cmd_update, straight after the laydown)');
+};
+
+# File::Find, the tree's established walker (t/validate-security-coverage.t,
+# t/install-bash-reinstall.t, CWF::Validate::PerlConventions,
+# cwf-check-tree-symlinks). It defaults to follow => 0, so a symlinked directory
+# cannot send this into a loop, and skipping symlinked FILES keeps a call site
+# from being counted twice through an alias.
+sub _find_files {
+    my ($dir) = @_;
+    my @out;
+    return @out unless -d $dir;
+    find({ no_chdir => 1,
+           wanted   => sub { push @out, $_ if -f $_ && !-l $_ } }, $dir);
+    return sort @out;
+}
 
 # --- TC-FIXTURE-HYGIENE ---
 subtest 'no API keys / model names in test fixtures' => sub {

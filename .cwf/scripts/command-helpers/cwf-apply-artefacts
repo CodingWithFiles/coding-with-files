@@ -435,7 +435,16 @@ sub apply_line_additive {
     my $current = -f $dest ? read_file_raw($dest) : '';
     if (length $current && $current !~ /\n\z/) { $current .= "\n" }
     my $new = $current . join('', map { "$_\n" } @to_add);
-    atomic_write_text($dest, $new);
+    # 'preserve': the destinations here (.gitignore, .gitattributes) belong to
+    # the adopting project, and appending lines must not restate their mode.
+    # Wrapped, because 'preserve' introduces a fatal on exactly the paths a
+    # dotfile manager symlinks, and this script runs inside `cwf-manage update`'s
+    # laydown — an uncaught croak would abort an update part-applied and bypass
+    # the typed exit-code contract.
+    eval { atomic_write_text($dest, $new, mode => 'preserve'); 1 } or do {
+        log_error("$id: cannot write $dest: $@");
+        return $EXIT_PATH;
+    };
     log_info("$id: added " . scalar(@to_add) . " line(s) to " . $entry->{dest});
     return $EXIT_OK;
 }
@@ -509,7 +518,14 @@ sub _install_file {
         return $EXIT_OK;
     }
     my $blob = read_file_raw($src);
-    atomic_write_text($dest, $blob);
+    # A NUMERIC mode, not 'preserve': this is a laydown. The file's mode is
+    # CwF's to state, and it is stated once here rather than inherited from
+    # whatever happened to be on disk. 0600 is the owner-only baseline the rest
+    # of the manifest now follows.
+    eval { atomic_write_text($dest, $blob, mode => 0600); 1 } or do {
+        log_error("$id: cannot write $dest: $@");
+        return $EXIT_PATH;
+    };
     log_info("$id: installed $dest_rel");
     return $EXIT_OK;
 }
@@ -733,7 +749,13 @@ sub _write_container {
     my $sep_pre  = (length $pre  && $pre  !~ /\n\z/) ? "\n" : '';
     my $sep_post = (length $post && $post !~ /\A\n/) ? "\n" : '';
     my $new_text = $pre . $sep_pre . $ms . "\n" . $block . $me . "\n" . $sep_post . $post;
-    atomic_write_text($container, $new_text);
+    # 'preserve': the container is the project's own CLAUDE.md. CwF owns the
+    # sentinel block inside it, not the file's mode. Wrapped for the same reason
+    # as the line-additive writer above.
+    eval { atomic_write_text($container, $new_text, mode => 'preserve'); 1 } or do {
+        log_error("$id: cannot write $container: $@");
+        return $EXIT_PATH;
+    };
     log_info("$id: installed $container_rel");
     return $EXIT_OK;
 }

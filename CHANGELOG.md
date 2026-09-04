@@ -2,6 +2,596 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 268: make permission ceiling semantics consistent
+
+### Status: Complete (2026-09-04)
+### Impact: Nine backlog entries had described the same contradiction — the suite asserted a permissions **floor** in one place while `validate` and `fix-security` enforce a **ceiling** — and none had fixed it. All nine were symptoms of one unnamed property: **a recorded mode is exactly reachable from a git checkout under any umask iff it carries owner bits only** (`(recorded & 077) == 0`). Git preserves only the exec bit, so a checkout lands at `0666 & ~umask`; clamping that yields the recorded mode precisely when there are no group/other bits. A recorded `0444` under `umask 0077` gives `0600 → 0400` and sits permanently below a value it can never reach. Once named, four of five scope items became a data change: 35 recorded `0444` values narrowed to `0400`. Proven by two fresh clones made **under** each umask — starting at `600/600/700` and `644/644/755`, converging on identical `400/400/700`, both `validate: OK`, both `prove -r t/` PASS with identical counts. 49 files changed (+4851/−410), 16 of them source/test (+770/−106); suite 1832 → 1847 assertions across 102 files. Estimated 2–3 days, took one session (~1h50m) — the requirements phase changed the size of the task, not the difficulty.
+
+### What shipped
+- **`atomic_write_text` requires an explicit `mode`.** `_resolve_mode` accepts a numeric
+  mode or `'preserve'`, and croaks on `undef`, a reference, a non-numeric string, a
+  leading-zero string, bits outside `07777`, and setuid/setgid/sticky. `'preserve'` lstats
+  the destination and croaks on a symlink or non-regular file; only `ENOENT` means "absent"
+  (defaulting to `0600`) — `EACCES`, `ELOOP` and `ENAMETOOLONG` croak, because mapping them
+  to a default is how a preserve-mode write ends up *narrowing* a host-owned file. The
+  symlink refusal is scoped to `'preserve'` **only**; numeric callers keep
+  replace-the-destination semantics, which two existing call sites rely on.
+- **Five host-facing call sites converted to `mode => 'preserve'`** — `cwf-apply-artefacts`
+  (three sites), `cwf-claude-settings-merge`, `CWF::Backlog`, `CWF::TaskState`. None of
+  these paths is in `script-hashes.json`, so the suite is the only available gate: a
+  call-site scanner pins the count at five and asserts zero indirect (variable-valued) modes.
+- **Restrictive drift is now reported.** `CWF::Validate::Security` accumulates files sitting
+  *below* their recorded mode (`under_permissive_files`); `cwf-manage validate` aggregates
+  them into one `SECURITY - N file(s) sit BELOW their recorded permissions (reported, not a
+  violation)` line, deliberately outside the exit code — a ceiling means less-permissive is
+  allowed. Held by TC-A7/A8/A9, not by prose.
+- **TC-8's floor inverted to the ceiling**, via an extracted `ceiling_excess($actual,
+  $recorded)` that the assertion and its bite pin now share.
+- **The owner-only invariant documented once and cross-referenced**:
+  `.cwf/docs/conventions/hash-updates.md`, three new `glossary.md` entries, `CLAUDE.md`
+  § Security Model, `DESIGN.md`.
+- Ten `sha256` entries refreshed in-task. Final recorded set: 35×`0400`, 46×`0500`, 8×`0700`.
+
+### A real defect, found by review
+`cwf-claude-settings-merge`'s `read_settings` tested `-e` before `-l`. `-e` follows the
+link, so a **dangling** symlink at `.claude/settings.json` — what a dotfile manager leaves
+before its target exists — read as *absent*; the subsequent write met the link and died
+uncaught, which `install.bash:295` turns into a failed install. `-l` now runs first.
+
+### Every whole-tree pin was mutation-tested, and two needed it
+Four scanner pins were each broken deliberately in a disposable clone and watched to fail.
+The ceiling bite pin, as first written, re-typed `assert_ceiling`'s expression instead of
+calling it — so it would have stayed green through exactly the `perms & (~$recorded == 0)`
+precedence trap it existed to guard. The `'preserve'` pin had two live bypasses (a
+double-quoted literal, and a mode passed through a variable). A scan whose green is
+indistinguishable from a scan that matched nothing is not a control.
+
+### A design decision reversed on live evidence
+`c-design-plan.md` had the `chmod` failure in `atomic_write_text` `croak`, on the grounds
+that the mode came from the caller. It ships as plain `die`: by the time `chmod` runs the
+value has already been validated by `_resolve_mode`, so a failure there is `EPERM`/`EROFS`.
+The phase supplied its own counter-example — ten `chmod failed: Read-only file system`
+events under the Bash sandbox, none preventable by any caller.
+
+### The document warning about the trap contained the trap
+`hash-updates.md`'s shorthand for the invariant was written `oct($v) & 077 == 0` — the
+unbracketed form is the precedence bug the surrounding paragraph warns about. Authored in
+this task's `f-` phase and corrected in `g-` after the security lens caught it.
+
+### The cluster
+Eight entries retired (below); three adjacent entries kept deliberately, with reasons
+recorded in `g-testing-exec.md` § AC6 — the installer-clamp *decision* (an open owner
+question, to which this task's two-arm run is new evidence), the `permissions.allow` entry
+(a different sense of the word), and the content-drift-blocks-clamp entry (the sha gate
+preceding the chmod, untouched here). The cluster is one entry: this task's own, retired at
+retrospective.
+
+### Retired Backlog Items
+#### fix-security TC-8 asserts a 0444 floor that contradicts the recorded-perms ceiling model
+
+`t/cwf-manage-fix-security.t` TC-8 ("drift pin") asserts each `.claude/agents/*.md` satisfies a *floor* of 0444 (perms >= recorded). But Task 170 made recorded perms a *ceiling* (`cwf-manage validate` passes when actual ⊆ recorded), and git only tracks the executable bit, so on any clean checkout these files sit at 0400/umask — `validate` is content (0400 ⊆ 0444) yet TC-8 fails. Result: the full suite is not green on a fresh tree. Reconcile by asserting the ceiling (actual ⊆ recorded) rather than a floor, or by changing the expectation/recorded value. Entangled with the existing perm cluster: "Make cwf-plan-reviewer-misalignment.md enforced-permission survive git checkout" and "Enforce recorded permissions as upper bound" (Task 170). Pre-existing; not introduced by Task 188 (verified by stashing and re-running on baseline 13840c5).
+
+<!-- Note: Superseded: TC-8 now asserts the ceiling via a local assert_ceiling, with a standing bite assertion. Task 268 D2. -->
+
+#### Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling
+
+`t/cwf-manage-fix-security.t` TC-8 asserts recorded permissions are a **floor**;
+`cwf-manage validate` and `fix-security` treat them as a **ceiling**. Both cannot be right,
+and today the test fails.
+
+#### cwf-manage-fix-security.t TC-8 asserts a permissions floor against ceiling semantics
+
+`t/cwf-manage-fix-security.t` TC-8 ("fixture provisions non-`.cwf/` manifest paths (drift
+pin)") fails, and has been failing independently of the task that found it. It asserts:
+
+```perl
+my $floor = oct($entry->{permissions});
+is(file_perms($dst) & $floor, $floor,
+   "provisioned: $rel perms satisfy recorded floor $entry->{permissions}");
+```
+
+That is a permissions **floor**: the file must carry *at least* every bit recorded. The
+system implements the opposite. Recorded modes are an **upper bound** — `cwf-manage
+validate` flags a file only when it is *more* permissive than recorded, and `fix-security`
+clamps `actual & recorded` and never raises a bit. A file sitting below its recorded mode
+is the correct, converged end state, and `validate` reports `OK` on exactly that.
+
+Currently three files trip it: `.claude/agents/cwf-improvements-reviewer-changeset.md`,
+`cwf-misalignment-reviewer-changeset.md` and `cwf-plan-reviewer-best-practice.md`, all at
+`0400` against a recorded `0444`. Nothing is wrong with them.
+
+**Do not resolve this by chmod-ing those files to `0444`.** Raising permissions to satisfy
+a test assertion is the wrong direction on every axis this project cares about, and it
+would have to be repeated every time `fix-security` legitimately clamps something. The
+assertion is what is stale, not the tree.
+
+Fix the test to match the ceiling semantics: assert `file_perms($dst) & ~$recorded` is
+zero — no bit outside the recorded mask — which is what `validate` actually enforces. While
+there, check the other `& $floor` assertions in the same file for the same inversion, and
+note that a test which passes only when a clamp has *not* happened will silently start
+failing as more files converge.
+
+**Identified in**: Task 251 g-testing-exec.md, TC15. The task's own changeset touches no
+file under `.claude/agents/`.
+
+<!-- Note: Superseded by Task 268 D2: same defect, second filing. -->
+
+#### Recorded permissions: validate says ceiling, cwf-manage-fix-security TC-8 says floor
+
+`t/cwf-manage-fix-security.t` TC-8 asserts recorded permissions as a **floor** — its
+assertion text is literally "perms satisfy recorded floor 0444" — while `cwf-manage
+validate` treats them as a **ceiling** (Task 170: a file is flagged only when it is *more*
+permissive than recorded, and `fix-security` clamps with `actual & recorded`, never raising
+a bit).
+
+The two therefore disagree about the same manifest field. A file at `0400` against a
+recorded `0444` is **compliant** to `validate`, **refused** by `fix-security`, and a **test
+failure** to TC-8. That is the exact state eight `.claude/agents/cwf-*.md` files were found
+in during Task 252, dating from 22 Aug and predating that task entirely.
+
+Task 252 resolved it by widening the eight files to their recorded value, which cleared the
+test but is the wrong direction on principle: these are agent instruction surfaces, the
+class most deserving of least privilege, and the security changeset reviewer flagged the
+widening as an inversion of the fix-on-sight convention. It also produces **no diff line**
+— git records only `100644` vs `100755` — so the change is invisible to every changeset,
+to `git log -p`, and to any future audit.
+
+**Decide which semantics the manifest field has, then make both tools agree.** The
+project's stated position (`.cwf/docs/conventions/hash-updates.md`, "Recorded permissions
+are a ceiling") says ceiling, in which case TC-8 is the defect and should construct its own
+fixture modes rather than asserting a floor against the live tree. If the intent is
+genuinely a floor for some classes, that has to be a recorded per-entry property rather
+than an assertion in one test.
+
+Until then, any narrowing drift on a manifest path presents as a red test with a fix that
+widens permissions — which is the shape most likely to be applied without argument.
+
+**Identified in**: Task 252 f-implementation-exec, security changeset reviewer (finding 2).
+
+<!-- Note: Superseded by Task 268 D2: same defect, fourth filing. -->
+
+#### Permission floor-vs-ceiling: five duplicate entries, and TC-8 is green for environmental reasons
+
+Six active BACKLOG entries describe the same defect from slightly different angles:
+
+- "fix-security TC-8 asserts a 0444 floor that contradicts the recorded-perms ceiling model"
+- "Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling"
+- "cwf-manage-fix-security.t TC-8 asserts a permissions floor against ceiling semantics"
+- "Recorded permissions: validate says ceiling, cwf-manage-fix-security TC-8 says floor"
+- "Close the permission-model contradiction once and for all: ceiling semantics consistent
+  across validate, fix-security, the suite and git checkout"
+- "validate cannot see under-permissive drift (ceiling model has no floor)"
+
+The last is genuinely a different question — whether a ceiling model *should* have a floor —
+and may be worth keeping separate. The other five are one item written five times, and the
+fifth's title says so.
+
+#### validate cannot see under-permissive drift (ceiling model has no floor)
+
+`cwf-manage validate` treats recorded `permissions` as a **ceiling**: it flags a file only
+when it is *more* permissive than recorded, and `fix-security` repairs by clamping down
+(`actual & recorded`), never by raising a bit. That is correct for the threat it was built
+for — privilege escalation — but it means **restrictive drift is structurally invisible**.
+
+Found in Task 238: `.claude/agents/cwf-misalignment-reviewer-changeset.md` and
+`.claude/agents/cwf-plan-reviewer-misalignment.md` sat at `0400` against a recorded `0444`,
+while all eight sibling definitions were correct. Throughout, `cwf-manage validate`
+reported **OK**. The only thing that caught it was `t/cwf-manage-fix-security.t` TC-8,
+which asserts a provisioning floor during laydown — and it presented as a confusing test
+failure rather than as a permission report.
+
+Why it matters: a `0400` file is not "safely restrictive". These are provisioned artefacts,
+and the installer's laydown expects the recorded mode. An under-permissive file breaks
+install/update rather than exposing anything, so it fails in a different direction from the
+one the ceiling model watches.
+
+Scope:
+
+- Have `validate` report a file whose mode differs from recorded in **either** direction,
+  distinguishing `over-permissive` (a security finding, clamp) from `under-permissive`
+  (a provisioning finding, report — do **not** auto-raise, since raising a bit is exactly
+  what the ceiling model exists to forbid).
+- Decide deliberately whether `fix-security` may ever raise to the recorded value for
+  non-executable data files, or whether that stays a human action. Defaulting to
+  report-only is the conservative choice.
+- The immediate drift is already corrected in Task 238; this entry is about detection.
+
+Supersedes the narrower framing of "Make `.claude/agents/cwf-plan-reviewer-misalignment.md`
+enforced-permission survive git checkout" — that entry asks how the mode survives, this one
+asks why nothing noticed when it did not.
+
+**Origin of the drift, added in Task 243.** The clamp does not merely fail to notice
+under-permissive drift — in the common case it *manufactures* it. Editing a `0444`-recorded
+file leaves it `0600`; the fix-on-sight repair then computes `actual & recorded` = `0400`, i.e.
+strictly below the recorded mode. So the sanctioned repair is itself a cause, and running it
+turns `t/cwf-manage-fix-security.t` TC-8 red while `validate` still reports OK. Observed on
+`.claude/agents/cwf-plan-reviewer-improvements.md`; restored to `0444` by hand.
+
+Note when scoping: "make `fix-security` raise to the recorded value" is **not** a free fix. It
+would contradict `.cwf/docs/conventions/hash-updates.md:37`, whose justification for letting an
+agent run the repair unprompted is precisely that clamping can only clear bits, never raise
+them; and `t/cwf-manage-fix-security.t:315` already asserts `file left at 0400 (not raised to
+recorded)`. The `exact` mode that would raise already exists in `_apply_recorded_perms`
+(`.cwf/scripts/cwf-manage:762-764`), deliberately reserved for install-time laydown. If raising
+is ever adopted it should stay a human action, not an agent-runnable one.
+
+**But do not simply relax TC-8 either.** Its floor assertion
+(`t/cwf-manage-fix-security.t:326-361`) is currently the *only* detector that has ever fired for
+under-permissive drift — it is how both the Task 238 and Task 243 instances were caught, in each
+case while `validate` reported OK. Relaxing it to a ceiling would answer "why did nothing
+notice?" by removing the one thing that did. Any change to TC-8 is therefore conditional on a
+replacement detector landing in the same change — most naturally the bidirectional `validate`
+reporting this entry already asks for.
+
+**Whichever option wins, it needs a reproducing test first.** Both instances so far were closed
+by `chmod`-ing the data back, which greens the gate and leaves the code defect armed for the
+next edit of any `0444`-recorded file. A test over the clamp's behaviour on a `0444`-recorded,
+`0600`-drifted file would turn three prose records into one gate.
+
+<!-- Note: Folded in, not retired blind: Task 268 D3 adds an under-permissive report to cwf-manage validate, outside the exit code. -->
+
+#### Make `.claude/agents/cwf-plan-reviewer-misalignment.md` enforced-permission survive git checkout
+
+`.cwf/security/script-hashes.json` requires permissions `0444` on `.claude/agents/cwf-plan-reviewer-misalignment.md`, but `cwf-manage validate` reports `Actual: 0600` and the violation persists after every fresh clone or branch switch. Root cause: git tracks only the executable bit, so `chmod 0444` doesn't survive `git checkout`. This is structural — separate from any source-edit drift the file might have. Resolution options: (a) change the expected permission in `script-hashes.json` to `0644` or `0664` (match what git can actually preserve), (b) move permission-enforcement out of `cwf-manage validate` for non-executable text files, (c) install a post-checkout hook that re-applies the recorded permission. (a) is the lowest-cost option but should be considered against whether the read-only invariant is actually load-bearing for this agent file. Task 149's a-plan explicitly excluded this from its scope; the convention doc on hash updates is intentionally orthogonal to the permission-bit question.
+
+<!-- Note: Resolved at source by Task 268 D1: the recorded mode is now 0400, which a checkout-then-clamp reaches exactly under any umask. -->
+
+#### Install-time chmod 0444 on data/agents files (avoid post-install fix-security)
+
+Fresh `install.bash` runs leave the `data` and `agents` sections at 0600 (whatever umask creates), and `cwf-manage validate` fires 10 permission violations until `cwf-manage fix-security` runs. The validator's check (`(actual & expected) == expected` for 0444) is correct; the install path doesn't enforce. Fix: have `install.bash`'s `copy_tree` / `post_install` set 0444 on every file whose ledger entry declares that permission. Or have install.bash invoke `cwf-manage fix-security` at the end of post_install. This is a pre-existing issue (not introduced by Task 143); Task 143's agent files just inherit the same path.
+
+<!-- Note: Its specific ask is obsolete: no 0444 entries remain after Task 268 D1. Its general half (should install.bash clamp at fresh-install time) is the still-open entry "Decide whether fresh install.bash should clamp perms to the recorded ceiling". -->
+
+#### Close the permission-model contradiction once and for all: ceiling semantics consistent across validate, fix-security, the suite and git checkout
+
+Close the permission-model contradiction permanently: make the ceiling model
+self-consistent across validate, fix-security, the test suite and git checkout,
+and retire the eight overlapping entries that have recorded it without fixing it.
+
+## The defect
+
+`t/cwf-manage-fix-security.t:358` (subtest `TC-8: fixture provisions non-.cwf/
+manifest paths (drift pin)`) asserts a permissions **floor**:
+
+    is(file_perms($dst) & $floor, $floor, "... perms satisfy recorded floor ...")
+
+The system implements a **ceiling**. `.cwf/scripts/cwf-manage:781-783` states it
+outright: "clamp (clear only the excess bits outside the recorded mask, never
+raising bits ... recorded perms are a ceiling)". `validate` flags a file only when
+it is MORE permissive than recorded. So `0400` against a recorded `0444` is the
+correct converged state, `validate` reports OK on it, and TC-8 fails on it.
+
+Currently failing on five files, all `.claude/agents/*.md`, recorded `0444`,
+actual `0400`, missing `0044`:
+
+  cwf-best-practice-reviewer-changeset.md
+  cwf-improvements-reviewer-changeset.md
+  cwf-misalignment-reviewer-changeset.md
+  cwf-plan-reviewer-best-practice.md
+  cwf-robustness-reviewer-changeset.md
+
+`prove -r t/` is therefore red on a clean tree.
+
+## Root cause
+
+Task 170 ("Enforce recorded permissions as an upper bound", commit 6df7b70)
+inverted the model. Its own commit message describes inverting the check "from a
+floor (require the recorded bits: `(actual & recorded) == recorded`) to a
+ceiling" -- which is verbatim the assertion still present at line 358. The same
+commit ADDED ceiling tests to the same file (TC-9: "0400 is strictly less
+permissive than a 0500 ceiling -> allowed, no-op"). So one test file now asserts
+both models.
+
+It was missed because TC-8's stated purpose is *provisioning* ("drift pin"), so
+the permissions assertion is incidental to the subtest's name and nobody looking
+at permissions looked there. It stayed green until a file legitimately converged
+below its ceiling.
+
+## The real variable: the test is umask-dependent, and passes only for the laxer setting
+
+git tracks only the executable bit, so a checkout's mode is `0666 & ~umask`. The
+clamp then takes `checkout & recorded`. Measured:
+
+    umask 0022  ->  checkout 0644  ->  0644 & 0444 = 0444   TC-8 PASSES
+    umask 0077  ->  checkout 0600  ->  0600 & 0444 = 0400   TC-8 FAILS
+
+So the recorded `0444` silently encodes an assumption of **umask 0022**. A
+developer running a restrictive umask gets a red suite; a developer running a
+permissive one never sees it. That is the wrong way round: the configuration that
+fails is the more secure one, and the project's own security posture (recorded
+modes as a ceiling, least privilege, `0400` for read-only data) is the posture the
+test punishes.
+
+**The eight-entry history is not explained by the environment.** Every sighting
+happened in this repo under umask 0077 and every one of them reproduced the
+failure. Nobody was blocked from seeing it. What happened instead is that eight
+successive diagnoses looked at `0400 != 0444`, recorded the mismatch, and never
+asked what produced the `0400` -- so the one variable that decides the outcome
+went unmeasured for eight entries while the write-ups got steadily more detailed.
+Task 251 did it twice in one session: once in `g-testing-exec.md`, and again when
+this entry was first drafted claiming `0444` was "unreachable by construction",
+which is false -- it is reachable, under umask 0022.
+
+Record that as the process finding: a mismatch between two modes is a *symptom*,
+and the diagnosis is not started until the mechanism that produced each mode is
+named. `umask` is the first thing to measure when a permission assertion fails,
+and it was never once checked.
+
+**Do NOT resolve this by chmod-ing the files to 0444.** Under umask 0077 the next
+checkout or the next legitimate clamp undoes it, so it is not even a durable
+workaround -- and raising permissions to satisfy a stale assertion is the wrong
+direction regardless of whether it sticks.
+
+**Do NOT resolve it by requiring a umask.** Making the suite green by telling
+developers to run `umask 0022` fixes the symptom by loosening the environment,
+which is the same wrong direction one layer out.
+
+## The other half: the write path hands out 0644 regardless of umask
+
+Everything above is about *reading* modes. There is a second, independent
+mechanism producing exactly the lax default this entry objects to, and it is a
+writer: `CWF::ArtefactHelpers::atomic_write_text`.
+
+`ArtefactHelpers.pm:56` takes `my $mode = exists $opts{mode} ? $opts{mode} : 0644`
+and `:77` applies it with an explicit `chmod` before the rename. Because the
+strategy is same-directory temp plus rename, the mode is imposed on a *new inode*
+every time -- so umask never gets a say, and an existing file's mode is not
+preserved but replaced. A caller that omits `mode` therefore widens its
+destination to `0644` permanently, on every write.
+
+Measured in this repo (`umask 0077`): `.gitignore` is `-rw-------`, and the first
+`apply_line_additive` run that actually adds a line rewrites it `0644`.
+
+Five call sites omit `mode`, and they are not a uniform class:
+
+    cwf-apply-artefacts:438   apply_line_additive  -> host .gitignore, .gitattributes
+    cwf-apply-artefacts:512   file artefact        -> installed artefact dest
+    cwf-apply-artefacts:736   sentinel block       -> host container file (CLAUDE.md)
+    cwf-claude-settings-merge:631                  -> .claude/settings.json
+    Backlog.pm:370                                 -> BACKLOG.md
+
+Every other caller in the tree passes `mode => 0600` explicitly, which is what
+makes the five omissions read as oversight rather than intent.
+
+Two things make this belong here rather than in its own entry. First, it is the
+same defect this entry already describes, seen from the writing side: a
+permissive default that was inherited rather than chosen, and that only a
+restrictive umask reveals. Second, `validate` cannot catch any of it -- none of
+these destinations is in `script-hashes.json`, and the check is allowlist-based,
+so it verifies only what it already records and never scans. The ceiling model
+has no opinion about a file it does not know exists.
+
+Note the shape of the near-miss. Task 266 diagnosed this default correctly in
+`CWF::TaskState::_read_normalised_for_write`, wrote the fix there (stat the
+destination, pass `mode => $st[2] & 07777`), and stated in a comment that
+inheriting `0644` would be "a silent, permanent widening" that validation
+"structurally cannot catch" -- and in the same changeset added a new consumer
+(`.gitattributes`) to the unfixed path. One writer was hardened; a second was
+added beside it. Two independent reviewers found this in the deferred half.
+
+The *uniform* fix is not a one-liner, which is why it is deferred here rather
+than patched. `atomic_write_text` currently has no way to express "preserve the
+existing mode" or "let umask decide on create" -- it always chmods. That
+vocabulary has to be added to the shared helper before the five callers can be
+corrected *consistently*, and each destination needs its own answer (a host's
+git control file, a host's `CLAUDE.md`, `.claude/settings.json` and `BACKLOG.md`
+do not want the same mode).
+
+**Correction, recorded rather than quietly edited.** An earlier draft of this
+paragraph said the vocabulary "has to be added to the shared helper before any
+call site can be corrected". That is false, and a reviewer caught it. Neither
+half needs new vocabulary to be fixed *individually*: `apply_line_additive`
+already stats `$dest` twice, so `mode => (stat $dest)[2] & 07777` preserves an
+existing mode today -- the very pattern Task 266 implemented at
+`TaskState.pm:880-881` -- and the create case is expressible as
+`mode => 0666 & ~umask()`. What is genuinely deferred is the design decision,
+not the mechanism. The distinction matters because the original wording would
+have told a later reader that a fix was impossible when it was in fact declined.
+
+**One open decision for the owner**, arising because Task 266 both introduced a
+new destination and authored its deferral. The `gitattributes-entries` artefact
+is new in that task, so CwF now *creates* `.gitattributes` at `0644` on a
+`umask 0077` host -- a widening this project's own position says must be argued
+for, and one `cwf-manage validate` cannot see. Either pass an explicit `mode` at
+`cwf-apply-artefacts:438` so the newly added artefact does not widen (narrowing
+this entry to the four pre-existing callers), or accept the new destination into
+the deferral deliberately. The task recorded the deferral; it did not decide
+this.
+
+## Scope -- what "once and for all" requires
+
+1. **Invert TC-8's assertion** to the ceiling form: `(actual & ~recorded) == 0`.
+   Audit the whole suite for any other floor-shaped permission assertion; TC-8 was
+   missed once already because of where it lived.
+2. **Record `0400` for the `.claude/agents/*.md` set unless someone can justify wider.**
+   Not "decide between 0400 and 0444" -- the burden belongs on the wider mode. Nothing
+   reads an agent definition as group or other; `0400` is what least privilege wants,
+   and it is what a restrictive umask converges to anyway, so it removes the
+   environment-dependence in one move. `0444` was never chosen on its merits: it was
+   inherited as a plausible-looking default and then treated as fixed, which is the
+   same lax-default-goes-unquestioned error as the umask assumption itself. Anyone
+   keeping `0444` must say what needs the extra bits.
+
+   The test must then hold under **both** umasks -- which the ceiling form in (1) does
+   by construction and the floor form cannot. This is the question entries 610 and 1558
+   keep circling.
+3. **Close the detection gap that made it invisible.** The ceiling model has no
+   floor, so under-permissive drift is undetectable -- in Task 247 nine
+   `.claude/agents/*.md` files sat at `0400` against a recorded `0444` for four days
+   with `validate` clean. Either add an under-permissive report (distinct from a
+   violation) or record that under-permissive is by-design invisible and TC-8 was
+   the only thing catching it.
+4. **Give `atomic_write_text` a mode vocabulary, then fix the five omitting callers.**
+   The helper needs to express three intents, not one: an explicit mode, "preserve
+   the destination's current mode", and "create under the caller's umask". Only then
+   decide each of the five destinations on its merits -- and put the burden on the
+   wider mode, exactly as item 2 does for `.claude/agents/*.md`. Do not simply change
+   the `0644` default to `0600`: that swaps one inherited default for another and
+   leaves the same "no way to say preserve" gap that produced this.
+
+   Include a regression assertion that a write does not widen an existing
+   destination. `validate` structurally cannot cover it -- these paths are not in
+   `script-hashes.json` -- so the suite is the only place this can be held.
+5. **Retire the superseded entries** rather than leaving a ninth alongside eight:
+   - "fix-security TC-8 asserts a 0444 floor that contradicts the recorded-perms ceiling model" (Task 188, Low)
+   - "Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling" (Task 245, High)
+   - "cwf-manage-fix-security.t TC-8 asserts a permissions floor against ceiling semantics" (High)
+   - "Make `.claude/agents/cwf-plan-reviewer-misalignment.md` enforced-permission survive git checkout" (Task 149, Medium)
+   Assess for folding in rather than blind retirement: "validate cannot see
+   under-permissive drift (ceiling model has no floor)" (Task 238), "Decide whether
+   fresh install.bash should clamp perms to the recorded ceiling" (Task 185),
+   "Install-time chmod 0444 on data/agents files" (Task 143), "A manifest entry is a
+   blanket permission grant, unstated" (Task 239).
+
+## Completion criteria
+
+- `prove -r t/` green on a fresh clone under **umask 0077 and umask 0022 both**.
+  A suite whose result depends on the developer's umask is not green, it is
+  conditionally green -- and testing only the lax setting is what hid this for
+  eight entries.
+- `cwf-manage validate` clean, with no recorded mode that only a permissive umask
+  can produce.
+- No CwF write path widens an existing file's mode. Verified against a `0600`
+  destination under `umask 0077` for each of the five call sites above, since
+  `validate` cannot see any of them.
+- The cluster is one entry or zero, never nine.
+
+## Why this is Very High rather than another Low
+
+The same TC-8 defect has been filed three separate times -- Task 188 (Low), Task
+245 (High), and once unattributed (High) -- and the surrounding cluster spans
+Tasks 143, 149, 185, 188, 238, 239 and 245. Task 247 was recorded in this file as
+"a fourth sighting of the same thing, not a fourth item"; Task 251 is the fifth.
+Escalating the priority and re-recording the diagnosis has now been tried and has
+demonstrably not worked.
+
+Note what those eight entries have in common: each recorded the mismatch in more
+detail than the last, and not one of them ran `umask`. The defect was never hard
+to find -- it was never looked for. That is why this entry's completion criterion
+is a green suite and not a better description.
+
+The cost is not the five files. It is that `prove -r t/` is permanently red, and a
+gate that is always red stops being read as a signal -- which is the same failure
+class CWF exists to close, running against CWF's own suite. Any future task that
+breaks a test cannot tell its breakage from this one without re-deriving the whole
+diagnosis, as Task 251 just did.
+
+And the red gate falls on the secure configuration. A project whose whole
+permission model is least-privilege should not ship a suite that only passes for
+developers who run a permissive umask. That inversion is the reason this is Very
+High rather than another High.
+
+**Do not close this by recording it more precisely.** A better-written deferral is
+still a deferral. It is closed by `prove -r t/` being green.
+
+<!-- Note: Delivered in full. All five scope items and all four completion criteria met; the nine-entry cluster is now one entry (this one), retired here. AC2 was corrected in b-requirements-plan.md: a bare clone is never validate-clean under either umask, so the criterion is clamp-then-validate. -->
+
+### The part that makes this urgent rather than tidy
+`t/cwf-manage-fix-security.t` TC-8 is **green as of Task 252**, and it is green for an
+environmental reason, not because anything was fixed. The assertion is still a floor:
+
+```perl
+my $floor = oct($entry->{permissions});
+is(file_perms($dst) & $floor, $floor, "... satisfy recorded floor ...");
+```
+
+It passes only because all ten `.claude/agents/*.md` currently sit at exactly `0444` — which
+they do because Task 252 raised eight of them from `0400`, an inversion the security reviewer
+correctly flagged at the time (`0400` is compliant under ceiling semantics, and
+`fix-security` refused to touch it because it only clears bits). Git tracks only the exec bit,
+so a fresh checkout under a restrictive umask lands them at `0400` and TC-8 goes red again.
+
+**A green test standing in for an unresolved contradiction is worse than a red one.** Anyone
+reading `prove -r t/` today concludes the permission model is consistent. It is not.
+
+### Scope
+- Establish which semantic is authoritative — `validate` and `fix-security` both implement a
+  ceiling, so the test is the odd one out.
+- Change TC-8 to assert the ceiling (`file_perms($dst) & ~$recorded == 0`), or state why a
+  floor is wanted at the fixture boundary specifically.
+- Retire the four duplicate entries against whichever survives, and decide separately whether
+  the under-permissive-drift entry stays.
+- Do **not** close it by `chmod`-ing files up, and do **not** close it by requiring a umask.
+  Both fix the symptom by loosening the environment.
+
+**Identified in**: Task 252 retrospective (j-retrospective.md).
+
+<!-- Note: The five duplicates named here are retired by Task 268; the sixth (under-permissive drift) is folded in as D3. -->
+
+### The contradiction
+- **Ceiling (documented model)**: `CLAUDE.md` § Security Model — "recorded per-file
+  `permissions` are an **upper bound** — `cwf-manage validate` flags a file only when it is
+  *more* permissive than recorded and `fix-security` clamps it back down (`actual & recorded`),
+  never raising a bit". Task 170 established this.
+- **Floor (the test)**: `t/cwf-manage-fix-security.t:357-359` —
+  `is(file_perms($dst) & $floor, $floor, "... perms satisfy recorded floor ...")`. This passes
+  only when the file carries *at least* every recorded bit.
+
+### Current failure
+`.claude/agents/*.md` record `"permissions": "0444"`. Under umask 077 a checkout produces
+`0600`; `cwf-manage fix-security` then correctly clamps to `0400` (`0600 & 0444`). Both states
+fail the floor assertion (`0400 & 0444 = 0400 != 0444`), so `prove -r t/` is RED:
+
+```
+t/cwf-manage-fix-security.t   (Wstat: 256 Tests: 13 Failed: 1)
+  Failed test: 10   TC-8: fixture provisions non-.cwf/ manifest paths (drift pin)
+```
+
+10 subtests fail, one per `.claude/agents/*.md`.
+
+**This is environment-dependent, which is why it is not always seen** — and the environment
+where the test is **green is the unsafe one**. Under umask 022 a checkout gives `0644`, and
+`0644 & 0444 = 0444` passes the floor. But `0644` against a recorded `0444` has excess `0200`,
+so `CWF::Validate::Security` (`.cwf/lib/CWF/Validate/Security.pm:122`,
+`my $excess = $actual_perms & ~$expected & oct('07777');`) flags it as a **violation**. Under
+umask 077 the test cannot pass before or after `fix-security`, but the file is compliant.
+
+So the test rewards the configuration the security model rejects. Anyone reaching for the cheap
+green will be making the tree less safe, not more. It is not caused by any content change —
+Task 245's branch touched zero agent files.
+
+### The only value satisfying both
+`0444` exactly: it is `<=` the ceiling (so `validate` passes) and carries every recorded bit
+(so the floor passes). But `fix-security` will never produce it from `0600`, because it never
+raises a bit — by design.
+
+### Options
+1. **Make the test use the ceiling semantic** — `is(file_perms($dst) & ~$recorded, 0, ...)` —
+   so it matches the documented model. Cheapest, and arguably what "drift pin" meant.
+
+   **Parenthesise it.** This option previously read `file_perms & ~$recorded == 0`, which is
+   a precedence trap: `==` binds tighter than `&`, so Perl parses it as
+   `file_perms & (~$recorded == 0)`. `~0444` is non-zero, so the right operand is false → `0`,
+   and the expression collapses to `perms & 0` — constant `0` regardless of the file's mode.
+   Verified with `perl -MO=Deparse` and by evaluation: it yields `0` for a compliant `0400`
+   **and** for a violating `0666`, and Perl itself warns "Possible precedence problem on
+   bitwise & operator". Transcribed as `ok(...)` it would fail unconditionally; as
+   `is(..., 0)` it would pass unconditionally — silently disabling the assertion it is meant
+   to repair. (Found in Task 250 review.)
+2. **Have `fix-security` set recorded exactly** for non-executable data files rather than
+   clamping. This contradicts "never raises a bit" and needs care — that rule exists so a
+   tampered-permissive file is never made *more* permissive by the repair path.
+3. **Record `0400`** for these entries instead of `0444`, matching what the repair path
+   actually produces on a private checkout. **Green but still blind** — see below.
+
+**Option 1 is the fix.** The floor form `file_perms & $recorded == $recorded` can never detect
+excess bits *for any recorded value*: `0644` satisfies a `0400` floor exactly as it satisfies a
+`0444` one. So Option 3 makes the suite pass under both umasks while leaving an assertion that
+still encodes the wrong semantic — it silences the symptom and preserves the trap this entry
+exists to name. Option 3 is at most a supplement to Option 1, never an alternative to it.
+Option 2 needs a security argument first.
+
+A green suite is necessary, not sufficient: it catches mechanical faults, not a wrong
+specification.
+
+### Why this matters beyond a red test
+A test that encodes the opposite of the documented security model is a live trap: the obvious
+"fix" is to chmod ten agent files world-readable to make the gate green, which is exactly the
+smoothing the project's own conventions forbid. Task 245 declined to do that and raised this
+instead.
+
+<!-- Note: Superseded by Task 268 D2: same defect, third filing. -->
+
 ## Task 267: gate phase closure on an all-absent review round
 
 ### Status: Complete (2026-09-03)

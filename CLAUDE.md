@@ -57,7 +57,7 @@ Two further classes sit alongside them, same shape, same index block:
 
 **Progressive Disclosure Pattern**: Skills reference documentation (`.cwf/docs/workflow/`) rather than duplicating content. Helper scripts provide structural information, LLM decides what matters. Reduces token consumption while preserving agency.
 
-**Security Model**: recorded per-file `permissions` are an **upper bound** — `cwf-manage validate` flags a file only when it is *more* permissive than recorded and `fix-security` clamps it back down (`actual & recorded`), never raising a bit; recorded modes range from `0700`/`0500` (executables) to `0444` (read-only data). SHA256 content verification via `.cwf/security/script-hashes.json`; git-based version tracking.
+**Security Model**: recorded per-file `permissions` are an **upper bound** — `cwf-manage validate` flags a file only when it is *more* permissive than recorded and `fix-security` clamps it back down (`actual & recorded`), never raising a bit; every recorded mode carries **owner bits only**, which is what makes it reachable from a checkout under any umask (see [Recorded permissions are a ceiling](.cwf/docs/conventions/hash-updates.md#recorded-permissions-are-a-ceiling)). SHA256 content verification via `.cwf/security/script-hashes.json`; git-based version tracking.
 
 ## System Integration
 

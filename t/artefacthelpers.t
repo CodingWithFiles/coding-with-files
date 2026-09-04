@@ -8,6 +8,7 @@ use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
+use File::Find ();
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use lib File::Spec->rel2abs("$FindBin::Bin/../.cwf/lib");
@@ -54,18 +55,18 @@ use CWF::ArtefactHelpers qw(
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/out.json";
-    atomic_write_json($path, { x => [1,2], y => 'z' });
+    atomic_write_json($path, { x => [1,2], y => 'z' }, mode => 0600);
     ok(-f $path, 'atomic_write_json writes file');
     my $obj = read_json_file($path);
     is_deeply($obj, { x => [1,2], y => 'z' }, 'round-trips structure');
     my $perms = (stat($path))[2] & 07777;
-    is($perms, 0644, 'atomic_write_json sets default mode 0644');
+    is($perms, 0600, 'atomic_write_json passes mode through');
 }
 
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/sub/dir/out.txt";
-    atomic_write_text($path, "hello\n");
+    atomic_write_text($path, "hello\n", mode => 0600);
     ok(-f $path, 'atomic_write_text creates intermediate dirs');
     open my $fh, '<:raw', $path or die $!;
     my $content = do { local $/; <$fh> };
@@ -79,6 +80,142 @@ use CWF::ArtefactHelpers qw(
     atomic_write_text($path, "x", mode => 0600);
     my $perms = (stat($path))[2] & 07777;
     is($perms, 0600, 'atomic_write_text honours mode opt');
+}
+
+# mode is REQUIRED, and its absence is the inverse of what this suite used to
+# assert. The old default (0644) was wider than every recorded ceiling under an
+# owner-only manifest, so a caller that forgot `mode` silently published a
+# group- and world-readable file. There is no default now; forgetting is a
+# croak at the caller's line.
+{
+    my $tmp = tempdir(CLEANUP => 1);
+    eval { atomic_write_text("$tmp/no-mode.txt", "x"); 1 };
+    like($@, qr/'mode' is required/, 'atomic_write_text croaks when mode omitted');
+    ok(!-e "$tmp/no-mode.txt", 'nothing written when mode omitted');
+
+    eval { atomic_write_json("$tmp/no-mode.json", {}); 1 };
+    like($@, qr/'mode' is required/, 'atomic_write_json croaks when mode omitted');
+}
+
+# `exists`, not truth: mode => 0 is a legal (if unusual) request.
+{
+    my $tmp  = tempdir(CLEANUP => 1);
+    my $path = "$tmp/zero.txt";
+    atomic_write_text($path, "x", mode => 0);
+    is((stat($path))[2] & 07777, 0, 'mode => 0 is accepted, not read as absent');
+    chmod 0600, $path;  # restore so CLEANUP can unlink
+}
+
+# A string mode is refused rather than numified: '0600' numifies to DECIMAL 600
+# (0o1130), which is not what the caller wrote.
+{
+    my $tmp = tempdir(CLEANUP => 1);
+    eval { atomic_write_text("$tmp/str.txt", "x", mode => '0600'); 1 };
+    like($@, qr/mode/, "atomic_write_text croaks on the string '0600'");
+    ok(!-e "$tmp/str.txt", 'nothing written for a string mode');
+}
+
+# Value checks: setuid/setgid/sticky are never accepted from a caller, and a
+# mode with bits outside 07777 is a caller error rather than something to mask
+# away silently.
+{
+    my $tmp = tempdir(CLEANUP => 1);
+    eval { atomic_write_text("$tmp/suid.txt", "x", mode => 04755); 1 };
+    like($@, qr/mode/, 'atomic_write_text croaks on a setuid mode');
+
+    eval { atomic_write_text("$tmp/wide.txt", "x", mode => 010000); 1 };
+    like($@, qr/mode/, 'atomic_write_text croaks on bits outside 07777');
+}
+
+# The unlikely inputs, named rather than assumed. `undef` is the one the design
+# invites: the required-ness check is `exists`, not truth, precisely so mode => 0
+# survives — which is also what lets mode => undef reach the resolver.
+{
+    my $tmp = tempdir(CLEANUP => 1);
+
+    eval { atomic_write_text("$tmp/u.txt", "x", mode => undef); 1 };
+    like($@, qr/not undef/, 'mode => undef croaks rather than reaching chmod');
+    ok(!-e "$tmp/u.txt", 'nothing written for an undef mode');
+
+    eval { atomic_write_text("$tmp/e.txt", "x", mode => ''); 1 };
+    like($@, qr/mode/, 'mode => "" croaks');
+
+    eval { atomic_write_text("$tmp/n.txt", "x", mode => -1); 1 };
+    like($@, qr/mode/, 'a negative mode croaks');
+
+    # "0 but true" is Perl's one string that is numerically 0 and boolean true.
+    eval { atomic_write_text("$tmp/zbt.txt", "x", mode => '0 but true'); 1 };
+    like($@, qr/mode/, 'the string "0 but true" croaks');
+
+    eval { atomic_write_text("$tmp/r.txt", "x", mode => {}); 1 };
+    like($@, qr/reference/, 'a reference mode croaks');
+
+    eval { atomic_write_text("$tmp/typo.txt", "x", mode => 'preserv'); 1 };
+    like($@, qr/preserve/, "a near-miss typo does not resolve to a mode");
+}
+
+# mode => 'preserve' -----------------------------------------------------------
+{
+    my $tmp  = tempdir(CLEANUP => 1);
+    my $path = "$tmp/keep.txt";
+    open my $fh, '>:raw', $path or die $!; close $fh;
+    chmod 0640, $path or die "chmod: $!";
+    atomic_write_text($path, "new\n", mode => 'preserve');
+    is((stat($path))[2] & 07777, 0640, "'preserve' keeps 0640");
+}
+
+{
+    # It PRESERVES: a wide destination stays wide. Narrowing here would make the
+    # name a lie, and would silently rewrite host-owned files CwF does not own.
+    my $tmp  = tempdir(CLEANUP => 1);
+    my $path = "$tmp/wide.txt";
+    open my $fh, '>:raw', $path or die $!; close $fh;
+    chmod 0666, $path or die "chmod: $!";
+    atomic_write_text($path, "new\n", mode => 'preserve');
+    is((stat($path))[2] & 07777, 0666, "'preserve' keeps 0666 rather than narrowing it");
+}
+
+{
+    my $tmp  = tempdir(CLEANUP => 1);
+    my $path = "$tmp/created.txt";
+    atomic_write_text($path, "new\n", mode => 'preserve');
+    is((stat($path))[2] & 07777, 0600, "'preserve' on an absent destination creates 0600");
+}
+
+SKIP: {
+    skip 'symlink() unsupported here', 2 unless eval { symlink('', ''); 1 };
+    my $tmp = tempdir(CLEANUP => 1);
+    open my $fh, '>:raw', "$tmp/target.txt" or die $!; close $fh;
+    chmod 0666, "$tmp/target.txt" or die "chmod: $!";
+    symlink("$tmp/target.txt", "$tmp/link.txt") or die "symlink: $!";
+
+    eval { atomic_write_text("$tmp/link.txt", "x", mode => 'preserve'); 1 };
+    like($@, qr/symlink/i, "'preserve' refuses a symlinked destination");
+    ok(-l "$tmp/link.txt", 'the symlink is left in place');
+}
+
+{
+    my $tmp = tempdir(CLEANUP => 1);
+    make_path("$tmp/adir");
+    eval { atomic_write_text("$tmp/adir", "x", mode => 'preserve'); 1 };
+    like($@, qr/regular file/i, "'preserve' refuses a non-regular destination");
+}
+
+# The other half of the scoping decision: the refusals above belong to
+# 'preserve' ALONE. Two call sites (security-review-changeset's run marker and
+# plan-mechanical-check's) document a reliance on the temp+rename REPLACING a
+# pre-planted symlink; making the refusal unconditional would turn that
+# defence into an availability defect.
+SKIP: {
+    skip 'symlink() unsupported here', 3 unless eval { symlink('', ''); 1 };
+    my $tmp = tempdir(CLEANUP => 1);
+    open my $fh, '>:raw', "$tmp/target.txt" or die $!; close $fh;
+    symlink("$tmp/target.txt", "$tmp/planted.txt") or die "symlink: $!";
+
+    ok(eval { atomic_write_text("$tmp/planted.txt", "x", mode => 0600); 1 },
+       'a numeric mode still replaces a planted symlink');
+    ok(!-l "$tmp/planted.txt", 'the destination is a regular file afterwards');
+    is((stat("$tmp/planted.txt"))[2] & 07777, 0600, 'and carries the requested mode');
 }
 
 # validate_write_path_allowlist ----------------------------------------------
@@ -174,5 +311,73 @@ SKIP: {
     close $fh;
     is(read_file_raw($path), $bytes, 'read_file_raw preserves bytes');
 }
+
+# `'preserve'` never narrows, and that is safe only because of WHO calls it:
+# every current destination is host- or project-owned. It is the mirror image of
+# `exact` in cwf-manage — may-raise vs never-narrow — and `exact` got a
+# call-site pin in this same change, so this one gets the matching pin rather
+# than prose alone. The realistic mistake is nearby: `_install_file` writes
+# `.cwf-rules/*.md` about eighty lines from the two `'preserve'` sites in the
+# same file, with a near-identical wrapper, and `.cwf-rules/` has no recorded
+# `permissions` anywhere in script-hashes.json — so a widened mode on that path
+# would be seen by neither the ceiling check, nor the clamp, nor the drift
+# report. Copying the neighbouring shape instead of the right one must be a red
+# test, not a silent widening.
+#
+# Scans .cwf/lib as well as .cwf/scripts, for the same reason the `exact`
+# detector does: a lift-into-a-module refactor must not defeat it.
+subtest "mode => 'preserve' has exactly the known call sites" => sub {
+    my $repo = File::Spec->rel2abs("$FindBin::Bin/..");
+    my @sources;
+    for my $dir ("$repo/.cwf/scripts", "$repo/.cwf/lib") {
+        next unless -d $dir;
+        File::Find::find({ no_chdir => 1,
+                           wanted   => sub { push @sources, $_ if -f $_ && !-l $_ } },
+                         $dir);
+    }
+    ok(@sources >= 1, 'found sources to scan');
+
+    my (@sites, @indirect);
+    for my $f (sort @sources) {
+        next if $f =~ m{/CWF/ArtefactHelpers\.pm$};   # the definition, not a call
+        open my $fh, '<:raw', $f or die "cannot read $f: $!";
+        my $src = do { local $/; <$fh> };
+        close $fh;
+        # Drop comment lines first — several of them quote the value in prose —
+        # then match across lines, because two call sites wrap their argument
+        # list. `[^;]` cannot cross a statement boundary, so a comment-free
+        # mention elsewhere in the file cannot be paired with this call.
+        $src =~ s/^[ \t]*#.*$//mg;
+        my $rel = File::Spec->abs2rel($f, $repo);
+        # BOTH quote styles: `_resolve_mode` compares with `eq`, so "preserve"
+        # and 'preserve' are the same request at runtime and must be the same
+        # request to this detector. A stylistic difference must not be enough to
+        # add a sixth site while the count stays at five.
+        push @sites, $rel
+            while $src =~ /atomic_write_(?:text|json)\s*\([^;]*?mode\s*=>\s*['"]preserve['"]/gs;
+
+        # The other bypass: `my $m = 'preserve'; … mode => $m` never contains the
+        # literal at the call. A variable-valued mode is not itself wrong — no
+        # current call site uses one — but it is invisible to the count above, so
+        # its appearance has to be a deliberate act with a red test attached.
+        push @indirect, $rel
+            while $src =~ /atomic_write_(?:text|json)\s*\([^;]*?mode\s*=>\s*\$/gs;
+    }
+
+    is(scalar @sites, 5, "exactly 5 'preserve' call sites")
+        or diag("sites: @sites");
+    like("@sites", qr{cwf-apply-artefacts},        'the line-additive/container writers');
+    like("@sites", qr{cwf-claude-settings-merge},  'the settings merge');
+    like("@sites", qr{CWF/Backlog\.pm},            'the backlog/changelog writer');
+    like("@sites", qr{CWF/TaskState\.pm},          'the workflow-file writer');
+    is(scalar @indirect, 0, 'no caller passes mode through a variable')
+        or diag("indirect: @indirect");
+
+    # The scan must be seen to have SCANNED. A whole-tree grep whose green result
+    # is indistinguishable from a grep that matched nothing is not a control —
+    # this phase produced two such pins and both were silently wrong until run.
+    my $literal = grep { m{/cwf-apply-artefacts$} } @sources;
+    ok($literal, 'the scan reached a file known to hold a call site');
+};
 
 done_testing();

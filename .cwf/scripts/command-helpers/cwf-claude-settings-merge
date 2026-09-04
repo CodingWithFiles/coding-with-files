@@ -230,11 +230,19 @@ sub read_settings {
     unless (-d $settings_dir) {
         return {};
     }
-    return {} unless -e $settings_path;
-
+    # `-l` BEFORE `-e`. `-e` follows the link, so a DANGLING symlink at
+    # $settings_path — what a dotfile manager leaves when its target has not
+    # been created yet — reads as absent, and the old order returned {} without
+    # ever reaching the refusal below. The write then met the link, and since
+    # the writer refuses to preserve a symlink's mode that surfaced as an
+    # uncaught fatal from inside the helper rather than as this script's own
+    # diagnosis. Refuse once, here, in this script's vocabulary.
     if (-l $settings_path) {
         die "[CWF] ERROR: $settings_path must be a regular file (found symlink)\n";
     }
+
+    return {} unless -e $settings_path;
+
     unless (-f $settings_path) {
         die "[CWF] ERROR: $settings_path must be a regular file\n";
     }
@@ -628,7 +636,15 @@ sub merge_env {
 # --- Atomic write ----------------------------------------------------------
 sub atomic_write {
     my ($blob) = @_;
-    atomic_write_text($settings_path, $blob);
+    # 'preserve': .claude/settings.json is the host's file, not CwF's. A merge
+    # must not change its mode.
+    #
+    # 'preserve' refuses a symlink, and read_settings refuses one first — its
+    # `-l` test runs BEFORE the `-e` test precisely so a dangling link cannot
+    # slip past as "absent" and reach this line. That ordering is what makes
+    # this call's failure modes a subset of ones already diagnosed above, so
+    # there is nothing left here for a wrapper to translate.
+    atomic_write_text($settings_path, $blob, mode => 'preserve');
     return;
 }
 

@@ -59,7 +59,7 @@ sub _ensure_cwf_manage_executable {
 # integrity-tracked, repo-relative strings (no "..", no absolute) — the same
 # trust cmd_fix_security places in them at cwf-manage:743. cp -p preserves perms
 # (umask-independence) and yields byte-identical content, so the fixture
-# satisfies the existence / SHA256 / perm-floor checks.
+# satisfies the existence / SHA256 / perm-ceiling checks.
 sub _provision_extra_manifest_paths {
     my ($tmp) = @_;
     my $manifest = "$REPO_ROOT/.cwf/security/script-hashes.json";
@@ -317,11 +317,48 @@ subtest 'TC-10: under-permissive — left untouched, validate passes' => sub {
     is($vrc, 0, 'validate passes (less permissive than ceiling is OK)');
 };
 
+# Recorded permissions are a CEILING, so the assertion over them has to be a
+# ceiling test: no bit outside the recorded mask. TC-8 used to assert a FLOOR
+# (`actual & recorded == recorded`) — the exact inverse of the model the rest of
+# this file tests, and it passed only because a `umask 0022` checkout happened
+# to leave 0444-recorded files at 0444. Under `umask 0077` the same files land
+# at 0400 and a floor assertion fails on a tree that is entirely correct.
+#
+# Defined here rather than in t/lib/CWFTest/Fixtures.pm: it has exactly one
+# consumer, Fixtures.pm does not load Test::More, and a shared assertion would
+# need `local $Test::Builder::Level` to report the caller's line.
+# ONE expression, called from both the assertion and the pin below. Not two
+# copies of the same arithmetic: a pin that re-types the expression proves that
+# Perl's `&` and `~` work, and stays green while the assertion it exists to
+# guard is quietly broken — including by the `perms & (~$recorded == 0)`
+# precedence trap the backlog cluster names twice.
+sub ceiling_excess { return $_[0] & ~$_[1] & 07777 }
+
+sub assert_ceiling {
+    my ($actual, $recorded, $label) = @_;
+    # Report the caller's line, not this one — the TC-8 loop below would
+    # otherwise blame every failure on the same line inside here.
+    local $Test::Builder::Level = $Test::Builder::Level + 1;
+    is(ceiling_excess($actual, $recorded), 0, $label);
+}
+
+# The assertion has to be seen to BITE, or a tautology would pass just as well.
+# A standing negative through the SAME sub pins that permanently, rather than
+# demonstrating it once in a run nobody repeats: 0666 carries bits far outside
+# any owner-only recorded mode, so the excess must be non-zero.
+subtest 'the ceiling assertion discriminates (bite pin)' => sub {
+    plan tests => 2;
+    isnt(ceiling_excess(0666, 0400), 0,
+         'a 0666 file has excess over an 0400 ceiling — the assertion bites');
+    is(ceiling_excess(0400, 0400), 0,
+       'and the same expression is quiet on a compliant file');
+};
+
 # TC-8 pins _provision_extra_manifest_paths directly, independent of TC-1's
 # broader "validate passes" path. Re-derives the non-.cwf/ manifest set the
 # same way the fixture helper does and asserts each path was provisioned
-# (exists, byte-identical, perms satisfy recorded floor). Asserts on the
-# derived set (≥1, today the 5 .claude/agents/*.md) — never a hard-coded
+# (exists, byte-identical, perms within the recorded ceiling). Asserts on the
+# derived set (≥1, today the 10 .claude/agents/*.md) — never a hard-coded
 # count — so it stays correct if the manifest gains or loses a non-.cwf/ path.
 subtest 'TC-8: fixture provisions non-.cwf/ manifest paths (drift pin)' => sub {
     my $tmp = build_fixture();
@@ -354,10 +391,32 @@ subtest 'TC-8: fixture provisions non-.cwf/ manifest paths (drift pin)' => sub {
         is(slurp($dst), slurp("$REPO_ROOT/$rel"),
            "provisioned: $rel byte-identical to repo");
         next unless defined $entry->{permissions};
-        my $floor = oct($entry->{permissions});
-        is(file_perms($dst) & $floor, $floor,
-           "provisioned: $rel perms satisfy recorded floor $entry->{permissions}");
+        assert_ceiling(file_perms($dst), oct($entry->{permissions}),
+           "provisioned: $rel perms are within recorded ceiling $entry->{permissions}");
     }
+};
+
+# FR4: restrictive drift is reported, never repaired upward, and never blocking.
+# The expectation is COMPUTED from the manifest (`0600 & recorded`), not written
+# as a literal — the same idiom the clamp assertions above use, and the reason
+# this test survived the recorded-value change that landed alongside it.
+subtest 'FR4: a file below its ceiling is reported, not raised' => sub {
+    plan tests => 4;
+    my $tmp = build_fixture();
+    my $file     = "$tmp/.cwf/scripts/command-helpers/cwf-version-tag";
+    my $recorded = _read_recorded_perms($tmp, 'cwf-version-tag');
+    chmod 0400, $file or die "chmod: $!";
+
+    my ($vrc, $vout) = run_validate($tmp);
+    is($vrc, 0, 'restrictive drift does not change the exit code');
+    like($vout, qr{BELOW their recorded permissions},
+         'validate reports the drift in its own words');
+    unlike($vout, qr{more permissive than recorded},
+           'and does not reuse the violation wording');
+
+    my ($rc) = run_fix_security($tmp);
+    is(file_perms($file), 0400 & $recorded,
+       'fix-security leaves it where it is — a clamp never raises');
 };
 
 # --- Task 159 FR2: fix-security --dry-run + unknown-arg rejection -------------
