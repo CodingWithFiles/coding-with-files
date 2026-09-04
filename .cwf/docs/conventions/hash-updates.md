@@ -22,9 +22,16 @@ Each `sha256` entry in `.cwf/security/script-hashes.json` signs the file at the 
 
 ## Recorded permissions are a ceiling
 
-A manifest entry's `permissions` value is an **upper bound**, not an exact target. `cwf-manage validate` flags a file only when it is *more* permissive than recorded (carries a bit outside the recorded mask, including setuid/setgid/sticky); a file *less* permissive than recorded is always allowed. `cwf-manage fix-security` repairs by **clamping** — it clears the excess bits (`actual & recorded`) and never raises a bit. Working perms therefore *match* the recorded value (e.g. a script edited under `0500` is restored to `0500`, not bumped higher).
+A manifest entry's `permissions` value is an **upper bound**, not an exact target. `cwf-manage validate` flags a file only when it is *more* permissive than recorded (carries a bit outside the recorded mask, including setuid/setgid/sticky); a file *less* permissive than recorded is always allowed. `cwf-manage fix-security` repairs by **clamping** — it clears the excess bits (`actual & recorded`) and never raises a bit.
 
-When a hash refresh also records or changes a `permissions` value, the recorded ceiling for an **executable** entry MUST NOT carry group/other **write or execute** bits, nor setuid/setgid/sticky — otherwise a future refresh could silently re-open the exposure that the ceiling check exists to catch. Data entries legitimately keep group/other **read** (e.g. `0444`); the prohibition is on write/execute, not all group/other bits. Lib `.pm` modules carry no `permissions` key and are excluded from the check.
+**Every recorded mode carries owner bits only** (`(recorded & 077) == 0` — the parentheses
+are not decoration: in Perl `==` binds tighter than `&`, so the unbracketed form is the
+precedence trap that collapses to a constant, which is exactly the class of bug this rule
+exists alongside). That is what makes the recorded value *reachable*: git preserves only the execute bit, so a checkout lands a file at `0666 & ~umask` (or `0777 & ~umask`), and clamping that gives back the recorded mode exactly — under **any** umask — precisely when the recorded mode has no group or other bits. A recorded `0444` breaks this: under `umask 0077` the checkout gives `0600`, the clamp gives `0400`, and the file sits permanently below a value it can never reach. The rule is therefore not a style preference but the condition under which "clamp then validate" converges.
+
+A file sitting *below* its recorded mode is reported by `cwf-manage validate` as restrictive drift — named, but deliberately outside the exit code, because a ceiling means less-permissive is allowed. Reporting it is only quiet enough to be useful because of the owner-only rule above.
+
+When a hash refresh also records or changes a `permissions` value, that value MUST carry owner bits only, and MUST NOT carry setuid/setgid/sticky. For an **executable** entry the group/other prohibition was always absolute; for a **data** entry it now is too — a recorded `0444` is not "a data file that legitimately keeps group/other read", it is an unreachable ceiling. Lib `.pm` modules carry no `permissions` key and are excluded from the check.
 
 ## Fix permission drift on sight
 

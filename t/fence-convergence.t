@@ -390,9 +390,9 @@ subtest 'TC-20 - the mode is PRESERVED, not defaulted and not hardcoded' => sub 
 
     # BOTH fixtures are required. A single 0600 case passes identically against
     # an implementation that hardcodes 0600 — the wrong fix, since it would
-    # narrow a mode a user deliberately widened. And a missing mode argument
-    # silently widens every task document to atomic_write_text's 0644 default
-    # under this project's umask 0077.
+    # narrow a mode a user deliberately widened. The other half of the pair is
+    # now held by atomic_write_text itself: it has no default mode, so an
+    # omitted `mode` croaks rather than silently publishing 0644.
     for my $mode (0600, 0640) {
         my $p = write_wf(sprintf('tc20-%04o.md', $mode), wf_body("\n"));
         chmod $mode, $p or die "chmod: $!";

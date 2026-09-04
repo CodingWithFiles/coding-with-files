@@ -694,6 +694,35 @@ sub cmd_validate {
               . "outside its task type's phase set (reported, not a violation): $detail");
     }
 
+    # Restrictive drift: reported, never blocking. A file BELOW its recorded
+    # ceiling satisfies the model — that is what a ceiling means — so this
+    # cannot be a violation without inverting it. But a script that has silently
+    # lost its execute bit is broken, and before this the gate had no way to say
+    # so. One aggregated line, not one per file, for the same reason the
+    # SECTION_REFS gaps above are aggregated.
+    if (my @drift = CWF::Validate::Security::under_permissive_files()) {
+        # Paths come from script-hashes.json, which is exactly the file a tamper
+        # touches, and this line prints on an otherwise GREEN run. An
+        # unprintable path could forge output an operator reads as clean, so
+        # names are filtered and the withheld count is stated — the same
+        # treatment, and the same reason, as the off-set report below.
+        my (@names, $hidden);
+        for my $d (@drift) {
+            if ($d->{path} =~ /\A[[:print:]]+\z/) {
+                push @names, sprintf '%s is 0%o, recorded 0%o',
+                                     $d->{path}, $d->{actual}, $d->{recorded};
+            }
+            else { $hidden++ }
+        }
+        my $detail = join ', ', @names;
+        $detail .= sprintf '%s%d name(s) withheld as unprintable',
+                           (@names ? '; ' : ''), $hidden
+            if $hidden;
+        log_msg(sprintf 'validate: SECURITY - %d file(s) sit BELOW their recorded '
+              . 'permissions (reported, not a violation): %s',
+            scalar @drift, $detail);
+    }
+
     if (!@all_violations) {
         log_msg("validate: OK");
         return;
@@ -858,10 +887,22 @@ sub _apply_recorded_perms {
 
             my $want;
             if ($mode eq 'exact') {
+                # `exact` is the ONE place a bit may be RAISED, and it is safe
+                # only because of who calls it: apply_exact_perms_or_die has a
+                # single caller, cmd_update, immediately after the installer has
+                # laid the tree down. Its invariant is "the laydown just wrote
+                # these files", not "an installer is running" — a second caller
+                # elsewhere would be raising permissions on files it did not
+                # write. t/cwf-manage-update.t holds that call-site count.
                 $want = $recorded;
                 next if $actual_perms == $want;          # already exact
             } else {
                 # clamp: strip bits outside the recorded ceiling, never raise.
+                # This is the paired expression to the ceiling test in
+                # CWF::Validate::Security::validate — `actual & ~recorded` there
+                # asks "is there excess?", `actual & recorded` here removes it.
+                # The two must stay in step; there is no shared module for them
+                # because two expressions are not an abstraction.
                 $want = $actual_perms & $recorded;
                 next if $actual_perms == $want;          # no excess ⇒ no-op
             }

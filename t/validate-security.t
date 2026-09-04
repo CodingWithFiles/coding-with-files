@@ -192,4 +192,43 @@ subtest 'TC-A6: ceiling hint points at excess/fix-security, not chmod <recorded>
     unlike($perm->{fix}, qr/chmod 0444/, 'hint does not instruct chmod to recorded');
 };
 
+#==============================================================================
+# Restrictive drift (reported, never a violation)
+#==============================================================================
+
+subtest 'TC-A7: below the ceiling is reported, and stays out of the violations' => sub {
+    plan tests => 4;
+
+    my @v = ceiling_violations('0500', 0400);
+    is(scalar @v, 0, 'still no violation — the ceiling model is unchanged');
+
+    my @drift = CWF::Validate::Security::under_permissive_files();
+    is(scalar @drift, 1, 'the entry is collected as restrictive drift');
+    is($drift[0]{actual},   0400, 'reports the mode it found');
+    is($drift[0]{recorded}, 0500, 'and the mode it expected');
+};
+
+subtest 'TC-A8: a converged tree reports no drift' => sub {
+    plan tests => 2;
+
+    my @v = ceiling_violations('0500', 0500);
+    is(scalar @v, 0, 'no violation');
+    is(scalar CWF::Validate::Security::under_permissive_files(), 0,
+       'and nothing reported — exact recorded mode is not drift');
+};
+
+subtest 'TC-A9: the accumulator is reset per validate() call' => sub {
+    plan tests => 1;
+
+    ceiling_violations('0500', 0400);          # populates it
+    ceiling_violations('0500', 0500);          # must clear it
+    is(scalar CWF::Validate::Security::under_permissive_files(), 0,
+       'a second call does not inherit the first call\'s drift');
+};
+
+# The owner-only manifest invariant that D1 and the drift report both rest on
+# lives in t/validate-security-coverage.t — the file whose stated job is
+# guarding script-hashes.json as repo data, and which already owns the one
+# manifest reader. This file drives the module against synthetic fixtures.
+
 done_testing();

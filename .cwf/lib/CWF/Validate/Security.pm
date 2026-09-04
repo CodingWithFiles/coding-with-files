@@ -23,7 +23,27 @@ use Exporter 'import';
 use Digest::SHA qw(sha256_hex);
 use JSON::PP;
 
-our @EXPORT_OK = qw(validate validate_install_manifest verified_paths);
+our @EXPORT_OK = qw(validate validate_install_manifest verified_paths
+                    under_permissive_files);
+
+# Files sitting BELOW their recorded ceiling from the last validate() call.
+#
+# Not a violation, and deliberately outside the exit code: the ceiling model
+# says a file less permissive than recorded is allowed, and making restrictive
+# drift blocking would invert the whole model. But invisible is not the same as
+# allowed — an entry that has quietly lost its execute bit is a broken script
+# nobody is told about, and before this the gate had no way to say so.
+#
+# Reported by the caller, never printed here: modules in this tree do not print.
+# Same shape, and the same reasoning, as CWF::Validate::SectionRefs's coverage
+# accumulators.
+#
+# This only became reportable-without-noise once every recorded mode carried
+# owner bits only (Task 268). While `0444` entries existed, a `umask 0077`
+# checkout put dozens of files below their recorded value legitimately, and the
+# report would have been permanent noise.
+my @UNDER_PERMISSIVE;
+sub under_permissive_files { return @UNDER_PERMISSIVE }
 
 my $HASHES_FILE   = '.cwf/security/script-hashes.json';
 my $MANIFEST_FILE = '.cwf/install-manifest.json';
@@ -51,6 +71,8 @@ my @ALLOWED_DEST_PREFIXES = (
 # Returns: list of violation hashrefs
 sub validate {
     my ($git_root) = @_;
+
+    @UNDER_PERMISSIVE = ();
 
     my $hashes_path = "$git_root/$HASHES_FILE";
     unless (-f $hashes_path) {
@@ -120,6 +142,10 @@ sub validate {
             if (defined $expected_perms) {
                 my $actual_perms = (stat($file))[2] & oct('07777');
                 my $expected     = oct($expected_perms);
+                # The paired expression to the clamp in cwf-manage's
+                # _apply_recorded_perms: `actual & ~recorded` asks whether there
+                # is excess, `actual & recorded` there removes it. Change one
+                # and the other must follow.
                 my $excess       = $actual_perms & ~$expected & oct('07777');
                 if ($excess != 0) {
                     push @violations, _violation(
@@ -131,6 +157,18 @@ sub validate {
                               . '(excess 0%o). Clear excess bits or run: '
                               . 'cwf-manage fix-security', $excess),
                     );
+                }
+                # No excess, but not the recorded mode either: restrictive
+                # drift. Collected, not returned — see @UNDER_PERMISSIVE above.
+                # `elsif`, so a file is never both a violation and drift, and
+                # the missing-file branch `next`s well before here, so an absent
+                # path cannot be reported twice.
+                elsif ($actual_perms != $expected) {
+                    push @UNDER_PERMISSIVE, {
+                        path     => $entry->{path},
+                        actual   => $actual_perms,
+                        recorded => $expected,
+                    };
                 }
             }
 

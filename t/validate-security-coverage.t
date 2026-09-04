@@ -20,20 +20,31 @@ use JSON::PP;
 
 my $repo = "$FindBin::Bin/..";
 
-sub load_manifest {
+# Every entry hashref in the manifest, from every file-map section — the one
+# reader in this file, so a second invariant over the same data does not bring a
+# second copy of the open/decode/iterate block with it.
+sub manifest_entries {
     my ($path) = @_;
     open(my $fh, '<:raw', $path) or die "open $path: $!";
     my $data = do { local $/; <$fh> };
     close($fh);
     my $json = JSON::PP->new->decode($data);
-    my %registered;
-    for my $section (qw(scripts lib)) {
-        next unless $json->{$section};
-        for my $key (keys %{$json->{$section}}) {
+    my @entries;
+    for my $section (sort keys %$json) {
+        next unless ref $json->{$section} eq 'HASH';
+        for my $key (sort keys %{ $json->{$section} }) {
             my $entry = $json->{$section}{$key};
-            $registered{ $entry->{path} } = 1 if $entry->{path};
+            next unless ref $entry eq 'HASH' && defined $entry->{path};
+            push @entries, $entry;
         }
     }
+    return @entries;
+}
+
+sub load_manifest {
+    my ($path) = @_;
+    my %registered;
+    $registered{ $_->{path} } = 1 for manifest_entries($path);
     return \%registered;
 }
 
@@ -130,6 +141,29 @@ subtest 'TC-U4: walker skips symlinks' => sub {
         my %seen = map { $_ => 1 } @rel;
         ok($seen{'sub/real-file'}, 'real file is included');
         ok(!$seen{'sub/link-file'}, 'symlink is skipped');
+    }
+};
+
+# Every recorded `permissions` value carries owner bits only. This is the
+# property the ceiling model rests on: git preserves nothing but the execute
+# bit, so a checkout lands a file at `0666 & ~umask`, and clamping that yields
+# the recorded mode EXACTLY — under any umask — precisely when the recorded mode
+# has no group or other bits. A recorded 0444 is unreachable under `umask 0077`,
+# which is how the suite came to be conditionally green for eight backlog
+# entries.
+#
+# Umask-independent, so it holds in both checkout arms, and it fires the moment
+# a future recorded value regains a group or other bit. It does NOT replace the
+# two-umask run; it removes the need to repeat that run to catch the next mode
+# change.
+subtest 'every recorded permissions value is owner-only' => sub {
+    my @recorded = grep { defined $_->{permissions} }
+                   manifest_entries("$repo/.cwf/security/script-hashes.json");
+    plan tests => 1 + scalar @recorded;
+    ok(@recorded >= 1, 'the manifest records at least one permissions value');
+    for my $e (@recorded) {
+        is(oct($e->{permissions}) & 077, 0,
+           "$e->{path}: recorded $e->{permissions} carries owner bits only");
     }
 };
 

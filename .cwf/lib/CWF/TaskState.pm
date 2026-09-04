@@ -353,12 +353,11 @@ at the target value. The zero case still rewrites the file once when its on-disk
 terminators are not already LF, after which the early return holds forever.
 
 The write is a whole-file rewrite through C<atomic_write_text> -- same-directory
-temp plus rename -- with the target's own mode read by C<stat> and passed
-through. The helper's C<< mode => 0644 >> default is B<wider> than a workflow
-file under this project's umask, and inheriting it would make every task
-document group- and world-readable on the first C<status_set>: a silent,
-permanent widening produced by a line-ending change, and one that C<cwf-manage
-validate> structurally cannot catch because workflow files are not in
+temp plus rename -- with C<< mode => 'preserve' >>, so the replacement carries
+the target's own mode. The helper has no default mode: an omitted C<mode> is a
+croak, not a silent C<0644>. That matters here because a widening produced by a
+line-ending change would be permanent and invisible -- C<cwf-manage validate>
+structurally cannot catch it, since workflow files are not in
 C<script-hashes.json>.
 
 =head3 DIAGNOSTICS
@@ -393,9 +392,11 @@ Reported with C<$!>. C<croak>.
 =item 5. Refusing a symlinked target
 
 Checked B<first>, before the C<stat>: C<stat> follows symlinks, so without this
-the mode copied onto the replacement would be the link I<target's> rather than
-the entry's. The residual TOCTOU between this check and the rename is recorded,
-not closed. C<croak>.
+the mode carried onto the replacement would be the link I<target's> rather than
+the entry's. C<atomic_write_text>'s C<'preserve'> refuses a symlink for the same
+reason, so the refusal is now made twice; this one is kept because it names the
+class the caller's diagnostics contract promises. The residual TOCTOU between
+this check and the rename is recorded, not closed. C<croak>.
 
 =item 6. Cannot C<stat> the target
 
@@ -403,14 +404,21 @@ Reported with C<$!>. C<croak>. B<A missing file reaches this class>, where it
 previously reached class 2 -- the parse returning empty for a file it could not
 open. That is a deliberate change to an existing message.
 
+The C<stat> no longer supplies the write mode -- C<'preserve'> reads it inside
+the helper -- so this class is now the C<stat>'s I<only> purpose. It is kept
+deliberately: without it a missing or unstatable target would collapse into
+class 4, losing a distinction the messages are read for.
+
 =back
 
 Classes 1 and 2 C<die>; the four new classes C<croak>, so the reported file and
 line blame the caller rather than a line inside this module. Converting the
 existing pair is a separate, wider edit with its own test surface, and the split
 is stated here rather than left to look like an oversight. C<atomic_write_text>
-throws plain C<die> with its own C<[CWF] ERROR:> prefix; that mix is accepted
-rather than wrapped for cosmetic consistency.
+C<croak>s on a caller fault -- an omitted, mistyped or out-of-range C<mode>, and
+a failed C<chmod> -- and C<die>s with its own C<[CWF] ERROR:> prefix on its
+internal invariants; that mix is accepted rather than wrapped for cosmetic
+consistency.
 
 The messages name the B<class only>: no line number (the fence map's answer is a
 boolean and cannot supply one) and no echo of the offending line, which is
@@ -436,7 +444,7 @@ sub status_set {
     # raised here, before the parse. A missing file therefore now reports class
     # 6 rather than reaching class 2 with "No **Status**: field found" — the
     # better message, and a deliberate change to an existing string.
-    my ($lines, $mode, $normalised) = _read_normalised_for_write($file_path);
+    my ($lines, $normalised) = _read_normalised_for_write($file_path);
 
     my ($line_idx, $current) = _find_status_line_lines($lines);
 
@@ -461,12 +469,12 @@ sub status_set {
         # LF, after which this early return holds forever. Without it a CRLF
         # workflow file already at its target status would never be normalised,
         # no matter how many times it is set.
-        _write_normalised($file_path, $lines, $mode) if $normalised;
+        _write_normalised($file_path, $lines) if $normalised;
         return 0;
     }
 
     _replace_keeping_terminator($lines, $line_idx, "**Status**: $new_status\n");
-    _write_normalised($file_path, $lines, $mode);
+    _write_normalised($file_path, $lines);
 
     return 1;
 }
@@ -1432,20 +1440,19 @@ sub _state_matches {
 
 # The write-path prologue, shared by both writers.
 #
-# Returns (\@lines, $mode, $normalised). The ORDER of the steps is load-bearing
-# and safety-relevant, which is why this is one sub rather than seven lines
-# stated in prose and copied twice:
+# Returns (\@lines, $normalised). The ORDER of the steps is load-bearing and
+# safety-relevant, which is why this is one sub rather than six lines stated in
+# prose and copied twice:
 #
 #   1. refuse a symlinked target FIRST — `stat` follows symlinks, so without
-#      this the mode copied onto the replacement would be the link TARGET's,
+#      this the mode carried onto the replacement would be the link TARGET's,
 #      not the entry's. Residual TOCTOU between the check and the rename is
 #      recorded, not closed;
-#   2. read the mode by `stat` and pass it on explicitly — atomic_write_text's
-#      `mode => 0644` default is WIDER than a workflow file under this project's
-#      umask, and falling back to it would make every task document group- and
-#      world-readable on the first status_set: a silent, permanent widening
-#      produced by a line-ending change, which NFR4 structurally cannot catch
-#      because workflow files are not in script-hashes.json;
+#   2. `stat` for diagnostics class 6 only. The MODE is no longer read here:
+#      atomic_write_text's `mode => 'preserve'` is the one home for the rule
+#      this sub used to hand-roll. There is no default to fall back to — an
+#      omitted mode croaks — so the silent widening this step used to guard
+#      against is now impossible to reach rather than guarded twice;
 #   3. normalise BEFORE splitting, so the writer never chooses terminators per
 #      line.
 #
@@ -1476,8 +1483,12 @@ sub _read_normalised_for_write {
 
     croak "Refusing to write through a symlink: $file_path" if -l $file_path;
 
-    my @st = stat $file_path or croak "Cannot stat $file_path: $!";
-    my $mode = $st[2] & 07777;
+    # The `stat` no longer supplies the write mode — atomic_write_text's
+    # `mode => 'preserve'` reads it itself. It stays as the class-6 check: it is
+    # the only thing that distinguishes "the target is not there / not statable"
+    # from the parse's own diagnoses, and deleting it would collapse a
+    # documented diagnostic class into the generic read failure.
+    stat $file_path or croak "Cannot stat $file_path: $!";
 
     # `<:raw` plus an EXPLICIT decode, not a plain open. The plain open's layers
     # depend on the ambient PERL5OPT, and MEASURED: inside this module it yields
@@ -1510,7 +1521,7 @@ sub _read_normalised_for_write {
 
     # `split /^/` is the one line model: terminator-preserving, and the same
     # list `readline` would have produced.
-    return ([split /^/, $text], $mode, $normalised);
+    return ([split /^/, $text], $normalised);
 }
 
 # The write-path epilogue.
@@ -1524,9 +1535,11 @@ sub _read_normalised_for_write {
 # warning at all. Only codepoints above U+00FF raise "Wide character in print",
 # which is exactly the wrong way round for noticing it.
 sub _write_normalised {
-    my ($file_path, $lines, $mode) = @_;
+    my ($file_path, $lines) = @_;
+    # 'preserve' IS the rule this sub used to hand-roll: the target's own mode,
+    # unchanged. It now lives in one place instead of two.
     atomic_write_text($file_path, encode('UTF-8', join('', @$lines)),
-                      mode => $mode);
+                      mode => 'preserve');
     return 1;
 }
 
@@ -1549,14 +1562,14 @@ sub _task_reference_set {
 
     my $new = "- **$key**: $value\n";
 
-    my ($lines, $mode, $normalised) = _read_normalised_for_write($file_path);
+    my ($lines, $normalised) = _read_normalised_for_write($file_path);
 
     my ($line_idx, $current) =
         find_field_line_lines($lines, $REF_SECTION_RE, $strict_re);
 
     if (defined $line_idx) {
         if ($current eq $value) {                   # idempotent in content
-            _write_normalised($file_path, $lines, $mode) if $normalised;
+            _write_normalised($file_path, $lines) if $normalised;
             return 0;
         }
         _replace_keeping_terminator($lines, $line_idx, $new);
@@ -1609,7 +1622,7 @@ sub _task_reference_set {
         }
     }
 
-    _write_normalised($file_path, $lines, $mode);
+    _write_normalised($file_path, $lines);
     return 1;
 }
 

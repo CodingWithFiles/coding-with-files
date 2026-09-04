@@ -40,6 +40,9 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [layout](#layout)
 - [off-set](#off-set)
 - [phase stem](#phase-stem)
+- [recorded permissions](#recorded-permissions)
+- [ceiling](#ceiling)
+- [clamp](#clamp)
 - [plugin](#plugin)
 - [preserved report](#preserved-report)
 - [provenance](#provenance)
@@ -694,6 +697,32 @@ to mean the one hook, nor with "pure policy", which names the I/O-free judgement
 (`CWF::ToolCheck`) that the hook delegates to. Framework, hook and policy module are three
 things; only the first is what "tool-check" means unqualified.
 **See**: [plugin](#plugin), [hook](#hook)
+
+---
+
+## recorded permissions
+
+The `permissions` value on an entry in `.cwf/security/script-hashes.json`: an upper
+bound on that file's mode, never an exact target. Every recorded value carries owner
+bits only, which is what makes it reachable from a checkout under any umask.
+**See**: [ceiling](#ceiling), [clamp](#clamp), and
+[Recorded permissions are a ceiling](conventions/hash-updates.md#recorded-permissions-are-a-ceiling)
+for the procedure.
+
+## ceiling
+
+The reading of [recorded permissions](#recorded-permissions) that `cwf-manage validate`
+enforces: a file is flagged only when it carries a bit *outside* the recorded mask
+(`actual & ~recorded`). Below the ceiling is allowed — reported as restrictive drift,
+never blocking. The opposite reading, a floor, would demand the file be *at least* as
+permissive as recorded; CwF never asserts one.
+**See**: [Recorded permissions are a ceiling](conventions/hash-updates.md#recorded-permissions-are-a-ceiling).
+
+## clamp
+
+The repair `cwf-manage fix-security` performs: `actual & recorded`, which clears excess
+bits and can never raise one. The paired expression to the [ceiling](#ceiling) test.
+**See**: [Fix permission drift on sight](conventions/hash-updates.md#fix-permission-drift-on-sight).
 
 ---
 

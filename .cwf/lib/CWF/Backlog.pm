@@ -367,7 +367,11 @@ sub _serialize_entry {
 sub write_tree {
     my ($path, $tree) = @_;
     die "[CWF] ERROR: refusing symlink at $path\n" if -l $path;
-    atomic_write_text($path, encode('UTF-8', serialize_tree($tree)));
+    # 'preserve': BACKLOG.md/CHANGELOG.md are the project's own files and a
+    # rewrite must not change their mode. The symlink refusal above is
+    # belt-and-braces — 'preserve' refuses one too.
+    atomic_write_text($path, encode('UTF-8', serialize_tree($tree)),
+                      mode => 'preserve');
 }
 *write_backlog_tree   = \&write_tree;
 *write_changelog_tree = \&write_tree;
