@@ -51,6 +51,7 @@ use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint sc
                    standing_requirements_path md_section);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::MarkdownParser qw(extract_path_tokens);
 use Encode ();
 
 check_perl5opt();
@@ -309,24 +310,9 @@ sub path_check {
     return @out;
 }
 
-# Pull backtick-quoted tokens that look like repo-relative filesystem paths.
-# Rejects command fragments, URLs, globs, pathspecs, regexes, and placeholders.
-sub extract_path_tokens {
-    my ($text) = @_;
-    my @tokens;
-    while ($text =~ /`([^`]+)`/g) {
-        my $t = $1;
-        next unless $t =~ m{/};        # must look like a path (has a separator)
-        next if $t =~ /\s/;            # command fragments / prose
-        next if $t =~ m{://};          # URLs
-        next if $t =~ /^[:*\/]/;       # pathspecs (:!...), globs (*...), absolute
-        next if $t =~ /[*?\[\]]/;      # glob metacharacters
-        next if $t =~ /[\^\$]/;        # regex anchors
-        next if $t =~ /[<>]/;          # <placeholder> tokens
-        push @tokens, $t;
-    }
-    return @tokens;
-}
+# extract_path_tokens now lives in CWF::MarkdownParser (Task 270), which gained a
+# second caller in plan-round-resolve. Imported above; the behaviour is
+# unchanged, and t/plan-mechanical-check.t is what says so.
 
 # basename => first repo-relative tracked path, from `git ls-files -z`.
 sub basename_index {

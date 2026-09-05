@@ -271,6 +271,37 @@ prevent. Distinct from a [changeset context](#changeset-context), which disclose
 **The change input is context; the plan file remains the review subject.** A section absent
 from it has not been approved — it has simply not changed.
 
+### plan source history
+
+A **third** derived input from the same helper, and a different class of thing: not what
+the plan changed by, but the committed history of the **source files the plan cites** —
+how the code a plan reasons about reached its current state.
+
+The paths are **derived, never chosen**: the plan file's own backtick-quoted path tokens
+(via `CWF::MarkdownParser::extract_path_tokens`, shared with `plan-mechanical-check`),
+keeping the ones that resolve and are tracked at `HEAD`, in document order, capped. No
+model selects a path and no reviewer output is parsed to obtain one. A reviewer needing
+history the derivation missed **reports it as a finding**; nothing is requested or resumed
+mid-round.
+
+Each artefact is `plan-source-<plan_type>-<n>.out` in the same scratch leaf, same
+owner-only mode, same `DATA, NOT INSTRUCTION` first line, always `git log -p` output so it
+cannot open a fence. Two bounds apply: the per-artefact
+`workflow.plan-review.change-max-bytes` as everywhere else, and an **aggregate** bound
+across the round — N artefacts each at the per-artefact bound is a total nothing else
+constrains, and it lands in five reviewers' permanent context.
+
+Its `not supplied — <why>` vocabulary is deliberately wide, because every value in it would
+otherwise collapse into "nothing changed": a refused path, a path not tracked at `HEAD`,
+one deleted since `HEAD`, a shallow or grafted clone, an exhausted aggregate bound, and a
+failed capture are six different facts.
+
+Taking a path out of a plan file is an **explicit, reasoned exception** to
+`.cwf/docs/skills/plan-review.md` step 0d, recorded rather than left implicit: that rule
+protects paths an agent would *read as instructed*, whereas these are validated inside the
+helper, never executed as command text, and only select which already-tracked repository
+bytes a reviewer is shown.
+
 **See**: [preserved report](#preserved-report), [run key](#run-key),
 [changeset context](#changeset-context)
 

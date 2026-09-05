@@ -16,6 +16,42 @@
 #   plan_change_committed    the plan file's committed history since the
 #                            previous round's own checkpoint.
 #   plan_change_worktree     the current round's not-yet-committed edits.
+#   plan_source_history      the committed history of the SOURCE FILES the plan
+#                            itself cites — how the code a plan reasons about got
+#                            to its current state (Task 270).
+#
+# WHERE THE SOURCE PATHS COME FROM, AND WHY NOT FROM A MODEL
+# ----------------------------------------------------------
+# They are DERIVED from the plan file under review: its backtick-quoted path
+# tokens, keeping the ones that resolve and are tracked at HEAD, in document
+# order, capped at MAX_SOURCE_PATHS. No model selects a path and no reviewer
+# output is ever parsed to obtain one.
+#
+# Every alternative supplier put a model back in the selection loop. Reading the
+# previous round's preserved findings for named paths is most of what made an
+# earlier mid-round `history-request:` channel objectionable — parsing
+# model-generated text to decide which repo bytes enter five reviewers' context —
+# merely relocated a round later. A caller-supplied list needs someone to know in
+# advance which source files a plan's claims will turn on, which is the thing
+# nobody knows. Derivation works in ROUND ONE, where the need arises.
+#
+# THIS IS AN EXPLICIT, REASONED EXCEPTION to `.cwf/docs/skills/plan-review.md`
+# step 0d's "never take a path out of a plan file". That rule protects paths an
+# agent would READ AS INSTRUCTED. Here the path is validated by this helper
+# before use, is never executed as command text (list-form spawn, `--`
+# separator), and only selects which of THIS repository's already-tracked bytes a
+# reviewer is shown. Recorded as an exception rather than left to look like an
+# oversight.
+#
+# The extractor is CWF::MarkdownParser::extract_path_tokens, shared with
+# plan-mechanical-check so the two do not grow independent notions of what counts
+# as a cited path. Its refusals — URLs, globs, pathspec magic, regex anchors,
+# `<placeholder>` tokens, absolute paths, anything containing whitespace — are
+# the FIRST of two gates here, never the only one: source_path_refusal() below
+# re-checks shape and containment regardless.
+#
+# A reviewer that needs history for a path the derivation did not yield REPORTS
+# THAT AS A FINDING. Nothing is requested or resumed mid-round.
 #
 # WHY THE RULES LIVE HERE AND NOT IN PROSE
 # ----------------------------------------
@@ -72,15 +108,45 @@
 # spends the time again: an inherited GIT_DIR does not re-arm the filter, and a
 # .gitattributes dropped into an off-repo scratch directory does not bind.
 #
-# THE HARDENING FLAG SET, NAMED ONCE (%GIT_HARDENING below)
-# ---------------------------------------------------------
+# THE HARDENING FLAG SET, AND WHERE IT ACTUALLY LIVES
+# ----------------------------------------------------
+# @LOG_DIFF_HARDENING (--no-color --no-ext-diff --no-textconv) for every log and
+# diff invocation, @PICKAXE_HARDENING (--no-textconv) for the -S search, and
+# `-c core.attributesFile=/dev/null` inline at the one off-repo comparison that
+# needs it. THREE NAMES, NOT ONE: an earlier version of this paragraph promised
+# a single `%GIT_HARDENING` constant "below" and no such constant was ever
+# written — the wrong half of a comment to leave standing in a section whose own
+# thesis is that a per-invocation list is how an invocation gets missed. Named
+# accurately here so the next reader looks for what exists.
+#
 # The config keys that can execute a program on these paths: diff.external,
 # GIT_EXTERNAL_DIFF, diff.<d>.command, diff.<d>.textconv, filter.<f>.clean,
 # filter.<f>.smudge, core.fsmonitor. Flags close the diff-driver routes; only
-# the off-repo route closes the filter routes. The set is named ONCE because the
-# recurring defect in this area is a per-invocation list that misses one
-# invocation — including the `--root` fallback, which is a second derivation
-# point for the same artefact.
+# the off-repo route closes the filter routes. The recurring defect in this area
+# is a per-invocation list that misses one invocation — including the `--root`
+# fallback, which is a second derivation point for the same artefact, and the
+# source-history capture, which is a third.
+#
+# `include.path` / `includeIf` IS AN ACCEPTED RESIDUAL, stated rather than
+# closed. Repo-local config is read unconditionally and no flag or environment
+# scrub reaches it, so a `.git/config` that includes a file setting one of the
+# keys above is not covered by anything here. It is accepted on the bound that
+# the repository being read is the reviewer's own checkout — the same repository
+# whose plan is under review — and not an arbitrary hostile clone. IF THAT BOUND
+# EVER STOPS HOLDING THIS BECOMES A DEFECT. Recorded at the point of derivation
+# so the next reader does not read silence as coverage.
+#
+# A COMMITTED `.gitattributes` IS A SECOND RESIDUAL ON THE SAME BOUND. Marking a
+# file `-diff` or `diff=binary` replaces its history body with `Binary files …
+# differ` while the disposition still reports the commit count — the same
+# reads-as-less silence this header documents at length for filter.<f>.clean,
+# in a capture no flag closes (the attributes file that binds is the repository's
+# own, and -c core.attributesFile=/dev/null only displaces the GLOBAL one). It is
+# accepted because `.gitattributes` is committed and therefore inside the very
+# changeset under review, and because the substituted line is visible in the
+# artefact rather than silent to its reader. Same bound as include.path: audit
+# this the moment the capture is pointed at a repository the reviewer does not
+# control.
 #
 # `git cat-file blob` is deliberately unflagged: it was measured to apply
 # neither a smudge filter nor textconv. Do not "harden" it into `git show`,
@@ -140,6 +206,8 @@
 #   - prior_round_lens_review[<lens>]: <disposition>
 #   - plan_change_committed: <disposition>
 #   - plan_change_worktree: <disposition>
+#   - plan_source_paths: <summary>
+#   - plan_source_history[<path>]: <disposition>
 #
 # A bounded artefact keeps its path and declares the bound in the same value —
 # `<abs-path> (…; bounded at <n> bytes)` — because a reviewer still has to read
@@ -155,6 +223,25 @@
 # `.cwf/docs/skills/security-review.md`), and the roster reader this helper
 # calls already returns class tokens rather than the offending line for exactly
 # this reason. Audit any new reason against it.
+#
+# THE SOURCE-PATH KEY IS THE ONE DERIVED VALUE THAT REACHES AN OUTPUT LINE, and
+# it carries its own bound for that reason. The block above is a line-oriented
+# `- key: value` structure the SKILL substitutes verbatim into five prompts, so a
+# path containing a newline would forge a second disposition line and could
+# override an input the caller declared. SOURCE_PATH_RE is applied BEFORE the
+# value can reach any output line — not as hygiene, as a control-channel
+# defence.
+#
+# STATE THE INVARIANT, NOT A SLOGAN. An earlier draft of this paragraph claimed
+# "a refused path is reported by CLASS TOKEN, never by echoing itself back",
+# which is stronger than the code — and a comment like that is what a later
+# author trusts instead of reading. What actually holds: ONLY A PATH THAT HAS
+# PASSED SOURCE_PATH_RE IS EVER PRINTED. The `not contained` and `directory`
+# refusals do key their line on the path, and that is safe precisely because both
+# fire AFTER the shape gate, so the value provably carries no whitespace, newline
+# or control byte. A refusal class that can fire BEFORE the gate — or any
+# relaxation of the gate's charset — must key on the ordinal instead. The reason
+# strings themselves are class tokens and never interpolate the value.
 #
 # Exit:
 #   0 resolution complete — every input carries a declared state, INCLUDING
@@ -173,7 +260,8 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint
-                   changeset_reviewers);
+                   changeset_reviewers path_contained);
+use CWF::MarkdownParser qw(extract_path_tokens);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(reviewers_launched_get plan_review_header_get
                       plan_review_states_get);
@@ -216,6 +304,37 @@ my @GIT_ENV_SCRUB = qw(
     GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG
     GIT_ATTR_NOSYSTEM
 );
+
+# --- the source-history mode (Task 270) -------------------------------------
+#
+# THE ACCEPT PREDICATE IS A WHITELIST, NOT A REJECT LIST, and that is the whole
+# point. Git pathspec magic is open-ended — `:(icase)`, `:(literal)`, `:(top)`,
+# `:/`, the `^` short form and whatever is added next — so an enumerated refusal
+# is stale by construction. Anchored, /a-restricted, one plain repo-relative
+# path:
+#
+#   * no leading `-`      an option is not covered by a list-form spawn
+#   * no `.` or `..` segment, no empty segment, no leading or trailing `/`
+#                         which makes "$ROOT/$path" contained LEXICALLY, before
+#                         any filesystem call — path_contained is then the second
+#                         gate, and the one that also catches a symlink escape
+#   * no whitespace, no control byte
+#                         so the value cannot forge a line in the output block
+my $SOURCE_PATH_RE = qr{
+    \A
+    (?: [A-Za-z0-9_.][A-Za-z0-9_.+~-]*+ / )*+
+        [A-Za-z0-9_.][A-Za-z0-9_.+~-]*+
+    \z
+}ax;
+
+# Fixed values, all three. The per-artefact bound is NOT here on purpose: it is
+# `workflow.plan-review.change-max-bytes`, already read by read_change_bound and
+# already applied by write_artefact. A second hard-coded per-artefact bound
+# beside a configured one gives an operator a knob that no longer lowers what it
+# says it lowers.
+use constant MAX_SOURCE_PATHS        => 8;
+use constant MAX_SOURCE_COMMITS      => 10;      # per path, most recent first
+use constant SOURCE_AGGREGATE_BYTES  => 262144;  # across the whole round
 
 # ---------------------------------------------------------------------------
 # CLI parsing. Both values become path components, so both are bounded here,
@@ -335,6 +454,8 @@ else {
     $worktree_state  = derive_worktree();
 }
 
+my ($source_summary, @source_lines) = derive_source_history();
+
 # ---------------------------------------------------------------------------
 # Report.
 # ---------------------------------------------------------------------------
@@ -346,6 +467,8 @@ print "- prior_lens_review[$_]: $cross_phase{$_}\n"       for @lenses;
 print "- prior_round_lens_review[$_]: $same_phase{$_}\n"  for @lenses;
 print "- plan_change_committed: $committed_state\n";
 print "- plan_change_worktree: $worktree_state\n";
+print "- plan_source_paths: $source_summary\n";
+print "- plan_source_history[$_->[0]]: $_->[1]\n" for @source_lines;
 exit 0;
 
 # ===========================================================================
@@ -357,7 +480,8 @@ sub print_usage {
 Usage: $PROG --task-num=NUM --plan-type=TYPE
 
 Resolves the cross-phase and same-phase predecessor reports for each review
-lens, and derives the change to the plan file since the previous round.
+lens, derives the change to the plan file since the previous round, and derives
+the committed history of the source files the plan itself cites.
 Designed to be run by an agent — invoke exactly as shown, with no surrounding
 boilerplate.
 
@@ -670,16 +794,23 @@ sub derive_worktree {
     #
     # The 0700 scratch leaf bounds the exposure, but bounding it in the parent
     # is exactly the reasoning this helper rejects one guard earlier.
+    # THE `error` SLOTS ARE WHAT MAKE THESE DEGRADES REACHABLE, and their absence
+    # was a live defect. Without one, File::Path CROAKS — so an unwritable scratch
+    # leaf killed the whole helper at exit 13 with no dispositions printed at all,
+    # stripping all five reviewers of EVERY input rather than costing this one.
+    # The `-d`/`-e` checks below were already written to catch the failure; they
+    # were simply unreachable, because the die happened first. Found by the
+    # source-history mode's own degrade test (Task 270).
     my $deriv = "$scratch/plan-change-$opt{plan_type}";
     return 'not supplied — derivation directory is a symlink' if -l $deriv;
-    File::Path::remove_tree($deriv, { safe => 1 }) if -d $deriv;
+    File::Path::remove_tree($deriv, { safe => 1, error => \my $rm_err }) if -d $deriv;
     return 'not supplied — could not clear the derivation directory' if -e $deriv || -l $deriv;
 
     my $head_path = "$deriv/head/$plan_rel";
     my $work_path = "$deriv/work/$plan_rel";
     for my $p ($head_path, $work_path) {
         my $dir = File::Basename::dirname($p);
-        File::Path::make_path($dir, { mode => 0700 });
+        File::Path::make_path($dir, { mode => 0700, error => \my $mk_err });
         return 'not supplied — could not create the derivation directory'
             unless -d $dir && !-l $dir;
     }
@@ -719,6 +850,241 @@ sub derive_worktree {
     return $written->{bounded}
         ? "$path (bounded at $written->{bounded} bytes)"
         : $path;
+}
+
+# ---------------------------------------------------------------------------
+# The source-path history (Task 270). See the header for where the paths come
+# from and why nothing selects them.
+#
+# NOTHING HERE EXITS. A scratch, git, output or derivation failure is a declared
+# state on the affected path and exit 0 for everything else — the contract this
+# whole helper is built on. An earlier draft raised on a capture failure; that
+# would strip ALL FIVE reviewers of EVERY input, not just the history, and the
+# sibling helper's exit-1 is called out in the header as the thing not to copy.
+# ---------------------------------------------------------------------------
+
+# The text the paths are derived FROM is the working-tree plan file — the copy
+# actually under review — falling back to HEAD's copy when it is unreadable. Not
+# the other way round: a round reviewing uncommitted edits would otherwise derive
+# its source set from the previous round's citations.
+sub source_text {
+    if (open my $fh, '<:encoding(UTF-8)', $plan_abs) {
+        local $/;
+        my $t = <$fh>;
+        close $fh;
+        return $t if defined $t;
+    }
+    return $head_content;
+}
+
+# Returns a CLASS TOKEN, or undef when the path is acceptable. NEVER the path.
+sub source_path_refusal {
+    my ($p) = @_;
+    return 'path shape'   unless defined $p && length $p;
+    return 'path shape'   unless $p =~ $SOURCE_PATH_RE;
+    # The predicate's charset admits `.` and `..` as whole segments; both are
+    # excluded here rather than by contorting the pattern, because the pattern's
+    # job is the charset and this one is the lexical-containment obligation the
+    # comment beside it claims.
+    return 'path shape'   if grep { $_ eq '.' || $_ eq '..' } split m{/}, $p, -1;
+    return 'directory'    if -d "$ROOT/$p";
+    # path_contained is abs_path-based, so it answers 0 for a path that is not on
+    # disk. That is fail-closed and correct as a gate, but it cannot by itself
+    # tell a symlink escape from a file deleted since HEAD — the caller
+    # discriminates on tracked-ness, which is why this returns a distinct token.
+    return 'not contained' if -e "$ROOT/$p" && !path_contained("$ROOT/$p", $ROOT);
+    return;
+}
+
+sub derive_source_history {
+    my @lines;
+
+    return ('not supplied — scratch unavailable', @lines) unless defined $scratch;
+
+    my $text = source_text();
+    return ('not supplied — the plan file could not be read', @lines)
+        unless defined $text;
+
+    # Document order, duplicates collapsed at first occurrence.
+    my (%seen, @cited);
+    for my $tok (extract_path_tokens($text)) {
+        # A trailing markdown anchor (`path.md#section`) is not part of the path.
+        (my $p = $tok) =~ s/#.*\z//;
+        next unless length $p;
+        next if $seen{$p}++;
+        push @cited, $p;
+    }
+    return ('none — the plan cites no path tokens', @lines) unless @cited;
+
+    my $capped = 0;
+    if (@cited > MAX_SOURCE_PATHS) {
+        $capped = @cited - MAX_SOURCE_PATHS;
+        @cited  = @cited[0 .. MAX_SOURCE_PATHS - 1];
+    }
+
+    # One probe for the whole round. A truncated graft otherwise reads as a short
+    # history, which is the degenerate state closest to `no change`.
+    my $shallow = repo_is_shallow();
+
+    # CLEAR EVERY ORDINAL, not just the ones this round writes. The per-path
+    # unlink inside capture_source_path is unreachable for a path the validator
+    # refused, and for every ordinal above this round's cited count — so a
+    # previous round's `plan-source-<type>-5.out` would otherwise survive into a
+    # round whose disposition list does not name it. Nothing points a reviewer at
+    # it, but a stale artefact at a name this helper owns is exactly the hazard
+    # the per-path unlink was written for, applied one scope out.
+    unlink "$scratch/plan-source-$opt{plan_type}-$_.out" for 1 .. MAX_SOURCE_PATHS;
+
+    my $budget   = SOURCE_AGGREGATE_BYTES;
+    my $i        = 0;
+    my $supplied = 0;
+    my $left     = scalar @cited;
+    for my $p (@cited) {
+        $i++;
+        $left--;
+        my $why = source_path_refusal($p);
+        if (defined $why) {
+            # ONLY A SHAPE-VALIDATED PATH IS EVER PRINTED. A path that failed
+            # $SOURCE_PATH_RE has not been proved free of whitespace or control
+            # bytes, so it cannot key a `- key: value` line and the ordinal is
+            # used instead. `not contained` and `directory` fire only AFTER the
+            # shape gate has passed, so keying those on the value is safe — but
+            # that safety is the gate's, not theirs. ANY REFUSAL CLASS ADDED
+            # BEFORE THE SHAPE GATE, or any relaxation of its charset, must key on
+            # the ordinal too.
+            push @lines, [ $why eq 'path shape' ? "#$i" : $p,
+                           "not supplied — refused: $why" ];
+            next;
+        }
+
+        # A PER-PATH SHARE OF WHAT IS LEFT, not the whole remaining budget. With
+        # the whole budget, one early citation with a large history consumes it
+        # all and every later path reports `aggregate byte bound exhausted` —
+        # so which of the derived paths survives is decided by the plan's
+        # incidental citation order. Degrading by SHORTENING each artefact is
+        # better than degrading by starving the tail, and both are declared.
+        # The share is recomputed each iteration, so a path that comes in under
+        # its share returns the remainder to the ones behind it.
+        my $share = $left > 0 ? int($budget / ($left + 1)) : $budget;
+        my ($state, $used) = capture_source_path($p, $i, $shallow, $budget, $share);
+        $budget -= $used;
+        $supplied++ if $used;
+        push @lines, [ $p, $state ];
+    }
+
+    # THREE COUNTS, and the third is the one that matters: `8 in scope` alone
+    # cannot distinguish eight artefacts supplied from eight exhausted at the
+    # budget, and the per-path lines are the only other place that shows.
+    my $summary = sprintf('%d cited, %d in scope, %d supplied%s',
+                          scalar(keys %seen), scalar @cited, $supplied,
+                          $capped ? " ($capped not supplied — path cap "
+                                  . MAX_SOURCE_PATHS . " exceeded)" : '');
+    return ($summary, @lines);
+}
+
+# `--is-shallow-repository` is the modern probe; the two marker files cover a git
+# that does not know the option and the deprecated grafts route. Any of the three
+# is enough — this is a "do not trust this history" flag, so it fails toward
+# declaring less.
+sub repo_is_shallow {
+    my ($out, $code) = capture_git({}, 'rev-parse', '--is-shallow-repository');
+    return 1 if $code == 0 && $out =~ /true/;
+    return 1 if -e "$ROOT/.git/shallow" || -e "$ROOT/.git/info/grafts";
+    return 0;
+}
+
+# Returns ($disposition, $bytes_written). Committed history only: `log -p` does
+# not refresh the index, which is what disposes of core.fsmonitor (see the
+# header), and its output is always diff-prefixed, which is what stops an
+# artefact opening a fence and hijacking a reviewer's verdict parse.
+sub capture_source_path {
+    my ($p, $ordinal, $shallow, $budget, $share) = @_;
+
+    my $path = "$scratch/plan-source-$opt{plan_type}-$ordinal.out";
+    # Unlink before deriving: the names are reused every round, so without this a
+    # failed derivation leaves the PREVIOUS round's output at exactly the path
+    # this round's disposition would have named. The ordinal is not stable across
+    # rounds either, so a stale file could even describe a different path.
+    unlink $path;
+
+    # THE PROBE IS DISCRIMINATED, not read as a fact on any non-zero. capture_git
+    # returns -1 on a failed fork, -2 on an abnormal exit and 127 on a failed
+    # exec, and every one of those would otherwise land on the definite claim
+    # "the plan cites a path not in the repo" — which a reviewer may act on. Only
+    # git's own "no such object" codes mean absent; everything else is a failed
+    # capture, a different fact with its own token.
+    #
+    # 128 is the code MEASURED for an absent path (the header's own probe table
+    # for the plan file records the same); 1 is accepted alongside it because
+    # `cat-file -e` also reports an invalid object name that way on some
+    # versions, and both readings are "not there".
+    my (undef, $tracked) = capture_git({}, 'cat-file', '-e', "HEAD:$p");
+    return ('not supplied — path not tracked at HEAD', 0)
+        if $tracked == 1 || $tracked == 128;
+    return ('not supplied — capture failed: git cat-file', 0) if $tracked != 0;
+
+    # Tracked at HEAD, absent from disk: deleted since HEAD. Distinguished from
+    # `supplied — no change` deliberately — the two are opposite facts and the
+    # history is genuinely unavailable for the current file.
+    return ('not supplied — deleted since HEAD', 0) unless -e "$ROOT/$p";
+
+    return ('not supplied — shallow or grafted clone', 0) if $shallow;
+    return ('not supplied — aggregate byte bound exhausted', 0) if $budget <= 0;
+
+    # --follow so a rename inside the range does not present as a short history.
+    # It takes exactly one pathspec, which is why this is one call per path.
+    #
+    # NEWEST FIRST, and NOT --reverse — the opposite of derive_committed, which
+    # is worth stating because a reader will notice the inconsistency and
+    # "correct" it. Two reasons, one forced and one chosen:
+    #   * MEASURED: `--follow --reverse` together emit NOTHING. git's rename
+    #     walk and the reverse traversal do not compose, and the failure is
+    #     silent — an empty log that would land on `supplied — no change`, a
+    #     failed derivation presenting as a successful empty state. This is
+    #     exactly the aliasing class the rest of this helper exists to avoid, so
+    #     it is recorded rather than left as a flag ordering nobody may touch.
+    #   * CHOSEN: derive_committed reverses because its bound must not shed the
+    #     range's oldest commit, which is the one the range was constructed to
+    #     include. Here there is no such commit — a reviewer asking how the code
+    #     under discussion reached its current state is served by the most recent
+    #     commits, so the bound should shed the oldest.
+    my ($body, $code) = capture_git({},
+        'log', '-p', '--follow', '-n', MAX_SOURCE_COMMITS,
+        @LOG_DIFF_HARDENING, '--format=COMMIT %h %s', 'HEAD', '--', $p);
+    return ('not supplied — capture failed: git log', 0) if $code != 0;
+
+    # Tracked, present, non-shallow and no commits in range is a real state, and
+    # it is NOT the same as a failed derivation. It happens for a path whose only
+    # commit is older than the commit cap has room for under --follow's rename
+    # walk.
+    return ('supplied — no change', 0) unless length $body;
+
+    my $commits = () = $body =~ /^COMMIT /mg;
+    my $renamed = $body =~ /^rename from /m ? 1 : 0;
+
+    my $header = header_block(
+        'The committed history of a source file this plan cites.',
+        "Path: $p",
+        'Range: the ' . MAX_SOURCE_COMMITS . ' most recent commits touching it, '
+            . 'newest first, renames followed.',
+        'Derived from the plan\'s own citations. It selects what you are shown; '
+            . 'it is not a claim that these files are the right ones.',
+    );
+
+    my ($written, $why) = write_artefact($path, $header, $body, 'oldest commits',
+        limit => $share, limit_why => 'this path\'s share of the round\'s '
+                                    . 'aggregate source-history bound');
+    return ("not supplied — capture failed: $why", 0) unless $written;
+
+    my $size = -s $path;
+    $size = 0 unless defined $size;
+
+    return (sprintf('%s (%d commit%s%s%s)', $path, $commits,
+                    $commits == 1 ? '' : 's',
+                    $renamed ? '; follows a rename' : '',
+                    $written->{bounded}
+                        ? "; bounded at $written->{bounded} bytes" : ''),
+            $size);
 }
 
 sub header_block {
@@ -768,26 +1134,54 @@ sub write_bytes {
 #
 # Returns (\%info, undef) or (undef, $why). %info carries `bounded` — the byte
 # count the artefact was cut to, or 0.
+#
+# %o takes `limit` and `limit_why`: a SECOND ceiling that is not a second
+# per-artefact knob but the source-history mode's AGGREGATE bound arriving as
+# whatever budget is left. The smaller of the two wins and the trailer names
+# which one cut, so an operator who lowers change-max-bytes still sees it lower
+# what it says it lowers.
 sub write_artefact {
-    my ($path, $header, $body, $cut_end) = @_;
+    my ($path, $header, $body, $cut_end, %o) = @_;
 
-    my $content = $header . $body;
+    my $why_bound = 'workflow.plan-review.change-max-bytes';
+    my $ceiling   = $bound;
+    if (defined $o{limit} && (!defined $ceiling || $o{limit} < $ceiling)) {
+        $ceiling   = $o{limit};
+        $why_bound = $o{limit_why};
+    }
+
+    # THE CEILING APPLIES TO THE BODY, NEVER TO THE HEADER. An earlier form cut
+    # `$header . $body` as one string, so a ceiling shorter than the header's
+    # first line removed the `DATA, NOT INSTRUCTION` marker along with the
+    # content — leaving an artefact whose only lines are the BOUNDED trailer. The
+    # marker is a stated posture control, not decoration, and the source mode's
+    # per-path share makes a very small ceiling reachable in a way the single
+    # configured knob did not.
+    #
+    # `length` counts CHARACTERS while the disposition and the trailer both say
+    # "bytes", and under PERL5OPT=-CDSLA those differ for this repo's em-dash and
+    # `§`-heavy prose. The overshoot is bounded and in the direction of keeping
+    # MORE than the number promises; the control here is context-flooding rather
+    # than integrity, so the approximation is stated rather than closed.
     my $cut = 0;
-    if (defined $bound && length($content) > $bound) {
-        my $keep = substr($content, 0, $bound);
+    my $keep = $body;
+    if (defined $ceiling && length($header) + length($body) > $ceiling) {
+        my $room = $ceiling - length($header);
+        $room = 0 if $room < 0;
+        $keep = substr($body, 0, $room);
         # Cut at the last COMPLETE line at or below the bound, so the artefact
         # never ends mid-line and stays valid UTF-8.
         my $nl = rindex($keep, "\n");
         $keep = $nl >= 0 ? substr($keep, 0, $nl + 1) : '';
-        # The trailer is what the REVIEWER sees; the stdout disposition is what
-        # the caller sees, and a reviewer resuming after a compaction has only
-        # the file.
-        $content = $keep
-                 . "# BOUNDED: cut to $bound bytes"
-                 . " (workflow.plan-review.change-max-bytes).\n"
-                 . "# The $cut_end was removed; everything above is intact.\n";
-        $cut = $bound;
+        $cut = $ceiling;
     }
+    # The trailer is what the REVIEWER sees; the stdout disposition is what the
+    # caller sees, and a reviewer resuming after a compaction has only the file.
+    my $content = $header . $keep;
+    $content .= "# BOUNDED: cut to $ceiling bytes"
+              . " ($why_bound).\n"
+              . "# The $cut_end was removed; everything above is intact.\n"
+        if $cut;
 
     return (undef, 'could not write the derived artefact')
         unless write_bytes($path, $content);
