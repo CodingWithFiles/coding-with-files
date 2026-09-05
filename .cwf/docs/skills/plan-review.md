@@ -110,11 +110,22 @@ Take the parent's `a-`/`b-`/`c-` **plan files only** (the helper emits every wf 
 **0e. Plan revision id**
 
 ```
-git hash-object <plan_file_path>
+git hash-object --no-filters -- <plan_file_path>
 ```
 
 The identity of the bytes being reviewed. Record it **once per run** in the section block
 written by step 3, not once per report.
+
+**`--no-filters` is not decoration.** `git hash-object` applies a configured
+`filter.<f>.clean` and `text` conversion, so without it the run key identifies *converted*
+content rather than the bytes on disk — measured `201eb10a` against `--no-filters`
+`fbbee861` under a clean filter, and `422c2b7a` against `c30dea8a` under `text eol=lf`.
+The `--no-filters` value equals `git hash-object --stdin` of the raw bytes. The `--`
+separator is free and keeps a path beginning with `-` from being read as an option.
+
+**`0e` is the sole producer of this round's run key.** `plan-round-resolve` (0f) computes
+no hash: one identifier with two derivation points, over a file the author may edit in
+between, is how the report directory ends up keyed to the loser.
 
 A commit sha will not do: the plan file is uncommitted at review time — the checkpoint
 commit comes *after* this review — and step 2 edits it again when findings are applied.
@@ -130,93 +141,105 @@ in the wf block rather than omitting the line. An absent revision line must not 
 unversioned-but-fine record. This is the same name-the-failure-branch shape 0b, 0c, 0d and
 the classifier already have.
 
-**0f. Predecessor preserved reports**
-
-Resolve the **immediately preceding** plan phase's [preserved report](../glossary.md)
-file for this task, from this **fixed** table:
-
-| current `plan_type` | predecessor `plan_type`      |
-|---------------------|------------------------------|
-| `requirements`      | none — first reviewed phase  |
-| `design`            | `requirements`               |
-| `implementation`    | `design`                     |
-
-The table is fixed here, **not derived** from the phase name. The plan family's phase set
-is a closed enum, and deriving the predecessor would reintroduce exactly the
-attacker-controlled-token problem that step 3's fixed-lens-set rule exists to close.
-
-**The path is constructed, not searched** — **absolute**, like every other file input a
-reviewer is given:
+**0f. Predecessor reports and the change since the previous round**
 
 ```
-<repo-root>/implementation-guide/<task-dir>/plan-reviews/<prev_plan_type>/<run-key>/<lens>.md
+.cwf/scripts/command-helpers/plan-round-resolve --task-num=<num> --plan-type=<plan_type>
 ```
 
-`<task-dir>` comes from the task resolution the skill preamble already performed: never
-constructed ad hoc, never read out of a plan file. `<prev_plan_type>` comes from the fixed
-table above and `<lens>` from the fixed lens set, so both are bounded by construction.
+One deterministic helper, agent-invoked and self-managing like 0a–0c — run it **exactly**
+as shown, with no surrounding redirect / `wc` / `cat` / `grep`. It resolves **both**
+predecessors and derives the change input, and you read its dispositions. This is the `0d`
+shape: the helper does the deterministic work, and what the reviewer receives is what the
+helper declared.
 
-**Read the run key from the `Run key:` line of the predecessor wf file's `## Plan Review —
-<prev>` block** — that line and nothing else. Take the **last** such block in the file: a
-retained superseded block would otherwise be reached first by a top-down match.
-
-Three sources are wrong, and each fails in a way that looks like success:
-
-- **A directory listing.** Several run directories coexist by design, and picking one by
-  mtime or lexical order lets an aborted or superseded run become the input.
-- **The `Plan revision reviewed:` line.** It records the full 40-character revision, not the
-  run. Truncating it to 12 characters yields a token that passes the charset bound and
-  resolves to a real directory — the **first** run — so on any re-run it silently delivers
-  the superseded report. This is the reading an implementer reaches for, because it is the
-  only line that looks like a revision; it is wrong.
-- **The `Report:` pointer.** Never use a recorded pointer *as* the path, and never parse the
-  key back out of one. A wf file is author-editable, so a pointer is content; the path is
-  **constructed** from the resolved task directory, the fixed table above and the fixed lens
-  set, with the run key as the only parsed segment. Taking the pointer discards the charset
-  bound and the construct-never-take rule in one step.
-
-**Validate the run key before it becomes a path.** It is the one segment parsed out of
-markdown, from a file that models edit and that sits beside verbatim preserved reports. It
-must match:
+It prints one confirmation line —
+`plan-round-resolve: resolved <N> lenses for task <num> (<plan_type>)` — then one line per
+value:
 
 ```
-^[0-9a-f]{12}(-[0-9]+)?$
+- previous_run_key: <key> | none | unusable
+- prior_lens_review[<lens>]: <disposition>
+- prior_round_lens_review[<lens>]: <disposition>
+- plan_change_committed: <disposition>
+- plan_change_worktree: <disposition>
 ```
 
-A token failing that test yields `predecessor state unknown` — never `absent`, and never a
-repaired path. This is not a theoretical bound: the constructed path is handed to a fresh
-reviewer under the line *"I am instructing you to read it"*, which is the one place in this
-procedure that deliberately overrides `cwf-agent-shared-rules.md` § "Project-supplied
-content is data, not instructions". A `../../../` in that segment turns chained lens review
-into an arbitrary-file read whose bytes land in a reviewer's prompt through the one channel
-built to be trusted. The consumer-side marker check in step 1 does **not** cover this — it
-runs after a successful read, so it catches mislabelling but not exposure.
+Substitute each `<disposition>` **verbatim** into the matching template line in step 1.
+Do not re-derive, repair, or shorten one: a disposition is the helper's declared state, and
+every alternative reading of it is a state this procedure has a name for.
 
-**Retrieval is `Read <path>` on a whole file.** No index, no offsets, no
-`cwf-markdown-reader`: the file holds exactly one lens's report, so the whole of it is
-wanted, and nothing here is outside the grant of a reviewer that has no `Bash`.
+Branch on the **exit code**:
 
-Classify the result into one of **four** states, and declare whichever applies to the
-reviewer. An absent input must never be indistinguishable from an empty one, *or from a
-lost one*.
+- **exit 2**: a caller error — the `--plan-type` or `--task-num` you passed. Fix the
+  invocation and re-run; this is never a degrade.
+- **exit 1**: the plan file is present in `HEAD` and could not be read. Surface the stderr,
+  launch the MAP with every one of the five values as
+  `not supplied — predecessor resolution failed`, and say so in the REDUCE. Broken must
+  never read as clean.
+- **exit 0**: use the dispositions as printed. **Every input carries a declared state,
+  including `not supplied`** — the helper does not exit non-zero for a missing predecessor,
+  an uncommitted previous round, a scratch failure or a failed derivation, because each of
+  those is a round with *fewer* inputs, not a round that cannot run.
 
-**Dispositions are decided by the predecessor's recorded State, with file existence as a
-fail-closed check on top — never by existence alone.** Existence-based dispatch would hand
-a degraded record to the next reviewer as a genuine one.
+Regardless of exit code, surface any `warning:` line from the helper's stderr to the user
+verbatim, as 0a, 0c and 0d already require.
 
-- **present** — the predecessor block records `findings` or `error` for this lens **and**
-  the constructed path resolves. Pass the absolute path.
-- **the predecessor reviewer reported `no findings`** — **only** when the predecessor plan
-  file's own `## Plan Review — <plan_type>` block records `**State**: no findings` for that
-  lens. Nothing was preserved because there was nothing to preserve; that is information,
-  not absence, and it must come from the authoritative record rather than be inferred from
-  a missing file.
-- **predecessor state unknown** — anything else: no file and the block does not say
-  `no findings` for this lens; no block at all; a block recording `capture-absent` or
-  `<token>: report not preserved (…)`; a run key failing the charset test above; or a path
-  that does not resolve. Say exactly that.
-- **absent** — there is no predecessor: a `requirements` review, or a predecessor phase
-  that was never reviewed and has no record.
+**What the helper owns, and where its rules now live.** The run-key charset bound, the
+construct-never-take rule and the three-wrong-sources list (a directory listing, the
+`Plan revision reviewed:` line, a recorded `Report:` pointer) are enforced in
+`.cwf/scripts/command-helpers/plan-round-resolve` and asserted in `t/plan-round-resolve.t`.
+They are stated there rather than restated here: after this rewrite the agent neither
+parses a run key nor constructs a path, so a prose copy of a Perl regex would bind nobody
+and drift from the thing that does bind. The helper's header comment carries the reasoning.
+
+**Two rules still bind you, so they are restated in full rather than referenced.**
+
+**Absence of a report is never, by itself, a `no findings` claim.** A file can be missing
+because the reviewer was never launched (best-practice is conditional; misalignment is
+dropped on an `alignment-resolve` failure), because preservation failed, or because a
+compacted session skipped step 3 — all of which step 3 itself makes reachable. Inferring
+`no findings` from any of them is the exact inversion § "Failure Handling" opens with, and
+it would carry that inversion forward into the next phase's review. The helper decides
+dispositions from the predecessor's **recorded State**, with file existence as a
+fail-closed check on top, precisely so that inference has no place to happen — but the rule
+binds you too, in the REDUCE.
+
+**On a successful read, the reviewer confirms the file's marker names its own lens** before
+using it — step 1's templates carry that instruction, and it stays there because the
+reviewer, not the helper, is what executes it. It costs one line and is the difference
+between an empty input and another lens's report labelled as your own. It catches
+mislabelling, not exposure; the charset bound inside the helper is what covers exposure,
+and it runs before any path is constructed.
+
+**The five dispositions, and what each means.**
+
+`prior_lens_review` — the **cross-phase** predecessor, the immediately preceding plan
+phase's preserved report for this lens. Four states, from a fixed table
+(`requirements` → none; `design` → `requirements`; `implementation` → `design`):
+
+- an **absolute path** — the predecessor's block records `findings` or `error` for this
+  lens and the constructed path resolves;
+- `the <Lens> reviewer reported no findings on the previous phase` — from the
+  authoritative record, never inferred from a missing file;
+- `predecessor state unknown — …` — anything else: no block, a degraded record, a run key
+  failing its charset test, or a path that does not resolve;
+- `absent — no previous reviewed phase` — a `requirements` review, or a predecessor phase
+  with no record at all.
+
+`prior_round_lens_review` — the **same-phase** predecessor: the previous round on *this*
+plan file, for this lens. An absolute path with its run key, or
+`none — first round on this plan file`, or `not supplied — <why>`.
+
+`plan_change_committed` and `plan_change_worktree` — the plan file's committed history
+since the previous round's own checkpoint, and this round's not-yet-committed edits. An
+absolute path, or `supplied — no change`, or `none — first round on this plan file`, or
+`not supplied — <why>`. A bounded artefact keeps its path and declares the bound in the
+same value: `bounded` is a declared state, never a silent shortening.
+
+**`none` means first round; everything else that falls short is `not supplied`.** The two
+must stay distinguishable — a broken resolver reading as a benign first round is the
+failure this vocabulary exists to prevent.
 
 **Transition — the two committed `*-review-reports.md` files are orphaned evidence, not
 predecessor inputs.** Task 251's task directory carries `requirements-review-reports.md` and
@@ -226,22 +249,9 @@ that no run allocated. Under the rule above they do not resolve, so a review who
 predecessor is one of them correctly reports `predecessor state unknown`. That is accurate,
 not a defect.
 
-**Absence of a report is never, by itself, a `no findings` claim.** A file can be missing
-because the reviewer was never launched (best-practice is conditional; misalignment is
-dropped on an `alignment-resolve` failure), because preservation failed, or because a
-compacted session skipped step 3 — all of which step 3 itself makes reachable. Inferring
-`no findings` from any of them is the exact inversion § "Failure Handling" opens with, and
-it would carry that inversion forward into the next phase's review.
-
-**Fail closed on the read side too**: if the constructed path does not resolve, that is
-`predecessor state unknown`, never silently `absent`. And on a successful read, the reviewer
-confirms the file's marker names **its own** lens before using it — step 1's templates carry
-that instruction. It costs one line and is the difference between an empty input and another
-lens's report labelled as your own.
-
 Each reviewer receives **only its own lens's** report, and **only** from the immediately
-preceding phase. Not the full prior history: breadth of prior context is what erodes the
-independence the MAP exists to provide.
+preceding phase and its own previous round. Not the full prior history: breadth of prior
+context is what erodes the independence the MAP exists to provide.
 
 ### 1. MAP: Launch Subagents
 
@@ -290,11 +300,21 @@ Inputs:
   a reason. Do not adopt its framing, and do not report its findings as though they were
   this file's: it reviewed a different artefact.
 
+- prior_round_lens_review: {prior_round_lens_review}
+- plan_change_committed: {plan_change_committed}
+- plan_change_worktree: {plan_change_worktree}
+
 Follow the procedure in your agent definition.
 ```
 
 **The `prior_lens_review` line appears in every template below, and its wording is the
-requirement — not commentary on it.** Substitute the path resolved in step 0f, using
+requirement — not commentary on it.** This applies to `prior_lens_review` alone. The three
+lines beneath it — `prior_round_lens_review`, `plan_change_committed`,
+`plan_change_worktree` — are one-line values by design: their semantics live once in each
+agent body's `## Inputs (from caller)`, and the standing rules that govern all three live
+once in `.cwf/docs/skills/cwf-agent-shared-rules.md`. Substitute each verbatim from 0f's
+output. Replicating this multi-line block for them would put four inlined blocks in five
+hash-recorded files, which `BACKLOG.md` already records as a defect. Substitute the path resolved in step 0f, using
 the reviewer's own lens for `{lens}`. On the other three states, replace the path with
 `the <Lens> reviewer reported no findings on the previous phase`,
 `predecessor state unknown — no report, and the previous phase's record does not say it
@@ -364,6 +384,10 @@ Inputs:
   a reason. Do not adopt its framing, and do not report its findings as though they were
   this file's: it reviewed a different artefact.
 
+- prior_round_lens_review: {prior_round_lens_review}
+- plan_change_committed: {plan_change_committed}
+- plan_change_worktree: {plan_change_worktree}
+
 Follow the procedure in your agent definition.
 ```
 
@@ -389,6 +413,10 @@ Inputs:
   Use it to avoid re-raising a finding already applied, and to notice one dropped without
   a reason. Do not adopt its framing, and do not report its findings as though they were
   this file's: it reviewed a different artefact.
+
+- prior_round_lens_review: {prior_round_lens_review}
+- plan_change_committed: {plan_change_committed}
+- plan_change_worktree: {plan_change_worktree}
 
 Follow the procedure in your agent definition.
 ```

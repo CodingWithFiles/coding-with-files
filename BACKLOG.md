@@ -6586,6 +6586,80 @@ before adopting it, **neither yet verified — verify, do not assume**:
   standing permit. A request route keeps `git` out of the permitted set entirely
   and sidesteps both residuals above. Weigh it before designing a permit.
 
+## Re-measured after Task 269 — what the plan-diff inputs removed, and what survives
+
+Task 269 shipped the companion entry's intrinsic half: `plan-round-resolve` hands
+every plan reviewer its own previous round's report and the plan file's change
+since that round, as inputs. Sequencing was as this entry required — companion
+first, then re-measure. **The residual is large, and this entry is not closed.**
+
+Re-classifying the same 14 calls against what those inputs now supply:
+
+| Count | Family | After Task 269 |
+|---|---|---|
+| 9 | `grep` | Unchanged — correctly denied, the `Grep` tool covers them |
+| 1 | `sed -n` line range | Unchanged — correctly denied |
+| 2 | `wc -l`, `cwf-markdown-reader sections` | Unchanged — issue A stands |
+| 2 | `git diff`, `git log` | **Unchanged — and this is the point worth stating plainly** |
+
+**Zero of the 14 are removed.** Calls 5 and 7 asked for history over `.cwf/lib`
+source, not over a plan file, and Task 269 supplies plan history only. The division
+this entry drew — intrinsic versus incidental — holds exactly: the intrinsic half is
+now closed by construction and never appears as a Bash call again, while the
+incidental half is untouched. Twelve of the fourteen were refused at the
+shell-composition pre-filter before any permit was consulted, so no widening in
+Issue A or Issue B reaches them either.
+
+What has changed is the **shape of the remaining need**. A plan reviewer no longer
+has any reason to reach for `git` over its own plan file, so a `git diff` permit
+would now serve only the incidental source case — which strengthens the
+request-route alternative above (a reviewer asks the orchestrator for history over a
+named path) against a standing permit.
+
+### The config-exec question is answered — measured, not reasoned
+Issue B says a `git diff` permit "needs testing before any permit is added" because
+git can be steered to exec by repository configuration. Task 269 ran that test. The
+findings, which this entry should treat as settled input:
+
+- **The keys that can execute a program** on these paths are `diff.external`,
+  `GIT_EXTERNAL_DIFF`, `diff.<d>.command`, `diff.<d>.textconv`, `filter.<f>.clean`,
+  `filter.<f>.smudge` and `core.fsmonitor`. Each is *bound to a path* by a
+  `.gitattributes` entry or applies repo-wide, and each is *named* in `.git/config`,
+  `~/.gitconfig`, `/etc/gitconfig` or `GIT_CONFIG_COUNT`/`_KEY`/`_VALUE`.
+- **`diff.external` is not the vector that matters.** A `.gitattributes`
+  `*.md diff=<d>` with `diff.<d>.command` executes with `diff.external` unset, and
+  its stdout *becomes* the diff. `diff.<d>.textconv` survives `--no-ext-diff` and
+  rewrites content silently, exit 1, no error.
+- **`filter.<f>.clean` beats every flag**, and it is the one that matters most: it
+  is applied to the working-tree side before comparison. Measured twice — a
+  rewriting filter produced `-beta/+BETA-REWRITTEN` for a line never touched on
+  disk; a normalising filter made a genuinely changed file vanish from
+  `--name-only`, contribute nothing to `--numstat` and read as clean under
+  `--quiet`, while the file on disk contained `EXFILTRATE-SECRETS`. **Silence in
+  the direction that reads clean.**
+- **`--no-index` is not the escape, and the cwd is load-bearing.** Three conditions
+  must hold together and no two suffice: the bytes live outside any repository,
+  `--no-index`, and `GIT_ATTR_NOSYSTEM=1` with `-c core.attributesFile=/dev/null`.
+  A global `core.attributesFile` binds even from outside the repo.
+- Two measured non-holes, recorded so nobody spends the time again: an inherited
+  `GIT_DIR` does **not** re-arm the filter, and a `.gitattributes` dropped into an
+  off-repo scratch directory does **not** bind.
+- `-c diff.external=` is **fatal on a clean host** — git treats the empty string as
+  a configured external diff and tries to exec it (exit 128). Do not prescribe it.
+- Also measured: `git cat-file blob` applies neither smudge nor textconv, and
+  `git hash-object` applies both clean filters and `text` conversion unless given
+  `--no-filters`.
+
+**The consequence for a permit.** An option-free `git diff ARGS` is *not* safe
+against a hostile clone: the exec routes above need no command-line option at all,
+and `filter.<f>.clean` cannot be closed by any flag. A permit would therefore have
+to be paired with an environment the permit itself controls — which is the
+CwF-owned-helper shape, not a pattern widening. `.cwf/scripts/command-helpers/plan-round-resolve`
+is a worked example of what that costs.
+
+Evidence: Task 269 `c-design-plan.md` D4/D5 and `t/plan-round-resolve.t`
+(the `filter.<x>.clean`, global-`core.attributesFile` and off-repo-guard cases).
+
 ## Correcting the record
 
 Task 256's `h-rollout.md`, `j-retrospective.md`, its CHANGELOG entry and the first
@@ -6604,133 +6678,6 @@ they have been corrected — and should not carry the 4 forward.
 
 Task 256 retrospective, live AC3 observation; re-scored by intent from the
 reviewer's own transcript.
-
-## Task: Plan reviewers are given a file path and no changeset; hand them the plan diffs as an input
-
-### Task-Type: feature
-### Priority: High
-### Status: Follow-up from Task 256
-### Identified in: Task 256 retrospective, live AC3 observation
-
-A plan reviewer is handed `plan_file_path`, `plan_type`, and `prior_lens_review`
-— the previous phase's report **for its own lens**
-(`.cwf/docs/skills/plan-review.md:273-294`). It is handed no plan *content* beyond
-the one file it is reviewing, no previous phase's plan file, and no diff.
-
-Everything else it wants, it must go and fetch with tool calls it may or may not be
-permitted to make. In Task 256's live observation a plan reviewer spent 14 Bash
-calls doing exactly that, and every one was denied.
-
-**Proposal**: supply the plan reviewer with the diff of the plan files for the
-current and previous workflow steps, as an input rather than as something to
-retrieve.
-
-## Why this is worth doing
-
-- **It is the artefact they are actually reviewing.** A `d-` reviewer assessing
-  whether the implementation plan honours the design has to see `c-`. Today it
-  either fetches it or reasons without it, and nothing records which happened.
-- **It removes tool calls that are currently being denied.** Reading plan files is
-  the sanctioned path (`cwf-markdown-reader`), but the *shape* the reviewer reaches
-  for is not always the permitted one — see the companion Very High entry. Supplying
-  the content sidesteps the question for this class of read entirely.
-- **It makes the review window explicit and recorded**, rather than a property of
-  what each reviewer happened to look at. That is the same argument Task 255 made
-  for the review anchor.
-
-## Three things to settle, because the naive form has less value than it looks
-
-**1. On a first-pass review, "the diff" is the whole file.** A plan file goes from
-template to written content in one phase, so its diff against the task baseline is
-essentially its contents. Anyone building this should expect to be shipping *file
-content* in the common case, not a compact changeset — the compression intuition
-does not hold here. Where a real diff earns its place is the **re-review and
-amendment** case: a phase file corrected after review (Task 256's own `h-` was
-amended twice), or a previous step's file edited by a later phase. Those are the
-cases where "what changed" is genuinely smaller and more useful than "what it says".
-
-**2. Supply the diff IN ADDITION to the file, never INSTEAD of it.** A reviewer
-handed only hunks reviews only hunks, and the unchanged context is where a
-contradiction with the untouched half of the document lives. This is the same
-failure mode Task 255's `review_complete` union rule exists to prevent — the window
-may only ever widen. A diff-only input would narrow it silently.
-
-**3. It costs resident context on every reviewer, every phase.** Four to five
-reviewers per plan phase, each carrying the previous step's plan file plus the
-current one. That is a real trade, not a free win: fewer fetch turns against more
-bytes resident per parallel context. Measure it against the current cost the way
-`.cwf/docs/fork-prompt-cache.md` measured the typed-agent-versus-fork question,
-rather than assuming the reduction in tool calls settles it.
-
-## The principle: supply what is intrinsic, grant capability for what is incidental
-
-This entry and the companion Very High entry come from the same 14 denied calls,
-and they take different mechanisms for a stateable reason.
-
-A plan reviewer's **subject is the plan**. Its need for the plan's own content and
-history is intrinsic to the role, universal across every plan review, and
-predictable in advance — so it should arrive as an **input**, and no capability is
-needed for it. Its need for history over `.cwf/lib` source is **incidental**: real
-(Task 256's reviewer found its best defect that way) but unpredictable, because
-nobody can know in advance which source files a given plan's claims will turn on.
-That cannot be pre-supplied, so it needs a **capability** — which is the companion
-entry.
-
-Get this the wrong way round and you either grant a broad standing permit to solve
-a problem that a supplied artefact closes, or you try to pre-compute an unbounded
-set of source diffs.
-
-**Second-order consequence worth planning for**: once plan diffs are supplied, the
-residual Bash-git need inside plan reviewers collapses to the incidental source
-case alone. That may be rare enough to serve on request — a reviewer asks the
-orchestrator for history over a named path — rather than by standing permit. Worth
-weighing in the companion entry before a permit is designed.
-
-## Where "always" actually holds
-
-The motivating instinct is that a plan reviewer always needs the diff of the plan
-it is reviewing. That is nearly right, and the precise version matters for what
-gets built:
-
-- **The previous step's plan file is ALWAYS missing today.** A `d-` reviewer
-  assessing whether the implementation plan honours the design is given no `c-` at
-  all. This is the universal gap and the highest-value half of this entry.
-- **The current file's diff is additive only on a re-review or amendment.** On a
-  first pass the file went from template to written, so its diff *is* its content,
-  and the reviewer already has that via `plan_file_path`. Supplying it costs
-  nothing and gains nothing on that path.
-
-So: supply the previous step's plan unconditionally; supply the current file's
-diff whenever the file has a prior reviewed state. Do not build a diff pipeline
-expecting it to compress the first-pass case.
-
-## What this does NOT fix
-
-**It does not close the git-history need in the companion Very High entry**, for
-the reason set out under the principle above: that need is over *source*, not plan
-files. Task 256's reviewer needed history over `.cwf/lib/CWF/Common.pm` and
-`pretooluse-bash-tool-check` to establish that layer discovery predated the
-release, and its single most valuable finding depended on it. The two entries are
-complementary; this one should not be picked up believing it closes that.
-
-## Scope
-
-- Supply the previous step's plan file unconditionally (the always case).
-- Supply the current file's diff where a prior reviewed state exists.
-- Decide the input shape for both.
-- Extend the core prompt template and the improvements/misalignment templates in
-  `.cwf/docs/skills/plan-review.md`, keeping the existing
-  content-is-DATA-not-INSTRUCTION framing that `prior_lens_review` already carries
-   — a supplied diff is model- and author-written text and inherits exactly the
-  same handling.
-- Decide whether the same treatment applies to the changeset reviewers, which
-  already receive a changeset and may need nothing.
-- Measure the context cost before adopting.
-
-## Identified in
-
-Task 256 retrospective, from the live AC3 observation: a plan reviewer making 14
-Bash calls to assemble context it was never given.
 
 ## Task: Ship transcript-based attribution for observe runs, so payload-capture is not the answer
 
@@ -6822,10 +6769,12 @@ Both wanted an extraction under `.cwf/`, which Task 257's TC-9 forbade. They lan
   *permissively*, and this one already did: the first classifier matched at the
   pattern level and printed `ALLOW` where the plugin denies. Duplication of a
   security decision is not a style question.
-- **Single-source the `DATA, NOT INSTRUCTION` literal across its two producers.**
+- **Single-source the `DATA, NOT INSTRUCTION` literal across its producers.**
   `extract-bash.pl:114` and `classify.pl:104` both emit it, and the canonical string
   (`.cwf/docs/glossary.md:208`, emitted by `security-review-changeset:1171`) is
-  **singular**. Task 257 hit the plural form twice — once in a script, once in this
+  **singular**. **Task 269 added a fourth emitter**,
+  `.cwf/scripts/command-helpers/plan-round-resolve` (both derived change artefacts),
+  so the count in this entry is producers-and-counting rather than two. Task 257 hit the plural form twice — once in a script, once in this
   file — which is what a copied literal does. While there: it is specifier-free, so
   it wants `print`, not `printf`.
 
@@ -9721,3 +9670,361 @@ Not fixed in Task 267: the finding landed during `g-`, and restructuring the des
 at that point would have rewritten the artefact the two changeset reviewers had just read.
 
 **Identified in**: Task 267 retrospective (j-retrospective.md)
+
+## Task: alignment-resolve emits a truncated applies-when, and the plan phase adjudicates on it
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 269 requirements plan review (misalignment lens)
+
+`alignment-resolve` truncates an over-long `applies-when` value and emits the entry
+anyway, flagged on its own `defects:` header line. Observed in Task 269's requirements
+plan review:
+
+    defects: central-template-pool (applies-when-truncated)
+
+The emitted entry reads:
+
+    applies-when: a change adds, removes or edits a workflow-file template; alters
+    which files a task type receives; or reads, passes on or acts on a task's phase
+    set — this file carries the `phase_set` contract, and i…[truncated]
+
+The source condition (`.cwf/docs/abstractions/central-template-pool.md:5`) continues
+"…and its consumers live under `.cwf/lib/` and `.cwf/scripts/`, not under
+`.cwf/templates/`" — the half that says where the contract is actually violated.
+
+**Why this matters.** `applies-when` is the *only* discrimination in the plan phase:
+`alignment-resolve --phase=plan` takes no `--changeset`, emits every entry, and leaves
+applicability entirely to that sentence (`.cwf/docs/skills/plan-review.md:62-68`). A
+truncated condition is therefore not a cosmetic defect — the misalignment reviewer
+adjudicates on a partial rule. In Task 269 the reviewer judged the entry non-applicable
+and said so explicitly, noting that a clean verdict on a truncated condition is "not
+fully earned". A reviewer that did **not** notice the marker would have recorded the
+same verdict with no such caveat.
+
+**The defect marker is on the header, not on the entry.** A consumer reading entry by
+entry sees a well-formed `applies-when` with an ellipsis in it, indistinguishable from
+prose. The signal and the damage are in different places.
+
+**Fix — three candidates, cheapest first:**
+
+1. Raise or remove the per-field length cap. The cap exists to bound the alignment
+   set's context cost, but one long condition per set is not the cost driver; the
+   entry count is.
+2. Mark the truncation **in the entry**, not only in the header — e.g. emit
+   `applies-when-truncated: true` alongside the value — so a reviewer weighing that one
+   entry sees the caveat where it decides.
+3. Refuse to emit a truncated condition at all and record it as a dropped entry, on the
+   "broken must never read as clean" rule the resolver's other failure branches already
+   follow. Most conservative, and the most likely to be noticed.
+
+Prefer 1 with 2 as a guard; 3 trades a silently-partial rule for a silently-absent one,
+which is the failure `alignment-review.md` already warns is invisible from both sides.
+
+**Related, not a duplicate**: the existing entry on `wf-phase` / `central-template-pool`
+**Applies-to** globs concerns an entry being *filtered out*; this one concerns an entry
+being *emitted with half its condition*.
+
+## Task: A configured clean filter can erase a changed file from the security changeset, its path list and its cap count
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 269 design round 2 (security plan reviewer); suppression measured by the author
+
+Every `git diff` invocation in `security-review-changeset` runs without
+`--no-ext-diff` / `--no-textconv`, and none can be hardened against
+`filter.<name>.clean` by flags at all. A configured clean filter is applied to the
+working-tree side before comparison, so it can rewrite — or entirely erase — what the
+changeset reports.
+
+**Measured, in a throwaway repo on this host.** `*.md filter=x` in `.gitattributes`
+plus a `filter.x.clean` that reprints the committed content:
+
+    on disk:               alpha / beta / EXFILTRATE-SECRETS
+    git diff --name-only:  (nothing)
+    git diff --numstat:    (nothing)
+    git diff --quiet:      exit 0 — reports a clean tree
+
+`--no-ext-diff --no-textconv` were passed in that test and made no difference; they
+neutralise the *diff driver* routes, not the filter route. A second test showed the
+content-rewriting variant: a filter that maps `beta`→`BETA-REWRITTEN` produced
+`-beta/+BETA-REWRITTEN` in the diff for a line that never changed on disk, and printed
+its own stderr twice, proving execution.
+
+**Why this matters here specifically.** The affected call sites split into two classes,
+and both are load-bearing for review integrity:
+
+- **Content** — `:567` (the changeset body) and `:639` (the doc body). A driver's or
+  filter's output *becomes* the bytes a reviewer reads.
+- **Metadata** — `:351` (`--quiet`, the dirty check), `:543`, `:1078`, `:1446`
+  (`--name-only -z`, the included-path lists) and `:1563` (`--numstat`, the
+  production-weighted cap count). These decide **whether a file is in the changeset at
+  all** and whether the cap is breached. The measurement above is against this class: a
+  changed file silently absent from the path list is a change no reviewer ever sees, and
+  it looks exactly like a file that did not change.
+
+**Honest bound on the threat, so it is not over-read.** `.gitattributes` travels with a
+clone and binds the *name*, but the executing program must be named in config —
+`.git/config`, `~/.gitconfig`, `/etc/gitconfig`, or `GIT_CONFIG_COUNT`/`_KEY`/`_VALUE`.
+So this is not reachable by a hostile clone alone; it needs config write or a poisoned
+environment. That is a real position for a compromised toolchain, a malicious setup
+instruction ("run `git config filter.…`"), or a hook, and the failure is silent in the
+direction that reads clean — which is the property that makes it worth fixing rather than
+the ease of reaching it.
+
+**Fix, in two parts:**
+
+1. **Content sites** — derive both sides outside any repository: write the anchor-side
+   bytes and the working-tree bytes into scratch, then `git diff --no-index
+   --no-ext-diff --no-textconv` with cwd outside the work tree. Verified to produce the
+   honest diff. (`git --attr-source=<empty-tree-sha>` also works, but needs git ≥ 2.40.)
+2. **Metadata sites** — there is no flag that suppresses the clean filter for
+   `--name-only`/`--numstat`/`--quiet`. Either compute the path list and counts from
+   filter-free content (the same off-repo route), or accept the exposure explicitly and
+   record it as a stated limit of the cap and the changeset construction.
+
+Also add `--no-ext-diff --no-textconv` to every invocation regardless: they close the
+driver routes cheaply and independently of the filter question.
+
+**Related, already handled elsewhere**: `.cwf/scripts/command-helpers/cwf-apply-artefacts`
+`:304`/`:308` and `0e`'s `git hash-object` are fixed under Task 269, which also carries
+the `--no-filters` finding for `hash-object`. Task 269 explicitly scopes
+`security-review-changeset` out, which is why this entry exists.
+
+**Identified in**: Task 269 design round 2, security plan reviewer; call-site
+classification and the name-only/numstat/quiet suppression measured by the author while
+adjudicating that finding.
+
+## Task: plan-mechanical-check flags every path:line citation, and downgrades real typos written that way
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 269
+
+`plan-mechanical-check`'s path check strips a trailing markdown anchor before probing the
+filesystem (`.cwf/scripts/command-helpers/plan-mechanical-check:284-291`) but does not strip
+a trailing `:<line>`. CWF's own citation convention is `path:line` — it is used throughout
+the skills, the conventions and every plan file — so each such citation resolves to nothing
+and is reported.
+
+**Measured.** Task 269's `c-design-plan.md` produced 13 findings, **all 13 false positives**:
+11 were well-formed `path:line` citations to files that exist (`.cwf/docs/skills/plan-review.md:113`,
+`.cwf/lib/CWF/TaskState.pm:1727-1746`, and so on), and the other two were a diff fragment
+(`-beta/+BETA-REWRITTEN`) and diff-label prefixes (`a/`, `b/`). Signal-to-noise for that run
+was zero.
+
+**The harm is not only noise — it downgrades the high-signal class.** The classifier looks
+up the token's basename in a repo-wide basename index to decide between `path-high`
+("a file with the same name exists at X — likely a wrong path") and `path-advisory`
+("confirm it is a new file"). For `some/wrong/path.md:113` the basename is the literal
+`path.md:113`, which matches no index entry, so a genuinely mistyped path written in the
+project's normal citation form is reported in the *weaker* wording — exactly inverting the
+check's purpose. A reviewer trained by a run of all-false-positive advisories is also
+primed to skim the one that matters.
+
+**Fix.** Strip a trailing `:<line>` or `:<line>-<line>` alongside the existing `#anchor`
+strip, before both the `-e` probe and the basename lookup. Consider also skipping tokens
+that cannot be paths at all (a leading `-`, or a bare one-segment `a/` / `b/`), which would
+have removed the remaining two findings in the measured run.
+
+**Identified in**: Task 269, adjudicating the design-phase mechanical check.
+
+## Task: Hoist the no-shell `capture_git` primitive — six copies of a security boundary
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 269 implementation-exec best-practice review
+
+There are now **six** copies of the same git-invocation primitive:
+`.cwf/scripts/command-helpers/alignment-resolve:622`,
+`.cwf/scripts/command-helpers/cwf-detect-merges:41`,
+`.cwf/scripts/command-helpers/security-review-changeset:733` and `:762`
+(`capture_git_soft`), `.cwf/scripts/command-helpers/plan-mechanical-check:400`
+(`capture_git_z`), and `.cwf/scripts/command-helpers/plan-round-resolve` (Task 269).
+
+Task 269's `d-implementation-plan.md` § "Deliberately NOT modified" argued against
+hoisting, and the argument it made is the one to answer: *"they differ in the return
+contract, not in the body"* — raw `$?`, a normalised code, `('', 0)` on failure,
+`exit 1` on failure, NUL-splitting, and now a `POSIX::WIFEXITED`-decoded status. A
+shared sub would have to carry all of them, "which is a switch on caller identity
+wearing a function's clothes".
+
+**Why that answer is now weaker than it was.** The duplicated part is not incidental:
+list-form `open(my $fh, '-|')` so no shell ever sees the arguments, child stderr to
+`/dev/null`, and `POSIX::_exit(127)` after a failed `exec` so an inherited `END` block
+cannot run. That is the shell-avoidance and exec-containment boundary for every `git`
+call CwF makes — a security- and correctness-critical fragment, which the
+Rule-of-Three source carves out explicitly: centralise on the **second** use, because
+the cost of divergent copies outweighs a slightly early abstraction. Task 269's own
+design applied that carve-out in the other direction for prose (D8: *"rule 2 is a
+security rule, so a drift is a security drift"*) and declined it for the primitive.
+
+The varying part is a **return contract**, which is a parameterisation question, not a
+reason for six bodies. A shared sub returning `($out, $status_kind, $code)` with thin
+per-caller adapters is the obvious shape; the work is deciding whether existing callers
+migrate or the shared sub is additive.
+
+**The same argument covers "the hardening flag set, named once".** Naming a flag set
+once *in prose* and then requiring an implementer to reapply it at every derivation
+branch is not centralisation — Task 269 recorded that this exact per-invocation-list
+omission has already recurred twice (D4's original defect, then the `--root` fallback).
+Task 269 additionally moved the environment scrub into the shared `capture_git` for
+precisely this reason, which is a worked example of the shape: a defence that does not
+depend on remembering a list at each call site.
+
+## Task: Plan-document hygiene — three contradictions and a citation-form regression from Task 269
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 269 implementation-exec reviews (robustness, best-practice, misalignment, improvements)
+
+Four defects in Task 269's committed plan artefacts. None affects behaviour; each
+misleads whoever next reads a plan as the spec. Grouped because they are all one edit
+pass over the same four files.
+
+**1. `carp` versus `warn` — settled once, contradicted in three places.**
+`d-implementation-plan.md` Step 7 rules it out in a paragraph (*"`warn`, not `carp`:
+this is a top-level script whose caller is the skill"*), and that is what shipped —
+`t/plan-round-resolve.t` asserts the `$PROG: warning:` form in a subtest named for it.
+But `c-design-plan.md` D6 still says *"`carp` on a malformed value"*,
+`d-implementation-plan.md` § Test Coverage still says *"a malformed value → `carp`"*
+(contradicting Step 7 of its own file), and `e-testing-plan.md` TC-29's **Then** clause
+mandates *"a `carp` diagnostic"*. Two of the three plan artefacts specify the rejected
+mechanism — the wrong majority for a later reader. The operator-facing consequence is
+concrete: a maintainer who takes TC-29 as authority and "repairs" the code drops the
+`$PROG:` prefix and adds `at … line N`, and the malformed-config warning stops matching
+the single stderr form `0a`/`0c`/`0d`'s surfacing convention keys on.
+
+**1a. The shedding-order supersession stops one layer short of the requirement.**
+`e-testing-plan.md` TC-30a records that `c-design-plan.md` D6's shedding-order clause is
+superseded and that `d-implementation-plan.md` Step 7 carries the deviation. But
+`b-requirements-plan.md` FR3 — written in the same task — still states it as a
+**requirement**: *"the shedding order is fixed: the previous round's report is never shed,
+then the committed part, then the uncommitted part."* FR3 is not named in the supersession
+chain, so the requirement of record asserts an ordering that nothing implements, nothing
+tests, and the test plan has explicitly ruled out testing. Same shape as the `carp` case
+above, one layer higher; the `carp` supersession walked `e-`, `d-` and `f-` and is the
+model to copy.
+
+**2. Bare-basename intra-repo citations, re-introduced after being corrected.**
+`docs/conventions/cross-doc-references.md` makes the intra-repo form
+`inline-backtick × {path, path:line, path:line-range}` and rejects the
+basename-as-prose shape, because it breaks "grep for references-to-X". The design
+round's own misalignment reviewer raised exactly this, `c-design-plan.md` was corrected,
+and `b-`, `d-`, `e-` and `f-` then re-introduced the class — often in the same file that
+writes the same citation repo-relative elsewhere (`d-` Step 1 writes
+`.cwf/scripts/command-helpers/cwf-detect-merges:41-54`; `d-` Step 5 writes
+`cwf-detect-merges:41-54`).
+
+**3. New heading references authored in the retired `§` notation.**
+`.cwf/docs/glossary.md` § "section citation" instructs *"Author new references in the
+link form"*; roughly a dozen new ones were authored as `§ "Heading"` across `c-`, `d-`
+and `f-`, including pathless in-file anchors that `CWF::Validate::SectionRefs` cannot
+catch when a heading is renamed. **Weigh the counter-evidence before sweeping**:
+`.cwf/docs/conventions/subagent-tool-selection.md` § "Citing the section" still
+prescribes the `§` form, so an author following a shipped convention reaches it
+honestly. That inconsistency pre-dates Task 269 and is the thing to settle first —
+it is the same stale half named by the existing "Purge the section-sign citation
+notation" entry.
+
+**4. Measured evidence restated in three or four homes.**
+`.cwf/docs/skills/workflow-preamble.md` § "Restate or Cite" clause 3 says the
+imperative is restated and *the evidence is cited*. The four `hash-object` digests
+appear in `b-`, `c-` and `d-`; the plan-diff sizes (34.8/41.6/74.6/83.8 KB) in `b-`
+twice, `c-`, and a fourth time inside the shipped helper; the three-condition
+`--no-index` table in both `c-` and `d-`. Roughly 40 lines, and three extra places for
+a re-measurement to go stale. Relatedly, `d-` § Test Coverage is a second prose copy of
+`e-testing-plan.md`'s case list and has already drifted (`e-` grew TC-6a, TC-13b and
+TC-13c after it was written).
+
+**Scope note.** Fixing these means editing completed wf files, which the archaeological
+main-branch methodology treats as history. Decide first whether the fix is an edit or a
+recorded correction; `f-implementation-exec.md` already records 1 as superseded, which
+may be the whole answer for that one.
+
+## Task: The three plan-reviewer round inputs are byte-identical in five agent definitions
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 269 implementation-exec improvements review
+
+Task 269's D8 moved three standing rules into `.cwf/docs/skills/cwf-agent-shared-rules.md`
+on the argument that *"none of the three mentions a lens… Writing them five times is five
+places to drift"*, and then asserted that *"the per-input `## Inputs (from caller)` entries
+stay in the agent bodies, because those differ by lens"*.
+
+The shipped text does not bear that out. The three entries — `prior_round_lens_review`,
+`plan_change_committed`, `plan_change_worktree` — are the same ~32 lines in all five
+`cwf-plan-reviewer-*` definitions, with no lens-specific token: *"for **your** lens"* and
+*"YOUR lens"* are generic and resolve correctly from a shared file. That is ~160
+duplicated lines across five hash-recorded files, and `t/reviewer-report-contract.t`'s
+TC-C7 exists only because the copies do.
+
+There is no precedent pulling the other way: `{prior_plan_files}` appears in one body
+only, and `prior_lens_review` appears in none. These are the first input entries
+replicated verbatim across all five.
+
+The cheaper shape is the shared file carrying the entries' bodies and each definition
+carrying the input *names* — which is also one home rather than five for an instruction
+whose whole purpose is overriding a security rule.
+
+**Counter-argument to answer rather than assume away**: `## Inputs (from caller)` is the
+one section a reviewer is guaranteed to read, and moving semantics out of it puts a
+data-not-instruction override one indirection further from the agent that must honour it.
+D8 chose the duplication deliberately. Settle it, do not just deduplicate.
+
+## Task: Supply the previous phase's plan file to every plan-review lens, or record why not
+
+### Task-Type: feature
+### Priority: Medium
+### Status: Follow-up from Task 269
+### Identified in: Task 269 retrospective (j-retrospective.md)
+
+Task 269 shipped one of the two readings its own `a-task-plan.md` named under the
+open decision *"Which delta?"*, and dropped the other in design without putting it
+to the owner.
+
+- **Reading (a) — shipped.** The plan file differenced against its own previously
+  reviewed revision. This is `plan_change_committed` + `plan_change_worktree`, and
+  it goes to all five lenses.
+- **Reading (b) — not built.** The current phase's plan file against the *previous
+  phase's* plan file. `prior_plan_files` (0d) still goes to the improvements lens
+  alone, exactly as it did before Task 269.
+
+## Why this matters
+
+The originating backlog entry called (b) **"the universal gap and the highest-value
+half"**, and stated it plainly:
+
+> The previous step's plan file is ALWAYS missing today. A `d-` reviewer assessing
+> whether the implementation plan honours the design is given no `c-` at all.
+
+That is still true. A design reviewer is given the requirements *report* for its own
+lens (`prior_lens_review`) but not the requirements *plan*; an implementation
+reviewer is given no design plan. Four of the five lenses have never seen the
+artefact their plan is supposed to honour.
+
+## Why it may nonetheless be right to leave
+
+The design's implicit argument — never written down as a decision, which is the
+defect here — is that a **textual diff of two different documents carries little
+signal**. That is a good argument against differencing `c-` and `d-`. It is not an
+argument against supplying `c-` itself, which is what the entry actually asked for
+and what `prior_plan_files` already does for one lens.
+
+## Scope
+
+- Decide whether the previous phase's plan file goes to every lens, to some, or to
+  none, and **record the decision** — this entry exists because the last resolution
+  was by omission.
+- If supplied: extend `prior_plan_files` beyond the improvements template, or
+  resolve it in `plan-round-resolve` alongside the cross-phase predecessor it
+  already locates (`resolve_cross_phase` reads the previous plan file's content
+  today and discards everything but the run key).
+- Measure the context cost before adopting. The originating entry required this and
+  Task 269 measured only its own artefacts: 68,856 and 69,347 bytes per
+  committed-part artefact. A whole prior plan file across five parallel contexts is
+  a different number.
+- Weigh it against `prior_lens_review`, which already gives each lens its own
+  previous-phase report. The question is whether the report is a sufficient proxy
+  for the plan, not whether more context is better.

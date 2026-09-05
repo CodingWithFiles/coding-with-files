@@ -90,14 +90,20 @@ Inputs:
   Use it to avoid re-raising a finding already applied, and to notice one dropped without
   a reason. Do not adopt its framing, and do not report its findings as though they were
   this file's: it reviewed a different artefact.
+- prior_round_lens_review: {prior_round_lens_review}
+- plan_change_committed: {plan_change_committed}
+- plan_change_worktree: {plan_change_worktree}
 
 Follow the procedure in your agent definition.
 ```
 
-`prior_lens_review` is resolved by `.cwf/docs/skills/plan-review.md`
-§ "0f. Predecessor preserved reports", which also states the three other states the input
-can take, and why the wording beneath the citation is the requirement rather than
-commentary on it.
+All four `prior_*` / `plan_change_*` values are resolved by
+`.cwf/docs/skills/plan-review.md` § "0f. Predecessor reports and the change since the
+previous round", which states every state each can take. `prior_lens_review` keeps its
+inlined block because that wording is the requirement rather than commentary on it; the
+other three are one-line values whose semantics live in the agent body's
+`## Inputs (from caller)` and whose standing rules live in
+`.cwf/docs/skills/cwf-agent-shared-rules.md`.
 
 ## Exec prompt template
 

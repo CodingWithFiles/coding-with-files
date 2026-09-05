@@ -301,11 +301,22 @@ sub prompt_resolve {
         elsif ($line eq 'D') {
             if ($secret) {
                 print "[CWF] diff suppressed for $dest_rel — file may contain secrets; "
-                    . "inspect manually with: git diff --no-index "
+                    . "inspect manually with: git diff --no-index --no-ext-diff --no-textconv "
                     . _shellquote($on_disk_path) . " "
                     . _shellquote($new_path) . "\n";
             } else {
-                system('git', 'diff', '--no-index', '--', $on_disk_path, $new_path);
+                # Closes the diff-driver routes (diff.external, GIT_EXTERNAL_DIFF,
+                # diff.<d>.command, diff.<d>.textconv).
+                #
+                # Does NOT close filter.<f>.clean, and this is a stated limit rather
+                # than a completed hardening: cwd is inside the work tree here, and
+                # measurement shows --no-index applies the clean filter whenever it
+                # is. Closing that needs the off-repo derivation plan-round-resolve
+                # uses, which is a change to what this helper does rather than a
+                # flag. Tracked by the BACKLOG entry "clean filter can erase a
+                # changed file from the security changeset".
+                system('git', 'diff', '--no-index', '--no-ext-diff', '--no-textconv',
+                       '--', $on_disk_path, $new_path);
             }
             # loop and re-prompt
         }

@@ -555,4 +555,97 @@ subtest 'Integration - Task 11 and Task 32 comparison' => sub {
 # with it rather than being deleted: the conditions they cover are unchanged,
 # only the owner is.
 
+#==============================================================================
+# plan_review_header_get / plan_review_states_get (Task 269)
+#
+# Both take CONTENT rather than a path: the caller reads HEAD's copy of the plan
+# file, which never exists on disk.
+#==============================================================================
+
+# The skill writes `Run key: `<key>`` — BACKTICKED. An accessor returning the
+# raw line remainder fails every hex bound its caller applies, so every real
+# round would degrade to `not supplied` while synthetic un-backticked fixtures
+# passed. The fixtures here use the skill's exact form.
+sub plan_content {
+    my (%o) = @_;
+    my $c = "# Design\n\n## Task Reference\n- **Template Version**: 2.1\n\n## Goal\nx\n";
+    if ($o{block}) {
+        $c .= "\n## Plan Review — design\n\n";
+        $c .= "Plan revision reviewed: `" . ('a' x 40) . "`\n" if $o{revision};
+        $c .= "Run key: `$o{key}`\n" if defined $o{key};
+        $c .= "\n### Security Review\n\n**State**: $o{state}\n\n"
+            . "Report: `plan-reviews/design/$o{key}/security.md`\n"
+            if $o{state};
+    }
+    $c .= "\n## Status\n**Status**: Finished\n";
+    return $c;
+}
+
+subtest 'plan_review_header_get() - no block is distinguishable from a broken one' => sub {
+    my ($found, $key) = CWF::TaskState::plan_review_header_get(plan_content());
+    is($found, 0, 'no block: found_block is false');
+    is($key, undef, 'no block: no run key');
+
+    ($found, $key) = CWF::TaskState::plan_review_header_get(
+        plan_content(block => 1, revision => 1));
+    is($found, 1, 'block present with no Run key line: found_block is true');
+    is($key, undef, '...and the key is undef');
+
+    # The two must stay distinguishable: no block means FIRST ROUND, a block
+    # with an unreadable key means a round happened and its identifier is
+    # unusable. One overloaded undef would make the broken case read as benign.
+    ok(1, 'the caller can tell the two apart from found_block alone');
+};
+
+subtest 'plan_review_header_get() - backticks are stripped' => sub {
+    my (undef, $key) = CWF::TaskState::plan_review_header_get(
+        plan_content(block => 1, key => '5f8912299daf', state => 'findings'));
+    is($key, '5f8912299daf', 'the backticked value is returned bare');
+    like($key, qr/\A[0-9a-f]{12}\z/, 'and it passes the caller\'s hex bound');
+};
+
+subtest 'plan_review_header_get() - the LAST block wins' => sub {
+    my $c = plan_content(block => 1, key => '111111111111', state => 'findings');
+    $c .= "\n## Plan Review — design\n\nRun key: `222222222222`\n";
+    my (undef, $key) = CWF::TaskState::plan_review_header_get($c);
+    is($key, '222222222222', 'a superseded block is evidence, not a record');
+};
+
+subtest 'plan_review_header_get() - a fenced heading does not match' => sub {
+    my $c = "# Design\n\n```\n## Plan Review — design\nRun key: `deadbeefcafe`\n```\n";
+    my ($found, $key) = CWF::TaskState::plan_review_header_get($c);
+    is($found, 0, 'a `## Plan Review` inside a fence is not a block');
+    is($key, undef, 'and no key is taken from it');
+};
+
+subtest 'plan_review_states_get() - states come from the plan block only' => sub {
+    my $states = CWF::TaskState::plan_review_states_get(
+        plan_content(block => 1, key => '5f8912299daf', state => 'findings'));
+    is($states->{Security}{state}, 'findings', 'the recorded State is returned');
+    is($states->{Security}{report},
+       'plan-reviews/design/5f8912299daf/security.md', 'and its report pointer');
+
+    is_deeply(CWF::TaskState::plan_review_states_get(plan_content()), {},
+              'no block yields no states');
+
+    # An exec record must not decide a plan phase's dispositions.
+    my $exec = "# Exec\n\n## Security Review\n\n**State**: findings\n";
+    is_deeply(CWF::TaskState::plan_review_states_get($exec), {},
+              'the exec shape is not mistaken for a plan block');
+};
+
+subtest '_collect_review_states() - the (undef, {}) early-out is unchanged' => sub {
+    # The range extraction was hoisted out of this sub; its signature, its
+    # early-out and its callers are deliberately untouched.
+    my @lines = split /^/, plan_content(block => 1, revision => 1);
+    my ($shape, $states) = CWF::TaskState::_collect_review_states(\@lines);
+    is($shape, undef, 'a block with no lens subsections still returns undef shape');
+    is_deeply($states, {}, '...and an empty states map');
+
+    @lines = split /^/, plan_content(block => 1, key => 'abcdefabcdef', state => 'no findings');
+    ($shape, $states) = CWF::TaskState::_collect_review_states(\@lines);
+    is($shape, 'plan', 'a block with a lens subsection is the plan shape');
+    is($states->{Security}{state}, 'no findings', 'and carries its state');
+};
+
 done_testing();
