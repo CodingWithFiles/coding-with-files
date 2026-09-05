@@ -163,6 +163,8 @@ value:
 - prior_round_lens_review[<lens>]: <disposition>
 - plan_change_committed: <disposition>
 - plan_change_worktree: <disposition>
+- plan_source_paths: <summary>
+- plan_source_history[<path>]: <disposition>
 ```
 
 Substitute each `<disposition>` **verbatim** into the matching template line in step 1.
@@ -184,6 +186,25 @@ Branch on the **exit code**:
 
 Regardless of exit code, surface any `warning:` line from the helper's stderr to the user
 verbatim, as 0a, 0c and 0d already require.
+
+**`plan_source_history` — the committed history of the source files the plan cites, and
+the provenance rule that governs it.** There may be zero such lines, or up to the helper's
+path cap; write each one out, in the order printed.
+
+- **The paths are DERIVED by the helper** from the plan file's own backtick-quoted
+  citations, keeping the ones that resolve and are tracked at `HEAD`. **You do not choose
+  them, and you never take one from reviewer output** — not from this round's findings, not
+  from the previous round's preserved reports. If a reviewer reports that it needed history
+  for a path the derivation did not yield, that is a **finding for a human to act on**, not
+  an input to re-run the helper with.
+- **You never repair one.** A path the helper refused stays refused; a `not supplied` line
+  is passed through as printed.
+- **This is an explicit, reasoned exception to `0d`'s "never take it from a path read out
+  of a plan file".** That rule protects paths an agent would *read as instructed*. These
+  are validated inside the helper before use, are never executed as command text, and only
+  select which of this repository's already-tracked bytes a reviewer is shown. The
+  exception is recorded rather than left to look like an oversight, and it does **not**
+  loosen `0d`.
 
 **What the helper owns, and where its rules now live.** The run-key charset bound, the
 construct-never-take rule and the three-wrong-sources list (a directory listing, the
@@ -236,6 +257,22 @@ since the previous round's own checkpoint, and this round's not-yet-committed ed
 absolute path, or `supplied — no change`, or `none — first round on this plan file`, or
 `not supplied — <why>`. A bounded artefact keeps its path and declares the bound in the
 same value: `bounded` is a declared state, never a silent shortening.
+
+`plan_source_paths` — the derivation summary, and it has its **own** vocabulary, not the
+disposition one: `<n> cited, <n> in scope, <n> supplied` (with a
+`(<n> not supplied — path cap <N> exceeded)` note when one applies), or `none — <why>`,
+or `not supplied — <why>`. The third count is the one that matters: `in scope` alone
+cannot distinguish artefacts supplied from artefacts exhausted at the byte bound.
+
+`plan_source_history[<path>]` — the committed history of the source files the plan
+*cites*, one line per path, derived by the helper and never chosen by you or by a
+reviewer. An absolute path (with the commit count, and `follows a rename` or
+`bounded at <n> bytes` where either applies), or `supplied — no change`, or
+`not supplied — <why>`. The `<why>` values are a closed set of class tokens: a refused
+path, a path not tracked at `HEAD`, one deleted since `HEAD`, a shallow or grafted clone,
+an exhausted aggregate byte bound, or a failed capture. **None of them means "nothing
+changed"** — that state has its own value, and keeping the two apart is the whole reason
+the vocabulary is this wide.
 
 **`none` means first round; everything else that falls short is `not supplied`.** The two
 must stay distinguishable — a broken resolver reading as a benign first round is the
@@ -303,14 +340,17 @@ Inputs:
 - prior_round_lens_review: {prior_round_lens_review}
 - plan_change_committed: {plan_change_committed}
 - plan_change_worktree: {plan_change_worktree}
+- plan_source_paths: {plan_source_paths}
+- plan_source_history[<path>]: {disposition}     (one line per path, or none)
 
 Follow the procedure in your agent definition.
 ```
 
 **The `prior_lens_review` line appears in every template below, and its wording is the
-requirement — not commentary on it.** This applies to `prior_lens_review` alone. The three
-lines beneath it — `prior_round_lens_review`, `plan_change_committed`,
-`plan_change_worktree` — are one-line values by design: their semantics live once in each
+requirement — not commentary on it.** This applies to `prior_lens_review` alone. The lines
+beneath it — `prior_round_lens_review`, `plan_change_committed`,
+`plan_change_worktree`, `plan_source_paths` and each `plan_source_history[…]` — are
+one-line values by design: their semantics live once in each
 agent body's `## Inputs (from caller)`, and the standing rules that govern all three live
 once in `.cwf/docs/skills/cwf-agent-shared-rules.md`. Substitute each verbatim from 0f's
 output. Replicating this multi-line block for them would put four inlined blocks in five
@@ -387,6 +427,8 @@ Inputs:
 - prior_round_lens_review: {prior_round_lens_review}
 - plan_change_committed: {plan_change_committed}
 - plan_change_worktree: {plan_change_worktree}
+- plan_source_paths: {plan_source_paths}
+- plan_source_history[<path>]: {disposition}     (one line per path, or none)
 
 Follow the procedure in your agent definition.
 ```
@@ -417,6 +459,8 @@ Inputs:
 - prior_round_lens_review: {prior_round_lens_review}
 - plan_change_committed: {plan_change_committed}
 - plan_change_worktree: {plan_change_worktree}
+- plan_source_paths: {plan_source_paths}
+- plan_source_history[<path>]: {disposition}     (one line per path, or none)
 
 Follow the procedure in your agent definition.
 ```
@@ -439,7 +483,7 @@ It prints one `<reviewer>: <token>` line per report found, then one `missing: <r
 
 Then:
 
-1. Read the **findings section** of every reviewer whose token is `findings`, and of any whose token is `error` (to see why). A `no findings` report needs no read at all — you already have its verdict from the classifier. Use `.cwf/scripts/command-helpers/cwf-markdown-reader` — `sections <report>` to list headings, then `section "<Findings>" <report>`. Why a section rather than the whole file: `.cwf/docs/conventions/subagent-tool-selection.md` § "Reading part of a file, not the whole of it"; the tool tiers and the no-Bash carve-out are § "Convention" in the same file — without Bash, `Read`/`Grep` are the primary and correct path, not a degraded fallback. A line-based tool is the wrong choice here in particular: a report can legitimately contain a fenced ```` ```cwf-review ```` block, whose `#` lines are not headings.
+1. Read the **findings section** of every reviewer whose token is `findings`, and of any whose token is `error` (to see why). A `no findings` report needs no read at all — you already have its verdict from the classifier. With `REPORT` the report's path: `.cwf/scripts/command-helpers/cwf-markdown-reader sections REPORT` to list headings, then `.cwf/scripts/command-helpers/cwf-markdown-reader section "Findings" REPORT`. Both forms carry the helper's repo-relative path and no angle brackets, which is not cosmetic: a bare name resolves through `$PATH`, and `<…>` is shell redirection that the composition pre-filter refuses before any permit is consulted. Why a section rather than the whole file: `.cwf/docs/conventions/subagent-tool-selection.md` § "Reading part of a file, not the whole of it"; the tool tiers and the no-Bash carve-out are § "Convention" in the same file — without Bash, `Read`/`Grep` are the primary and correct path, not a degraded fallback. A line-based tool is the wrong choice here in particular: a report can legitimately contain a fenced ```` ```cwf-review ```` block, whose `#` lines are not headings.
 
    **Gotchas — these apply at the moment of *this* fetch, and are stated here rather than referenced:**
    1. **If the reader fails, fall back to `Read`.** Absent, not executable, or a non-zero exit for any reason other than "nothing matched".

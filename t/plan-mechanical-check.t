@@ -18,8 +18,17 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
 use Cwd qw(cwd);
 use POSIX ();
+
+# The helper's path-token extractor now lives in CWF::MarkdownParser (Task 270),
+# and TC-40 asserts the lift is behaviour-preserving. Loaded here at compile time
+# with the rest of the preamble rather than inside the subtest: a broken module
+# should abort the run, not surface as one failing assertion 450 lines in, and a
+# `lib->import` inside a subtest changes @INC process-wide while reading as if it
+# were scoped to that block.
+use CWF::MarkdownParser qw(extract_path_tokens);
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/plan-mechanical-check";
 
@@ -445,5 +454,43 @@ sub requirements_scan {
     my ($out, $err, $rc, $findings, $count) = scan($repo, $num);
     is($count, 0, 'TC-R11 an implementation-phase scan runs no comparison');
 }
+
+# --- the lifted extractor (Task 270, D5b) -----------------------------------
+#
+# extract_path_tokens moved from this helper into CWF::MarkdownParser when
+# plan-round-resolve became a second caller. This is the behaviour-preservation
+# assertion for the move: the two helpers now classify path tokens by ONE
+# definition, and the whole value of that is lost if the definition drifts.
+#
+# The helper's OWN findings are asserted above (TC-1/TC-2 exercise it through the
+# rendered output). What is asserted here is the extractor's contract directly,
+# because it now binds a second consumer that decides which repository bytes
+# reach five reviewers' prompts.
+subtest 'TC-40: the lifted extract_path_tokens keeps its exact refusal set' => sub {
+    my @keep = ('src/a.pl', '.cwf/lib/CWF/Common.pm', 'a/b/c.md',
+                'docs/file.md#section');
+    my @drop = ('https://example.invalid/x',   # URL
+                'src/*.pl',                    # glob
+                'src/f?.pl',                   # glob metacharacter
+                '/etc/passwd',                 # absolute
+                ':(exclude)src/a.pl',          # pathspec magic
+                ':!src/a.pl',                  # pathspec short form
+                '*.md',                         # glob, no separator either
+                'src/<name>.pl',               # placeholder
+                '^src/a\.pl$',                 # regex anchors
+                'git log -p -- src/a.pl',      # a command fragment
+                'plainword');                  # no separator
+    plan tests => scalar(@keep) + scalar(@drop);
+
+    my $x = \&extract_path_tokens;
+    for my $t (@keep) {
+        my @got = $x->("prose `$t` prose");
+        is_deeply(\@got, [$t], "kept: $t");
+    }
+    for my $t (@drop) {
+        my @got = $x->("prose `$t` prose");
+        is_deeply(\@got, [], "refused: $t");
+    }
+};
 
 done_testing();

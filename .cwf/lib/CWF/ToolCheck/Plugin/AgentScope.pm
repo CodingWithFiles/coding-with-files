@@ -69,12 +69,34 @@ use constant SCOPE                => ['Bash'];
 # the agent to disable its own safety measures" is a recorded malicious-skill
 # technique. Remediation belongs on OPERATOR-invoked surfaces: `--check` and the
 # rollout documentation, both of which a human reaches deliberately.
+#
+# IT DOES, HOWEVER, NAME THE CANONICAL INVOCATION SHAPE (Task 270), and that is
+# on the safe side of the same line. The failure it closes was measured: a
+# reviewer instructed to read a section wrote the helper's bare name or its
+# absolute path, matched no rule, and received a refusal that told it only that
+# it was outside the allowlist. `agent-scope` is ALLOW-on-match, so a refused
+# call matches no rule and CWF::ToolCheck § "THE ALGEBRA (DD2)" emits this fixed
+# token — no rule's `guidance` is ever emitted on that path, which is why the
+# self-correcting text has to live here and not in the permits. Editing a
+# permit's `guidance` would change an audit artefact and reach no reviewer.
+#
+# An invocation shape is not a disarm recipe: it names no layer file, no
+# `activation` value, and nothing writable. It can only move the reader's NEXT
+# attempt toward a form the allowlist already admits.
+#
+# The nudge is not a guarantee, and the design says so: ALLOWS_REPEAT_BYPASS is
+# 0, so a repeat of the same command denies again, indefinitely. The designed
+# terminal state for a bounded agent that cannot run something is still to
+# REPORT it — which the first half of this string instructs.
 use constant DENY_REASON =>
     'This Bash command is outside the agent-scope allowlist for this subagent. '
   . 'This is a configured restriction, not a malfunction: report the check you '
   . 'could not perform and the capability it needed, and do not substitute a '
-  . 'read you did not do. An operator can review the effective allowlist by '
-  . 'running the tool-check diagnostic with --check.';
+  . 'read you did not do. If you were invoking a CwF helper, it is admitted '
+  . 'only by its repo-relative path from the project root — for example '
+  . '.cwf/scripts/command-helpers/cwf-markdown-reader sections FILE — and '
+  . 'never by a bare name or an absolute path. An operator can review the '
+  . 'effective allowlist by running the tool-check diagnostic with --check.';
 
 # A pre-filter refusal is DENY-ON-MATCH logic inside an allow-on-match plugin,
 # which is exactly the confusion a shared reason would create: DENY_REASON tells

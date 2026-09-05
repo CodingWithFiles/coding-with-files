@@ -111,9 +111,27 @@ convert it to a **partial read** only when all four hold:
    large. Convert where a small named fraction of a big file replaces a whole-file read;
    be sceptical where the fetch count climbs.
 
-**Obtaining sizes**: `wc -l` on the target, and `cwf-markdown-reader sections <file>` to
-see the headings and their line offsets. Both are cheap; neither reads the body. The
+**Obtaining sizes**:
+
+```
+wc -l FILE
+.cwf/scripts/command-helpers/cwf-markdown-reader sections FILE
+```
+
+— a line count, and the headings with their line offsets. Both are cheap; neither reads the
+body. **`FILE`, not `<file>`**: the angle brackets are shell redirection, so a bounded
+agent copying a `<file>` placeholder has its call refused by the composition pre-filter
+before any permit is consulted. The placeholder convention is not cosmetic here. The
 invocation count you can read straight off the instruction you are writing.
+
+**The helper is named by its repo-relative path, and that is the only form written
+anywhere.** A bare `cwf-markdown-reader` resolves through `$PATH`, so an instruction that
+gives one asks a bounded agent to run a command no permit can safely admit — a bare-name
+permit would admit any executable of that name. The repo-relative form is runnable because
+a subagent inherits the launcher's cwd and that cwd is the working-tree root; the guarantee
+is stated once, in
+[Launch subagents from the project root](shell-hygiene.md#launch-subagents-from-the-project-root),
+and is not restated here.
 
 **Citing the section**: write the citation in the section-citation form —
 
@@ -148,6 +166,11 @@ Use the built-in instead:
 | `find … -exec cat {} \;` for a handful of files | Read once per file (batch parallel calls if multiple) |
 | `for f in $(grep -l …); do …; done` | Grep first, then Read the matching paths |
 | `head -n N file` / `tail -n N file` | Read with `offset` / `limit` |
+
+The right-hand cells name **subcommands**, not command lines — nothing there is
+complete enough to copy and run, which is why they keep the bare name while every
+invocation in this document carries the helper's repo-relative path. The
+inconsistency is deliberate, not a site the canonicalisation missed.
 
 ## Why
 

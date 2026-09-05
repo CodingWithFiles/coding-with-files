@@ -2,6 +2,360 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 270: admit reviewer git history and composed reads
+
+### Status: Complete (2026-09-05)
+### Impact: Task 256's live trace made **14 Bash calls from a bounded reviewer, 0 permitted**, and none of the 14 was a command a reviewer had no business running. This task closes both halves the backlog entry bound together — the instructed commands whose *form* defeats a permit, and the change history for which no tool substitutes. The answer to the width miss was **not** to widen: the absolute helper path is refused, and the refusal is made self-correcting instead, which allow-on-match semantics force into `DENY_REASON` rather than any permit's `guidance`. History is served by supply rather than admission: `plan-round-resolve` derives the committed history of the source paths a plan itself cites, under three bounds and nine declared dispositions. 50 files changed (+5723/−75); suite 1895 → 1916 tests across 103 files; `validate` OK. Estimated 2–3 days, took 1.
+
+### What shipped
+- **`AgentScope.pm`**: `DENY_REASON` names the canonical repo-relative invocation form.
+  **No permit changed** — `DEFAULT_RULES` is byte-identical to the baseline, which is why
+  the create-once user-global seed channel needs no migration this time.
+- **`plan-round-resolve`** (+438 lines): `{plan_source_paths}` and
+  `{plan_source_history[<path>]}`, derived from the plan's own backtick citations —
+  never chosen by a model — with `MAX_SOURCE_PATHS`, `MAX_SOURCE_COMMITS` and
+  `SOURCE_AGGREGATE_BYTES`, a per-path budget share, and nine dispositions covering
+  refusal, untracked, deleted, shallow, cap, bound and capture failure.
+- **`CWF::MarkdownParser`**: `extract_path_tokens` lifted in from `plan-mechanical-check`,
+  which now imports it; asserted behaviour-preserving over 4 keep and 11 drop vectors.
+- **Corpus**: one canonical fenced invocation form per command in
+  `subagent-tool-selection.md` and `cwf-agent-shared-rules.md`; `plan-review.md` step `0f`
+  extended; `glossary.md` gains *plan source history*; five plan-reviewer definitions
+  declare the two new inputs, byte-identically.
+- **Tests**: `t/agent-scope-lint.t` 637 → ~1200 lines; `t/plan-round-resolve.t` +12
+  subtests (50); `t/plan-mechanical-check.t` +TC-40.
+- **`script-hashes.json`**: entries refreshed, one added — `tool-check-rules-doc` at
+  `0400`, a file shipped since Task 256 but never recorded.
+
+### The new check earned its keep on first run
+The corpus↔permit agreement is checked **in both directions and per occurrence**, through
+the plugin's own decision path. It found four defects no existing test could see. The
+canonical form the docs instructed used `<file>`, which is shell redirection — refused by
+the composition pre-filter before any permit is consulted, CwF's own control refusing
+CwF's own instruction. The other three were permits instructed nowhere. **All four were
+fixed on the corpus side; no permit was widened**, and the failure diagnostic says so,
+because widening an allowlist to satisfy a corpus check lets the loosest instruction in
+the tree set permit width.
+
+Per-occurrence rather than per-file is load-bearing: a per-file check would have been
+satisfied by the good copy of a form sitting next to the bad one in the same document.
+
+### The finding that outranked both correctness defects
+`cwf-implementation-exec/SKILL.md` and `cwf-testing-exec/SKILL.md` — the instructions the
+review phase was executing as it ran — still instructed the banned forms, and the new
+check structurally could not read them, because **no `.claude/skills/**/SKILL.md` is
+hash-recorded** and the corpus is derived from the manifest. Those files ship;
+`install.bash` lays `.claude/skills` down as `.cwf-skills` and symlinks it back. Fixed by
+hand, filed **High**, and the check now prints its own blind spot in `diag` output.
+
+### Two instrument defects, both found by the changeset round, both the author's
+The stale-seed check's comment listed *tightening a permit* among the security-preserving
+edits while the code hard-failed on any differing regex and its diagnostic prescribed
+restoring the wider shipped pattern — the alarm-that-cannot-be-cleared the rationale
+exists to prevent, arriving by a route the rationale did not check. Replaced with a
+**behavioural** discriminator: run the shipped `examples` through the layer's own pattern;
+still admits them all ⇒ stale or widening, fail; admits fewer ⇒ demonstrably narrowed,
+report. And TC-50 asserted index size and mtime, both of which survive a genuine refresh
+in a sub-second window — a test that could not fail for its own condition, in a file whose
+neighbouring subtest exists solely because a green check with an unreachable red path is
+not evidence. Now an inode assertion with a positive control.
+
+### Fixed out of scope, found by this task's own tests
+`plan-round-resolve` called `File::Path` with no `error` slot, so an unwritable scratch
+leaf killed the helper at exit 13 with no dispositions — stripping five reviewers of every
+input. The degrade paths below it were already written and simply unreachable.
+
+### Recorded as open rather than closed
+The plugin, agent definitions and skills all load at session start, so the producing
+session cannot confirm that a denied reviewer **receives** the amended reason or that a
+reviewer **reads** a supplied history artefact. Both halves are asserted through
+`verdict()` and by declaration; the live half is carried as a **gate on the merge**, not
+folded into a pass. TC-9 is likewise a recorded deviation: a document that instructs a
+form and also excludes every occurrence of it still passes, because closing that needs the
+file-level instruct-versus-mention judgement D7 refused. Exclusions are counted and
+reported.
+
+### BACKLOG items completed
+- *agent-scope denies reviewers two commands they are instructed to run, and git history
+  with no substitute* (Very High) — retired below.
+
+### New BACKLOG items
+Five: shipped `SKILL.md` files outside every hash-derived corpus check (**High**); a
+seed-rule change never reaching an already-seeded operator (**High**);
+`security-review-changeset` capturing git with none of the hardening the other two call
+sites apply (**High**); the reviewer input block copied verbatim into five agent
+definitions (Medium); the markdown-scrape guard refusing the plan-review report copy the
+procedure requires (Medium).
+
+### Retired Backlog Items
+#### agent-scope denies reviewers two commands they are instructed to run, and git history with no substitute
+
+Task 256 armed `agent-scope` and then watched it against a live bounded reviewer
+for the first time. **The gap is now quantified**, which supersedes the "quantify
+it" framing this entry originally carried.
+
+One `cwf-plan-reviewer-robustness` run made **14 Bash calls; 0 were permitted**.
+Classified by *intent* — should a bounded reviewer have been able to do this? —
+rather than by conformance to the shipped exclusion list:
+
+| Count | Family | Verdict |
+|---|---|---|
+| 9 | `grep -n` / `grep -rn` / `ls \| grep` | Correctly denied — the `Grep` tool covers all nine completely |
+| 1 | `sed -n '560,600p' FILE` | Correctly denied — the `Read` tool covers it, and a house rule already forbids `sed` line-ranges |
+| 2 | `wc -l`, `cwf-markdown-reader sections` | **False negative — issue A** (only the second reached the allowlist; see the re-measurement below) |
+| 2 | `git diff`, `git log` | **False negative — issue B** (both refused at the composition pre-filter, not by the allowlist) |
+
+**Zero of the 14 were commands a reviewer had no business running.** The reviewer
+was not misbehaving; every command had a legitimate review purpose. Ten of them
+had a tool substitute and four did not.
+
+**Re-measured through the plugin's own `verdict()` (Task 257) — which gate refused
+each one changes what this task must build.** `verdict()` runs the shell-composition
+pre-filter *before* any permit is consulted (`AgentScope.pm:711-721`), and **12 of
+the 14 never reached the allowlist**: they carry `cd … &&`, `; echo`, `| head` or
+`sleep 1 && git …`. The deny reason is explicit that *"no allowlist entry can admit
+a composed one"*, so **no widening in Issue A or Issue B fixes any of those twelve.**
+Only two commands reached the rule loop — the `cwf-markdown-reader sections`
+absolute-path call (issue A.1, the one demonstrated width miss) and the `sed -n`
+call, whose `;` sits inside a single-quoted span and which is correctly denied.
+
+Two consequences for the design:
+
+- **A.2 (`cd <dir> && wc -l *.md`) is not a `wc` width question at all.** `wc-lines`
+  already admits `wc -l *.md`; only the `cd &&` defeats it, at the pre-filter. This
+  reinforces the ruling already recorded below — fix the instruction, not the
+  pattern.
+- **Issue B's permit would not have admitted calls 5 and 7 either.** Both are
+  compounds (`sleep 1 && git diff …; echo ---; sleep 1 && git log …` and
+  `git diff … | head -80`). A `git diff <rev-range> <path>` permit is still the
+  right capability question, but it must be paired with an answer for composition
+  or it will ship and change nothing on this evidence.
+
+Evidence and the re-measurement are at
+`implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/evidence/`.
+
+Both issues below are to be addressed **in one task**.
+
+## Issue A — the permit exists, the command's form does not match it
+
+Two denials where the capability is already permitted and the *shape* defeated it:
+
+1. **`cwf-markdown-reader sections <ABSOLUTE path>`** — the single most-instructed
+   reviewer command, denied only because it was invoked by absolute path. This is
+   the residual stated at `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm:211-214`:
+   *"the repo-relative helper path matches only because shell-hygiene.md § 'Launch
+   subagents from the project root' guarantees the cwd. The same helper invoked by
+   absolute path does not match."* Documented as a consequence, and it materialised
+   on the first live run.
+
+2. **`cd <dir> && wc -l *.md`** — the `wc-lines` permit exists for exactly this
+   ("the instructed way to size a target before reading part of it"). The reviewer
+   did the instructed thing and the **`cd … &&` compound** refused it. **The glob
+   is not part of the problem**: `shell_composition()` tests `[\n\r]` and
+   ``index(";|&<>()$`", $ch)`` (`.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm:167,186-187`)
+   — `*` is in neither set — and `wc-lines`' `ARGS` token class admits `*.md`, so
+   **`wc -l *.md` passes both gates today**. Written un-composed it is already
+   permitted; do not spend design effort on the glob.
+
+**Owner ruling: reviewers should be allowed to use `wc`.** That settles the
+capability. It leaves two design questions the task must answer explicitly:
+
+- **How wide is the `wc` permit?** Currently `wc -l ARGS`. Widening to the other
+  read-only counts (`-w`, `-c`, `-m`, and bare `wc`) is cheap and stays read-only,
+  but note `ARG` refuses a leading `-` structurally (`:272`), so **every flag has
+  to be spelled into the pattern**; there is no "allow any flag" that does not also
+  re-admit an arbitrary option space.
+- **`cd X && …` is NOT a `wc` question, and it is not an anchoring question
+  either.** It is refused by the **shell-composition pre-filter**, which runs
+  *before* the allowlist is consulted at all — gate 5 versus gate 7 at
+  `.cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm:711-721`. **No permit can be written
+  that admits a composed command**, so no amount of pattern work touches it. This
+  is a stated property of the design, not an instrument-dependent discovery: see
+  `.cwf/docs/conventions/subagent-tool-selection.md:69-76` and
+  `.cwf/docs/glossary.md` § "bounded agent". Do not settle it inside a `wc`
+  widening. The only cheap answer is to fix the *instruction* — reviewers are
+  already told to launch from the project root, so `cd` should be unnecessary.
+  (An earlier version of this bullet said "anchoring is the control that currently
+  excludes them". That was the mis-attribution Task 257 exists to correct, and it
+  survived into the entry that briefs the fix.)
+- **The absolute-path form** is a genuine pattern question, and there are **two**
+  unmatched instructed shapes, not one. `mdr-sections` requires a repo-relative
+  path; the live run used an **absolute** path
+  (`.claude/agents/cwf-plan-reviewer-improvements.md:35` is the only instruction
+  giving the repo-relative form). But the shipped instruction corpus mostly says
+  `cwf-markdown-reader sections <file>` by **bare name** —
+  `.cwf/docs/conventions/subagent-tool-selection.md:114,147` and
+  `.cwf/docs/skills/cwf-agent-shared-rules.md:76`. Since the permitted set is
+  defined as mirroring the commands CwF's own instructions tell bounded subagents
+  to run, both forms are in scope. Permit them in the pattern, or rely on the cwd
+  guarantee and make the guarantee real — noting it demonstrably did not hold for
+  this run.
+
+## Issue B — a legitimate, unsubstitutable need collides with a real safety objection
+
+Calls 5 and 7 were `git diff --stat <range> -- <paths>` and
+`git diff <range> -- <hook>`. The reviewer needed to know **what the release
+changed in the read path**, and that is how it produced its most valuable finding:
+that user-global layer discovery and `ACTIVATION_DEFAULT => 'enforce'` both predate
+the release, so the rollout plan's "revert leaves the host inert-safe" was wrong.
+
+**There is no tool substitute.** `Read`, `Grep` and `Glob` show the current tree.
+None shows a change. A reviewer without history reviews the state, not the delta.
+
+### The stated exclusion reason is false, and structurally so
+`AgentScope.pm:231-233`:
+
+> `git diff`, `security-review-changeset` — no bounded agent invokes either. The
+> orchestrator builds the changeset and hands over a path.
+
+That premise describes **changeset** reviewers. Of the reviewer types that actually
+hold `Bash`, **four of five are plan reviewers** (`improvements`, `misalignment`,
+`robustness`, `security`); only `cwf-security-reviewer-changeset` is the class the
+premise describes. A plan reviewer is handed a file path and no changeset at all.
+The exclusion was derived from one reviewer class and applied to every bounded
+agent.
+
+### And the safety objection is weaker than it looks
+The `git log` / `git show` exclusion rests on `--output=<file>` (writes) and
+`--ext-diff` (execs) being **options rather than shell constructs**, so neither the
+anchoring nor the pre-filter catches them (`:226-230`).
+
+But `ARG` refuses a leading `-` structurally, and the comment at `:262-266` says
+so in terms: *"The same reasoning is applied correctly two entries below for
+`git log`: `--output=<file>` and `--ext-diff` are OPTIONS … It has to be refused
+here, in the pattern, or not at all."* **It already is refused there.** A permit of
+shape `git diff ARGS` cannot carry any option at all.
+
+So a candidate design exists: `git diff <rev-range> <path>…` under the existing
+no-leading-dash class is option-free by construction. Two residuals to settle
+before adopting it, **neither yet verified — verify, do not assume**:
+
+- The `--` pathspec separator is itself refused by `ARG`, so the disambiguating
+  form is unavailable. Usability limit, not a safety one, but it changes what a
+  reviewer can express.
+- **Git can be steered to exec by repository configuration** rather than by the
+  command line — `diff.external` / `GIT_EXTERNAL_DIFF` and pager settings are the
+  suspected vectors. If that holds, an option-free `git diff` is still only as
+  safe as the config of the repo being reviewed, which is exactly the thing a
+  hostile clone controls. **This needs testing before any permit is added**; a
+  three-line experiment beats reasoning about it.
+
+### Alternative shapes worth weighing against a direct permit
+- A **CwF-owned helper** (`cwf-history` or similar) that shells `git` with fixed,
+  audited arguments and no pass-through. Moves the surface into a file already
+  under `script-hashes.json`, and sidesteps the config-exec question only if it
+  also pins the relevant config.
+- **Supplying the diff in the prompt** instead of granting the capability. This is
+  the companion entry on plan-reviewer inputs. It addresses *plan-file* diffs and
+  would **not** have covered this run, which needed history over `.cwf/lib` source
+  — the two are complementary, not substitutes.
+
+  **Sequence them: do the companion entry first, then re-measure this one.** The
+  division is intrinsic versus incidental. A plan reviewer's need for plan history
+  is intrinsic — universal, predictable, and closable by an input. Its need for
+  source history is incidental: real, but nobody can know in advance which source
+  files a plan's claims will turn on, so it cannot be pre-supplied. Once the
+  intrinsic half is supplied, the residual need here collapses to the incidental
+  source case alone, and that may be rare enough to serve **on request** — a
+  reviewer asks the orchestrator for history over a named path — rather than by a
+  standing permit. A request route keeps `git` out of the permitted set entirely
+  and sidesteps both residuals above. Weigh it before designing a permit.
+
+## Re-measured after Task 269 — what the plan-diff inputs removed, and what survives
+
+Task 269 shipped the companion entry's intrinsic half: `plan-round-resolve` hands
+every plan reviewer its own previous round's report and the plan file's change
+since that round, as inputs. Sequencing was as this entry required — companion
+first, then re-measure. **The residual is large, and this entry is not closed.**
+
+Re-classifying the same 14 calls against what those inputs now supply:
+
+| Count | Family | After Task 269 |
+|---|---|---|
+| 9 | `grep` | Unchanged — correctly denied, the `Grep` tool covers them |
+| 1 | `sed -n` line range | Unchanged — correctly denied |
+| 2 | `wc -l`, `cwf-markdown-reader sections` | Unchanged — issue A stands |
+| 2 | `git diff`, `git log` | **Unchanged — and this is the point worth stating plainly** |
+
+**Zero of the 14 are removed.** Calls 5 and 7 asked for history over `.cwf/lib`
+source, not over a plan file, and Task 269 supplies plan history only. The division
+this entry drew — intrinsic versus incidental — holds exactly: the intrinsic half is
+now closed by construction and never appears as a Bash call again, while the
+incidental half is untouched. Twelve of the fourteen were refused at the
+shell-composition pre-filter before any permit was consulted, so no widening in
+Issue A or Issue B reaches them either.
+
+What has changed is the **shape of the remaining need**. A plan reviewer no longer
+has any reason to reach for `git` over its own plan file, so a `git diff` permit
+would now serve only the incidental source case — which strengthens the
+request-route alternative above (a reviewer asks the orchestrator for history over a
+named path) against a standing permit.
+
+### The config-exec question is answered — measured, not reasoned
+Issue B says a `git diff` permit "needs testing before any permit is added" because
+git can be steered to exec by repository configuration. Task 269 ran that test. The
+findings, which this entry should treat as settled input:
+
+- **The keys that can execute a program** on these paths are `diff.external`,
+  `GIT_EXTERNAL_DIFF`, `diff.<d>.command`, `diff.<d>.textconv`, `filter.<f>.clean`,
+  `filter.<f>.smudge` and `core.fsmonitor`. Each is *bound to a path* by a
+  `.gitattributes` entry or applies repo-wide, and each is *named* in `.git/config`,
+  `~/.gitconfig`, `/etc/gitconfig` or `GIT_CONFIG_COUNT`/`_KEY`/`_VALUE`.
+- **`diff.external` is not the vector that matters.** A `.gitattributes`
+  `*.md diff=<d>` with `diff.<d>.command` executes with `diff.external` unset, and
+  its stdout *becomes* the diff. `diff.<d>.textconv` survives `--no-ext-diff` and
+  rewrites content silently, exit 1, no error.
+- **`filter.<f>.clean` beats every flag**, and it is the one that matters most: it
+  is applied to the working-tree side before comparison. Measured twice — a
+  rewriting filter produced `-beta/+BETA-REWRITTEN` for a line never touched on
+  disk; a normalising filter made a genuinely changed file vanish from
+  `--name-only`, contribute nothing to `--numstat` and read as clean under
+  `--quiet`, while the file on disk contained `EXFILTRATE-SECRETS`. **Silence in
+  the direction that reads clean.**
+- **`--no-index` is not the escape, and the cwd is load-bearing.** Three conditions
+  must hold together and no two suffice: the bytes live outside any repository,
+  `--no-index`, and `GIT_ATTR_NOSYSTEM=1` with `-c core.attributesFile=/dev/null`.
+  A global `core.attributesFile` binds even from outside the repo.
+- Two measured non-holes, recorded so nobody spends the time again: an inherited
+  `GIT_DIR` does **not** re-arm the filter, and a `.gitattributes` dropped into an
+  off-repo scratch directory does **not** bind.
+- `-c diff.external=` is **fatal on a clean host** — git treats the empty string as
+  a configured external diff and tries to exec it (exit 128). Do not prescribe it.
+- Also measured: `git cat-file blob` applies neither smudge nor textconv, and
+  `git hash-object` applies both clean filters and `text` conversion unless given
+  `--no-filters`.
+
+**The consequence for a permit.** An option-free `git diff ARGS` is *not* safe
+against a hostile clone: the exec routes above need no command-line option at all,
+and `filter.<f>.clean` cannot be closed by any flag. A permit would therefore have
+to be paired with an environment the permit itself controls — which is the
+CwF-owned-helper shape, not a pattern widening. `.cwf/scripts/command-helpers/plan-round-resolve`
+is a worked example of what that costs.
+
+Evidence: Task 269 `c-design-plan.md` D4/D5 and `t/plan-round-resolve.t`
+(the `filter.<x>.clean`, global-`core.attributesFile` and off-repo-guard cases).
+
+## Correcting the record
+
+Task 256's `h-rollout.md`, `j-retrospective.md`, its CHANGELOG entry and the first
+version of this entry all describe the set as "too narrow by an unquantified
+margin", written before this evidence existed. **The margin is exactly one of 14** —
+one demonstrated allowlist-width miss (`cwf-markdown-reader sections` by absolute
+path). Twelve of the 14 were refused at `verdict()`'s shell-composition pre-filter
+before any permit was consulted, which no widening can fix, and two of those twelve
+additionally lack a `git` permit. An earlier version of this paragraph said "4 of 14,
+in two causes"; that split came from a classifier that matched at the pattern level
+and skipped the pre-filter, attributing to allowlist width three refusals width
+cannot address. Whoever picks this up should correct those four artefacts or confirm
+they have been corrected — and should not carry the 4 forward.
+
+## Identified in
+
+Task 256 retrospective, live AC3 observation; re-scored by intent from the
+reviewer's own transcript.
+
+<!-- Note: Both issues delivered in one task per the entry constraint. Issue A closed corpus-side: the one demonstrated width miss (absolute helper path) was REFUSED admission by owner decision, and the denial made self-correcting in DENY_REASON instead. Issue B closed by supply, not by permit: plan-round-resolve derives source history from the plan own citations. Fourteen-call replay unchanged and now asserted (0 allowed, 14 denied, 12 pre-filter). -->
+
 ## Task 269: hand plan reviewers the plan diffs as an input
 
 ### Status: Complete (2026-09-05)

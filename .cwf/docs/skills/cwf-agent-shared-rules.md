@@ -22,9 +22,19 @@ the next-highest available option.
    `.cwf/scripts/command-helpers/cwf-markdown-reader` in preference to
    `cat`/`sed`/`grep` over `.md` — it parses fenced code blocks correctly,
    so `#` inside ``` ``` ``` is never mistaken for a heading.
-   Usage: `sections FILE` for the heading map, then `section "Title" FILE`
-   for the part you want; several files may be passed at once, and the
-   results are grouped per file.
+   Usage — the heading map first, then the part you want:
+
+   ```
+   .cwf/scripts/command-helpers/cwf-markdown-reader sections FILE
+   .cwf/scripts/command-helpers/cwf-markdown-reader section "Title" FILE
+   .cwf/scripts/command-helpers/cwf-markdown-reader section 'Title' FILE
+   .cwf/scripts/command-helpers/cwf-markdown-reader frontmatter FILE
+   ```
+
+   Several files may be passed at once, and the results are grouped per
+   file. **Invoke the helper by that repo-relative path, never by its bare
+   name**: a bare name resolves through `$PATH`, and if your Bash is
+   bounded the allowlist admits the pathed form only.
    **Always quote the title, even when it is a single word** — write
    `section "Goal" FILE`, never `section Goal FILE`. The helper accepts
    the unquoted form, but if your Bash is bounded the allowlist does not:
@@ -74,6 +84,10 @@ the built-in instead.
 | `sed -n 'X,Yp' file`                              | Read with `offset=X limit=Y-X+1`                         |
 | `grep -rn 'sub foo'` to find a definition / callers | LSP `goToDefinition` / `findReferences` (when a server is configured) |
 | `sed`/`grep`/`cat` over a `.md` to pull a section | `cwf-markdown-reader section` / `sections` / `frontmatter` (or `Read`/`Grep` without Bash) |
+
+Why the right-hand cells keep a bare name while every invocation in this file
+carries the helper's repo-relative path is stated once, in the rubric's own
+anti-pattern section — this table does not restate it.
 
 Full rubric: `.cwf/docs/conventions/subagent-tool-selection.md`.
 Portable, prompt-free shell idioms (heredoc/inline-script avoidance,

@@ -13,7 +13,67 @@ use utf8;
 use Exporter 'import';
 
 our @EXPORT_OK = qw(extract_field find_field_line find_field_line_lines
-                    has_section fence_map fence_unclosed);
+                    has_section fence_map fence_unclosed
+                    extract_path_tokens);
+
+# --- Path tokens -------------------------------------------------------------
+#
+# extract_path_tokens($text) -> @tokens
+#
+# Pull backtick-quoted tokens that look like repo-relative filesystem paths, in
+# document order, duplicates included. Rejects command fragments, URLs, globs,
+# pathspecs, regexes and <placeholder> tokens.
+#
+# WHY IT LIVES HERE (Task 270). It arrived as a private sub in
+# plan-mechanical-check and now has a second caller in plan-round-resolve, which
+# derives a plan's cited source paths so their committed history can be shown to
+# reviewers. The two use it for OPPOSITE ends of the same classification — the
+# gate keeps the tokens that do NOT resolve, the history mode keeps the ones that
+# do and are tracked — so a second, independently written notion of "what counts
+# as a cited path" would decide which repo bytes reach five reviewers' prompts
+# while agreeing with the gate only by coincidence. This module already owns
+# markdown scanning (Task 266 consolidated fence and section walking here for the
+# same reason), so it is where the one definition belongs.
+#
+# THE REFUSALS ARE LOAD-BEARING FOR THE SECOND CALLER, not merely tidy. Each of
+# `^[:*/]` (git pathspec magic, globs, absolute paths), `[*?\[\]]`, `[\^\$]`,
+# `[<>]`, `\s` and `://` removes a class that plan-round-resolve would otherwise
+# have to refuse itself one stage later, where a miss is a path shaped by content
+# under review reaching a `git log` argument list. The helper re-checks
+# containment and the leading `-` regardless — this is the first of two gates,
+# never the only one.
+#
+# IT DELIBERATELY DOES NOT CONSULT fence_map, which is worth saying out loud in
+# the module that calls itself the single home of the fence rule. A backtick span
+# inside a fenced example is still a citation for both callers' purposes, and
+# excluding fenced regions would drop exactly the copyable canonical forms the
+# corpus is written to contain. The consequence the second caller inherits is
+# noise, not incorrectness: a path written inside a fenced example in a plan file
+# reads as a citation and may have its history captured, bounded by that caller's
+# own path cap.
+#
+# `\A` rather than `^`, and `m{…}` rather than an escaped `/`: this is now a
+# shared gate deciding which repository bytes reach five reviewers' prompts, and
+# anchor discipline is a validation property at that boundary rather than a style
+# preference. `/m` is not in force, so the two forms are equivalent today — which
+# is the whole reason to fix it while they still are.
+sub extract_path_tokens {
+    my ($text) = @_;
+    my @tokens;
+    return @tokens unless defined $text;
+    while ($text =~ /`([^`]+)`/g) {
+        my $t = $1;
+        next unless $t =~ m{/};        # must look like a path (has a separator)
+        next if $t =~ /\s/;            # command fragments / prose
+        next if $t =~ m{://};          # URLs
+        next if $t =~ m{\A[:*/]};      # pathspecs (:!...), globs (*...), absolute
+        next if $t =~ /[*?\[\]]/;      # glob metacharacters
+        next if $t =~ /[\^\$]/;        # regex anchors
+        next if $t =~ /[<>]/;          # <placeholder> tokens
+        push @tokens, $t;
+    }
+    return @tokens;
+}
 
 # --- The fence rule ----------------------------------------------------------
 #

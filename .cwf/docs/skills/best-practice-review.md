@@ -93,6 +93,8 @@ Inputs:
 - prior_round_lens_review: {prior_round_lens_review}
 - plan_change_committed: {plan_change_committed}
 - plan_change_worktree: {plan_change_worktree}
+- plan_source_paths: {plan_source_paths}
+- plan_source_history[<path>]: {disposition}     (one line per path, or none)
 
 Follow the procedure in your agent definition.
 ```
