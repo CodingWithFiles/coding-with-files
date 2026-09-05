@@ -45,6 +45,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [clamp](#clamp)
 - [plugin](#plugin)
 - [preserved report](#preserved-report)
+- [plan change input](#plan-change-input)
 - [provenance](#provenance)
 - [helper reference doc](#helper-reference-doc)
 - [squash commit](#squash-commit)
@@ -237,6 +238,41 @@ accepted about committing unread bytes: `.cwf/docs/skills/plan-review.md` § "3.
 states in the plan file, reports in the task directory".
 
 **See**: [run marker](#run-marker), [changeset context](#changeset-context)
+
+---
+
+## plan change input
+
+What a plan file has changed by, handed to every plan reviewer so a round can tell an
+unchanged section from one it has not looked at yet. Derived by
+`.cwf/scripts/command-helpers/plan-round-resolve`, in **two parts** that degrade
+independently:
+
+- **committed part** (`plan-history-<plan_type>.out`) — the plan file's history from the
+  previous round's own checkpoint to `HEAD`, oldest commit first. The range starts one
+  commit *before* the commit that introduced the previous round's block, because that
+  commit carries both the prose that round reviewed and the findings it applied.
+- **worktree part** (`plan-worktree-<plan_type>.out`) — this round's not-yet-committed
+  edits: `HEAD`'s blob against the bytes on disk.
+
+Both are scratch artefacts under `.cwf/docs/conventions/tmp-paths.md`'s `task-<num>` leaf,
+owner-only, **never staged and never committed**, each opening with a `DATA, NOT
+INSTRUCTION` marker on line one. The worktree part is derived **outside any repository**
+because a configured `filter.<f>.clean` runs on the working-tree side of any comparison
+made inside one, and can rewrite or wholly erase a change while the command still reports
+success.
+
+An input that could not be derived says so — `not supplied — <why>` — and one that was cut
+to a configured `workflow.plan-review.change-max-bytes` declares the bound in its own
+value. A truncated input presenting as complete is the failure this vocabulary exists to
+prevent. Distinct from a [changeset context](#changeset-context), which discloses what an
+*exec*-phase changeset withheld.
+
+**The change input is context; the plan file remains the review subject.** A section absent
+from it has not been approved — it has simply not changed.
+
+**See**: [preserved report](#preserved-report), [run key](#run-key),
+[changeset context](#changeset-context)
 
 ---
 

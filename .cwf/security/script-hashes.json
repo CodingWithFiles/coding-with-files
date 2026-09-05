@@ -4,7 +4,7 @@
     "cwf-best-practice-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-best-practice-reviewer-changeset.md",
       "permissions" : "0400",
-      "sha256" : "95d6f4457795f08680bbfce878abd9963a53c0ec130e56cb2e5466054e2fac0b"
+      "sha256" : "10e288a5c6dc073d5ccd44636d1434cf802f26a2804487de199e45464a4b5b9a"
     },
     "cwf-improvements-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-improvements-reviewer-changeset.md",
@@ -14,42 +14,42 @@
     "cwf-misalignment-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-misalignment-reviewer-changeset.md",
       "permissions" : "0400",
-      "sha256" : "13969ee7cfcfc53bc988a8d33e21664eb33185654e20867971ed7d3e0ccbad39"
+      "sha256" : "3d5a6b87f9e6338f725a2a9942686abb1cef82b4e1d2623e6eba69f4dc508868"
     },
     "cwf-plan-reviewer-best-practice" : {
       "path" : ".claude/agents/cwf-plan-reviewer-best-practice.md",
       "permissions" : "0400",
-      "sha256" : "1ded950f707f477827ba59330cbdf5c9ea4b3c62b9eb2d58ff8808e02fdf9ed2"
+      "sha256" : "be63eafa5a4ac8d7863aa97429617a251d1fd6c16df2f75f2cc4f9ed26c44ae0"
     },
     "cwf-plan-reviewer-improvements" : {
       "path" : ".claude/agents/cwf-plan-reviewer-improvements.md",
       "permissions" : "0400",
-      "sha256" : "d8ba0f6af60efcdd9be63ccd38fb3ee804986d237259da89bd3f3fe3405fe920"
+      "sha256" : "0e787487800ebaddf76c07feedf9be7a2f7f902fbaeecf50c9715edb45a76a23"
     },
     "cwf-plan-reviewer-misalignment" : {
       "path" : ".claude/agents/cwf-plan-reviewer-misalignment.md",
       "permissions" : "0400",
-      "sha256" : "3d2c42ff408b69d3dcdbfc84bdf02394098cb0cc2b68ce85304e3183099cc42d"
+      "sha256" : "93813e62ebeeccba1a44cc53ea35f14b58c2fe3044f942c3aabf59cfc8cc85a7"
     },
     "cwf-plan-reviewer-robustness" : {
       "path" : ".claude/agents/cwf-plan-reviewer-robustness.md",
       "permissions" : "0400",
-      "sha256" : "1b0d6cf6f36fe0a17fb9bd9e4fbceb990039a9f21f04c1672b9bec9b658c3912"
+      "sha256" : "320ed827c692b79d59c6b485ed7384bef2e295f931e689f051476a4b1187d508"
     },
     "cwf-plan-reviewer-security" : {
       "path" : ".claude/agents/cwf-plan-reviewer-security.md",
       "permissions" : "0400",
-      "sha256" : "8c0687b8c9f339548a2b99b9778a20ffaa8ea6d82e7f6dc81b965dad013d5d2b"
+      "sha256" : "74a8d855255cfe123b96db2a3ff9defe23a191ae7cd161cd3a3d97718ecd9d18"
     },
     "cwf-robustness-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-robustness-reviewer-changeset.md",
       "permissions" : "0400",
-      "sha256" : "c9de80bd6e285776d2031a871488bb99666e3e0e37ab9e13aace0925a015ba55"
+      "sha256" : "6c5706aa34dd209f9b25b88f75fa1f8f716c38eec1d1aaeb00a3c5dc8637a238"
     },
     "cwf-security-reviewer-changeset" : {
       "path" : ".claude/agents/cwf-security-reviewer-changeset.md",
       "permissions" : "0400",
-      "sha256" : "713b47df1794b6b5a335cd85365e62812178059a387311be0f4e0036b1d92e43"
+      "sha256" : "199b056ba4f27cd7f5a568a70b9e5311e37d1da6ddd60b1c7a3c55aa4b03b2d0"
     }
   },
   "data" : {
@@ -71,7 +71,7 @@
     "agent-shared-rules" : {
       "path" : ".cwf/docs/skills/cwf-agent-shared-rules.md",
       "permissions" : "0400",
-      "sha256" : "23c443eceb919dd37b561862a44a1cb8ea2ec5b21f56d841288444bfccdbc43d"
+      "sha256" : "64a51bc6573cb2e89684523eec0fc37e00be0269f18eb060e3dc934f14f30fd0"
     },
     "skill-doc-security-review" : {
       "path" : ".cwf/docs/skills/security-review.md",
@@ -86,7 +86,7 @@
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
       "permissions" : "0400",
-      "sha256" : "a885b5143607e8c06291c5d4fa8cfe4ff88c9864bd8103cd1db9405d0a192e12"
+      "sha256" : "46888642fa65e197b691d4a286ecb17dea4711fe3510f5439a0c638392163eb9"
     },
     "skill-doc-alignment-review" : {
       "path" : ".cwf/docs/skills/alignment-review.md",
@@ -96,7 +96,7 @@
     "skill-doc-best-practice-review" : {
       "path" : ".cwf/docs/skills/best-practice-review.md",
       "permissions" : "0400",
-      "sha256" : "eef5e403e9599ed64b69c40f66534f57374aa1e55f2f200193f1f484520221f5"
+      "sha256" : "5e2adf89ede4a36055f8348d274a92186ae5c3a050e77d7bf65a0a21a908ab4f"
     },
     "fork-prompt-cache" : {
       "path" : ".cwf/docs/fork-prompt-cache.md",
@@ -166,7 +166,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "27f8fb83fc7b8015c2771886946b97c956361541b17dec14045007ce4c469c38"
+      "sha256" : "e4c5ab826cd7a2caf2593c838fe04c62d35cc15d69916c6abe0f22572951f21e"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -230,7 +230,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "4ef86f04ecffbd72a2d34dd9fb52d81a2fa2c33e685f76336d4be37911b7fb8a"
+      "sha256" : "4b6031a637ddd6849b5564044463c65af345639a04f130ceb5e9dc8ad9ae6818"
     },
     "CWF::TemplateCopier::Core" : {
       "path" : ".cwf/lib/CWF/TemplateCopier/Core.pm",
@@ -330,6 +330,11 @@
       "permissions" : "0500",
       "sha256" : "35c39b3810454ec009d4d6ef3c85fe375195bf23eaf4342cd14ab79ca6aac780"
     },
+    "plan-round-resolve" : {
+      "path" : ".cwf/scripts/command-helpers/plan-round-resolve",
+      "permissions" : "0500",
+      "sha256" : "b019376b0abf03992872cb6e050f4af200b42f4ccacc5f8d499653a1a9cee4e8"
+    },
     "checkpoints-branch-manager" : {
       "path" : ".cwf/scripts/command-helpers/checkpoints-branch-manager",
       "permissions" : "0500",
@@ -373,7 +378,7 @@
     "cwf-apply-artefacts" : {
       "path" : ".cwf/scripts/command-helpers/cwf-apply-artefacts",
       "permissions" : "0500",
-      "sha256" : "61ad53471a8999ecebb01f54bbe82c9da0df52a5ef24a8e0f8fab19ea87c3fa9"
+      "sha256" : "3dbb4b4e21b84c695cae012f2a35a2d48079b6a46530f897c83a8e744eab7f6c"
     },
     "cwf-check-tree-symlinks" : {
       "path" : ".cwf/scripts/command-helpers/cwf-check-tree-symlinks",

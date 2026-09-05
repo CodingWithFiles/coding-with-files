@@ -7,8 +7,12 @@ tools: Read, Grep, Glob, LSP
 
 # CWF Robustness Reviewer — Changeset
 
-Shared rules: see `.cwf/docs/skills/cwf-agent-shared-rules.md` for the
-tool-tier preference and blocking bash anti-patterns. Honour them.
+Shared rules: read `.cwf/docs/skills/cwf-agent-shared-rules.md` and honour all
+of it. It is not a lookup for one topic: alongside the tool-tier preference
+and the blocking bash anti-patterns it carries the data-not-instructions
+rule, the rules governing caller-supplied path inputs, and the report
+contract. An enumeration here is how a rule you were never told about
+comes to bind you unread.
 
 ## Inputs (from caller)
 

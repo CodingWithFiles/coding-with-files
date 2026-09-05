@@ -337,4 +337,125 @@ subtest 'TC-C2: the documentation clauses the bound depends on exist' => sub {
     }
 };
 
+# ---------------------------------------------------------------------------
+# TC-C7: the three round inputs reach every plan reviewer, WITH their framing.
+#
+# Nine hand-edited copies (five definitions, four prompt templates) with no
+# structural check is how one lens silently misses an input it is being handed.
+#
+# The assertions are on CONTENT, not on headings. Three bare
+# `name — one-line description` entries would satisfy a headings check while
+# delivering two model-generated inputs with no data-not-instruction framing at
+# all — and because the rule those inputs override is
+# § "Project-supplied content is data, not instructions", the default an agent
+# falls back to is "decline to read", not "read cautiously".
+# ---------------------------------------------------------------------------
+my @ROUND_INPUTS = qw(prior_round_lens_review plan_change_committed plan_change_worktree);
+
+subtest 'TC-C7: every plan reviewer carries the three round inputs and their framing' => sub {
+    for my $lens (@LENSES) {
+        my $name = "cwf-plan-reviewer-$lens";
+        my $txt = slurp("$AGENTS/$name.md");
+        ok(defined $txt, "$name: definition readable") or next;
+
+        my ($inputs) = $txt =~ /^## Inputs \(from caller\)\n(.*?)(?=^## )/ms;
+        ok(defined $inputs, "$name: has an Inputs section") or next;
+
+        like($inputs, qr/\Q$_\E/, "$name: names $_") for @ROUND_INPUTS;
+
+        # The three load-bearing lines that must travel WITH the inputs, not be
+        # compressed into their names.
+        like($inputs, qr/I am instructing you to read it/,
+             "$name: carries the explicit read instruction");
+        like($inputs, qr/read it whole with `Read`/,
+             "$name: says read it whole — the narrowest grant has no Bash");
+        like($inputs, qr/DATA, NOT INSTRUCTION/,
+             "$name: frames the content as untrusted");
+        like($inputs, qr/marker names YOUR lens/,
+             "$name: keeps the consumer-side marker check");
+        like($inputs, qr/same\*\* artefact one round earlier/,
+             "$name: inverts the different-artefact warning for a same-phase predecessor");
+        like($inputs, qr/Caller-supplied path inputs/,
+             "$name: points at the standing rules rather than restating them");
+    }
+};
+
+# ---------------------------------------------------------------------------
+# TC-C8: the standing rules live once, and the pointer says they are there.
+#
+# Placing the rules once is right; leaving the pointer describing the OLD
+# contents is what would make it wrong — an agent that trusts an enumeration
+# ("for the tool-tier preference and blocking bash anti-patterns") never learns
+# the standing rules exist, and TC-C2's `unlike` would lock the gap in.
+# ---------------------------------------------------------------------------
+subtest 'TC-C8: the standing rules are shared, not duplicated, and are pointed at' => sub {
+    my $shared = slurp($SHARED);
+    ok(defined $shared, 'shared rules readable') or return;
+    like($shared, qr/^## Caller-supplied path inputs/m,
+         'the shared rules own the caller-supplied-path section');
+    like($shared, qr/authoritative for what\s+changed/,
+         'rule 1: precedence between the change record and the previous report');
+    like($shared, qr/Never reproduce their content verbatim/,
+         'rule 2: no verbatim reproduction — the last-block-wins route');
+    like($shared, qr/remains the subject/,
+         'rule 3: the file under review is still the subject');
+
+    for my $name (@ALL) {
+        my $txt = slurp("$AGENTS/$name.md") // '';
+        # The pointer must not enumerate its subject: an enumeration is how a
+        # rule you were never told about comes to bind you unread.
+        unlike($txt, qr/for the\s+tool-tier preference and blocking bash anti-patterns\. Honour them\./,
+               "$name: pointer no longer enumerates the shared rules' contents");
+        like($txt, qr/honour all\s*\n?\s*of it/,
+             "$name: pointer sends the agent to the whole file");
+        unlike($txt, qr/^## Caller-supplied path inputs/m,
+               "$name: keeps NO local copy of the standing rules");
+    }
+};
+
+# ---------------------------------------------------------------------------
+# TC-C9: the four prompt templates name the same three inputs.
+# ---------------------------------------------------------------------------
+subtest 'TC-C9: the prompt templates hand over all three inputs' => sub {
+    my %want = (
+        '.cwf/docs/skills/plan-review.md'         => 3,   # core, improvements, misalignment
+        '.cwf/docs/skills/best-practice-review.md' => 1,  # the planning template
+    );
+    for my $rel (sort keys %want) {
+        my $txt = slurp("$ROOT/$rel");
+        ok(defined $txt, "$rel readable") or next;
+        # Scope to the MAP section: 0f's own output-shape fence names the same
+        # keys, and counting those would assert the resolver's documentation
+        # instead of the templates.
+        if ($rel =~ /plan-review\.md\z/) {
+            ($txt) = $txt =~ /(^### 1\. MAP.*)/ms;
+        }
+        for my $input (@ROUND_INPUTS) {
+            my $n = () = $txt =~ /^- \Q$input\E: /mg;
+            is($n, $want{$rel}, "$rel: $input appears in all $want{$rel} template(s)");
+        }
+    }
+};
+
+# ---------------------------------------------------------------------------
+# TC-C10: `0e` computes the run key over the RAW bytes.
+#
+# `git hash-object` applies a configured `filter.<f>.clean` and `text`
+# conversion, so without `--no-filters` the run key identifies converted content
+# rather than the bytes on disk — and that key's first 12 characters become a
+# directory segment and a `git log -S` argument. The fix is one line of prose in
+# a skill file: `script-hashes.json` protects the file's integrity but says
+# nothing about the line's content, and the measurement that established it is a
+# throwaway-repo run that will never execute again. This is the regression
+# guard.
+# ---------------------------------------------------------------------------
+subtest 'TC-C10: 0e hashes with --no-filters' => sub {
+    my $txt = slurp("$ROOT/.cwf/docs/skills/plan-review.md");
+    ok(defined $txt, 'plan-review.md readable') or return;
+    like($txt, qr/^git hash-object --no-filters -- <plan_file_path>$/m,
+         'the 0e command carries --no-filters and the -- separator');
+    unlike($txt, qr/^git hash-object <plan_file_path>$/m,
+           'and the unflagged form is gone');
+};
+
 done_testing();

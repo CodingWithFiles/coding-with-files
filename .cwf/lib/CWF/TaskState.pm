@@ -25,6 +25,8 @@ our @EXPORT_OK = qw(
     anchor_set
     reviewers_launched_get
     reviewers_launched_set
+    plan_review_header_get
+    plan_review_states_get
     review_complete
     review_round_state
     closure_refusal
@@ -672,6 +674,73 @@ sub reviewers_launched_get {
     return ([], '<empty>') unless @canon;
 
     return (\@canon, undef);
+}
+
+=head2 plan_review_header_get($content)
+
+Returns C<($found_block, $run_key)> for the B<last> C<## Plan Review> block in
+C<$content>. C<$found_block> is 1 when a block exists at all; C<$run_key> is the
+value of its C<Run key:> line, or C<undef> when that line is absent or empty.
+
+B<The two are returned separately because they mean different things.> No block
+means this is the first round on the file; a block whose run key cannot be read
+means a round happened and its identifier is unusable. Collapsing them into one
+C<undef> would make a broken record indistinguishable from a first round, and the
+first round is the benign one.
+
+B<Backticks are stripped.> C<plan-review.md> writes C<< Run key: `<key>` >>, so an
+accessor returning the raw line remainder fails every hex bound a caller applies —
+every real round would degrade while synthetic un-backticked fixtures passed.
+
+B<Takes content, not a path.> Its caller reads C<HEAD>'s copy of the plan file,
+which never exists on disk. C<Plan revision reviewed:> is deliberately not
+returned: nothing in C<.cwf/> or C<t/> reads it.
+
+=cut
+
+sub plan_review_header_get {
+    my ($content) = @_;
+    return (0, undef) unless defined $content && length $content;
+
+    my @lines = split /^/, $content;
+    my $fence = scalar fence_map(\@lines);
+    my ($from, $to) = _last_plan_review_range(\@lines, $fence);
+    return (0, undef) unless defined $from;
+
+    for my $i ($from .. $to) {
+        next if $fence->[$i];
+        chomp(my $t = $lines[$i]);
+        next unless $t =~ /^Run key:\s*(.+?)\s*$/;
+        my $key = $1;
+        $key =~ s/\A`\s*//;
+        $key =~ s/\s*`\z//;
+        return (1, length $key ? $key : undef);
+    }
+    return (1, undef);
+}
+
+=head2 plan_review_states_get($content)
+
+Returns a hashref mapping canonical lens heading to
+C<< { state => $token, report => $path_or_undef } >> for the B<last>
+C<## Plan Review> block in C<$content>, or C<{}> when C<$content> carries no such
+block.
+
+A thin content-taking wrapper over C<_collect_review_states>, whose signature and
+callers are untouched. It returns C<{}> for the C<exec> shape as well: a caller
+asking for a plan block's states must not be handed a changeset record's, which
+would let an exec phase's lens states decide a plan phase's dispositions.
+
+=cut
+
+sub plan_review_states_get {
+    my ($content) = @_;
+    return {} unless defined $content && length $content;
+
+    my @lines = split /^/, $content;
+    my ($shape, $states) = _collect_review_states(\@lines);
+    return {} unless defined $shape && $shape eq 'plan';
+    return $states;
 }
 
 =head2 reviewers_launched_set($file_path, \@names)
@@ -1699,6 +1768,35 @@ sub _has_deferred_code_review {
     return 0;
 }
 
+# Returns ($from, $to) — the line range of the LAST `## Plan Review` block,
+# starting AFTER its own heading and bounded at the next top-level heading so a
+# later `## Status` section cannot contribute to it. The empty list when the
+# file carries no such block; a caller distinguishes the two by list length.
+#
+# $fence is passed IN rather than recomputed: both callers already hold the
+# whole-file map, and a second walk here is how the block bounds and the section
+# scan come to disagree about what is inside a fence.
+sub _last_plan_review_range {
+    my ($lines, $fence) = @_;
+
+    my $last_plan_block;
+    for my $i (0 .. $#$lines) {
+        next if $fence->[$i];
+        chomp(my $t = $lines->[$i]);
+        $last_plan_block = $i if $t =~ /^## Plan Review\b/;
+    }
+    return () unless defined $last_plan_block;
+
+    my $from = $last_plan_block + 1;
+    my $to   = $#$lines;
+    for my $i ($from .. $#$lines) {
+        next if $fence->[$i];
+        chomp(my $t = $lines->[$i]);
+        if ($t =~ /^## /) { $to = $i - 1; last }
+    }
+    return ($from, $to);
+}
+
 # Returns ($shape, \%states) where $shape is 'plan', 'exec', or undef (no review
 # record at all) and %states maps a canonical lens name to
 # { state => $token, report => $repo_relative_path_or_undef }.
@@ -1724,25 +1822,11 @@ sub _collect_review_states {
     # result.
     my $fence = scalar fence_map($lines);
 
-    my $last_plan_block;
-    for my $i (0 .. $#$lines) {
-        next if $fence->[$i];
-        chomp(my $t = $lines->[$i]);
-        $last_plan_block = $i if $t =~ /^## Plan Review\b/;
-    }
-
     my ($shape, $from, $to);
-    if (defined $last_plan_block) {
+    if (my ($block_from, $block_to) = _last_plan_review_range($lines, $fence)) {
         $shape = 'plan';
-        $from  = $last_plan_block + 1;
-        $to    = $#$lines;
-        # Bound the block at the next top-level heading so a later `## Status`
-        # section cannot contribute states.
-        for my $i ($from .. $#$lines) {
-            next if $fence->[$i];
-            chomp(my $t = $lines->[$i]);
-            if ($t =~ /^## /) { $to = $i - 1; last }
-        }
+        $from  = $block_from;
+        $to    = $block_to;
     }
     else {
         $shape = 'exec';
