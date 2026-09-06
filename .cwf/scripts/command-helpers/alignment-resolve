@@ -110,7 +110,11 @@ my $GLOB_COUNT_CAP = 20;              # globs per entry
 my $SECTION_RE = qr/^##\s+Index Entry\s*$/i;
 sub key_re { my ($k) = @_; return qr/^\s*(?:[-*]\s+)?\*\*\Q$k\E\*\*:\s*(.+?)\s*$/i }
 
-# The four source globs, applied identically under each root.
+# The four sources, applied identically under each root. A HARDCODED LITERAL
+# LIST, and expand_source only understands the two shapes in it: a `*.md` leaf
+# (every markdown file directly inside a fixed subdirectory) and a literal
+# filename. Adding a third shape means teaching expand_source, which is the
+# point — there is no general pattern language here to be surprised by.
 my @SOURCE_GLOBS = ('conventions/*.md', 'abstractions/*.md',
                     'system-metaphors/*.md', 'glossary.md');
 
@@ -192,8 +196,10 @@ my @ROOTS = (
 my @sources;
 for my $r (@ROOTS) {
     for my $g (@SOURCE_GLOBS) {
+        my ($sub, $leaf) = $g =~ m{\A(?:(.*)/)?([^/]+)\z};
+        my $dir = defined $sub ? "$r->{dir}/$sub" : $r->{dir};
         # Parenthesised: `sort NAME(...)` would parse NAME as a comparator.
-        for my $path (sort(glob_quoted("$r->{dir}/$g"))) {
+        for my $path (sort(expand_source($dir, $leaf))) {
             push @sources, { path => $path, provenance => $r->{provenance} };
         }
     }
@@ -320,21 +326,39 @@ exit 0;
 # Subroutines
 # ===========================================================================
 
-# glob() splits on whitespace and honours shell metacharacters, so a directory
-# name containing a space would silently fragment into wrong patterns. Only the
-# ROOT portion is attacker-adjacent (it comes from config), so quote it and
-# leave the fixed trailing pattern to expand.
-sub glob_quoted {
-    my ($pattern) = @_;
-    my ($dir, $leaf) = ($pattern =~ m{^(.*)/([^/]+)$});
-    return () unless defined $dir;
-    # `-e || -l`: a DANGLING symlink fails -e but must still enter the source
-    # list, so that it is reported as unresolvable rather than vanishing
-    # silently at glob time. An unexpanded pattern matches neither and is
-    # dropped here, which is what filters a no-match glob.
-    return grep { -e $_ || -l $_ } glob(quote_glob($dir) . "/$leaf");
+# Expand one @SOURCE_GLOBS entry under one root.
+#
+# THERE IS NO GLOB HERE, and that is the point. An earlier version of this task
+# kept the site globbing and defended it with a four-part invariant, a pinned
+# File::Glob flag set and a hand-rolled metacharacter escaper — roughly forty
+# lines to make one call safe, plus a permanent documented exception to a rule
+# whose value is having no exceptions. None of it was needed: @SOURCE_GLOBS holds
+# three "every *.md directly inside a fixed directory" entries and one LITERAL
+# FILENAME. No fnmatch answers those questions better than readdir does, so the
+# metacharacter class stops mattering by construction rather than by argument.
+#
+# `-e || -l`: a DANGLING symlink fails -e but must still enter the source list,
+# so that it is reported as unresolvable rather than vanishing silently.
+sub expand_source {
+    my ($dir, $leaf) = @_;
+
+    if ($leaf eq '*.md') {
+        # Not CWF::TaskPath::list_md_files: that answers "which workflow files
+        # does this TASK directory hold", and croaks on an unreadable one. Here
+        # an unreadable docs root is an ordinary "no sources under this root" —
+        # the project root is optional and routinely absent (see @ROOTS).
+        opendir(my $dh, $dir) or return ();
+        my @names = readdir($dh);
+        closedir($dh);
+        return map  { "$dir/$_" }
+               grep { my $p = "$dir/$_"; -e $p || -l $p }
+               grep { substr($_, 0, 1) ne '.' && /\.md\z/ }
+               @names;
+    }
+
+    my $path = "$dir/$leaf";                     # a literal filename
+    return (-e $path || -l $path) ? ($path) : ();
 }
-sub quote_glob { my ($s) = @_; $s =~ s/([ \t\\'"?*\[\]{}\$`~()|&;<>])/\\$1/g; return $s }
 
 # Force a filesystem-derived label onto one line. Same structural defence as
 # normalise(), but for values the resolver derives rather than reads: paths and

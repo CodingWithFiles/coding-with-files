@@ -19,9 +19,14 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
+use Carp qw(croak);
+use POSIX ();
+use File::Basename qw(basename);
 use CWF::MarkdownParser qw(extract_field);
 use CWF::TaskState qw(status_get);
-use CWF::TaskPath qw(get_parent get_depth parse_dirname version_compare);
+use CWF::TaskPath qw(get_parent get_depth parse_dirname version_compare
+                     list_task_dirs list_md_files);
+use CWF::TaskLayout ();
 
 our @EXPORT_OK = qw(validate);
 
@@ -47,14 +52,15 @@ sub _is_ancestor {
 # inline **Task**-vs-directory violations.
 sub _build_node {
     my ($path, $dir_num, $dir_name) = @_;
-    opendir my $tdh, $path or return undef;
-    my @md = sort grep { /\.md$/ && -f "$path/$_" } readdir $tdh;
-    closedir $tdh;
+    # list_md_files returns FULL PATHS, applies the -f test, and sorts by
+    # basename — so there is no re-join here, and a literal swap that kept one
+    # would open "$path/$path/x.md", where extract_field returns 'Unknown' for
+    # every field and the validator reports a clean tree it never read.
+    my @md = list_md_files($path);
 
     my ($branch, $active, $saw_status) = (undef, 0, 0);
     my @task_violations;
-    for my $md (@md) {
-        my $file = "$path/$md";
+    for my $file (@md) {
         my ($fnum, $fbranch, $fstatus) = _extract_fields($file);
         if (defined $fnum && $fnum ne $dir_num) {
             push @task_violations, _violation(
@@ -71,27 +77,63 @@ sub _build_node {
     };
 }
 
-# Recursively collect task nodes under $dir. Directory entries are sorted per
-# level (matching the prior flat `sort @task_dirs`, so a flat repo's **Task**
-# violation order is unchanged). A symlinked entry is skipped BEFORE the -d test
-# (which stat-follows), keeping traversal inside implementation-guide/.
+# Recursively collect task nodes under $dir. list_task_dirs sorts by basename
+# per level (matching the prior flat `sort @task_dirs`, so a flat repo's
+# **Task** violation order is unchanged) and applies the parse_dirname node-gate.
+#
+# Symlink containment is a FILTER ON THE CALL, not an ordering rule inside the
+# loop: written that way there is no position for it to be in, so no later edit
+# can move it after the descent. list_task_dirs applies a link-following -d, so
+# a symlink-to-directory is returned here and filtered out while a
+# symlink-to-file never appears at all — the same selected set the old
+# -l-before--d ordering produced. The stat does follow the link, but nothing
+# under it is opened or read, and this grep is what keeps traversal inside
+# implementation-guide/.
 sub _collect_nodes {
     my ($dir, $nodes, $violations) = @_;
-    opendir my $dh, $dir or return;
-    my @entries = sort readdir $dh;
-    closedir $dh;
-    for my $e (@entries) {
-        next if $e eq '.' || $e eq '..';
-        my $full = "$dir/$e";
-        next if -l $full;          # symlink skip BEFORE -d (which stat-follows)
-        next unless -d $full;
+    my @dirs = grep { !-l $_ } list_task_dirs($dir);
+
+    for my $full (@dirs) {
+        my $e = basename($full);
         my ($num) = parse_dirname($e);
-        next unless defined $num;  # node-gate: only real task dirs
-        my $node = _build_node($full, $num, $e);
-        next unless $node;
-        push @$nodes, $node;
-        push @$violations, @{ $node->{task_violations} };
-        _collect_nodes($full, $nodes, $violations);   # nested subtasks
+        next unless defined $num;   # already gated in list_task_dirs; belt-and-braces
+
+        # ONE trap for the whole loop body. _build_node has exactly one caller,
+        # so this catches every croak the conversion can raise below the top,
+        # including a child level's own list_task_dirs croak arriving through
+        # the recursion.
+        eval {
+            my $node = _build_node($full, $num, $e);
+            if ($node) {
+                push @$nodes, $node;
+                push @$violations, @{ $node->{task_violations} };
+                _collect_nodes($full, $nodes, $violations);   # nested subtasks
+            }
+            1;
+        } or do {
+            my $err = $@;
+            # RETHROW ANYTHING THIS TRAP DOES NOT RECOGNISE. The eval also covers
+            # _extract_fields and status_get, which have nothing to do with
+            # enumeration; relabelling their failures "cannot read task
+            # directory" would hand an operator a fix instruction (chmod it, or
+            # delete it) for a directory that is perfectly readable.
+            die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
+
+            # A VIOLATION, not a warn. This module's return value is one term of
+            # @all_violations in cwf-manage, so only a violation reaches the exit
+            # code; a warn would leave "validate: OK" printing and every machine
+            # consumer seeing green over a subtree that was never read.
+            #
+            # $@ is deliberately NOT interpolated: it carries a filesystem-derived
+            # path, and validator-visible text uses clamp_name's never-echo policy
+            # (matching CWF::Validate::Workflow), not TaskPath's strip-and-print.
+            my $label = CWF::TaskLayout::clamp_name($e)
+                     // "task $num (directory name not printable)";
+            push @$violations, _violation(
+                "$label/", '**Readable**', 'unreadable', 'readable',
+                "Cannot read task directory $label — its subtree was NOT validated. "
+              . "Fix the directory's permissions or remove it, then re-run.");
+        };
     }
 }
 
@@ -100,10 +142,18 @@ sub _collect_nodes {
 sub validate {
     my ($git_root) = @_;
     my $ig_dir = "$git_root/implementation-guide";
-    return () unless -d $ig_dir;
 
+    # No -d pre-gate. It duplicated a check list_task_dirs now owns (buying a
+    # TOCTOU gap for nothing) and, being false for EACCES on an ancestor as well
+    # as for ENOENT, it turned an unreadable tree into an empty violation list.
+    # An absent implementation-guide/ still yields no violations — that is
+    # list_task_dirs' ENOENT contract — but an unreadable one is now FATAL here:
+    # no answer about the task tree is correct if the tree cannot be read. The
+    # per-directory traps in _collect_nodes cover descendants; this level is
+    # deliberately outside them.
     my (@nodes, @violations);
-    _collect_nodes($ig_dir, \@nodes, \@violations);
+    eval { _collect_nodes($ig_dir, \@nodes, \@violations); 1 }
+        or croak "[CWF] Consistency: cannot validate the task tree under $ig_dir: $@";
 
     my $current = _current_branch($git_root);
 
@@ -156,9 +206,21 @@ sub _extract_fields {
     );
 }
 
+# List-form, no shell: $git_root is a checkout path, and the backtick form this
+# replaced protected it with double quotes, which stop word splitting but not
+# `$` or command substitution.
 sub _current_branch {
     my ($git_root) = @_;
-    my $branch = `git -C "$git_root" rev-parse --abbrev-ref HEAD 2>/dev/null`;
+    my $pid = open(my $ph, '-|');
+    return undef unless defined $pid;
+    if (!$pid) {
+        open(STDERR, '>', '/dev/null');
+        exec('git', '-C', $git_root, 'rev-parse', '--abbrev-ref', 'HEAD')
+            or POSIX::_exit(127);
+    }
+    my $branch = <$ph>;
+    close($ph);
+    return undef unless defined $branch;
     chomp $branch;
     return $branch || undef;
 }

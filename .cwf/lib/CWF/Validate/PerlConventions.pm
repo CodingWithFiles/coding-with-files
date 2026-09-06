@@ -8,7 +8,11 @@ package CWF::Validate::PerlConventions;
 #   - Git path-handling:     docs/conventions/git-path-output.md
 #   - Phase-set contract:    .cwf/docs/abstractions/central-template-pool.md
 #
-# Rules:
+# Rules. THREE of these live in @SOURCE_RULES below and are described there,
+# one row each; this list names them so a reader arriving at the file sees the
+# whole set, and it has to be extended when a row is. It was already two rows
+# behind when Row 6 was added, which is what a second copy of a list does — the
+# rows are the source of truth, this is the map.
 #
 #   - Source-pragma:  every Perl file (script or module) declares 'use utf8;'
 #                     unconditionally. Enforced on all files, regardless of
@@ -26,6 +30,16 @@ package CWF::Validate::PerlConventions;
 #   - Phase set:      no file calls get_workflow_files; the phase set is read
 #                     through phase_set, which reports whether it could be
 #                     determined at all. Exemptions in %PHASE_SET_EXEMPT.
+#                     (@SOURCE_RULES row 1; row 2 adds "through the owner, not
+#                     a version backend", row 3 "one task-type sniff".)
+#   - State context:  state_done/state_achievable are called in scalar context.
+#                     (@SOURCE_RULES row 4.)
+#   - Line model:     no `split /\n/` on file contents; `split /^/` preserves
+#                     terminators. Exemptions in %LINE_MODEL_EXEMPT.
+#                     (@SOURCE_RULES row 5.)
+#   - Enumeration:    no call to Perl's csh-splitting built-in glob; directories
+#                     are enumerated with opendir/readdir. No exemption set.
+#                     (@SOURCE_RULES row 6.)
 #
 # Files in @GRANDFATHERED are exempted from the Git -z rule only (not from
 # the source-pragma or shebang rules). The allowlist is hard-coded to
@@ -131,7 +145,10 @@ our %PHASE_SET_OWNER = map { $_ => 1 } (
     '.cwf/lib/CWF/TaskPath.pm',
 );
 
-# The phase-set rules, as a table rather than as a run of bespoke `if` blocks.
+# The source rules, as a table rather than as a run of bespoke `if` blocks. They
+# began as phase-set rules and are no longer only that (Row 5 is the line model,
+# Row 6 is directory enumeration), so the name says what the table IS: one
+# call-shaped rule per row, over the same scan roots, walked once.
 #
 # Every row matches against COMMENT-AND-POD-STRIPPED source, so a comment or a
 # =head2 cannot satisfy one, and every row is CALL- or USE-SHAPED rather than
@@ -140,7 +157,7 @@ our %PHASE_SET_OWNER = map { $_ => 1 } (
 # Each row's reasoning is carried as a comment on the row, not compressed into
 # its message string. The message tells an author what to do; the comment tells
 # the next maintainer why the rule exists, and those are different readers.
-our @PHASE_SET_RULES = (
+our @SOURCE_RULES = (
     # ROW 1 (Task 264) — call phase_set, not get_workflow_files.
     #
     # get_workflow_files returns a bare arrayref, so an EMPTY set and one that
@@ -252,6 +269,55 @@ our @PHASE_SET_RULES = (
         },
     },
 
+    # ROW 6 (Task 271) — enumerate with opendir/readdir, never with the csh glob.
+    #
+    # Perl's default glob is File::Glob::csh_glob, which applies csh WORD
+    # SPLITTING to its pattern. So under a checkout path containing whitespace
+    # ("/home/u/my repo/implementation-guide/*-*-*") every enumeration in
+    # CWF::TaskPath returned the empty list, and every caller read that as "not
+    # a CWF repo" — no error, no diagnostic, thirteen call sites. The defect is
+    # a property of the FUNCTION, not of any one call, which is what makes it a
+    # rule rather than thirteen fixes.
+    #
+    # THE PATTERN IS DELIBERATELY WIDER THAN `\bglob\s*\(`. That narrow form
+    # matches the paren call and nothing else, missing `glob "$dir/*"`,
+    # `glob $pat` and the single-quoted form — which are the most natural ways
+    # to reintroduce the defect, and therefore precisely what the rule is for.
+    #
+    # `csh_glob` IS NAMED EXPLICITLY, and the reason is that the lookbehind alone
+    # gets this wrong. `(?<!\w)` was written to exclude `bsd_glob`, which does not
+    # word-split and is the sanctioned alternative — but it excludes `csh_glob`
+    # by the same accident, and csh_glob is the word-splitting implementation
+    # itself. `use File::Glob qw(csh_glob); csh_glob($pat)` would have
+    # reintroduced the exact defect with the rule silent.
+    #
+    # RESIDUAL, stated rather than implied: the discriminating class decides on
+    # the character AFTER the name, so `glob @list`, `glob join(...)` and
+    # `glob lc $x` are not matched. Those forms are not how the defect gets
+    # written back in, but the rule does not cover them and the prose must not
+    # claim it does.
+    #
+    # THE MESSAGES BELOW MUST NOT CONTAIN A MATCHING CALL FORM. This file is
+    # inside its own scan roots and this row has NO exemption set, so a message
+    # written with the call form in it would make the file violate the rule it
+    # defines. Row 1's comment records the same trap; this is the second time it
+    # has been worth writing down.
+    #
+    # LIMITATION, stated rather than discovered: the rule cannot reliably match
+    # the angle-bracket glob form, which is lexically ambiguous with readline
+    # (`<$fh>`). None exists in the scan roots today. The Git -z rule already
+    # carries a limitation of the same shape.
+    {
+        field   => 'glob_enumeration',
+        pattern => qr/(?:(?<!\w)glob|(?<!\w)csh_glob|File::Glob::csh_glob)\s*[("'\$]/,
+        exempt  => sub { 0 },
+        actual   => 'a csh-splitting glob call',
+        expected => 'a CWF::TaskPath::list_task_dirs or ::list_md_files call',
+        fix      => sub {
+            "Enumerate with opendir/readdir in $_[0] — Perl's default glob applies csh word splitting, so a checkout path containing whitespace fragments the pattern and the call silently returns nothing. Use CWF::TaskPath::list_task_dirs or ::list_md_files for task trees. If this site genuinely needs pattern expansion, use File::Glob::bsd_glob with pinned flags and record the invariant at the call (see docs/conventions/perl.md)."
+        },
+    },
+
     # NOT A ROW, deliberately, and the omission is reasoned rather than
     # forgotten:
     #
@@ -347,10 +413,10 @@ sub _check_file {
         );
     }
 
-    # The phase-set rules (see @PHASE_SET_RULES). One table, walked once, so
+    # The source rules (see @SOURCE_RULES). One table, walked once, so
     # adding a fourth route to the same defect is a row rather than a fourth
     # bespoke `if` written in whatever shape its author reached for.
-    for my $rule (@PHASE_SET_RULES) {
+    for my $rule (@SOURCE_RULES) {
         next if $rule->{exempt}->($rel);
         next unless $code =~ $rule->{pattern};
         push @$violations, _violation(

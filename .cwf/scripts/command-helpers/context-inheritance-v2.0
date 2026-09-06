@@ -23,7 +23,7 @@ use FindBin;
 use JSON::PP ();
 use lib "$FindBin::Bin/../../lib";
 
-use CWF::TaskPath qw(normalize validate build_glob resolve get_parent get_depth find_base_dir);
+use CWF::TaskPath qw(normalize validate resolve get_parent get_depth find_base_dir);
 use CWF::WorkflowFiles qw(list workflow_file_mappings);
 use CWF::TaskState qw(status_get);
 

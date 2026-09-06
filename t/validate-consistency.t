@@ -13,7 +13,7 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
-use CWFTest::Fixtures qw(create_git_repo);
+use CWFTest::Fixtures qw(create_git_repo mode_guard);
 
 BEGIN { use_ok('CWF::Validate::Consistency', qw(validate)) }
 
@@ -179,6 +179,13 @@ subtest 'TC-S1: a symlinked subtask dir is not followed (NFR4)' => sub {
     make_path($ext);
     write_md("$ext/a-task-plan.md",
         "# F\n\n## Task Reference\n**Task**: 99\n**Branch**: feature/evil\n\n## Status\n**Status**: Backlog\n");
+    # A NESTED task-grammar directory inside the link target, so this case pins
+    # BOTH halves of containment. Without it the target holds one .md and no
+    # subdirectory, so an implementation that filtered the link correctly for the
+    # node but recursed into it unconditionally would find nothing and pass.
+    make_path("$ext/1.9.1-feature-inner");
+    write_md("$ext/1.9.1-feature-inner/a-task-plan.md",
+        "# F\n\n## Task Reference\n**Task**: 98\n**Branch**: feature/inner\n\n## Status\n**Status**: Backlog\n");
     my $link = "$root/implementation-guide/1-feature-p/1.9-feature-evil";
     plan skip_all => 'symlink unsupported on this platform'
         unless eval { symlink($ext, $link) };
@@ -186,6 +193,52 @@ subtest 'TC-S1: a symlinked subtask dir is not followed (NFR4)' => sub {
     my @v = validate($root);
     ok(!(grep { $_->{file} =~ m{(?:outside|1\.9-feature-evil)} } @v),
         'no violation references the symlink target outside implementation-guide');
+};
+
+subtest 'TC-20/21: an unreadable directory is a violation below the top and fatal at it' => sub {
+    my $root = tempdir(CLEANUP => 1);
+
+    # THE ORDERING AND THE CONTENT ARE BOTH LOAD-BEARING.
+    #
+    # The locked directory sorts FIRST (`1-` before `9-`), so an implementation
+    # that aborted the loop on a trapped croak would never reach the readable
+    # one. And the readable one carries a REAL **Task** mismatch, so "the scan
+    # continued" is asserted by finding that specific violation — not by a
+    # disjunction whose other arm is the unreadable violation itself, which is
+    # what an earlier version of this case did. That version could not fail.
+    my $locked = mknode($root, '1-feature-locked', '1', 'feature/1', 'Backlog');
+    mknode($root, '9-feature-after', '99', 'feature/9', 'Backlog');   # **Task** wrong
+
+    plan skip_all => 'chmod 0000 is not enforced here'
+        unless CWFTest::Fixtures::permissions_enforced($locked);
+    plan tests => 5;
+
+    my $guard = mode_guard($locked);
+    chmod 0000, $locked or die "chmod: $!";
+
+    my @v = validate($root);
+    # Default to an empty hashref rather than dereferencing undef: without it,
+    # the case this test exists to catch reports as a strict-refs die instead of
+    # a named assertion failure.
+    my ($unread) = grep { $_->{field} eq '**Readable**' } @v;
+    $unread //= {};
+    ok(%$unread, 'the unreadable task directory produces a VIOLATION, not a warn');
+    like($unread->{file} // '', qr/1-feature-locked/, 'named through clamp_name');
+    is($unread->{category} // '', 'CONSISTENCY', 'uses the module violation shape');
+    ok((grep { $_->{field} eq '**Task**' && ($_->{file} // '') =~ m{9-feature-after} } @v),
+       'the scan continued past the trapped croak and found the LATER violation');
+    undef $guard;
+
+    # The same failure ON THE SCAN ROOT is fatal: no answer about the task tree
+    # is correct if the tree itself cannot be read. This is the level the deleted
+    # `-d $ig_dir` pre-gate used to convert into a silent empty violation list.
+    my $root2 = tempdir(CLEANUP => 1);
+    mknode($root2, '1-feature-p', '1', 'feature/1', 'Backlog');
+    my $ig2 = "$root2/implementation-guide";
+    my $guard2 = mode_guard($ig2);
+    chmod 0000, $ig2 or die "chmod: $!";
+    eval { validate($root2); 1 };
+    like($@, qr/cannot validate the task tree/, 'unreadable scan root is fatal');
 };
 
 subtest 'TC-W: no warnings while exercising the ancestry walk (NFR5)' => sub {

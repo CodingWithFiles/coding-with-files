@@ -16,12 +16,77 @@ use Exporter 'import';
 use File::Basename ();
 use File::Path qw(make_path);
 use File::Spec;
+use POSIX ();
 use lib File::Spec->catdir(
     File::Basename::dirname(__FILE__), '..', '..', '..', '.cwf', 'lib');
 use CWF::WorkflowFiles::V21;
+use CWF::Common ();
 
 our @EXPORT_OK = qw(create_task_dir create_git_repo create_config
-                    create_templates_tree create_fence_fixtures);
+                    create_templates_tree create_fence_fixtures
+                    whitespace_class_bases mode_guard permissions_enforced);
+
+# Restore a path's mode when the returned object goes out of scope.
+#
+# A test that chmods a directory to 0000 and restores inline leaves it
+# unrestorable if anything between the two dies — and File::Temp's cleanup
+# cannot remove a directory it cannot enter, so the tempdir survives and
+# poisons every later run. The guard makes the restore unconditional.
+#
+# $! and $@ are localised because a destructor runs during stack unwinding: a
+# chmod that sets $! there would clobber the error the unwinding is carrying,
+# which is the canonical way a real diagnostic gets replaced by a spurious one.
+#
+# Args: $path, $mode (the mode to restore)
+# Returns: a guard object — keep it in a lexical; discarding it restores at once
+#
+sub mode_guard {
+    my ($path, $mode) = @_;
+    # The mode is CAPTURED, not guessed. Every caller was passing a literal 0700
+    # for a directory it never created, so under a different umask the "restore"
+    # silently widened or narrowed it. An explicit $mode is still accepted for
+    # the rare case where the caller really does know better.
+    $mode //= ((stat $path)[2] // 0700) & 07777;
+    return bless { path => $path, mode => $mode }, 'CWFTest::Fixtures::ModeGuard';
+}
+
+# True when chmod 0000 on $path actually denies this process.
+#
+# `$> == 0` is a PROXY for that, and not the same question: under
+# CAP_DAC_OVERRIDE, or on a filesystem that does not enforce permission bits,
+# a non-root process still reads a 0000 directory and the test fails for an
+# environmental reason rather than a defect. This probes the precondition
+# itself. The mode is restored before returning either way.
+#
+# Args: $path - an existing directory
+# Returns: 1 if the denial is enforced, 0 otherwise
+#
+sub permissions_enforced {
+    my ($path) = @_;
+    return 0 unless -d $path;
+    my $guard = mode_guard($path);
+    return 0 unless chmod 0000, $path;
+    my $denied = opendir(my $dh, $path) ? 0 : 1;
+    closedir($dh) if !$denied;
+    return $denied;
+}
+
+{
+    package CWFTest::Fixtures::ModeGuard;
+    sub DESTROY {
+        my ($self) = @_;
+        local ($!, $@);
+        # The restore is CHECKED. A failed chmod leaves a 0000 directory
+        # File::Temp cannot remove, so the tempdir survives and poisons later
+        # runs — the silent-empty-result shape this whole task exists to remove,
+        # in the helper written to prevent it. $! is localised, so the warn must
+        # read it before this scope ends.
+        unless (chmod $self->{mode}, $self->{path}) {
+            warn "CWFTest::Fixtures: could not restore mode on $self->{path}: $!\n";
+        }
+        return;
+    }
+}
 
 # The per-type file list is DELEGATED to CWF::WorkflowFiles::V21, not mirrored
 # here. This module used to hold its own %V21_FILES copy, whose own header
@@ -121,29 +186,126 @@ sub create_templates_tree {
 # Initialises a minimal git repository inside $base_dir/repo with one
 # commit. Returns the repo root path, or undef if git is unavailable.
 #
+# run_quiet, not system("..."): the shell form interpolated $repo into a
+# single-quoted word, which is exactly the class of bug Task 271 fixes — and it
+# lives in the fixture that has to build repos under whitespace paths to prove
+# the fix. run_quiet is list-form (no shell), so the path is an argument.
+#
+# Each call keeps its failure test, but a failure now says WHICH git subcommand
+# failed and with what decoded status. Six identical silent `return undef`s is
+# the same indistinguishability defect this task exists to remove, in the
+# fixture meant to demonstrate its removal. The status comes from $? via
+# POSIX::WEXITSTATUS — never $!, which is meaningless after a child process.
+sub _git_or_undef {
+    my ($repo, @args) = @_;
+    my ($code, $raw) = CWF::Common::run_quiet('git', '-C', $repo, @args);
+    my $what = join(' ', 'git', @args);
+
+    if ($code == -1) {
+        warn "CWFTest::Fixtures: cannot fork for `$what`: $!\n";
+        return 0;
+    }
+
+    # WIFEXITED FIRST. `>> 8` is 0 for a signal-killed child, so deciding
+    # success on the shifted code alone reports a good fixture for a git that
+    # was killed — and 0 carries meaning here. run_quiet's own header states
+    # this, which is why it offers the raw status at all.
+    if (!POSIX::WIFEXITED($raw)) {
+        warn "CWFTest::Fixtures: `$what` did not exit normally"
+           . (POSIX::WIFSIGNALED($raw) ? " (signal " . POSIX::WTERMSIG($raw) . ")" : '')
+           . " (raw status $raw)\n";
+        return 0;
+    }
+    return 1 if POSIX::WEXITSTATUS($raw) == 0;
+
+    warn "CWFTest::Fixtures: `$what` failed (exit "
+       . POSIX::WEXITSTATUS($raw) . ", raw status $raw)\n";
+    return 0;
+}
+
 sub create_git_repo {
     my ($base) = @_;
 
     # Verify git is available
-    return undef if system("git --version >/dev/null 2>&1") != 0;
+    return undef if CWF::Common::run_quiet('git', '--version') != 0;
 
     my $repo = "$base/repo";
     make_path($repo);
 
     # Initialise with local config to avoid polluting global git config
-    return undef if system("git -C '$repo' init -q")                            != 0;
-    return undef if system("git -C '$repo' config user.email 'test\@example.com'") != 0;
-    return undef if system("git -C '$repo' config user.name 'CWFTest'")         != 0;
+    return undef unless _git_or_undef($repo, 'init', '-q');
+    return undef unless _git_or_undef($repo, 'config', 'user.email', 'test@example.com');
+    return undef unless _git_or_undef($repo, 'config', 'user.name', 'CWFTest');
 
     # Create an initial commit
-    open my $fh, '>', "$repo/README.md" or return undef;
+    open my $fh, '>', "$repo/README.md" or do {
+        warn "CWFTest::Fixtures: cannot write $repo/README.md: $!\n";
+        return undef;
+    };
     print $fh "# Test repo\n";
     close $fh;
 
-    return undef if system("git -C '$repo' add README.md")                      != 0;
-    return undef if system("git -C '$repo' commit -q -m 'Initial commit'")      != 0;
+    return undef unless _git_or_undef($repo, 'add', 'README.md');
+    return undef unless _git_or_undef($repo, 'commit', '-q', '-m', 'Initial commit');
 
     return $repo;
+}
+
+# The character class this task's enumeration must survive. Each member is a
+# byte that csh word-splitting or glob expansion treats as special — the reason
+# glob() could not enumerate a task tree under an ordinary Documents folder.
+#
+# The `*` and `?` cases are DISCRIMINATING, and getting that right took a
+# measurement rather than an argument. The base named "a*c" has a sibling "abc"
+# that a glob expansion of the base name would also reach — but merely CREATING
+# the sibling is not enough. Run against the pre-fix code, "a*c" passed: the
+# expansion reached "abc" too, and "abc/implementation-guide" did not exist, so
+# the extra branch matched nothing and the result set was identical.
+#
+# The decoy therefore has to be POPULATED. The caller owns the tree shape, so it
+# supplies a planter — but the helper CALLS it, for the bases and the decoys
+# alike. An earlier version returned the decoy paths and left the planting to the
+# caller, with a comment conceding that "a caller that ignores them gets a case
+# that passes before the fix": a helper whose correct use depends on undocumented
+# extra work is the wrong side of the boundary. Discrimination is now a property
+# of this function.
+#
+# Args: $parent - directory to create the bases under
+#       $plant  - coderef called as $plant->($dir) for every base and decoy;
+#                 it must build a task tree under $dir
+# Returns: list of hashrefs { label, base } — base is where $plant was called
+#          for the case under test.
+#
+sub whitespace_class_bases {
+    my ($parent, $plant) = @_;
+    die "whitespace_class_bases: a planter coderef is required\n"
+        unless ref $plant eq 'CODE';
+
+    my @spec = (
+        { label => 'space',        name => 'my repo'    },
+        { label => 'tab',          name => "my\trepo"   },
+        { label => 'open bracket', name => 'my[repo'    },
+        { label => 'bracket pair', name => 'my[a-z]repo'},
+        { label => 'open brace',   name => 'my{repo'    },
+        { label => 'brace pair',   name => 'my{a,b}repo'},
+        { label => 'backslash',    name => 'my\\repo'   },
+        { label => 'star',         name => 'a*c', decoys => ['abc'] },
+        { label => 'question',     name => 'a?c', decoys => ['abc'] },
+    );
+
+    my @out;
+    for my $s (@spec) {
+        my $base = "$parent/$s->{label}/$s->{name}";
+        make_path($base);
+        $plant->($base);
+        for my $d (@{ $s->{decoys} || [] }) {
+            my $dir = "$parent/$s->{label}/$d";
+            make_path($dir);
+            $plant->($dir);
+        }
+        push @out, { label => $s->{label}, base => $base };
+    }
+    return @out;
 }
 
 # create_config($base_dir)

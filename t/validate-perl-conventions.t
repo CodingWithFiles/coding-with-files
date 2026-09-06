@@ -522,4 +522,72 @@ PERL
     is(scalar @v, 0, 'defining and exporting the function is not calling it');
 };
 
+#==============================================================================
+# glob_enumeration (Task 271) — the rule is the only standing defence against
+# reintroducing the csh word-splitting defect, so its COVERAGE is asserted as
+# code, not merely by the tree happening to be clean today.
+#==============================================================================
+
+subtest 'TC-12: glob_enumeration matches every call form that reintroduces the defect' => sub {
+    my @positive = (
+        [ 'paren call'          => 'my @d = glob("$dir/*-*-*");'      ],
+        [ 'bare double-quoted'  => 'for my $d (glob "$dir/*") { }'    ],
+        [ 'bare single-quoted'  => 'my @d = glob \'lib/*.pm\';'       ],
+        [ 'scalar variable'     => 'my @d = glob $pat;'               ],
+        [ 'fully qualified'     => 'my @d = File::Glob::glob($p);'    ],
+        # csh_glob IS the word-splitting implementation. The (?<!\w) lookbehind
+        # was written to exclude bsd_glob and excluded this by the same accident,
+        # which would have let `use File::Glob qw(csh_glob)` reintroduce the
+        # exact defect with the rule silent.
+        [ 'csh_glob'            => 'my @d = csh_glob("$dir/*");'      ],
+        [ 'qualified csh_glob'  => 'my @d = File::Glob::csh_glob($p);'],
+    );
+    my @negative = (
+        [ 'bsd_glob'            => 'my @d = File::Glob::bsd_glob($p, $f);' ],
+        [ 'bare bsd_glob'       => 'my @d = bsd_glob($pattern);'      ],
+        [ 'a name containing it'=> 'sub globulate { return 1 }'       ],
+        [ 'a hash key'          => 'my $x = $e->{globs};'             ],
+        [ 'opendir, the answer' => 'opendir(my $dh, $dir) or return;' ],
+        # The two RESIDUALS the rule's own comment states. They are negatives
+        # here not because they are safe but because the rule does not reach
+        # them: the discriminating class decides on the character after the
+        # name. Pinned as executable negatives so a later widening or narrowing
+        # of the pattern shows up as a test change rather than as silence.
+        [ 'residual: glob @list'   => 'my @d = glob @patterns;'       ],
+        [ 'residual: glob join()'  => 'my @d = glob join("/", $a, $b);' ],
+    );
+    plan tests => scalar(@positive) + scalar(@negative);
+
+    for my $case (@positive, @negative) {
+        my ($label, $code) = @$case;
+        my $expect_hit = (grep { $_->[0] eq $label } @positive) ? 1 : 0;
+        my $root = fresh_root();
+        write_fixture($root, '.cwf/lib/CWF/G.pm', <<"PERL");
+package CWF::G;
+use strict;
+use warnings;
+use utf8;
+sub f { $code }
+1;
+PERL
+        my $hit = grep { $_->{field} eq 'glob_enumeration' } validate($root);
+        is($hit ? 1 : 0, $expect_hit,
+           $expect_hit ? "matches: $label" : "does not match: $label");
+    }
+};
+
+subtest 'TC-12b: the rule does not fire on its own definition' => sub {
+    plan tests => 1;
+    # PerlConventions.pm is inside its own scan roots and this row has an EMPTY
+    # exemption set, so a message string written with a matching call form in it
+    # would make the file violate the rule it defines. It happened once during
+    # implementation, via a TRAILING comment (the stripper deliberately leaves
+    # those, to avoid mangling qr/#/), which is why this is asserted rather than
+    # trusted.
+    my $repo = "$FindBin::Bin/..";
+    my @v = grep { $_->{field} eq 'glob_enumeration' } validate($repo);
+    is(scalar @v, 0, 'the live tree has no glob_enumeration violation')
+        or diag(explain([map { $_->{file} } @v]));
+};
+
 done_testing();

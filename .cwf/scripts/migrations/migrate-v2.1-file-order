@@ -16,9 +16,8 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use File::Basename;
-use Cwd 'abs_path';
 use CWF::Common qw(find_git_root);
+use CWF::TaskPath qw(resolve_num list_md_files);
 
 # Validate arguments
 unless (@ARGV == 1 && $ARGV[0] =~ /^\d+(\.\d+)*$/) {
@@ -33,23 +32,33 @@ my $task_path = $ARGV[0];
 my $git_root = find_git_root();
 die "ERROR: Not in a git repository\n" unless $git_root && -d $git_root;
 
-# Use hierarchy-resolver to find task directory
-my $resolver_path = "$git_root/.cwf/scripts/command-helpers/hierarchy-resolver";
-die "ERROR: hierarchy-resolver not found at $resolver_path\n" unless -x $resolver_path;
-
-my $task_info = `$resolver_path $task_path 2>&1`;
-my $exit_code = $? >> 8;
-
-if ($exit_code != 0) {
-    print STDERR "ERROR: Task $task_path not found\n";
-    print STDERR $task_info;
+# Resolve the task IN PROCESS.
+#
+# This replaced a shell-out to `$git_root/.cwf/scripts/command-helpers/hierarchy-resolver`,
+# built as an unquoted backtick command — the same csh-splitting defect Task 271
+# exists to remove, and the line that actually killed this script under a
+# checkout path containing whitespace (it died here and never reached the
+# directory scan below). Two further facts settled the fix as a deletion rather
+# than a quoting repair:
+#
+#   - hierarchy-resolver NO LONGER EXISTS. It became `context-manager hierarchy`,
+#     so the -x guard above it failed on every invocation, on every path: this
+#     script has been dead for every user, not only the ones with a space in
+#     their checkout path.
+#   - CWF::TaskPath::resolve_num is what that helper calls anyway, and this
+#     script already loads CWF::TaskPath for list_md_files below.
+#
+# So there is no subprocess, no output format to parse, and no shell — which is
+# a smaller answer than quoting one.
+my $task = resolve_num($task_path, "$git_root/implementation-guide");
+unless ($task) {
+    print STDERR "ERROR: Task $task_path not found under $git_root/implementation-guide\n";
     exit 1;
 }
 
-# Parse task directory from resolver output
-my ($task_dir) = $task_info =~ /^Path:\s*(.+)$/m;
+my $task_dir = $task->{full_path};
 unless ($task_dir && -d $task_dir) {
-    die "ERROR: Could not determine task directory from resolver output\n";
+    die "ERROR: Could not determine task directory for $task_path\n";
 }
 
 print "Migrating task $task_path in $task_dir\n";
@@ -57,13 +66,25 @@ print "Migrating task $task_path in $task_dir\n";
 # Check if task is v2.1 format
 my $is_v21 = 0;
 
-# Check for Template Version header in any workflow file
-opendir(my $dh, $task_dir) or die "ERROR: Cannot open directory $task_dir: $!\n";
-my @workflow_files = grep { /\.md$/ && -f "$task_dir/$_" } readdir($dh);
-closedir($dh);
+# Check for Template Version header in any workflow file.
+#
+# list_md_files replaces a hand-rolled opendir/grep that was already
+# whitespace-safe — this is deduplication (NFR3), not a bug fix. It returns FULL
+# PATHS, so the "$task_dir/$file" re-join below is gone; keeping it would have
+# opened "$task_dir/$task_dir/x.md", every open would have failed, $is_v21 would
+# have stayed false and the script would have exited 0 claiming "not v2.1
+# format". It owns the opendir too, so there is no `or die` left here: a
+# non-ENOENT failure croaks from the library, and this top level traps it and
+# exits non-zero with its own diagnostic rather than letting a library die reach
+# the user. ENOENT is already unreachable behind the -d $task_dir check above.
+my @workflow_files;
+eval { @workflow_files = list_md_files($task_dir); 1 }
+    # Names $task_path (validated digits-and-dots at :24), NOT $task_dir, which
+    # is built from a readdir basename and would reach the terminal unfiltered.
+    or die "ERROR: Cannot read the directory for task $task_path\n";
 
 for my $file (@workflow_files) {
-    open(my $fh, '<', "$task_dir/$file") or next;
+    open(my $fh, '<', $file) or next;
     while (my $line = <$fh>) {
         if ($line =~ /^\- \*\*Template Version\*\*:\s*2\.1/) {
             $is_v21 = 1;
@@ -104,8 +125,30 @@ push @missing, "e-implementation-exec.md" unless -f $old_e;
 push @missing, "f-testing-plan.md" unless -f $old_f;
 
 if (@missing) {
-    print "WARNING: Missing files in $task_dir: " . join(", ", @missing) . "\n";
+    print "WARNING: Missing files for task $task_path: " . join(", ", @missing) . "\n";
     print "Partial migration may have occurred. Please check task directory.\n";
+    exit 1;
+}
+
+# REFUSE TO OVERWRITE A DESTINATION THAT ALREADY EXISTS.
+#
+# The "already migrated" check above requires BOTH targets, so a half-migrated
+# tree — e-testing-plan.md already renamed, both sources still present — falls
+# through to the swap, where rename($old_f, $new_e) silently destroys the
+# existing e-testing-plan.md. rename(2) does not warn: it unlinks the
+# destination. That logic is older than this script's revival, but the revival
+# is what made it reachable, so the guard belongs with it. Both destinations are
+# checked, not just the one this case hits, because the same argument covers
+# either half of the swap.
+my @occupied = grep { -e $_->[1] }
+               ( [ 'e-testing-plan.md',        $new_e ],
+                 [ 'f-implementation-exec.md', $new_f ],
+                 [ 'temp-migration-f.md',      $temp  ] );
+if (@occupied) {
+    print "ERROR: Task $task_path is partly migrated - "
+        . join(", ", map { $_->[0] } @occupied)
+        . " already exist(s) while both source files are still present.\n";
+    print "Refusing to rename over them. Resolve the directory by hand.\n";
     exit 1;
 }
 
