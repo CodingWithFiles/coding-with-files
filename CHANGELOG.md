@@ -2,6 +2,90 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 271: resolve tasks under repo paths with whitespace
+
+### Status: Complete (2026-09-06)
+### Impact: An ordinary checkout under any path containing a space — `~/My Documents/`, `/Volumes/Macintosh HD/…` — could not resolve a single task, and failed early enough that every downstream helper was unreachable rather than degraded. Root cause: Perl's default `glob` is `File::Glob::csh_glob`, which word-splits, so every enumeration returned empty and every caller read empty as "not a CWF repo". All thirteen `File::Glob` sites are converted; the census now returns **zero** `glob`-family call sites in `.cwf/lib` and `.cwf/scripts`, because the one site expected to keep globbing legitimately was deleted rather than exempted — leaving the new validator rule's exemption set empty and unused. Two defects beyond the plan: `migrate-v2.1-file-order` was **dead for every user** (it shelled out to a `hierarchy-resolver` that no longer exists), and both status aggregators carried a **live command-execution path** that this task's own fix made reachable — reproduced at `490fb87f` with a task directory named `1-feature-a$(touch${IFS}PWNED)b`, and closed. Enumeration also got **5.0× faster** (`readdir` 2970/s vs `glob` 593/s) after a first cut measured 3.4× slower. 59 files changed (+5906/−279); suite 1895 → 1936 tests across 104 files; `validate` OK. Estimated 1–2 days, took 1.
+
+### What shipped
+- **`CWF::TaskPath`**: `list_task_dirs` and `list_md_files` over a shared `_list_dir($dir, $select)`.
+  `opendir(...) or do { return if $!{ENOENT}; croak ... }` — an absent directory is
+  legitimately empty, an unreadable one is an error, and the `-d` pre-gates that collapsed
+  the two are gone. `$UNREADABLE_PREFIX` is the one string both croak sites and all three
+  traps agree on. `_diag_path` strips control bytes and still **names** the path (NFR2),
+  which is the deliberate opposite of `TaskLayout::clamp_name`.
+- **Fail-closed at the one allocating site**: `next_task_num` keeps a `-d` guard, because
+  scanning an unreadable tree as empty reissues a live task number.
+- **Five backtick `git log` sites** across `status-aggregator-v2.0`/`-v2.1` converted to
+  list-form pipe opens, plus `Consistency::_current_branch`.
+- **`migrate-v2.1-file-order`** revived: in-process `resolve_num` instead of a shell-out to
+  a removed helper, `list_md_files` for the `.md` scan, and a refusal to `rename` over an
+  existing destination. New `t/migrate-v21-file-order.t` (9 tests) — nothing in `t/`
+  referenced the script before.
+- **`CWF::Validate::PerlConventions`** ROW 6 `glob_enumeration`, exemption set empty;
+  `cwf-manage validate` now traps an unreadable task tree and reports it as a `CONSISTENCY`
+  violation rather than letting it suppress the whole integrity report.
+- **Whitespace fixture support** in `CWFTest::Fixtures` (`whitespace_class_bases`,
+  `mode_guard`, `_git_or_undef`), so the class stays reachable after this task closes.
+
+### Retired Backlog Items
+#### Sweep for glob() directory enumeration (csh word-splitting class)
+
+Perl's `glob()` applies csh-style word-splitting to its pattern. Any path containing a
+space is split into fragments, each expanded separately, and the caller receives a list
+that looks plausible and is wrong.
+
+Found in Task 238 in `next_task_num`: on a checkout path containing a space the fragments
+parsed as no task at all, so the function returned `max(0) + 1` — **1** — while exiting 0,
+which meant the caller's exit-2 guard never fired. That number would have become a branch
+name and a release-tag component. Fixed there with `opendir` plus a fail-closed guard when
+a scan recognises nothing.
+
+The fix was one function. The bug is a class.
+
+Scope:
+
+- Sweep `.cwf/scripts/` and `.cwf/lib/` for `glob()` used to enumerate a directory, as
+  opposed to matching a literal known-safe pattern. Replace with `opendir`/`readdir`.
+- Where a helper derives a value that becomes a branch name, tag, or path, add the
+  fail-closed rule explicitly: recognising nothing must return undef, not a default.
+- Add a regression test per site using a base path containing a space. The Task 238
+  precedent is in `t/taskpath.t` — it asserts the space-containing path yields the real
+  number, not 1.
+
+Related: `.cwf/docs/conventions/perl-git-paths.md` covers the git side of path handling;
+this is the same failure mode reached through a different call.
+
+<!-- Note: Every glob() enumeration site in .cwf/scripts and .cwf/lib is converted; the standing enforcement point is the glob_enumeration row in CWF::Validate::PerlConventions (empty exemption set) plus the prose rule in docs/conventions/perl.md. -->
+
+#### CWF fails to resolve tasks under a repo path containing whitespace
+
+CWF does not function in a repository whose path contains whitespace, and it fails at task resolution — early enough that every downstream helper is unreachable rather than merely degraded.
+
+**Measured**, three runs under an identical synthetic fixture differing only in the path (script preserved at `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-254/ws.pl`):
+
+| Fixture | Result |
+|---|---|
+| task dir `implementation-guide/1-feature-do a thing` | `cwf-checkpoint-commit: invalid identifier` |
+| repo at `<tmp>/my dir/repo`, task dir space-free | `cwf-checkpoint-commit: cannot enumerate tasks (not in a CWF repo?)` |
+| neither | anchor recorded normally |
+
+The second row is the serious one: nothing about the *task* contains whitespace. An ordinary checkout under `~/My Documents/`, `/Volumes/Macintosh HD/…`, or any user directory with a space is enough.
+
+**Why it has never been seen**: `t/checkpoint-anchor.t` and its siblings build every repo under `File::Temp::tempdir`, which yields a space-free path, and task slugs are hyphenated by `task-workflow create`. The test suite therefore cannot reach the condition, and a `slug` option added to `make_repo` in Task 254 is what allowed it to be measured at all.
+
+**Related, and narrower**: `File::Glob` word-splits on whitespace, so `glob("$dir/x-*.md")` returns a truncated non-path that passes a `== 1` count guard. `CWF::Validate::Hooks` already carries an `opendir`/`readdir` fix and the reasoning for it ("a check that quietly stops existing for some users is worse than one that was never written"), and Task 254 applied the same fix to both glob sites in `cwf-checkpoint-commit`. That hardening is correct but currently **unreachable end-to-end**, because resolution fails first — which is why this entry is filed at the resolution layer rather than as more glob fixes.
+
+**Scope for whoever takes this**: audit the resolution path (`CWF::TaskPath::resolve_arg`/`resolve_any`, task enumeration, `find_git_root`) for whitespace handling, then sweep remaining `glob()` calls across `.cwf/scripts` and `.cwf/lib`. Add a whitespace-path fixture to the suite so the class stays reachable; without one, any fix regresses silently.
+
+Identified during Task 254's testing-exec phase, while attempting to write the end-to-end test the best-practice reviewer asked for. The test could not be written, and this is why.
+
+#### Task timestamps and current-branch are read through backticks that interpolate a filesystem path
+
+Task 271 TC-10 asserted that no path-derived string reaches a shell from any converted file. It does not hold, in four pre-existing sites the task did not touch: status-aggregator-v2.0:122,127 and status-aggregator-v2.1:200,205 run `git log ... -- "$task_dir"/*.md` in backticks, and CWF::Validate::Consistency:210 runs `git -C "$git_root" rev-parse --abbrev-ref HEAD`. The double quotes survive a space — which is why these did not show up as part of the whitespace bug — but not `$`, a backtick, or a backslash. Under a checkout at /home/u/my $repo/ the aggregator gets the wrong path and silently reports no timestamps; a checkout path containing a backtick executes. The `*.md` in the aggregators also sits outside the closing quote, so it is shell-expanded. All five want list-form: run_quiet cannot supply the captured output, so an open my $ph, "-|", LIST is the shape (the same one migrate-v2.1-file-order now uses). Note CWF::TaskPath::branch_exists:922 is the same class and already has its own entry.
+
+<!-- Note: Superseded within the same task. The changeset security reviewer showed the sink was not merely pre-existing but LIVE: a task directory named 1-feature-a$(touch${IFS}PWNED)b executed, and Task 271 is what made it reachable, since the enumeration returned nothing under a whitespace checkout beforehand. All five sites converted to list-form pipe opens in the testing-exec phase. -->
+
 ## Task 270: admit reviewer git history and composed reads
 
 ### Status: Complete (2026-09-05)

@@ -30,6 +30,7 @@ use CWF::ArtefactHelpers qw(read_json_file);
 use CWF::Validate::Config           ();
 use CWF::Validate::Workflow         ();
 use CWF::Validate::Consistency      ();
+use CWF::TaskPath                   ();   # $UNREADABLE_PREFIX, for the trap below
 use CWF::Validate::Security         ();
 use CWF::Validate::PerlConventions  ();
 use CWF::Validate::Templates        ();
@@ -633,10 +634,48 @@ sub cmd_validate {
     my $reader_flagged  = grep { ($_->{file} // '') eq $reader_abs } @security;
     my $reader_verified = $reader_recorded && !$reader_flagged;
 
+    # CONSISTENCY IS TRAPPED, and only Consistency, because only it can die:
+    # since Task 271 it treats an unreadable implementation-guide/ as fatal
+    # rather than as an empty violation list (a -d pre-gate could not tell
+    # ENOENT from EACCES on an ancestor, so "unreadable" read as "clean").
+    # That answer is right for the module and wrong for this list. Every element
+    # after it is evaluated after it, so one chmod 000 on implementation-guide/
+    # would take the whole run down with a raw Perl die: the @security violations
+    # ALREADY COMPUTED above would never print, six further validators would
+    # never run, and the SECTION_REFS-skipped guard below — which exists so that
+    # a skipped gate cannot read as a clean one — would never fire. The integrity
+    # report must not be available-only-if the task tree is readable. So the
+    # failure becomes a violation of the same category the module uses for a
+    # descendant it could not read: the exit code still goes red, and everything
+    # else still reports.
+    my @consistency;
+    unless (eval { @consistency = CWF::Validate::Consistency::validate($git_root); 1 }) {
+        my $err = $@ // '';
+        # DISCRIMINATE, as the in-module traps do. A blanket catch here would
+        # report a genuine module fault — a typo, a missing method — to the
+        # operator as a permissions problem with a "fix the directory's
+        # permissions" instruction, which is the precise mislabelling the two
+        # traps inside CWF::Validate::Consistency take pains to rethrow rather
+        # than commit. Anything unrecognised propagates to cwf-manage's normal
+        # error path.
+        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
+        $err =~ s/\s+\z//;
+        $err =~ s/[\x00-\x1f\x7f]/?/g;      # it can carry a filesystem-derived path
+        push @consistency, {
+            category => 'CONSISTENCY',
+            file     => 'implementation-guide/',
+            field    => '**Readable**',
+            actual   => 'unreadable',
+            expected => 'readable',
+            fix      => "The task tree could not be read, so NO consistency check ran "
+                      . "over it. Fix the directory's permissions, then re-run. ($err)",
+        };
+    }
+
     my @all_violations = (
         CWF::Validate::Config::validate($git_root),
         CWF::Validate::Workflow::validate($git_root),
-        CWF::Validate::Consistency::validate($git_root),
+        @consistency,
         @security,
         CWF::Validate::PerlConventions::validate($git_root),
         CWF::Validate::Templates::validate($git_root),

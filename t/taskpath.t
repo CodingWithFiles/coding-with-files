@@ -14,11 +14,13 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
-use CWFTest::Fixtures qw(create_task_dir create_git_repo);
+use CWFTest::Fixtures qw(create_task_dir create_git_repo whitespace_class_bases
+                         mode_guard permissions_enforced);
+use File::Basename ();
 
 BEGIN {
     use_ok('CWF::TaskPath', qw(
-        normalize validate build_glob get_parent get_depth
+        normalize validate get_parent get_depth list_task_dirs list_md_files
         format_dirname parse_dirname format_branch parse_branch
         find_base_dir resolve_num task_exists branch_exists
         find_parent find_children find_descendants find_ancestors
@@ -140,13 +142,6 @@ subtest 'version_compare() - ordering' => sub {
     cmp_ok(CWF::TaskPath::version_compare('3.1.10', '3.1.2'), '>', 0, '3.1.10 > 3.1.2 (numeric component)');
 };
 
-subtest 'build_glob() - builds pattern with explicit base_dir' => sub {
-    plan tests => 1;
-
-    my $pattern = build_glob('1.2', '/some/dir');
-    is($pattern, '/some/dir/1.2-*-*', 'glob pattern uses base_dir and task num');
-};
-
 subtest 'detect_format() - v2.1 by file presence' => sub {
     plan tests => 1;
 
@@ -155,7 +150,7 @@ subtest 'detect_format() - v2.1 by file presence' => sub {
     make_path($dir);
     open my $fh, '>', "$dir/f-implementation-exec.md" or die $!;
     print $fh "# Test\n";
-    close $fh;
+    close $fh or die "close: $!";
 
     is(CWF::TaskPath::detect_format($dir), '2.1', 'detects v2.1 from f-implementation-exec.md presence');
 };
@@ -168,7 +163,7 @@ subtest 'detect_format() - v2.0 by file presence' => sub {
     make_path($dir);
     open my $fh, '>', "$dir/a-plan.md" or die $!;
     print $fh "# Test\n";
-    close $fh;
+    close $fh or die "close: $!";
 
     is(CWF::TaskPath::detect_format($dir), '2.0', 'detects v2.0 from a-plan.md presence');
 };
@@ -267,8 +262,11 @@ SKIP: {
 #   1-feature-alpha  (with nested 1.1-chore-gamma)
 #   2-bugfix-beta
 #   3-feature-shared / 4-bugfix-shared  (duplicate slug -> ambiguity)
-sub make_fixture_base {
-    my $ig = tempdir(CLEANUP => 1);
+# Build the standard five-task fixture in $ig. Separate from make_fixture_base
+# so the same tree can be planted under an arbitrary base — which is what the
+# whitespace character-class cases below need.
+sub plant_fixture {
+    my ($ig) = @_;
     for my $d (qw(
         1-feature-alpha
         1-feature-alpha/1.1-chore-gamma
@@ -277,13 +275,15 @@ sub make_fixture_base {
         4-bugfix-shared
     )) {
         make_path("$ig/$d");
-        # a marker file so detect_format has something to glob (non-essential)
-        open my $fh, '>', "$ig/$d/a-task-plan.md" or die $!;
+        # a marker file so detect_format has something to enumerate (non-essential)
+        open my $fh, ">", "$ig/$d/a-task-plan.md" or die "write $ig/$d/a-task-plan.md: $!";
         print $fh "# fixture\n";
         close $fh;
     }
     return $ig;
 }
+
+sub make_fixture_base { return plant_fixture(tempdir(CLEANUP => 1)) }
 
 subtest 'resolve_any() - four forms resolve to task 1 (TC-1)' => sub {
     plan tests => 8;
@@ -351,8 +351,8 @@ subtest 'next_task_num() - monotonic max+1, never a reused gap' => sub {
        'subdirs present but none parse as tasks -> undef, not 1');
 };
 
-subtest 'next_task_num() - failure contracts and the glob-splitting regression' => sub {
-    plan tests => 6;
+subtest 'next_task_num() - failure contracts' => sub {
+    plan tests => 4;
     my $ig = make_fixture_base();
 
     is(next_task_num('99',           $ig), undef, 'unknown parent -> undef');
@@ -360,20 +360,12 @@ subtest 'next_task_num() - failure contracts and the glob-splitting regression' 
     is(next_task_num('../1',         $ig), undef, 'path-shaped parent -> undef');
     is(next_task_num(undef, "$ig/does-not-exist"), undef, 'missing base dir -> undef');
 
-    # Regression: enumeration must not use glob(), whose csh word-splitting turns
-    # a base path containing a space into fragments that parse as no task at all.
-    # The old code then returned max(0)+1 = 1 and exited 0 — a plausible number,
-    # silently handed out, colliding with whatever tag or branch already used it.
-    my $root  = tempdir(CLEANUP => 1);
-    my $spacy = "$root/my repo/implementation-guide";
-    make_path("$spacy/237-feature-alpha");
-    open my $fh, '>', "$spacy/237-feature-alpha/a-task-plan.md" or die $!;
-    print $fh "# fixture\n";
-    close $fh;
-
-    my $got = next_task_num(undef, $spacy);
-    isnt($got, 1,   'space in base path does not silently allocate 1');
-    is($got,   238, 'space in base path still allocates max+1');
+    # The whitespace regression this function carried (csh word-splitting made
+    # $max stay 0, so a plausible "1" was handed out as an allocation) is now
+    # asserted for EVERY member of the character class, through the shared
+    # fixture, in the Task 271 block at the end of this file. One fixture, not
+    # two: a second hand-built "my repo" tree here would assert the same property
+    # over a narrower input set and drift independently.
 };
 
 subtest 'resolve_any() - full branch and filesystem path forms (TC-2)' => sub {
@@ -442,14 +434,21 @@ subtest 'resolve_any() - non-existent task (TC-7)' => sub {
 };
 
 subtest 'resolve_any() - malformed input, input-free reason (TC-8/security)' => sub {
+    # '1; rm -rf' and "1\n" carry whitespace, so they take the Task 271 branch
+    # that names the cause. The contract that matters is unchanged and is what
+    # this case exists to pin: NO reason ever echoes the input.
     my @bad = ('1; rm -rf', '../etc', "1\n", '');
-    plan tests => 2 * scalar(@bad);
+    plan tests => 3 * scalar(@bad);
     my $ig = make_fixture_base();
 
     for my $bad (@bad) {
         my ($t, $err) = resolve_any($bad, $ig);
         is($t, undef, "malformed input rejected");
-        is($err, 'invalid identifier', "malformed -> 'invalid identifier' (no echo)");
+        like($err, qr/\Ainvalid identifier(?:: contains whitespace)?\z/,
+             "malformed -> an 'invalid identifier' reason");
+        unlike($err, qr/\Q$bad\E/, 'reason does not echo the input')
+            if length $bad;
+        pass('empty input has nothing to echo') unless length $bad;
     }
 };
 
@@ -535,6 +534,236 @@ subtest 'enumerate_tasks() - every task carries num+type+slug (TC-15)' => sub {
         ok(defined $t->{type}, "task $t->{num} has type");
         ok(defined $t->{slug}, "task $t->{num} has slug");
     }
+};
+
+#==============================================================================
+# TIER C — Task 271: enumeration under paths glob() could not read
+#==============================================================================
+
+subtest 'enumeration survives every member of the whitespace character class' => sub {
+    my $root = tempdir(CLEANUP => 1);
+
+    # The planter runs for the case bases AND their decoy siblings. An EMPTY
+    # decoy is not discriminating — measured against the pre-fix code, expanding
+    # "a*c" reaches "abc", but "abc/implementation-guide" did not exist, so the
+    # extra branch matched nothing and the case passed before the fix. Populated,
+    # a still-expanding implementation returns the union and the containment
+    # assertion below goes red.
+    my @bases = whitespace_class_bases($root, sub {
+        plant_fixture("$_[0]/implementation-guide");
+    });
+    plan tests => 4 * scalar(@bases);
+
+    for my $b (@bases) {
+        my $ig = "$b->{base}/implementation-guide";
+
+        # Drive through the PUBLIC entry points, so a failure is a wrong result
+        # set from the functions callers use — not an undefined-subroutine error
+        # from a helper that only this test knows about.
+        my @tasks = enumerate_tasks($ig);
+        is(scalar(@tasks), 5, "$b->{label}: enumerate_tasks sees all five tasks");
+
+        my $t = resolve_num('1.1', $ig);
+        is($t ? $t->{num} : undef, '1.1',
+           "$b->{label}: nested task resolves through the ancestor walk");
+
+        is(next_task_num(undef, $ig), 5, "$b->{label}: allocates max+1");
+
+        # The decoy sibling ("abc" beside "a*c") must not be reached. If the base
+        # name were still expanded as a pattern, the sibling's tree would join
+        # this one and the resolved path would not sit under $ig.
+        # m{\A\Q$ig\E/}, not index(...) == 0: a bare prefix test also accepts a
+        # SIBLING whose name extends the base ("${ig}-evil/..."), which is the
+        # shape a still-expanding glob could produce.
+        my $ok = 1;
+        for my $task (@tasks) {
+            $ok = 0 unless $task->{full_path} =~ m{\A\Q$ig\E/};
+        }
+        ok($ok, "$b->{label}: no enumerated task escapes the base directory");
+    }
+};
+
+subtest 'list_task_dirs()/list_md_files() - full paths, basename order, absent vs unreadable' => sub {
+    plan tests => 8;
+
+    my $ig = plant_fixture(tempdir(CLEANUP => 1));
+
+    my @dirs = list_task_dirs($ig);
+    is(scalar(@dirs), 4, 'four top-level task directories');
+    is_deeply([map { File::Basename::basename($_) } @dirs],
+              [qw(1-feature-alpha 2-bugfix-beta 3-feature-shared 4-bugfix-shared)],
+              'sorted by basename, in a fixed sequence');
+    ok((grep { m{\A\Q$ig\E/} } @dirs) == 4, 'every entry is a full path');
+
+    my @md = list_md_files("$ig/1-feature-alpha");
+    is_deeply(\@md, ["$ig/1-feature-alpha/a-task-plan.md"],
+              'list_md_files returns full paths');
+
+    # A non-task subdirectory is not a task directory, and a dot-directory is
+    # invisible exactly as glob('*-*-*') made it.
+    make_path("$ig/not-a-task", "$ig/.hidden-feature-x");
+    is(scalar(list_task_dirs($ig)), 4, 'non-task and dot directories are excluded');
+
+    # ABSENT is legitimately empty; UNREADABLE is not. That distinction is the
+    # whole point of branching on the errno rather than gating on -d.
+    is_deeply([list_task_dirs("$ig/does-not-exist")], [],
+              'absent directory -> empty list, no exception');
+
+  SKIP: {
+        my $locked = "$ig/9-feature-locked";
+        make_path($locked);
+        # Probe the actual precondition rather than `$> == 0`, which is only a
+        # proxy for it: under CAP_DAC_OVERRIDE, or on a filesystem that does not
+        # enforce mode bits, a non-root process still reads a 0000 directory and
+        # this case fails for an environmental reason.
+        skip 'chmod 0000 is not enforced here', 2
+            unless permissions_enforced($locked);
+
+        # Restore the mode from a guard object, NOT inline: a die between the
+        # chmod and the restore would leave a directory File::Temp's cleanup
+        # cannot remove, poisoning every later run in this tempdir.
+        my $guard = mode_guard($locked);
+        chmod 0000, $locked or die "chmod $locked: $!";
+
+        my @out = eval { list_md_files($locked) };
+        my $err = $@;
+        like($err, qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/,
+             'unreadable directory croaks with the prefix callers discriminate on');
+        is(scalar(@out), 0, 'and nothing is returned');
+    }
+};
+
+subtest 'TC-6: enumeration order is pinned, not inherited from the filesystem' => sub {
+    plan tests => 2;
+    my $ig = tempdir(CLEANUP => 1);
+
+    # Created in an order that differs from the sorted order, so a scan that
+    # simply returned readdir order would have to be lucky to pass.
+    for my $d (qw(10-feature-j 2-bugfix-b 1-feature-a
+                  1-feature-a/1.10-chore-k 1-feature-a/1.2-chore-c)) {
+        make_path("$ig/$d");
+        open my $fh, ">", "$ig/$d/a-task-plan.md" or die "write $ig/$d/a-task-plan.md: $!";
+        print $fh "# fixture\n";
+        close $fh;
+    }
+
+    is_deeply([map { File::Basename::basename($_) } list_task_dirs($ig)],
+              [qw(1-feature-a 10-feature-j 2-bugfix-b)],
+              'top level: ASCII basename order, which is what the old scan produced');
+    is_deeply([map { File::Basename::basename($_) } list_task_dirs("$ig/1-feature-a")],
+              [qw(1.10-chore-k 1.2-chore-c)],
+              'nested: 1.10 before 1.2 — string order, not numeric');
+};
+
+subtest 'TC-7: dot-entries, plain files and symlinked task directories' => sub {
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/1-feature-real");
+    make_path("$ig/.9999-hidden-x");
+    open my $fh, ">", "$ig/12-feature-foo" or die "write $ig/12-feature-foo: $!";   # a FILE with a task name
+    print $fh "not a directory\n";
+    close $fh or die "close: $!";
+
+    my $target = tempdir(CLEANUP => 1) . "/3-feature-linked";
+    make_path($target);
+    plan skip_all => 'symlink unsupported on this platform'
+        unless eval { symlink($target, "$ig/3-feature-linked") };
+    plan tests => 4;
+
+    my %got = map { File::Basename::basename($_) => 1 } list_task_dirs($ig);
+    ok($got{'1-feature-real'},    'an ordinary task directory is enumerated');
+    ok(!$got{'.9999-hidden-x'},   'a dot-entry is not, exactly as the old pattern excluded it');
+    ok(!$got{'12-feature-foo'},   'a plain FILE with a task-shaped name is not (D2 narrowing)');
+    ok($got{'3-feature-linked'},  'a symlink to a directory IS (D6 parity; -d follows links)');
+};
+
+subtest 'TC-9(c): the fail-closed predicate is the one it replaced' => sub {
+    plan tests => 2;
+
+    # Directories that PARSE as tasks but are skipped as out-of-level. The
+    # $saw_subdir this replaced was set by any -d entry, parsed or not; a
+    # narrower "saw an UNPARSED entry" predicate would clear here and turn the
+    # refusal into an allocation of 1.
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/1.1-feature-orphan", "$ig/2.3-bugfix-orphan");
+    is(next_task_num(undef, $ig), undef,
+       'only out-of-level task dirs -> undef, not an allocation of 1');
+
+    my $empty = tempdir(CLEANUP => 1);
+    is(next_task_num(undef, $empty), 1, 'a genuinely empty base still allocates 1');
+};
+
+subtest 'TC-14: an unreadable ANCESTOR is distinguishable from an absent directory' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    my $mid  = "$root/locked";
+    make_path("$mid/implementation-guide/1-feature-a");
+    plan skip_all => 'chmod 0000 is not enforced here'
+        unless permissions_enforced($mid);
+    plan tests => 2;
+    my $guard = mode_guard($mid);
+    chmod 0000, $mid or die "chmod: $!";
+
+    my @out = eval { list_task_dirs("$mid/implementation-guide") };
+    my $err = $@;
+    like($err, qr/cannot read/,
+         'EACCES on an ANCESTOR raises — this is the case a -d pre-gate swallowed');
+    is(scalar @out, 0, 'and returns nothing rather than a plausible empty list');
+};
+
+subtest 'TC-15: a descendant failure is reported and the scan continues' => sub {
+    plan skip_all => 'directory permissions are meaningless as root' if $> == 0;
+    plan tests => 3;
+
+    my $ig = plant_fixture(tempdir(CLEANUP => 1));
+    my $guard = mode_guard("$ig/1-feature-alpha");
+    chmod 0000, "$ig/1-feature-alpha" or die "chmod: $!";
+
+    my @warns;
+    my @tasks;
+    {
+        local $SIG{__WARN__} = sub { push @warns, $_[0] };
+        @tasks = eval { enumerate_tasks($ig) };
+    }
+    is($@, '', 'one unreadable task directory does not kill the whole enumeration');
+    ok((grep { $_->{num} eq '2' } @tasks), 'the readable tasks are still returned');
+    ok((grep { /skipping subtasks of task 1\b/ } @warns),
+       'and the omission is reported to stderr, not folded into the returned list');
+};
+
+subtest 'TC-16: a control byte in a directory name never reaches a diagnostic raw' => sub {
+    my $ig = tempdir(CLEANUP => 1);
+    my $nasty = "1-feature-a\tb\x01c";
+    plan skip_all => 'filesystem rejects control bytes in a name'
+        unless eval { make_path("$ig/$nasty"); -d "$ig/$nasty" };
+    plan skip_all => 'chmod 0000 is not enforced here'
+        unless permissions_enforced("$ig/$nasty");
+    plan tests => 3;
+
+    # Driven through the PUBLIC route, not by calling _diag_path directly.
+    # Testing the sanitiser proves the substitution works; it does not prove any
+    # diagnostic goes through it, and deleting the _diag_path call from this
+    # croak would leave a direct test green.
+    my $guard = mode_guard("$ig/$nasty");
+    chmod 0000, "$ig/$nasty" or die "chmod: $!";
+    eval { list_md_files("$ig/$nasty"); 1 };
+    my $err = $@;
+
+    ok(length $err, 'the unreadable directory raises');
+    unlike($err, qr/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/,
+           'no control byte from the name reaches the message');
+    like($err, qr/1-feature-a\?b\?c/,
+         'and the name is still shown — stripped, not truncated or replaced');
+};
+
+subtest 'the refusal a whitespace path used to produce now names the cause' => sub {
+    plan tests => 3;
+    my $ig = plant_fixture(tempdir(CLEANUP => 1));
+
+    my ($t, $reason) = resolve_any('my repo', $ig);
+    is($t, undef, 'a whitespace-bearing identifier is still refused');
+    like($reason, qr/\Ainvalid /,
+         "the reason still leads with 'invalid' (callers key their exit code off it)");
+    like($reason, qr/whitespace/,
+         'and it names whitespace as the cause instead of blaming the identifier');
 };
 
 done_testing();

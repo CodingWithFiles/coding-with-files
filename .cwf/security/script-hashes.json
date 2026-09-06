@@ -231,7 +231,7 @@
     },
     "CWF::TaskPath" : {
       "path" : ".cwf/lib/CWF/TaskPath.pm",
-      "sha256" : "eabcb43521516b5831e0547ec9fbc1b52854f2c9ac447952627abb5bc61d2159"
+      "sha256" : "994de3b158ee3883a6177d276cd1addcf37aaff4dd98873848e4dc27d35da8b8"
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
@@ -263,7 +263,7 @@
     },
     "CWF::Validate::Consistency" : {
       "path" : ".cwf/lib/CWF/Validate/Consistency.pm",
-      "sha256" : "d772d571b1949210792c0efa34b95ff507355b52d030bdc660d3df457a3f95dd"
+      "sha256" : "a4fbe0ad980ff3707241cae289f526c0bd4f08ed8ea8b435011a41264115fb5e"
     },
     "CWF::Validate::Hooks" : {
       "path" : ".cwf/lib/CWF/Validate/Hooks.pm",
@@ -271,7 +271,7 @@
     },
     "CWF::Validate::PerlConventions" : {
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
-      "sha256" : "d59bdd45f2a2160b6c489701875c296a5f9b72e093eabc9b744f048859b8f5d1"
+      "sha256" : "d9c9af7fd7deb8647d5464922c3e50126aaf11297f3794b876ef4c4d58693014"
     },
     "CWF::Validate::SectionRefs" : {
       "path" : ".cwf/lib/CWF/Validate/SectionRefs.pm",
@@ -318,7 +318,7 @@
     "alignment-resolve" : {
       "path" : ".cwf/scripts/command-helpers/alignment-resolve",
       "permissions" : "0500",
-      "sha256" : "52fbd51b43814b0e617cedeb9c9e1bf455dd44466d1b251500b4ca04c83fa79f"
+      "sha256" : "5aa7d2f74af9570ce1240ae1dea1964f46bce46bd079726575321319802afe23"
     },
     "best-practice-resolve" : {
       "path" : ".cwf/scripts/command-helpers/best-practice-resolve",
@@ -348,12 +348,12 @@
     "context-inheritance-v2.0" : {
       "path" : ".cwf/scripts/command-helpers/context-inheritance-v2.0",
       "permissions" : "0500",
-      "sha256" : "d54d9199c0e4dc85347249736e09c4cbdba7cfd47f5c5195fde9fc714da8961c"
+      "sha256" : "ed7b00871347f47847a198a633b1e38a467925dba752eb375af5daea7aba03c9"
     },
     "context-inheritance-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/context-inheritance-v2.1",
       "permissions" : "0700",
-      "sha256" : "cd835ecd25086edc49da677edd10deb6dea29ff35271c976a4c431636d63b42a"
+      "sha256" : "1b1898eccf1ce6b7728a69977500164b00bfd9a9ea7d6805f7866b6efe5279ec"
     },
     "context-manager" : {
       "path" : ".cwf/scripts/command-helpers/context-manager",
@@ -383,7 +383,7 @@
     "cwf-apply-artefacts" : {
       "path" : ".cwf/scripts/command-helpers/cwf-apply-artefacts",
       "permissions" : "0500",
-      "sha256" : "3dbb4b4e21b84c695cae012f2a35a2d48079b6a46530f897c83a8e744eab7f6c"
+      "sha256" : "2978a0d9389ca0de5a25185ca218dbeadfad405ac89e60b71f934acdca95356d"
     },
     "cwf-check-tree-symlinks" : {
       "path" : ".cwf/scripts/command-helpers/cwf-check-tree-symlinks",
@@ -423,7 +423,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "1071df505fb848ac393944583edd97e646f30bb1bf13af52990caa736a8e018a"
+      "sha256" : "08fc8ae2000df10faa03b2314292bb45ca4db290ca19eef415a2ec7dc093dd37"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
@@ -453,7 +453,7 @@
     "migrate-v2.1-file-order" : {
       "path" : ".cwf/scripts/migrations/migrate-v2.1-file-order",
       "permissions" : "0500",
-      "sha256" : "ff8466eda633ba97be0e218915ab7e739a129f49a5b2379c6dfc46b9f0b1e24d"
+      "sha256" : "a534d13122cd45484530f2dac7ffa799b2c04760a67099cf2e9a7f7b1e64aa1d"
     },
     "rollback-migration.sh" : {
       "path" : ".cwf/scripts/rollback-migration.sh",
@@ -463,12 +463,12 @@
     "status-aggregator-v2.0" : {
       "path" : ".cwf/scripts/command-helpers/status-aggregator-v2.0",
       "permissions" : "0500",
-      "sha256" : "706ef6a0001ac8d3b74d0b4d120e1b10e36646c0c7544a380ddae7b8e0918ffb"
+      "sha256" : "385b360db34563cb7538a6ee2c150d53a179e5680bf005e035531ec7a7559811"
     },
     "status-aggregator-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/status-aggregator-v2.1",
       "permissions" : "0700",
-      "sha256" : "40452adf81d8524625c78317befe57a4f502e3063f415c87043bb374d0bb5766"
+      "sha256" : "316633e6c0750edf3c5924f31621024368370d8c36e093f44185e4abd64d1296"
     },
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",

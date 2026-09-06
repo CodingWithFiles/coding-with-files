@@ -32,6 +32,7 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
+use Errno ();
 use Fcntl qw(:DEFAULT);
 use File::Basename qw(dirname basename);
 use File::Path qw(make_path);
@@ -117,6 +118,37 @@ my %STRATEGY = (
 );
 
 # --- Logging -----------------------------------------------------------------
+
+# opendir/readdir, not glob. glob() applies csh word-splitting to its pattern,
+# so under a checkout path containing whitespace ("/home/u/my repo/.claude/rules")
+# it matched nothing and the rule-symlink pass silently did nothing at all —
+# reporting success. Names are re-joined onto $dir BEFORE the caller's -l/-f
+# guards, which readdir's bare names would otherwise resolve against the process
+# cwd. Deliberately NOT CWF::TaskPath::list_md_files: that enumerates a TASK
+# directory's workflow files; these are cwf-*.md rule files under two other
+# roots, and borrowing a function for its implementation rather than its meaning
+# is how the next caller inherits a filter it did not want.
+#
+# An unreadable directory DIES; it is never returned as empty. Both callers read
+# the empty list as "nothing to do" and return $EXIT_OK, so a warn-and-return
+# here would reproduce, through EACCES, exactly the silent success this function
+# was written to remove. Absent is the one legitimately-empty case, and it is the
+# only one that returns.
+sub list_cwf_rule_files {
+    my ($dir) = @_;
+    opendir(my $dh, $dir) or do {
+        return if $!{ENOENT};
+        # Control bytes stripped before the path reaches the terminal, matching
+        # the policy this changeset established in CWF::TaskPath::_diag_path.
+        # $dir is a git-root-derived constant here, not a readdir entry, but a
+        # new sink written after the policy should not diverge from it.
+        (my $safe = $dir) =~ s/[\x00-\x1f\x7f]/?/g;
+        die "[CWF] ERROR: cannot read $safe: $!\n";
+    };
+    my @names = readdir($dh);
+    closedir($dh);
+    return sort map { "$dir/$_" } grep { /\Acwf-.*\.md\z/ } @names;
+}
 
 sub log_info  { print STDERR "[CWF] INFO: @_\n"; return; }
 sub log_warn  { print STDERR "[CWF] WARN: @_\n"; return; }
@@ -799,7 +831,7 @@ sub apply_regenerate_symlinks {
 
     # Step (a): remove broken cwf-*.md symlinks (orphans from removed-upstream rules).
     my $removed = 0;
-    for my $link (glob("$target_dir/cwf-*.md")) {
+    for my $link (list_cwf_rule_files($target_dir)) {
         next unless -l $link;
         unless (-e $link) {
             unlink $link;
@@ -807,17 +839,22 @@ sub apply_regenerate_symlinks {
         }
     }
 
-    # If .cwf-rules/ doesn't exist, we have nothing to link to. Done.
-    unless (-d $rules_dir) {
-        log_info("$id: $entry->{dest_dir_note}".".cwf-rules/ not present; removed $removed broken link(s)") if 0;
-        log_info("$id: .cwf-rules/ not present; removed $removed broken symlink(s)");
+    # Step (b): for each .cwf-rules/cwf-*.md, ensure a relative symlink.
+    #
+    # No `-d $rules_dir` pre-gate. It could not tell ENOENT ("no rules to link",
+    # the ordinary case) from EACCES on an ancestor ("we cannot see whether there
+    # are rules"), and reported both as "not present" with exit 0.
+    # list_cwf_rule_files branches on the errno instead: absent returns empty and
+    # lands in the same message below; unreadable dies.
+    my @rules = list_cwf_rule_files($rules_dir);
+    unless (@rules) {
+        log_info("$id: .cwf-rules/ holds no rules; removed $removed broken symlink(s)");
         return $EXIT_OK;
     }
 
-    # Step (b): for each .cwf-rules/cwf-*.md, ensure a relative symlink.
     my $created = 0;
     my $kept    = 0;
-    for my $rule (sort glob("$rules_dir/cwf-*.md")) {
+    for my $rule (@rules) {                            # already sorted by name
         next unless -f $rule;
         my $name = basename($rule);
         my $link = "$target_dir/$name";

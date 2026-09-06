@@ -2448,37 +2448,6 @@ Possible shapes, cheapest first:
 Do **not** make this fail closed on a missing declaration — most corpora will not have one,
 and a hard failure would make the resolver unusable. Warn.
 
-## Task: Sweep for glob() directory enumeration (csh word-splitting class)
-
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 238 retrospective (j-retrospective.md §Key Learnings)
-
-Perl's `glob()` applies csh-style word-splitting to its pattern. Any path containing a
-space is split into fragments, each expanded separately, and the caller receives a list
-that looks plausible and is wrong.
-
-Found in Task 238 in `next_task_num`: on a checkout path containing a space the fragments
-parsed as no task at all, so the function returned `max(0) + 1` — **1** — while exiting 0,
-which meant the caller's exit-2 guard never fired. That number would have become a branch
-name and a release-tag component. Fixed there with `opendir` plus a fail-closed guard when
-a scan recognises nothing.
-
-The fix was one function. The bug is a class.
-
-Scope:
-
-- Sweep `.cwf/scripts/` and `.cwf/lib/` for `glob()` used to enumerate a directory, as
-  opposed to matching a literal known-safe pattern. Replace with `opendir`/`readdir`.
-- Where a helper derives a value that becomes a branch name, tag, or path, add the
-  fail-closed rule explicitly: recognising nothing must return undef, not a default.
-- Add a regression test per site using a base path containing a space. The Task 238
-  precedent is in `t/taskpath.t` — it asserts the space-containing path yields the real
-  number, not 1.
-
-Related: `.cwf/docs/conventions/perl-git-paths.md` covers the git side of path handling;
-this is the same failure mode reached through a different call.
-
 ## Task: Sweep for deterministic work still being done by the model
 
 ### Task-Type: chore
@@ -6042,32 +6011,6 @@ State the scratch rule in the shared agent rules (`.cwf/docs/skills/cwf-agent-sh
 Worth checking whether the same class applies to any other Bash-holding agent that reasons by experiment.
 
 Identified during Task 254's implementation-exec phase (observed in `git status`, not reported by any reviewer).
-
-## Task: CWF fails to resolve tasks under a repo path containing whitespace
-
-### Task-Type: bugfix
-### Priority: Very High
-### Identified in: Task 254 testing-exec
-
-CWF does not function in a repository whose path contains whitespace, and it fails at task resolution — early enough that every downstream helper is unreachable rather than merely degraded.
-
-**Measured**, three runs under an identical synthetic fixture differing only in the path (script preserved at `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-254/ws.pl`):
-
-| Fixture | Result |
-|---|---|
-| task dir `implementation-guide/1-feature-do a thing` | `cwf-checkpoint-commit: invalid identifier` |
-| repo at `<tmp>/my dir/repo`, task dir space-free | `cwf-checkpoint-commit: cannot enumerate tasks (not in a CWF repo?)` |
-| neither | anchor recorded normally |
-
-The second row is the serious one: nothing about the *task* contains whitespace. An ordinary checkout under `~/My Documents/`, `/Volumes/Macintosh HD/…`, or any user directory with a space is enough.
-
-**Why it has never been seen**: `t/checkpoint-anchor.t` and its siblings build every repo under `File::Temp::tempdir`, which yields a space-free path, and task slugs are hyphenated by `task-workflow create`. The test suite therefore cannot reach the condition, and a `slug` option added to `make_repo` in Task 254 is what allowed it to be measured at all.
-
-**Related, and narrower**: `File::Glob` word-splits on whitespace, so `glob("$dir/x-*.md")` returns a truncated non-path that passes a `== 1` count guard. `CWF::Validate::Hooks` already carries an `opendir`/`readdir` fix and the reasoning for it ("a check that quietly stops existing for some users is worse than one that was never written"), and Task 254 applied the same fix to both glob sites in `cwf-checkpoint-commit`. That hardening is correct but currently **unreachable end-to-end**, because resolution fails first — which is why this entry is filed at the resolution layer rather than as more glob fixes.
-
-**Scope for whoever takes this**: audit the resolution path (`CWF::TaskPath::resolve_arg`/`resolve_any`, task enumeration, `find_git_root`) for whitespace handling, then sweep remaining `glob()` calls across `.cwf/scripts` and `.cwf/lib`. Add a whitespace-path fixture to the suite so the class stays reachable; without one, any fix regresses silently.
-
-Identified during Task 254's testing-exec phase, while attempting to write the end-to-end test the best-practice reviewer asked for. The test could not be written, and this is why.
 
 ## Task: Review-record shape is inferred from a heading, so a plan-phase file can evade Report: corroboration
 
@@ -9955,3 +9898,63 @@ body must carry. Resolving this means either moving the grammar and keeping the
 instruction, or restating `plan-review.md`'s position with the drift cost priced in.
 Do not do it piecemeal — the reason five copies exist is a stated design position,
 and overturning it silently is worse than either outcome.
+
+## Task: Five task-tree enumerators still hand-roll opendir/readdir instead of the shared CWF::TaskPath functions
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 271
+
+Task 271 converted every glob() site and two hand-rolled readdir sites (CWF::Validate::Consistency, migrate-v2.1-file-order) onto CWF::TaskPath::list_task_dirs / list_md_files. A re-run of the census at close found five task-tree enumerators still hand-rolled, each dispositioned out of scope with its own reason at the time: CWF::Validate::Workflow.pm:49 and :55 (the sibling validator, including its own -d pre-gate, which has the ENOENT/EACCES conflation Task 271 removed everywhere else); CWF::Backlog.pm:747; CWF::TaskContextInference.pm:509 and :548; CWF::TaskLayout.pm:231. None is a whitespace bug — readdir has no metacharacter semantics — so this is NFR3 deduplication and the removal of five places the absent-vs-unreadable distinction can be got wrong independently. The opendir sites outside the task-tree domain (template pools, scratch dirs, plugin and agent directories) are deliberately NOT in scope: they are not enumerating tasks and borrowing a task enumerator for them would be reuse by implementation rather than by meaning.
+
+## Task: resolve_num now dies on an unreadable ancestor directory; audit the helper top levels that call it
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 271
+
+Task 271 made CWF::TaskPath enumeration croak on a non-ENOENT opendir failure rather than returning a silent empty list, which is the whole point of the task. The consequence is that resolve_num, enumerate_tasks, find_children, find_siblings, find_first_free and detect_format can now die where they previously returned undef or (). Step 6 of the plan set the rule — helper top levels trap and exit non-zero with a diagnostic, never an uncaught die — and CWF::Validate::Consistency and migrate-v2.1-file-order were brought into line as part of the conversion. The remaining command-helper top levels were not audited against that rule, because none of them changed in Task 271 and an unreadable implementation-guide/ is a condition none of them could report before either. What they would do today is print a raw [CWF] TaskPath: croak with a Perl location suffix instead of their own ERROR: line. Worth one pass over .cwf/scripts/command-helpers to decide, per helper, whether that is acceptable.
+
+## Task: parse_dirname and resolve_num anchor with ^...$, which admits a directory name ending in a newline
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 271
+
+A POSIX filename may contain a newline — only "/" and NUL are excluded, as alignment-resolve normalise() already records. Both `CWF::TaskPath::parse_dirname` and `resolve_num` match the on-disk basename with `^(\d+(?:\.\d+)*)-(\w+)-(.+)$`, and `$` matches before a final newline, so a directory named "1-feature-x\n" parses and resolves. The three captures are `.`-bounded so num/type/slug stay newline-free, and every diagnostic on the path now goes through _diag_path, which is why this is Low rather than a defect — but the full_path carries the newline into any consumer that does not filter. The project convention is `\A...\z` anchors; switching both is the honest fix. Not done in Task 271 because it is a behaviour change for existing trees rather than part of the enumeration conversion, and the comment at resolve_num was corrected to state the real bound instead of the false one it claimed. Note the converted sites already disagree slightly: cwf-apply-artefacts` list_cwf_rule_files uses /\Acwf-.*\.md\z/ and rejects such a name where the pattern it replaced accepted it.
+
+## Task: Nothing detects the seventh interpolated backtick: no validator row for the class Task 271 fixed by hand
+
+### Task-Type: feature
+### Priority: High
+### Status: Follow-up from Task 271
+### Identified in: Task 271 retrospective
+
+Task 271 converted five interpolated-backtick `git log` sites in `status-aggregator-v2.0`/`-v2.1` and one in `CWF::Validate::Consistency` to list-form pipe opens, after the testing-exec security reviewer showed the aggregator sink was live: a task directory named `1-feature-a$(touch${IFS}PWNED)b` executed, and Task 271's own enumeration fix is what made it reachable. It also added a `glob_enumeration` row to `CWF::Validate::PerlConventions` so no new `glob()` enumeration can be introduced.
+
+There is no equivalent guard for the class that was actually exploitable. Six sites were fixed by hand and nothing detects the seventh. The shape wanted is a `PerlConventions` row matching a backtick or `qx//` whose body contains an interpolated variable, with the sanctioned alternatives named in the message: `run_quiet` when output is not needed, `open my $ph, '-|', LIST` when it is.
+
+Scope notes for whoever takes this: double quotes inside the backtick are not a defence — they survive a space but not `$`, a backtick, or a backslash, which is exactly why these six sites did not surface as part of the whitespace bug. A literal backtick command with no interpolation is not in the class and must not be flagged. The related entry "Hoist the no-shell `capture_git` primitive — six copies of a security boundary" supplies the alternative this rule would point at; whichever is taken first should hand the other its call-site census rather than re-deriving it.
+
+**Identified in**: Task 271 retrospective (j-retrospective.md), Future Work.
+
+## Task: Planning never asks whether a fix makes a dead code path live
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Follow-up from Task 271
+### Identified in: Task 271 retrospective
+
+Task 271's two most serious findings — a script dead for every user, and a live command-execution path — both answer to one question the planning phases never ask: **does this change make any previously unreachable code path live?**
+
+Neither was found by the test suite, because both concerned paths the tests did not know existed. Both were found by an exec-phase review MAP that happened to ask the right question, which is luck rather than process. The task's own risk register had four entries and none of them covered reachability; the closest, "a partial fix looks green", is about the fix being incomplete, not about the fix arming something else.
+
+A reachability delta is a distinct risk class from a behaviour delta and deserves its own prompt. Candidate surfaces, in increasing order of cost:
+
+- A line in the bugfix branch of `.cwf/docs/workflow/workflow-steps/planning.md` risk guidance, asking for reachability explicitly.
+- A standing question in `b-requirements-plan.md` for `bugfix`-type tasks: which callers currently never reach the code being fixed, and what do they reach once it is fixed?
+- A lens instruction in the changeset reviewers' exec prompt, so the question is asked at review time whether or not the plan asked it. Note this is where it actually worked in Task 271, which is an argument for putting it there first.
+
+Do not add all three. The reason to record this as one entry rather than three is that the cheapest surface that works is the answer, and Task 271 supplies evidence for which one that is.
+
+**Identified in**: Task 271 retrospective (j-retrospective.md), Process Improvements.
