@@ -47,7 +47,7 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
+use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
                    standing_requirements_path md_section);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::ArtefactHelpers qw(atomic_write_text);
@@ -316,7 +316,8 @@ sub path_check {
 
 # basename => first repo-relative tracked path, from `git ls-files -z`.
 sub basename_index {
-    my ($blob, $exit) = capture_git_z('ls-files', '-z');
+    my ($blob, $exit, $detail) = capture_git({ stderr => 'inherit' }, 'ls-files', '-z');
+    warn "$PROG: cannot run git ls-files" . (defined $detail ? ": $detail" : '') . "\n" if $exit == -1;
     my %index;
     return \%index unless $exit == 0 && defined $blob;
     for my $path (split /\0/, $blob) {
@@ -346,9 +347,11 @@ sub symbol_check {
         # -e pins the pattern and -- terminates options, so a symbol starting
         # with '-' is a search term, never a git option. -c -z -> `path\0count`
         # records (NUL-safe even for a newline in a path).
-        my ($blob, $exit) = capture_git_z(
+        my ($blob, $exit, $detail) = capture_git({ stderr => 'inherit' },
             'grep', '-c', '-z', '-w', '-F', '-e', $sym, @pathspec);
 
+        warn "$PROG: cannot run git grep" . (defined $detail ? ": $detail" : '') . "\n"
+            if $exit == -1;
         next if $exit == 1;           # zero matches -> safe to delete
         next if $exit != 0;           # >=2: real git error -> fail-open
         next unless defined $blob;
@@ -376,25 +379,6 @@ sub read_deletes {
         return grep { length } map { s/^\s+|\s+$//gr } split /,/, $1;
     }
     return ();
-}
-
-# ---------------------------------------------------------------------------
-# git capture (list-form, no shell). Returns ($stdout, $exit). Unlike
-# security-review-changeset's capture_git, a non-zero exit is NOT fatal here -
-# the callers decide what each exit code means (git grep: 1 == no match).
-# ---------------------------------------------------------------------------
-sub capture_git_z {
-    my @args = @_;
-    my $pid = open(my $fh, '-|', 'git', @args);
-    unless ($pid) {
-        warn "$PROG: cannot run git @args: $!\n";
-        return (undef, -1);
-    }
-    binmode $fh, ':raw';
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return ($blob, $? >> 8);
 }
 
 # ---------------------------------------------------------------------------

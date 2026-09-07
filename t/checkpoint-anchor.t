@@ -726,7 +726,7 @@ sub git_in {
     return system('git', '-C', $dir, @args);
 }
 
-sub git_capture {
+sub git_out {
     my ($dir, @args) = @_;
     my $pid = open(my $fh, '-|', 'git', '-C', $dir, @args) or die "fork: $!";
     my $out = do { local $/; <$fh> };
@@ -848,7 +848,7 @@ subtest 'TC-B2: a two-lens testing-exec advances the anchor to its OWN checkpoin
     unlike($err, qr/inherited from/, 'not as an inherited one');
 
     my ($next) = grep { $files->[$_] eq $g } 0 .. $#$files;
-    my $head = git_capture($repo, 'rev-parse', 'HEAD');
+    my $head = git_out($repo, 'rev-parse', 'HEAD');
     is(anchor_get("$task_dir/$files->[$next + 1]"), $head,
        'the successor anchors on this phase\'s own commit');
 };
@@ -1327,7 +1327,7 @@ subtest 'TC-267-1: a round in which EVERY reviewer was capture-absent refuses cl
     reviewers_launched_set("$task_dir/$f", [map { lc } @CWF::TaskState::REVIEW_LENSES]);
 
     my $before = slurp("$task_dir/$f");
-    my $head_before = git_capture($repo, 'rev-parse', 'HEAD');
+    my $head_before = git_out($repo, 'rev-parse', 'HEAD');
 
     my ($rc, $err) = run_checkpoint($repo, $task_dir, 'f');
 
@@ -1336,7 +1336,7 @@ subtest 'TC-267-1: a round in which EVERY reviewer was capture-absent refuses cl
          'and the refusal names the condition');
     is(slurp("$task_dir/$f"), $before,
        'the wf file is byte-identical: the gate runs BEFORE the status write');
-    is(git_capture($repo, 'rev-parse', 'HEAD'), $head_before,
+    is(git_out($repo, 'rev-parse', 'HEAD'), $head_before,
        'and nothing was committed');
 };
 

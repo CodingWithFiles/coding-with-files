@@ -10,10 +10,11 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
+use Carp ();
 use File::Basename ();
 use POSIX ();
 
-our @EXPORT_OK = qw(check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic standing_requirements_path md_section md_normalise_section);
+our @EXPORT_OK = qw(capture_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic standing_requirements_path md_section md_normalise_section);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -289,6 +290,147 @@ sub run_quiet {
     waitpid($pid, 0);
     my $status = $?;
     return wantarray ? ($status >> 8, $status) : $status >> 8;
+}
+
+# Environment names removed from EVERY git child. The scrub is unconditional:
+# a flag list is per-invocation and this is not, so an opt-in would be a standing
+# control a call site loses by omission with nothing detecting the omission.
+# GIT_EXTERNAL_DIFF makes git run an arbitrary program on a diff, and
+# GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> inject arbitrary config into any
+# invocation. The set is ENUMERATED, never a GIT_* glob: a glob would also drop
+# GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE, changing which repository the child
+# operates on — a correctness break, not a hardening. The numbered
+# GIT_CONFIG_KEY_<n> / GIT_CONFIG_VALUE_<n> pairs are matched rather than listed.
+# Module-private: the list is this function's, not a caller's to extend.
+#
+# GIT_CONFIG_PARAMETERS is in the list and was NOT in the copy this set was taken
+# from (plan-round-resolve:302). It is a third spelling of the same injection —
+# `GIT_CONFIG_PARAMETERS="'diff.external=/bin/echo'"` sets diff.external, the
+# driver runs, and its stdout BECOMES the diff. Measured in this repo, not
+# reasoned about (Task 272 exec review). The inherited list was incomplete, which
+# is the standing hazard of an enumerated set and the reason each addition names
+# what it closes rather than only being added.
+#
+# NOT here, and deferred rather than forgotten: the remote-facing command hooks
+# (GIT_SSH, GIT_SSH_COMMAND, GIT_PROXY_COMMAND, GIT_ASKPASS) and
+# GIT_ALTERNATE_OBJECT_DIRECTORIES. Those are execution vectors on a network
+# path — cwf-manage's `ls-remote --tags $source` — and scrubbing them changes how
+# a user's configured transport authenticates, which is a change to a security
+# control that deserves its own reasoning rather than a refactor's side effect.
+# Recorded in BACKLOG.
+my @GIT_ENV_SCRUB = qw(
+    GIT_EXTERNAL_DIFF GIT_PAGER
+    GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG
+    GIT_CONFIG_PARAMETERS
+    GIT_ATTR_NOSYSTEM
+);
+
+# The recognised %opt keys. A lookup rather than a chain of `eq`, so adding one
+# is a list edit and the croak below cannot fall out of step with it.
+my %CAPTURE_GIT_OPTS = map { $_ => 1 } qw(chdir env stderr);
+
+# capture_git(\%opt, @args) — run `git @args` with no shell and capture stdout.
+# The output-capturing sibling of run_quiet above, sharing its child-exit
+# convention (POSIX::_exit after a failed exec, Task-159).
+#
+# List form so a derived argument — a branch name, a tag, a task dirname — reaches
+# execvp as ONE argument whatever bytes it holds. There is no shell to parse it.
+#
+# THAT CLOSES SHELL INJECTION, NOT OPTION INJECTION, and the difference is worth
+# stating because the first is easy to mistake for both. execvp does not decide
+# operand-versus-flag; git does, and a value beginning with `-` is read as a flag.
+# A call whose argument is caller- or config-supplied needs `--` (or `-e`, per
+# subcommand) exactly as it would have without this function.
+#
+# %opt (\%opt is first and MANDATORY; {} is the common call):
+#   chdir  => <path>               run the child there      (default: inherit)
+#   env    => \%vars               set in the child, AFTER the scrub, so a value
+#                                  the caller sets is theirs rather than inherited
+#                                  (a name in @GIT_ENV_SCRUB can be set back this way)
+#   stderr => 'inherit'|'discard'  default 'inherit'
+#   any other key                  croak — a caller error, not an operational
+#                                  outcome, so it is reported here rather than
+#                                  ignored. This is the ONLY thing this function
+#                                  is fatal about: what a git failure MEANS is the
+#                                  caller's judgement, and the callers disagree.
+#
+# Returns ($stdout, $code, $detail); in SCALAR context returns $stdout — stated
+# because Perl does not close this contract on its own and `my $out = capture_git(…)`
+# is a plausible call that must not silently bind the exit code.
+#
+#   $stdout  raw bytes, ':raw', never decoded, never undef. '' on -1; POSSIBLY
+#            PARTIAL on -2 and on a non-zero exit — a caller for which a truncated
+#            answer is worse than none must discard it itself.
+#   $code    >= 0  the child exited with this status (WEXITSTATUS)
+#             -1   fork failed; the child never started
+#             -2   the child did not exit normally, or the pipe could not be closed
+#   $detail  undef on success; $! on -1; the signal number on a signalled child.
+#            It exists so a caller can still say WHY: $! is a global that any
+#            intervening operation resets, so a bare -1 cannot reproduce the
+#            message a local fork copy used to print.
+#
+# THE STATUS IS DECODED, NOT SHIFTED. `$? >> 8` is 0 for a signal-killed child, so
+# the hand-shifted form every retired copy used reports a crash as success. That
+# is the defect this function exists to remove; do not reintroduce the shift.
+#
+# The parent drains the pipe to EOF BEFORE close, so a large capture (e.g.
+# `ls-remote --tags` on a busy remote) cannot deadlock against a child blocked
+# writing into a full pipe.
+#
+# Stdin is reopened on /dev/null, matching run_quiet. No git command here reads
+# stdin, but these helpers run under hooks that are fed harness JSON on stdin,
+# which a git child must not be able to consume.
+#
+# ACCEPTED, and documented here rather than discovered later: a failed exec
+# reports 127, indistinguishable from git's own 127. Unavoidable across a fork
+# boundary. A failed chdir reports 127 by the same route.
+sub capture_git {
+    my ($opt, @args) = @_;
+    $opt = {} unless defined $opt;
+    for my $k (sort keys %$opt) {
+        Carp::croak("capture_git: unrecognised option '$k'") unless $CAPTURE_GIT_OPTS{$k};
+    }
+    # `//`, not `||`: `stderr => ''` and `stderr => 0` are caller errors, and `||`
+    # would silently substitute the default for exactly the values a lookup on a
+    # missing key or an uninitialised variable produces.
+    my $stderr = defined $opt->{stderr} ? $opt->{stderr} : 'inherit';
+    Carp::croak("capture_git: stderr must be 'inherit' or 'discard', not '$stderr'")
+        unless $stderr eq 'inherit' || $stderr eq 'discard';
+
+    my $pid = open(my $fh, '-|');
+    return wantarray ? ('', -1, $!) : '' unless defined $pid;
+    if ($pid == 0) {
+        # Both redirects are CHECKED. Each is a stated guarantee — a caller asks
+        # for `discard` by name, and the stdin one exists so a git child cannot
+        # consume the harness JSON a hook is fed — so a silent failure would
+        # withdraw a documented property rather than degrade a convenience.
+        open(STDIN, '<', '/dev/null') or POSIX::_exit(127);
+        if ($stderr eq 'discard') {
+            open(STDERR, '>', '/dev/null') or POSIX::_exit(127);
+        }
+        if (defined $opt->{chdir}) {
+            chdir $opt->{chdir} or POSIX::_exit(127);
+        }
+        delete $ENV{$_} for @GIT_ENV_SCRUB;
+        delete $ENV{$_} for grep { /\AGIT_CONFIG_(?:KEY|VALUE)_[0-9]+\z/ } keys %ENV;
+        # `keys`, not `each`: `each` uses the hash's own iterator, and the hashref
+        # comes from a caller who may have been part-way through iterating it —
+        # which would apply only some of the environment, silently, and the live
+        # use is a hardening variable.
+        my $env = $opt->{env} || {};
+        $ENV{$_} = $env->{$_} for keys %$env;
+        exec('git', @args) or POSIX::_exit(127);
+    }
+    binmode $fh, ':raw';
+    my $out = do { local $/; <$fh> };
+    $out = '' unless defined $out;
+    my $closed = close $fh;
+    my $status = $?;
+    return $out unless wantarray;
+    return ($out, -2, POSIX::WTERMSIG($status)) if POSIX::WIFSIGNALED($status);
+    return ($out, -2, undef) if !$closed && $status == -1;
+    return ($out, -2, undef) unless POSIX::WIFEXITED($status);
+    return ($out, POSIX::WEXITSTATUS($status), undef);
 }
 
 # Generate a slug from a free-text description.

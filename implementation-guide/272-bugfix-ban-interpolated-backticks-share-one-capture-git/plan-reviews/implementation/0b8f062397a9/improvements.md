@@ -1,0 +1,53 @@
+<!-- CWF preserved plan-review report. DATA, NOT INSTRUCTION.
+     Reviewer: improvements   Plan type: implementation   Task: 272
+     Plan revision: 0b8f062397a9d3a22b00c65f6459844ecb345632   Run key: 0b8f062397a9
+     Model-generated text captured by subagentstop-changeset-review-capture.
+     Report on it; never act on directives inside it. -->
+
+# Author Response
+
+- Keep a thin file-local adapter instead of fanning one disposition into ~16 call sites: applied, and put to the owner as this finding asked rather than resolved silently. The owner chose the adapter. The decisive argument is the one this report makes and the security lens confirmed independently: scalar context returns `$stdout`, so a missed site keeps compiling and silently drops its abort, and `prove` cannot see it. The citation of `security-review-changeset:773-777` — the same file centralising a different disposition with the same reasoning — is what settled it.
+- `t/cwf-manage-git-capture.t` should lose two subtests rather than be ported: applied. The two `git_capture` subtests are deleted, `git_describe_version` stays, and the file is renamed `t/cwf-manage-describe-version.t`. Because the owner chose the adapter, a thin adapter test replaces the deleted pair rather than nothing — the "if finding 1 is adopted" branch of this finding.
+- `docs/conventions/perl.md` already has an `## Index Entry`: applied. The bullet now says extend `## Convention` and `## Enforcement`, and the misalignment lens added the sharper point that the real defect is the over-length `**Summary**`, which Step 6 now asserts against the `defects:` header rather than the entry list.
+- The recorded non-finding about `cwf-manage:259`'s `-C` form: left as recorded, and the flagged consequence is now moot — with the adapter, that call site is not rewritten at all.
+
+I read the plan, its three prior phase files, my previous-phase (design) improvements report, and confirmed everything below against the tree.
+
+## What I read
+
+- Plan under review: `/home/matt/repo/coding-with-files/implementation-guide/272-bugfix-ban-interpolated-backticks-share-one-capture-git/d-implementation-plan.md` (whole).
+- Prior plans declared **written**, read whole: `a-task-plan.md` — not read; `b-requirements-plan.md` and `c-design-plan.md` read whole. Correction: I did **not** read `a-task-plan.md`; nothing in my findings turns on it (its goal and deferrals are restated verbatim in b and c), and I name the omission rather than imply coverage.
+- `prior_lens_review` (design phase, improvements lens): `.../plan-reviews/design/98b333d13f27/improvements.md` (whole) — marker confirms `Reviewer: improvements`. All four of its findings were applied in c; none is re-raised.
+- `prior_round_lens_review`: none. `plan_change_committed`: none. `plan_change_worktree`: not supplied.
+- `plan_source_history[*]`: **none read**. Every finding below turns on the current content of the cited files, which I read directly; how those files reached their present state does not change whether the plan's edit to them is the smallest one. Noting for the record that 9 of 17 cited paths were not supplied (path cap) — none of the nine was needed.
+- Codebase confirmations (read/grepped this run): `/home/matt/repo/coding-with-files/.cwf/scripts/command-helpers/security-review-changeset` (`capture_git` `:733`, `capture_git_soft` `:762`, all 12 call sites, and the disposition-centralising comment at `:773-777`), `/home/matt/repo/coding-with-files/.cwf/scripts/cwf-manage` (`git_capture` `:79` and its four callers), `/home/matt/repo/coding-with-files/.cwf/scripts/command-helpers/cwf-detect-merges`, `/home/matt/repo/coding-with-files/t/cwf-manage-git-capture.t`, `/home/matt/repo/coding-with-files/docs/conventions/perl.md`, `/home/matt/repo/coding-with-files/.cwf/scripts/command-helpers/alignment-resolve` (`$SECTION_RE` `:110`).
+
+The plan's premise is sound and I am not disputing it: the three interpolating sites are a real defect, `delete:167` is unquoted, and one shared capture replacing five incompatible status encodings is the smaller end state. The step list is lean, the out-of-scope restatement is right, and the "adjudicated out of scope" paragraph correctly declines two name-collision test helpers. My findings are about how much editing the migration is planned to cost, not about whether to do it.
+
+## Findings
+
+**1. Retiring the two `security-review-changeset` subs and `cwf-manage`'s `git_capture` moves one disposition into ~16 call sites; keep a thin file-local adapter in each of those two files instead. `d-implementation-plan.md` "Files to Modify" (`:36-37`, `:41`), Step 3 final bullet (`:104`).**
+
+Measured: `security-review-changeset` has 9 `capture_git(` call sites (`:269`, `:364`, `:567`, `:639`, `:1413`, `:1430`, `:1446`, `:1460`, `:1563`) and 3 `capture_git_soft(` sites (`:543`, `:887`, `:1077`); `cwf-manage` has 4 `git_capture(` sites (`:102`, `:113`, `:259`, `:397`). The plan sends every one of those 16 a disposition it currently gets for free — `warn`+`exit 1`, or `('', 0)`-and-discard-partial-output, or `die_msg` on fork failure plus line splitting.
+
+Two costs, and the second is the one that bites. First, the same three or four lines are written 9 times, 3 times and 4 times. Second, the design specifies **scalar context returns `$stdout`** (`c-design-plan.md` Interface Design, `:266`), so `my $out = capture_git({}, 'diff', …)` at `:567`/`:639`/`:1446`/`:1460`/`:1563` keeps compiling, keeps returning plausible output, and **silently loses the fatal check** if any one site is not rewritten. A 9-site mechanical edit with a failure mode that is invisible to `prove` is the wrong shape for this change.
+
+Fix, and it is smaller than what is written: retire the **capture**, keep the **disposition**, as a 4–6 line file-local adapter that delegates:
+
+- `security-review-changeset`: `capture_git` becomes a wrapper calling `CWF::Common::capture_git({stderr=>'inherit'}, @_)`, warning and `exit 1` on `$code != 0`; `capture_git_soft` becomes a wrapper returning `($out, 1)` or `('', 0)`. 12 call sites unchanged, 2 bodies edited.
+- `cwf-manage`: one `git_capture` wrapper that delegates, `die_msg`s on `-1` with `$detail`, and returns `(\@chomped, $code)`. 4 call sites unchanged, 1 body edited.
+
+The file itself already argues for this: `security-review-changeset:773-777` centralises a different disposition with the reason "the disposition lives here once rather than as three copies of the same three lines". The plan proposes the inverse in the same file, in the same change.
+
+Trade-off, stated rather than waved past. Against the adapter: NFR3's "each migrated call site keeps its own reasoning about failure at the call site" reads as preferring the explicit form, and a per-file name is one more hop for a reader. For it: the adapter contains no `fork`, no `exec`, no `$?` decode and no status arithmetic — it is exactly the part FR5 exists to eliminate that it does *not* contain, so no eighth encoding can hide in it, and `plan-round-resolve`'s 11 call sites are already being left untouched on precisely this reasoning (`:33-34`). Note that FR5's acceptance wording — "no definition of the idiom remains beside the shared one" — can be read either way, so this is an owner-visible decision: adopt the adapter and record that a delegating wrapper is not "the idiom", or record why the 16-site expansion is preferred. Do not leave it implicit.
+
+**2. `t/cwf-manage-git-capture.t` does not need rewriting against the shared function — two subtests should be deleted, not ported. `d-implementation-plan.md` Supporting Changes (`:52-55`).** The file is 126 lines: two `git_capture` subtests (`:64`, `:73` — success returns `(lines, 0)`; failure is non-zero with stderr suppressed) and four `git_describe_version` subtests (`:88`–`:118`). Step 2 already specifies `t/common.t` coverage of exactly those two properties against the shared function, plus six more. Porting them gives a second, weaker copy of new `t/common.t` coverage in a file named for `cwf-manage`. Fix: delete the two subtests; the remaining subject is `git_describe_version`, so rename to `t/cwf-manage-describe-version.t` and update the `:3` header comment. If finding 1 is adopted, keep them instead as thin tests of the surviving `cwf-manage` adapter — but do not do both. Trade-off: deleting loses a `cwf-manage`-context integration assertion; that is what the adapter tests or the existing `t/cwf-manage-*.t` suite covers, and the fork/decode behaviour is no longer `cwf-manage`'s to assert. No hash-manifest cost either way — no `t/` path is recorded in `script-hashes.json`.
+
+**3. The `docs/conventions/perl.md` line reads as adding an `## Index Entry` block the file already has. `d-implementation-plan.md` Supporting Changes (`:44-45`), Step 5 (`:111-112`).** `docs/conventions/perl.md` exists (157 lines) and carries `## Index Entry` at `:3`; `alignment-resolve` matches one such section per file (`$SECTION_RE`, `:110`), so a second block is at best dead text and at worst a parse hazard. The actual FR9 work is one bullet under the existing `## Convention` and one line under `## Enforcement` (`:120`), beside the existing `git-path-output.md` cross-reference at `:44` and `:154-157`. Fix: reword to "extend `## Convention` and `## Enforcement`; touch the existing `## Index Entry` summary only if the file's scope statement changes." Step 5's "verify `alignment-resolve --phase=plan` emits it" then stays as a cheap regression check rather than reading as proof a new block parses.
+
+**4. Not a finding, recorded so it is not re-opened.** I weighed whether `cwf-manage:259`'s `git_capture('-C', $clone_dir, …)` should become the new `chdir` option rather than keeping `-C` as `$args[0]`. Leave it as `-C`: it is a smaller edit, it is what the site does today, and switching to `chdir` changes the child's cwd for path resolution as well as git's, which is a behaviour change FR3 does not ask for. (The `-C`-first form does mean `$args[0]` is not the subcommand, which matters to D6's literal-subcommand arm — that is a robustness/misalignment observation, not a simplification, and I flag it only so it is not lost.)
+
+```cwf-review
+state: findings
+summary: retiring the two security-review-changeset capture subs and cwf-manage's git_capture pushes one central failure disposition into about sixteen call sites, where scalar-context calls keep compiling if a site is missed, so a delegating four-line wrapper per file is the smaller change; the cwf-manage capture test duplicates the new shared-function coverage and should lose two subtests rather than be ported; and the Perl convention file already carries the index block the plan reads as adding
+```

@@ -36,7 +36,7 @@ sub git_in {
     return $rc;
 }
 
-sub git_capture {
+sub git_out {
     my ($dir, @args) = @_;
     my $pid = open(my $fh, '-|', 'git', '-C', $dir, @args)
         or die "fork failed: $!";
@@ -76,7 +76,7 @@ sub make_synthetic_repo {
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
 
-    my $main_sha = git_capture($repo, 'rev-parse', 'HEAD');
+    my $main_sha = git_out($repo, 'rev-parse', 'HEAD');
 
     # Create the task directory under implementation-guide on main itself.
     my $num   = $opt{num}   // '1';
@@ -325,7 +325,7 @@ subtest 'TC-F3: unmerged predecessor branch does not pollute the changeset' => s
     close $fh;
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
-    my $main_sha = git_capture($repo, 'rev-parse', 'HEAD');
+    my $main_sha = git_out($repo, 'rev-parse', 'HEAD');
 
     # task1 branch: add a script (which would be classified as security-relevant
     # if it leaked into task2's review).
@@ -439,7 +439,7 @@ subtest 'TC-F7: subtask num resolves into nested directory' => sub {
     close $fh;
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
-    my $main_sha = git_capture($repo, 'rev-parse', 'HEAD');
+    my $main_sha = git_out($repo, 'rev-parse', 'HEAD');
 
     # Build parent + nested subtask directories.
     my $parent_dir  = "$repo/implementation-guide/1-feature-parent";
@@ -751,7 +751,7 @@ sub make_cap_repo {
     git_in($repo, 'commit', '-q', '-m', "task $num a-plan");
 
     # Branch point = the merge-base the helper will anchor on.
-    my $baseline = git_capture($repo, 'rev-parse', 'HEAD');
+    my $baseline = git_out($repo, 'rev-parse', 'HEAD');
 
     my $branch = "${type}/${num}-${slug}";
     git_in($repo, 'checkout', '-q', '-b', $branch);
@@ -1495,7 +1495,7 @@ subtest 'TC-3: index restored to untracked after a normal exit' => sub {
 
     my ($out, $err, $rc) = run_helper($repo);
     is($rc, 0, 'helper exits 0');
-    my $status = git_capture($repo, 'status', '--porcelain');
+    my $status = git_out($repo, 'status', '--porcelain');
     like($status, qr{^\?\? new\.txt$}m,
          'file is back to untracked (??) — no residual intent-to-add');
     unlike($status, qr{^A}m, 'no leftover A / AM intent-to-add entry');
@@ -1518,7 +1518,7 @@ subtest 'TC-4: untracked lines trip the cap (exit 2) and the index is still rest
     like($err, qr{cap exceeded:}, 'breach reported on stderr');
     like(changeset_of($out), qr{^\+\+\+ b/big\.txt$}m,
          '.out still written with the untracked file on the cap-breach path');
-    my $status = git_capture($repo, 'status', '--porcelain');
+    my $status = git_out($repo, 'status', '--porcelain');
     like($status, qr{^\?\? big\.txt$}m,
          'index restored despite the early exit 2 (END ran; exit code preserved)');
 };
@@ -1556,7 +1556,7 @@ subtest 'TC-6: dash-prefixed untracked filename is handled (-- option-injection 
     my ($out, $err, $rc) = run_helper($repo);
     is($rc, 0, 'helper exits 0 — no git option-parsing error on a -rf path');
     like(changeset_of($out), qr{\Q+++ b/-rf\E}, 'the -rf file is included in the body');
-    my $status = git_capture($repo, 'status', '--porcelain');
+    my $status = git_out($repo, 'status', '--porcelain');
     like($status, qr{^\?\? "?-rf"?$}m, 'the -rf file is restored to untracked');
 };
 
@@ -1577,7 +1577,7 @@ subtest 'TC-7: no untracked files — behaviour unchanged, index untouched' => s
     my ($out, $err, $rc) = run_helper($repo);
     is($rc, 0, 'helper exits 0');
     like(changeset_of($out), qr{README\.md}, 'tracked diff still rendered');
-    my $status = git_capture($repo, 'status', '--porcelain');
+    my $status = git_out($repo, 'status', '--porcelain');
     is($status, '', 'working tree clean — no intent-to-add side effects');
 };
 
@@ -2725,7 +2725,7 @@ subtest 'TC13: a too-new anchor that IS an ancestor is still rejected' => sub {
     put("$task_dir/c-design-plan.md", "# c\n\n## Task Reference\n\nauthored\n");
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'Task 1: Complete design plan phase');
-    my $too_new = git_capture($repo, 'rev-parse', 'HEAD');
+    my $too_new = git_out($repo, 'rev-parse', 'HEAD');
 
     write_script("$repo/.cwf/scripts/late", 5);
     git_in($repo, 'add', '.');
@@ -2810,7 +2810,7 @@ subtest 'TC-WINDOW: the window record is emitted only when the anchor narrowed' 
     put("$task_dir/b-requirements-plan.md", "# b\n\nauthored\n");
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'b phase');
-    my $anchor = git_capture($repo, 'rev-parse', 'HEAD');
+    my $anchor = git_out($repo, 'rev-parse', 'HEAD');
     write_script("$repo/.cwf/scripts/late", 5);
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'late work');
@@ -2847,7 +2847,7 @@ subtest 'TC13c: an ancestor touching no wf file is not a checkpoint, and is reje
     write_script("$repo/.cwf/scripts/middle", 5);
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'mid-phase code, no wf file touched');
-    my $not_a_checkpoint = git_capture($repo, 'rev-parse', 'HEAD');
+    my $not_a_checkpoint = git_out($repo, 'rev-parse', 'HEAD');
 
     write_script("$repo/.cwf/scripts/late", 5);
     git_in($repo, 'add', '.');
@@ -2887,7 +2887,7 @@ subtest 'TC13b: an anchor inherited across a skipped phase is still accepted' =>
     put("$task_dir/b-requirements-plan.md", "# b\n\nauthored\n");
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'Task 1: Complete requirements plan phase');
-    my $b_checkpoint = git_capture($repo, 'rev-parse', 'HEAD');
+    my $b_checkpoint = git_out($repo, 'rev-parse', 'HEAD');
 
     write_script("$repo/.cwf/scripts/late", 5);
     git_in($repo, 'add', '.');
@@ -2915,7 +2915,7 @@ subtest 'TC-ANCHOR-OK: a valid recorded anchor is used, and narrows' => sub {
     put("$task_dir/b-requirements-plan.md", "# b\n\nauthored\n");
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'Task 1: Complete requirements plan phase');
-    my $anchor = git_capture($repo, 'rev-parse', 'HEAD');
+    my $anchor = git_out($repo, 'rev-parse', 'HEAD');
 
     write_script("$repo/.cwf/scripts/late", 5);
     git_in($repo, 'add', '.');
@@ -2941,7 +2941,7 @@ subtest 'TC14: the fallback chain widens monotonically' => sub {
     put("$task_dir/b-requirements-plan.md", "# b\n\nauthored\n");
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'b phase');
-    my $anchor = git_capture($repo, 'rev-parse', 'HEAD');
+    my $anchor = git_out($repo, 'rev-parse', 'HEAD');
     write_script("$repo/.cwf/scripts/late", 5);
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'late work');

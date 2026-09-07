@@ -1,7 +1,7 @@
 # Perl
 
 ## Index Entry
-- **Summary**: Every Perl file under `.cwf/` uses `#!/usr/bin/env perl` with `PERL5OPT=-CDSLA`, declares `use utf8;`, uses core modules only, splits lines with `split /^/`, and enumerates directories with `opendir`/`readdir`.
+- **Summary**: Perl under `.cwf/`: `#!/usr/bin/env perl` with `PERL5OPT=-CDSLA`, `use utf8;`, core modules only, `split /^/`, `opendir`/`readdir`, and `capture_git` rather than an interpolating backtick.
 - **Applies-to**: .cwf/**
 - **Applies-when**: a change adds or edits a Perl script or module under `.cwf/`.
 
@@ -91,6 +91,35 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   the call. Until then the rule below has **no exemption set at all**, which is
   worth more than a documented exception.
 
+- **Capturing git**: `CWF::Common::capture_git(\%opt, @args)`. Never a backtick
+  or `qx` that **interpolates a variable** into a git command.
+
+  A backtick builds a **shell command string**, so every byte a variable
+  contributes is re-parsed by `/bin/sh`. Unquoted, a value containing whitespace
+  splits into several arguments and a metacharacter executes; quoted, a value
+  containing that quote escapes it. `capture_git` hands each argument to
+  `execvp` whole, so there is no shell to escape to.
+
+  It also **decodes the child's status rather than shifting it**: `$? >> 8` is
+  `0` for a signal-killed child, so the hand-rolled form reports a crash as
+  success. `$code` is the exit status, `-1` when the fork failed and `-2` when
+  the child did not exit normally; `$detail` carries `$!` or the signal number.
+  A non-interpolating capture is outside this rule but shares that second
+  defect — check the status wherever you read one.
+
+  `capture_git` makes **no policy about a git failure**: what one means differs
+  per caller (abort, degrade, or never abort at all), so the disposition stays at
+  the call site. A file with many call sites may keep a thin **delegating
+  adapter** holding its own policy — `security-review-changeset` and `cwf-manage`
+  each do — provided the adapter contains no `fork`, no `exec` and no `$?`
+  arithmetic. That is a wrapper, not a second copy of the idiom.
+
+  One exception is recorded, at `cwf-detect-merges`: its contract is that it
+  *always* exits 0 because a detection failure must not abort its caller, and it
+  is launched during `cwf-manage update`. Adding a library dependency would make
+  a half-written lib tree a compile-time death during the very migration that
+  contract protects, so it keeps a local copy.
+
 The `-CDSLA` flags decode `STDIN`, `STDOUT`, `STDERR`, the default
 I/O layer, and `@ARGV` as UTF-8. The `A` flag matters: it is what allows a
 Perl script to read non-ASCII bytes from `@ARGV` correctly (the failure mode
@@ -140,6 +169,27 @@ commit. The check walks `.cwf/scripts/` and `.cwf/lib/CWF/` and asserts:
   with `readline`), and it decides on the character after the name, so
   `glob @list` and `glob join(...)` are unmatched. Neither shape exists in the
   scan roots.
+- No interpolating shell capture **of a git command**. The rule is **anchored on
+  `git`** and this narrows it, stated rather than implied: a non-git
+  interpolating capture is not reported. That was measured, not judged — over the
+  scan roots the unanchored form hit 11 sites, 3 true and 8 false, and buying
+  those 3 would have cost an eight-entry exemption list of real code that must
+  keep working. Anchored, it hits exactly the 3 and the exemption set is
+  **empty**. Two residuals, both stated at the row: a capture whose `git` token
+  is itself in a variable is invisible to it, and so is the non-interpolating
+  spelling `qx''` (which needs no rule). The scan roots are also the whole of the
+  coverage: `t/` is not scanned, so a test fixture that shells out is caught by
+  review or not at all.
+- Path-emitting `capture_git` calls carry `-z`, the same requirement the backtick
+  and `open '-|'` forms already carried. Exempt calls live in
+  `%CWF::Validate::PerlConventions::GIT_Z_CALL_EXEMPT`, which — unlike every
+  other exemption set here — is keyed on the **file and the call text**, each
+  with its reason. Today that is two entries covering three call sites, all in
+  one file, which is the point: a file-keyed entry would switch the rule off for
+  that whole file including its compliant calls and every one written after it.
+  Two residuals, stated at the arm: the subcommand must be a **literal** argument
+  and it must be the **first** one, so an assembled argument list and a call
+  leading with `-c`/`-C` are both unmatched. Neither is signalled.
 - POD is well-formed, checked with core `Pod::Checker`. (`Test::Pod` is not
   installed and this project is core-modules-only, so the obvious tool is the
   one the constraint forbids.) A file with no POD at all is not a failure.

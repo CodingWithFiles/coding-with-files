@@ -318,6 +318,63 @@ our @SOURCE_RULES = (
         },
     },
 
+    # ROW 7 (Task 272) — never capture git through an interpolating backtick.
+    #
+    # A backtick or interpolating qx builds a SHELL COMMAND STRING, so every byte
+    # a variable contributes is re-parsed by /bin/sh. task-workflow.d/delete
+    # interpolated a branch name UNQUOTED into a rev-parse, where whitespace
+    # splits the argument and a metacharacter executes; two more sites wrapped
+    # the value in single quotes, which a single quote in the value escapes. The
+    # list form has no shell to escape to: CWF::Common::capture_git hands each
+    # argument to execvp whole, whatever bytes it holds.
+    #
+    # ANCHORED ON git, AND THIS NARROWS THE RULE — stated rather than implied. A
+    # non-git interpolating capture is NOT reported. Measured, not judged: over
+    # the scan roots, "any interpolating capture" hit 11 sites, 3 true and 8
+    # false, and buying those 3 would have cost an eight-entry exemption list.
+    # Anchored on git it hits exactly the 3 and needs no exemption set at all,
+    # which is why this row's exempt is a flat 0.
+    #
+    # THE SUBCOMMAND MUST BE A REAL WORD AFTER REAL WHITESPACE, and that is what
+    # keeps this file out of its own scan. _find_git_captures below contains
+    # backticked, git-containing, interpolating regex LITERALS; in those the
+    # character after the subcommand position is an escape, not a space, so they
+    # are not command text and this row does not fire on them. Rows 1 and 6
+    # record the same trap; this is the third time it has been worth writing
+    # down, and here it is load-bearing rather than cosmetic.
+    #
+    # THE SIGIL CLASS ADMITS `${name}` AS WELL AS `$name`. It did not in the first
+    # cut, and that is the whole defect in miniature: `` `git rev-parse ${branch}` ``
+    # is the brace-delimited spelling of the exact construct the row bans, it
+    # occurs 28 times across 13 files under .cwf/, and it looks more careful than
+    # the form that fired. A rule written to catch a recurrence that misses the
+    # tidier spelling of it is a hole, not a net — row 3 records the same lesson
+    # about `^` versus `\A`.
+    #
+    # RESIDUAL, stated to the standard rows 4 and 6 set: a capture whose git
+    # token is itself in a variable is invisible to this row, as is the
+    # non-interpolating spelling qx'' (which needs no rule — it interpolates
+    # nothing). Versioning.pm's unchecked non-interpolating rev-parse is
+    # likewise out of reach by design: it has the other defect, not this one.
+    # And the row scans only @SCAN_ROOTS, so `t/` is not covered at all.
+    {
+        field   => 'git_capture_interpolation',
+        pattern => qr{
+            (?: `        [^`\n]*  \bgit\s+[a-z][-a-z]*  [^`\n]*  (?<![\\\w])[\$\@][\w\{]  [^`\n]*  `
+              | qx\s*\{  [^\}\n]* \bgit\s+[a-z][-a-z]* [^\}\n]* (?<![\\\w])[\$\@][\w\{] [^\}\n]* \}
+              | qx\s*\(  [^)\n]*  \bgit\s+[a-z][-a-z]*  [^)\n]*  (?<![\\\w])[\$\@][\w\{]  [^)\n]*  \)
+              | qx\s*\[  [^\]\n]* \bgit\s+[a-z][-a-z]* [^\]\n]* (?<![\\\w])[\$\@][\w\{] [^\]\n]* \]
+              | qx\s*/   [^/\n]*  \bgit\s+[a-z][-a-z]*  [^/\n]*  (?<![\\\w])[\$\@][\w\{]  [^/\n]*  /
+            )
+        }x,
+        exempt  => sub { 0 },
+        actual   => 'an interpolating shell capture of a git command',
+        expected => 'a CWF::Common::capture_git call',
+        fix      => sub {
+            "Call CWF::Common::capture_git in $_[0] instead — an interpolated capture builds a shell command string, so a value containing whitespace splits into several arguments and one containing a metacharacter or a quote is executed. capture_git passes every argument to execvp directly, and returns a decoded status so a failed read is distinguishable from an empty result (see docs/conventions/perl.md)."
+        },
+    },
+
     # NOT A ROW, deliberately, and the omission is reasoned rather than
     # forgotten:
     #
@@ -352,6 +409,43 @@ our @SOURCE_RULES = (
 
 # Path-emitting git subcommands the convention applies to.
 my $PATH_CMDS = qr/status|diff|ls-files|diff-tree|diff-index/;
+
+# Calls exempt from the Git -z rule, KEYED ON FILE **AND** ON THE CALL ITSELF.
+#
+# Every other exemption set in this file is keyed on $rel alone, and that idiom
+# will not do here: all three entries live in ONE file, so a file-keyed entry
+# would switch -z enforcement off for the whole of security-review-changeset —
+# including its four compliant calls and every one written afterwards. That is
+# precisely the enforcement the new arm below exists to buy, spent on the day it
+# arrives. Same reasoning as @GRANDFATHERED otherwise: hard-coded, so adding one
+# is a source edit visible in review, and each carries its reason.
+#
+# A capture is exempt only when NO PATH LIST IS PARSED out of its output.
+#
+# TWO entries covering THREE call sites — the counts are not interchangeable, and
+# the first draft of this header used them as if they were.
+our %GIT_Z_CALL_EXEMPT = (
+    '.cwf/scripts/command-helpers/security-review-changeset' => [
+        # The changeset body and the doc body: a patch is captured and written
+        # out whole. Nothing splits a path out of it, and -z would change the
+        # diff format the reviewers read.
+        qr/\bcapture_git\s*\(\s*'diff'\s*,\s*"\$anchor"\s*,\s*'--'/,
+        # count_production_lines reads only --numstat's two numeric columns; the
+        # call's own comment records why quoting cannot misclassify them.
+        qr/\bcapture_git\s*\(\s*'diff'\s*,\s*'--numstat'/,
+    ],
+);
+
+# True when this specific capture is exempted for this file. The call text is
+# matched, not just the filename — see %GIT_Z_CALL_EXEMPT.
+sub _git_z_exempt {
+    my ($rel, $cap) = @_;
+    my $entries = $GIT_Z_CALL_EXEMPT{$rel} or return 0;
+    for my $re (@$entries) {
+        return 1 if $cap =~ $re;
+    }
+    return 0;
+}
 
 sub validate {
     my ($git_root) = @_;
@@ -472,6 +566,7 @@ sub _check_file {
     my @captures = _find_git_captures($code);
     for my $cap (@captures) {
         next if _has_z($cap);
+        next if _git_z_exempt($rel, $cap);
         push @$violations, _violation(
             $rel, 'git_z',
             _summarise($cap), 'invocation including -z',
@@ -552,6 +647,32 @@ sub _find_git_captures {
     # boundary instead of the closing paren. Either form is valid Perl;
     # bounding on ';' keeps both in scope without a parens-counting parser.
     while ($code =~ /(open\s*\(?[^;]*?['"]-\|['"][^;]*?['"]git['"][^;]*?['"](?:$PATH_CMDS)['"][^;]*)(?=;|\z)/sg) {
+        push @hits, $1;
+    }
+
+    # The shared call form (Task 272): capture_git({...}, 'ls-files', ...), and
+    # the two file-local delegating adapters that keep the bare-args signature
+    # (capture_git_soft, capture_git_lines). Without this arm every migrated
+    # call becomes invisible to the -z rule and the guarantee lapses silently —
+    # the migration would have bought correctness at the price of enforcement.
+    #
+    # THE OPTION HASH MAY NEST ONE LEVEL, because `env => { … }` is a documented
+    # option and the first cut's `\{[^{}]*\}` could not cross the inner brace —
+    # so adding `env =>` to a compliant call made it vanish from this rule with no
+    # signal. That is the failure mode this arm exists to prevent, reintroduced by
+    # the arm itself.
+    #
+    # LIMITATIONS, two, both the generic limit of a regex standing in for a parser:
+    # the subcommand must be a LITERAL argument, so a caller assembling
+    # `my @a = ('ls-files', @rest)` and passing @a is not matched; and it must be
+    # the FIRST one, so a call leading with `-c <setting>` or `-C <dir>` before the
+    # subcommand is not matched either. Neither is signalled. Both shapes exist in
+    # the tree today and neither emits a path list, so they are outside the rule on
+    # the merits — but they are outside it by evasion rather than by an exemption
+    # entry carrying its reason, which is a weaker thing and is said here rather
+    # than left to be discovered.
+    my $opt_hash = qr/\{ (?: [^{}] | \{ [^{}]* \} )* \}/x;
+    while ($code =~ /(capture_git(?:_soft|_lines)?\s*\(\s*(?:$opt_hash\s*,\s*)?['"](?:$PATH_CMDS)['"][^;]*)(?=;|\z)/sg) {
         push @hits, $1;
     }
 

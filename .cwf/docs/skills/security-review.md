@@ -363,14 +363,17 @@ Five categories the subagent must cover. Each carries (i) a one-line definition,
 
 ### (a) Bash injection / unsafe command construction
 
-- **Definition**: shell metacharacter exposure through interpolation of task slugs, branch names, file paths, or other partly-controlled strings into shell commands or `system($string)` calls.
-- **Anti-pattern** (`# illustrative` — no real instance in current CWF source):
+- **Definition**: shell metacharacter exposure through interpolation of task slugs, branch names, file paths, or other partly-controlled strings into shell commands — `system($string)`, and equally a **capture**: a backtick or an interpolating `qx`.
+- **Anti-pattern** — both spellings, and the capture is the one that hides:
   ```perl
-  # in some hypothetical helper:
   my $branch = "feature/$task_num-$slug";
-  system("git checkout $branch");      # single-string form invokes the shell
+  system("git checkout $branch");        # single-string form invokes the shell
+  my $sha = `git rev-parse $branch`;     # so does a backtick, and it looks like a read
+  my $tag = `git tag -l '$version'`;     # quoting does not save it: a ' in $version escapes
   ```
-- **Do instead**: list-form `system` with no shell, as in `.cwf/scripts/cwf-manage:255` (`system("git", "clone", "--quiet", $source, $clone_dir)`). The list form passes arguments directly to `execvp` — no shell parses them, so quoting hazards do not apply.
+  CWF itself carried three of the capture form until Task 272 (`Versioning.pm`, `TaskPath.pm`, `task-workflow.d/delete`), one of them unquoted — so treat this anti-pattern as live rather than hypothetical.
+- **Do instead**: list form, so arguments reach `execvp` directly and no shell parses them — `system("git", "clone", "--quiet", $source, $clone_dir)` for a run, and `CWF::Common::capture_git(\%opt, @args)` for a capture. `capture_git` also decodes the child's status: `$? >> 8` is `0` for a signal-killed child, so the hand-rolled form reports a crash as success.
+- **Detection is by review, not by tooling.** `cwf-manage validate` carries a rule for this, but it scans only `.cwf/scripts` and `.cwf/lib/CWF` and only captures anchored on a literal `git` invocation. **Your own Perl is not scanned**, and neither is a capture of any other command. For everything outside those roots this section is the whole of the coverage.
 
 ### (b) Perl helpers consuming git or user output without `-z` / input validation
 
