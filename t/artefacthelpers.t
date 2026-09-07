@@ -21,7 +21,9 @@ use CWF::ArtefactHelpers qw(
     validate_read_path_allowlist
     compute_file_sha256
     read_file_raw
+    begin_review_run
 );
+use CWF::Common ();
 
 # read_json_file --------------------------------------------------------------
 {
@@ -379,5 +381,193 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
     my $literal = grep { m{/cwf-apply-artefacts$} } @sources;
     ok($literal, 'the scan reached a file known to hold a call site');
 };
+
+# begin_review_run — the review run boundary (Task 273) ----------------------
+#
+# EVERY case here localises $CWF::Common::SCRATCH_BASE to a tempdir. Nothing may
+# touch the live scratch parent: Task 272 destroyed five reviewer reports with a
+# test that invoked a run-boundary helper for real, and this sub IS that
+# boundary.
+{
+    my $RUN_OLD = '1700000000-1-aaaaaaa1';
+
+    my $setup = sub {
+        my $base = tempdir(CLEANUP => 1);
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my ($parent) = CWF::Common::scratch_parent();
+        make_path("$parent/task-273", { mode => 0700 });
+        return ($base, $parent, "$parent/task-273");
+    };
+    my $spit = sub {
+        my ($p, $t) = @_;
+        open(my $fh, '>:encoding(UTF-8)', $p) or die "$p: $!";
+        print $fh $t;
+        close $fh or die $!;
+    };
+    my $slurp = sub {
+        my ($p) = @_;
+        open(my $fh, '<:encoding(UTF-8)', $p) or return undef;
+        local $/;
+        my $t = <$fh>;
+        close $fh;
+        return $t;
+    };
+
+    # -- the sweep is scoped to this phase, and to reports only ---------------
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        $spit->("$leaf/security-review-output-implementation-exec.out", "stale\n");
+        $spit->("$leaf/security-review-output-testing-exec.out",        "other phase\n");
+        $spit->("$leaf/security-review-changeset-implementation-exec.out", "the diff\n");
+        my ($run, $err) = begin_review_run(
+            family => 'changeset', task => '273',
+            phase => 'implementation-exec', scratch => $leaf);
+        ok(defined $run, 'boundary succeeded') or diag($err);
+        ok(!-e "$leaf/security-review-output-implementation-exec.out",
+           'this phase\'s stale report is swept');
+        ok(-e "$leaf/security-review-output-testing-exec.out",
+           'the OTHER phase\'s report is untouched');
+        ok(-e "$leaf/security-review-changeset-implementation-exec.out",
+           'the changeset artefact itself is not a report and is untouched');
+    }
+
+    # -- a planted symlink at a report path is LEFT, not quietly removed ------
+    # `unlink` never follows a symlink, so the target was never at risk and
+    # asserting its survival would prove nothing — an earlier draft of this test
+    # did exactly that and stayed green with the guard deleted. What the guard
+    # actually decides is whether the sweep silently tidies the planted link
+    # away. It must not: the link stays, the classifier meets it with
+    # O_NOFOLLOW, and the reviewer's slot classifies `error` rather than
+    # `missing`. Surface, never smooth.
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $outside = "$parent/precious";
+        my $link    = "$leaf/security-review-output-implementation-exec.out";
+        $spit->($outside, "must survive\n");
+        if (symlink($outside, $link)) {
+            my ($run, $err) = begin_review_run(
+                family => 'changeset', task => '273',
+                phase => 'implementation-exec', scratch => $leaf);
+            ok(defined $run, 'boundary still succeeds') or diag($err);
+            ok(-l $link, 'the planted symlink is left in place, not swept away');
+            ok(-e $outside, 'and its target was never touched');
+        }
+        else {
+            pass('symlink unsupported — skipped') for 1 .. 3;
+        }
+    }
+
+    # -- THE LEDGER IS COMPACTED, NEVER TRUNCATED -----------------------------
+    # This is the case that would have caught wiping the ledger at the boundary.
+    # A run-A entry must still be readable after a run-B boundary, because that
+    # entry is the ONLY evidence that a reviewer still running from run A does
+    # not belong to run B. Truncate here and `foreign-run` becomes reachable
+    # only from planted fixtures.
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $now = 1_700_000_100;
+        my $ledger = scalar(CWF::Common::run_ledger_path());
+        $spit->($ledger, scalar(CWF::Common::ledger_entry_text('agent-A', $RUN_OLD)));
+        my ($run_b, $err) = begin_review_run(
+            family => 'changeset', task => '273', phase => 'implementation-exec',
+            scratch => $leaf, now => $now);
+        ok(defined $run_b, 'run B boundary succeeded') or diag($err);
+        is(scalar(CWF::Common::read_ledger_entry($ledger, 'agent-A')), $RUN_OLD,
+           'run A\'s launch record SURVIVES run B\'s boundary');
+        isnt($run_b, $RUN_OLD, 'and run B minted a different run id to compare it against');
+    }
+
+    # -- expired entries ARE dropped, by their own run epoch ------------------
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $ledger = scalar(CWF::Common::run_ledger_path());
+        my $fresh = sprintf('%d-1-bbbbbbb2', 1_700_000_000);
+        $spit->($ledger, scalar(CWF::Common::ledger_entry_text('agent-old', $RUN_OLD))
+                       . scalar(CWF::Common::ledger_entry_text('agent-new', $fresh)));
+        # `now` far past the old entry's epoch but the fresh one shares it, so
+        # push only the clock: both are old at +TTL+1, neither at +1.
+        my (undef, $e1) = begin_review_run(
+            family => 'changeset', task => '273', phase => 'implementation-exec',
+            scratch => $leaf, now => 1_700_000_000 + CWF::Common::RUN_MARKER_TTL() + 1);
+        is($e1, undef, 'boundary succeeded');
+        my (undef, $why) = CWF::Common::read_ledger($ledger);
+        is($why, 'absent', 'a ledger holding nothing but expired entries is removed');
+    }
+
+    # -- a phase outside the family's set writes NO marker, and succeeds ------
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my ($run, $err) = begin_review_run(
+            family => 'changeset', task => '273',
+            phase => 'design-plan', scratch => $leaf);
+        is($err, undef, 'a non-run-boundary phase is not an error');
+        is($run, undef, 'and mints no run id');
+        ok(!-e scalar(CWF::Common::run_marker_path('changeset')),
+           'no marker is written for a phase that launches no reviewer MAP');
+    }
+
+    # -- the marker written is the one the reader accepts ---------------------
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my ($run) = begin_review_run(
+            family => 'changeset', task => '273',
+            phase => 'implementation-exec', scratch => $leaf);
+        my ($info, $err) = CWF::Common::read_run_marker('changeset');
+        ok(defined $info, 'the marker just written reads back') or diag($err);
+        is($info->{run}, $run, 'and carries the run id the boundary returned');
+        is($info->{task}, '273', 'naming this task');
+        my @st = stat scalar(CWF::Common::run_marker_path('changeset'));
+        is($st[2] & 07777, 0600, 'marker mode is 0600');
+    }
+
+    # -- ENOENT during the sweep is the desired end state, not a failure ------
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my (undef, $err) = begin_review_run(
+            family => 'changeset', task => '273', phase => 'implementation-exec',
+            scratch => $leaf, extra_sweep => ['never-existed.out']);
+        is($err, undef, 'sweeping an absent file is success');
+    }
+
+    # -- TC-35: the run boundary is fail-CLOSED ------------------------------
+    # The capture path fails OPEN — losing a report is worse than trapping a
+    # subagent. The BOUNDARY is the opposite: a marker that could not be written
+    # silently disables capture for the whole MAP, so it must refuse loudly.
+    # This is also the case that proves moving the exit-1 posture out of
+    # begin_review_run and into its two callers preserved it: the sub returns a
+    # reason, and both callers exit 1 on one.
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        # A directory where the marker file belongs: atomic_write_text's rename
+        # cannot replace it, so the write fails for a reason no caller could
+        # have prevented.
+        mkdir scalar(CWF::Common::run_marker_path('changeset')) or die $!;
+        my ($run, $err) = begin_review_run(
+            family => 'changeset', task => '273',
+            phase => 'implementation-exec', scratch => $leaf);
+        is($run, undef, 'no run id is returned when the marker could not be written');
+        like($err, qr/cannot write run marker/,
+             'and the reason names the failure, for the caller to exit 1 on');
+    }
+
+    # -- an unreadable scratch leaf refuses rather than proceeding ------------
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my (undef, $err) = begin_review_run(
+            family => 'changeset', task => '273',
+            phase => 'implementation-exec', scratch => "$leaf/nope");
+        like($err, qr/cannot read scratch dir/,
+             'a boundary that could not sweep says so, rather than marking the run');
+    }
+}
 
 done_testing();

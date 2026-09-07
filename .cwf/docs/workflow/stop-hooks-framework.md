@@ -1,6 +1,6 @@
 # Stop Hooks Framework for CWF
 
-A framework for evaluating whether a Stop event hook improves CWF quality enough to justify its context cost. CWF also ships one **SubagentStop** hook (event-scoped, matcher-based); its mechanics and registration differ from Stop and are documented in § "SubagentStop hooks" below.
+A framework for evaluating whether a Stop event hook improves CWF quality enough to justify its context cost. CWF also ships subagent-scoped hooks (event-scoped, matcher-based) — one **SubagentStop** capture hook and its **SubagentStart** counterpart, which records which review run launched each reviewer; their mechanics and registration differ from Stop and are documented in § "SubagentStop hooks" below.
 
 ## Stop Hook Mechanics
 
@@ -177,12 +177,24 @@ header-comment lines:
 ```
 
 The merge helper validates both values before they reach a settings key —
-`event` must be exactly `Stop` or `SubagentStop`; `matcher` must match
+`event` must be exactly one of `Stop`, `SubagentStart`, `SubagentStop`,
+`PreToolUse`, `PostToolUse` or `UserPromptSubmit`; `matcher` must match
 `^[A-Za-z0-9_-]+(?:\|[A-Za-z0-9_-]+)*$`, i.e. one token or a `|`-alternation
 of them. An invalid or absent directive falls back to the
 Stop / no-matcher default, so an unvalidated parsed string is never written
 into `.claude/settings.json`. The directive read refuses symlinks and
 non-regular files (`-f && !-l`).
+
+**An unsupported event falls back *loudly*** (Task 273). A hook declaring an
+event this allowlist does not carry lands on `Stop` **with its own matcher
+intact** — so it never fires, and nothing reports that: not registration, not
+`cwf-manage validate`, not run time. The only symptom is the hook's effect
+quietly missing. That is exactly what would have happened to
+`subagentstart-changeset-review-ledger`, whose event had to be added here in the
+same change that introduced it. The helper therefore emits a
+`[CWF] WARNING: … declares unsupported cwf-hook-event '<v>'; falling back to
+'Stop'` line. **When you add a hook on a new event, widen the allowlist in the
+same change** — the warning makes forgetting survivable, not free.
 
 The resulting `.claude/settings.json` shape is a `{matcher, hooks}` group under
 `hooks.SubagentStop`:

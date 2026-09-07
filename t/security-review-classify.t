@@ -72,7 +72,15 @@ sub discover {
     open my $e, '<', $epath or die "read stderr: $!";
     my $err = do { local $/; <$e> };
     close $e;
-    return ($out // '', $err // '', $exit);
+    $out //= '';
+    # `run-attribution:` (Task 273) is emitted on EVERY discovery run — unlike
+    # `changeset-context:`, which prints only when there is a changeset artefact
+    # to describe. It is split out here and returned as a fourth value so the
+    # classification cases below keep asserting the exact reviewer lines they
+    # are about; the attribution line has cases of its own further down.
+    my $attr;
+    $attr = $1 if $out =~ s/^run-attribution: (.*)\n//m;
+    return ($out, $err // '', $exit, $attr);
 }
 
 # Convenience: a clean cwf-review block with the given state.
@@ -520,6 +528,189 @@ sub run_argv {
     ($o) = discover($dir, 'implementation-exec', 'security');
     like($o, qr/^changeset-context: present$/m,
          'TC28: on an over-cap run the doc-scoped artefact is the one inspected');
+}
+
+#==============================================================================
+# Run attribution (Task 273) — TC-21..TC-27
+#==============================================================================
+#
+# Every case here runs the helper with cwd inside a THROWAWAY git repo, so the
+# marker and ledger it reads are that repo's, never this one's. Without the
+# chdir the helper would read the live scratch parent — where a real review
+# round's marker sits while `prove` runs.
+{
+    require File::Path;
+    require Cwd;
+    use lib "$FindBin::Bin/../.cwf/lib";
+    require CWF::Common;
+    # Named once below; the explicit reference silences the "used only once"
+    # warning without importing anything.
+    our $SCRATCH_BASE_REF = \$CWF::Common::SCRATCH_BASE;
+
+    my @SCRATCH_LITTER;
+    my $mk_round = sub {
+        my (%o) = @_;
+        my $repo = tempdir(CLEANUP => 1);
+        system("cd '$repo' && git init -q 2>/dev/null") == 0 or die 'git init';
+        my $root = `cd '$repo' && git rev-parse --show-toplevel 2>/dev/null`;
+        chomp $root;
+        (my $dashed = $root) =~ s{/}{-}g;
+        my $parent = "$CWF::Common::SCRATCH_BASE/cwf$dashed";
+        my $leaf   = "$parent/task-" . ($o{dir_task} // '273');
+        File::Path::make_path($leaf);
+        push @SCRATCH_LITTER, $parent;
+        if ($o{marker}) {
+            open my $fh, '>', "$parent/changeset-review-run" or die $!;
+            print {$fh} $o{marker};
+            close $fh;
+        }
+        if ($o{ledger}) {
+            open my $fh, '>', "$parent/review-run-ledger" or die $!;
+            print {$fh} $o{ledger};
+            close $fh;
+        }
+        return ($repo, $leaf, $parent);
+    };
+    my $run_in = sub {
+        my ($repo, $dir, $phase, $expect) = @_;
+        my $out = `cd '$repo' && '$HELPER' --dir '$dir' --phase '$phase' --expect '$expect' 2>/dev/null`;
+        $out //= '';
+        my $attr;
+        $attr = $1 if $out =~ s/^run-attribution: (.*)\n//m;
+        return ($out, $attr);
+    };
+    my $report = sub {
+        my ($leaf, $who, $phase, $mtime) = @_;
+        my $p = "$leaf/$who-review-output-$phase.out";
+        open my $fh, '>', $p or die $!;
+        print {$fh} "```cwf-review\nstate: findings\n```\n";
+        close $fh;
+        utime($mtime, $mtime, $p) or die $! if defined $mtime;
+    };
+    my $NOW  = time;
+    my $RUN  = sprintf('%d-1-abcdef01', $NOW - 60);
+
+    # ----- TC-21/22: both sides of the report-age edge ---------------------
+    {
+        my ($repo, $leaf) = $mk_round->(
+            marker => "task=273\nphase=implementation-exec\nrun=$RUN\n",
+            ledger => "agent_id=a1 run=$RUN\n");
+        $report->($leaf, 'security',     'implementation-exec', $NOW - 3600);  # before the run
+        $report->($leaf, 'improvements', 'implementation-exec', $NOW - 10);    # during it
+        my ($out, $attr) = $run_in->($repo, $leaf, 'implementation-exec',
+                                     'security,improvements');
+        is($attr, 'ok', 'TC-21/22: attribution is available');
+        like($out, qr/^improvements: findings$/m,
+             'TC-22: a report written DURING the run is classified');
+        like($out, qr/^missing: security$/m,
+             'TC-21: a report PREDATING the run is not counted — it gets a missing: line');
+        unlike($out, qr/^security: /m,
+               'TC-21: and no verdict is printed for it');
+    }
+
+    # ----- TC-23/24: the marker names another task, or another phase -------
+    {
+        my ($repo, $leaf) = $mk_round->(
+            marker => "task=999\nphase=implementation-exec\nrun=$RUN\n",
+            ledger => "agent_id=a1 run=$RUN\n");
+        $report->($leaf, 'security', 'implementation-exec', $NOW - 3600);
+        my ($out, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($attr, 'unavailable (task-mismatch)', 'TC-23: another task is its own reason');
+        # The verdicts still print. Attribution being unavailable is not a
+        # reason to discard a round of real reviews.
+        like($out, qr/^security: findings$/m,
+             'TC-23: today\'s verdicts are printed regardless');
+    }
+    {
+        my ($repo, $leaf) = $mk_round->(
+            marker => "task=273\nphase=testing-exec\nrun=$RUN\n",
+            ledger => "agent_id=a1 run=$RUN\n");
+        $report->($leaf, 'security', 'implementation-exec');
+        my (undef, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($attr, 'unavailable (phase-mismatch)', 'TC-24: another phase is a DIFFERENT reason');
+    }
+
+    # ----- TC-25: an unmapped --phase --------------------------------------
+    {
+        my ($repo, $leaf) = $mk_round->(
+            marker => "task=273\nphase=implementation-exec\nrun=$RUN\n");
+        $report->($leaf, 'security', 'rollout');
+        my (undef, $attr) = $run_in->($repo, $leaf, 'rollout', 'security');
+        is($attr, 'unavailable (unmapped-phase)',
+           'TC-25: a phase no reviewer MAP runs under is diagnosed as such');
+    }
+
+    # ----- TC-26: the marker cannot be read, in four distinguishable ways ---
+    {
+        my ($repo, $leaf) = $mk_round->();                       # no marker
+        my (undef, $a) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($a, 'unavailable (marker-absent)', 'TC-26a: absent');
+    }
+    {
+        my ($repo, $leaf) = $mk_round->(marker => "task=273\nphase=implementation-exec\n");
+        my (undef, $a) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($a, 'unavailable (marker-legacy)', 'TC-26b: a pre-Task-273 marker is legacy');
+    }
+    {
+        my ($repo, $leaf) = $mk_round->(marker => "garbage\n");
+        my (undef, $a) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($a, 'unavailable (marker-malformed)', 'TC-26c: malformed');
+    }
+    {
+        my ($repo, $leaf) = $mk_round->(
+            marker => sprintf("task=273\nphase=implementation-exec\nrun=%d-1-abcdef01\n",
+                              $NOW - CWF::Common::RUN_MARKER_TTL() - 60));
+        my (undef, $a) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($a, 'unavailable (marker-expired)', 'TC-26d: expired');
+    }
+
+    # ----- TC-27: the two "no launch record" causes are NOT one token ------
+    # The standing guard for the Task 273 correlation gate lapsing in a later
+    # Claude Code build. Without it, a harness change that stops SubagentStart
+    # firing is indistinguishable from an ordinary quiet round, and nothing at
+    # runtime reads the evidence recorded in f-implementation-exec.md.
+    #
+    # Two tokens, because three causes would otherwise arrive as one word and
+    # they call for completely different responses: "the hook is not registered"
+    # is a deployment step, "the hook ran and correlated nothing" is a harness
+    # regression. A reader of a green run must be able to tell "the control ran
+    # and found nothing" from "the control was never installed".
+    {
+        my ($repo, $leaf) = $mk_round->(
+            marker => "task=273\nphase=implementation-exec\nrun=$RUN\n");  # no ledger file
+        $report->($leaf, 'security', 'implementation-exec');
+        my ($out, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($attr, 'ledger-absent',
+           'TC-27a: NO ledger file means the hook never ran — a deployment state');
+        like($out, qr/^security: findings$/m, 'TC-27a: and the verdicts still print');
+    }
+    {
+        # A ledger holding only a PREVIOUS run's entries: the hook DID run, and
+        # recorded nothing usable for this run. A correlation state, and a
+        # different token from the one above.
+        my ($repo, $leaf) = $mk_round->(
+            marker => "task=273\nphase=implementation-exec\nrun=$RUN\n",
+            ledger => "agent_id=a1 run=" . sprintf('%d-1-aaaaaaa1', $NOW - 300) . "\n");
+        $report->($leaf, 'security', 'implementation-exec');
+        my ($out, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($attr, 'ledger-unavailable',
+           'TC-27b: a ledger with no entry for THIS run is a correlation state');
+        like($out, qr/^security: findings$/m, 'TC-27b: and the verdicts still print');
+    }
+    {
+        # Both sides of the edge: an entry for this run reads `ok`.
+        my ($repo, $leaf) = $mk_round->(
+            marker => "task=273\nphase=implementation-exec\nrun=$RUN\n",
+            ledger => "agent_id=a1 run=$RUN\n");
+        $report->($leaf, 'security', 'implementation-exec');
+        my (undef, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
+        is($attr, 'ok', 'TC-27c: an entry for this run is the ok case');
+    }
+
+    # The scratch mirror sits outside the CLEANUP-managed tempdirs (it is
+    # derived from the repo path, not created inside it), so remove it here
+    # rather than leaving per-run litter in the shared scratch base.
+    File::Path::remove_tree($_, { safe => 1 }) for @SCRATCH_LITTER;
 }
 
 done_testing();

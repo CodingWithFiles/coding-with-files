@@ -82,18 +82,14 @@ use Fcntl ();
 use JSON::PP;
 use CWF::SecurityReview qw(classify_message);
 use CWF::ArtefactHelpers qw(atomic_write_text);
-use CWF::Common qw(scratch_parent scratch_dir reviewer_and_family_from_agent_type
-                   review_report_path append_diagnostic);
+use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
+                   review_report_path append_diagnostic
+                   read_run_marker run_ledger_path read_ledger_entry);
 
 # Diagnostics live OUTSIDE the scratch tree, so the run-boundary sweep in
 # security-review-changeset can never eat the record of why a capture failed.
 my $DIAG_LOG = "$FindBin::Bin/../../changeset-review-capture.log";
 
-# Per-family run marker (Task 243, D6). The two families are NOT sharing one
-# file: a plan MAP and an exec MAP name different phases, and a shared marker
-# would let whichever ran last retarget the other's reports. The phase enum is
-# per-family for the same reason — `implementation` and `implementation-exec`
-# are different phases that would otherwise be interchangeable.
 # The family the BLOCK applies to. Capture runs for both; only the changeset
 # family is asked to re-emit an acknowledgement (Task 243).
 #
@@ -111,16 +107,12 @@ my $DIAG_LOG = "$FindBin::Bin/../../changeset-review-capture.log";
 # closes plan-review's fail-open "skip any that failed".
 my $BLOCK_FAMILY = 'changeset';
 
-my %FAMILY = (
-    changeset => {
-        marker   => 'changeset-review-run',
-        phase_re => qr/\A(?:implementation|testing)-exec\z/a,
-    },
-    plan => {
-        marker   => 'plan-review-run',
-        phase_re => qr/\A(?:requirements|design|implementation)\z/a,
-    },
-);
+# The per-family marker table and its reader moved to CWF::Common (Task 273),
+# beside the roster and review_report_path that already own "which reviewers
+# exist and where a report lands". They were private here while the classifier
+# and both run boundaries needed the same facts; three copies of a table is
+# three chances for the writer and the reader to disagree about which file they
+# are talking about.
 
 # Fixed correction instruction (Task 162). A literal — never interpolates
 # stdin-derived data.
@@ -151,36 +143,67 @@ sub ack_reason {
          . "report written to $target";
 }
 
-# Read the run marker written by this family's run-boundary owner
-# (security-review-changeset for changeset, plan-mechanical-check for plan).
-# Returns ($task, $phase) or () if the marker is absent or unusable.
+# Decide whether this stopping subagent belongs to the run its marker names
+# (Task 273). Returns 1 to proceed with the capture, 0 to refuse it.
 #
-# Every field is validated: the marker sits at a predictable path under
-# world-writable /tmp, so it is treated as untrusted input even though CWF
-# writes it. An unusable marker is a fail-open no-op, never a guessed default —
-# guessing a phase would write a report under the wrong name and the
-# reconciliation would then read a stale file as this run's result.
-sub read_run_marker {
-    my ($parent, $family) = @_;
-    my $spec = $FAMILY{$family} or return ();
-    my $marker = "$parent/$spec->{marker}";
-    # O_NOFOLLOW, not a -l test then open: an `-l` check followed by `open` is
-    # check-then-use — a same-uid process can swap the marker for a symlink in
-    # the gap. The kernel refuses the symlink atomically instead. This matches
-    # the marker's own writer and append_diagnostic; a -l test here would have
-    # made the reader the odd one out.
-    sysopen(my $fh, $marker, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW()) or return ();
-    binmode($fh, ':encoding(UTF-8)') or return ();
-    my %kv;
-    while (my $line = <$fh>) {
-        chomp $line;
-        $kv{$1} = $2 if $line =~ /\A([a-z]+)=(.*)\z/a;
+# THE CASE THIS EXISTS FOR. A reviewer launched in run N that is still running
+# when run N+1 opens reads N+1's marker here — it has no way to know otherwise,
+# because the stop payload carries no launch time and no run field. Its stale
+# report was therefore written under N+1's name, landed first, and made the
+# genuine run-N+1 report fail the monotonic gate below as a non-upgrade. The
+# launch ledger, written by subagentstart-changeset-review-ledger, is the only
+# record of which run actually launched this agent_id.
+#
+# WHICH WAY EACH FAILURE FALLS, and they are not the same way:
+#
+#   - the ledger says a DIFFERENT run   -> refuse. This is the straggler, and
+#                                          capturing it is the bug.
+#   - the ledger says the SAME run      -> proceed. The ordinary case.
+#   - no entry for this agent_id        -> PROCEED, with a diagnostic. This is
+#     ("unledgered")                       the guaranteed state of the first
+#                                          round after this ships, because
+#                                          hooks load at session start and the
+#                                          start hook was not registered when
+#                                          this reviewer launched. Refusing
+#                                          here would discard a whole real
+#                                          round.
+#   - the ledger cannot be read at all  -> PROCEED, with a diagnostic. An
+#                                          unusable ledger is not evidence
+#                                          against a report.
+#
+# So the refusal is narrow by construction: it fires only on positive evidence
+# of a mismatch, never on the absence of evidence. That is the right asymmetry
+# for a capture path whose failure mode is losing a real reviewer's work.
+sub belongs_to_run {
+    my ($agent_id, $reviewer, $run) = @_;
+
+    unless (defined $agent_id && !ref $agent_id) {
+        append_diagnostic($DIAG_LOG,
+            "attribution unavailable: no agent_id in the stop payload for $reviewer");
+        return 1;
     }
-    close $fh;
-    my ($task, $phase) = @kv{qw(task phase)};
-    return () unless defined $task && $task =~ /\A[0-9]+(?:\.[0-9]+)*\z/a;
-    return () unless defined $phase && $phase =~ $spec->{phase_re};
-    return ($task, $phase);
+    my ($ledger, $perr) = run_ledger_path();
+    unless (defined $ledger) {
+        append_diagnostic($DIAG_LOG,
+            "attribution unavailable: no ledger path ($perr) for $reviewer");
+        return 1;
+    }
+    my ($launched_under, $lerr) = read_ledger_entry($ledger, $agent_id);
+    unless (defined $launched_under) {
+        append_diagnostic($DIAG_LOG,
+            "attribution unavailable ($lerr): capturing $reviewer without a launch record");
+        return 1;
+    }
+    return 1 if $launched_under eq $run;
+
+    # NO run id in the message. The marker is untrusted input, a run id could
+    # in principle carry a newline, and this log is read by an agent at the
+    # closure gate — a forged line there is a forged finding. The reviewer name
+    # comes from a closed roster and is safe to name.
+    append_diagnostic($DIAG_LOG,
+        "capture refused (foreign-run): $reviewer was launched under a different "
+      . "review run than the one currently marked");
+    return 0;
 }
 
 # Read $target for the monotonic comparison. Returns:
@@ -218,7 +241,7 @@ sub read_existing {
 # to escape, because it would skip the block decision and surface a hook error
 # on every reviewer stop.
 sub capture_report {
-    my ($agent_type, $msg) = @_;
+    my ($agent_type, $agent_id, $msg) = @_;
 
     my ($reviewer, $family) = reviewer_and_family_from_agent_type($agent_type);
     unless (defined $reviewer) {
@@ -228,18 +251,20 @@ sub capture_report {
         return undef;
     }
 
-    my ($parent, $perr) = scratch_parent();
-    unless (defined $parent) {
-        append_diagnostic($DIAG_LOG, "capture skipped: scratch parent unavailable ($perr) for $reviewer");
-        return undef;
-    }
-
-    my ($task, $phase) = read_run_marker($parent, $family);
-    unless (defined $task) {
+    # Each refusal now carries its own token — `absent` is an ordinary first
+    # round, `expired` a stale run, `legacy` a pre-Task-273 marker, `malformed`
+    # corruption or tampering. The single "no usable run marker" line this
+    # replaces named all four identically, which made the log unable to answer
+    # the only question anyone brings to it.
+    my ($info, $merr) = read_run_marker($family);
+    unless ($info) {
         append_diagnostic($DIAG_LOG,
-            "capture skipped: no usable $family run marker at $parent/$FAMILY{$family}{marker} for $reviewer");
+            "capture skipped: $family run marker unusable ($merr) for $reviewer");
         return undef;
     }
+    my ($task, $phase) = @{$info}{qw(task phase)};
+
+    return undef unless belongs_to_run($agent_id, $reviewer, $info->{run});
 
     # scratch_dir re-validates the task number and applies the two-level
     # symlink-attack guard on a freshly-formed path.
@@ -315,7 +340,7 @@ eval {
     # CORRECTED report (which the upgrade rule accepts) or the acknowledgement
     # line (which the refusal rule rejects), and only capture_report can tell
     # them apart — it is the one place both classifications are available.
-    my ($target, $family) = capture_report($data->{agent_type}, $msg);
+    my ($target, $family) = capture_report($data->{agent_type}, $data->{agent_id}, $msg);
 
     # --- 2. BLOCK — once, and only behind a real write -------------------
     return unless defined $target;              # nothing written → never block

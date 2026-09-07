@@ -2247,14 +2247,6 @@ framework should be expressed; changes follow as separate tasks.
 
 Task 236 (F6/V9) established that main-loop and subagent traffic are separable in LMM only by an implicit predicate: agent_id IS NULL means main loop, agent_id matching acompact% or aprompt_suggestion% means auxiliary, anything else is a subagent. No column records this. The predicate is undocumented, easy to get wrong, and every future analysis must rediscover it. Add an explicit agent_class column or view. Identified in Task 236 discovery.
 
-## Task: Investigate LMM subagent under-ingest
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 236
-
-Task 236 finding F6: an independent transcript cross-check over 2026-07-01..2026-07-29 found MORE subagent output tokens in the live transcript tree (14,155,441) than LMM recorded for the same window (12,680,229), despite the tree being retention-pruned during the measurement. LMM therefore under-ingests subagent traffic by at least 10.4 percent, and its subagent figures are a floor rather than a total. Root-cause the gap. Evidence in ~/.cwf-analysis/236/ (01a-xcheck.out, 04-xcheck-diag.out).
-
 ## Task: Provision a read-only database role for analysis work
 
 ### Task-Type: chore
@@ -2555,47 +2547,6 @@ Scope: make the audience split unmissable at the point of first contact.
 
 Pairs with the provenance-labelling bugfix; that one stops the mistake being silent, this one
 stops it being made.
-
-## Task: Changeset-review run marker has no run identity or lifetime bound
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 239
-
-The changeset-review run marker (`<scratch-parent>/changeset-review-run`, Task 239) records
-`task=` and `phase=` but carries **no run identity and no lifetime bound**. It persists in the
-scratch parent after its phase ends, so any later `SubagentStop` from a matching agent type
-writes its report into whatever task/phase the stale marker still names.
-
-Two reviewers reached this independently from different directions in the Task 239 exec review,
-which is what raises it above a theoretical concern:
-
-- **Robustness**: an ad-hoc re-review, or a reviewer launched before that task's
-  `security-review-changeset` has run, captures against a stale marker and overwrites a
-  completed run's artefact.
-- **Security**: a reviewer from run N that stops during a re-run of the *same* phase writes its
-  older report under run N+1's filename — **past** the start-of-run sweep, which is precisely
-  the stale-success read the sweep exists to prevent. The changeset documents last-run-wins as a
-  limitation for concurrent MAPs; this is the sequential variant of the same hole.
-
-Both observed live: Task 239's own exec phase ran two review rounds against one marker.
-
-Scope:
-- Add a per-run nonce to the marker, and have the report filename or a sidecar carry it, so a
-  report can be attributed to the run that requested it. A staleness cutoff in `read_run_marker`
-  is the cheaper half-measure — it bounds the window without making attribution possible.
-- Resolve the **phase-enum divergence** while in here: the writer accepts all ten `%WF_STEP`
-  values (`security-review-changeset:151-153`), the reader accepts only
-  `(?:implementation|testing)-exec`. A marker written by a planning-phase invocation is
-  silently unusable, and the divergence is visible only by reading both files.
-- Resolve the **duplicated name and grammar**: `changeset-review-run` and the `task=`/`phase=`
-  key format are spelled independently in the writer and in `read_run_marker`. Task 239
-  centralised three sibling facts in `CWF::Common` with the explicit rationale that separate
-  copies let one site be widened while the others silently lag; the marker is a fourth fact of
-  the same shape and was left out. A `run_marker_path()` + format pair belongs next to
-  `review_report_path()`.
-
-Identified in Task 239 f-implementation-exec changeset review (robustness + security, round 2).
 
 ## Task: security-review-classify does not check its own stdout
 
@@ -5493,8 +5444,59 @@ Two things that exercise taught, and both belong here rather than in a new entry
   section claiming discharge with nothing behind it is forgeable in exactly the way
   `cwf-testing-exec`'s own gotcha warns about.
 
+**Update (Task 273)**: a second worked example, and it adds a dimension the entry did not
+have — **the cap's unit and a design plan's unit are not the same thing, and in this
+codebase they differ by about 3×.**
+
+Task 273 breached twice, exactly as the mechanism above predicts: `f-implementation-exec`
+recorded `cap exceeded: 1350 production lines > 1000`, and `g-testing-exec` inherited the
+anchor and measured 1492. That much is confirmation, not news.
+
+What is new is *why* it breached. `d-implementation-plan.md` projected **"~445 production
+lines"** and wrote its own stop-and-split trigger at 1000. Measured against the baseline,
+the task added:
+
+| | lines |
+|---|---|
+| production files (`.cwf/lib`, `.cwf/scripts`) added | 1032 (−173 deleted) |
+| …of which **executable code** | **423** |
+| …comments + POD | 554 (**54%**) |
+| …blank | 55 |
+| test files added | 1368 (951 code, 313 comment) |
+
+**The projection was right.** 423 actual lines of code against a ~445 estimate is within
+5%. The plan did not misjudge the work; the plan and the cap were counting different
+things. The cap counts added+deleted diff lines over non-excluded paths, so comments,
+blank lines, POD and tests all bill against it — and this project's conventions
+deliberately produce comment-heavy source (the *why*-not-*what* rule), so 423 lines of
+code arrive as 1205 production diff lines before a single test is counted.
+
+Three consequences worth weighing alongside the options above:
+
+- **A plan can be accurate and still breach.** Any advice of the form "estimate against
+  the cap at design time" is unactionable while the two units differ, because the design
+  phase reasons in code and the cap measures diff lines. Either the cap should discount
+  comment and blank lines the way it already discounts task-doc markdown, or plans should
+  project in cap units — and the first is closer to what the cap is *for*, since a comment
+  costs a reviewer far less than a line of logic.
+- **The split remedy gets smaller the closer you look.** "Split the task" here means
+  dividing **423 lines of code** across two tasks to bring a diff-line count under 1000.
+  That may still be right, but it is a different proposition from splitting a genuinely
+  large change, and the entry should not imply the two are the same case.
+- **Tests dominate.** 1374 of the ~2580 production-weighted lines were test code. A cap
+  whose purpose is bounding *reviewer* effort arguably should not bill tests at parity with
+  the code they exercise — but discounting them wholesale is the obvious wrong answer,
+  since a test is where a weakened assertion hides. `security.review.exclude-paths.cap`
+  already exists for exactly this judgement and simply is not configured for `t/` here.
+
+Nothing above changes the mechanism the entry describes; it changes the estimate of how
+often it will fire. On these ratios, **any task touching ~350+ lines of code in this
+codebase will breach**, which makes the deferral the common case rather than the
+exceptional one.
+
 **Identified in**: Task 252 g-testing-exec, security changeset reviewer (findings 1 and 2);
-updated from Task 266 j-retrospective.md.
+updated from Task 266 j-retrospective.md and Task 273 (measured, at the owner's request,
+after both exec phases deferred).
 
 ## Task: An NFR may constrain the running system, not the size or shape of the artefact implementing it
 
@@ -10095,3 +10097,280 @@ status) — in a file that deliberately does not `use` `CWF::Common`. Task 272 r
 because renaming it was outside that phase's changeset. A reader who knows the shared
 function will read the wrong contract into the call sites. A rename (`capture_git_or_die`,
 or similar) removes a standing trap for the cost of touching 12 call sites in one file.
+
+## Task: Factor the O_NOFOLLOW open-and-slurp block, now at six copies
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 273 exec changeset review (improvements)
+
+The same open-and-slurp block now exists six times: `CWF::Common::read_run_marker` and `read_ledger` (both added by Task 273), `subagentstop-changeset-review-capture`, and two sites in `security-review-classify`. Each is the identical sequence — `sysopen O_RDONLY|O_NOFOLLOW`, ENOENT-vs-other, `binmode`, slurp, close — and each restates the same three-line comment justifying `O_NOFOLLOW` over `-l`-then-open.
+
+One `_read_nofollow($path) -> ($text, $reason)` in `CWF::Common`, beside `_scratch_levels`, collapses the two new copies and is what the other three would reuse. This was the natural second factoring alongside `_scratch_levels` and was not considered at the time.
+
+Identified by the improvements reviewer in Task 273's exec round. Rule of Three is well past.
+
+Two smaller items from the same reviewer, both in `begin_review_run`'s neighbourhood:
+
+- The ledger is opened three times per run boundary (`read_ledger`, then `_ledger_bytes`, then the rewrite) where one read would do.
+- The ten-reviewer matcher literal is now byte-identical in two hook headers, guarded by a test rather than derived. `CWF::Validate::Hooks::derive_plugin_matcher` is the repo's own precedent for deriving it; both families' names are mechanical over `CWF::Common::changeset_reviewers()`. A test is a defensible stopping point at two copies — this entry exists so the **third** copy triggers derivation rather than a third test.
+
+## Task: Give the two testing-plan rules a shipped home
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 273 exec changeset review (improvements, security)
+
+Two testing-plan rules are re-authored by hand in every task that needs them, and neither has a shipped owner anywhere under `.cwf/docs/` or `.claude/skills/`:
+
+1. **"No test writes into the live scratch parent."** Re-authored in tasks 239, 248, 268, 270 and 273's `e-testing-plan.md`, and again three times within task 273 alone (`b`, `c`, `d`). The only shipped trace is the *enforcement* half in a BACKLOG entry, not the statement. `.cwf/docs/conventions/tmp-paths.md` already owns scratch paths and is where it belongs.
+
+2. **"A green test proves nothing until it has been seen red for the stated reason."** Same pattern across tasks 254, 263, 266, 271, 273. Belongs with the testing-plan skill.
+
+Each `e-testing-plan.md` would then cite two lines instead of re-authoring twelve, and the next task inherits them rather than remembering them.
+
+**A related, sharper point from the security reviewer in the same round**: task 273's `e-testing-plan.md` discharged rule 1 with "asserted by the absence of any un-localised `$SCRATCH_BASE` use in the new tests" — and the Task 272 incident it cites would have passed that check, because that test never mentioned `$SCRATCH_BASE`; it invoked `security-review-changeset` for real and let the helper compute the live path. Whoever gives rule 1 a home should give it an **observable** discharge: snapshot the live scratch parent's entries before `prove -r t/` and assert it is unchanged after.
+
+Identified by the improvements and security reviewers, Task 273 exec round.
+
+## Task: No .cwf/docs/workflow file is hash-recorded
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 273 exec changeset review (security)
+
+**No file under `.cwf/docs/workflow/` is registered in `.cwf/security/script-hashes.json`** — while 23 files under `.cwf/docs/{skills,conventions,abstractions,...}` are.
+
+Task 273 recorded `.cwf/docs/workflow/stop-hooks-framework.md` as "not hash-recorded — verified against the manifest, not assumed", which was true but read as a per-file judgement that the doc does not bind behaviour. It is not: the absence is directory-wide, and that file **does** bind behaviour — it carries the hook-registration event allowlist and the loud-fallback rule that Task 273's new `SubagentStart` hook registers against.
+
+This is the same class as the existing convention that a doc binding agent behaviour is in effect a script and must be registered. Decide whether `.cwf/docs/workflow/**` should be covered, and if so register it; if not, record why the directory is exempt so the next reader does not have to re-derive it.
+
+Identified by the security reviewer, Task 273 exec round (finding 7, raised as minor and out of that task's scope).
+
+## Task: Marker expiry destroys a real verdict, and NFR5 does not admit it
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 273 exec changeset review (robustness)
+
+Task 273 gave the changeset-review run marker a lifetime (`RUN_MARKER_TTL`, 7200s). An expired marker means the capture hook writes **nothing** — the reviewer's real verdict is lost, not merely undated.
+
+Three gaps left open at the end of that task, all raised by the robustness reviewer:
+
+1. **`e-testing-plan.md` describes the capture path as uniformly "fail-open on the capture path (NFR5)", which is not true of `expired`.** One of its three refusal tokens destroys a real verdict. The design's own note records the asymmetry ("too SHORT silently disables capture for a slow round") but the reliability claim was never reconciled with it.
+
+2. **No case covers a genuine round outliving its marker.** TC-8 tests the in-bound side at `now - 600`, an order of magnitude inside a 7200s bound, so nothing exercises what an operator actually sees when every remaining report of a real round vanishes. Reachable by a suspended machine or a stalled round, not only a pathological one.
+
+3. **One ledger serves two families, and no test crosses them.** `run_ledger_path()` takes no family argument, so a `changeset` run boundary rewrites the same file `plan` launches append to. The compaction comment defends this as "the one moment no append is expected", which holds only while a single family is active — an untested precondition, and the only thing keeping a whole-file rewrite safe next to appenders. Consequence is fail-open (lost entries become `unledgered`), so this is a stated-assumption gap rather than a defect.
+
+Also from the same round, cheap and unrelated to the above: **`e-testing-plan.md`'s TC-34, TC-35 and TC-36 exist only as parentheticals inside its Non-Functional bullets**, and no step in `f-implementation-exec.md` accounts for them — including TC-35, the fail-closed boundary, which is the one case proving that moving the exit-1 posture out of `begin_review_run` into its two callers preserved it. The behaviour does appear covered in `t/security-review-changeset.t`; it is the record's coverage claim that is unsupported.
+
+## Task: Make POD a prove gate, not a manual podchecker run
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 273 exec changeset review (best-practice)
+
+`.cwf/lib/CWF/` modules carry POD, and `.cwf/docs/conventions/` requires it for public subs, but nothing in `t/` checks it. Task 273 added roughly twelve subs and constants to `CWF::Common` and documented two; the one POD defect that did surface (a non-ASCII character before `=encoding`) was caught only because `cwf-manage validate` happened to run `podchecker` and someone read the output.
+
+`Test::Pod` and `Test::Pod::Coverage` are out of reach under this project's core-only rule, but **`Pod::Checker` is core** — `podchecker` is a thin wrapper over it — so a `t/` case is available with no dependency. Two checks worth having:
+
+- every `.pm` under `.cwf/lib/` passes `Pod::Checker` with zero errors;
+- every name in a module's `@EXPORT_OK` has a `=head2` entry (or an explicit exemption list with reasons, in the shape `%LINE_MODEL_EXEMPT` already uses).
+
+The value is moving this from a manual run to a gate, so the next POD regression is caught by `prove` rather than by someone remembering.
+
+Identified by the best-practice reviewer, Task 273 exec round.
+
+## Task: Mutation testing edits shipped source in the live checkout
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 273 testing-exec changeset review (security)
+
+Task 273 verified nineteen red-first cases by mutating shipped source **in the live checkout** — removing, one at a time, the never-unlink-through-a-symlink guard, the `agent_id` charset validation, the `\A…\z` run-id anchors, the ledger check, and a dozen others — running `prove`, then restoring.
+
+Every mutation was restored and `cwf-manage validate` was clean at exit 0, which for once is strong evidence: a byte-exact restore is exactly what the manifest can prove. **The method is still wrong.** The restore is manual and unjournalled, so a crash, a context exhaustion or an abandoned session between mutate and restore leaves a *weakened security control* in a hash-recorded file, with a sha256 mismatch as the only signal — and the standing instinct a mismatch provokes is to make the warning go away.
+
+**Remedy, using a technique the same task already used for something else**: mutate a `git archive` extraction in a temp tree rather than the live checkout, so the shipped source is never the mutant. Task 273 measured its baseline test counts exactly that way (`git archive <baseline> | tar -x -C <tmp>`), so the pattern is proven in-repo; it was simply not applied to the mutations.
+
+Worth codifying wherever the red-first rule ends up living, so the next task inherits the safe method rather than re-deriving the unsafe one.
+
+Identified by the security reviewer, Task 273 testing-exec round (finding 2, raised as safe-here-audit-elsewhere).
+
+## Task: Decide whether ledger-absent should gate phase closure
+
+### Task-Type: discovery
+### Priority: High
+### Identified in: Task 273 testing-exec changeset review (security)
+
+Task 273 added a run identity and a lifetime to the changeset-review run marker, and `security-review-classify` now reports `run-attribution: ledger-absent` when the `SubagentStart` launch-ledger hook has never run — which is the state of every installation that has not re-run `cwf-claude-settings-merge` since the hook shipped.
+
+**The disclosure exists; the consequence does not.** `capture-absent` has refused phase closure since Task 267. Nothing stops a phase closing on `ledger-absent`. The evidence is Task 273 itself: its implementation-exec round printed the token and the phase closed normally.
+
+The effect is that a consumer who never runs the merge helper gets a permanently disabled straggler refusal and one advisory line per round — a security control that is off by default, disclosed but not gated.
+
+**This is an owner-level decision and both answers are defensible:**
+
+- **Gate it** (add `ledger-absent` to the closure gate, or to the default `workflow.closure.refuse-on-states`): the control then cannot be silently absent, at the cost of blocking every installation until the merge helper is run.
+- **Leave it advisory**: no new friction, but the control's absence stays a line nobody has to act on.
+
+What should not stand is the omission — a control that is off by default with no decision recorded about whether that matters.
+
+Related: the same round could not run `cwf-claude-settings-merge` at all, because `.claude/settings.json` is a sandbox deny-path (see the existing entry on that EBUSY rename). If that is not fixed, `ledger-absent` is the *normal* state for anyone working under the sandbox, which changes the balance of the decision above.
+
+Identified by the security reviewer, Task 273 testing-exec round (finding 6).
+
+## Task: Assert the return-shape contract across the whole CWF::Common family
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 273 testing-exec changeset review (best-practice)
+
+`CWF::Common` gained ten exported subs in Task 273 (`run_marker_path`, `run_marker_family_for_phase`, `run_marker_text`, `parse_run_marker`, `read_run_marker`, `mint_run_id`, `run_ledger_path`, `ledger_entry_text`, `read_ledger`, `read_ledger_entry`), all sharing one return-shape contract: `($result, undef)` / `(undef, $reason)` in list context, and the **result alone** in scalar context via `wantarray`.
+
+The scalar branch is load-bearing, not decoration: without it `my $p = run_marker_path($f) or ...` binds the list's count (2, always true) and the error branch never runs. `t/run-marker-contract.t` TC-7 asserts both contexts for **four** of the ten; the rest are covered only in whichever context their call sites happen to use.
+
+That gap is not theoretical. Task 273's own implementation-exec review found a return-shape defect — `run_attribution` returning reason-first while the family returns value-first, which inverts scalar-context behaviour under the comma operator — in one of the subs a complete both-contexts sweep would have covered.
+
+**Two things worth doing**, either separately or together:
+
+1. Extend TC-7 to every sub in the family, both contexts, success and failure.
+2. Better, because it does not decay: a table-driven case over `@CWF::Common::EXPORT_OK` (or an explicit list with an exemption table, in the shape `%LINE_MODEL_EXEMPT` already uses) so a *newly added* sub that does not follow the contract fails the suite rather than waiting for a reviewer to notice.
+
+Identified by the best-practice reviewer, Task 273 testing-exec round (finding 2), which correctly called the "both call contexts for every new library sub" coverage claim unsupported. Task 273's `g-testing-exec.md` narrowed the claim rather than back-filling the cases.
+
+## Task: Expand backlog-manager modify beyond --priority
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 273 (hit while folding a finding into an existing entry)
+
+`backlog-manager modify` accepts `--priority` and nothing else. Its own usage says so:
+
+```
+  Edit an existing entry. v1 supports --priority only;
+  other fields can be edited manually until follow-up tasks add them.
+```
+
+"Edited manually" means editing `BACKLOG.md` with the Edit tool — which the `cwf-backlog-manager` skill explicitly routes away from, on the grounds that the helper enforces the heading-tree contract and a direct edit skips validation. So the two instructions collide, and the collision is reached by the most ordinary operation there is: adding a paragraph to an existing entry.
+
+**How it was reached (Task 273).** A measurement belonged in the existing "Once a task breaches the review cap…" entry as a second worked example rather than in a new entry of its own. `modify` cannot append to a body, so the choice was a direct `Edit` (skipping the helper's validation) or `delete` + `add` (which discards the entry's position and forces its title and `Identified in` to be retyped). The direct edit was taken and `backlog-manager validate --all` run afterwards by hand — which restores the check, but only because someone remembered to.
+
+**What is actually missing, in order of how often it bites:**
+
+- **`--append-body` / `--body` / `--body-file`.** The common case, and the one with no workaround: entries accrete updates as later tasks learn things. Append is the safer default; a wholesale `--body` replacement should probably require a confirmation flag the way `delete` does.
+- **`--task-type`**, validated against the same enum `add` uses.
+- **`--status`** and **`--identified-in`**, both plain metadata.
+- **`--title`.** The awkward one, and the reason for the UID proposal below: the slug derived from the title is the `--id` other invocations resolve by, so a rename silently invalidates every existing reference to that entry — including ones in committed wf files.
+
+**Give each entry a stable opaque UID, CalDAV/CardDAV style** (owner's proposal, and it is the right shape). iCalendar and vCard both carry a required `UID` property whose whole job is to survive every change to the human-readable fields; `SUMMARY`/`FN` is what people read, `UID` is what references resolve through. The same split applies here: a new `### UID:` metadata field beside `Task-Type` and `Priority`, holding a short random token.
+
+**The case is stronger than "renames break references", because the slug is already not an identifier:**
+
+- `resolve_entry` dies with *"ambiguous match … use --exact-title to disambiguate"* when two entries slugify the same. `find_all_entries_by_slug` returns a **list** for exactly that reason. So `--id` is already unreliable independent of any rename, and the workaround it points at (`--exact-title`) is the very string a rename changes.
+- **`retire` loses the identity entirely.** `append_retired_block_tree` writes `#### <title>` plus the body into CHANGELOG and carries **no metadata at all** — so the moment an entry is implemented, every reference to it dangles. A UID plumbed into the retired block is what lets a wf file written today still resolve to the entry it cited after that entry ships. This is where the property earns its keep, more than renaming does.
+
+**Shape (owner-specified, and measured against the real corpus below):**
+
+**UID = base64url( first 16 bytes of sha256(title) )** — half the digest kept, half discarded. Verified: `Digest::SHA` and `MIME::Base64` are both core, `encode_base64url` yields **22 characters** for 128 bits (hex would be 32). Write the rule as *the first 16 bytes of the digest*: `>> 16` reads as dropping 16 **bits** and leaving 240, which is not what is meant.
+
+**128 bits is far more than enough, and the collision rule below is not about that.** Two different failure modes get called "collision" and only one of them is real here:
+
+- **Probabilistic** — two *different* titles hashing alike. At 128 bits over a few hundred entries the birthday probability is around 10⁻³⁴. Ignore it; it will never happen, and no amount of extra width changes that judgement.
+- **Deterministic** — two *identical* titles hashing alike, with probability **1**. This is not a hash-strength question at all, and widening the digest cannot help. It is measured below, and it is the only reason the backfill needs a disambiguation rule.
+
+**The UID is minted ONCE and never recomputed. Renaming the title does not change it.** That is the whole contract, and everything below depends on it:
+
+- **The derivation is a mint rule, not an invariant.** After a rename the stored UID no longer equals the hash of the current title, and that is correct and expected — not drift to be repaired.
+- **The mismatch is therefore a free rename *diagnostic***, which a random token could not give: recompute, compare, and a difference means the entry was renamed at some point. `validate` may **report** it. Nothing may ever **fix** it. A tool that "helpfully" re-mints the UID to silence the mismatch destroys every reference — the precise shape of `.cwf/docs/conventions/hash-updates.md` § "What NOT to build" and of the standing rule that an integrity signal must never acquire a one-button fix.
+- Because it is deterministic, the **backfill is reproducible and auditable**: anyone can re-derive the whole table from the recorded titles and check it, which no random scheme allows.
+
+**Two constraints, both measured rather than assumed** (probe over the current `BACKLOG.md` + `CHANGELOG.md`, 385 distinct titles):
+
+1. **Exact-title collisions already exist, so uniqueness is not free.** One today: `Reviewer writes its own report — review-report-write helper and two-line return contract` appears twice in `CHANGELOG.md`, because `## Task 243:` itself has two complete sections (lines 3988 and 4080). A title-derived UID mints one id for both. `validate` should gain a duplicate-UID check, since nothing currently reports duplicate task headings at all.
+
+   **Qualifying the hash with a task number was considered and does not work.** `sha256("$task_num: $title")` is the obvious fix and fails on timing: **a backlog entry has no task number until it is retired.** `add` has no such option, no entry in `BACKLOG.md` carries one, and the number attaches only at `retire --task=N` — by which point the UID is years too late to be useful, since the references it exists to serve are written while the entry is *live*. It would not even repair the measured collision, because both duplicates sit under the same `## Task 243:` heading with the same title, so the qualifier is identical on both sides.
+
+   **The collision policy — the two paths differ, and neither one rehashes:**
+
+   - **`add` (a new, live entry): REFUSE**, pending an explicit `--allow-duplicate-title`. A duplicate title is caught at the moment it is cheapest to fix, and the fix — choose a distinguishing title — improves the backlog whether or not UIDs ever ship, because the title is the human index. Two live entries with byte-identical titles almost always means someone is filing something that already exists.
+   - **Backfill (historical, both files): ORDINAL SUFFIX**, using the pattern this repo already has. The [run key](.cwf/docs/glossary.md#run-key) solves the same problem — a content-derived identifier that is legitimately not unique — with `<rev12>`, `<rev12>-2`, `<rev12>-3`, and its reasoning transfers directly: *"the ordinal suffix is what makes 'written once, never rewritten' true."* Refusal is the wrong answer here: the corpus already contains a collision, so refusing would block the migration on a pre-existing data defect, and `CHANGELOG.md` is history that should not have to be rewritten for a backfill to run. **Tie-break on document order** — first occurrence takes the bare UID, second takes `-2` — which is what makes the backfill idempotent, and therefore auditable by re-running it.
+   - **Never rehash on collision** (`sha256(sha256(...))`, or a salt bumped until it is unique), on either path. It is the option that makes the collision *invisible*, and the collision is the signal: a duplicate filing in the live case, and in the measured case a duplicated `CHANGELOG` section that is probably a defect. It also destroys the two properties the scheme is chosen for — the UID stops being derivable from the recorded title, so the backfill is no longer reproducible and the rename diagnostic no longer works. Surface, never smooth.
+
+   **The mint-time scan must cover `BACKLOG.md` *and* `CHANGELOG.md`.** A new entry can collide with an already-retired one, and a scan that looks only at the live file will not see it — which is exactly the case the `retire`-carries-the-UID change above makes reachable.
+2. **Pin the input bytes.** The digest is over exact bytes: a trailing space and a case change each produce a different UID (both confirmed). So an innocuous whitespace tidy-up later reads as a rename. Either normalise before hashing (trim, then NFC) and record that as part of the mint rule, or state that the input is the exact recorded title and accept tidy-ups as renames. Silence here means the two readings diverge the first time someone reformats a heading.
+
+**The rest of the shape:**
+
+- **Both resolvers, not one replacing the other.** `--uid` for durable references (wf files, cross-entry citations); `--id` slug kept for humans typing at a terminal, where `--id=fix-foo` is self-documenting and a 22-character token is not. CalDAV keeps `UID` and `SUMMARY` for exactly this reason.
+- **Base64url, not base64**: `+` and `/` are awkward in a markdown table and on a command line. Note that base64url is **case-sensitive**, so nothing downstream may lower-case a UID; if that risk is judged real, hex at 32 chars removes it.
+- **Never reused**, on the same reasoning as task numbers: a freed id must not be handed out again, because references outlive the entry.
+- **`add` mints one automatically.** If a UID is optional at creation it will be absent exactly where it is later wanted.
+- **Backfill both files in one pass**, with `--id` still resolving throughout, or the change breaks every caller on the day it lands. `CHANGELOG.md` is backfilled from the title **as recorded there** — which is the retirement-time title, not necessarily the entry's original one. That is a fine definition; it just has to be written down, because it means a CHANGELOG UID is not guaranteed to equal the UID the entry carried while it was live.
+
+**Carrying the UID into `CHANGELOG.md` needs a code change, and it is the highest-value part.** `append_retired_block_tree` currently writes `#### <title>` plus the body and **no metadata at all**, so retirement is where identity is lost today. The retired block needs to carry the UID — as a metadata line or an HTML comment, whichever survives the parser — so a reference written while an entry was live still resolves after it ships.
+
+**Most of the machinery already exists.** `CWF::Backlog::set_metadata_field($entry, $key, $value)` is fully generic — `cmd_modify` simply calls it once, for `Priority`, and the restriction lives in the option handling rather than in the model. The metadata fields are a flat `{key, value}` list on the entry, so `--task-type`, `--status` and `--identified-in` are close to one line each. Body is the one that needs a new primitive: the entry carries `body_raw` (and `subsections`, each with their own `body_raw`), and appending has to decide which of the two a new paragraph lands in.
+
+**Two things worth getting right rather than fast:**
+
+1. **Validate before writing, as `add` does.** The whole reason the skill forbids direct edits is that they skip the heading-tree checks; a `modify` that widens its surface without matching `add`'s gates would inherit the same defect it exists to remove.
+2. **Body content arrives from a file or from an argument that may carry shell metacharacters.** `add` already has `--body-file` for exactly this, and the skill documents the list-form argument rule; `modify` should reuse both rather than growing its own convention.
+
+**Scope note**: the UID is a bigger change than the missing `modify` flags and could reasonably be split out — but it is recorded here rather than separately because `--title` cannot be designed without deciding it first, and deciding it separately would mean designing `--title` twice.
+
+Identified in Task 273, on hitting the gap while folding a finding into an existing entry — and the UID half was added by a second direct `Edit` of this file, which is the gap demonstrating itself.
+
+## Task: Preserving reviewer reports is per-task scratch code, so a re-run loses the round-over-round record
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 273
+
+Both exec `SKILL.md` files stop at classify-and-record. The reviewer reports
+themselves live only in the scratch tree — `<scratch>/<reviewer>-review-output-<phase>.out`
+— which the next run boundary sweeps. Copying them into
+`implementation-guide/<task-dir>/changeset-reviews/<phase>/<lens>.md` is done by a
+hand-written scratch script, re-invented per task, and nothing checks it happened.
+
+**Why it matters, and it is not archival tidiness.** The phase file records one
+token per lens (`**State**: findings`) and a path. On a **re-run** of an exec
+phase, round 2 overwrites round 1 at the same path. When the copy is committed,
+that overwrite is a diff — you can ask "did the finding I fixed actually go away,
+or did the reviewer simply not mention it this round?", which is the question a
+re-run exists to answer and which the `**State**:` token cannot. When the copy is
+not committed, round 2 sits in scratch, round 1 sits in git, and the two rounds
+are unrelated files. That is worse than either alone.
+
+**Reached in Task 273, twice.** The hand-rolled preserve script overwrote two
+already-committed `implementation-exec` reports because its `$DEST` still named
+the previous phase; recovery was `git checkout`, and the only reason recovery was
+possible is that the earlier copy had been committed. Separately, both exec
+phases deferred their code review over the cap, so the preserved reports are the
+sole record of what the reviewers did see.
+
+**What the step needs to get right:**
+
+- **The DATA-NOT-INSTRUCTION header.** The preserved file is model-generated text
+  produced by a subagent that consumed an untrusted changeset. Every hand-rolled
+  copy so far has carried a header saying so; a skill-owned step must emit it
+  rather than trusting each task to remember. It must also record the review
+  anchor and, on an over-cap phase, that the changeset was the docs subset only.
+- **Verbatim bytes.** The capture hook's output is the artefact; the header is
+  prepended, the body is not reformatted. Task 273's D4 rejected an in-report
+  header line as an identity carrier for exactly this reason.
+- **Phase, from the same value the classify used.** The observed failure was a
+  phase name copied from a previous run. It should come from the argument the
+  reconcile already takes, not be retyped.
+- **A round dimension, or a deliberate decision not to have one.** Today the path
+  carries lens and phase but not round, so earlier rounds are reachable only
+  through `git log`. Overwrite-and-diff may well be the right answer — it keeps
+  the working tree showing current state — but it should be chosen rather than
+  inherited from a scratch script.
+- **Refusal, not silence, when there is nothing to preserve.** A missing `.out`
+  is the same signal `capture-absent` already reports; the preserve step must not
+  quietly write nothing.
+
+Identified in Task 273, on finding the preservation path is per-task scratch code
+outside every check the review pipeline otherwise applies to itself.
