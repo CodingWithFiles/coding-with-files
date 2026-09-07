@@ -11,10 +11,11 @@
 #   # cwf-hook-event: SubagentStop
 #   # cwf-hook-matcher: cwf-security-reviewer-changeset
 # Directive values are validated (event in
-# {Stop,SubagentStop,PreToolUse,PostToolUse,UserPromptSubmit}; matcher is a single
-# [A-Za-z0-9_-]+ tool-name token or a `|`-alternation of them, e.g. Edit|Write)
-# before they reach a settings key; anything else falls back to the Stop /
-# no-matcher default.
+# {Stop,SubagentStart,SubagentStop,PreToolUse,PostToolUse,UserPromptSubmit}; matcher
+# is a single [A-Za-z0-9_-]+ tool-name token or a `|`-alternation of them, e.g.
+# Edit|Write) before they reach a settings key; anything else falls back to the
+# Stop / no-matcher default AND emits a warning — see read_hook_directives for why
+# the fallback must not be silent.
 #
 # Beyond the manifest-derived hooks, this helper also registers one fixed CWF
 # hook: the rules-inject UserPromptSubmit hook (cat .cwf/rules-inject.txt ...),
@@ -49,8 +50,8 @@ my $PROG = 'cwf-claude-settings-merge';
 sub usage {
     return "Usage: $PROG [--dry-run]\n"
          . "  Walks .cwf/security/script-hashes.json and merges Bash allowlist\n"
-         . "  + hook entries (Stop / SubagentStop / PreToolUse / PostToolUse /\n"
-         . "  UserPromptSubmit,\n"
+         . "  + hook entries (Stop / SubagentStart / SubagentStop / PreToolUse /\n"
+         . "  PostToolUse / UserPromptSubmit,\n"
          . "  per hook header directives) into .claude/settings.json, registers the\n"
          . "  fixed rules-inject UserPromptSubmit hook (migrating away the legacy dead\n"
          . "  PreToolUse entry), and ensures env.PERL5OPT is set. Idempotent.\n";
@@ -125,7 +126,20 @@ sub read_hook_directives {
         last if $n > 1 && $line !~ /^\s*#/ && $line !~ /^\s*$/;
         if ($line =~ /^#\s*cwf-hook-event:\s*(\S+)/) {
             my $v = $1;
-            $event = $v if $v =~ /^(?:Stop|SubagentStop|PreToolUse|PostToolUse|UserPromptSubmit)$/;
+            if ($v =~ /\A(?:Stop|SubagentStart|SubagentStop|PreToolUse|PostToolUse|UserPromptSubmit)\z/) {
+                $event = $v;
+            }
+            else {
+                # The fallback must NOT be silent (Task 273). A hook declaring an
+                # event this allowlist does not carry lands on `Stop` with its own
+                # matcher intact: it never fires, and nothing anywhere reports
+                # that. The failure is invisible at registration, at validate, and
+                # at run time — the only symptom is the hook's effect quietly
+                # missing. Widening this list is easy to forget; a warning is what
+                # makes forgetting it survivable.
+                warn "[CWF] WARNING: $PROG: $path declares unsupported "
+                   . "cwf-hook-event '$v'; falling back to '$event'\n";
+            }
         }
         elsif ($line =~ /^#\s*cwf-hook-matcher:\s*(\S+)/) {
             my $v = $1;

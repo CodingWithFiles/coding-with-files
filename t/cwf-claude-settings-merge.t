@@ -507,6 +507,48 @@ subtest 'TC-M4: invalid event/matcher directives → Stop / no matcher' => sub {
     ok(!exists $stop->[0]{matcher}, 'no matcher applied from invalid directive');
 };
 
+# ----- TC-M4b: an unsupported event falls back LOUDLY (Task 273) -------------
+# The fallback itself is TC-M4's subject; this pins the warning. A hook whose
+# event is not in the allowlist registers under Stop with its own matcher, so it
+# never fires — and before this warning existed, nothing said so at registration,
+# at validate, or at run time. Separate from TC-M4 because a silent fallback and
+# a warned one are indistinguishable by the settings file alone.
+subtest 'TC-M4b: unsupported cwf-hook-event warns, never silently downgrades' => sub {
+    plan tests => 3;
+    my $manifest = { 'futuristic' => mk_entry('.cwf/scripts/hooks/futuristic') };
+    my $tmp = build_fixture(manifest => $manifest);
+    overwrite_file($tmp, '.cwf/scripts/hooks/futuristic',
+        "#!/usr/bin/env perl\n"
+      . "# cwf-hook-event: SessionStart\n");    # plausible, and not in the set
+    my ($exit, undef, $err) = run_helper($tmp);
+    is($exit, 0, 'exit 0 — the fallback is not fatal');
+    like($err, qr/unsupported cwf-hook-event 'SessionStart'/,
+         'the unsupported event is named on stderr');
+    like($err, qr/falling back to 'Stop'/,
+         'the warning states what it fell back to');
+};
+
+# ----- TC-M7: SubagentStart is a registerable event (Task 273) --------------
+# Red before the allowlist was widened: 'SubagentStart' failed the event regex,
+# left $event at its 'Stop' default, and the ledger hook registered under Stop
+# with a reviewer matcher — where it would never fire and emit no error.
+subtest 'TC-M7: SubagentStart directive registers under hooks.SubagentStart' => sub {
+    plan tests => 4;
+    my $manifest = { 'sa-ledger' => mk_entry('.cwf/scripts/hooks/sa-ledger') };
+    my $tmp = build_fixture(manifest => $manifest);
+    overwrite_file($tmp, '.cwf/scripts/hooks/sa-ledger',
+        "#!/usr/bin/env perl\n"
+      . "# cwf-hook-event: SubagentStart\n"
+      . "# cwf-hook-matcher: cwf-security-reviewer-changeset\n");
+    my ($exit, undef, $err) = run_helper($tmp);
+    is($exit, 0, 'exit 0');
+    unlike($err, qr/unsupported cwf-hook-event/, 'no fallback warning');
+    my $sas = $tmp && read_settings($tmp)->{hooks}{SubagentStart};
+    is(scalar(@{ $sas || [] }), 1, 'one SubagentStart group');
+    is($sas->[0]{matcher}, 'cwf-security-reviewer-changeset',
+       'matcher carried onto the SubagentStart group');
+};
+
 # ----- TC-M5: directive read refuses a symlinked hook path ------------------
 subtest 'TC-M5: symlinked hook path → directives not read (default Stop)' => sub {
     plan tests => 3;

@@ -112,6 +112,30 @@ The target is what is loaded *without* being asked for.
     a `cwf-manage validate` or `prove -r t/` run as clean on partial evidence.
   - *Vendor-stated and unverified*; the gate consequences are this project's reasoning.
 
+## Hooks, agents and skills load at session start
+
+**A change to `.claude/settings.json` hook registrations, `.claude/agents/*.md`, or a
+skill file does not take effect in the session that made it.** They are read once, at
+session start. This is not a caching quirk to work around; it is a hard boundary, and
+several kinds of work run into it:
+
+- **A hook or agent edit cannot be live-tested by the session that wrote it.** Its
+  observed behaviour is the *old* definition's. Reading that output as a defect in the
+  new code is a specific, repeated mistake — confirmed on the settings-hook case in
+  Task 206.
+- **A new hook's first round is always its degraded round.** Anything already running
+  when the hook was registered never fired it. A design whose new hook must fail *open*
+  usually does so for this reason, not a hypothetical one — Task 273's launch ledger is
+  the worked example: every reviewer of the first post-change round is unledgered by
+  construction, so refusing on a missing record would discard a whole real round.
+- **A gate that needs the live path is a gate on the MERGE, not on the phase.** Record it
+  in `f-implementation-exec.md` with the evidence it still needs, rather than marking it
+  passed on a component test. A green suite cannot close it, and a phase that claims
+  otherwise has recorded something untrue.
+
+The practical consequence: plan the evidence run into a **fresh session**, and say in the
+task record what that run must show and what follows from each outcome.
+
 ## Session boundaries: memory + workflow-state on resume
 - Read MEMORY.md at session start (addresses P1 — entries exist but go
   unread). When the user corrects an approach, confirm-then-write:

@@ -31,6 +31,18 @@
         ]
       }
     ],
+    "SubagentStart" : [
+      {
+        "hooks" : [
+          {
+            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/subagentstart-changeset-review-ledger",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security"
+      }
+    ],
     "SubagentStop" : [
       {
         "hooks" : [
@@ -101,7 +113,10 @@
       "Bash(git rev-parse:*)",
       "Bash(git branch --show-current)",
       "Bash(.cwf/scripts/command-helpers/alignment-resolve:*)",
-      "Bash(.cwf/scripts/hooks/subagentstop-changeset-review-capture)"
+      "Bash(.cwf/scripts/hooks/subagentstop-changeset-review-capture)",
+      "Bash(.cwf/scripts/command-helpers/cwf-mark-off-record-evidence:*)",
+      "Bash(.cwf/scripts/command-helpers/plan-round-resolve:*)",
+      "Bash(.cwf/scripts/hooks/subagentstart-changeset-review-ledger)"
     ]
   },
   "worktree" : {

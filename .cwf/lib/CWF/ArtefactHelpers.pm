@@ -27,6 +27,7 @@ our @EXPORT_OK = qw(
     validate_read_path_allowlist
     compute_file_sha256
     read_file_raw
+    begin_review_run
 );
 
 # read_json_file($path) -> decoded JSON ref, or dies on error.
@@ -242,6 +243,190 @@ sub read_file_raw {
     my $blob = <$fh>;
     close $fh;
     return $blob;
+}
+
+# --- The review run boundary, in one place (Task 273) -----------------------
+#
+# WHY THIS IS HERE AND NOT IN CWF::Common. Both callers already import
+# atomic_write_text from this module, and ArtefactHelpers may `use CWF::Common`
+# without a cycle; putting it in Common would drag File::Temp and this module's
+# write path into a module whose whole discipline is core-only and dependency-
+# free. The marker CONTRACT stays in Common — this is only the procedure.
+#
+# WHY IT IS FACTORED AT ALL. security-review-changeset and plan-mechanical-check
+# each owned a near-identical copy: same opendir/readdir/anchored match, same
+# symlink-skip and ENOENT-tolerant unlink, same warn-and-exit posture, same
+# atomic_write_text marker write. Task 273 would have applied three more
+# parallel edits to each. It also makes the boundary testable under a localised
+# $CWF::Common::SCRATCH_BASE instead of only by invoking a live helper — which
+# is not a nicety: Task 272 destroyed five real reviewer reports with a test
+# that invoked one of these helpers for real.
+#
+# begin_review_run(%args):
+#   family      => 'changeset' | 'plan'      (required)
+#   task        => the task number            (required)
+#   phase       => the workflow step / plan type (required)
+#   scratch     => the per-task scratch leaf  (required)
+#   extra_sweep => arrayref of extra leaf basenames to remove
+#   now         => override for the run epoch (tests)
+#
+# Returns ($run_id, undef) on success, or (undef, $reason). Does NOT exit or
+# warn: the two callers differ in their diagnostics wording and both already own
+# an exit-1 posture, so the decision stays with them.
+#
+# THREE JOBS, in this order:
+#   1. Sweep this phase's stale reports from the scratch LEAF.
+#   2. Compact — never truncate — the launch ledger in the scratch PARENT.
+#   3. Write this family's marker with a freshly minted run id.
+#
+# Step 2 is the one that is easy to get wrong, and getting it wrong is silent.
+# Truncating the ledger here would erase the start-time record of every reviewer
+# still running from the PREVIOUS run — which is the only evidence that a
+# straggler's report belongs to that run and not this one. The `foreign-run`
+# refusal would then be reachable only from planted test fixtures, and the bug
+# this task exists to fix would remain, with a passing suite over it.
+sub begin_review_run {
+    my (%args) = @_;
+    for my $k (qw(family task phase scratch)) {
+        croak "begin_review_run: '$k' is required" unless defined $args{$k};
+    }
+    require CWF::Common;
+
+    my $spec = $CWF::Common::RUN_MARKER{ $args{family} }
+        or return (undef, "unknown family '$args{family}'");
+
+    # --- 1. Sweep the leaf --------------------------------------------------
+    # readdir, not glob: glob word-splits on whitespace (csh semantics), and
+    # this is a deleter.
+    {
+        opendir(my $dh, $args{scratch})
+            or return (undef, "cannot read scratch dir $args{scratch}: $!");
+        my @stale = grep { /\A[a-z-]+-review-output-\Q$args{phase}\E\.out\z/a } readdir $dh;
+        closedir $dh;
+        push @stale, @{ $args{extra_sweep} || [] };
+        for my $name (@stale) {
+            # "stale report" is the wording both callers' existing diagnostics
+            # already used, and t/security-review-changeset.t TC-11 pins it. The
+            # message is part of the contract this factoring must preserve —
+            # a test that needs editing here would be evidence the factoring
+            # changed behaviour, not just structure.
+            my $err = _unlink_guarded("$args{scratch}/$name", 'stale report');
+            return (undef, $err) if defined $err;
+        }
+    }
+
+    # --- 2. Compact the ledger ---------------------------------------------
+    my $compact_err = _compact_ledger($args{now});
+    return (undef, $compact_err) if defined $compact_err;
+
+    # --- 3. Write the marker ------------------------------------------------
+    # A phase outside this family's admitted set is NOT an error: the run
+    # boundary is only meaningful for the phases that launch a reviewer MAP, and
+    # every other workflow step legitimately runs this code with nothing to
+    # mark. It returns success with no run id, and the caller carries on.
+    return (undef, undef) unless $spec->{phases}{ $args{phase} };
+
+    my ($marker, $merr) = CWF::Common::run_marker_path($args{family});
+    return (undef, "scratch parent unavailable ($merr)") unless defined $marker;
+
+    my $run = CWF::Common::mint_run_id();
+    my ($text, $terr) = CWF::Common::run_marker_text($args{task}, $args{phase}, $run);
+    return (undef, "cannot form run marker ($terr)") unless defined $text;
+
+    # atomic_write_text, not a hand-rolled sysopen: its same-dir temp + rename
+    # REPLACES a pre-planted symlink rather than writing through one, and a
+    # partial write here would leave a truncated marker that every reader would
+    # then parse. The marker must appear whole or not at all.
+    unless (eval { atomic_write_text($marker, $text, mode => 0600); 1 }) {
+        my $e = $@ || 'unknown error';
+        chomp $e;
+        return (undef, "cannot write run marker $marker: $e");
+    }
+    return ($run, undef);
+}
+
+# Remove one path, never through a symlink, tolerating an already-absent file.
+# Returns undef on success or a message on any other errno — "already gone" is
+# the desired end state, anything else means the sweep did not happen and the
+# caller must not proceed as though it had.
+sub _unlink_guarded {
+    my ($path, $what) = @_;
+    $what = defined $what ? "$what " : '';
+    return undef if -l $path;               # never unlink through a planted symlink
+    return undef if unlink $path;
+    return undef if $!{ENOENT};
+    return "cannot remove $what$path: $!";
+}
+
+# Drop ledger entries whose own run epoch is outside RUN_MARKER_TTL; keep the
+# rest. Returns undef on success or a message.
+#
+# Entries are dated by the run id they carry, not by the file's mtime: the file
+# is appended to by every launch, so its mtime says nothing about any individual
+# entry.
+sub _compact_ledger {
+    my ($now_opt) = @_;
+    my ($path, $perr) = CWF::Common::run_ledger_path();
+    # No usable scratch parent means there is no ledger to compact. That is not
+    # a run-boundary failure — the marker write below will fail on the same
+    # cause and report it with the detail this has no access to.
+    return undef unless defined $path;
+
+    my ($entries, $rerr) = CWF::Common::read_ledger($path);
+    unless ($entries) {
+        return undef if $rerr eq 'absent';          # first run of the session
+        # A ledger that cannot be read cannot be compacted, and leaving an
+        # unreadable one in place would make every stop this run `unledgered`
+        # (fail-open) for as long as it survives. Remove it — guarded, since
+        # this is the scratch PARENT, where scratch_parent() has done pure
+        # string arithmetic and no filesystem checking. read_ledger has already
+        # refused to FOLLOW a symlink; _unlink_guarded refuses to delete
+        # through one.
+        return _unlink_guarded($path, 'ledger');
+    }
+
+    my $now = defined $now_opt ? $now_opt : time;
+    my $kept = '';
+    for my $id (sort keys %$entries) {
+        my $age = $now - $entries->{$id}{epoch};
+        next if $age > CWF::Common::RUN_MARKER_TTL() || $age < 0;
+        my ($line, $lerr) = CWF::Common::ledger_entry_text($id, $entries->{$id}{run});
+        # Unreachable via read_ledger, which validates both fields on the way
+        # in; asserted rather than assumed because this rewrites the file.
+        return (defined $lerr ? "ledger entry became invalid ($lerr)" : 'ledger entry became invalid')
+            unless defined $line;
+        $kept .= $line;
+    }
+    # Nothing to drop: leave the file, and its inode, alone. An unreadable
+    # current value compares unequal and falls through to the rewrite, which is
+    # the safe direction.
+    my $current = _ledger_bytes($path);
+    return undef if defined $current && $kept eq $current;
+
+    if ($kept eq '') {
+        return _unlink_guarded($path, 'ledger');
+    }
+    # Same-dir temp + rename, so a concurrent SubagentStart append either lands
+    # in the old inode (and is lost) or after the rename (and survives). The
+    # window is the run boundary itself, before any reviewer of THIS run has
+    # been launched, which is the one moment no append is expected.
+    unless (eval { atomic_write_text($path, $kept, mode => 0600); 1 }) {
+        my $e = $@ || 'unknown error';
+        chomp $e;
+        return "cannot compact ledger $path: $e";
+    }
+    return undef;
+}
+
+# The ledger's current bytes, or a value that can never equal a rewrite, so the
+# "nothing changed" short-circuit above fails safe towards rewriting.
+sub _ledger_bytes {
+    my ($path) = @_;
+    open(my $fh, '<:encoding(UTF-8)', $path) or return undef;
+    local $/;
+    my $t = <$fh>;
+    close $fh;
+    return $t;
 }
 
 1;

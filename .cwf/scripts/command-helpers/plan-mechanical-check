@@ -50,7 +50,7 @@ use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
                    standing_requirements_path md_section);
 use CWF::TaskPath qw(resolve_arg);
-use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::ArtefactHelpers qw(atomic_write_text begin_review_run);
 use CWF::MarkdownParser qw(extract_path_tokens);
 use Encode ();
 
@@ -169,52 +169,26 @@ eval { atomic_write_text($out, Encode::encode('UTF-8', render(\@findings)), mode
 # missing sweep leaves stale reports and a missing marker silently disables
 # capture for the whole MAP. Both therefore exit 1, as the changeset owner does.
 #
-# The sweep is deliberately NARROW — only `<reviewer>-review-output-<type>.out`
-# for this exact plan type. `readdir` rather than `glob`: glob word-splits on
-# whitespace (csh semantics), and this is a deleter.
+# Both jobs — plus compacting the shared launch ledger, and minting the run id
+# that gives the marker an identity and a lifetime — now live in
+# CWF::ArtefactHelpers::begin_review_run (Task 273), which
+# security-review-changeset also calls. The two copies of this block were
+# near-identical, and the sweep is still deliberately NARROW: only
+# `<reviewer>-review-output-<type>.out` for this exact plan type.
 {
-    opendir(my $dh, $scratch) or do {
-        warn "$PROG: cannot read scratch dir $scratch: $!\n";
-        exit 1;
-    };
-    my @stale = grep { /\A[a-z-]+-review-output-\Q$opt{plan_type}\E\.out\z/a } readdir $dh;
-    closedir $dh;
-    for my $name (@stale) {
-        next if -l "$scratch/$name";        # never unlink through a planted symlink
-        next if unlink "$scratch/$name";
-        next if $!{ENOENT};                 # already gone — the desired end state
-        warn "$PROG: cannot remove stale report $scratch/$name: $!\n";
-        exit 1;                             # any other errno: do not proceed as if swept
-    }
-}
-
-# The marker lives in the scratch PARENT, not the task leaf: the hook knows
-# neither the task number nor the plan type, so it cannot form the leaf path to
-# look in. scratch_dir() above has already forced the 0700 creation of the base
-# and parent with the symlink-attack guard — scratch_parent() is pure string
-# arithmetic with no filesystem defences, and the scratch base sits under
-# world-writable /tmp, so the ordering here is load-bearing.
-{
-    my ($parent, $perr) = scratch_parent();
-    unless (defined $parent) {
-        warn "$PROG: scratch parent unavailable ($perr)\n";
+    my ($run, $err) = begin_review_run(
+        family  => 'plan',
+        task    => $resolved_num,
+        phase   => $opt{plan_type},
+        scratch => $scratch,
+    );
+    if (defined $err) {
+        warn "$PROG: run boundary failed: $err\n";
         exit 1;
     }
-    my $marker = "$parent/plan-review-run";
-    # atomic_write_text, not a hand-rolled sysopen: its same-dir temp + rename
-    # REPLACES a pre-planted symlink rather than writing through one, plus
-    # atomicity a sysopen+print cannot give. That last part decides it: a partial
-    # write leaves a truncated marker the hook's reader would then parse, so the
-    # marker must appear whole or not at all.
-    eval {
-        atomic_write_text($marker, "task=$resolved_num\nphase=$opt{plan_type}\n", mode => 0600);
-        1;
-    } or do {
-        my $e = $@ || 'unknown error';
-        chomp $e;
-        warn "$PROG: cannot write run marker $marker: $e\n";
-        exit 1;
-    };
+    warn "$PROG: --plan-type '$opt{plan_type}' launches no plan-review MAP; "
+       . "no run marker written\n"
+        unless defined $run;
 }
 
 print "$PROG: wrote " . scalar(@findings) . " findings to $out\n";

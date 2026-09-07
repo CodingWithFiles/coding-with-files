@@ -132,7 +132,7 @@ use CWF::TaskPath qw(parse_branch resolve_num);
 use CWF::TaskState qw(anchor_get);
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles qw(phase_stem_of);
-use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::ArtefactHelpers qw(atomic_write_text begin_review_run);
 
 check_perl5opt();
 
@@ -403,63 +403,45 @@ unless (defined $scratch) {
 # Stated limitation: last-run-wins. Two concurrent exec MAPs in one checkout
 # would interleave markers. CWF runs one exec phase per checkout at a time.
 #
-# The sweep is deliberately NARROW — only `<reviewer>-review-output-<phase>.out`
-# for this exact phase. It must not touch the other phase's reports, the
-# changeset .out itself, or the diagnostics log. `readdir` rather than `glob`:
-# glob word-splits on whitespace (csh semantics), and this is a deleter.
+# Both jobs now live in CWF::ArtefactHelpers::begin_review_run (Task 273), which
+# plan-mechanical-check also calls: the two copies were near-identical and this
+# task would have applied three more parallel edits to each. It also adds a
+# third job — compacting, never truncating, the launch ledger — and mints the
+# run id that gives the marker an identity and a lifetime.
+#
+# The sweep is deliberately NARROW: only `<reviewer>-review-output-<phase>.out`
+# for this exact phase, plus whatever `extra_sweep` names. It must not touch the
+# other phase's reports, the changeset .out itself, or the diagnostics log.
+#
+# The doc-scoped artefact is passed in extra_sweep because it is written ONLY on
+# the over-cap branch and, unlike the primary .out, is never rewritten — so an
+# over-cap run followed by an under-cap one would leave last run's file on disk.
+# That matters because security-review-classify reads the doc artefact in
+# preference to the primary when deciding whether the context block ran: a stale
+# file carrying a block would report `present` while this run's primary carries
+# none, swallowing the exact signal the detector exists to raise.
+#
+# A --wf-step outside the changeset family's admitted set (i.e. any step that
+# launches no reviewer MAP) sweeps and compacts but writes NO marker, and that
+# is success, not an error. Writing one would leave a marker naming a phase no
+# reviewer will ever stop under, which is precisely the stale-marker class this
+# task closes.
 {
-    opendir(my $dh, $scratch) or do {
-        warn "$PROG: cannot read scratch dir $scratch: $!\n";
-        exit 1;
-    };
-    my @stale = grep { /\A[a-z-]+-review-output-\Q$opt{wf_step}\E\.out\z/a } readdir $dh;
-    closedir $dh;
-    # The doc-scoped artefact is written ONLY on the over-cap branch and, unlike
-    # the primary .out, is never rewritten — so an over-cap run followed by an
-    # under-cap one leaves last run's file on disk. That matters because
-    # security-review-classify reads the doc artefact in preference to the
-    # primary when deciding whether the context block ran: a stale file carrying
-    # a block would report `present` while this run's primary carries none,
-    # swallowing the exact signal the detector exists to raise.
-    push @stale, "security-review-changeset-$opt{wf_step}-docs.out";
-    for my $name (@stale) {
-        next if -l "$scratch/$name";        # never unlink through a planted symlink
-        next if unlink "$scratch/$name";
-        next if $!{ENOENT};                 # already gone — the desired end state
-        warn "$PROG: cannot remove stale report $scratch/$name: $!\n";
-        exit 1;                             # any other errno: do not proceed as if swept
+    my ($run, $err) = begin_review_run(
+        family      => 'changeset',
+        task        => $task_num,
+        phase       => $opt{wf_step},
+        scratch     => $scratch,
+        extra_sweep => ["security-review-changeset-$opt{wf_step}-docs.out"],
+    );
+    if (defined $err) {
+        warn "$PROG: run boundary failed: $err\n";
+        exit 1;      # fail CLOSED here: a missing sweep leaves stale reports and
+                     # a missing marker silently disables capture for the whole MAP
     }
-}
-
-# The marker lives in the scratch PARENT, not the task leaf: the hook knows
-# neither the task number nor the phase, so it cannot form the leaf path to look
-# in. scratch_dir() above has already forced the 0700 creation of the base and
-# parent with the symlink-attack guard — scratch_parent() is pure string
-# arithmetic with no filesystem defences, and $SCRATCH_BASE sits under
-# world-writable /tmp, so the ordering here is load-bearing.
-{
-    my ($parent, $perr) = scratch_parent();
-    unless (defined $parent) {
-        warn "$PROG: scratch parent unavailable ($perr)\n";
-        exit 1;
-    }
-    my $marker = "$parent/changeset-review-run";
-    # atomic_write_text, not a hand-rolled sysopen: this script already uses it
-    # for both .out files below, and its same-dir temp + rename REPLACES a
-    # pre-planted symlink rather than writing through one — the same defence
-    # O_NOFOLLOW gives, plus atomicity a sysopen+print cannot. That last part is
-    # what decides it: a partial write here leaves a truncated marker that the
-    # hook's reader would then parse, so the marker must appear whole or not at
-    # all. Mode 0600 is carried through.
-    eval {
-        atomic_write_text($marker, "task=$task_num\nphase=$opt{wf_step}\n", mode => 0600);
-        1;
-    } or do {
-        my $e = $@ || 'unknown error';
-        chomp $e;
-        warn "$PROG: cannot write run marker $marker: $e\n";
-        exit 1;
-    };
+    warn "$PROG: --wf-step '$opt{wf_step}' launches no changeset-review MAP; "
+       . "no run marker written\n"
+        if !defined $run && $opt{verbose};
 }
 
 my $out = "$scratch/security-review-changeset-$opt{wf_step}.out";

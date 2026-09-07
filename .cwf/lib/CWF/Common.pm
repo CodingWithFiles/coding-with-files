@@ -14,7 +14,7 @@ use Carp ();
 use File::Basename ();
 use POSIX ();
 
-our @EXPORT_OK = qw(capture_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic standing_requirements_path md_section md_normalise_section);
+our @EXPORT_OK = qw(capture_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -145,13 +145,11 @@ sub scratch_dir {
     # Anchored \A…\z (not ^…$) + /aa: reject a trailing newline and any
     # non-ASCII digit before any filesystem work (mirrors CWF::TaskPath::validate).
     return (undef, 'bad_num') unless defined $num && $num =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
-    my ($parent, $err) = scratch_parent();
+    # The base-before-parent triad lives in _scratch_levels (Task 273), shared
+    # with the marker and ledger readers, which need the same ordering with
+    # creation OFF. Two copies of it would be two chances to get the order wrong.
+    my ($parent, $err) = _scratch_levels(create => 1);
     return (undef, $err) unless defined $parent;
-    for my $dir ($SCRATCH_BASE, $parent) {              # base BEFORE parent (ordering matters)
-        mkdir($dir, 0700) unless -d $dir;
-        return (undef, 'symlink_parent') if -l $dir;    # lstat: reject a symlinked level
-        return (undef, 'mkdir_failed')   unless -d $dir; # level could not be created
-    }
     my $scratch = "$parent/task-$num";
     unless (-d $scratch) {
         mkdir($scratch, 0700) or return (undef, 'mkdir_failed');
@@ -608,6 +606,375 @@ sub append_diagnostic {
     return $ok ? 1 : 0;
 }
 
+# --- Run markers, run identity and the launch ledger (Task 273) -------------
+#
+# WHAT WAS WRONG. A run marker carried `task=` and `phase=` and nothing else,
+# so every marker ever written for one task and phase was byte-identical. Three
+# consequences followed from that single fact:
+#
+#   1. No lifetime. A marker left behind by an abandoned MAP stayed usable for
+#      as long as the scratch parent survived, and the next reviewer stop that
+#      happened along was captured under it.
+#   2. No identity. A reviewer launched in run N that stops during run N+1 reads
+#      whatever marker is current at STOP, so its stale report was written under
+#      N+1's name — landing first and making the genuine report of run N+1 fail
+#      the capture hook's monotonic gate as a non-upgrade (Task 239's straggler).
+#   3. No way to date a report. The discovery scan could not tell a file written
+#      this run from one that survived the sweep.
+#
+# `run=<epoch>-<pid>-<8 hex>` fixes all three, and deliberately puts the run's
+# start time INSIDE the identifier: a lifetime derived from the marker's own
+# content survives a copy, a sweep and a touch, none of which an mtime does.
+# The pid and the random tail make two runs starting in the same second
+# distinguishable, which the epoch alone would not.
+#
+# THE LEDGER is what makes (2) detectable rather than merely describable. A
+# stopping reviewer cannot be asked which run launched it — the stop payload
+# carries no such field, and a token passed through the prompt would be
+# reviewer-supplied, i.e. authored by the party under review. Instead a
+# SubagentStart hook records `agent_id` → `run` at LAUNCH, and the stop looks
+# its own `agent_id` up. That is why the ledger is COMPACTED and never truncated
+# at a run boundary (see begin_review_run): wiping it there would erase the
+# start-time record that is the only evidence a straggler is a straggler.
+#
+# EVERYTHING HERE TREATS ITS INPUT AS UNTRUSTED. Both files sit at predictable
+# paths under a world-writable /tmp, and both decide where a report is written
+# or whether a real verdict is refused. CWF writes them, which is not the same
+# as CWF being the only thing that can.
+
+# Per-family marker basename and the phases that family admits.
+#
+# INVARIANT: the two phase sets are PAIRWISE DISJOINT, and
+# run_marker_family_for_phase depends on it — a phase appearing in both would
+# make the family ambiguous, and the family selects which marker file is read.
+# `implementation` (a plan type) and `implementation-exec` (a workflow step) are
+# deliberately different strings for exactly this reason. Asserted by
+# t/run-marker-contract.t rather than left as a comment.
+our %RUN_MARKER = (
+    changeset => {
+        basename => 'changeset-review-run',
+        phases   => { map { $_ => 1 } qw(implementation-exec testing-exec) },
+    },
+    plan => {
+        basename => 'plan-review-run',
+        phases   => { map { $_ => 1 } qw(requirements design implementation) },
+    },
+);
+
+# One ledger for both families, not one each. An `agent_id` identifies a single
+# subagent launch, so entries cannot collide across families; and compaction is
+# by each entry's own run epoch, which is family-agnostic. Two files would need
+# two sweeps and could disagree about which one holds a given id.
+my $RUN_LEDGER_BASENAME = 'review-run-ledger';
+
+# How long a marker (and a ledger entry) stays usable, in seconds.
+#
+# DERIVATION, so a future adjustment is a decision and not a guess: this must
+# exceed the wall time from a run boundary to the LAST capture of that run —
+# not the MAP's own duration. A reviewer that runs long, or a parent that pauses
+# between launching the MAP and its reviewers finishing, both extend that
+# window. Two hours is comfortably beyond any observed CWF review round while
+# still being far short of "a marker from yesterday's session is fine".
+#
+# INVARIANT: too SHORT silently disables capture for a slow round (the marker
+# expires mid-run and every later stop reads `expired`); too LONG merely
+# restores the old unbounded behaviour. The failure modes are asymmetric, so
+# when in doubt this value goes up, never down.
+use constant RUN_MARKER_TTL => 7200;
+
+# Largest ledger this will read. A ledger is one short line per subagent launch
+# and a round launches at most ten, so anything approaching this is either a
+# compaction that never ran or a file that is not ours. Refusing is cheaper than
+# discovering the difference.
+my $LEDGER_MAX_BYTES = 65536;
+
+# A run id: `<epoch>-<pid>-<8 hex>`. Anchored \A…\z (not ^…$, which would admit
+# a trailing newline) under /aa (so a non-ASCII digit cannot pass for a digit).
+my $RUN_ID_RE = qr/\A([0-9]+)-[0-9]+-[0-9a-f]{8}\z/aa;
+
+# An agent id, as supplied by the harness. Validated by RULE at both the write
+# and the lookup, never compared as arbitrary bytes: the value arrives in a hook
+# payload, is written into a line-oriented file, and then decides whether a real
+# verdict is refused. An id carrying a newline or a space would forge a second
+# entry.
+my $AGENT_ID_RE = qr/\A[A-Za-z0-9_.-]{1,128}\z/aa;
+
+# The scratch base/parent triad (Task 229), factored so the creating and the
+# non-creating callers share one ordering rather than two copies of it. The base
+# level MUST be checked before the parent is created or read: $SCRATCH_BASE
+# names an intermediate level under world-writable /tmp, so a symlinked base has
+# to be rejected before anything descends through it.
+#
+# Args: create => bool
+# Returns: ($parent, undef) or (undef, $kind) where $kind ∈
+#   {not_a_repo, symlink_parent, mkdir_failed, absent}. `absent` is reachable
+#   only with create off, and means the level simply is not there yet — which
+#   for a reader is "no marker", not a failure.
+sub _scratch_levels {
+    my (%opt) = @_;
+    my $create = $opt{create} ? 1 : 0;
+    my ($parent, $err) = scratch_parent();
+    return (undef, $err) unless defined $parent;
+    for my $dir ($SCRATCH_BASE, $parent) {
+        mkdir($dir, 0700) if $create && !-d $dir;
+        return (undef, 'symlink_parent') if -l $dir;     # lstat: reject a symlinked level
+        return (undef, $create ? 'mkdir_failed' : 'absent') unless -d $dir;
+    }
+    return ($parent, undef);
+}
+
+# Mint a run id. `rand` is seeded automatically by perl and this value is an
+# identity, not a secret: an adversary who can guess it can also read the marker
+# it is written to. Two 16-bit draws rather than one 32-bit one so the value is
+# the full 8 hex digits on every integer width.
+sub mint_run_id {
+    return sprintf('%d-%d-%04x%04x', time, $$, int(rand(65536)), int(rand(65536)));
+}
+
+# The absolute path of a family's run marker.
+# Returns: ($path, undef) / (undef, $reason); in SCALAR context, $path or undef.
+#
+# The wantarray branch is not decoration. Without it
+# `my $p = run_marker_path($f) or …` binds the COUNT of a two-element list — 2,
+# always true — on failure and the error branch never runs; with a naive scalar
+# return of the pair it binds $reason, which is true exactly when the call
+# FAILED. Every sub in this section returns this shape, and the contract test
+# asserts both contexts for each.
+sub run_marker_path {
+    my ($family) = @_;
+    my $spec = (defined $family && !ref $family) ? $RUN_MARKER{$family} : undef;
+    return wantarray ? (undef, 'unknown_family') : undef unless $spec;
+    my ($parent, $err) = _scratch_levels(create => 0);
+    return wantarray ? (undef, $err) : undef unless defined $parent;
+    my $path = "$parent/$spec->{basename}";
+    return wantarray ? ($path, undef) : $path;
+}
+
+# The absolute path of the shared launch ledger. Same shape as run_marker_path.
+sub run_ledger_path {
+    my ($parent, $err) = _scratch_levels(create => 0);
+    return wantarray ? (undef, $err) : undef unless defined $parent;
+    my $path = "$parent/$RUN_LEDGER_BASENAME";
+    return wantarray ? ($path, undef) : $path;
+}
+
+# Which family admits $phase, or undef. Relies on the disjointness invariant
+# recorded at %RUN_MARKER.
+sub run_marker_family_for_phase {
+    my ($phase) = @_;
+    if (defined $phase && !ref $phase) {
+        for my $family (sort keys %RUN_MARKER) {
+            next unless $RUN_MARKER{$family}{phases}{$phase};
+            return wantarray ? ($family, undef) : $family;
+        }
+    }
+    return wantarray ? (undef, 'unmapped_phase') : undef;
+}
+
+# Serialise a marker. The writer's half of the grammar, in the same file as the
+# parser, so the two cannot drift.
+# Returns: ($text, undef) / (undef, $reason).
+sub run_marker_text {
+    my ($task, $phase, $run) = @_;
+    my $bad;
+    $bad = 'bad_task'  unless defined $task  && $task  =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
+    $bad = 'bad_phase' unless $bad || (defined $phase && $phase =~ /\A[a-z-]+\z/aa);
+    $bad = 'bad_run'   unless $bad || (defined $run && $run =~ $RUN_ID_RE);
+    return wantarray ? (undef, $bad) : undef if $bad;
+    my $text = "task=$task\nphase=$phase\nrun=$run\n";
+    return wantarray ? ($text, undef) : $text;
+}
+
+# Parse marker text. GRAMMAR ONLY — no family, no lifetime; read_run_marker
+# applies those, so this stays testable against a string.
+#
+# Returns: (\%fields, undef) / (undef, $reason), $reason ∈
+#   {malformed, legacy}. %fields carries task, phase, run and epoch (the run
+#   id's leading component, split out here so no caller re-parses it).
+#
+# A REPEATED KEY IS `malformed`, not last-wins. Appending one line is the
+# cheapest way to alter a file you can only append to, and last-wins would make
+# `task=1\n…\ntask=99\n` retarget a capture. An UNRECOGNISED key is ignored, so
+# an older reader keeps working against a marker a newer writer extended.
+sub parse_run_marker {
+    my ($text) = @_;
+    return wantarray ? (undef, 'malformed') : undef
+        unless defined $text && !ref $text;
+    my %kv;
+    # `split /^/` + chomp, not `split /\n/`: docs/conventions/perl.md makes the
+    # terminator-preserving form the default so a file's line model survives a
+    # round trip, and a whole-file %LINE_MODEL_EXEMPT entry for Common.pm would
+    # exempt far more than these two parsers.
+    for my $line (split /^/, $text) {
+        chomp $line;
+        next if $line eq '';
+        return wantarray ? (undef, 'malformed') : undef
+            unless $line =~ /\A([a-z]+)=(.*)\z/a;
+        my ($k, $v) = ($1, $2);
+        return wantarray ? (undef, 'malformed') : undef if exists $kv{$k};
+        $kv{$k} = $v;
+    }
+    # `legacy` is separate from `malformed` on purpose: a pre-Task-273 marker is
+    # well-formed and simply predates the identity field, and a reader that
+    # conflated the two would report tampering where there was only an old file.
+    return wantarray ? (undef, 'legacy') : undef unless exists $kv{run};
+    return wantarray ? (undef, 'malformed') : undef
+        unless defined $kv{task} && $kv{task} =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
+    return wantarray ? (undef, 'malformed') : undef
+        unless defined $kv{phase} && $kv{phase} =~ /\A[a-z-]+\z/aa;
+    return wantarray ? (undef, 'malformed') : undef
+        unless $kv{run} =~ $RUN_ID_RE;
+    my %out = (task => $kv{task}, phase => $kv{phase}, run => $kv{run}, epoch => $1 + 0);
+    return wantarray ? (\%out, undef) : \%out;
+}
+
+# Read and fully validate a family's run marker: grammar, family membership and
+# lifetime.
+#
+# Returns: (\%info, undef) / (undef, $reason), $reason ∈
+#   {unknown_family, not_a_repo, absent, symlink_parent, mkdir_failed,
+#    unreadable, malformed, legacy, foreign_phase, expired}.
+# %info carries task, phase, run and epoch.
+#
+# EVERY refusal is a distinct token because every one of them means something
+# different to the caller that has to explain itself in a log: `absent` is an
+# ordinary first round, `legacy` is a migration, `expired` is a stale run,
+# `malformed` is either corruption or tampering. Collapsing them into a boolean
+# is what made the old capture path's single "no usable marker" line useless.
+#
+# O_NOFOLLOW rather than `-l` then open: an lstat followed by an open is
+# check-then-use, and a same-uid process can swap the file in the gap.
+sub read_run_marker {
+    my ($family, %opt) = @_;
+    my $spec = (defined $family && !ref $family) ? $RUN_MARKER{$family} : undef;
+    return wantarray ? (undef, 'unknown_family') : undef unless $spec;
+    my ($path, $perr) = run_marker_path($family);
+    return wantarray ? (undef, $perr) : undef unless defined $path;
+    require Fcntl;
+    unless (sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
+        # ENOENT is the ordinary first round; anything else (ELOOP for a planted
+        # symlink, EACCES) is a refusal to be reported, never folded into it.
+        my $why = $!{ENOENT} ? 'absent' : 'unreadable';
+        return wantarray ? (undef, $why) : undef;
+    }
+    else {
+        binmode($fh, ':encoding(UTF-8)')
+            or do { close $fh; return wantarray ? (undef, 'unreadable') : undef };
+        my $text = do { local $/; <$fh> };
+        close $fh;
+        return wantarray ? (undef, 'unreadable') : undef unless defined $text;
+        return _finish_marker($spec, $text, $opt{now});
+    }
+}
+
+# The validation half of read_run_marker, split out only so the sysopen block
+# above has a single exit. Same return shape; wantarray is the CALLER's here,
+# which is what makes that legal.
+sub _finish_marker {
+    my ($spec, $text, $now_opt) = @_;
+    my ($info, $err) = parse_run_marker($text);
+    return wantarray ? (undef, $err) : undef unless $info;
+    return wantarray ? (undef, 'foreign_phase') : undef
+        unless $spec->{phases}{ $info->{phase} };
+    # The bound is two-sided. A future-dated epoch is not "extra fresh": a
+    # well-formed far-future value would otherwise switch the lifetime off
+    # entirely, which is the one thing this field exists to prevent.
+    my $now = defined $now_opt ? $now_opt : time;
+    my $age = $now - $info->{epoch};
+    return wantarray ? (undef, 'expired') : undef
+        if $age > RUN_MARKER_TTL || $age < 0;
+    return wantarray ? ($info, undef) : $info;
+}
+
+# Serialise one ledger entry — one line, two fields, both with a reader.
+# Family, task and phase are deliberately NOT recorded: all three are
+# re-derivable from the marker the run id names, and a field with no reader is a
+# field that drifts.
+# Returns: ($line, undef) / (undef, $reason).
+sub ledger_entry_text {
+    my ($agent_id, $run) = @_;
+    return wantarray ? (undef, 'bad_agent_id') : undef
+        unless defined $agent_id && !ref $agent_id && $agent_id =~ $AGENT_ID_RE;
+    return wantarray ? (undef, 'bad_run') : undef
+        unless defined $run && !ref $run && $run =~ $RUN_ID_RE;
+    my $line = "agent_id=$agent_id run=$run\n";
+    return wantarray ? ($line, undef) : $line;
+}
+
+# Read the whole ledger as { agent_id => { run => …, epoch => … } }.
+#
+# Returns: (\%entries, undef) / (undef, $reason), $reason ∈
+#   {not_a_repo, absent, symlink_parent, mkdir_failed, unreadable, oversize,
+#    malformed}.
+#
+# A DUPLICATE agent_id IS `malformed` for the whole file, matching the marker's
+# repeated-key rule and for the same reason: the ledger is append-only, so
+# appending a second line for an id already present is the cheapest in-place
+# identity swap available, and "last one wins" would honour it.
+sub read_ledger {
+    my ($path) = @_;
+    unless (defined $path && length $path) {
+        my ($p, $err) = run_ledger_path();
+        return wantarray ? (undef, $err) : undef unless defined $p;
+        $path = $p;
+    }
+    require Fcntl;
+    unless (sysopen(my $probe, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
+        my $why = $!{ENOENT} ? 'absent' : 'unreadable';
+        return wantarray ? (undef, $why) : undef;
+    }
+    my ($text, $why);
+    {
+        sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())
+            or do { $why = 'unreadable'; last };
+        my @st = stat $fh;
+        # -f via the OPEN handle, not the path: a path test would be a second
+        # lookup and could describe a different file than the one being read.
+        unless (@st && -f _) { close $fh; $why = 'unreadable'; last }
+        if ($st[7] > $LEDGER_MAX_BYTES) { close $fh; $why = 'oversize'; last }
+        binmode($fh, ':encoding(UTF-8)') or do { close $fh; $why = 'unreadable'; last };
+        local $/;
+        $text = <$fh>;
+        close $fh;
+        $why = 'unreadable' unless defined $text;
+    }
+    return wantarray ? (undef, $why) : undef if $why;
+    my %entries;
+    for my $line (split /^/, $text) {
+        chomp $line;
+        next if $line eq '';
+        # An interleaved append can in principle tear a line; a torn line fails
+        # this anchored match and makes the file `malformed`, which fails OPEN.
+        # That is the right direction — a ledger that cannot be trusted must not
+        # be used to refuse a real verdict.
+        return wantarray ? (undef, 'malformed') : undef
+            unless $line =~ /\Aagent_id=(\S+) run=(\S+)\z/aa;
+        my ($id, $run) = ($1, $2);
+        return wantarray ? (undef, 'malformed') : undef unless $id  =~ $AGENT_ID_RE;
+        return wantarray ? (undef, 'malformed') : undef unless $run =~ $RUN_ID_RE;
+        return wantarray ? (undef, 'malformed') : undef if exists $entries{$id};
+        $entries{$id} = { run => $run, epoch => $1 + 0 };
+    }
+    return wantarray ? (\%entries, undef) : \%entries;
+}
+
+# The run id recorded for one agent_id at its LAUNCH.
+# Returns: ($run, undef) / (undef, $reason). `unledgered` means the ledger was
+# readable and this id simply is not in it — distinct from every reason the
+# ledger itself could not be read, because the two call for opposite responses:
+# `unledgered` is one reviewer with no start record (fail open, one line), an
+# unreadable ledger is the whole round's attribution being unavailable.
+sub read_ledger_entry {
+    my ($path, $agent_id) = @_;
+    return wantarray ? (undef, 'bad_agent_id') : undef
+        unless defined $agent_id && !ref $agent_id && $agent_id =~ $AGENT_ID_RE;
+    my ($entries, $err) = read_ledger($path);
+    return wantarray ? (undef, $err) : undef unless $entries;
+    my $e = $entries->{$agent_id};
+    return wantarray ? (undef, 'unledgered') : undef unless $e;
+    return wantarray ? ($e->{run}, undef) : $e->{run};
+}
+
 # The standing-requirements convention, resolved through ONE named point so the
 # copier's splice and plan-mechanical-check's comparison cannot disagree about
 # which file they are talking about. Today it returns a single path; the value is
@@ -786,6 +1153,8 @@ sub md_section {
 
 1;
 
+=encoding UTF-8
+
 =head1 NAME
 
 CWF::Common - Common utilities for CWF command helpers
@@ -828,6 +1197,35 @@ Returns: Formatted error string ready to print or die with
 
 Example:
   die format_error("validation", "Invalid task path: 999", "context-manager hierarchy <task-path>");
+
+=head2 parse_run_marker($text)
+
+Parses run-marker text. Grammar only — no family membership, no lifetime.
+
+Returns C<(\%fields, undef)> or C<(undef, $reason)>, where C<$reason> is
+C<malformed> or C<legacy> (a pre-Task-273 marker with no C<run=> field, which is
+a migration rather than corruption and is reported as such). C<%fields> carries
+C<task>, C<phase>, C<run> and C<epoch>.
+
+A repeated key is C<malformed> rather than last-wins; an unrecognised key is
+ignored, so an older reader still works against a marker a newer writer
+extended.
+
+=head2 read_run_marker($family, %opt)
+
+Reads and fully validates C<$family>'s marker: grammar, membership of that
+family's admitted phase set, and the C<RUN_MARKER_TTL> lifetime (two-sided — a
+future-dated epoch is C<expired>, not extra-fresh). C<%opt> takes C<now> to
+make the lifetime testable without sleeping.
+
+Returns C<(\%info, undef)> or C<(undef, $reason)>, C<$reason> one of
+C<unknown_family>, C<not_a_repo>, C<absent>, C<symlink_parent>, C<mkdir_failed>,
+C<unreadable>, C<malformed>, C<legacy>, C<foreign_phase>, C<expired>.
+
+B<Return-shape contract, shared by every sub in this group.> The pair is
+returned in list context and the RESULT alone in scalar context. The scalar
+branch is load-bearing: C<my $i = read_run_marker($f) or ...> would otherwise
+bind the list's count (2, always true) and never take the error branch.
 
 =head1 AUTHOR
 

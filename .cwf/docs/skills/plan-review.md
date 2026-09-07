@@ -479,7 +479,9 @@ Each reviewer's report is written to `<scratch>/task-<num>/<reviewer>-review-out
 
 `<r1,r2,...>` names **exactly the reviewers you launched** — four, or five when step 0a matched. Naming one you did not launch produces a spurious `missing:` line.
 
-It prints one `<reviewer>: <token>` line per report found, then one `missing: <reviewer>` line per expected reviewer with no report. A non-zero exit is a **usage error**, not "no reports": fix the invocation and re-run, never proceed as though the reviewers were clean.
+It prints one `<reviewer>: <token>` line per report found, then one `missing: <reviewer>` line per expected reviewer with no report, then one `run-attribution: ok | unavailable (<reason>) | ledger-unavailable` line. A non-zero exit is a **usage error**, not "no reports": fix the invocation and re-run, never proceed as though the reviewers were clean.
+
+`run-attribution:` is **not** a reviewer and maps to no section (`.cwf/docs/skills/security-review.md` § "Run attribution"). It says whether the reports could be dated against the run that was meant to produce them. A report **older than this run** is not classified at all — it appears as `missing:`, because that reviewer produced nothing this round; before this, a report surviving the sweep classified exactly like a fresh one. `unavailable (<reason>)` never discards a round: the verdicts stand, and you record that their age was unchecked. `ledger-absent` and `ledger-unavailable` both mean no reviewer in the round has a launch record — the first because the `SubagentStart` hook is not registered, the second because it ran and correlated nothing. Name whichever fired in the step-2 summary.
 
 Then:
 

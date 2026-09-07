@@ -1,0 +1,134 @@
+#!/usr/bin/env perl
+#
+# subagentstart-changeset-review-ledger — SubagentStart event hook for CWF
+#
+# ONE job: record, at LAUNCH, which review run a reviewer subagent belongs to.
+#
+# WHY A LAUNCH-TIME RECORD IS THE ONLY THING THAT WORKS. The capture hook runs
+# at SubagentStop and reads whatever run marker is current at that moment. A
+# reviewer launched in run N that is still running when run N+1 opens therefore
+# reads N+1's marker and looks native: its stale report is written under N+1's
+# name, lands first, and makes the genuine run-N+1 report fail the monotonic
+# gate as a non-upgrade. That is Task 239's straggler, and nothing observable at
+# stop time can tell it apart from a real report — the stop payload carries no
+# launch time and no run field.
+#
+# The two alternatives were both rejected on their merits, not on effort:
+# parsing the session transcript makes the hook depend on an undocumented file
+# format, and passing a run token through the reviewer's prompt would make the
+# party under review the author of its own attribution.
+#
+# WHAT THIS RESTS ON, and it is a gate rather than an assumption: `agent_id` is
+# the same value in a subagent's SubagentStart and SubagentStop payloads. The
+# Claude Code documentation says `agent_id` is "present when running in a
+# subagent" and says nothing about stability across the two events, and CwF's
+# own Task 241 records that caller-identity fields in hook payloads are
+# undocumented and shift between builds. f-implementation-exec.md carries the
+# evidence run. If a later build breaks the correlation, EVERY reviewer becomes
+# `unledgered` at once — which is why the classifier has a whole-round
+# `ledger-unavailable` token rather than N copies of a per-reviewer line.
+#
+# Registration directives (read by cwf-claude-settings-merge):
+# cwf-hook-event: SubagentStart
+# cwf-hook-matcher: cwf-best-practice-reviewer-changeset|cwf-improvements-reviewer-changeset|cwf-misalignment-reviewer-changeset|cwf-robustness-reviewer-changeset|cwf-security-reviewer-changeset|cwf-plan-reviewer-best-practice|cwf-plan-reviewer-improvements|cwf-plan-reviewer-misalignment|cwf-plan-reviewer-robustness|cwf-plan-reviewer-security
+#
+# The matcher is ROUTING, not validation, exactly as in the capture hook: it
+# decides which starts reach this hook, and a registration can drift from this
+# file. `agent_type` is re-validated in-file against the CWF::Common roster.
+# t/subagentstart-changeset-review-ledger.t asserts this matcher is byte-
+# identical to the capture hook's — a drift between them shows up only as an
+# `unledgered` diagnostic, never as an error.
+#
+# APPEND-ONLY, ONE BOUNDED LINE PER LAUNCH. The reviewer MAP launches every
+# lens in one parallel message, so up to five of these processes run at once
+# against one file. A read-modify-write through atomic_write_text would be
+# last-writer-wins: four entries lost, four reviewers `unledgered`, `unledgered`
+# fails open — and the straggler check would be OFF IN ITS NORMAL CASE while
+# presenting as enabled. A control that is off and looks on is worse than no
+# control. append_diagnostic is reused verbatim for the write: single
+# O_APPEND|O_CREAT|O_NOFOLLOW print with a checked close, which is atomic for a
+# line this short.
+#
+# FAIL-OPEN INVARIANT (security-critical): this hook must never trap the
+# subagent it is recording. The whole body runs in eval and always exits 0 with
+# empty stdout. A missing entry costs attribution for one reviewer; a hook that
+# dies costs the review.
+#
+# Must always exit 0 — a non-zero exit surfaces an error to the user.
+
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use JSON::PP;
+use CWF::Common qw(reviewer_and_family_from_agent_type read_run_marker
+                   run_ledger_path ledger_entry_text append_diagnostic);
+
+# Diagnostics live OUTSIDE the scratch tree, so the run-boundary sweep can never
+# eat the record of why a launch went unrecorded. Same file as the capture
+# hook's: the two halves of one mechanism, and reading them interleaved is how
+# an `unledgered` stop is traced back to its missing start.
+my $DIAG_LOG = "$FindBin::Bin/../../changeset-review-capture.log";
+
+eval {
+    my $raw = do { local $/; <STDIN> };
+    return unless defined $raw && length $raw;
+
+    my $data = JSON::PP->new->decode($raw);
+    return unless ref $data eq 'HASH';
+
+    my ($reviewer, $family) = reviewer_and_family_from_agent_type($data->{agent_type});
+    # Neither family's. No diagnostics line: the matcher routes other subagents
+    # here only if a registration has drifted, and logging every unrelated
+    # subagent start would make the log useless.
+    return unless defined $reviewer;
+
+    my $agent_id = $data->{agent_id};
+    unless (defined $agent_id && !ref $agent_id) {
+        # The gate this whole mechanism rests on, failing. Worth a line every
+        # time: it is the difference between "this build stopped supplying
+        # agent_id" and "this round was quiet".
+        append_diagnostic($DIAG_LOG,
+            "ledger skipped: no agent_id in the start payload for $reviewer");
+        return;
+    }
+
+    my ($info, $merr) = read_run_marker($family);
+    unless ($info) {
+        # Fail open, and name the reason: `absent` is an ordinary first round,
+        # `expired` is a stale run, `legacy` is a migration, `malformed` is
+        # corruption or tampering. Collapsing them into "no usable marker" is
+        # what made the old capture path's single line useless.
+        append_diagnostic($DIAG_LOG,
+            "ledger skipped: $family run marker unusable ($merr) for $reviewer");
+        return;
+    }
+
+    my ($path, $perr) = run_ledger_path();
+    unless (defined $path) {
+        append_diagnostic($DIAG_LOG,
+            "ledger skipped: scratch parent unavailable ($perr) for $reviewer");
+        return;
+    }
+
+    # Validated BY RULE — the anchored agent_id charset lives with the grammar
+    # in CWF::Common, so the write and the capture hook's lookup cannot disagree
+    # about which ids are legal. An id carrying a newline or a space would
+    # otherwise forge a second entry in a file that decides whether a real
+    # verdict is refused.
+    my ($line, $lerr) = ledger_entry_text($agent_id, $info->{run});
+    unless (defined $line) {
+        append_diagnostic($DIAG_LOG,
+            "ledger skipped: unusable entry ($lerr) for $reviewer");
+        return;
+    }
+
+    unless (append_diagnostic($path, $line)) {
+        append_diagnostic($DIAG_LOG,
+            "ledger skipped: cannot append to $path for $reviewer");
+        return;
+    }
+};
+
+exit 0;

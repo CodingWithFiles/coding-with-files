@@ -2,6 +2,70 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 273: give the run marker identity and a lifetime
+
+### Status: Finished (2026-09-07)
+### Impact: The changeset-review run marker recorded `task=` and `phase=` and nothing else — no identity, no lifetime. It outlived its phase in the scratch parent, so any later `SubagentStop` from a matching agent type wrote its report into whatever task and phase the stale marker still named. Two reviewers reached this independently in Task 239, and Task 239's own exec phase ran two rounds against one marker. Worse, the writer accepted all ten `%WF_STEP` values while the reader accepted only `(?:implementation|testing)-exec`, so a marker written by a planning-phase invocation was silently unusable — a divergence visible only by reading both files. This task gives the marker a run id and a two-sided lifetime bound, adds a `SubagentStart` launch ledger so a reviewer's start is recorded before its report exists, and makes the classifier date each report against the run that was supposed to produce it.
+
+### What shipped
+- **The marker contract, with exactly one definition.** `%RUN_MARKER` in `CWF::Common` holds each family's basename and its **admitted phase set**, and the two sets are pairwise disjoint by a recorded invariant — which is what makes the writer/reader divergence impossible rather than merely fixed. Around it: `run_marker_path`, `run_marker_family_for_phase`, `run_marker_text`, `parse_run_marker`, `read_run_marker`, `mint_run_id`, `run_ledger_path`, `ledger_entry_text`, `read_ledger`, `read_ledger_entry`.
+- **`RUN_MARKER_TTL` is two-sided.** A future-dated marker is refused as well as an expired one; a one-sided check is defeated by a clock that moved. The derivation and the asymmetry invariant sit at the definition, not in a doc.
+- **A decided return shape, rather than one codified by accident.** Every new sub returns `($result, undef)` / `(undef, $reason)`, and the single-value subs branch on `wantarray` so scalar context yields `$result`. Without that, `my $p = run_marker_path($f) or …` takes the error branch **on success** — a list-context fix alone would have left scalar context inverted. The tests assert both contexts.
+- **`begin_review_run` in `CWF::ArtefactHelpers`** — sweep leaf, compact ledger, write marker — replacing near-identical blocks in `security-review-changeset` and `plan-mechanical-check` (~75 duplicated lines retired). It returns a reason rather than exiting, so its callers keep their own failure postures.
+- **The ledger is compacted at a run boundary, never truncated.** This is the correction that mattered most. Wiping it there would have erased the start-time record that is the only thing distinguishing a run-A straggler — whose stop reads run B's marker and therefore looks native — leaving `foreign-run` reachable only from planted fixtures. Entries whose own run epoch falls outside `RUN_MARKER_TTL` are dropped; everything else survives into the next run.
+- **`subagentstart-changeset-review-ledger`** (new, 0500), reusing `append_diagnostic` verbatim for the append: one `O_APPEND|O_CREAT|O_NOFOLLOW` print with a checked close. Fail-open, always exit 0.
+- **The capture hook lost its private `%FAMILY` and its local `read_run_marker`** and gained `belongs_to_run($agent_id, $reviewer, $run)`, which **refuses only on positive evidence of a mismatch, never on the absence of evidence**.
+- **`security-review-classify` dates its reports.** `run_attribution` and `ledger_state` feed a new always-emitted `run-attribution:` line. A report older than the run appears as `missing:` rather than being classified, because that reviewer produced nothing this round. `ledger-absent` and `ledger-unavailable` are separate tokens on purpose: the first names a deployment step not yet taken, the second a regression to investigate.
+- **`cwf-claude-settings-merge` can register `SubagentStart` at all.** Verified, not assumed: `:129` validated the event against a five-value list that excluded it, and an unmatched value fell back to `Stop` **silently** — the ledger hook would have been registered against `Stop` with a reviewer matcher, never fired, and emitted no error. The allowlist was widened and an unsupported event now warns loudly.
+- **Docs**: `glossary.md` (run marker updated, **launch ledger** added, and the writer marker retracts its own earlier claim), `stop-hooks-framework.md`, `security-review.md` § "Run attribution", `plan-review.md`, and a new § "Hooks, agents and skills load at session start" in `session-hygiene.md`.
+- **Tests**: `t/run-marker-contract.t` (20 subtests) and `t/subagentstart-changeset-review-ledger.t` (7) are new; four existing files were extended. Suite 106 files / 1967 tests before, 108 / 2061 after. **19 rules were removed one at a time and the suite re-run**: 17 went red on the named case immediately; the 2 that stayed green were test defects, not surplus rules, and both were fixed until red.
+
+### Deviations
+- **The sidecar was dropped by owner decision** at `d-implementation-plan.md`. `c-design-plan.md` D4 specifies a `.run` sidecar per report with `review_sidecar_path`, five attribution conditions and an `unattributed` migration rule. Once D8's ledger refuses the straggler at write time, the sidecar's remaining job is "is this report older than the current run?", which one `stat` against the epoch already inside `run=` answers. **`c-design-plan.md` was deliberately not re-opened** — rewriting D4 to look like the sidecar was never chosen would delete the reasoning that made it look right. It is weaker in exactly one case, recorded rather than smoothed: a stale report *copied* in gets a fresh mtime.
+- **The `agent_id` correlation gate has not been run.** `d-implementation-plan.md` Step 2 made it a gate — "**Equal** → Step 3" — and Steps 3–9 were implemented without it, on the reading that the gate belongs to the merge and that the fail-open design degrades a failed gate to today's behaviour rather than a broken one. The reading was recorded and put to the owner rather than assumed. It is now cheap to settle: the hook is registered, and the ledger records `agent_id` itself, so the probe the plan specified is no longer needed.
+- **The code shipped without a changeset review.** Phase `f` breached the production-line cap at 1350 lines and phase `g` at 1492; both times the reviewers received the **docs** subset only. `deferred` is non-terminal, so the anchor correctly stayed at `7db6371c` and the code remains in every subsequent window. The second breach was not a new fact — it was the first breach's anchor still in place plus a phase of tests. Recorded as a second worked example against the standing BACKLOG entry.
+- **A measurement worth keeping**: 423 lines of executable code against a ~445 projection, but 1032 production lines added of which 54% is comments and POD, plus 1368 test lines. A design plan counts the first number and the review cap counts the third, so a plan can be accurate to within 5% and still breach a cap it never contradicted.
+
+### Retired Backlog Items
+#### Changeset-review run marker has no run identity or lifetime bound
+
+The changeset-review run marker (`<scratch-parent>/changeset-review-run`, Task 239) records
+`task=` and `phase=` but carries **no run identity and no lifetime bound**. It persists in the
+scratch parent after its phase ends, so any later `SubagentStop` from a matching agent type
+writes its report into whatever task/phase the stale marker still names.
+
+Two reviewers reached this independently from different directions in the Task 239 exec review,
+which is what raises it above a theoretical concern:
+
+- **Robustness**: an ad-hoc re-review, or a reviewer launched before that task's
+  `security-review-changeset` has run, captures against a stale marker and overwrites a
+  completed run's artefact.
+- **Security**: a reviewer from run N that stops during a re-run of the *same* phase writes its
+  older report under run N+1's filename — **past** the start-of-run sweep, which is precisely
+  the stale-success read the sweep exists to prevent. The changeset documents last-run-wins as a
+  limitation for concurrent MAPs; this is the sequential variant of the same hole.
+
+Both observed live: Task 239's own exec phase ran two review rounds against one marker.
+
+Scope:
+- Add a per-run nonce to the marker, and have the report filename or a sidecar carry it, so a
+  report can be attributed to the run that requested it. A staleness cutoff in `read_run_marker`
+  is the cheaper half-measure — it bounds the window without making attribution possible.
+- Resolve the **phase-enum divergence** while in here: the writer accepts all ten `%WF_STEP`
+  values (`security-review-changeset:151-153`), the reader accepts only
+  `(?:implementation|testing)-exec`. A marker written by a planning-phase invocation is
+  silently unusable, and the divergence is visible only by reading both files.
+- Resolve the **duplicated name and grammar**: `changeset-review-run` and the `task=`/`phase=`
+  key format are spelled independently in the writer and in `read_run_marker`. Task 239
+  centralised three sibling facts in `CWF::Common` with the explicit rationale that separate
+  copies let one site be widened while the others silently lag; the marker is a fourth fact of
+  the same shape and was left out. A `run_marker_path()` + format pair belongs next to
+  `review_report_path()`.
+
+Identified in Task 239 f-implementation-exec changeset review (robustness + security, round 2).
+
+<!-- Note: All three scope bullets closed. Attribution is carried by the SubagentStart launch ledger plus a report-mtime check against the run epoch, not by the sidecar the design first proposed: the sidecar was dropped by owner decision at the implementation plan once the ledger refused the late reviewer at write time. Phase-enum divergence resolved by the RUN_MARKER table, whose per-family admitted phase sets are pairwise disjoint by invariant. Name and grammar centralised in CWF::Common. Two things remain open and are recorded in j-retrospective.md: the agent_id correlation the ledger rests on has not been run against a live hook, and the code shipped without a changeset review, deferred twice over the production-line cap. -->
+
 ## Task 272: ban interpolated backticks, share one capture_git
 
 ### Status: Finished (2026-09-07)

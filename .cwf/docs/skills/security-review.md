@@ -317,6 +317,40 @@ clean on the strength of an absent block is the one response that is wrong.
 
 If a user rebases their task branch onto a newer trunk mid-task, the recorded baseline names the old fork point and the diff over-includes trunk drift. Mid-task rebase is not a CWF workflow (tasks land via squash + `git branch -f`); accepting this trade-off keeps the design simple.
 
+#### Run attribution (`run-attribution:`)
+
+A **fourth** line shape, emitted on every reconcile alongside `changeset-context:`.
+Like it, `run-attribution:` is **not a reviewer** and maps to no review section.
+
+| Value | Meaning | What to do |
+|---|---|---|
+| `ok` | Every report was dated against this run's marker, and at least one reviewer has a launch record. | Nothing. |
+| `unavailable (<reason>)` | The reports could not be dated. `<reason>` is one of `unmapped-phase`, `dir-not-task-scoped`, `task-mismatch`, `phase-mismatch`, or `marker-<absent\|legacy\|expired\|malformed\|unreadable\|symlink_parent>`. | The verdicts above still stand — record them. Note that their age was not checked. |
+| `ledger-absent` | No launch ledger exists at all — the `SubagentStart` hook never ran. Almost always: it is not registered in `.claude/settings.json`. | A **deployment** state. Record the verdicts, and tell the owner to run `cwf-claude-settings-merge`. |
+| `ledger-unavailable` | The ledger exists but holds nothing for this run — the hook ran and recorded nothing usable (`agent_id` correlation lapsing in a newer build, or a drifted matcher). | A **correlation** state. Record the verdicts, and treat it as a regression to investigate, not a quiet round. |
+
+The last two are deliberately separate tokens. Collapsed into one word, "the
+control was never installed" and "the control ran and found nothing" are
+indistinguishable on a green run — and they call for completely different
+responses. In both, the straggler refusal is silently off.
+
+Two things this changes about reading the reviewer lines:
+
+- **A report older than the run epoch is not classified at all.** It gets a
+  `missing:` line instead, because that reviewer produced nothing *this* round.
+  Classifying it would report a previous round's verdict as current.
+- **Attribution being unavailable never discards a round.** Every verdict prints
+  exactly as it would have; the caller simply learns that the dating could not be
+  done. The one wrong response is to read `unavailable` as a reason to re-run and
+  overwrite real reports.
+
+`ledger-unavailable` is the standing guard for the two undocumented facts this
+rests on — that `agent_id` is the same value in a subagent's `SubagentStart` and
+`SubagentStop` payloads, and that it is not reused across runs. If a Claude Code
+build breaks either, every reviewer loses its launch record at once, and without
+this line that regression would be indistinguishable from an ordinary quiet
+round.
+
 ### Production-weighted review cap
 
 The full changeset is always written to the `.out` file for the subagent. Independently, the helper enforces a review cap on a **production-weighted** line count rather than the raw diff. The effective cap resolves by precedence: the `--max-lines` CLI flag > the `security.review.max-lines` key in `cwf-project.json` > the built-in default (`1000`). The exec SKILLs no longer pass `--max-lines`, so a project raises its cap by setting `security.review.max-lines` (a positive integer) rather than editing the vendored helper. A malformed value (non-positive-integer, or a non-scalar JSON type) is **fail-safe**: the helper warns (naming the key only) and degrades to `1000`, never a larger or disabled cap; a missing key or JSON `null` degrades silently. By contrast an invalid `--max-lines` CLI value stays fatal (exit 1). The production count is the sum of added+deleted lines (`git diff --numstat`) over all changed files, **minus** any path matching the effective cap list of § "Exclusions" — `security.review.exclude-paths.cap`, unioned with the whole of `security.review.exclude-paths.review`. Those patterns are gitignore/git pathspec globs declared in `cwf-project.json`; git's own `:(glob,exclude)` engine does the matching — the helper performs no path classification of its own and the count excludes diff context/hunk-header lines by construction. A path excluded by the **cap** list only is still **reviewed** (emitted in the changeset) — it is merely discounted from the count (tests, generated code, the repo's own process docs, etc.). The former key names `max-lines-exclude-paths` and, before it, `test-paths` are deprecated but still honoured (with a warning) when the new key is absent.
@@ -548,12 +582,12 @@ matches the allowlist, raises no prompt):
 This prints one `<reviewer>: <token>` line per discovered file (lexical
 order).
 
-**Three line shapes, not two.** After the `<reviewer>:` and `missing:` lines,
+**Four line shapes, not two.** After the `<reviewer>:` and `missing:` lines,
 the helper prints one `changeset-context: present | absent | unreadable` line
 whenever a changeset artefact for this phase exists (§ "The changeset context
-block" above). It is emitted at most once, and it is **not** a reviewer — it maps
-to no review section, and the SKILL must not record it as one. Act on it as
-follows:
+block" above), then one `run-attribution:` line always (§ "Run attribution"
+above). Neither is a reviewer — they map to no review section, and the SKILL must
+not record either as one. Act on `changeset-context:` as follows:
 
 - `present` — the changeset declares its anchor and its exclusions in-band.
   Nothing to do.

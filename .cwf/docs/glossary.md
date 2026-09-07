@@ -31,6 +31,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [checkpoints branch](#checkpoints-branch)
 - [rule](#rule)
 - [rules injection](#rules-injection)
+- [launch ledger](#launch-ledger)
 - [run key](#run-key)
 - [run marker](#run-marker)
 - [section citation](#section-citation)
@@ -431,7 +432,75 @@ call sweeps the previous run's reports for its phase.
 A marker is the *only* source of a report's path — never the reviewer's own text, which
 is untrusted payload.
 
-**See**: [hook](#hook), [writer marker](#writer-marker)
+**Every marker carries a run identity and a lifetime** (Task 273):
+
+```
+task=273
+phase=implementation-exec
+run=<epoch>-<pid>-<8 hex>
+```
+
+`run=` names *this* run and dates it in one field. Before it, every marker for a given
+task and phase was byte-identical, and three things followed: a marker left by an
+abandoned MAP stayed usable indefinitely; a reviewer from run N that stopped during run
+N+1 had its report captured under N+1's name; and no reader could tell a report written
+this run from one that survived the sweep. The lifetime derives from the epoch inside the
+identifier rather than from the file's mtime, which a copy, a sweep or a `touch` resets.
+
+A marker outside `CWF::Common::RUN_MARKER_TTL` is `expired` and refuses. So is a
+future-dated one: a well-formed far-future epoch would otherwise switch the bound off
+entirely.
+
+**See**: [hook](#hook), [writer marker](#writer-marker), [launch ledger](#launch-ledger)
+
+---
+
+## launch ledger
+
+`<scratch-parent>/review-run-ledger` — one line per reviewer launch, recording which
+[run marker](#run-marker) was current when that subagent *started*:
+
+```
+agent_id=<id> run=<epoch>-<pid>-<8 hex>
+```
+
+Written by `subagentstart-changeset-review-ledger` (SubagentStart), read by
+`subagentstop-changeset-review-capture` (SubagentStop), which looks up its own `agent_id`
+and refuses the capture if the ledger names a different run than the marker does.
+
+**Why launch time is the only time this can be recorded.** A stopping reviewer reads
+whatever marker is current at *stop*, so a straggler from the previous run looks native;
+the stop payload carries no launch time and no run field. The two alternatives were
+rejected on their merits — parsing the session transcript depends on an undocumented file
+format, and a run token passed through the reviewer's prompt would make the party under
+review the author of its own attribution.
+
+**Append-only, and compacted rather than truncated.** A reviewer MAP launches every lens
+in one parallel message, so several SubagentStart hooks write at once: a whole-file
+rewrite would be last-writer-wins, and a lost entry fails *open*, leaving the check off in
+its normal case while looking enabled. And the run boundary must not wipe it — the
+previous run's entries are the only evidence a straggler is a straggler — so entries are
+dropped by their own recorded run epoch, never by truncation.
+
+**The failures fall one way by design.** A ledger that names a different run refuses the
+capture. A ledger with no entry for this `agent_id`, or one that cannot be read at all,
+lets the capture proceed with a diagnostic. The refusal fires on positive evidence of a
+mismatch, never on the absence of evidence — the right asymmetry for a path whose failure
+mode is losing a real reviewer's work.
+
+**This rests on two undocumented properties of `agent_id`**: that it is *stable* across
+SubagentStart and SubagentStop, and that it is *not reused* across runs. Stability is what
+makes the lookup work at all. Uniqueness is what makes the refusal safe — with ids reused
+per run (say `1`..`5` rather than a UUID), a surviving previous-run entry for the same id,
+combined with this run's start hook not having fired, would refuse a *genuine* report.
+That is the one direction the design says cannot happen, reached by combining two
+conditions each of which looks benign alone.
+
+If a later build breaks either, every reviewer becomes unattributed at once, which is why
+`security-review-classify` emits a whole-round `run-attribution: ledger-absent` or
+`ledger-unavailable` rather than N per-reviewer lines.
+
+**See**: [run marker](#run-marker), [hook](#hook)
 
 ---
 
@@ -509,8 +578,8 @@ is deliberately out of reach of a self-certification.
 A marker whose purpose is to say *where a later writer should write*, as distinct from
 one that records provenance (what produced a file, and from what). CWF's two
 [run markers](#run-marker) are writer markers: they carry a task number and a phase so a
-hook can **form a path**, and they carry nothing about the report's origin — the report
-does not exist yet when the marker is written.
+hook can **form a path**. The report does not exist yet when the marker is written, so a
+writer marker cannot describe it.
 
 The distinction is worth a name because the two are easy to conflate and fail in opposite
 directions. A stale *provenance* record mislabels a file; a stale *writer* marker sends a
@@ -518,7 +587,16 @@ live write to the wrong path, which is destructive. That is why every field of a
 marker is re-validated on read, and why a marker that cannot be validated disables the
 write rather than falling back to a guess.
 
-**See**: [run marker](#run-marker), [hook](#hook)
+**A writer marker still needs an identity**, and this entry used to say the opposite — that
+run markers "carry nothing about the report's origin". True of the report, and it read as
+a design principle; Task 273 showed it was the defect. The marker cannot describe a report
+that does not exist, but it can name and date *itself*, and without that a stale marker is
+indistinguishable from a fresh one. `run=<epoch>-<pid>-<8 hex>` is what makes "sends a live
+write to the wrong path" detectable rather than merely describable. Paired with the
+[launch ledger](#launch-ledger), it also decides whether the *stopping writer* belongs to
+the run the marker names — which no field of the marker alone can answer.
+
+**See**: [run marker](#run-marker), [launch ledger](#launch-ledger), [hook](#hook)
 
 ---
 
