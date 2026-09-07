@@ -259,7 +259,7 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint
+use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint
                    changeset_reviewers path_contained);
 use CWF::MarkdownParser qw(extract_path_tokens);
 use CWF::TaskPath qw(resolve_arg);
@@ -269,7 +269,6 @@ use CWF::WorkflowFiles qw(load_config config_file_present);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use File::Basename ();
 use File::Path ();
-use POSIX ();
 
 check_perl5opt();
 
@@ -296,14 +295,10 @@ my $RUN_KEY_RE = qr/\A[0-9a-f]{12}(?:-[0-9]+)?\z/;
 my @LOG_DIFF_HARDENING  = qw(--no-color --no-ext-diff --no-textconv);
 my @PICKAXE_HARDENING   = qw(--no-textconv);
 
-# Environment names removed from EVERY git child, for the reason in the header:
-# a flag list is per-invocation and this is not. GIT_CONFIG_KEY_<n> and
-# GIT_CONFIG_VALUE_<n> are numbered, so they are matched rather than listed.
-my @GIT_ENV_SCRUB = qw(
-    GIT_EXTERNAL_DIFF GIT_PAGER
-    GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG
-    GIT_ATTR_NOSYSTEM
-);
+# The environment scrub this file used to own now lives in CWF::Common beside
+# capture_git, which applies it to every git child unconditionally (Task 272).
+# The reason it is not a per-call flag is unchanged and recorded there: a flag
+# list is per-invocation and this is not.
 
 # --- the source-history mode (Task 270) -------------------------------------
 #
@@ -392,10 +387,10 @@ $plan_rel =~ s{\A\Q$ROOT\E/}{};
 my $head_content;
 my $tracked_at_head = 0;
 {
-    my ($probe, $e_code) = capture_git({}, 'cat-file', '-e', "HEAD:$plan_rel");
+    my ($probe, $e_code) = capture_git({ stderr => 'discard' }, 'cat-file', '-e', "HEAD:$plan_rel");
     if ($e_code == 0) {
         $tracked_at_head = 1;
-        my ($blob, $b_code) = capture_git({}, 'cat-file', 'blob', "HEAD:$plan_rel");
+        my ($blob, $b_code) = capture_git({ stderr => 'discard' }, 'cat-file', 'blob', "HEAD:$plan_rel");
         if ($b_code != 0) {
             warn "$PROG: $plan_rel is present in HEAD but its object could not be read\n";
             exit 1;
@@ -496,46 +491,6 @@ Exit codes:
      not be resolved.
   2  Caller error (bad --plan-type or --task-num).
 USAGE
-}
-
-# capture_git(\%opt, @args) — run `git @args` with no shell, so an argument's
-# metacharacters have nowhere to escape to. The forked child bails with
-# POSIX::_exit after a failed exec, so an inherited END block cannot run.
-#
-# Returns ($stdout, $code) where $code is the child's exit status, -1 when the
-# fork failed, and -2 when the child did not exit normally.
-#
-# THE STATUS IS DECODED, NOT SHIFTED. A signalled child gives `$? >> 8 == 0`,
-# which would otherwise land on `supplied — no change` — a failed derivation
-# presenting as the successful empty state. This is why this copy checks
-# `close`, where cwf-detect-merges (the shape it is copied from) does not.
-#
-# %opt: chdir => run the child in this directory; env => extra environment for
-# the child, applied AFTER the scrub so a value we set is ours rather than
-# inherited. stdout is always :raw.
-sub capture_git {
-    my ($o, @args) = @_;
-    my $pid = open(my $fh, '-|');
-    return ('', -1) unless defined $pid;
-    if ($pid == 0) {
-        open(STDERR, '>', '/dev/null');
-        if (defined $o->{chdir}) {
-            chdir $o->{chdir} or POSIX::_exit(127);
-        }
-        delete $ENV{$_} for @GIT_ENV_SCRUB;
-        delete $ENV{$_} for grep { /\AGIT_CONFIG_(?:KEY|VALUE)_[0-9]+\z/ } keys %ENV;
-        while (my ($k, $v) = each %{ $o->{env} || {} }) { $ENV{$k} = $v }
-        exec('git', @args) or POSIX::_exit(127);
-    }
-    binmode $fh, ':raw';
-    local $/;
-    my $out = <$fh>;
-    $out = '' unless defined $out;
-    my $closed = close $fh;
-    my $status = $?;
-    return ($out, -2) if !$closed && $status == -1;
-    return ($out, -2) unless POSIX::WIFEXITED($status);
-    return ($out, POSIX::WEXITSTATUS($status));
 }
 
 # The same-phase predecessor: the previous round on THIS plan file.
@@ -702,7 +657,7 @@ sub derive_committed {
     # The pickaxe searches CONVERTED content, so --no-textconv is load-bearing:
     # a driver could otherwise hide the run key and turn a resolvable round into
     # `not supplied`.
-    my ($hits, $code) = capture_git({}, 'log', '--format=%H', "-S$prev_key",
+    my ($hits, $code) = capture_git({ stderr => 'discard' }, 'log', '--format=%H', "-S$prev_key",
                                     @PICKAXE_HARDENING, '--', $plan_rel);
     return 'not supplied — could not search the plan file\'s history' if $code != 0;
 
@@ -720,7 +675,7 @@ sub derive_committed {
     # round's block — the commit carrying the prose that round reviewed and the
     # findings it applied. `<from>..HEAD` drops precisely the round being
     # compared against.
-    my ($parent_sha, $has_parent) = capture_git({}, 'rev-parse', '--verify', '--quiet',
+    my ($parent_sha, $has_parent) = capture_git({ stderr => 'discard' }, 'rev-parse', '--verify', '--quiet',
                                                 "$from~1");
     my @range_args = $has_parent == 0 ? ("$from~1..HEAD") : ('--root', 'HEAD');
 
@@ -730,7 +685,7 @@ sub derive_committed {
     # under a disposition that reads as success. Oldest-first puts the cut on
     # the newest end, where the loss is visible to a reviewer who knows what
     # they just wrote.
-    my ($body, $log_code) = capture_git({},
+    my ($body, $log_code) = capture_git({ stderr => 'discard' },
         'log', '-p', '--reverse', @LOG_DIFF_HARDENING,
         '--format=COMMIT %h %s', @range_args, '--', $plan_rel);
     return 'not supplied — could not render the plan file\'s history' if $log_code != 0;
@@ -820,14 +775,14 @@ sub derive_worktree {
 
     # The one condition of the three that is inherited rather than chosen:
     # $CWF::Common::SCRATCH_BASE is `our`, and tests override it. Assert it.
-    my ($inside, $inside_code) = capture_git({ chdir => $deriv },
+    my ($inside, $inside_code) = capture_git({ chdir => $deriv, stderr => 'discard' },
                                              'rev-parse', '--is-inside-work-tree');
     if ($inside_code == 0 && $inside =~ /true/) {
         return 'not supplied — derivation directory is inside a work tree';
     }
 
     my ($body, $code) = capture_git(
-        { chdir => $deriv, env => { GIT_ATTR_NOSYSTEM => '1' } },
+        { chdir => $deriv, stderr => 'discard', env => { GIT_ATTR_NOSYSTEM => '1' } },
         '-c', 'core.attributesFile=/dev/null',
         'diff', '--no-index', @LOG_DIFF_HARDENING,
         '--', "head/$plan_rel", "work/$plan_rel");
@@ -987,7 +942,7 @@ sub derive_source_history {
 # is enough — this is a "do not trust this history" flag, so it fails toward
 # declaring less.
 sub repo_is_shallow {
-    my ($out, $code) = capture_git({}, 'rev-parse', '--is-shallow-repository');
+    my ($out, $code) = capture_git({ stderr => 'discard' }, 'rev-parse', '--is-shallow-repository');
     return 1 if $code == 0 && $out =~ /true/;
     return 1 if -e "$ROOT/.git/shallow" || -e "$ROOT/.git/info/grafts";
     return 0;
@@ -1018,7 +973,7 @@ sub capture_source_path {
     # for the plan file records the same); 1 is accepted alongside it because
     # `cat-file -e` also reports an invalid object name that way on some
     # versions, and both readings are "not there".
-    my (undef, $tracked) = capture_git({}, 'cat-file', '-e', "HEAD:$p");
+    my (undef, $tracked) = capture_git({ stderr => 'discard' }, 'cat-file', '-e', "HEAD:$p");
     return ('not supplied — path not tracked at HEAD', 0)
         if $tracked == 1 || $tracked == 128;
     return ('not supplied — capture failed: git cat-file', 0) if $tracked != 0;
@@ -1048,7 +1003,7 @@ sub capture_source_path {
     #     include. Here there is no such commit — a reviewer asking how the code
     #     under discussion reached its current state is served by the most recent
     #     commits, so the bound should shed the oldest.
-    my ($body, $code) = capture_git({},
+    my ($body, $code) = capture_git({ stderr => 'discard' },
         'log', '-p', '--follow', '-n', MAX_SOURCE_COMMITS,
         @LOG_DIFF_HARDENING, '--format=COMMIT %h %s', 'HEAD', '--', $p);
     return ('not supplied — capture failed: git log', 0) if $code != 0;

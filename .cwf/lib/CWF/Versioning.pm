@@ -7,7 +7,7 @@ use Exporter 'import';
 use JSON::PP;
 use File::Basename qw(dirname);
 use File::Temp ();
-use CWF::Common qw(find_git_root);
+use CWF::Common qw(capture_git find_git_root);
 
 our @EXPORT_OK = qw(
     read_config
@@ -275,7 +275,17 @@ sub tag_at {
         message => "not on main branch (HEAD is $head, expected $main)",
     } unless $head eq $main;
 
-    my $existing = `git tag -l '$version' 2>/dev/null`;
+    # The guard below decides whether `git tag -a` runs, so a git failure must
+    # not reach it as "no such tag". The interpolated form could not tell those
+    # apart: it read "" on failure and tagged anyway (Task 272).
+    my ($existing, $code, $detail) =
+        capture_git({ stderr => 'discard' }, 'tag', '-l', $version);
+    return {
+        status  => 'error',
+        message => "cannot read existing tags (git exited $code"
+                 . (defined $detail ? ": $detail" : '') . "); refusing to tag",
+    } if $code != 0;
+
     chomp $existing;
     return {
         status  => 'error',

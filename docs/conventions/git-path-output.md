@@ -50,13 +50,24 @@ The alternatives are strictly weaker:
 
 ## Enforcement
 
-`CWF::Validate::PerlConventions` walks `.cwf/scripts/` and asserts that any
-script which *captures* output from a path-emitting git subcommand
-(`status`, `diff`, `ls-files`, `diff-tree`, `diff-index`) passes `-z`.
+`CWF::Validate::PerlConventions` walks `.cwf/scripts/` and `.cwf/lib/CWF/` and
+asserts that any script which *captures* output from a path-emitting git
+subcommand (`status`, `diff`, `ls-files`, `diff-tree`, `diff-index`) passes `-z`.
+The backtick, `qx`, `open '-|'` and `CWF::Common::capture_git` spellings are all
+matched.
 
-Grandfathered exceptions live in
-`@CWF::Validate::PerlConventions::GRANDFATHERED`. Adding entries requires
-a source edit.
+There are **two** exemption sets for this rule, and they are keyed differently:
+
+- `@CWF::Validate::PerlConventions::GRANDFATHERED` — **whole files**, exempt from
+  this rule entirely. One entry, a pre-convention script (below).
+- `%CWF::Validate::PerlConventions::GIT_Z_CALL_EXEMPT` — **individual calls**,
+  keyed on the file *and* the call text. Added in Task 272 because all three of
+  its call sites live in one file, so a file-keyed entry would have switched the
+  rule off for that whole file including its compliant calls and every one
+  written afterwards.
+
+Adding to either requires a source edit, visible in review, and each entry
+carries its reason.
 
 ## Pre-convention scripts
 

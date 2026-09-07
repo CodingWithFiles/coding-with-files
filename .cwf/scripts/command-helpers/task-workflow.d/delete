@@ -21,7 +21,7 @@ use lib "$FindBin::Bin/../../../lib";
 use Cwd qw(abs_path);
 use File::Basename qw(basename);
 use File::Path qw(remove_tree);
-use CWF::Common  qw(check_perl5opt run_quiet);
+use CWF::Common  qw(capture_git check_perl5opt run_quiet);
 use CWF::TaskPath qw(
     resolve_arg find_base_dir find_siblings find_children
     format_dirname format_branch branch_exists version_compare
@@ -161,10 +161,20 @@ for my $b ($task_branch, $checkpoints_branch) {
 # ---------------------------------------------------------------------------
 # Check 8: already-merged (FR5)
 # ---------------------------------------------------------------------------
-if (branch_exists($task_branch)) {
+
+# branch_exists answers undef when git could not be read at all. Both safety
+# checks below refuse rather than proceed on that: "cannot tell" must not be
+# spent as "the branch is not there", which is how a merged task gets deleted.
+my $task_branch_present = branch_exists($task_branch);
+die_err("cannot determine whether branch '$task_branch' exists (git could not be read) — refusing to delete")
+    unless defined $task_branch_present;
+
+if ($task_branch_present) {
     my $rc = run_quiet('git', 'merge-base', '--is-ancestor', $task_branch, 'main');
     if ($rc == 0) {
-        my $sha = `git rev-parse $task_branch 2>/dev/null`;
+        my ($sha, $code) = capture_git({ stderr => 'discard' }, 'rev-parse', $task_branch);
+        die_err("task is merged to main but its commit could not be resolved; archaeological main is immutable — refusing to delete")
+            if $code != 0;
         chomp $sha;
         die_err("task already merged to main (squash commit $sha); archaeological main is immutable — see .cwf/docs/glossary.md#archaeological-main");
     }
@@ -175,7 +185,7 @@ if (branch_exists($task_branch)) {
 # Baseline SHA also used by cleanup step A.
 # ---------------------------------------------------------------------------
 my $baseline_sha;
-if (branch_exists($task_branch)) {
+if ($task_branch_present) {
     my $plan = "$full_path/a-task-plan.md";
     unless (-f $plan) {
         die_err("baseline commit not recorded or malformed in a-task-plan.md; cannot determine FR6 anchor — refusing to delete");
@@ -281,7 +291,13 @@ if ($pop_stack) {
 }
 
 # C: delete checkpoints branch
-if (branch_exists($checkpoints_branch)) {
+# Cleanup runs after removals have already happened, so an unreadable git leaves
+# the deletion half done — die_partial, which tells the caller to rerun, rather
+# than skipping the branch silently as an absent one.
+my $checkpoints_present = branch_exists($checkpoints_branch);
+die_partial("cannot determine whether branch '$checkpoints_branch' exists; rerun to complete cleanup")
+    unless defined $checkpoints_present;
+if ($checkpoints_present) {
     my $rc = run_quiet('git', 'branch', '-D', $checkpoints_branch);
     if ($rc != 0) {
         die_partial("git branch -D $checkpoints_branch failed; rerun to complete cleanup");
@@ -290,7 +306,10 @@ if (branch_exists($checkpoints_branch)) {
 }
 
 # D: delete task branch
-if (branch_exists($task_branch)) {
+my $task_branch_still_present = branch_exists($task_branch);
+die_partial("cannot determine whether branch '$task_branch' exists; rerun to complete cleanup")
+    unless defined $task_branch_still_present;
+if ($task_branch_still_present) {
     my $rc = run_quiet('git', 'branch', '-D', $task_branch);
     if ($rc != 0) {
         die_partial("git branch -D $task_branch failed; rerun to complete cleanup");

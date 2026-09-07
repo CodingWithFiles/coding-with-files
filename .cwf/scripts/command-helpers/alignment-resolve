@@ -83,7 +83,7 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint path_contained);
+use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint path_contained);
 use CWF::TaskPath qw(resolve_arg validate);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use CWF::MarkdownParser qw(find_field_line has_section fence_unclosed);
@@ -486,7 +486,7 @@ sub apply_path_filter {
         return @$all;
     }
 
-    my ($numstat, $rc) = capture_git('apply', '--numstat', '-z', '--', $cs);
+    my ($numstat, $rc) = capture_git({ stderr => 'inherit' }, 'apply', '--numstat', '-z', '--', $cs);
     if ($rc != 0) {
         push @defects, '(filter) (numstat-failed: filtering disabled)';
         return @$all;
@@ -501,7 +501,7 @@ sub apply_path_filter {
     # derived list against the anchor's own diff: if NOTHING agrees, the list
     # cannot be trusted to filter with.
     if (%changed) {
-        my ($universe, $urc) = capture_git('diff', '--name-only', '-z', $anchor);
+        my ($universe, $urc) = capture_git({ stderr => 'inherit' }, 'diff', '--name-only', '-z', $anchor);
         if ($urc != 0) {
             push @defects, '(filter) (path-universe-failed: filtering disabled)';
             return @$all;
@@ -533,7 +533,7 @@ sub apply_path_filter {
     ENTRY: for my $e (@$all) {
         unless (defined $e->{globs}) { push @kept, $e; next }    # never filtered
         for my $g (@{ $e->{globs} }) {
-            my ($outp, $grc) = capture_git('diff', '--name-only', '-z', $anchor,
+            my ($outp, $grc) = capture_git({ stderr => 'inherit' }, 'diff', '--name-only', '-z', $anchor,
                                            '--', ":(top,glob)$g");
             if ($grc != 0) {
                 push @defects, "$e->{name} (applies-to-unmatchable)";
@@ -636,23 +636,8 @@ sub resolve_anchor {
     }
     close $fh;
     return undef unless defined $sha;
-    my (undef, $rc) = capture_git('rev-parse', '--verify', '--quiet', "${sha}^{commit}");
+    my (undef, $rc) = capture_git({ stderr => 'inherit' }, 'rev-parse', '--verify', '--quiet', "${sha}^{commit}");
     return $rc == 0 ? $sha : undef;
-}
-
-# List form (no shell), so a project-authored glob reaches git as an ARGUMENT
-# and its metacharacters have nowhere to escape to. Non-fatal by design: every
-# caller here treats a failure as "disable filtering", not as an abort.
-sub capture_git {
-    my @args = @_;
-    my $pid = open(my $fh, '-|', 'git', @args);
-    return ('', -1) unless $pid;
-    binmode $fh, ':raw';
-    local $/;
-    my $out = <$fh>;
-    $out //= '';
-    close $fh;
-    return ($out, $? == 0 ? 0 : (($? >> 8) || 1));
 }
 
 # `alignment.project-docs-path`, defaulting to `docs`.

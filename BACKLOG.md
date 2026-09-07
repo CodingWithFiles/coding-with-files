@@ -1737,31 +1737,41 @@ Scope: author a starter rule pack for CWF's own development, targeting the recur
 
 Use `--check` to preview the merged effective set before committing the pack.
 
-## Task: Migrate CWF::TaskPath::branch_exists off backtick/--list-glob to list-form run_quiet
+## Task: Migrate CWF::TaskPath::branch_exists off the --list glob to an exact-match rev-parse
 
 ### Task-Type: bugfix
 ### Priority: Low
-### Status: Follow-up from Task 202
-### Identified in: Task 202 retrospective (j-retrospective.md)
+### Status: Half closed by Task 272 — the glob half remains
+### Identified in: Task 202 retrospective (j-retrospective.md); narrowed by Task 272 implementation-exec
 
-`CWF::TaskPath::branch_exists` (`TaskPath.pm`) checks branch existence with a
-backtick, shell-interpolated `git branch --list '$branch'`. This has two
-weaknesses: (1) the single-quote wrapping breaks on a branch name containing an
-embedded `'`, and is shell-interpolated rather than list-form; (2) `--list` is a
-glob, so it can false-positive on a prefix-collision sibling (`feature/1-foo`
-matching a query for `feature/1-foobar`).
+`CWF::TaskPath::branch_exists` (`TaskPath.pm`) had two weaknesses: (1) it checked
+existence with a backtick, shell-interpolated `git branch --list '$branch'`, which
+breaks on a branch name containing an embedded `'`; (2) `--list` takes a **glob**,
+so it can false-positive on a prefix-collision sibling (`feature/1-foo` matching a
+query for `feature/1-foobar`).
 
-It is safe at its current callsites only because the branch names there are
-constrained. Task 202 deliberately did **not** reuse it for its new existence
-guard, instead establishing the list-form `run_quiet('git','rev-parse','--verify',
-'--quiet',"refs/heads/$branch")` + exact-match pattern (now in `CWF::Common`).
+**Task 272 closed (1) and only (1).** `branch_exists` is now a list-form
+`CWF::Common::capture_git` call with a decoded status and a third `undef` state for
+"git could not be asked". It still calls `branch --list`, so the glob false-positive
+is untouched — and it is reachable from `task-workflow.d/delete`, where the answer
+gates a branch **deletion**.
 
-Scope: migrate `branch_exists` onto the list-form `run_quiet` + `rev-parse
---verify` shape, OR — if no caller ever feeds it a less-trusted name — document it
-as a deliberately-constrained-input helper. This is a watch-item, not a forced
-rewrite; act when a future caller would pass a name derived from less-trusted
-input. Both Task 202 exec-phase security reviews flagged it as a safe-here pattern
-to audit on reuse.
+Task 202 deliberately did **not** reuse this helper for its new existence guard,
+establishing instead the exact-match shape that is still the target here and is
+already in the same file at `TaskPath.pm:983`:
+
+```perl
+run_quiet('git', 'rev-parse', '--verify', '--quiet', "refs/heads/$branch")
+```
+
+Scope: move `branch_exists` onto that shape — the exit code alone answers the
+question (0 present, 1 absent, anything else unreadable), so the capture, the
+`chomp` and the `$output eq ''` parse all go away and the `undef` third state is
+preserved by construction. Or, if no caller can ever pass a colliding name,
+document it as a deliberately-constrained-input helper and say why the prefix
+collision cannot arise. Note that `parent_branch_ancestry`'s comment at
+`TaskPath.pm:962` names avoiding this helper's glob as its reason for not calling
+it; whichever way this is settled, that comment is the thing to keep true.
 
 ## Task: Add reviewer-concurrency decision to the design-phase checklist
 
@@ -9501,49 +9511,6 @@ have removed the remaining two findings in the measured run.
 
 **Identified in**: Task 269, adjudicating the design-phase mechanical check.
 
-## Task: Hoist the no-shell `capture_git` primitive — six copies of a security boundary
-
-### Task-Type: chore
-### Priority: High
-### Identified in: Task 269 implementation-exec best-practice review
-
-There are now **six** copies of the same git-invocation primitive:
-`.cwf/scripts/command-helpers/alignment-resolve:622`,
-`.cwf/scripts/command-helpers/cwf-detect-merges:41`,
-`.cwf/scripts/command-helpers/security-review-changeset:733` and `:762`
-(`capture_git_soft`), `.cwf/scripts/command-helpers/plan-mechanical-check:400`
-(`capture_git_z`), and `.cwf/scripts/command-helpers/plan-round-resolve` (Task 269).
-
-Task 269's `d-implementation-plan.md` § "Deliberately NOT modified" argued against
-hoisting, and the argument it made is the one to answer: *"they differ in the return
-contract, not in the body"* — raw `$?`, a normalised code, `('', 0)` on failure,
-`exit 1` on failure, NUL-splitting, and now a `POSIX::WIFEXITED`-decoded status. A
-shared sub would have to carry all of them, "which is a switch on caller identity
-wearing a function's clothes".
-
-**Why that answer is now weaker than it was.** The duplicated part is not incidental:
-list-form `open(my $fh, '-|')` so no shell ever sees the arguments, child stderr to
-`/dev/null`, and `POSIX::_exit(127)` after a failed `exec` so an inherited `END` block
-cannot run. That is the shell-avoidance and exec-containment boundary for every `git`
-call CwF makes — a security- and correctness-critical fragment, which the
-Rule-of-Three source carves out explicitly: centralise on the **second** use, because
-the cost of divergent copies outweighs a slightly early abstraction. Task 269's own
-design applied that carve-out in the other direction for prose (D8: *"rule 2 is a
-security rule, so a drift is a security drift"*) and declined it for the primitive.
-
-The varying part is a **return contract**, which is a parameterisation question, not a
-reason for six bodies. A shared sub returning `($out, $status_kind, $code)` with thin
-per-caller adapters is the obvious shape; the work is deciding whether existing callers
-migrate or the shared sub is additive.
-
-**The same argument covers "the hardening flag set, named once".** Naming a flag set
-once *in prose* and then requiring an implementer to reapply it at every derivation
-branch is not centralisation — Task 269 recorded that this exact per-invocation-list
-omission has already recurred twice (D4's original defect, then the `--root` fallback).
-Task 269 additionally moved the environment scrub into the shared `capture_git` for
-precisely this reason, which is a worked example of the shape: a defence that does not
-depend on remembering a list at each call site.
-
 ## Task: Plan-document hygiene — three contradictions and a citation-form regression from Task 269
 
 ### Task-Type: chore
@@ -9742,48 +9709,6 @@ Two candidate directions, neither chosen here:
 
 The first is the CwF-side fix and is the one that also retires the interim prose.
 
-## Task: security-review-changeset captures git with none of the hardening the other two call sites apply
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 270 design plan review
-
-`.cwf/scripts/command-helpers/security-review-changeset` defines its own `capture_git` and
-`capture_git_soft` and uses them for `diff`, `diff --numstat` and `diff-tree` — the
-artefact the exec-phase reviewers read. They are **list-form spawns with none of the
-hardening** `plan-round-resolve` applies: no `@GIT_ENV_SCRUB`, no `--no-ext-diff`, no
-`--no-textconv`, no pinned `core.attributesFile`, no `GIT_ATTR_NOSYSTEM`.
-
-Task 269 measured what that leaves open, and the findings apply here unchanged: a
-`.gitattributes` `diff=<d>` with `diff.<d>.command` executes with `diff.external` unset and
-its stdout *becomes* the diff; `diff.<d>.textconv` survives `--no-ext-diff` and rewrites
-silently at exit 1; and `filter.<f>.clean` is applied to the working-tree side before
-comparison, where it was measured making a genuinely changed file read as clean while the
-file on disk contained a planted marker. **Silence in the direction that reads clean** —
-and the artefact it silences is the one the changeset reviewers judge.
-
-Found while designing Task 270, whose D6 unifies the *other* two call sites. Recorded
-rather than folded in because Task 270's design deliberately does not create a shared
-capture module (its history mode leaves `plan-round-resolve` the only caller), so there is
-no module for this third site to adopt, and bringing it in would widen a task already
-bound to two issues.
-
-Two things to settle when this is picked up:
-
-- Whether the exec changeset capture needs the *same* hardening or a different set. It
-  compares committed trees, so the `filter.<f>.clean` working-tree route may not reach it —
-  that is the distinction Task 270's design records for its own committed-history mode, and
-  it should be established by measurement here rather than assumed by analogy.
-- Whether unifying the three call sites is now worth a shared module. Task 270 declined the
-  lift at two callers; three is where the Rule-of-Three argument and the
-  "security-critical, centralise on the second use" argument agree.
-
-The invariants Task 270 recorded for `plan-round-resolve` bind any such unification: no
-invocation refreshes the index (that is what disposes of `core.fsmonitor`), the
-`filter.<f>.clean` closure comes from the off-repo `--no-index` comparison rather than from
-any flag, and every artefact is diff output so a capture cannot open a fence and hijack a
-last-block-wins verdict parse.
-
 ## Task: A seed-rule change never reaches an already-seeded operator, and nothing detects it
 
 ### Task-Type: feature
@@ -9923,21 +9848,6 @@ Task 271 made CWF::TaskPath enumeration croak on a non-ENOENT opendir failure ra
 
 A POSIX filename may contain a newline — only "/" and NUL are excluded, as alignment-resolve normalise() already records. Both `CWF::TaskPath::parse_dirname` and `resolve_num` match the on-disk basename with `^(\d+(?:\.\d+)*)-(\w+)-(.+)$`, and `$` matches before a final newline, so a directory named "1-feature-x\n" parses and resolves. The three captures are `.`-bounded so num/type/slug stay newline-free, and every diagnostic on the path now goes through _diag_path, which is why this is Low rather than a defect — but the full_path carries the newline into any consumer that does not filter. The project convention is `\A...\z` anchors; switching both is the honest fix. Not done in Task 271 because it is a behaviour change for existing trees rather than part of the enumeration conversion, and the comment at resolve_num was corrected to state the real bound instead of the false one it claimed. Note the converted sites already disagree slightly: cwf-apply-artefacts` list_cwf_rule_files uses /\Acwf-.*\.md\z/ and rejects such a name where the pattern it replaced accepted it.
 
-## Task: Nothing detects the seventh interpolated backtick: no validator row for the class Task 271 fixed by hand
-
-### Task-Type: feature
-### Priority: High
-### Status: Follow-up from Task 271
-### Identified in: Task 271 retrospective
-
-Task 271 converted five interpolated-backtick `git log` sites in `status-aggregator-v2.0`/`-v2.1` and one in `CWF::Validate::Consistency` to list-form pipe opens, after the testing-exec security reviewer showed the aggregator sink was live: a task directory named `1-feature-a$(touch${IFS}PWNED)b` executed, and Task 271's own enumeration fix is what made it reachable. It also added a `glob_enumeration` row to `CWF::Validate::PerlConventions` so no new `glob()` enumeration can be introduced.
-
-There is no equivalent guard for the class that was actually exploitable. Six sites were fixed by hand and nothing detects the seventh. The shape wanted is a `PerlConventions` row matching a backtick or `qx//` whose body contains an interpolated variable, with the sanctioned alternatives named in the message: `run_quiet` when output is not needed, `open my $ph, '-|', LIST` when it is.
-
-Scope notes for whoever takes this: double quotes inside the backtick are not a defence — they survive a space but not `$`, a backtick, or a backslash, which is exactly why these six sites did not surface as part of the whitespace bug. A literal backtick command with no interpolation is not in the class and must not be flagged. The related entry "Hoist the no-shell `capture_git` primitive — six copies of a security boundary" supplies the alternative this rule would point at; whichever is taken first should hand the other its call-site census rather than re-deriving it.
-
-**Identified in**: Task 271 retrospective (j-retrospective.md), Future Work.
-
 ## Task: Planning never asks whether a fix makes a dead code path live
 
 ### Task-Type: chore
@@ -9958,3 +9868,230 @@ A reachability delta is a distinct risk class from a behaviour delta and deserve
 Do not add all three. The reason to record this as one entry rather than three is that the cheapest surface that works is the answer, and Task 271 supplies evidence for which one that is.
 
 **Identified in**: Task 271 retrospective (j-retrospective.md), Process Improvements.
+
+## Task: security-review-changeset diff invocations still lack the per-invocation attribute hardening
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 272 implementation-exec — the capture_git hoist closed the environment half of the original entry and could not close the flag half.
+
+`.cwf/scripts/command-helpers/security-review-changeset` uses `capture_git` and
+`capture_git_soft` for `diff`, `diff --numstat` and `diff-tree` — the artefact the
+exec-phase reviewers read.
+
+**Task 272 closed the environment half and only that half.** Both are now delegating
+adapters over `CWF::Common::capture_git`, which scrubs `@GIT_ENV_SCRUB` unconditionally,
+so `GIT_EXTERNAL_DIFF`, `GIT_ATTR_NOSYSTEM`, `GIT_CONFIG_PARAMETERS` and the rest of the
+enumerated `GIT_CONFIG*` family no longer reach the child. The set is **enumerated, not a
+glob**, so "the environment half" means the names on that list and nothing wider — the
+remote-facing command hooks are deliberately still inherited and have their own entry.
+What Task 272 did **not** apply is the per-invocation half `plan-round-resolve`
+carries at its call sites: no `--no-ext-diff`, no `--no-textconv`, no pinned
+`core.attributesFile`. Those are flags on a diff invocation, not properties of a capture
+primitive, so hoisting the primitive could not deliver them and did not.
+
+The routes that remain open are therefore the in-repo `.gitattributes` ones Task 269
+measured, unchanged: a `diff=<d>` with `diff.<d>.command` executes with `diff.external`
+unset and its stdout *becomes* the diff; `diff.<d>.textconv` survives `--no-ext-diff` and
+rewrites silently at exit 1; and `filter.<f>.clean` is applied to the working-tree side
+before comparison, where it was measured making a genuinely changed file read as clean
+while the file on disk contained a planted marker. **Silence in the direction that reads
+clean** — and the artefact it silences is the one the changeset reviewers judge.
+
+Two things to settle when this is picked up:
+
+- Whether the exec changeset capture needs the *same* flag set or a different one. It
+  compares committed trees, so the `filter.<f>.clean` working-tree route may not reach it —
+  that is the distinction Task 270's design records for its own committed-history mode, and
+  it should be established by measurement here rather than assumed by analogy.
+- Where the flags belong now that a shared primitive exists. `CWF::Common::capture_git`
+  deliberately makes no policy about a git invocation's flags, so the choice is between a
+  hardened diff wrapper and repeating the flags at each call site; the second is the shape
+  that gets forgotten, which is the argument the unconditional env scrub already settled
+  for the environment half.
+
+The invariants Task 270 recorded for `plan-round-resolve` bind any such change: no
+invocation refreshes the index (that is what disposes of `core.fsmonitor`), the
+`filter.<f>.clean` closure comes from the off-repo `--no-index` comparison rather than from
+any flag, and every artefact is diff output so a capture cannot open a fence and hijack a
+last-block-wins verdict parse.
+
+## Task: Three post-census copies of the retired git-capture body, none checking the exit status
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 272 implementation-exec improvements review.
+
+Task 271 converted six interpolated-backtick git captures to list-form pipe opens. Three of
+those conversions created a **new local copy** of the fork-and-exec-git body, and all three
+were created after Task 272's census was taken, so none is named in that task's records:
+
+- `.cwf/scripts/command-helpers/status-aggregator-v2.0:121` (`_git_line`)
+- `.cwf/scripts/command-helpers/status-aggregator-v2.1:200` (`_git_line`) - byte-for-byte
+  the same function as v2.0's
+- `.cwf/lib/CWF/Validate/Consistency.pm:212` (`_current_branch`)
+
+Each is `open(my $ph,'-|')` -> `open(STDERR,'>','/dev/null')` -> `exec('git', ...) or
+POSIX::_exit(127)` -> read -> `close`, which is exactly the shape
+`CWF::Common::capture_git` now owns. Each also carries the **second** defect Task 272
+exists to remove and did not reach here: none inspects `$?` at all, so a failed or
+signalled git is returned as `undef`/first-line and read as an ordinary empty answer. In
+`_current_branch` that answer decides a consistency verdict.
+
+Each is a one-line delegation - `capture_git({ stderr => 'discard' }, @args)` in scalar
+context, plus a `$code` check for the caller's disposition. `status-aggregator-v2.1`
+already carries `use lib "$FindBin::Bin/../../lib"`; `Consistency.pm` is a sibling of
+`Common.pm` with no circularity risk. `status-aggregator-v2.0` needs its `use lib` checked
+first.
+
+Why this is a separate task rather than a Task 272 amendment: Task 272's scope was the
+seven copies its own census named plus the three interpolating sites, all of which it
+closed. These three are the same class arriving from a different task, and folding them in
+after that task's review round would have put three unreviewed migrations into a phase
+whose review had already run. The census claim in `CHANGELOG.md` has been narrowed to say
+what it actually measured.
+
+Also settle here, since it is the same walk: `cwf-manage:226`, `:238` and `:252` are inline
+pipe-open captures that inspect `$?` not at all, in the file that now delegates elsewhere.
+`resolve_sha` returns whatever the first line was - `undef` from a failed or signalled
+`rev-parse` - which is precisely the "a failed read renders as an empty result" failure
+Task 272's premise names.
+
+## Task: Decide whether the git env scrub should cover the remote-facing command hooks
+
+### Task-Type: discovery
+### Priority: Medium
+### Identified in: Task 272 implementation-exec security review.
+
+`CWF::Common`'s `@GIT_ENV_SCRUB` removes the config-injection and diff-driver names from
+every git child. It deliberately does **not** remove the remote-facing command hooks:
+
+- `GIT_SSH`, `GIT_SSH_COMMAND` - the program git executes to open a transport
+- `GIT_PROXY_COMMAND` - the program git executes for a proxied connection
+- `GIT_ASKPASS` - the program git executes to obtain a credential
+- `GIT_ALTERNATE_OBJECT_DIRECTORIES` - additional object stores consulted
+
+All four of the first are command-execution vectors, and the live network path is
+`cwf-manage`'s `ls-remote --tags $source` (through `capture_git_lines`) plus the clone in
+`cmd_update`.
+
+They are not scrubbed because unlike the config names they are how a user legitimately
+configures their transport. `GIT_SSH_COMMAND` is the documented way to select an identity
+file or a jump host, and a CWF helper silently dropping it would break a working remote
+rather than harden it - the scrub would be a behaviour change to the user's environment,
+not a defence against an attacker's. Task 272's design (`c-design-plan.md` D7) placed
+`GIT_SSH_COMMAND` out of scope on exactly this reasoning, and the same argument covers the
+other three.
+
+What to settle:
+
+1. Whether the threat being defended against - an attacker who can set the environment of
+   a CWF helper - is already game over by other routes, in which case the current list is
+   the right size and this entry closes with that recorded at `@GIT_ENV_SCRUB`.
+2. If not, whether the scrub should be conditional on the invocation rather than on the
+   name: a `diff` or `config` read has no business opening a transport, so the split may be
+   per-call-class rather than per-variable.
+3. Whether `GIT_ALTERNATE_OBJECT_DIRECTORIES` belongs with the config names instead - it
+   changes which objects a read resolves, which is closer to `GIT_DIR` (deliberately not
+   scrubbed, because it selects the repository) than to `GIT_EXTERNAL_DIFF`.
+
+Identified by the Task 272 implementation-exec security reviewer alongside the
+`GIT_CONFIG_PARAMETERS` gap, which WAS closed in that task because it is the same class as
+the names already enumerated.
+
+## Task: security-review-changeset cannot be run from a test without destroying live review evidence
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 272 testing-exec — reproduced by hand while writing TC-26; five implementation-exec reports were lost.
+
+`security-review-changeset` owns the changeset-family run boundary: as its first act it
+sweeps the current phase's `<reviewer>-review-output-<phase>.out` files and rewrites
+`<scratch-parent>/changeset-review-run` with the phase it was invoked for. It has **no
+scratch-dir override**, so it cannot be exercised from a test without writing into the real
+per-task scratch.
+
+Reproduced in Task 272's testing-exec phase, by hand and unintentionally: a first draft of
+TC-26 ran the helper with a stub `git` on `PATH` to assert the aborting adapter's exit, and
+destroyed all five `*-review-output-implementation-exec.out` reports for the phase that had
+just closed. The verdicts and dispositions survived only because they had already been
+written into `f-implementation-exec.md` and committed.
+
+Two consequences, and the second is the sharper one:
+
+- **Same-phase**: reports are swept, the reconcile reports `missing:`, the phase records
+  `capture-absent`. Fail-safe - non-terminal, and since Task 267 it blocks closure. The
+  cost is a re-run, not a false clean.
+- **Cross-phase**: the marker carries `phase=$opt{wf_step}`. A run with a *different*
+  `--wf-step` while a MAP is in flight redirects the SubagentStop hook's writes to the
+  other phase's filenames. The current phase still reads `capture-absent` (fail-safe), but
+  files land under a phase whose review did not produce them, and monotonic capture will
+  not overwrite them later. That contaminates the evidence record rather than emptying it.
+
+The mitigation in place is a comment in `t/security-review-changeset-adapters.t`'s header
+explaining why that file does not invoke the helper. That binds the author who wrote it and
+nobody after.
+
+Options to settle:
+
+1. A test-only scratch override on the helper. `CWF::Common::$SCRATCH_BASE` is already
+   `our` and overridable in-process for exactly this reason, but the helper runs as a
+   subprocess, so an in-process override does not reach it and there is no env equivalent -
+   `$SCRATCH_BASE` is derived from the effective UID deliberately (Task 229), so any
+   override needs to be explicit rather than ambient.
+2. Have the helper refuse to sweep when a marker naming a *different* phase is present.
+   This closes the cross-phase contamination without adding a test seam.
+3. Both. (1) makes the helper testable at all; (2) protects a live MAP from any caller,
+   test or not.
+
+Related standing entries: "security-review-changeset destroys the current phase reviewer
+.out files when re-run" (this entry supersedes its diagnosis with a reproduction and the
+cross-phase half), and "Test isolation guard: a test must not be able to write into the
+live scratch dir" (this is the worked instance of that class).
+
+## Task: The branch_exists undef state is implemented but its four caller dispositions are untested
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 272 retrospective (j-retrospective.md), Future Work.
+
+Task 272 gave `CWF::TaskPath::branch_exists` a third return state — `undef` when git could
+not be asked at all, distinct from `0` (absent) and `1` (present) — and changed all four
+call sites in `.cwf/scripts/task-workflow.d/delete` to refuse rather than spend "cannot
+tell" as "not there". The primitive's three states are covered by
+`t/capture-git-migration.t`. The four **caller dispositions** are not: no test drives
+`delete` with a `branch_exists` that returns `undef` and asserts that it refuses.
+
+That is the half where the defect actually bites. A future edit that collapses `undef` back
+into the false branch — the natural shape, since `undef` and `0` are both false — restores
+the original bug at every one of those four sites and passes the suite.
+
+Scope: a fixture that makes the `git branch --list` read fail (an unreadable `.git`, or a
+`PATH` stub that exits non-zero) and four assertions that `delete` declines. Related: the
+same file's `--list` glob defect is a separate standing entry, half-closed by Task 272.
+
+## Task: capture_git's fork-failure path (-1) has no test, and the adapter is a homonym of the function it wraps
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 272 retrospective (j-retrospective.md), Future Work.
+
+Two loose ends from the `CWF::Common::capture_git` hoist, both small, both the kind that
+are cheaper to record than to rediscover.
+
+**1. `$code == -1` is unreachable from a test.** `capture_git` returns `-1` with `$!` in
+`$detail` when the `open(my $fh, '-|')` fork itself fails. Forcing that needs
+`RLIMIT_NPROC`, which core Perl cannot set (`BSD::Resource` is not core, and CwF is
+core-only). The `-2` signalled-child path *is* tested; `-1` is asserted only by reading.
+Options: leave it documented as untestable, or refactor the fork behind an injectable seam
+purely so a test can fail it — which buys one line of coverage at the cost of a seam in a
+security-relevant primitive. Probably the former, but decide it rather than leave it
+implicit.
+
+**2. `security-review-changeset`'s local adapter is an exact homonym.** It defines its own
+`capture_git` — same name, different contract (it aborts where the shared one returns a
+status) — in a file that deliberately does not `use` `CWF::Common`. Task 272 renamed
+`cwf-manage`'s adapter to `capture_git_lines` for exactly this reason and left this one,
+because renaming it was outside that phase's changeset. A reader who knows the shared
+function will read the wrong contract into the call sites. A rename (`capture_git_or_die`,
+or similar) removes a standing trap for the cost of touching 12 call sites in one file.

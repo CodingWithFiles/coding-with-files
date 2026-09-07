@@ -15,7 +15,7 @@ use Carp qw(croak);
 use Errno ();
 use File::Basename;
 use Cwd 'abs_path';
-use CWF::Common qw(find_git_root run_quiet);
+use CWF::Common qw(capture_git find_git_root run_quiet);
 
 our @EXPORT_OK = qw(
     normalize validate find_base_dir get_parent get_depth
@@ -924,15 +924,26 @@ sub task_exists {
 # Existence predicate - use negatively for availability check
 #
 # Args: $branch - branch name
-# Returns: 1 if branch exists in current worktree, 0 if not found
+# Returns: 1 if the branch exists in the current worktree, 0 if it does not,
+#          and undef when GIT COULD NOT BE ASKED.
 # Usage: if (not branch_exists($branch)) { # available for creation }
 #
+# THE THIRD STATE IS LOAD-BEARING, and it is why the `not` in that usage line is
+# no longer enough on its own. This predicate used to read a failed
+# `git branch --list` as the empty string and answer 0 — "the name is free" —
+# which is fail-open at every caller that then creates or deletes on the answer.
+# undef is deliberately NOT falsey-equivalent here: a caller must decide what to
+# do when the answer is unknown, and all four (task-workflow.d/delete) now do.
+#
+# The name reaches execvp as one argument, so a branch containing a quote or a
+# space is asked about rather than executed (Task 272).
 sub branch_exists {
     my ($branch) = @_;
 
-    my $output = `git branch --list '$branch' 2>/dev/null`;
-    chomp $output;
+    my ($output, $code) = capture_git({ stderr => 'discard' }, 'branch', '--list', $branch);
+    return undef if $code != 0;
 
+    chomp $output;
     return $output eq '' ? 0 : 1;
 }
 
@@ -951,8 +962,15 @@ sub branch_exists {
 # All git calls are list-form via run_quiet (no shell): the derived branch name
 # originates from an on-disk dirname and must be treated as data. The existence
 # guard is `rev-parse --verify refs/heads/<branch>` (exact match), deliberately
-# NOT branch_exists (backtick/shell `git branch --list` glob, which would
-# false-positive on a prefix collision such as feature/1-foo vs feature/1-foobar).
+# NOT branch_exists, whose `git branch --list <name>` takes a GLOB and so
+# false-positives on a prefix collision such as feature/1-foo vs feature/1-foobar.
+#
+# That reason used to read "backtick/shell … glob" and named two defects. Task 272
+# closed the first — branch_exists is now a list-form capture with a decoded
+# status — and left the second, which is the one that mattered here and is
+# unchanged. Corrected rather than deleted: a stale security description either
+# steers a reader away for a reason that no longer holds, or reads as licence for
+# the spelling that was just banned.
 #
 # Args: $task_path - task path (e.g. "1.1")
 # Returns: 1, 0, or undef

@@ -727,23 +727,27 @@ USAGE
 }
 
 # ---------------------------------------------------------------------------
-# Run git with the given args; capture stdout. Dies on non-zero exit.
-# Uses list-form open '-|' — never invokes a shell.
+# Run git with the given args; capture stdout. Exits 1 on ANY failure.
+#
+# A DELEGATING ADAPTER over CWF::Common::capture_git (Task 272), not a copy of
+# the idiom: it holds no fork, no exec and no $? arithmetic, only this file's
+# disposition. It stays a function rather than being fanned out over its twelve
+# call sites because CWF::Common::capture_git returns $stdout in scalar context,
+# so a site that forgot the check would keep compiling and silently drop its
+# abort — and a git failure would then yield an EMPTY changeset, which the
+# classify contract records as `no findings: empty changeset`. One disposition,
+# twelve untouched call sites.
+#
+# stderr is INHERITED, deliberately. This abort path prints a numeric status, so
+# git's own `fatal: bad revision …` is the entire diagnosis of whether an anchor
+# is misconfigured or tampered with. Discarding it would smooth a security signal.
 # ---------------------------------------------------------------------------
 sub capture_git {
-    my @args = @_;
-    my $pid = open(my $fh, '-|', 'git', @args);
-    unless ($pid) {
-        warn "$PROG: cannot run git @args: $!\n";
-        exit 1;
-    }
-    binmode $fh, ':raw';
-    local $/;
-    my $out = <$fh>;
-    $out //= '';
-    close $fh;
-    if ($? != 0) {
-        warn "$PROG: git @args exited with status " . ($? >> 8) . "\n";
+    my ($out, $code, $detail) = CWF::Common::capture_git({ stderr => 'inherit' }, @_);
+    # `!= 0`, never `> 0`: -1 (fork failed) and -2 (signalled) are failures too,
+    # and `> 0` would read both as success.
+    if ($code != 0) {
+        warn "$PROG: git @_ failed (code $code" . (defined $detail ? ": $detail" : '') . ")\n";
         exit 1;
     }
     return $out;
@@ -759,15 +763,12 @@ sub capture_git {
 # `return`, which would yield the empty list and bind $ok to undef at a caller
 # written as `my ($out, $ok) = ...`.
 # ---------------------------------------------------------------------------
+# The same delegating adapter shape as capture_git above, carrying this file's
+# other disposition. $out is DISCARDED on failure and that is the point of the
+# ('', 0) return: a truncated diff is worse than none here.
 sub capture_git_soft {
-    my @args = @_;
-    my $pid = open(my $fh, '-|', 'git', @args);
-    return ('', 0) unless $pid;
-    binmode $fh, ':raw';
-    my $out = do { local $/; <$fh> };
-    $out //= '';
-    close $fh;
-    return $? == 0 ? ($out, 1) : ('', 0);
+    my ($out, $code) = CWF::Common::capture_git({ stderr => 'inherit' }, @_);
+    return $code == 0 ? ($out, 1) : ('', 0);
 }
 
 # The resolved layout, or undef when the phase set could not be determined.

@@ -9,6 +9,7 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use File::Temp ();
+use Cwd ();
 
 BEGIN { use_ok('CWF::Common', qw(check_perl5opt format_error parse_semver version_cmp generate_slug)) }
 
@@ -498,6 +499,238 @@ subtest 'md_section() - normalisation is trailing whitespace and the final newli
     my (undef, $text) = CWF::Common::md_section($f, 'Target');
     is($text, "## Target\n\n    indented\n\nkept\n",
        'trailing whitespace stripped, indentation and blank lines kept, one final newline');
+};
+
+#==============================================================================
+# capture_git()
+#==============================================================================
+
+# A stub `git` placed earlier on PATH. capture_git execs 'git' through execvp, so
+# PATH decides which binary runs — which is the only reason signal death, the
+# environment scrub and the stdin disposition are observable from a test at all.
+sub _stub_git {
+    my ($dir, $body) = @_;
+    unless (-d $dir) {
+        mkdir($dir) or die "mkdir $dir: $!";
+    }
+    my $bin = "$dir/git";
+    open my $fh, '>', $bin or die "open $bin: $!";
+    print { $fh } "#!/usr/bin/env perl\n", $body;
+    close $fh or die "close $bin: $!";
+    chmod 0700, $bin or die "chmod $bin: $!";
+    return $dir;
+}
+
+# A repository carrying one distinctive config value, so a capture can be
+# attributed to a specific repo without needing any commits.
+sub _marked_repo {
+    my ($dir, $marker) = @_;
+    unless (-d $dir) {
+        mkdir($dir) or die "mkdir $dir: $!";
+    }
+    CWF::Common::run_quiet('git', 'init', '-q', $dir) == 0 or die "git init $dir failed";
+    CWF::Common::run_quiet('git', '-C', $dir, 'config', 'cwf.marker', $marker) == 0
+        or die "git config in $dir failed";
+    return $dir;
+}
+
+subtest 'capture_git() - a successful capture returns output, 0 and no detail' => sub {
+    plan tests => 3;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $repo = _marked_repo("$tmp/r", 'alpha');
+    my ($out, $code, $detail) =
+        CWF::Common::capture_git({ chdir => $repo }, 'config', '--get', 'cwf.marker');
+    is($out, "alpha\n", 'stdout is returned verbatim, newline and all');
+    is($code, 0, 'exit 0');
+    is($detail, undef, 'no detail on success');
+};
+
+subtest 'capture_git() - a non-zero exit is reported, not masked' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $repo = _marked_repo("$tmp/r", 'alpha');
+    my ($out, $code) = CWF::Common::capture_git(
+        { chdir => $repo, stderr => 'discard' }, 'rev-parse', '--verify', 'no/such/ref');
+    isnt($code, 0, 'a failed rev-parse is a non-zero code');
+    is($out, '', 'and stdout is empty rather than undef');
+};
+
+subtest 'capture_git() - a signalled child is -2 with the signal number, never 0' => sub {
+    plan tests => 3;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $bin = _stub_git("$tmp/bin", "\$| = 1;\nprint \"partial\";\nkill 'TERM', \$\$;\nsleep 5;\n");
+
+    local $ENV{PATH} = "$bin:$ENV{PATH}";
+    my ($out, $code, $detail) = CWF::Common::capture_git({}, 'whatever');
+    is($code, -2, 'signal death is -2, not the 0 that `$? >> 8` would have given');
+    is($detail, 15, 'and the detail carries the signal number');
+    is($out, 'partial', 'the bytes written before the signal are still returned, possibly partial');
+};
+
+subtest 'capture_git() - scalar context returns stdout, not the code' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $repo = _marked_repo("$tmp/r", 'beta');
+    my $out = CWF::Common::capture_git({ chdir => $repo }, 'config', '--get', 'cwf.marker');
+    is($out, "beta\n", 'a scalar assignment binds the output');
+};
+
+subtest 'capture_git() - an unrecognised option croaks; a typo is never ignored' => sub {
+    plan tests => 3;
+    my $r = eval { CWF::Common::capture_git({ scrub => 1 }, 'version'); 1 };
+    ok(!$r, 'an unknown key is fatal');
+    like($@, qr/unrecognised option 'scrub'/, 'and names the key');
+
+    eval { CWF::Common::capture_git({ stderr => 'merge' }, 'version'); 1 };
+    like($@, qr/stderr must be/, 'an unimplemented stderr disposition is caller error too');
+};
+
+# The falsey spellings are the ones a lookup on a missing key or an uninitialised
+# variable produces, so `||` would have substituted the default for exactly the
+# values the croak exists to catch.
+subtest 'capture_git() - a falsey stderr value croaks, it does not become the default' => sub {
+    plan tests => 3;
+    for my $bad ('', 0, '0') {
+        eval { CWF::Common::capture_git({ stderr => $bad }, 'version'); 1 };
+        like($@, qr/stderr must be/, "stderr => '$bad' is caller error");
+    }
+};
+
+subtest 'capture_git() - stdout is raw bytes, never decoded' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $bin = _stub_git("$tmp/bin", "binmode STDOUT, ':raw';\nprint \"\\xc3\\xa9\\n\";\n");
+
+    local $ENV{PATH} = "$bin:$ENV{PATH}";
+    my ($out) = CWF::Common::capture_git({}, 'whatever');
+    is(length($out), 3, 'two UTF-8 bytes plus the newline, not one decoded character');
+    is($out, "\xc3\xa9\n", 'and the bytes are the ones the child wrote');
+};
+
+subtest 'capture_git() - the child gets /dev/null on stdin, not the parent stream' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $bin = _stub_git("$tmp/bin", "my \@all = <STDIN>;\nprint scalar(\@all), \"\\n\";\n");
+
+    my $feed = "$tmp/feed";
+    open my $wfh, '>', $feed or die "open $feed: $!";
+    print { $wfh } "one\ntwo\n";
+    close $wfh or die "close $feed: $!";
+
+    open my $oldin, '<&', \*STDIN or die "dup stdin: $!";
+    open STDIN, '<', $feed or die "reopen stdin: $!";
+    local $ENV{PATH} = "$bin:$ENV{PATH}";
+    my ($out) = CWF::Common::capture_git({}, 'whatever');
+    open STDIN, '<&', $oldin or die "restore stdin: $!";
+
+    is($out, "0\n", 'the child reads nothing, so it cannot eat a hook\'s harness JSON');
+};
+
+subtest 'capture_git() - the environment scrub is unconditional' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $bin = _stub_git("$tmp/bin",
+        "for my \$n (qw(GIT_EXTERNAL_DIFF GIT_PAGER GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_PARAMETERS)) {\n"
+      . "    print \"\$n=\", (defined \$ENV{\$n} ? \$ENV{\$n} : '<unset>'), \"\\n\";\n}\n");
+
+    local $ENV{PATH}                  = "$bin:$ENV{PATH}";
+    local $ENV{GIT_CONFIG_PARAMETERS} = "'diff.external=/bin/echo'";
+    local $ENV{GIT_EXTERNAL_DIFF} = '/bin/sh';
+    local $ENV{GIT_PAGER}         = 'cat';
+    local $ENV{GIT_CONFIG_COUNT}  = '1';
+    local $ENV{GIT_CONFIG_KEY_0}  = 'core.pager';
+    local $ENV{GIT_CONFIG_VALUE_0}= 'sh -c evil';
+
+    my ($out) = CWF::Common::capture_git({}, 'whatever');
+    is($out, "GIT_EXTERNAL_DIFF=<unset>\nGIT_PAGER=<unset>\nGIT_CONFIG_COUNT=<unset>\n"
+           . "GIT_CONFIG_KEY_0=<unset>\nGIT_CONFIG_VALUE_0=<unset>\nGIT_CONFIG_PARAMETERS=<unset>\n",
+       'every listed name and the numbered pairs are gone, with no flag asked for');
+};
+
+# The scrub asserted against REAL git rather than a stub, because the stub test
+# above only proves the name was deleted — this proves the deletion is the one
+# that matters. GIT_CONFIG_PARAMETERS was absent from the inherited list and sets
+# arbitrary config, `diff.external` included, whose stdout then BECOMES the diff.
+subtest 'capture_git() - GIT_CONFIG_PARAMETERS cannot inject config into the child' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $repo = _marked_repo("$tmp/r", 'alpha');
+
+    local $ENV{GIT_CONFIG_PARAMETERS} = "'cwf.probe=injected'";
+
+    # The control: real git really does honour it, so a pass below is the scrub
+    # working rather than the vector not existing on this git.
+    my ($ctl) = CWF::Common::run_quiet('git', '-C', $repo, 'config', '--get', 'cwf.probe');
+    is($ctl, 0, 'the vector is live on this git — an unscrubbed child would see it');
+
+    my (undef, $code) =
+        CWF::Common::capture_git({ chdir => $repo, stderr => 'discard' }, 'config', '--get', 'cwf.probe');
+    isnt($code, 0, 'and capture_git scrubs it, so the child sees no such key');
+};
+
+# env is applied AFTER the scrub. plan-round-resolve:830 sets GIT_ATTR_NOSYSTEM
+# this way and GIT_ATTR_NOSYSTEM is itself in the scrub list: invert the order and
+# the hardening silently vanishes while every other test still passes.
+subtest 'capture_git() - env survives the scrub, and overrides an inherited value' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $bin = _stub_git("$tmp/bin",
+        "print defined \$ENV{GIT_ATTR_NOSYSTEM} ? \$ENV{GIT_ATTR_NOSYSTEM} : '<unset>', \"\\n\";\n");
+
+    local $ENV{PATH}              = "$bin:$ENV{PATH}";
+    local $ENV{GIT_ATTR_NOSYSTEM} = 'inherited';
+    my ($out) = CWF::Common::capture_git({ env => { GIT_ATTR_NOSYSTEM => '1' } }, 'whatever');
+    is($out, "1\n", 'the caller-set value reaches the child, scrubbed name or not');
+};
+
+subtest 'capture_git() - stderr is inherited by default and discarded on request' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $bin = _stub_git("$tmp/bin", "print STDERR \"fatal: diagnostic\\n\";\n");
+    local $ENV{PATH} = "$bin:$ENV{PATH}";
+
+    my $log = "$tmp/err.log";
+    open my $olderr, '>&', \*STDERR or die "dup stderr: $!";
+    open STDERR, '>', $log or die "reopen stderr: $!";
+    CWF::Common::capture_git({}, 'whatever');
+    CWF::Common::capture_git({ stderr => 'discard' }, 'whatever');
+    open STDERR, '>&', $olderr or die "restore stderr: $!";
+
+    open my $rfh, '<', $log or die "open $log: $!";
+    my @lines = <$rfh>;
+    close $rfh;
+    is(scalar(@lines), 1, 'exactly one of the two calls let its diagnostic through');
+    like($lines[0], qr/fatal: diagnostic/, 'and it is the default-inherit one');
+};
+
+subtest 'capture_git() - chdir runs the child in that repository' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $a = _marked_repo("$tmp/a", 'repo-a');
+    my $b = _marked_repo("$tmp/b", 'repo-b');
+
+    my ($out_a) = CWF::Common::capture_git({ chdir => $a }, 'config', '--get', 'cwf.marker');
+    my ($out_b) = CWF::Common::capture_git({ chdir => $b }, 'config', '--get', 'cwf.marker');
+    is($out_a, "repo-a\n", 'the first repo answers for itself');
+    is($out_b, "repo-b\n", 'and the second for itself — the parent cwd decides neither');
+};
+
+# The case that catches an implementation omitting `or POSIX::_exit(127)`: without
+# it the child runs git in the PARENT's cwd and returns well-formed data from the
+# wrong repository with $code == 0.
+subtest 'capture_git() - a failed chdir fails, and never answers from the parent cwd' => sub {
+    plan tests => 2;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $repo = _marked_repo("$tmp/r", 'parent-repo');
+
+    my $saved = Cwd::getcwd();
+    chdir $repo or die "chdir $repo: $!";
+    my ($out, $code) = CWF::Common::capture_git(
+        { chdir => "$tmp/no-such-dir", stderr => 'discard' }, 'config', '--get', 'cwf.marker');
+    chdir $saved or die "chdir $saved: $!";
+
+    isnt($code, 0, 'an unreachable chdir is a failure');
+    is($out, '', 'and no output from the repository the parent happened to be in');
 };
 
 done_testing();

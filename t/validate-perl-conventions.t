@@ -590,4 +590,212 @@ subtest 'TC-12b: the rule does not fire on its own definition' => sub {
         or diag(explain([map { $_->{file} } @v]));
 };
 
+#==============================================================================
+# Row 7 (Task 272) — interpolating git capture
+#==============================================================================
+
+subtest 'TC-13: an interpolating backticked git capture fires' => sub {
+    plan tests => 2;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/scripts/s13', <<'PERL');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my $branch = shift;
+my $sha = `git rev-parse $branch 2>/dev/null`;
+PERL
+    my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($root);
+    is(scalar @v, 1, 'exactly one violation');
+    is($v[0]{file}, '.cwf/scripts/s13', 'named at the file that carries it');
+};
+
+subtest 'TC-13b: the three interpolating qx spellings fire' => sub {
+    plan tests => 3;
+    my %spelling = (
+        brace  => 'my $out = qx{git tag -l $v};',
+        paren  => 'my $out = qx(git tag -l $v);',
+        square => 'my $out = qx[git tag -l $v];',
+    );
+    for my $name (sort keys %spelling) {
+        my $root = fresh_root();
+        write_fixture($root, '.cwf/scripts/s13b', <<"PERL");
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my \$v = shift;
+$spelling{$name}
+PERL
+        my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($root);
+        is(scalar @v, 1, "qx $name form fires");
+    }
+};
+
+# The five shapes the rule must leave alone. Four are real code measured in the
+# scan roots during design; the fifth is the form the rule exists to steer people
+# towards, so firing on it would be worse than not firing at all.
+subtest 'TC-13c: the five negatives do not fire' => sub {
+    my %negative = (
+        'escaped backtick in a string literal'
+            => 'my $msg = "a lone \\` in prose";',
+        'backticked prose with a sigil in a message string'
+            => 'my $msg = "symbol `$sym` is declared for deletion";',
+        'backticked prose with a sigil in a trailing comment'
+            => 'my $n = 1;   # `$tok` is the symbol under scan',
+        'non-interpolating qx'
+            => "my \$out = qx'git tag -l v1.0';",
+        'the argument-passing equivalent'
+            => "my (\$out, \$code) = capture_git({}, 'tag', '-l', \$v);",
+    );
+    plan tests => scalar keys %negative;
+    for my $label (sort keys %negative) {
+        my $root = fresh_root();
+        write_fixture($root, '.cwf/scripts/s13c', <<"PERL");
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my \$v = shift; my \$sym = shift; my \$tok = shift;
+$negative{$label}
+PERL
+        my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($root);
+        is(scalar @v, 0, "does not fire: $label");
+    }
+};
+
+# The brace-delimited spelling of the same defect. It escaped the first cut of the
+# row, which required a word character immediately after the sigil — so the tidier
+# spelling of the banned construct was the one that got through.
+subtest 'TC-13e: the ${name} spelling fires too' => sub {
+    plan tests => 2;
+    my %spelling = (
+        'backtick'  => 'my $sha = `git rev-parse ${branch} 2>/dev/null`;',
+        'qx brace'  => 'my $out = qx{git tag -l "${branch}"};',
+    );
+    for my $name (sort keys %spelling) {
+        my $root = fresh_root();
+        write_fixture($root, '.cwf/scripts/s13e', <<"PERL");
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my \$branch = shift;
+$spelling{$name}
+PERL
+        my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($root);
+        is(scalar @v, 1, "\${name} fires: $name");
+    }
+};
+
+subtest 'TC-13d: the rule does not fire on its own definition' => sub {
+    plan tests => 1;
+    # PerlConventions.pm is inside its own scan roots and this row's exemption is
+    # a flat 0, so its own regex literals and message strings must not match it.
+    # They contain backticks, the token git and a sigil; what keeps them out is
+    # that the character after the subcommand position is an escape rather than
+    # a space. That is a fine distinction, so it is asserted rather than trusted.
+    my $repo = "$FindBin::Bin/..";
+    my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($repo);
+    is(scalar @v, 0, 'the live tree has no git_capture_interpolation violation')
+        or diag(explain([map { $_->{file} } @v]));
+};
+
+#==============================================================================
+# The -z arm over the shared call form (Task 272)
+#==============================================================================
+
+subtest 'TC-14: a path-emitting capture_git call without -z fires git_z' => sub {
+    plan tests => 2;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/scripts/s14', <<'PERL');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my $out = capture_git({ stderr => 'inherit' }, 'ls-files', '--others');
+PERL
+    my @v = grep { $_->{field} eq 'git_z' } validate($root);
+    is(scalar @v, 1, 'the migrated call form is still visible to the -z rule');
+    is($v[0]{file}, '.cwf/scripts/s14', 'named at the file that carries it');
+};
+
+subtest 'TC-14b: the bare-args adapter forms are seen too' => sub {
+    plan tests => 2;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/scripts/s14b', <<'PERL');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my $a = capture_git_soft('ls-files', '--others');
+my ($b, $c) = capture_git_lines('diff', '--name-only');
+PERL
+    my @v = grep { $_->{field} eq 'git_z' } validate($root);
+    is(scalar @v, 2, 'both delegating adapters are matched, not only the shared name');
+    is($v[0]{file}, '.cwf/scripts/s14b', 'named at the file that carries them');
+};
+
+# `env => { … }` is a documented option, so an option hash containing a nested
+# brace is an ordinary call shape. The first cut's `\{[^{}]*\}` could not cross the
+# inner brace, so adding `env =>` to a compliant call removed it from this rule
+# with no signal — the arm reintroducing the failure it exists to prevent.
+subtest 'TC-14e: a nested brace in the option hash does not hide the call' => sub {
+    plan tests => 1;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/scripts/s14e', <<'PERL');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my $d = shift;
+my $out = capture_git({ chdir => $d, env => { GIT_ATTR_NOSYSTEM => '1' } }, 'ls-files', '--others');
+PERL
+    my @v = grep { $_->{field} eq 'git_z' } validate($root);
+    is(scalar @v, 1, 'the nested option hash is still matched by the -z arm');
+};
+
+# The exemption is keyed on the file AND on the call, which is the whole point:
+# all three exempted calls live in one file, so a file-keyed entry would switch
+# -z enforcement off for that file entirely — including every call written after.
+subtest 'TC-14c: the exemption is call-site-granular, not file-wide' => sub {
+    plan tests => 3;
+    my $root = fresh_root();
+    my $rel  = '.cwf/scripts/command-helpers/security-review-changeset';
+    write_fixture($root, $rel, <<'PERL');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my $anchor = shift;
+my @included = ();
+my @body_specs = ();
+my $exclude = [];
+my $body = capture_git('diff', "$anchor", '--', @included, @body_specs);
+my $numstat = capture_git('diff', '--numstat', $anchor, '--', @$exclude);
+my $stray = capture_git('ls-files', '--others', '--exclude-standard');
+PERL
+    my @v = grep { $_->{field} eq 'git_z' } validate($root);
+    is(scalar @v, 1, 'the two exempted calls are silent, the third is not');
+    like($v[0]{actual}, qr/ls-files/, 'and it is the unexempted ls-files call');
+    unlike($v[0]{actual}, qr/numstat/, 'not the exempted numstat one');
+};
+
+subtest 'TC-14d: the exemption does not leak to another file' => sub {
+    plan tests => 1;
+    my $root = fresh_root();
+    # The same call text, in a file that is not the exempted one.
+    write_fixture($root, '.cwf/scripts/s14d', <<'PERL');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my $anchor = shift;
+my @included = ();
+my $body = capture_git('diff', "$anchor", '--', @included);
+PERL
+    my @v = grep { $_->{field} eq 'git_z' } validate($root);
+    is(scalar @v, 1, 'the exemption is keyed on the file as well as the call');
+};
+
 done_testing();

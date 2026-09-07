@@ -2,6 +2,80 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 272: ban interpolated backticks, share one capture_git
+
+### Status: Finished (2026-09-07)
+### Impact: Three sites built a **shell command string** out of a variable to read from git — `Versioning.pm:278` and `TaskPath.pm:933` single-quoted (a `'` in the value escapes), and `task-workflow.d/delete:167` **unquoted**, where a branch name containing whitespace splits into several arguments and a metacharacter executes. All three also discarded the exit status, so a failed read rendered as an empty result: `branch_exists` answered "the name is free" and `tag_at` proceeded to tag blind. Around them sat **seven copies** of the same list-form capture in **five incompatible return encodings**, four of which computed `$? >> 8` — which is `0` for a signal-killed child, so a crashed git read as success. This task hoists one `CWF::Common::capture_git`, migrates six of the seven copies, fixes the three interpolating sites with their callers' dispositions, and adds two validator rules so the class cannot come back unseen.
+
+### What shipped
+- **`CWF::Common::capture_git(\%opt, @args)`** — the output-capturing sibling of `run_quiet`, sharing its `POSIX::_exit`-after-failed-exec convention. Returns `($stdout, $code, $detail)`; `$stdout` in scalar context. **The status is decoded, never shifted**: `-1` fork failed, `-2` the child did not exit normally, `$detail` carrying `$!` or the signal number. `%opt` is `chdir` / `env` / `stderr`, and an unrecognised key **croaks** — caller error is the one thing the function is fatal about, because what a *git* failure means differs per caller.
+- **The environment scrub is unconditional** and moved here from `plan-round-resolve`: `GIT_EXTERNAL_DIFF`, `GIT_PAGER`, five `GIT_CONFIG*` names, `GIT_ATTR_NOSYSTEM`, and the numbered `GIT_CONFIG_KEY_n`/`VALUE_n` pairs. Enumerated, never a `GIT_*` glob — a glob would also drop `GIT_DIR`/`GIT_WORK_TREE` and change which repository the child reads. Six callers that did not scrub before now do. `env` is applied **after** the scrub, which `plan-round-resolve:830` depends on. **`GIT_CONFIG_PARAMETERS` was missing from the inherited list** and was added during this phase's security review, verified rather than reasoned about: `GIT_CONFIG_PARAMETERS="'diff.external=/bin/echo'"` sets the external driver and its stdout *becomes the diff* — reachable through `security-review-changeset`, i.e. the artefact the exec reviewers judge. The remote-facing command hooks (`GIT_SSH_COMMAND` and siblings) remain deliberately unscrubbed, per D7 and a BACKLOG entry, because dropping them breaks a user's configured transport rather than hardening it.
+- **`branch_exists` gains a third state**: `undef` when git could not be asked, distinct from `0` (absent) and `1` (present). All four callers in `task-workflow.d/delete` refuse rather than spend "cannot tell" as "not there". `tag_at` returns its existing `{ status => 'error' }` shape on an unreadable `tag -l` instead of tagging blind.
+- **Two `CWF::Validate::PerlConventions` rules.** Row 7 `git_capture_interpolation` reports an interpolating capture **anchored on a git invocation** — measured, not judged: unanchored it hit 11 sites (3 true, 8 false) and would have needed an eight-entry exemption list; anchored it hits exactly the 3 and needs **none**. The `git_z` machinery gains an arm for the new call form, with the first **call-site-granular** exemption set in the file (`%GIT_Z_CALL_EXEMPT`) — all three entries live in one file, so the file-keyed idiom would have switched `-z` off for that whole file including its compliant calls.
+- **Two delegating adapters kept, by owner decision**: `security-review-changeset` (12 call sites) and `cwf-manage` (4) keep a 4–6 line wrapper holding that file's own failure policy. No `fork`, no `exec`, no `$?` arithmetic in either, so no eighth encoding can hide in one. `cwf-manage`'s is **renamed `capture_git_lines`**, retiring the name `git_capture` outright — it differed from `capture_git` only by word order, and once the other spellings were gone the two survivors would have read as a deliberate distinction.
+- **The census, stated as what it measured.** "Seven copies, six retired" counts the copies of the *named* capture primitive that existed when the census was taken. It is **not** a claim that no fork-and-exec-git body remains: Task 271 created three more (`status-aggregator-v2.0`/`-v2.1`, `Validate::Consistency`) after that count, and they are recorded in BACKLOG rather than folded in, because migrating them after this phase's review round had run would have shipped three unreviewed conversions.
+- **`cwf-detect-merges` keeps its local copy — six retired, not seven.** Its contract is that it *always* exits 0 because a detection failure must not abort its caller, and `cwf-manage` launches it during `update`; a `use lib` + `CWF::Common` load would make a half-written lib tree a compile-time death during the very migration that contract protects. Recorded as an exception rather than left to fail a gate.
+- **Docs**: `docs/conventions/perl.md` gains the capture rule, the adapter carve-out and both enforcement entries; `.cwf/docs/skills/security-review.md` § FR4(a) gains the capture spelling, **loses its false "no real instance in current CWF source" parenthetical**, and states that detection is by review — consumer Perl is never scanned.
+
+### Deviations
+- **Plan amendments (two, each with its own commit).** `29eee6ea` retired the name `git_capture` outright where the plan had proposed keeping it as a delegating alias — two names for one function is the condition the task existed to remove, and a compatibility shim for a project-private helper with a countable set of callers is cost without a payer. `fc5d221e` added TC-31, a sweep asserting the retired names appear nowhere under `.cwf/` or `t/`, so the retirement is held by a test rather than by the diff that performed it.
+- **`GIT_CONFIG_PARAMETERS` added mid-review**, not planned: `c-design-plan.md` D7 enumerated the scrub set inherited verbatim from `plan-round-resolve`, and the gap came with it. The design document still shows the incomplete list — a plan file records what was planned.
+- **`d-implementation-plan.md` shows `split /\n/`** in its `capture_git_lines` block; the implementation uses `split /^/` + `chomp`, because ROW 5 of `PerlConventions` forbids the planned form. Fired on the plan's own code block.
+- **A BACKLOG item was retired too widely and reversed.** "security-review-changeset captures git with none of the hardening…" covered two routes; only the environment half was closed. The retirement block was removed from this entry and a narrowed entry re-added to BACKLOG.
+- **Process failure, recorded deliberately.** The `f` phase was closed with a hand-written commit instead of `cwf-checkpoint-commit`, so the next phase's **Review Anchor** was never written: `g`'s changeset widened to the whole task, breached the cap, deferred its own new code, and the review round had to be re-run. Separately, both exec files were written with `###` lens headings where `CWF::TaskState` parses `##`, making every `**State**:` line invisible; caught only by the Task 267 closure gate. And a first draft of TC-26 invoked `security-review-changeset` from a test, which owns the changeset run boundary — it swept and destroyed all five `implementation-exec` reviewer reports, unrecoverably. Full account in `j-retrospective.md` § "Process failure — what NOT to do".
+
+### Retired Backlog Items
+#### Hoist the no-shell `capture_git` primitive — six copies of a security boundary
+
+There are now **six** copies of the same git-invocation primitive:
+`.cwf/scripts/command-helpers/alignment-resolve:622`,
+`.cwf/scripts/command-helpers/cwf-detect-merges:41`,
+`.cwf/scripts/command-helpers/security-review-changeset:733` and `:762`
+(`capture_git_soft`), `.cwf/scripts/command-helpers/plan-mechanical-check:400`
+(`capture_git_z`), and `.cwf/scripts/command-helpers/plan-round-resolve` (Task 269).
+
+Task 269's `d-implementation-plan.md` § "Deliberately NOT modified" argued against
+hoisting, and the argument it made is the one to answer: *"they differ in the return
+contract, not in the body"* — raw `$?`, a normalised code, `('', 0)` on failure,
+`exit 1` on failure, NUL-splitting, and now a `POSIX::WIFEXITED`-decoded status. A
+shared sub would have to carry all of them, "which is a switch on caller identity
+wearing a function's clothes".
+
+**Why that answer is now weaker than it was.** The duplicated part is not incidental:
+list-form `open(my $fh, '-|')` so no shell ever sees the arguments, child stderr to
+`/dev/null`, and `POSIX::_exit(127)` after a failed `exec` so an inherited `END` block
+cannot run. That is the shell-avoidance and exec-containment boundary for every `git`
+call CwF makes — a security- and correctness-critical fragment, which the
+Rule-of-Three source carves out explicitly: centralise on the **second** use, because
+the cost of divergent copies outweighs a slightly early abstraction. Task 269's own
+design applied that carve-out in the other direction for prose (D8: *"rule 2 is a
+security rule, so a drift is a security drift"*) and declined it for the primitive.
+
+The varying part is a **return contract**, which is a parameterisation question, not a
+reason for six bodies. A shared sub returning `($out, $status_kind, $code)` with thin
+per-caller adapters is the obvious shape; the work is deciding whether existing callers
+migrate or the shared sub is additive.
+
+**The same argument covers "the hardening flag set, named once".** Naming a flag set
+once *in prose* and then requiring an implementer to reapply it at every derivation
+branch is not centralisation — Task 269 recorded that this exact per-invocation-list
+omission has already recurred twice (D4's original defect, then the `--root` fallback).
+Task 269 additionally moved the environment scrub into the shared `capture_git` for
+precisely this reason, which is a worked example of the shape: a defence that does not
+depend on remembering a list at each call site.
+
+#### Nothing detects the seventh interpolated backtick: no validator row for the class Task 271 fixed by hand
+
+Task 271 converted five interpolated-backtick `git log` sites in `status-aggregator-v2.0`/`-v2.1` and one in `CWF::Validate::Consistency` to list-form pipe opens, after the testing-exec security reviewer showed the aggregator sink was live: a task directory named `1-feature-a$(touch${IFS}PWNED)b` executed, and Task 271's own enumeration fix is what made it reachable. It also added a `glob_enumeration` row to `CWF::Validate::PerlConventions` so no new `glob()` enumeration can be introduced.
+
+There is no equivalent guard for the class that was actually exploitable. Six sites were fixed by hand and nothing detects the seventh. The shape wanted is a `PerlConventions` row matching a backtick or `qx//` whose body contains an interpolated variable, with the sanctioned alternatives named in the message: `run_quiet` when output is not needed, `open my $ph, '-|', LIST` when it is.
+
+Scope notes for whoever takes this: double quotes inside the backtick are not a defence — they survive a space but not `$`, a backtick, or a backslash, which is exactly why these six sites did not surface as part of the whitespace bug. A literal backtick command with no interpolation is not in the class and must not be flagged. The related entry "Hoist the no-shell `capture_git` primitive — six copies of a security boundary" supplies the alternative this rule would point at; whichever is taken first should hand the other its call-site census rather than re-deriving it.
+
+**Identified in**: Task 271 retrospective (j-retrospective.md), Future Work.
+
+<!-- Note: Narrowed, deliberately and measured: the row is anchored on a git invocation, so a non-git interpolating capture is not reported. Unanchored it hit 11 sites (3 true, 8 false) and would have needed an eight-entry exemption list; anchored it needs none. -->
+
 ## Task 271: resolve tasks under repo paths with whitespace
 
 ### Status: Complete (2026-09-06)

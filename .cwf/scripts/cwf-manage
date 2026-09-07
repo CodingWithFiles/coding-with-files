@@ -19,7 +19,6 @@ use utf8;
 use File::Temp qw(tempdir);
 use Cwd qw(getcwd);
 use Fcntl qw(:flock O_RDWR O_CREAT O_NOFOLLOW);
-use POSIX ();
 use Digest::SHA qw(sha256_hex);
 use JSON::PP;
 use FindBin;
@@ -70,25 +69,37 @@ sub die_msg {
 
 # --- git capture --------------------------------------------------------------
 
-# git_capture(@argv) — run `git @argv`, capture stdout, discard stderr, and
-# return (\@chomped_lines, $exit_code). List-form (no shell), so arguments are
-# passed verbatim to execvp with no metacharacter exposure. Child stderr is
-# reopened on /dev/null before exec, replacing the `2>/dev/null` the previous
-# backtick callers relied on. The parent drains the pipe to EOF before close()
-# reaps the child, so large output (e.g. `git ls-remote --tags`) cannot deadlock.
-sub git_capture {
-    my (@argv) = @_;
-    my $pid = open my $fh, '-|';
-    die_msg("git_capture: fork failed: $!") unless defined $pid;
-    if ($pid == 0) {
-        open STDERR, '>', '/dev/null' or POSIX::_exit(127);
-        exec('git', @argv) or POSIX::_exit(127);
-    }
-    my @lines = <$fh>;
-    close $fh;
-    my $exit = $? >> 8;
+# capture_git_lines(@argv) — run `git @argv`, capture stdout, discard stderr, and
+# return (\@chomped_lines, $exit_code).
+#
+# A DELEGATING ADAPTER over CWF::Common::capture_git (Task 272): no fork, no exec
+# and no $? arithmetic of its own, only this file's failure policy (die_msg when
+# the child never started) and the chomped-lines shape its four callers
+# destructure. The deadlock property the previous copy documented — the parent
+# drains the pipe to EOF before close reaps the child, so `ls-remote --tags` on a
+# busy remote cannot wedge — now lives at the shared definition.
+#
+# RENAMED (Task 272). The previous name differed from the shared capture_git only
+# by word order; five spellings of this idiom existed across seven files and none
+# of them was a designed pair, so once the other four were retired the surviving
+# two would have read as a deliberate distinction rather than as the accident they
+# were. The suffix names what actually distinguishes this one — an arrayref of
+# chomped lines rather than a scalar — and matches capture_git_soft's
+# capture_git_<policy> form.
+#
+# `split /^/` then `chomp` is EXACTLY what <$fh> + chomp did, which is why it is
+# written this way rather than as a bare `split /\n/`: the terminator-preserving
+# split is the project's one line producer (docs/conventions/perl.md), and it
+# needs no %LINE_MODEL_EXEMPT entry, where the bare form would have cost this
+# whole file its line-model rule. It also handles a final line with no newline,
+# which the bare form only handles by accident. Empty output yields the empty
+# list, which is the shape find_git_root's `$cd->[0] // ''` depends on.
+sub capture_git_lines {
+    my ($out, $code, $detail) = CWF::Common::capture_git({ stderr => 'discard' }, @_);
+    die_msg("capture_git_lines: fork failed" . (defined $detail ? ": $detail" : '')) if $code == -1;
+    my @lines = split /^/, $out;
     chomp @lines;
-    return (\@lines, $exit);
+    return (\@lines, $code);
 }
 
 # --- Version file -------------------------------------------------------------
@@ -96,10 +107,10 @@ sub git_capture {
 sub find_git_root {
     # Worktree-safe (Task 173): cwf-manage installs/validates against the MAIN
     # tree, so derive it from the common git dir rather than --show-toplevel
-    # (which returns a linked worktree's root). Keep list-form git_capture and
+    # (which returns a linked worktree's root). Keep list-form capture_git_lines and
     # the die-on-no-repo contract. Fall back to --show-toplevel when the common
     # dir is not a .../.git directory (e.g. submodule gitdirs).
-    my ($cd, $crc) = git_capture('rev-parse', '--path-format=absolute', '--git-common-dir');
+    my ($cd, $crc) = capture_git_lines('rev-parse', '--path-format=absolute', '--git-common-dir');
     if ($crc == 0) {
         my $common = $cd->[0] // '';
         $common =~ s{/+$}{};
@@ -110,7 +121,7 @@ sub find_git_root {
             return $common if length $common;
         }
     }
-    my ($out, $rc) = git_capture('rev-parse', '--show-toplevel');
+    my ($out, $rc) = capture_git_lines('rev-parse', '--show-toplevel');
     my $root = $rc == 0 ? ($out->[0] // '') : '';
     die_msg("Not inside a git repository") unless length $root;
     return $root;
@@ -256,7 +267,7 @@ sub resolve_sha {
 # so the field is never empty and never a bare ref.
 sub git_describe_version {
     my ($clone_dir, $sha) = @_;
-    my ($out, $rc) = git_capture('-C', $clone_dir, 'describe', '--tags', '--always', $sha);
+    my ($out, $rc) = capture_git_lines('-C', $clone_dir, 'describe', '--tags', '--always', $sha);
     return $sha if $rc != 0 || !defined $out->[0] || !length $out->[0];
     return $out->[0];
 }
@@ -394,7 +405,7 @@ sub cmd_list_releases {
 
     log_msg("Available releases from $source (from: $origin)");
 
-    my ($lines, $rc) = git_capture('ls-remote', '--tags', $source, 'v*');
+    my ($lines, $rc) = capture_git_lines('ls-remote', '--tags', $source, 'v*');
     die_msg("Failed to query remote tags from $source") if $rc;
 
     my @tags;
