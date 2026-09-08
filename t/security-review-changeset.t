@@ -2234,6 +2234,10 @@ subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run
     my $body = do { open my $m, '<', $marker or die; local $/; <$m> };
     like($body, qr/^task=\d+(?:\.\d+)*$/m, 'marker carries a task token');
     like($body, qr/^phase=implementation-exec$/m, 'marker carries the phase token');
+    # Task 274: the marker carries the identity of the bytes this MAP is about
+    # to review, so review-report-preserve can name the round's directory
+    # without re-deriving it from a tree that may have moved on.
+    like($body, qr/^rev=[0-9a-f]{40}$/m, 'marker carries the resolved anchor as rev');
 
     # A second run for another phase REPLACES it (last-run-wins). The writer uses
     # atomic_write_text, so replacement is a same-dir temp + rename — the marker
@@ -2522,6 +2526,78 @@ subtest 'TC16/TC17: a review exclusion leaves the body AND the count' => sub {
     like($err, qr/\(\d+ production\)/, 'a production count is reported');
     like(block_of($out), qr{^# excluded \d+ files \(\d+%\) vendor/\*\* declared-review$}m,
          'the exclusion is disclosed with its rule and its breadth');
+};
+
+subtest 'TC-274: preserved reports are excluded with NO config at all' => sub {
+    # Task 274, D9. A preserved reviewer report is model-generated prose that
+    # entered the tree as DATA; handing it back to the next phase's reviewers as
+    # reviewed material makes a reviewer read another reviewer's directives as
+    # part of its changeset.
+    #
+    # Asserted with the config key ABSENT, which is the whole point: a template
+    # entry reaches new installs only, so every project already installed would
+    # keep feeding preserved prose to its reviewers until someone edited a config
+    # by hand. This is what makes it a built-in default rather than a default in
+    # name only.
+    my ($repo) = make_cap_repo(config_json => cfg_exclude());   # no exclude-paths
+    make_path("$repo/.cwf/scripts");
+    make_path("$repo/implementation-guide/9-feature-x/changeset-reviews/"
+            . "implementation-exec/abcabcabcabc-1700000000");
+    make_path("$repo/implementation-guide/9-feature-x/plan-reviews/design/ddddddddddddd");
+    write_script("$repo/.cwf/scripts/small", 5);
+    write_script("$repo/implementation-guide/9-feature-x/changeset-reviews/"
+               . "implementation-exec/abcabcabcabc-1700000000/security.md", 40);
+    write_script("$repo/implementation-guide/9-feature-x/plan-reviews/design/"
+               . "ddddddddddddd/security.md", 40);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'a preserved report');
+
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'exit 0');
+    # Assert on the DIFF BODY, not on `changeset_of`: the context block legitimately
+    # names both rules, so matching the whole artefact would pass on the
+    # disclosure while the reports were still being handed over.
+    my $cs = changeset_of($out);
+    my $body = $cs;
+    $body =~ s/\A.*^# changeset-context: end\n//ms;
+    unlike($body, qr{changeset-reviews/}, 'a preserved changeset review is not handed back');
+    unlike($body, qr{plan-reviews/},      'nor a preserved plan review');
+    like($body, qr{\.cwf/scripts/small},  'and the rest is still supplied');
+    like(block_of($out),
+         qr{^# excluded 1 files \(\d+%\) implementation-guide/\*\*/changeset-reviews/\*\* builtin-review$}m,
+         'and the built-in exclusion is disclosed under its OWN class, so a '
+       . 'project that declared nothing is not sent looking in its config');
+};
+
+subtest 'TC-274b: the built-in exclusion follows a configured base-path' => sub {
+    # The prefix is DERIVED from directory-structure.base-path, not hardcoded to
+    # `implementation-guide`. A literal would leave a project that configures
+    # that key with no built-in exclusion at all — and silently, because a rule
+    # matching nothing emits no disclosure line.
+    my $cfg = JSON::PP->new->canonical->encode({
+        versioning          => { major_minor => 'v1.0' },
+        'directory-structure' => { 'base-path' => 'work-items' },
+    });
+    my ($repo) = make_cap_repo(config_json => $cfg);
+    make_path("$repo/.cwf/scripts");
+    make_path("$repo/work-items/9-feature-x/changeset-reviews/"
+            . "implementation-exec/abcabcabcabc-1700000000");
+    write_script("$repo/.cwf/scripts/small", 5);
+    write_script("$repo/work-items/9-feature-x/changeset-reviews/"
+               . "implementation-exec/abcabcabcabc-1700000000/security.md", 40);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'a preserved report under a moved tree');
+
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'exit 0');
+    my $body = changeset_of($out);
+    $body =~ s/\A.*^# changeset-context: end\n//ms;
+    unlike($body, qr{changeset-reviews/},
+           'a preserved report under the CONFIGURED task tree is not handed back');
+    like($body, qr{\.cwf/scripts/small}, 'and the rest is still supplied');
+    like(block_of($out),
+         qr{^# excluded 1 files \(\d+%\) work-items/\*\*/changeset-reviews/\*\* builtin-review$}m,
+         'the derived prefix is what did it');
 };
 
 subtest 'TC17b: a cap exclusion leaves the count but NOT the body' => sub {

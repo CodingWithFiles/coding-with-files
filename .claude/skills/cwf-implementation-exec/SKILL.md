@@ -134,12 +134,12 @@ It prints one `<reviewer>: <token>` line per discovered `.out` (lexical order), 
 - `robustness` → `## Robustness Review`
 - `misalignment` → `## Misalignment Review`
 
-**The two lines are separate, and their shapes are exact** — `CWF::TaskState` parses them (`TaskState.pm:882,885`), so a cosmetic variation silently voids the record:
+**The two lines are separate, and their shapes are exact** — `CWF::TaskState::_collect_review_states` parses them, so a cosmetic variation silently voids the record:
 
 ```
 **State**: findings
 
-Report: `implementation-guide/<task-dir>/changeset-reviews/<phase>/<lens>.md`
+Report: `implementation-guide/<task-dir>/changeset-reviews/<phase>/<run-key>/<lens>.md`
 ```
 
 The `**State**:` capture runs to end-of-line, so **anything after the token voids it** — appending `— \`path\`` makes the token the whole string, which matches no terminal value, and the phase then reads **unreviewed** however many reports exist on disk. The `Report:` line must stand alone and end at the closing backtick, so a trailing parenthetical voids the pointer the same way. Both failures are silent and both read as *less* reviewed than reality: the safe direction, but the phase's summaries then never reach the next phase's reviewers, and the checkpoint anchor does not advance — which widens the next changeset and can defer its code review over the cap.
@@ -183,6 +183,16 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 Do NOT block on `findings` from either reviewer. Surface them; the user decides whether to fix-and-re-run or accept-and-record before Step 9.
 
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — every reviewer `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
+
+**Step 8b (Preserve the reports)**: The scratch reports are swept at the next run boundary, so the `Report:` pointers you just recorded name files that will not exist by the next phase. Run this once, after the classify, with `--expect` naming **exactly the reviewers you launched** — the same value you gave the classify:
+
+```
+.cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=implementation-exec --expect=<r1,r2,...>
+```
+
+It prints one line per lens and a summary naming the run key. Take the recorded `Report:` paths from **its stdout**, not from a path you compose yourself: the run-key segment comes from the marker, and a hand-composed one names a directory that does not exist.
+
+The gotchas, the exit codes and the closed cause vocabulary are in [Preserving the reports](../../../.cwf/docs/skills/security-review.md#preserving-the-reports) — read that section, not a copy of it here.
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `f-implementation-exec.md` (and any changed files)
 

@@ -194,12 +194,33 @@ and not only on an expectation:
 
 ### Exclusions
 
-Two declared glob lists in `cwf-project.json`, plus one class the helper derives:
+Two declared glob lists in `cwf-project.json`, one class the helper derives, and
+one list CwF ships built in:
 
 ```
 security.review.exclude-paths.review    # not handed to reviewers
 security.review.exclude-paths.cap       # not counted toward the cap
 ```
+
+**The built-in `.review` list** (`@BUILTIN_REVIEW_EXCLUDES` in
+`security-review-changeset`) holds the preserved-review prefixes,
+`<task-tree>/**/plan-reviews/**` and `<task-tree>/**/changeset-reviews/**`.
+`<task-tree>` is **derived from `directory-structure.base-path`**, with
+`implementation-guide` as the fallback, and both are emitted when they differ —
+so a project that moves its task tree keeps the exclusion, and one that has
+reports committed under an old name keeps it for those too. These rules are
+disclosed under their own class, **`builtin-review`**, not `declared-review`: a
+project that declared nothing must not be sent looking through a config that does
+not contain the rule it just saw. A preserved report is
+model-generated prose that entered the tree as DATA; handing it back as reviewed
+material would make a reviewer read another reviewer's directives as part of its
+changeset. It is built in rather than shipped only in the project template
+because the template reaches new installs only — every already-installed project
+would otherwise keep feeding preserved prose to its reviewers until someone
+edited a config by hand.
+
+It is **unioned** with the project's own `.review` list, never overridden by it,
+so configuring the key cannot switch the built-ins off.
 
 - **Not reviewed ⇒ not counted.** The effective cap list is the union of the
   declared cap globs and the whole review list — a file nobody reviews cannot
@@ -241,12 +262,29 @@ whole run.
 **Evasion, stated.** A declared review exclusion can hide an author's own changed
 code. Three properties bound it: the config is committed, so adding a glob is
 itself a reviewable diff; the floor keeps that bound from being self-defeating;
-and every exclusion is disclosed in-band with its breadth.
+and every exclusion that removed something is disclosed in-band with its breadth.
+A rule matching **zero** files emits no line — it removed nothing, so a
+disclosure would claim an exclusion that did not happen, and the built-in list is
+present on every run where most changesets touch no preserved report. This
+mirrors the `window` record, which is likewise emitted only when the anchor
+actually narrowed.
 
 **The committed-config property is an invariant, not an observation.**
 `security.review.exclude-paths.review` is read **only** from the committed
 project config. No local-overlay source may be added for it — that would remove
 the first of the three bounds above without any diff that looks like a weakening.
+
+The built-in list above does not weaken that invariant, but the reason is **not**
+that it is config-independent — its prefix comes from
+`directory-structure.base-path`, so that key is security-relevant and worth
+saying so plainly. The bound holds for the same reason the `.review` key's does:
+`base_path_checked` reads through `CWF::Versioning::read_config()`, i.e. the same
+**committed** `implementation-guide/cwf-project.json`, so influencing it is a
+reviewable diff. Two further bounds are specific to it — the value passes a
+positive charset allowlist that blocks git pathspec magic, and the composed rule
+always carries a mandatory `<family>-reviews/` component, so no value of the key
+can widen the exclusion beyond preserved reports. The rules are additive to a
+project's own list, never a replacement for it.
 
 ### The changeset context block
 
@@ -653,3 +691,85 @@ is no classifier drift.
 or non-token verdict surfaces as `error`, never silently downgraded to
 `no findings`. A tool-level failure (Agent call error, timeout,
 allowlist violation) is likewise recorded as `error`.
+
+## Preserving the reports
+
+The reports the reconcile just classified live in the scratch directory, which is
+swept at the next run boundary — so the `Report:` pointers recorded in the wf file
+name files that will not exist by the next phase. One invocation fixes that, after
+the classify:
+
+```
+.cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=<wf_step> --expect=<r1,r2,...>
+```
+
+`--expect` is the launched roster, the same value the classify was given. Run it
+exactly as shown, with no surrounding redirect / `wc` / `cat` / `grep`.
+
+**Pass `--phase` from an exec phase.** `f` and `g` share one changeset marker, so
+if `g`'s `security-review-changeset` was skipped or failed, `f`'s marker is still
+current — and without the cross-check this round's reports are filed under `f`'s
+phase and run key, with the wrong phase then copied into `g`'s wf record. Nothing
+else in the path notices.
+
+It prints one line per lens and a summary naming the run key:
+
+```
+security: preserved implementation-guide/<task-dir>/changeset-reviews/<phase>/<run-key>/security.md
+improvements: nothing to preserve (no findings)
+misalignment: refused (source-unreadable)
+preserved 1 of 5 lenses into <run-key>
+```
+
+**Take the `Report:` pointers and the run key from that stdout.** The run key
+carries a run epoch only the marker holds, so a hand-composed one names a
+directory that does not exist.
+
+The exit mapping and the closed cause vocabulary are in the helper's header, which
+is also its `--help`; they are not restated here, because a second copy is a thing
+that can go stale while the code cannot. What is worth stating here is what the
+tokens mean to the phase:
+
+- **`nothing to preserve (no findings)` and `nothing to preserve (capture-absent)`
+  are successes.** Both are terminal recorded states with no report to keep, and
+  the helper exits zero on them.
+- **Exit 3 means at least one lens was refused.** The lenses that preserved are
+  kept and staged; a partial round is not rolled back. A lens that wrote but
+  failed its length or staging check is **removed**, so the re-run below can
+  rewrite it.
+- **The recovery is to fix the named cause and re-run**, which reuses the same run
+  directory and writes only the lenses still missing. **Hand-copying is not the
+  recovery** — a hand-written copy has no run attribution, which is the property
+  the helper exists to supply. Recording evidence off-record is owner-authorised
+  only, and the marker is written by `cwf-mark-off-record-evidence`, never by hand;
+  see [The closure gate](checkpoint-commit.md#the-closure-gate).
+
+### What a refusal actually costs, stated precisely
+
+An uncorroborated post-cutover lens — a recorded `findings` or `error` with no
+preserved report resolving under this task's reviews tree — **does not refuse phase
+closure.** `closure_refusal` refuses on an undecidable record, an evidence-free
+round, and any state the project configured; a round with some evidence and some
+missing is `partial`, and `partial` closes.
+
+What it does instead is stop `review_complete` returning true, so
+`cwf-checkpoint-commit` **does not advance the review anchor**. That is a real
+consequence and the one worth planning around: the next phase's changeset is then
+measured from the older anchor, which widens it and can push its code review over
+the cap and into deferral.
+
+This is written out because an earlier revision of this section and of both exec
+SKILLs claimed the refusal blocked closure. It does not, and a doc that overstates
+a gate is worse than one that understates it — a reader who believes closure is
+guarded stops looking for the widening.
+
+### The vintage rule, and its limit
+
+`CWF::TaskState::_lens_corroborated` applies the requirement only to wf files whose
+task number is at or above the preservation cutover, so every exec phase recorded
+before the step existed stays legitimate. The cutover defaults to CwF's own task
+274 and is overridable at `workflow.closure.preserve-cutover-task` — **a project
+that installs CwF should set it to the number of its first task run with this
+version**, because task numbering is per-project and CwF's 274 means nothing in
+another repository. Unset and below the default, the gate keeps the older
+best-effort rule.

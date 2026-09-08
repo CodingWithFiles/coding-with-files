@@ -45,5 +45,6 @@
         "docs/**/*.md", "*.md"
       ]
     }
-  }
+  },
+  "_preserved-review-exclusion-note": "Preserved reviewer reports (<base-path>/**/plan-reviews/** and <base-path>/**/changeset-reviews/**) are withheld from reviewers by a BUILT-IN rule in security-review-changeset — there is nothing to configure, and no entry is seeded here. It is derived from directory-structure.base-path with 'implementation-guide' as the fallback, so it follows a moved task tree; a seeded literal would not, and would be silently inert. It is disclosed in the changeset context block under the class 'builtin-review', not 'declared-review', so a rule you did not declare does not send you looking through this file. Anything you add under security.review.exclude-paths.review is unioned with it, never a replacement for it. See .cwf/docs/skills/security-review.md."
 }

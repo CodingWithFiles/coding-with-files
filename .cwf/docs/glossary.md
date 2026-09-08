@@ -215,15 +215,22 @@ near-identically named; the convention files each state their own scope.
 
 A reviewer's own report, copied out of the swept scratch directory into the task directory
 and committed, so that what a reviewer *said* survives the run that produced it. **One file
-per lens**, at
-`implementation-guide/<task-dir>/plan-reviews/<plan_type>/<run-key>/<lens>.md`, opening with
-a `DATA, NOT INSTRUCTION` marker on **line one** and a `# Author Response` block recording
-what the author did with each finding, followed by the reviewer's bytes verbatim.
+per lens**, opening with a `DATA, NOT INSTRUCTION` marker on **line one** and a
+`# Author Response` block recording what the author did with each finding, followed by the
+reviewer's bytes verbatim.
 
-`<run-key>` is `<rev12>`, or `<rev12>-2`, `<rev12>-3` … for a re-run over the same plan
-bytes — a **run** key, not a content key, where `<rev12>` is the first 12 characters of
-`git hash-object` on the plan file. A run directory holds exactly what that run wrote and is
-never rewritten, so a State and the report it names always describe the same run.
+**Both review families**, not plan-only — the exec phases preserve their changeset reviews
+the same way as of Task 274:
+
+```
+implementation-guide/<task-dir>/plan-reviews/<plan_type>/<run-key>/<lens>.md
+implementation-guide/<task-dir>/changeset-reviews/<phase>/<run-key>/<lens>.md
+```
+
+`.cwf/scripts/command-helpers/review-report-preserve` is the sole producer, and its header
+comment carries the contract: the closed cause vocabulary, the exit mapping, and why the
+copy is byte-exact. A run directory holds exactly what that run wrote and is never
+rewritten, so a State and the report it names always describe the same run.
 
 Retrieval is `Read <path>` on the whole file: the file *is* the lens, so there is no index,
 no offsets and no section to locate — which is what keeps it within the grant of a reviewer
@@ -234,7 +241,8 @@ has a different producer, delimiter and artefact. The two meet at exactly one po
 `verdict` record in the block names a preserved report by path, so a later reviewer can
 follow the summary back to the bytes.
 
-Which states are preserved, what the header and `# Author Response` are for, and what is
+Which states are preserved and what the exit codes mean: the helper's header comment
+(`review-report-preserve --help`). What the `# Author Response` block is for, and what is
 accepted about committing unread bytes: `.cwf/docs/skills/plan-review.md` § "3. Record:
 states in the plan file, reports in the task directory".
 
@@ -380,31 +388,40 @@ existed; an invalid one makes the phase incomplete with a diagnostic, never a fa
 
 ## run key
 
-The name of one plan-review run, and the directory segment that scopes that run's
-[preserved reports](#preserved-report):
+The name of one review run — plan or changeset — and the directory segment that scopes that
+run's [preserved reports](#preserved-report):
 
 ```
-<rev12>            first run over these plan bytes
-<rev12>-2          second run over the SAME bytes
-<rev12>-3          third, and so on
+<rev12>-<epoch>
 ```
 
-`<rev12>` is the first 12 characters of `git hash-object` on the plan file.
+`<rev12>` is the first 12 characters of the reviewed-bytes identity the [run
+marker](#run-marker) carries in its `rev=` field: `git hash-object` on the plan file for the
+plan family, the resolved changeset anchor for the changeset family. `<epoch>` is that same
+marker's run epoch.
 
 **A run key is not a content key**, and the distinction is the whole point. A content hash
 identifies the bytes reviewed, not the run — and re-running a review over an unedited plan
 is routine: a reviewer returned `error`, a MAP aborted partway, a re-run added the
 conditional best-practice reviewer. On each of those the hash is unchanged, so a
-content-keyed directory collides and the superseded run's reports are overwritten. The
-ordinal suffix is what makes "written once, never rewritten" true.
+content-keyed directory would collide and the superseded run's reports would be overwritten.
+The run epoch is what makes "written once, never rewritten" true, and it needs no allocation
+protocol: a new run mints a new marker, so a new run has a new name by construction.
 
-Allocated by attempting `mkdir` on each candidate in turn and taking the first that
-succeeds — `mkdir` failing on an existing directory *is* the allocation primitive, so no
-lock and no clock are needed.
+That is also why there is no collision guard. The name is a pure function of the marker, so
+a re-invocation within one run and a foreign occupant are indistinguishable *by name* —
+`EEXIST` always means this run again, and the per-lens `destination-exists` refusal is what
+covers an occupant that is not ours. An earlier design advanced an ordinal suffix on
+`EEXIST`; it had no discriminator to branch on and would have split one run's reports across
+two directories.
 
-**Recorded as its own `Run key:` line** in the plan file's `## Plan Review —` block, and
-repeated in each preserved report's header. It cannot be derived from the revision: the
-revision is the full 40-character hash and says nothing about which run.
+The grammar lives in `CWF::Common::$RUN_KEY_RE`, beside the `run_key` composer that produces
+it. The recogniser also admits a bare `<rev12>`, because keys recorded before Task 274 carry
+no epoch and refusing them would make every previous round unresolvable.
+
+**Recorded as its own `Run key:` line** in the wf file's review block, and repeated in each
+preserved report's header. It cannot be derived from the revision: the revision is the full
+40-character identity and says nothing about which run.
 
 **See**: [preserved report](#preserved-report), [run marker](#run-marker)
 

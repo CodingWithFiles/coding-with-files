@@ -73,6 +73,57 @@ use constant {
     REFUSAL_CONFIGURED_STATE   => 'configured-state',
 };
 
+# The task number from which the exec phases own report preservation.
+#
+# THIS IS CwF'S OWN TASK NUMBER, AND TASK NUMBERING IS PER-PROJECT. An earlier
+# revision of this comment claimed "a project cannot have a different answer to
+# it"; that is the inverse of the truth, and it mattered — `.cwf/lib/` ships, so
+# a project that adopts this version at its own task 40 would get 40 < 274,
+# read every phase as pre-cutover, and run with the gate silently off until its
+# 274th task. The failure direction is permissive and nothing prints when the
+# gate declines to engage.
+#
+# So the value is a DEFAULT, overridable per project at
+# `workflow.closure.preserve-cutover-task`. A project sets it to the number of
+# the first task it ran with a CwF that had the preservation step.
+#
+# WHY CONFIG IS ACCEPTABLE HERE, given that raising it above your current task
+# number switches the gate off: `cwf-project.json` is committed and read only
+# from the committed copy, so a change to it is a reviewable diff — the same
+# bound `security.review.exclude-paths.review` already rests on. What is NOT
+# acceptable is the previous state, where a downstream project had no lever at
+# all and no way to see that it had none.
+#
+# THE RESIDUAL, stated rather than left to be found: this still asks a project
+# to know its own history. The discriminator that would not is a CwF version
+# stamped into each wf file by code at MAP launch, which is a workflow-file
+# format change and is on the backlog. Until then, an unconfigured project below
+# CwF's own cutover keeps the pre-cutover rule, which is exactly today's
+# behaviour — a gap, not a regression.
+use constant REVIEW_PRESERVE_CUTOVER => 274;
+
+# The effective cutover: the project's own, else CwF's.
+#
+# Cached per process like the status map beside it. A malformed or non-numeric
+# value falls back to the shipped default rather than disabling the gate: a
+# typo in a config must not be a way to switch a security gate off.
+my $_cutover_cache;
+
+# Drop the cache. Exists for the contract test, which has to exercise both the
+# default and a configured value in one process; a file-scoped `my` cannot be
+# `local`ised from outside.
+sub _reset_cutover_cache { undef $_cutover_cache }
+
+sub _preserve_cutover {
+    return $_cutover_cache if defined $_cutover_cache;
+    $_cutover_cache = REVIEW_PRESERVE_CUTOVER;
+    my $config = load_config();
+    my $v = $config && $config->{workflow} && $config->{workflow}{closure}
+          ? $config->{workflow}{closure}{'preserve-cutover-task'} : undef;
+    $_cutover_cache = $v + 0 if defined $v && !ref $v && $v =~ /\A[0-9]+\z/a;
+    return $_cutover_cache;
+}
+
 # Default status value mappings (if not in cwf-project.json)
 my %DEFAULT_STATUS_MAP = (
     'Finished'    => 100,
@@ -1286,13 +1337,38 @@ sub _judge_round {
     # evidence" needs both counts, and the early-return form could not produce
     # either.
     my %want = map { $_ => 1 } (@$expected, @$recorded, keys %$states);
+
+    # Tracked-ness is resolved ONCE, for every recorded pointer at the same time,
+    # so the exec rule below costs one git call per phase rather than one per
+    # lens. See _tracked_set.
+    my $vintage = _wf_file_task_num($file_path);
+    # The root the REPORT POINTERS resolve against, which is not always the one
+    # the caller passed: closure_refusal passes undef. Resolved once here so the
+    # `-f` test and the tracked-ness test agree with each other and with the
+    # anchor path's answer.
+    my $root_for_reports = $repo_root;
+    unless (defined $root_for_reports) {
+        require CWF::Common;
+        $root_for_reports = CWF::Common::find_git_root();
+    }
+    # `$states->{$_} && ...`, never a bare `$states->{$_}{report}`: %want is the
+    # UNION of the expected roster, the recorded roster and the recorded states,
+    # so a bare subscript autovivifies an empty entry for every expected lens
+    # that has no section. That structure is returned to closure_refusal, and a
+    # returned structure changing shape as a side effect of an unrelated
+    # tracked-ness check is the kind of thing that stops being inert quietly.
+    my $tracked = _tracked_set($root_for_reports,
+                               [map { $states->{$_} ? $states->{$_}{report} : () }
+                                sort keys %want]);
+
     my ($seen, $members, $full) = (0, 0, 0);
     for my $lens (sort keys %want) {
         $seen++;
         my $rec = $states->{$lens};
         next unless $rec && defined $rec->{state};
         $members++ if $REVIEW_TERMINAL{ $rec->{state} };     # membership ONLY
-        $full++    if _lens_corroborated($shape, $rec, $repo_root);
+        $full++    if _lens_corroborated($shape, $rec, $root_for_reports,
+                                         $vintage, $tracked);
     }
 
     # THE BOUNDARY, stated so it is not "fixed" later: one terminal lens among
@@ -1315,7 +1391,7 @@ sub _judge_round {
 # not the same question, and conflating them is what would advance the review
 # anchor past uncorroborated content.
 sub _lens_corroborated {
-    my ($shape, $rec, $repo_root) = @_;
+    my ($shape, $rec, $repo_root, $vintage, $tracked) = @_;
 
     return 0 unless $rec && defined $rec->{state};
     return 0 unless $REVIEW_TERMINAL{ $rec->{state} };
@@ -1323,25 +1399,142 @@ sub _lens_corroborated {
     if (defined $shape && $shape eq 'plan') {
         # Plan reports are PRESERVED, so a `findings` record whose report is not
         # on disk means the record outran what was kept.
+        #
+        # `findings`-only here, while the exec rule below covers `error` as well.
+        # That asymmetry is a DECISION, not a leftover: the plan rule predates the
+        # preserve helper and widening it would retroactively refuse closure to
+        # every already-committed plan phase that recorded an `error` lens. It is
+        # left as it is and stated so.
         return 1 unless $rec->{state} eq 'findings';
         return 0 unless defined $repo_root && defined $rec->{report};
         return -f "$repo_root/$rec->{report}" ? 1 : 0;
     }
 
-    # Exec shape: BEST-EFFORT corroboration. Weaker than the plan shape's rule
-    # and deliberately so — exec reports are swept scratch files, so REQUIRING
-    # one would make `f` and `g` permanently incomplete and every later window
-    # would re-ship the whole implementation phase.
+    # Exec shape, VINTAGE-SCOPED (Task 274).
     #
-    # Residual, stated rather than left to be found: a state recorded with NO
-    # `Report:` line at all still counts, because that is the legitimate shape
-    # for a phase whose scratch has been swept. What is closed is the case where
-    # a pointer IS recorded and does not resolve.
-    return 1 unless defined $rec->{report};
-    my $path = $rec->{report} =~ m{\A/}
-             ? $rec->{report}
-             : (defined $repo_root ? "$repo_root/$rec->{report}" : $rec->{report});
-    return -e $path ? 1 : 0;
+    # Before Task 274 the exec phases had no preservation step: their reports were
+    # swept scratch files, so requiring one would have made `f` and `g`
+    # permanently incomplete and every later window would re-ship the whole
+    # implementation phase. Those records stay legitimate for ever, so the old
+    # best-effort rule still applies to them.
+    #
+    # From Task 274 the exec skills own preservation, so a recorded terminal lens
+    # with no preserved report means the step was not run.
+    #
+    # WHY THE DISCRIMINATOR IS THE TASK NUMBER AND NOT THE RECORD. A `Report:`
+    # line and a recorded run key are both MODEL-WRITTEN, so a post-cutover phase
+    # where the step was skipped records neither and presents as pre-cutover —
+    # passing the gate in exactly the case it exists to catch. The task number is
+    # structural: it comes from the directory the file is in, and a model that
+    # skips a step cannot also not be in its own task directory. An UNPARSEABLE
+    # number takes the old rule, because a file outside the standard layout is a
+    # shape this cannot judge, not a violation.
+    my $post_cutover = defined $vintage && $vintage >= _preserve_cutover();
+
+    unless ($post_cutover) {
+        # Residual of the old rule, stated rather than left to be found: a state
+        # recorded with NO `Report:` line at all still counts, because that is the
+        # legitimate shape for a phase whose scratch has been swept. What is
+        # closed is the case where a pointer IS recorded and does not resolve.
+        return 1 unless defined $rec->{report};
+        my $path = $rec->{report} =~ m{\A/}
+                 ? $rec->{report}
+                 : (defined $repo_root ? "$repo_root/$rec->{report}" : $rec->{report});
+        return -e $path ? 1 : 0;
+    }
+
+    # Post-cutover. `findings` AND `error` both require a report: an `error`
+    # report is precisely the one a later reader needs, since the state alone does
+    # not say what broke. `no findings` requires none — there is nothing to keep.
+    return 1 unless $rec->{state} eq 'findings' || $rec->{state} eq 'error';
+    return 0 unless defined $rec->{report} && defined $repo_root;
+
+    # SCOPED, not merely resolvable. The `Report:` line is model-written, so a
+    # bare "does this path exist" test is satisfied by any committed file in the
+    # repo — `README.md` would corroborate. The pointer must name a preserved
+    # report of THIS task, under the reviews tree, at a well-formed run key:
+    #
+    #   <base>/<num>-<type>-<slug>/<family>-reviews/<phase>/<run-key>/<lens>.md
+    #
+    # This is what D7 asked for and what an earlier revision of this sub left
+    # out. It still detects an ACCIDENT rather than defeating an assertion — a
+    # determined author can write a pointer to a real preserved report of the
+    # wrong lens — but it closes the case that costs nothing to hit.
+    # The run-key and family grammars are INTERPOLATED from CWF::Common, not
+    # respelled. `$RUN_KEY_RE` is `\A…\z`-anchored and cannot be used mid-path,
+    # which is why `$RUN_KEY_ATOM` exists — without it this would have been a
+    # third spelling of a grammar the same task relocated to have one home, and
+    # a later widening of the key would silently stop the gate corroborating.
+    require CWF::Common;
+    my $family = join '|', map { quotemeta } @CWF::Common::REVIEW_FAMILIES;
+    return 0 unless $rec->{report} =~ m{
+        (?:\A|/) \Q$vintage\E (?:\.[0-9]+)* - [a-z]+ - [^/]+ /
+        (?: (?: [0-9]+ (?:\.[0-9]+)* - [a-z]+ - [^/]+ ) / )*   # nested subtasks
+        (?: $family ) -reviews /
+        [a-z-]+ /
+        $CWF::Common::RUN_KEY_ATOM /
+        [a-z-]+ \.md \z
+    }x;
+
+    return 0 unless -f "$repo_root/$rec->{report}";
+    # TRACKED, not merely present. A preserved report that was written but never
+    # staged is exactly the failure the helper's staging verification exists to
+    # catch, and a gate that stopped at `-f` would pass it.
+    return $tracked && $tracked->{ $rec->{report} } ? 1 : 0;
+}
+
+# The task number of the directory a wf file sits in, or undef.
+#
+# STRUCTURAL, which is the whole reason the vintage rule uses it: it is a property
+# of where the file is, not of anything a model wrote into it. Returns undef for
+# any path outside the `<num>-<type>-<slug>/` layout, and the caller treats undef
+# as pre-cutover — an unrecognised layout is a shape this cannot judge.
+sub _wf_file_task_num {
+    my ($file_path) = @_;
+    return undef unless defined $file_path;
+    # parse_dirname owns the `<num>-<type>-<slug>` grammar, and its own comment
+    # records why: "a third reader in a third file is exactly what D6 of Task 265
+    # removed". An inline regex here would have been that reader. Only $num is
+    # consumed, so parse_dirname's wider `\w+` type class changes no answer.
+    require CWF::TaskPath;
+    my ($num) = CWF::TaskPath::parse_dirname(basename(dirname($file_path)));
+    return undef unless defined $num && $num =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
+    # A subtask (`274.1`) inherits its parent's vintage: the leading component is
+    # the task that introduced the step, and a subtask of a post-cutover task runs
+    # the same skills.
+    $num =~ s/\..*\z//;
+    return $num;
+}
+
+# Which of these repo-relative paths are in the index?
+#
+# ONE batched `git ls-files` for the whole phase, not one call per lens. Five
+# forks to answer five one-bit questions is the kind of cost that gets a check
+# removed later for being slow.
+#
+# FAIL-CLOSED: a git call that could not run returns an empty set, so every
+# pointer reads as untracked and the phase does not close. Broken must never read
+# as clean — the opposite convention would make "make git fail" the way to pass
+# the gate.
+sub _tracked_set {
+    my ($repo_root, $paths) = @_;
+    my @want = grep { defined $_ && length $_ && $_ !~ m{\A/} } @{ $paths || [] };
+    return {} unless @want && defined $repo_root;
+    require CWF::Common;
+    # LIST context, and the status is CHECKED. In scalar context `capture_git`
+    # returns '' on fork failure and '' on success-with-no-output alike — it
+    # never returns undef — so a `defined` guard here would be dead code and the
+    # fail-closed outcome would be obtained only incidentally, by `split` on an
+    # empty string. That is fine while every failure of `git ls-files` happens to
+    # emit nothing before exiting non-zero, and it stops being fine the moment
+    # one emits partial output: a partial read would then be authoritative about
+    # tracked-ness, which is the one direction that OPENS a preserved-evidence
+    # gate rather than closing it.
+    my ($out, $status) = CWF::Common::capture_git(
+        { chdir => $repo_root, stderr => 'discard' },
+        'ls-files', '-z', '--', @want);
+    return {} unless defined $status && $status == 0;
+    return { map { $_ => 1 } grep { length } split /\0/, $out };
 }
 
 # Scalar-or-pair return for closure_refusal, in one place so the two shapes

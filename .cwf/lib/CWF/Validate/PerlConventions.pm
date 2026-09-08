@@ -119,6 +119,11 @@ our %LINE_MODEL_EXEMPT = map { $_ => 1 } (
     # is the argument AGAINST: it costs a hash refresh and a re-review of a
     # security-critical parser to buy nothing.
     '.cwf/scripts/command-helpers/security-review-classify',
+    # The same verdict verifier: `classify_text` moved into this module in
+    # Task 274, when `review-report-preserve` became a second consumer of the
+    # discovery enumeration. The exemption moves with the code — the argument
+    # above is about what the parser does, not about which file it lives in.
+    '.cwf/lib/CWF/SecurityReview.pm',
     # `git worktree list` output; governed by docs/conventions/git-path-output.md.
     '.cwf/lib/CWF/TaskContextInference.pm',
     # git command output, same governance.

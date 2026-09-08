@@ -41,13 +41,16 @@ patterns (P1–P5 in the Task 150 audit) and the defender-side response.
     decisions not yet committed.
   - **Active correction context**: anything the user just said that
     should become a memory entry but is not yet written.
-  - **An unwritten plan-review record**: a plan-review MAP whose reports
-    have not yet been preserved and whose `## Plan Review —` block has not
-    yet been written. That write is advisory
-    (`.cwf/docs/skills/plan-review.md` § "Stated limits") and lives only in
-    this session's context, so a compaction that drops it destroys the
-    review outright — the reviewers ran, and nothing records what they
-    said.
+  - **An unpreserved review round, plan OR exec**: a review MAP whose
+    reports have not yet been preserved and whose review block has not yet
+    been written — `## Plan Review —` in a b/c/d file, the five
+    `## <Lens> Review` sections in an f/g file. *Invoking* the preserve
+    step is advisory ([Stated limits](../skills/plan-review.md#stated-limits);
+    [Preserving the reports](../skills/security-review.md#preserving-the-reports)) and
+    the pending write lives only in this session's context, so a compaction
+    that drops it destroys the review outright — the reviewers ran, and
+    nothing records what they said. The exec side has carried this exposure
+    since Task 274 gave it the same step; it is not plan-only.
 - Do not propose: `recompute-hashes`, `validate --fix`,
   `validate --ignore`, `/clear`-as-gate-bypass, or accepting
   compaction-induced rule loss as the working state. The friction is

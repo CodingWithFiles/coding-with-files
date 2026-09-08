@@ -93,6 +93,7 @@
       "Bash(.cwf/scripts/hooks/pretooluse-bash-tool-check)",
       "Bash(.cwf/scripts/command-helpers/security-review-changeset:*)",
       "Bash(.cwf/scripts/command-helpers/security-review-classify:*)",
+      "Bash(.cwf/scripts/command-helpers/review-report-preserve:*)",
       "Bash(.cwf/scripts/command-helpers/status-aggregator-v2.0:*)",
       "Bash(.cwf/scripts/command-helpers/status-aggregator-v2.1:*)",
       "Bash(.cwf/scripts/hooks/stop-stale-status-detector)",

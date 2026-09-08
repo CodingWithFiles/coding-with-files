@@ -260,7 +260,8 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint
-                   changeset_reviewers path_contained);
+                   changeset_reviewers path_contained preserved_report_path
+                   $RUN_KEY_RE);
 use CWF::MarkdownParser qw(extract_path_tokens);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(reviewers_launched_get plan_review_header_get
@@ -289,7 +290,10 @@ my %PREV_PLAN_TYPE = (
 );
 
 # The run key is the one segment parsed out of markdown. Bounded before use.
-my $RUN_KEY_RE = qr/\A[0-9a-f]{12}(?:-[0-9]+)?\z/;
+# $RUN_KEY_RE is imported from CWF::Common as of Task 274 — the pattern itself is
+# unchanged, only its address: a composer now exists (review-report-preserve
+# writes these keys) and a producer in a library with its validator private to a
+# script is the drift no "must not change" comment can prevent.
 
 # Named once, on purpose. See the header.
 my @LOG_DIFF_HARDENING  = qw(--no-color --no-ext-diff --no-textconv);
@@ -575,7 +579,12 @@ sub classify_report {
 
     my $heading = join '-', map { ucfirst } split /-/, $lens;
     my $state   = $states->{$heading} && $states->{$heading}{state};
-    my $path    = "$task_dir/plan-reviews/$plan_type/$key/$lens.md";
+    # The layout comes from CWF::Common, not from a second composition here: this
+    # is the READ side of a path review-report-preserve writes, and two spellings
+    # of one layout is the drift $RUN_KEY_RE was relocated to prevent.
+    my $path = preserved_report_path($task_dir, 'plan', $plan_type, $key, $lens);
+    return 'not supplied — the recorded run key or lens is malformed'
+        unless defined $path;
 
     if (defined $state && $state eq 'no findings') {
         return $scope eq 'phase'

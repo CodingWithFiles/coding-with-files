@@ -229,6 +229,82 @@ subtest 'TC-8/9/10/11: the lifetime bound, both sides' => sub {
     is($e12, 'absent', 'no marker at all is absent, distinct from every refusal');
 };
 
+# ---------------------------------------------------------------------------
+# Task 274 — the `rev` field and the TTL exemption
+# ---------------------------------------------------------------------------
+subtest 'TC-274a: `rev` round-trips, is validated, and is optional to readers' => sub {
+    plan tests => 7;
+    my $rev = 'a' x 40;
+
+    my ($text, $err) = run_marker_text('274', 'implementation-exec', $RUN_A, $rev);
+    ok(defined $text, 'serialised with a rev') or diag($err);
+    like($text, qr/^rev=\Q$rev\E$/m, 'and the field is written');
+    my ($info) = parse_run_marker($text);
+    is($info->{rev}, $rev, 'it round-trips');
+
+    # OPTIONAL TO WRITE: a caller with no revision omits the line rather than
+    # writing a placeholder.
+    my ($bare) = run_marker_text('274', 'implementation-exec', $RUN_A);
+    unlike($bare, qr/^rev=/m, 'omitted when not supplied');
+
+    # OPTIONAL TO READ: a pre-Task-274 marker still parses. The missing field
+    # becomes a `no-rev` refusal at the one place that needs it, not a parse
+    # failure everywhere.
+    my ($old, $operr) = parse_run_marker($bare);
+    ok(defined $old && !exists $old->{rev},
+       'a marker with no rev parses, with no rev key') or diag($operr);
+
+    # VALIDATED WHEN PRESENT, at both ends: it names a committed directory.
+    my (undef, $werr) = run_marker_text('274', 'implementation-exec', $RUN_A, 'nothex');
+    is($werr, 'bad_rev', 'a malformed rev is refused at write');
+    my (undef, $rerr) = parse_run_marker(
+        "task=274\nphase=implementation-exec\nrun=$RUN_A\nrev=nothex\n");
+    is($rerr, 'malformed', 'and at parse');
+};
+
+subtest 'TC-274b: `ttl => exempt` waives the UPPER bound only' => sub {
+    plan tests => 3;
+    my ($guard, $base, $parent) = fresh_base();
+    local $CWF::Common::SCRATCH_BASE = $base;
+    my $now = 1_800_000_000;
+
+    plant_marker($parent, 'changeset', '274', 'implementation-exec',
+                 sprintf('%d-1-abcdef01', $now - RUN_MARKER_TTL - 1));
+    my (undef, $default) = read_run_marker('changeset', now => $now);
+    is($default, 'expired', 'the default read still refuses an expired marker');
+
+    my ($info, $err) = read_run_marker('changeset', now => $now, ttl => 'exempt');
+    ok(defined $info, 'the exempt read accepts it') or diag($err);
+
+    # The future-dated refusal STANDS under exemption. Waiving both halves would
+    # let a planted far-future marker name a committed directory with no bound.
+    plant_marker($parent, 'changeset', '274', 'implementation-exec',
+                 sprintf('%d-1-abcdef01', $now + 3600));
+    my (undef, $future) = read_run_marker('changeset', now => $now, ttl => 'exempt');
+    is($future, 'expired', 'a future-dated marker is still refused under exemption');
+};
+
+subtest 'TC-274c: the run-key composer and its recogniser agree' => sub {
+    plan tests => 6;
+    my $rev = 'ab12cd34ef56' . ('0' x 28);
+
+    my ($key, $err) = CWF::Common::run_key($rev, 1_700_000_000);
+    is($key, 'ab12cd34ef56-1700000000', 'composed from the rev12 and the epoch')
+        or diag($err);
+    like($key, $CWF::Common::RUN_KEY_RE, 'and it satisfies the recogniser');
+
+    my (undef, $e1) = CWF::Common::run_key('nothex', 1);
+    is($e1, 'bad_rev', 'a malformed rev is refused');
+    my (undef, $e2) = CWF::Common::run_key($rev, 'soon');
+    is($e2, 'bad_epoch', 'a non-numeric epoch is refused');
+
+    # The recogniser admits a bare rev12 as well: keys recorded before Task 274
+    # carry no epoch, and refusing them would make every previous round
+    # unresolvable.
+    like('ab12cd34ef56', $CWF::Common::RUN_KEY_RE, 'a pre-274 bare key still resolves');
+    unlike('ab12cd34ef5', $CWF::Common::RUN_KEY_RE, 'but a short one does not');
+};
+
 subtest 'TC-11b: a marker naming the other family\'s phase is foreign, not malformed' => sub {
     plan tests => 1;
     my ($guard, $base, $parent) = fresh_base();

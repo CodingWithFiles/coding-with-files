@@ -2239,6 +2239,39 @@ Note that the seam is frequently another tool's interface, not a CwF-internal on
 Implementing the reallocation. This item establishes where the boundaries are and how the
 framework should be expressed; changes follow as separate tasks.
 
+**Update (Task 274)**: discovery question 3 — how the framework should be represented so
+that it *binds* — now has a worked cost, and it argues for the answer being a file
+`alignment-resolve` can emit rather than convention prose.
+
+The framework is recorded **only here, in the backlog**. No file under
+`.cwf/docs/system-metaphors/` (which holds `task-nesting.md` alone) or
+`.cwf/docs/abstractions/` states it, and `grep -i stochastic` over `.cwf/`, `docs/` and
+`CLAUDE.md` returns nothing. So it reaches no reviewer: `alignment-resolve` derives the
+alignment set from those directories' `## Index Entry` blocks, and a principle absent from
+them is a principle nothing is judged against.
+
+Task 274's requirements review is the demonstration. Its central scope question was whether
+shared code should own run-directory allocation alone or the whole preserve operation
+(allocate, header, copy, verify, stage). Tier 1 of the cascade decides it in one line —
+every one of those steps is deterministic, so all of it is software, and prose describing
+them to a model is the wrong medium. The improvements reviewer reached the same conclusion
+but had to argue it from duplication and from "two header emitters with no test that
+notices them diverging", because it could not cite a framework the repository does not
+carry. The owner then supplied the principle in conversation, which is tier-3 effort spent
+on something a document would have done.
+
+Two existing sites are the same absence, and are candidates for rewording once the
+framework has a home: `CLAUDE.md` § "Architecture Overview" states tier 1 weakly
+("LLM focuses on intelligence, scripts handle file system traversal") in a file not shipped
+to adopters, and `.cwf/docs/skills/plan-review.md` § "3. Record" concedes it is "prose
+doing a script's job, and that is temporary" without naming why that is wrong.
+
+Recorded here rather than folded into Task 274 at the owner's decision: the principle
+governs that task's FR10 and is carried into its design phase as the stated reason, but a
+metaphor binding every CwF user is broader than the task that needed it. Note the
+sequencing this implies — writing the doc will be read against the whole shipped surface,
+so it is not a small task even though the text is short.
+
 ## Task: Make LMM main-versus-subagent distinction explicit
 
 ### Task-Type: feature
@@ -5080,10 +5113,36 @@ it, not that it thought the duplication acceptable.
 **Identified in**: Task 251 c-design-plan.md decision D4; the two carry-overs from the
 security and improvements changeset reviewers, Task 251 f-implementation-exec.
 
-## Task: Move the preserved-report write into plan-mechanical-check, and exclude review reports from doc review
+## Task: Stop-hook pathspecs do not match a preserved report's filename
 
-### Task-Type: feature
-### Priority: Medium
+### Task-Type: bugfix
+### Priority: Low
+
+**Task 274 delivered most of this entry; what follows the horizontal rule is the
+residual, and the original text is kept below it because the argument it makes about
+where deterministic work belongs is still the reasoning that produced the answer.**
+
+Delivered in Task 274: the write is a hash-registered helper
+(`review-report-preserve`, not `plan-mechanical-check` — the run boundary is per-family
+and the helper serves both), it opens `O_NOFOLLOW`, it verifies its own write, it stages
+what it wrote and verifies the stage, and preserved reports are excluded from the
+doc-scoped changeset review by a **derived** built-in rule. The `<task-dir>` charset
+bound travels with it: the task is resolved through `CWF::TaskPath::resolve_num` and the
+destination is checked with `path_contained` before any `mkdir`.
+
+**Residual, and the only reason this entry survives.** Both
+`stop-uncommitted-changes-warning` and `stop-stale-status-detector` still select task
+files with `implementation-guide/*/[a-j]-*.md`, and `cwf-checkpoint-commit` globs
+`<letter>-*.md`. A lens filename under `plan-reviews/` or `changeset-reviews/` matches
+none of them. This is now **Low** rather than the Medium the whole entry carried: the
+failure it guarded — a report written but never staged — is caught by the helper's own
+stage verification and reported as `not-staged` or `stage-failed`, so the Stop hook is a
+second net rather than the only one. It is still worth widening, because a report staged
+and then never committed remains invisible to the session-stop warning.
+
+**Identified in**: Task 251, narrowed at Task 274's retrospective.
+
+---
 
 Task 251 made the plan-review REDUCE preserve each reviewer's report to
 `implementation-guide/<task-dir>/plan-reviews/<plan_type>/<run-key>/<lens>.md` — one file
@@ -9409,6 +9468,15 @@ which is the failure `alignment-review.md` already warns is invisible from both 
 **Applies-to** globs concerns an entry being *filtered out*; this one concerns an entry
 being *emitted with half its condition*.
 
+**Update (Task 274)**: the same entry arrived truncated in all three of Task 274's plan
+review rounds — requirements, design and implementation — and the misalignment reviewer
+recorded the same caveated non-applicable verdict each time, explicitly flagging on the
+third that it had become a pattern rather than an incident. So this is not a rare
+long-condition edge case: it is the *same* entry, deterministically, in every plan round
+of every task. That raises the priority of candidate 1 (raise or remove the cap), because
+the cost being avoided is one long sentence per set while the cost being paid is a
+permanently un-adjudicable entry.
+
 ## Task: A configured clean filter can erase a changed file from the security changeset, its path list and its cap count
 
 ### Task-Type: bugfix
@@ -10322,55 +10390,86 @@ Identified by the best-practice reviewer, Task 273 testing-exec round (finding 2
 
 Identified in Task 273, on hitting the gap while folding a finding into an existing entry — and the UID half was added by a second direct `Edit` of this file, which is the gap demonstrating itself.
 
-## Task: Preserving reviewer reports is per-task scratch code, so a re-run loses the round-over-round record
+## Task: The preserved-evidence gate keys on CwF's task number but is tested against the consumer's
 
-### Task-Type: feature
+### Task-Type: bugfix
 ### Priority: High
-### Identified in: Task 273
+### Identified in: Task 274 (changeset review: security 1, robustness 5)
 
-Both exec `SKILL.md` files stop at classify-and-record. The reviewer reports
-themselves live only in the scratch tree — `<scratch>/<reviewer>-review-output-<phase>.out`
-— which the next run boundary sweeps. Copying them into
-`implementation-guide/<task-dir>/changeset-reviews/<phase>/<lens>.md` is done by a
-hand-written scratch script, re-invented per task, and nothing checks it happened.
+Task 274 gave the exec phases a report-preservation step and gated the review
+anchor on its output, but the gate has to know whether a given wf file's phase was
+run by a CwF that *had* the step. It answers that by comparing the wf file's task
+number against a cutover — CwF's own task 274 — and task numbering is per-project.
 
-**Why it matters, and it is not archival tidiness.** The phase file records one
-token per lens (`**State**: findings`) and a path. On a **re-run** of an exec
-phase, round 2 overwrites round 1 at the same path. When the copy is committed,
-that overwrite is a diff — you can ask "did the finding I fixed actually go away,
-or did the reviewer simply not mention it this round?", which is the question a
-re-run exists to answer and which the `**State**:` token cannot. When the copy is
-not committed, round 2 sits in scratch, round 1 sits in git, and the two rounds
-are unrelated files. That is worse than either alone.
+`.cwf/lib/` ships, so a project that adopts this version at its own task 40 reads
+40 < 274, treats every phase as pre-cutover, and runs with the gate off. The
+failure direction is permissive and silent: nothing prints when the gate declines
+to engage. Task 274 mitigated it by making the cutover overridable at
+`workflow.closure.preserve-cutover-task`, which is a working lever but still asks
+each project to know and record its own history.
 
-**Reached in Task 273, twice.** The hand-rolled preserve script overwrote two
-already-committed `implementation-exec` reports because its `$DEST` still named
-the previous phase; recovery was `git checkout`, and the only reason recovery was
-possible is that the earlier copy had been committed. Separately, both exec
-phases deferred their code review over the cap, so the preserved reports are the
-sole record of what the reviewers did see.
+The discriminator that would not ask that is a **CwF version stamped into each wf
+file by code at MAP launch** — `cwf-record-reviewers` already writes the
+`**Reviewers launched**` line at exactly that moment, from code rather than from
+the model, so the hook exists. The gate would then read "was this round run by a
+CwF that had the step", which is the question it actually means, and every project
+would get the same answer without configuring anything.
 
-**What the step needs to get right:**
+Why it was not done in Task 274: it is a workflow-file format addition (a new
+recorded field, its parser, its migration story for files that lack it) and the
+task's subject was the preservation step, not the wf format.
 
-- **The DATA-NOT-INSTRUCTION header.** The preserved file is model-generated text
-  produced by a subagent that consumed an untrusted changeset. Every hand-rolled
-  copy so far has carried a header saying so; a skill-owned step must emit it
-  rather than trusting each task to remember. It must also record the review
-  anchor and, on an over-cap phase, that the changeset was the docs subset only.
-- **Verbatim bytes.** The capture hook's output is the artefact; the header is
-  prepended, the body is not reformatted. Task 273's D4 rejected an in-report
-  header line as an identity carrier for exactly this reason.
-- **Phase, from the same value the classify used.** The observed failure was a
-  phase name copied from a previous run. It should come from the argument the
-  reconcile already takes, not be retyped.
-- **A round dimension, or a deliberate decision not to have one.** Today the path
-  carries lens and phase but not round, so earlier rounds are reachable only
-  through `git log`. Overwrite-and-diff may well be the right answer — it keeps
-  the working tree showing current state — but it should be chosen rather than
-  inherited from a scratch script.
-- **Refusal, not silence, when there is nothing to preserve.** A missing `.out`
-  is the same signal `capture-absent` already reports; the preserve step must not
-  quietly write nothing.
+Candidate shapes, in rough order of appeal:
 
-Identified in Task 273, on finding the preservation path is per-task scratch code
-outside every check the review pipeline otherwise applies to itself.
+1. Extend the roster line, or add a sibling line, carrying the CwF version
+   (`git describe`) at MAP launch. Absent = pre-stamp = the old rule, so no
+   migration is forced.
+2. Record it at checkpoint time instead, in `cwf-checkpoint-commit`, which already
+   writes the next phase's Review Anchor.
+3. Leave the number-based cutover and make the *unconfigured* case emit a
+   diagnostic, so a downstream project at least learns the gate is not engaged.
+   Cheapest, and strictly better than silence, but not a fix.
+
+Note that (3) is worth doing regardless of which of (1)/(2) is chosen: the current
+state's real defect is that a project cannot tell the gate is off.
+
+## Task: Three second spellings around the preserve helper: tracked-path, docs-artefact name, write-once
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 274 (changeset review: improvements 5/6, robustness 6, misalignment 1)
+
+Three duplications the Task 274 changeset review surfaced, all of the same shape —
+a second spelling of something that already has one — and all left in place because
+each is a small refactor of code outside that task's subject.
+
+**1. Two implementations of "is this path in the index", both added in one task.**
+`CWF::TaskState::_tracked_set` asks it with `git ls-files -z -- <paths>`;
+`review-report-preserve` asks it with `git status --porcelain -z
+--untracked-files=all` plus a hand-rolled column parse (`substr($rec,0,1)` /
+`substr($rec,3)`). Both want the same one-bit answer about paths just created, and
+both already go through `capture_git`. A single `CWF::Common` predicate would serve
+both and delete the porcelain parsing. The one behavioural difference to weigh
+first: porcelain distinguishes staged from tracked-but-modified, and neither caller
+uses that distinction — but `git ls-files` lists tracked paths, so a caller wanting
+"newly staged" specifically needs `diff --cached --name-only` rather than
+`ls-files`. Check which each caller actually means before collapsing them.
+
+**2. A fourth spelling of the docs-artefact filename.**
+`security-review-changeset-<phase>-docs.out` is composed by hand at
+`review-report-preserve` (the over-cap probe), `security-review-changeset` (twice)
+and `security-review-classify`. `CWF::Common::review_report_path` is the
+established precedent for exactly this problem — one place that spells a scratch
+filename, with its components validated. A sibling `docs_artefact_path($scratch,
+$phase)` collapses four to one. This was flagged in Task 274's *design* round as a
+dropped reuse target and again in its changeset round; it has now been raised
+twice and fixed neither time.
+
+**3. `review-report-preserve`'s "never an overwrite" holds by check, not by
+construction.** `if (-e $dest || -l $dest)` followed by `atomic_write_text`'s
+rename is check-then-use over exactly the window the same file rejects on the read
+side — its own comment argues twice that "an lstat followed by an open is
+check-then-use". `O_CREAT|O_EXCL` on the destination would make the property
+structural. The practical exposure is low (a same-uid attacker in the task tree has
+better routes) but the asymmetry inside one file is the kind of thing a later
+reader resolves in the wrong direction.

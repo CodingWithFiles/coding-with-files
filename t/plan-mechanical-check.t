@@ -493,4 +493,34 @@ subtest 'TC-40: the lifted extract_path_tokens keeps its exact refusal set' => s
     }
 };
 
+subtest 'TC-274: the run marker carries the plan file\'s identity as rev' => sub {
+    plan tests => 3;
+    # The plan file is routinely UNCOMMITTED at review time — the round reviews a
+    # working copy — so the identity has to be `hash-object` over the file
+    # itself, not a commit sha. Recorded at the run boundary so
+    # review-report-preserve names the round's directory after what was actually
+    # reviewed rather than re-deriving it from a file that may have moved on.
+    require CWF::Common;
+    my ($repo, $num) = new_repo(plan => "# Plan\n\nSome prose.\n");
+
+    my ($out, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
+    is($rc, 0, 'exit 0') or diag($err);
+
+    my ($parent) = CWF::Common::scratch_parent($repo);
+    my $marker = "$parent/plan-review-run";
+    push @CLEANUP_OUT, $marker;
+    my $body = do { open my $m, '<', $marker or die "open $marker: $!"; local $/; <$m> };
+    like($body, qr/^rev=[0-9a-f]{40}$/m, 'the marker carries a rev');
+
+    my ($rev) = $body =~ /^rev=([0-9a-f]{40})$/m;
+    # capture_git, never an interpolating backtick (docs/conventions/perl.md);
+    # the double-quoted form this replaces was whitespace-safe but not safe
+    # against `$`, a backtick or a backslash in the fixture path.
+    my $expect = CWF::Common::capture_git(
+        { stderr => 'discard' }, 'hash-object', '--',
+        "$repo/implementation-guide/${num}-chore-demo/d-implementation-plan.md");
+    chomp $expect;
+    is($rev, $expect, 'and it is git hash-object over the plan file, not a commit sha');
+};
+
 done_testing();

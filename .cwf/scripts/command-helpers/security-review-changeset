@@ -127,7 +127,8 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use Errno ();
 use Encode qw(encode_utf8);
-use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent);
+use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
+                   $REV_RE);
 use CWF::TaskPath qw(parse_branch resolve_num);
 use CWF::TaskState qw(anchor_get);
 use CWF::TaskLayout ();
@@ -162,6 +163,93 @@ my $PROG = 'security-review-changeset';
 # guard is a hole rather than a style choice.
 my $SAFE_PATH = qr{\A[A-Za-z0-9._/-]+\z};
 my $SAFE_RULE = qr{\A[A-Za-z0-9._/*?\[\]-]+\z};
+
+# The `.review` exclusions CwF ships with no configuration at all (Task 274).
+#
+# A preserved reviewer report is model-generated prose that entered the tree as
+# DATA. Handing it back to the next phase's reviewers as reviewed material makes
+# a reviewer read another reviewer's directives as part of its changeset — the
+# exact confusion the `DATA, NOT INSTRUCTION` header exists to prevent, arriving
+# through a different door.
+#
+# A BUILT-IN DEFAULT, not a template entry alone. The template reaches new
+# installs only; every project already installed would keep feeding preserved
+# prose to its reviewers until someone edited a config by hand. The template
+# keeps the entry as documentation of this default, not as its only carrier.
+#
+# Additive, never subtractive: a project's own `.review` list is unioned with
+# these, so configuring the key does not switch them off.
+#
+# THE PREFIX IS DERIVED, NOT HARDCODED. Preserved reports live under the task-doc
+# tree, whose location is `directory-structure.base-path` — the same key
+# `doc_pathspec()` resolves fifty lines below for the cap discount. A literal
+# `implementation-guide/` here would give a project that configures that key NO
+# built-in exclusion at all, which is the (c) channel these rules exist to close,
+# and the failure would be silent: a rule matching nothing emits no disclosure
+# line, so the context block reads identically to a run where it worked.
+#
+# BOTH the derived prefix and the default are emitted when they differ. They are
+# fixed, non-wildcard prefixes, so an extra one cannot over-exclude — it matches
+# nothing and (per the zero-count rule in render_context_block) says nothing.
+# What it buys is a project that has moved its base-path but still has reports
+# committed under the old name.
+#
+# The fallback direction is deliberate and is NOT `doc_pathspec`'s. There,
+# fail-safe is toward counting, because over-excluding markdown would be a cap
+# bypass. Here the equivalent risk does not exist: these two prefixes can only
+# ever match preserved reports, so falling back to the literal cannot hide code
+# from a reviewer. Failing to a bare literal is strictly safer than failing to
+# nothing.
+#
+# DECLARED HERE, not beside declared_rules 800 lines below, and that is not
+# tidiness: this file calls declared_rules from its main body at line ~460, and a
+# file-scope `my` initialises only when execution REACHES it — so an array
+# declared next to its consumer sub would still be empty at the one call that
+# matters. The failure is silent: no rule, no exclusion, no diagnostic.
+my $DEFAULT_TASK_TREE = 'implementation-guide';
+
+# Built LAZILY, from declared_rules, and handed the config that caller already
+# read. An earlier revision computed this into a file-scope array and carried a
+# six-line comment about `my` initialising only when execution reaches it — a
+# hazard that existed solely because the array was file-scope. Calling it from
+# the one consumer removes the hazard instead of documenting it, matches how
+# `doc_pathspec` and `config_max_lines` in this same file read config, and stops
+# `--help` reading a project config to print its usage.
+#
+# $cfg is PASSED THROUGH to base_path_checked, whose third parameter exists for
+# exactly this and had no production caller. One config read, not two.
+sub _builtin_review_excludes {
+    my ($cfg, $class) = @_;
+    my %prefix = ($DEFAULT_TASK_TREE => 1);
+    # base_path_checked applies the positive charset allowlist that blocks git
+    # pathspec magic, so an accepted value is safe to interpolate into a rule.
+    # An absent, empty or adversarial value simply leaves the default standing.
+    my $bp = eval {
+        require CWF::Versioning;
+        CWF::Versioning::base_path_checked(
+            $PROG, 'the built-in preserved-review exclusions fall back to '
+                 . "'$DEFAULT_TASK_TREE'", $cfg);
+    };
+    $prefix{$bp} = 1 if defined $bp && length $bp;
+
+    my @out;
+    for my $p (sort keys %prefix) {
+        for my $family (qw(plan changeset)) {
+            my $rule = "$p/**/$family-reviews/**";
+            # Re-checked against $SAFE_RULE even though every component is
+            # already constrained: this is the one place a config-derived string
+            # reaches a pathspec, and the check costs nothing.
+            next unless $rule =~ $SAFE_RULE;
+            push @out, {
+                class => $class,
+                rule  => $rule,
+                spec  => ":(top,glob,exclude)$rule",
+                count => 0,
+            };
+        }
+    }
+    return @out;
+}
 
 # The length cap of the summary byte contract. One line of substance, not a
 # paragraph: the whole point of carrying summaries rather than bodies is that
@@ -432,6 +520,17 @@ unless (defined $scratch) {
         task        => $task_num,
         phase       => $opt{wf_step},
         scratch     => $scratch,
+        # The identity of the bytes this MAP is about to review: the resolved
+        # anchor, recorded so review-report-preserve can name the round's
+        # directory without re-deriving it.
+        #
+        # The guard is belt-and-braces, not a live branch: all three anchor
+        # resolvers already establish 40 hex. It stays because the alternative
+        # failure is disproportionate — an anchor that ever stopped being a full
+        # sha would fail the whole run boundary, taking down a MAP over a field
+        # the MAP does not use. $REV_RE is IMPORTED rather than respelled: the
+        # same argument the run key's relocation makes.
+        ($anchor =~ $REV_RE ? (rev => $anchor) : ()),
         extra_sweep => ["security-review-changeset-$opt{wf_step}-docs.out"],
     );
     if (defined $err) {
@@ -945,11 +1044,23 @@ sub declared_rules {
         require CWF::Versioning;
         CWF::Versioning::read_config();
     };
-    return () unless $cfg && ref $cfg eq 'HASH';
+
+    # The built-ins carry their OWN disclosure class. Recording them as
+    # `declared-review` sent a project that declared nothing looking through a
+    # config that does not contain the rule it just saw in the context block —
+    # and this doc section separates "declared in cwf-project.json" from "shipped
+    # built in" precisely so a reader can tell them apart.
+    my @builtin = $which eq 'review'
+        ? _builtin_review_excludes($cfg, 'builtin-review')
+        : ();
+    # Every early exit yields the built-ins, not the empty list: an absent,
+    # unreadable or partial config is exactly the case the built-in default
+    # exists for.
+    return @builtin unless $cfg && ref $cfg eq 'HASH';
     my $sec = $cfg->{security};
-    return () unless ref $sec eq 'HASH';
+    return @builtin unless ref $sec eq 'HASH';
     my $review = $sec->{review};
-    return () unless ref $review eq 'HASH';
+    return @builtin unless ref $review eq 'HASH';
 
     my $ep = $review->{'exclude-paths'};
     my $paths = ref $ep eq 'HASH' ? $ep->{$which} : undef;
@@ -967,7 +1078,7 @@ sub declared_rules {
             last;
         }
     }
-    return () unless ref $paths eq 'ARRAY';
+    return @builtin unless ref $paths eq 'ARRAY';
 
     my @out;
     for my $p (@$paths) {
@@ -988,7 +1099,11 @@ sub declared_rules {
             count => 0,
         };
     }
-    return @out;
+    # Union, not concatenation. This repo's own config declares both built-ins,
+    # and a duplicated rule would be counted twice in the changeset-context
+    # block's exclusion record — a disclosure that overstates what was removed.
+    my %seen = map { $_->{rule} => 1 } @builtin;
+    return @builtin, grep { !$seen{ $_->{rule} }++ } @out;
 }
 
 # ---------------------------------------------------------------------------
@@ -1243,6 +1358,13 @@ sub render_context_block {
 
     for my $r (@$rules) {
         next unless $r->{active};
+        # A rule that matched nothing removed nothing, so disclosing it would
+        # claim an exclusion that did not happen. This became load-bearing with
+        # the built-in `.review` defaults (Task 274): they are present on every
+        # run, and most changesets touch no preserved report — a `# excluded 0
+        # files` line on every one of them is a disclosure that says nothing and
+        # trains a reader to skip the ones that do.
+        next unless $r->{count};
         my $pct = $total ? int(100 * $r->{count} / $total + 0.5) : 0;
         push @out, sprintf('# excluded %d files (%d%%) %s %s',
                            $r->{count}, $pct, $scrub_rule->($r->{rule}), $scrub->($r->{class}));

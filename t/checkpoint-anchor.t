@@ -26,6 +26,7 @@ use Cwd qw(cwd);
 use File::Spec;
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::Common ();
 
 use CWF::TaskState qw(anchor_get anchor_set review_complete reviewers_launched_set
                       review_round_state
@@ -392,16 +393,240 @@ subtest 'TC9/TC10: disk corroboration is PLAN-SHAPE ONLY' => sub {
                            report => { Security => 'preserved/security.md' }));
     ok(review_complete($present, $d, 'c'), 'plan shape: findings with the report present is complete');
 
-    # TC10 — exec shape: NO corroboration. Exec reports are swept scratch files,
-    # never preserved. Applied uniformly the rule would make `f` permanently
-    # incomplete, the anchor would never advance past it, and `g`'s window would
-    # re-ship the whole implementation phase — the largest diff in the task and
-    # the one the saving is measured on. It fails SAFE, so every other test here
-    # would still pass. This subtest is the regression guard for that, and its
-    # absence is the failure it guards against.
+    # TC10 — exec shape, PRE-CUTOVER: no corroboration required.
+    #
+    # RE-SCOPED by Task 274, not deleted. Its original premise — "exec reports are
+    # swept scratch files, never preserved" — stopped being true when the exec
+    # skills gained a preservation step. What stays true is that every exec phase
+    # recorded BEFORE that step existed is legitimate as it stands: applied
+    # retroactively the rule would make every one of them permanently incomplete,
+    # the anchor would never advance past them, and each later window would
+    # re-ship the whole implementation phase.
+    #
+    # This file is in a bare tempdir, so `_wf_file_task_num` finds no task number
+    # and the record reads pre-cutover. That is the assertion.
     my $exec = wf_file($d, 'f-implementation-exec.md', body => exec_block(state => \%found));
     ok(review_complete($exec, $d, 'f'),
-       'exec shape: findings with no preserved report is still terminal');
+       'exec shape, pre-cutover: findings with no preserved report is still terminal');
+};
+
+# ---------------------------------------------------------------------------
+# TC9b (Task 274) — the exec shape's VINTAGE rule.
+#
+# From task 274 the exec skills own preservation, so a post-cutover record with a
+# terminal state and no preserved report means the step was not run.
+#
+# The discriminator is the TASK NUMBER of the directory the file sits in, and
+# every case below turns on why: a `Report:` line and a run key are both
+# model-written, so a phase that skipped the step records neither and would
+# present as pre-cutover — passing the gate in exactly the case it exists to
+# catch. The task number is structural.
+# ---------------------------------------------------------------------------
+subtest 'TC9b: the exec shape is vintage-scoped on the task number' => sub {
+    plan tests => 6;
+    my $d = tempdir(CLEANUP => 1);
+
+    # A real repo, because the post-cutover rule requires the report to be
+    # TRACKED and not merely present.
+    my $git = sub { system('git', '-C', $d, @_) == 0 or die "git @_ failed\n" };
+    $git->('init', '-q');
+    $git->('config', 'user.email', 't@example.invalid');
+    $git->('config', 'user.name', 'T');
+
+    my %found = (%ALL_CLEAN, Security => 'findings');
+
+    my $pre  = "$d/implementation-guide/273-bugfix-old";
+    my $post = "$d/implementation-guide/274-feature-new";
+    make_path("$pre/changeset-reviews/implementation-exec/aaaaaaaaaaaa-1000");
+    make_path("$post/changeset-reviews/implementation-exec/bbbbbbbbbbbb-2000");
+
+    my $pre_rel  = 'implementation-guide/273-bugfix-old/changeset-reviews/'
+                 . 'implementation-exec/aaaaaaaaaaaa-1000/security.md';
+    my $post_rel = 'implementation-guide/274-feature-new/changeset-reviews/'
+                 . 'implementation-exec/bbbbbbbbbbbb-2000/security.md';
+    write_file("$d/$pre_rel",  "an old report\n");
+    write_file("$d/$post_rel", "a preserved report\n");
+
+    # (a) pre-cutover, `findings`, no pointer at all: passes, for ever.
+    my $a = wf_file($pre, 'f-implementation-exec.md',
+                    body => exec_block(state => \%found));
+    ok(review_complete($a, $d, 'f'),
+       '(a) pre-cutover with no pointer is terminal');
+
+    # (b) post-cutover, `findings`, no pointer: FAILS. This is the case the whole
+    # rule turns on — by its own content this record is indistinguishable from
+    # (a), so only the task number can tell them apart.
+    my $b = wf_file($post, 'f-implementation-exec.md',
+                    body => exec_block(state => \%found));
+    ok(!review_complete($b, $d, 'f'),
+       '(b) post-cutover with no pointer is NOT terminal');
+
+    # (e) post-cutover, pointer present on disk but UNTRACKED: fails. Asserted
+    # before (c) because (c) is what makes it tracked.
+    my $e = wf_file($post, 'f2.md',
+                    body => exec_block(state => \%found,
+                                       report => { Security => $post_rel }));
+    ok(!review_complete($e, $d, 'f'),
+       '(e) post-cutover pointer present but untracked is NOT terminal');
+
+    # (c) post-cutover, pointer resolving AND tracked: passes.
+    $git->('add', '--', $post_rel);
+    ok(review_complete($e, $d, 'f'),
+       '(c) post-cutover pointer resolving and tracked is terminal');
+
+    # (d) post-cutover, `error` with no pointer: fails. An error report is
+    # precisely the one a later reader needs, since the state alone does not say
+    # what broke.
+    my $dd = wf_file($post, 'f3.md',
+                     body => exec_block(state => {%ALL_CLEAN, Security => 'error'}));
+    ok(!review_complete($dd, $d, 'f'),
+       '(d) post-cutover `error` with no pointer is NOT terminal');
+
+    # A subtask inherits its parent's vintage: it runs the same skills.
+    make_path("$post/274.1-bugfix-sub");
+    my $sub = wf_file("$post/274.1-bugfix-sub", 'f-implementation-exec.md',
+                      body => exec_block(state => \%found));
+    ok(!review_complete($sub, $d, 'f'),
+       'a subtask of a post-cutover task is post-cutover too');
+};
+
+# ---------------------------------------------------------------------------
+# TC9c (Task 274) — the pointer must be SCOPED, not merely resolvable.
+#
+# The `Report:` line is model-written, so a bare "does this path exist" test is
+# satisfied by any committed file in the repo. The gate detects an ACCIDENT — a
+# preservation that did not run — and a pointer to README.md is exactly the
+# accident shape that would otherwise pass.
+# ---------------------------------------------------------------------------
+subtest 'TC9c: a post-cutover pointer must name a preserved report of THIS task' => sub {
+    plan tests => 4;
+    my $d = tempdir(CLEANUP => 1);
+    my $git = sub { system('git', '-C', $d, @_) == 0 or die "git @_ failed\n" };
+    $git->('init', '-q');
+    $git->('config', 'user.email', 't@example.invalid');
+    $git->('config', 'user.name', 'T');
+
+    my %found = (%ALL_CLEAN, Security => 'findings');
+    my $task = "$d/implementation-guide/274-feature-new";
+    make_path("$task/changeset-reviews/implementation-exec/bbbbbbbbbbbb-2000");
+    my $good = 'implementation-guide/274-feature-new/changeset-reviews/'
+             . 'implementation-exec/bbbbbbbbbbbb-2000/security.md';
+    write_file("$d/$good", "a preserved report\n");
+    write_file("$d/README.md", "not a review report\n");
+
+    # A different task's preserved report, correctly shaped but not this task's.
+    make_path("$d/implementation-guide/275-feature-other/changeset-reviews/"
+            . "implementation-exec/cccccccccccc-3000");
+    my $other = 'implementation-guide/275-feature-other/changeset-reviews/'
+              . 'implementation-exec/cccccccccccc-3000/security.md';
+    write_file("$d/$other", "another task's report\n");
+
+    $git->('add', '-A');
+    $git->('commit', '-q', '-m', 'fixture');
+
+    my $readme = wf_file($task, 'f-implementation-exec.md',
+                         body => exec_block(state => \%found,
+                                            report => { Security => 'README.md' }));
+    ok(!review_complete($readme, $d, 'f'),
+       'a tracked file that is not a preserved report does not corroborate');
+
+    my $foreign = wf_file($task, 'f2.md',
+                          body => exec_block(state => \%found,
+                                             report => { Security => $other }));
+    ok(!review_complete($foreign, $d, 'f'),
+       "another task's preserved report does not corroborate this one");
+
+    my $bad_key = wf_file($task, 'f3.md',
+        body => exec_block(state => \%found, report => { Security =>
+            'implementation-guide/274-feature-new/changeset-reviews/'
+          . 'implementation-exec/not-a-run-key/security.md' }));
+    ok(!review_complete($bad_key, $d, 'f'),
+       'a malformed run-key segment does not corroborate');
+
+    my $ok = wf_file($task, 'f4.md',
+                     body => exec_block(state => \%found,
+                                        report => { Security => $good }));
+    ok(review_complete($ok, $d, 'f'),
+       'and this task\'s own preserved report does');
+};
+
+# ---------------------------------------------------------------------------
+# TC9d (Task 274) — the cutover is a DEFAULT, not a universal constant.
+#
+# REVIEW_PRESERVE_CUTOVER is CwF's own task number, and task numbering is
+# per-project: `.cwf/lib/` ships, so a project adopting this version at its own
+# task 40 would read every phase as pre-cutover and run with the gate silently
+# off. `workflow.closure.preserve-cutover-task` is the lever that fixes that.
+# ---------------------------------------------------------------------------
+subtest 'TC9d: the cutover is overridable per project' => sub {
+    plan tests => 2;
+    my $d = tempdir(CLEANUP => 1);
+    my %found = (%ALL_CLEAN, Security => 'findings');
+    my $task = "$d/implementation-guide/40-feature-downstream";
+    make_path($task);
+    my $f = wf_file($task, 'f-implementation-exec.md',
+                    body => exec_block(state => \%found));
+
+    # Unconfigured: 40 < 274, so the pre-cutover rule applies and it closes.
+    ok(review_complete($f, $d, 'f'),
+       'a downstream task below CwF\'s own cutover keeps the pre-cutover rule');
+
+    # Configured to that project's own cutover, the gate engages.
+    {
+        no warnings 'redefine';
+        local *CWF::TaskState::load_config = sub {
+            return { workflow => { closure => { 'preserve-cutover-task' => 30 } } };
+        };
+        local $CWF::TaskState::_cutover_cache;
+        # The cache is file-scoped and `local` on a lexical is not possible, so
+        # reach the value through the accessor's own reset instead.
+        CWF::TaskState::_reset_cutover_cache();
+        ok(!review_complete($f, $d, 'f'),
+           'and with the project\'s own cutover set, the gate engages');
+        CWF::TaskState::_reset_cutover_cache();
+    }
+};
+
+# ---------------------------------------------------------------------------
+# TC9e (Task 274) — a tracked-ness check that could not run is not corroboration.
+#
+# Fail-closed. The opposite convention would make "arrange for git to fail" the
+# way to pass the gate, and broken must never read as clean.
+#
+# Named TC9e, not TC-10: this file already has `TC9/TC10` and `TC10b`, and two
+# distinct test-case identities separated by a hyphen and adjacent in the source
+# is a report that cannot be read. It belongs to the TC9* family anyway.
+# ---------------------------------------------------------------------------
+subtest 'TC9e: a tracked-ness check that could not run is not corroboration' => sub {
+    plan tests => 3;
+    my $d = tempdir(CLEANUP => 1);          # deliberately NOT a git repository
+    my %found = (%ALL_CLEAN, Security => 'findings');
+    my $task = "$d/implementation-guide/274-feature-new";
+    make_path("$task/changeset-reviews/implementation-exec/bbbbbbbbbbbb-2000");
+    my $rel = 'implementation-guide/274-feature-new/changeset-reviews/'
+            . 'implementation-exec/bbbbbbbbbbbb-2000/security.md';
+    write_file("$d/$rel", "a preserved report\n");
+
+    # THE DISCRIMINATOR. Without it this subtest is green whether git failed,
+    # succeeded-with-no-output, or found an enclosing repository — and an
+    # assertion whose outcome does not depend on the branch it is named for is
+    # not a test of that branch. GIT_CEILING_DIRECTORIES stops the upward repo
+    # search at the tempdir, so `git ls-files` deterministically refuses, and
+    # the assertion below is confirmed to be exercising the failure path.
+    local $ENV{GIT_CEILING_DIRECTORIES} = $d;
+    my ($out, $status) = CWF::Common::capture_git(
+        { chdir => $d, stderr => 'discard' }, 'ls-files', '-z', '--', $rel);
+    isnt($status, 0, 'git genuinely cannot run here — the failure path is live');
+
+    # Everything except tracked-ness passes: the file is present and correctly
+    # shaped, so a green result could only come from the failure being read as
+    # success.
+    my $f = wf_file($task, 'f-implementation-exec.md',
+                    body => exec_block(state => \%found,
+                                       report => { Security => $rel }));
+    ok(-f "$d/$rel", 'the report is on disk and correctly shaped');
+    ok(!review_complete($f, $d, 'f'),
+       'but with no index to consult, the lens is not corroborated');
 };
 
 subtest 'TC10b: exec shape — a RECORDED report pointer that does not resolve is not terminal' => sub {
