@@ -2,6 +2,39 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 274: make the exec skills own report preservation
+
+### Status: Finished (2026-09-08)
+### Impact: Both exec `SKILL.md` files stopped at classify-and-record. The reviewer reports lived only in the scratch tree, which the next run boundary sweeps, so copying them into the task directory was a hand-written scratch script re-invented per task, outside every check the review pipeline applies to itself — and nothing checked it happened. Task 273 hit both halves: its preserve script overwrote two already-committed reports because `$DEST` still named the previous phase, and both its exec phases deferred code review over the cap, which made the preserved reports the sole record of what the reviewers saw. This task makes preservation a step the exec skills invoke, gives the run directory allocation to code that both the exec and plan families call, and gates the review anchor on the result. Estimated 3–4 days; **actual 2**.
+
+### What shipped
+- **`review-report-preserve`** (new, 0500, 784 lines). Allocates the run directory, emits the `DATA, NOT INSTRUCTION` header from code, copies verbatim bytes, verifies size, stages, verifies the stage, and prints the `Report:` paths the phase file records. Thirteen refusal causes in a **closed** vocabulary; exits 0/1/3.
+- **One grammar, two derivations.** The run key is `<rev12>-<epoch>` on the exec side and `git hash-object` on the plan side, deliberately distinguishable so the two are not mistaken for one. `@REVIEW_FAMILIES`, `run_key()` and `preserved_report_path()` in `CWF::Common` are the single spelling both families use — which is the reason the owner refused to defer the plan-side conversion to a later task: two consumers landing together are what establish the interface.
+- **The closure gate.** `CWF::TaskState` now requires a post-cutover exec lens claiming a `Report:` to have that report **tracked**, at a path **scoped to this task's** run key. A pointer that resolves somewhere is not evidence about this round. Fail-closed: a tracked-ness check that could not run is not corroboration.
+- **`git status --porcelain` is a difference view, not an index oracle.** A tracked, committed, unmodified path emits no record. The staging verification uses `git ls-files -z`, the same call the gate makes, and its exit status is checked. This was found by the pass-2 review, after the idempotent re-run made post-commit re-runs reachable.
+- **"Never overwrite" and "a re-run works", both true.** An identical occupant at the destination is re-staged and reported preserved; only **different** bytes are refused as `destination-exists`. The first cut refused *and* deleted the reports, which satisfied neither. No report whose bytes are good is ever deleted — only a `size-mismatch`, a file that failed its own integrity assert, and that unlink is checked.
+- **One retry on index-lock contention, and no more.** Gated on a stderr match with `LC_ALL=C` pinned, because git translates those strings and `capture_git` scrubs `GIT_*` but not the locale. There is no pre-emptive sleep anywhere on the path: a sleep on every git call would slow every phase to buy nothing on the common path.
+- **The built-in `.review` exclusion is derived, not seeded.** `<base-path>/**/{plan,changeset}-reviews/**` comes from `directory-structure.base-path` (fallback `implementation-guide`), so it follows a moved task tree; a seeded literal would not, and would be silently inert. Disclosed under the class `builtin-review`, and the template's seeded literals were **removed**. `security.review.exclude-paths.review` unions with it, never replaces it.
+- **`CWF::SecurityReview` gained the classifier**, not only the discovery loop: `classify_text`, `run_attribution`, `ledger_state` and `%VALID` moved in, taking 271 lines out of `security-review-classify`. The lift is proven behaviour-preserving by `t/security-review-classify.t` and `t/plan-round-resolve.t` being **unedited and passing**.
+- **Docs single-sourced.** `security-review.md` § "Preserving the reports" is the one definition; both exec `SKILL.md` files point at it, and `plan-review.md`'s two hand-written sections were replaced by the helper invocation.
+- **Tests**: `t/review-report-preserve.t` new (745 lines, 19 subtests); `t/checkpoint-anchor.t` +TC9b–TC9e (vintage, scoping, config cutover, fail-closed); `t/security-review-changeset.t` +TC-274/TC-274b. Suite 106 files / 1899 tests before, **109 / 2104** after.
+
+### Deviations
+- **Two refusal causes ship untested, annotated rather than faked.** `stage-unverified` and `not-staged` have no test lever: every break that fails the `ls-files` probe also fails the `add`, and every break that spares one spares the other. Five candidate breaks were probed and recorded. An earlier draft shipped a test that always skipped, which is worse than none — it reports as coverage.
+- **The cutover constant is CwF's own task number.** `REVIEW_PRESERVE_CUTOVER => 274` is compared against the wf file's task number, and task numbering is per-project, so a host adopting below its own task 274 runs with the gate **off** and nothing prints. Mitigated by `workflow.closure.preserve-cutover-task`; the real fix — a CwF version stamped into the wf file at MAP launch — is filed **High**. This was designed inside the producing repository, where the coupling is invisible; two reviewers caught it.
+- **Both exec phases ran twice.** The second `f-` pass carried the derived exclusion and the `git add` exit status, both owner-requested before rollout; the second `g-` pass is a four-line addendum recording that the counts moved. The re-runs are also why the feature has real end-to-end evidence — three run keys, two families, no overwrite, including a re-run after the reports were already committed.
+- **The cap breach was reviewed, not deferred.** Per the owner's directive, five reviewers were launched manually against the full over-cap `f-` changeset. **No lens in this task carries `deferred`**, which was one of the task's success criteria.
+- **Two acceptance criteria were amended, not dropped.** The coverage rule became "every named cause exercised **or** annotated"; the § 0e degrade-string criterion was retired with the section.
+
+### Retired Backlog Items
+#### Preserving reviewer reports is per-task scratch code, so a re-run loses the round-over-round record
+
+Identified in Task 273. Every item the entry named is delivered: the header is emitted by code rather than trusted to each task's remembering, bytes are verbatim, the phase comes from the same `--phase` the classify was given, the round dimension exists as the run key, and there is refusal rather than silence when there is nothing to preserve.
+
+#### Move the preserved-report write into plan-mechanical-check, and exclude review reports from doc review
+
+Identified in Task 251. **Narrowed, not retired** — the write is now a hash-registered helper with `O_NOFOLLOW` and verified staging, and the doc-review exclusion shipped derived from `base-path`. The residual is that the two `Stop`-hook pathspecs and `cwf-checkpoint-commit`'s glob still do not match a lens filename under the reviews tree; it is re-recorded at **Low**, because the failure it guarded is now caught by the helper's own stage verification.
+
 ## Task 273: give the run marker identity and a lifetime
 
 ### Status: Finished (2026-09-07)

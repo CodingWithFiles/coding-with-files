@@ -109,9 +109,7 @@ use utf8;
 use Fcntl ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use File::Basename ();
-use CWF::Common qw(run_marker_family_for_phase read_run_marker
-                   run_ledger_path read_ledger);
+use CWF::SecurityReview qw(classify_text classify_dir);
 
 my $PROG = 'security-review-classify';
 
@@ -198,70 +196,17 @@ if (defined $dir) {
     }
 }
 
-my %VALID = ('no findings' => 1, 'findings' => 1, 'error' => 1);
-
-# classify_text($input, $last_wins) -> one canonical token. The single parse
-# authority (Task 162): both modes call it, so there is one parser and no drift.
-# $last_wins is set by file mode only (Task 243) and changes nothing about which
-# blocks are VALID — only which of several valid ones is returned.
-sub classify_text {
-    my ($input, $last_wins) = @_;
-    $input = '' unless defined $input;
-
-    # Walk lines, extracting closed cwf-review fenced blocks. A block opens with
-    # a line of >=3 backticks followed by the `cwf-review` info string, and
-    # closes with a line of at least as many backticks (and nothing else). This
-    # length rule means a shorter nested fence inside the block does not close it
-    # early.
-    #
-    # DELIBERATELY INDEPENDENT of CWF::MarkdownParser::fence_map, and of the
-    # `split /^/` line model with it. This is a verifier at a trust boundary, and
-    # a verifier that shares an implementation with the thing it verifies stops
-    # being independent evidence. See
-    # `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
-    my @valid_states;
-    my @lines = split /\n/, $input, -1;
-    my $in_block   = 0;
-    my $fence_len  = 0;
-    my @block_body;
-
-    for my $line (@lines) {
-        if (!$in_block) {
-            if ($line =~ /^\s*(`{3,})\s*cwf-review\s*$/i) {
-                $in_block  = 1;
-                $fence_len = length $1;
-                @block_body = ();
-            }
-            next;
-        }
-
-        # In a block: a run of >= $fence_len backticks (only) closes it.
-        if ($line =~ /^\s*(`{3,})\s*$/ && length($1) >= $fence_len) {
-            # Block closed: extract its single valid state, if any.
-            my @states;
-            for my $bl (@block_body) {
-                if ($bl =~ /^\s*state\s*:\s*(.*?)\s*$/i) {
-                    my $val = $1;
-                    $val =~ s/\s+/ /g;
-                    $val =~ s/^\s+|\s+$//g;
-                    push @states, lc $val;
-                }
-            }
-            if (@states == 1 && $VALID{ $states[0] }) {
-                push @valid_states, $states[0];
-            }
-            $in_block = 0;
-            next;
-        }
-
-        push @block_body, $line;
-    }
-    # An unterminated block (opened, never closed) contributes nothing.
-
-    return 'error' unless @valid_states;
-    return $valid_states[-1] if $last_wins;
-    return (@valid_states == 1) ? $valid_states[0] : 'error';
-}
+# `classify_text`, `run_attribution`, `ledger_state` and the discovery
+# enumeration now live in CWF::SecurityReview (Task 274) — a second consumer,
+# `review-report-preserve`, needs each lens's state to decide what to preserve,
+# and it must reach that state the same way this reconcile does rather than by a
+# second implementation. This script is what is left: argument parsing, the
+# changeset-context probe, and the printer.
+#
+# The extraction is a MOVE, not a rewrite. Every line shape, its emission order
+# and its `warn` text are unchanged, and t/security-review-classify.t is
+# unedited — a test needing edits here would be evidence the factoring changed
+# behaviour rather than structure.
 
 # Returns one of:
 #   present      - the changeset carries a context block at its head
@@ -319,175 +264,22 @@ sub context_state {
     return 'no-changeset';
 }
 
-# ---- Run attribution (Task 273) ---------------------------------------------
-#
-# Answers one question: are the reports in this directory the ones THIS review
-# run produced? Before this, the answer was assumed — a report surviving the
-# sweep, or written under a marker naming a different task, classified exactly
-# like a fresh one.
-#
-# Returns ($epoch, $reason) — VALUE FIRST, reason second, the same shape as
-# every sub CWF::Common added for this feature:
-#   ($epoch, undef)  attribution is available; $epoch is the run's start time and
-#                    a report older than it did not come from this run.
-#   (undef, $reason) attribution is NOT available, for a NAMED reason.
-#
-# The order is not cosmetic. The two orders have opposite scalar-context
-# behaviour under the comma operator, which is exactly why run_marker_text needed
-# a `wantarray` guard; a reader who has learned the library's convention would
-# otherwise read this one backwards.
-#
-# EVERY unavailable condition keeps its own reason string, because they mean
-# different things to whoever reads the log: `unmapped-phase` is a caller using
-# a phase no reviewer MAP runs under, `task-mismatch` is a marker from another
-# task's round still in the parent, `marker-expired` is an abandoned run,
-# `marker-malformed` is corruption or tampering. Collapsing them would leave the
-# reader with "something was wrong" and no way to tell a migration from an
-# attack.
-#
-# Attribution being unavailable is NOT a reason to discard the round. Every
-# verdict still prints exactly as it would have; the caller simply learns that
-# the dating could not be done.
-sub run_attribution {
-    my ($dir, $phase) = @_;
-
-    my ($family) = run_marker_family_for_phase($phase);
-    return (undef, 'unmapped-phase') unless defined $family;
-
-    # The task this directory belongs to. The marker names a task too, and the
-    # two must agree: a marker left by ANOTHER task's round in the shared
-    # scratch parent would otherwise date this task's reports against a run that
-    # never produced them.
-    my $leaf = File::Basename::basename($dir);
-    return (undef, 'dir-not-task-scoped')
-        unless $leaf =~ /\Atask-([0-9]+(?:\.[0-9]+)*)\z/aa;
-    my $task = $1;
-
-    my ($info, $merr) = read_run_marker($family);
-    return (undef, "marker-$merr") unless $info;
-    return (undef, 'task-mismatch')  unless $info->{task}  eq $task;
-    return (undef, 'phase-mismatch') unless $info->{phase} eq $phase;
-
-    return ($info->{epoch}, undef);
-}
-
-# What state is the launch ledger in for this run?
-#
-# WHY A WHOLE-ROUND CHECK RATHER THAN N PER-REVIEWER ONES. This helper never
-# sees an `agent_id` — it reads files, not payloads — so it cannot ask whether a
-# particular reviewer was ledgered. What it CAN see is the state that matters
-# most: no entry for the current run means the SubagentStart hook did not
-# record anything, and without a line saying so that regression is
-# indistinguishable from an ordinary quiet round. Nothing at runtime reads the
-# evidence recorded in f-implementation-exec.md.
-#
-# TWO REFUSAL TOKENS, NOT ONE, and the distinction is the point. Three different
-# causes would otherwise arrive as the same word:
-#
-#   `ledger-absent`      no ledger file exists. The hook never ran — almost
-#                        always because it is not registered in
-#                        .claude/settings.json. A DEPLOYMENT state.
-#   `ledger-unavailable` the file exists but holds nothing for this run. The
-#                        hook ran and produced nothing usable — `agent_id`
-#                        correlation lapsing in a newer build, or a drifted
-#                        matcher. A CORRELATION state.
-#
-# Collapsing them is the "a clean start looks identical to success"
-# anti-pattern: a reader of a green run could not tell "the control ran and
-# found nothing" from "the control was never installed", and those call for
-# completely different responses.
-#
-# Returns 'ok', 'ledger-absent' or 'ledger-unavailable'.
-sub ledger_state {
-    my ($run_epoch) = @_;
-    my ($path, $perr) = run_ledger_path();
-    return 'ledger-absent' unless defined $path;
-    my ($entries, $rerr) = read_ledger($path);
-    return 'ledger-absent' unless $entries;
-    for my $id (keys %$entries) {
-        return 'ok' if $entries->{$id}{epoch} == $run_epoch;
-    }
-    return 'ledger-unavailable';
-}
-
 # ---- Discovery mode ----------------------------------------------------------
+# A PRINTER over classify_dir's return (Task 274). The enumeration itself moved
+# to CWF::SecurityReview; what is left here is the emission order and the four
+# line shapes, which are this script's actual contract.
 if (defined $dir) {
-    opendir(my $dh, $dir) or do {
-        warn "[CWF] WARNING: $PROG: cannot open dir $dir: $!\n";
-        # RECONCILE BEFORE EXITING (Task 239). An unreadable dir is the one input
-        # where nothing at all could be read, so it is the input where silence is
-        # most dangerous — exiting 0 with empty stdout satisfies neither of the
-        # caller's two signals (printed lines, non-zero exit) and reproduces
-        # exactly the silence --expect exists to remove. Every expected reviewer
-        # is unreadable here, so every one of them is missing.
-        print "missing: $_\n" for @expected;
+    my $res = classify_dir($dir, $phase, \@expected, prog => $PROG);
+
+    # An unreadable directory reconciles and stops: every expected reviewer is
+    # missing, and neither the context probe nor attribution has anything to
+    # report on a directory that could not be opened.
+    if ($res->{unreadable_dir}) {
+        print "missing: $_\n" for @{ $res->{missing} };
         exit 0;
-    };
-    # One pass: capture reviewer + canonical filename from a single match. NO
-    # lstat filter (Task 243, D9): a matching symlink or subdir used to be
-    # silently skipped, which then produced a `missing:` line — reporting a
-    # planted symlink as "this reviewer never wrote a report". It is the
-    # opposite: something IS sitting at the report path, and swapping a report
-    # for a symlink is the attack this helper is the last reader before. Every
-    # matching name is now classified, and an unreadable one classifies `error`.
-    # The `-review-output-` infix excludes the larger `-review-changeset-`
-    # diffs; the `\Q$phase\E` suffix scopes to this phase.
-    my @pairs =
-        sort { $a->[1] cmp $b->[1] }
-        # \A...\z, not ^...$: `$` also matches before a trailing newline, so a
-        # file literally named "...-<phase>.out\n" would classify here while the
-        # sweep in security-review-changeset (which anchors \A...\z) would never
-        # delete it — a stale report surviving every run AND suppressing this
-        # reviewer's `missing:` line. The deleter and the classifier must agree
-        # on exactly which names are reports.
-        map  { /\A(.+)-review-output-\Q$phase\E\.out\z/ ? [$1, $_] : () }
-        readdir $dh;
-    closedir $dh;
-
-    warn "[CWF] WARNING: $PROG: no *-review-output-$phase.out files in $dir\n"
-        unless @pairs;
-
-    # Attribution is resolved ONCE for the round, before any report is read, so
-    # every report is dated against the same run.
-    my ($run_epoch, $attr_reason) = run_attribution($dir, $phase);
-
-    my %found;
-    for my $p (@pairs) {
-        my ($who, $file) = @$p;
-        # A report older than the run that is supposed to have produced it did
-        # not come from this run — it survived the sweep, or the marker rotated
-        # under it. Leaving it out of %found gives it a `missing:` line, which
-        # the caller already records as `capture-absent`: this reviewer produced
-        # nothing THIS round, which is the truth. Classifying it instead would
-        # report a previous round's verdict as though it were current, and that
-        # is the failure this dating exists to stop.
-        #
-        # Only when attribution is available. With no run epoch there is nothing
-        # to compare against, and every report is classified exactly as before.
-        if (defined $run_epoch) {
-            my @st = stat "$dir/$file";
-            if (@st && $st[9] < $run_epoch) {
-                warn "[CWF] WARNING: $PROG: $file predates this review run — not counted\n";
-                next;
-            }
-        }
-        $found{$who} = 1;
-        # O_NOFOLLOW, not `-l` then open: an lstat followed by an open is
-        # check-then-use, and a same-uid process can swap the file for a symlink
-        # in the gap. The kernel refuses the symlink atomically instead (ELOOP),
-        # and the refusal lands in the same branch as any other read failure —
-        # `error`. A symlinked report is NEVER followed, never read, and never
-        # reported as `no findings`.
-        if (sysopen(my $rfh, "$dir/$file", Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
-            binmode($rfh, ':encoding(UTF-8)');
-            my $in = do { local $/; <$rfh> };
-            close $rfh;
-            print "$who: ", classify_text($in, 1), "\n";   # file mode: last block wins
-        } else {
-            warn "[CWF] WARNING: $PROG: cannot read $dir/$file: $!\n";
-            print "$who: error\n";
-        }
     }
+
+    print "$_->[0]: $_->[1]\n" for @{ $res->{states} };
 
     # RECONCILIATION (Task 239). Every expected reviewer with no report gets an
     # explicit `missing:` line. This is the whole point of --expect: an absent
@@ -498,10 +290,7 @@ if (defined $dir) {
     # Exit code stays 0. This helper's contract is that the LINES are the signal,
     # not the exit code (see the Exit section in the header); a shortfall is a
     # reportable state, not a helper failure.
-    for my $who (@expected) {
-        next if $found{$who};
-        print "missing: $who\n";
-    }
+    print "missing: $_\n" for @{ $res->{missing} };
 
     # CONTEXT DISCLOSURE. The changeset the reviewers were given declares its
     # own anchor, the prior review verdicts it carries, and every exclusion it
@@ -529,13 +318,9 @@ if (defined $dir) {
     # checked about their age. `ledger-absent` and `ledger-unavailable` are
     # narrower and more alarming: the marker was fine, but no reviewer in this
     # round has a launch record. They are separate tokens because they call for
-    # different responses — see ledger_state.
-    if (defined $attr_reason) {
-        print "run-attribution: unavailable ($attr_reason)\n";
-    }
-    else {
-        print "run-attribution: ", ledger_state($run_epoch), "\n";
-    }
+    # different responses — see CWF::SecurityReview::ledger_state.
+    print "run-attribution: $res->{attribution}\n"
+        if defined $res->{attribution};
     exit 0;
 }
 

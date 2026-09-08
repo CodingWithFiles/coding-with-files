@@ -14,7 +14,8 @@ use Carp ();
 use File::Basename ();
 use POSIX ();
 
-our @EXPORT_OK = qw(capture_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry);
+our @EXPORT_OK = qw(capture_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
+                    @REVIEW_FAMILIES);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -699,6 +700,79 @@ my $RUN_ID_RE = qr/\A([0-9]+)-[0-9]+-[0-9a-f]{8}\z/aa;
 # entry.
 my $AGENT_ID_RE = qr/\A[A-Za-z0-9_.-]{1,128}\z/aa;
 
+# The reviewed-bytes identity carried by a marker: a full 40-hex object name.
+# Full width, not the 12 the run key uses — the marker is the record of WHAT was
+# reviewed, and a truncated identity there could not be checked against anything.
+#
+# EXPORTED, beside $RUN_KEY_RE and for the same reason: the two callers that
+# supply `rev` need to know what a well-formed one is, and a validator private to
+# this file while its producers spell the literal out again is precisely the
+# drift the run-key comment below condemns.
+our $REV_RE = qr/\A[0-9a-f]{40}\z/aa;
+
+# A run key: `<rev12>-<epoch>`, the name of a preserved round's directory.
+#
+# The composer and the recogniser live in one file DELIBERATELY. This pattern
+# spent Tasks 269-273 private to plan-round-resolve, which was tolerable while
+# that script was the only thing that read a key and nothing composed one. Both
+# halves now have two callers each (the preserve helper writes, the closure gate
+# and the resolver read), and a producer in a library with its validator private
+# to a script is the drift that a "must not change" constraint cannot prevent.
+#
+# The trailing `-[0-9]+` is required of a composed key and optional to the
+# recogniser: keys written before Task 274 are a bare rev12, and refusing them
+# would make every previous round unresolvable.
+# The two review families, in one place. Both the path composer below and the
+# closure gate's scoping pattern enumerate them; a second copy of a two-element
+# enum is still a second copy, and this one names directories.
+our @REVIEW_FAMILIES = qw(changeset plan);
+
+# Split into an UNANCHORED atom and the anchored recogniser built from it, so a
+# third reader that must match the key mid-path — the closure gate's scoping
+# pattern in CWF::TaskState — interpolates this definition instead of respelling
+# it. `\A…\z` cannot be interpolated mid-pattern, and that constraint was quietly
+# turning "one home for the grammar" back into three.
+our $RUN_KEY_ATOM = qr/[0-9a-f]{12}(?:-[0-9]+)?/aa;
+our $RUN_KEY_RE   = qr/\A$RUN_KEY_ATOM\z/aa;
+
+# The one place the PRESERVED report's path is spelled — the destination twin of
+# review_report_path, which spells the scratch-side source.
+#
+# One definition because there are two parties: review-report-preserve writes
+# these paths and plan-round-resolve reads them back, and two independent
+# compositions of one layout is the drift $RUN_KEY_RE was relocated to prevent.
+# The closure gate's scoping pattern is a third reader, and it is deliberately a
+# pattern rather than a call — it judges a path someone else wrote.
+#
+# $family is 'changeset' or 'plan'; $phase is the workflow step or plan type.
+# Returns undef rather than forming a path from an unvalidated component, so a
+# caller that forgets to validate cannot write outside the task directory.
+sub preserved_report_path {
+    my ($task_dir, $family, $phase, $key, $lens) = @_;
+    return undef unless defined $task_dir && length $task_dir;
+    return undef unless defined $family && grep { $_ eq $family } @REVIEW_FAMILIES;
+    return undef unless defined $phase && $phase =~ /\A[a-z-]+\z/a;
+    return undef unless defined $key && $key =~ $RUN_KEY_RE;
+    return undef unless is_changeset_reviewer($lens);
+    return "$task_dir/$family-reviews/$phase/$key/$lens.md";
+}
+
+# Compose a run key from a marker's rev and epoch.
+# Returns: ($key, undef) / (undef, $reason), $reason ∈ {bad_rev, bad_epoch}.
+sub run_key {
+    my ($rev, $epoch) = @_;
+    return wantarray ? (undef, 'bad_rev') : undef
+        unless defined $rev && !ref $rev && $rev =~ $REV_RE;
+    return wantarray ? (undef, 'bad_epoch') : undef
+        unless defined $epoch && !ref $epoch && $epoch =~ /\A[0-9]+\z/aa;
+    my $key = substr($rev, 0, 12) . "-$epoch";
+    # Assert against the recogniser rather than trusting the composition: the two
+    # being in one file is what makes this cheap, and it is the whole reason for
+    # moving them here.
+    return wantarray ? (undef, 'bad_rev') : undef unless $key =~ $RUN_KEY_RE;
+    return wantarray ? ($key, undef) : $key;
+}
+
 # The scratch base/parent triad (Task 229), factored so the creating and the
 # non-creating callers share one ordering rather than two copies of it. The base
 # level MUST be checked before the parent is created or read: $SCRATCH_BASE
@@ -775,13 +849,17 @@ sub run_marker_family_for_phase {
 # parser, so the two cannot drift.
 # Returns: ($text, undef) / (undef, $reason).
 sub run_marker_text {
-    my ($task, $phase, $run) = @_;
+    my ($task, $phase, $run, $rev) = @_;
     my $bad;
     $bad = 'bad_task'  unless defined $task  && $task  =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
     $bad = 'bad_phase' unless $bad || (defined $phase && $phase =~ /\A[a-z-]+\z/aa);
     $bad = 'bad_run'   unless $bad || (defined $run && $run =~ $RUN_ID_RE);
+    # `rev` is optional to WRITE — a caller with no revision to record omits the
+    # line rather than writing a placeholder — but a supplied one is validated.
+    $bad = 'bad_rev'   unless $bad || !defined $rev || (!ref $rev && $rev =~ $REV_RE);
     return wantarray ? (undef, $bad) : undef if $bad;
     my $text = "task=$task\nphase=$phase\nrun=$run\n";
+    $text .= "rev=$rev\n" if defined $rev;
     return wantarray ? ($text, undef) : $text;
 }
 
@@ -825,6 +903,16 @@ sub parse_run_marker {
     return wantarray ? (undef, 'malformed') : undef
         unless $kv{run} =~ $RUN_ID_RE;
     my %out = (task => $kv{task}, phase => $kv{phase}, run => $kv{run}, epoch => $1 + 0);
+    # `rev` is OPTIONAL TO READERS and validated when present. Optional because a
+    # marker written before Task 274 carries no `rev` and must still parse — the
+    # missing field becomes a `no-rev` refusal at the one place that needs it, not
+    # a parse failure everywhere. Validated because it names a directory that gets
+    # committed.
+    if (exists $kv{rev}) {
+        return wantarray ? (undef, 'malformed') : undef
+            unless $kv{rev} =~ $REV_RE;
+        $out{rev} = $kv{rev};
+    }
     return wantarray ? (\%out, undef) : \%out;
 }
 
@@ -863,7 +951,7 @@ sub read_run_marker {
         my $text = do { local $/; <$fh> };
         close $fh;
         return wantarray ? (undef, 'unreadable') : undef unless defined $text;
-        return _finish_marker($spec, $text, $opt{now});
+        return _finish_marker($spec, $text, $opt{now}, $opt{ttl});
     }
 }
 
@@ -871,7 +959,7 @@ sub read_run_marker {
 # above has a single exit. Same return shape; wantarray is the CALLER's here,
 # which is what makes that legal.
 sub _finish_marker {
-    my ($spec, $text, $now_opt) = @_;
+    my ($spec, $text, $now_opt, $ttl_opt) = @_;
     my ($info, $err) = parse_run_marker($text);
     return wantarray ? (undef, $err) : undef unless $info;
     return wantarray ? (undef, 'foreign_phase') : undef
@@ -881,8 +969,16 @@ sub _finish_marker {
     # entirely, which is the one thing this field exists to prevent.
     my $now = defined $now_opt ? $now_opt : time;
     my $age = $now - $info->{epoch};
+    # `ttl => 'exempt'` WAIVES THE UPPER BOUND ONLY. The preserve helper runs
+    # after the reviewers it is preserving, so a slow round can legitimately put
+    # it past the lifetime — expiry there would lose the round's evidence. The
+    # `$age < 0` half stands under exemption, for the reason two lines up: this
+    # epoch becomes a committed directory name, and waiving both halves would
+    # make a planted far-future marker name a directory of the attacker's
+    # choosing with no bound at all.
+    my $exempt = defined $ttl_opt && $ttl_opt eq 'exempt';
     return wantarray ? (undef, 'expired') : undef
-        if $age > RUN_MARKER_TTL || $age < 0;
+        if ($age > RUN_MARKER_TTL && !$exempt) || $age < 0;
     return wantarray ? ($info, undef) : $info;
 }
 
@@ -1205,18 +1301,33 @@ Parses run-marker text. Grammar only — no family membership, no lifetime.
 Returns C<(\%fields, undef)> or C<(undef, $reason)>, where C<$reason> is
 C<malformed> or C<legacy> (a pre-Task-273 marker with no C<run=> field, which is
 a migration rather than corruption and is reported as such). C<%fields> carries
-C<task>, C<phase>, C<run> and C<epoch>.
+C<task>, C<phase>, C<run> and C<epoch>, and C<rev> when the marker records one.
+
+C<rev> — the 40-hex identity of the bytes under review — is optional to readers
+so a marker written before Task 274 still parses, and validated when present.
 
 A repeated key is C<malformed> rather than last-wins; an unrecognised key is
 ignored, so an older reader still works against a marker a newer writer
 extended.
+
+=head2 run_key($rev, $epoch)
+
+Composes a preserved round's directory name, C<< <rev12>-<epoch> >>. Returns
+C<($key, undef)> or C<(undef, $reason)>, C<$reason> one of C<bad_rev>,
+C<bad_epoch>.
+
+The recogniser C<$RUN_KEY_RE> is exported alongside it and admits a bare
+C<< <rev12> >> as well, because keys recorded before Task 274 have no epoch
+suffix. Composer and recogniser are in one file on purpose; see the comment at
+their definition.
 
 =head2 read_run_marker($family, %opt)
 
 Reads and fully validates C<$family>'s marker: grammar, membership of that
 family's admitted phase set, and the C<RUN_MARKER_TTL> lifetime (two-sided — a
 future-dated epoch is C<expired>, not extra-fresh). C<%opt> takes C<now> to
-make the lifetime testable without sleeping.
+make the lifetime testable without sleeping, and C<< ttl => 'exempt' >> to waive
+the lifetime's B<upper> bound only — the future-dated refusal always stands.
 
 Returns C<(\%info, undef)> or C<(undef, $reason)>, C<$reason> one of
 C<unknown_family>, C<not_a_repo>, C<absent>, C<symlink_parent>, C<mkdir_failed>,

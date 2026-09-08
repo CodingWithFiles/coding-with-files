@@ -267,6 +267,7 @@ sub read_file_raw {
 #   task        => the task number            (required)
 #   phase       => the workflow step / plan type (required)
 #   scratch     => the per-task scratch leaf  (required)
+#   rev         => 40-hex identity of the bytes under review (optional)
 #   extra_sweep => arrayref of extra leaf basenames to remove
 #   now         => override for the run epoch (tests)
 #
@@ -330,7 +331,13 @@ sub begin_review_run {
     return (undef, "scratch parent unavailable ($merr)") unless defined $marker;
 
     my $run = CWF::Common::mint_run_id();
-    my ($text, $terr) = CWF::Common::run_marker_text($args{task}, $args{phase}, $run);
+    # `rev` is passed through, never re-derived. Each caller knows what its own
+    # reviewers were handed — a git anchor sha for the changeset family, a
+    # hash-object name for the plan family — and re-deriving it downstream at
+    # preserve time would date the report against bytes nobody reviewed. Absent
+    # is not an error here; it becomes a `no-rev` refusal at preserve time.
+    my ($text, $terr) =
+        CWF::Common::run_marker_text($args{task}, $args{phase}, $run, $args{rev});
     return (undef, "cannot form run marker ($terr)") unless defined $text;
 
     # atomic_write_text, not a hand-rolled sysopen: its same-dir temp + rename

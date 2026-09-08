@@ -432,6 +432,35 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
            'the changeset artefact itself is not a report and is untouched');
     }
 
+    # -- `rev` is recorded when supplied, and absent is not an error (Task 274)
+    # The identity of the bytes under review is PASSED IN by the caller that
+    # knows it, never re-derived downstream: re-deriving at preserve time would
+    # date the report against bytes nobody reviewed.
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        my $rev = 'c' x 40;
+        my ($run, $err) = begin_review_run(
+            family => 'changeset', task => '274',
+            phase => 'implementation-exec', scratch => $leaf, rev => $rev);
+        ok(defined $run, 'boundary succeeded with a rev') or diag($err);
+        my ($info, $merr) = CWF::Common::read_run_marker('changeset');
+        is($info && $info->{rev}, $rev, 'the marker carries it') or diag($merr);
+    }
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        # Absent `rev` is NOT a write-time error. It becomes a `no-rev` refusal
+        # at preserve time, where it is actionable; failing the run boundary over
+        # it would take down a MAP for a field the MAP does not use.
+        my ($run, $err) = begin_review_run(
+            family => 'changeset', task => '274',
+            phase => 'implementation-exec', scratch => $leaf);
+        ok(defined $run, 'and succeeds without one') or diag($err);
+        my ($info) = CWF::Common::read_run_marker('changeset');
+        ok($info && !exists $info->{rev}, 'writing no rev line at all');
+    }
+
     # -- a planted symlink at a report path is LEFT, not quietly removed ------
     # `unlink` never follows a symlink, so the target was never at risk and
     # asserting its survival would prove nothing — an earlier draft of this test

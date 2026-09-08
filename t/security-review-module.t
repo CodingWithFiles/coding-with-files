@@ -54,4 +54,62 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
        'TC-M3: missing classifier -> undef (not a token)');
 }
 
+# ---------------------------------------------------------------------------
+# classify_dir — the discovery enumeration (Task 274)
+#
+# It moved here from the security-review-classify script body when
+# review-report-preserve became a second consumer. `t/security-review-classify.t`
+# asserts the SCRIPT's output is unchanged; these assert the module boundary the
+# other caller uses, which that test cannot see.
+# ---------------------------------------------------------------------------
+{
+    use File::Temp qw(tempdir);
+    use CWF::SecurityReview qw(classify_dir);
+
+    my $P = 'implementation-exec';
+    my $d = tempdir(CLEANUP => 1) . '/task-274';
+    mkdir $d or die "mkdir $d: $!";
+    my $put = sub {
+        my ($name, $body) = @_;
+        open my $f, '>:raw', "$d/$name" or die "open $name: $!";
+        print $f $body;
+        close $f;
+    };
+    $put->("security-review-output-$P.out",     "```cwf-review\nstate: findings\n```\n");
+    $put->("improvements-review-output-$P.out", "```cwf-review\nstate: no findings\n```\n");
+    $put->("robustness-review-output-$P.out",   "no verdict block here\n");
+    $put->("not-a-report.out",                  "ignored\n");
+
+    # A caller-supplied epoch OLDER than every file: nothing is demoted.
+    my $res = classify_dir($d, $P, ['security', 'improvements', 'robustness', 'misalignment'],
+                           run_epoch => 1, prog => 'test');
+    my %st = map { $_->[0] => $_->[1] } @{ $res->{states} };
+    is($st{security},     'findings',    'classify_dir: a findings report');
+    is($st{improvements}, 'no findings', 'classify_dir: a clean report');
+    is($st{robustness},   'error',       'classify_dir: no valid block is error, never silence');
+    is_deeply($res->{missing}, ['misalignment'],
+              'classify_dir: an expected reviewer with no file is missing, in --expect order');
+    is_deeply([map { $_->[0] } @{ $res->{states} }],
+              ['improvements', 'robustness', 'security'],
+              'classify_dir: states come back in sorted FILENAME order');
+    is($res->{attribution}, undef,
+       'a caller that supplied its own epoch gets no attribution line invented for it');
+
+    # THE AGE DEMOTION. A report older than the run did not come from it — it
+    # survived the sweep, or the marker rotated under it. It must be `missing`,
+    # not classified: classifying it would report a previous round's verdict as
+    # though it were current.
+    my $future = time + 3600;
+    my $demoted = classify_dir($d, $P, ['security'], run_epoch => $future, prog => 'test');
+    is(scalar @{ $demoted->{states} }, 0, 'a report predating the run is not classified');
+    is_deeply($demoted->{missing}, ['security'], 'it is reported missing instead');
+
+    # An unreadable directory is a STATE, not an exception: it is the one input
+    # where nothing at all could be read, so it is where silence is most
+    # dangerous.
+    my $gone = classify_dir("$d/nope", $P, ['security'], run_epoch => 1, prog => 'test');
+    ok($gone->{unreadable_dir}, 'an unreadable dir is flagged');
+    is_deeply($gone->{missing}, ['security'], 'and every expected reviewer is missing');
+}
+
 done_testing();

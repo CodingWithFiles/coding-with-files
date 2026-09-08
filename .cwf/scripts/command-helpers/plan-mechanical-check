@@ -48,7 +48,7 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
-                   standing_requirements_path md_section);
+                   standing_requirements_path md_section $REV_RE);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::ArtefactHelpers qw(atomic_write_text begin_review_run);
 use CWF::MarkdownParser qw(extract_path_tokens);
@@ -176,11 +176,27 @@ eval { atomic_write_text($out, Encode::encode('UTF-8', render(\@findings)), mode
 # near-identical, and the sweep is still deliberately NARROW: only
 # `<reviewer>-review-output-<type>.out` for this exact plan type.
 {
+    # The identity of the bytes the plan reviewers are about to read. The plan
+    # file is routinely UNCOMMITTED at this point — the round reviews a working
+    # copy — so the identity has to be `hash-object` over the file itself, not a
+    # commit sha. Recorded here so review-report-preserve names the round's
+    # directory after what was actually reviewed rather than re-deriving it from
+    # a file that may have been edited in between.
+    my $rev;
+    if (-f $plan_file) {
+        my $out = capture_git({ stderr => 'discard' }, 'hash-object', '--', $plan_file);
+        chomp $out if defined $out;
+        # $REV_RE imported, not respelled — one definition of what a
+        # reviewed-bytes identity is, in the file that also composes the run key
+        # from it.
+        $rev = $out if defined $out && $out =~ $REV_RE;
+    }
     my ($run, $err) = begin_review_run(
         family  => 'plan',
         task    => $resolved_num,
         phase   => $opt{plan_type},
         scratch => $scratch,
+        (defined $rev ? (rev => $rev) : ()),
     );
     if (defined $err) {
         warn "$PROG: run boundary failed: $err\n";
