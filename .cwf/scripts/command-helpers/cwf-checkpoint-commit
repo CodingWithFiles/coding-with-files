@@ -147,7 +147,17 @@ sub record_review_anchor {
     #
     # Term 1 — the anchor is write-once per successor. Fails wide: a recorded
     # value is always older than the one being offered.
-    if (defined anchor_get($next)) {
+    # List context: a cut-short Task Reference is not "no anchor", and reading it
+    # as one would write a second anchor the reader cannot see. The write is
+    # refused independently by anchor_set; naming the class here is what tells it
+    # apart from a quiet no-anchor.
+    my ($recorded, $cut) = anchor_get($next);
+    if (defined $cut) {
+        warn "$PROG: $next: $cut; no review anchor recorded, so the next window"
+           . " stays wide\n";
+        return;
+    }
+    if (defined $recorded) {
         warn "$PROG: $next already records a review anchor; leaving it\n";
         return;
     }
@@ -215,7 +225,15 @@ sub record_review_anchor {
     else {
         # Not complete: carry this phase's own inherited anchor forward unchanged,
         # so the next window still reaches back past the unreviewed content.
-        $sha = anchor_get($wf_file);
+        my $cut;
+        ($sha, $cut) = anchor_get($wf_file);
+        if (defined $cut) {
+            # Never the inherited-nothing branch below: that would carry a
+            # baseline window forward from a file whose anchor is still there.
+            warn "$PROG: $phase: $cut; its anchor cannot be inherited, and $next"
+               . " is not anchored\n";
+            return;
+        }
         unless (defined $sha) {
             warn "$PROG: $phase is not review-complete and has no anchor to inherit; "
                . "$next keeps the baseline window\n";

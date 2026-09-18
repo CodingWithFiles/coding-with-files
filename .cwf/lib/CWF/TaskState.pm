@@ -6,10 +6,12 @@ use utf8;
 use Exporter 'import';
 use Carp qw(carp croak);
 use File::Basename;
-use CWF::WorkflowFiles qw(load_config config_file_present);
+use File::Spec;
+use CWF::WorkflowFiles qw(load_config config_file_present phase_letter_of);
 use Digest::SHA qw(sha256_hex);
 use CWF::TaskLayout ();
-use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map);
+use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
+                           headings heading_extent section_bounds);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use Encode qw(decode encode FB_CROAK LEAVE_SRC);
 
@@ -33,6 +35,9 @@ our @EXPORT_OK = qw(
     closure_refusal_explain
     off_record_evidence_get
     off_record_evidence_set
+    code_review_disposition_set
+    code_review_disposition_clear
+    code_review_disposition_get
     ROUND_COMPLETE
     ROUND_EVIDENCE_FREE
     ROUND_PARTIAL
@@ -41,8 +46,11 @@ our @EXPORT_OK = qw(
     REFUSAL_EVIDENCE_FREE
     REFUSAL_UNDECIDABLE_FENCE
     REFUSAL_UNDECIDABLE_ROSTER
+    REFUSAL_UNDECIDABLE_HEADING
     REFUSAL_MARKER_UNUSABLE
     REFUSAL_CONFIGURED_STATE
+    REFUSAL_CODE_REVIEW_HALTED
+    REFUSAL_DISPOSITION_UNVERIFIED
 );
 
 our $VERSION = '1.0.0';
@@ -66,11 +74,28 @@ use constant {
 };
 
 use constant {
-    REFUSAL_EVIDENCE_FREE      => 'evidence-free',
-    REFUSAL_UNDECIDABLE_FENCE  => 'undecidable-fence',
-    REFUSAL_UNDECIDABLE_ROSTER => 'undecidable-roster',
-    REFUSAL_MARKER_UNUSABLE    => 'marker-unusable',
-    REFUSAL_CONFIGURED_STATE   => 'configured-state',
+    REFUSAL_EVIDENCE_FREE       => 'evidence-free',
+    REFUSAL_UNDECIDABLE_FENCE   => 'undecidable-fence',
+    REFUSAL_UNDECIDABLE_ROSTER  => 'undecidable-roster',
+    # A heading inside the review record (an orphaned State, or a `# x` ending
+    # a block early). Its own class because the roster message would send the
+    # operator after a line that may be fine; the detail names the line that is not.
+    REFUSAL_UNDECIDABLE_HEADING => 'undecidable-heading',
+    REFUSAL_MARKER_UNUSABLE     => 'marker-unusable',
+    REFUSAL_CONFIGURED_STATE    => 'configured-state',
+    # An over-cap halt. Technically an evidence-free round — no reviewer ran, so
+    # no lens carries a terminal state — but it gets its own class because the
+    # evidence-free REMEDY is wrong for it in both halves: there is no round to
+    # re-run (it was never launched), and an off-record evidence marker does not
+    # clear it (the marker is for a round that happened off the record; this is
+    # a round that did not happen). A refusal whose advice cannot be followed
+    # teaches the reader to ignore refusals.
+    REFUSAL_CODE_REVIEW_HALTED => 'code-review-halted',
+    # A disposition record that does not verify: edited after it was written,
+    # or not written for this file. Its own class because its remedy is its
+    # own — re-halt over it — and the halt's four routes would each act on a
+    # record nothing can trust.
+    REFUSAL_DISPOSITION_UNVERIFIED => 'disposition-unverified',
 };
 
 # The task number from which the exec phases own report preservation.
@@ -563,8 +588,19 @@ sub status_is_terminal {
 
 =head2 anchor_get($file_path)
 
+    my ($sha, $why) = anchor_get($file_path);   # list context
+    my $sha         = anchor_get($file_path);   # scalar: croaks when $why is set
+
 Returns the C<**Review Anchor**: E<lt>shaE<gt>> value recorded in C<$file_path>'s
 C<## Task Reference> section, or C<undef> when there is none.
+
+C<$why> is C<undef>, or the class C<< <cut-short Task Reference> >> when a heading
+inserted inside the section, or a fence left open in or before it, stops the section
+reaching lines that are still in the file. The sha is then C<undef> and must not be
+read as "no anchor": that answer widens the next changeset to the task baseline, and
+a writer acting on it adds a second anchor. B<Scalar context croaks> in that case,
+with the class and the path and no line content, so a caller that cannot carry
+C<$why> cannot mistake it for absence either.
 
 The anchor is the commit a reviewer's changeset diffs B<from>: the checkpoint that
 ended the previous wf phase. It is recorded in the file of the phase it applies to,
@@ -591,7 +627,7 @@ why that field is parsed by three separate inline regexes today.
 # parts than the six lines of open/print/close it would save. The Rule of Three
 # is answered here: two writers of the SAME line shape share one; the third
 # writer of a DIFFERENT shape is not a third instance of the same thing.
-my $REF_SECTION_RE = qr/^## Task Reference\s*$/i;
+my $REF_SECTION_RE = $CWF::WorkflowFiles::TASK_REFERENCE_RE;
 my $ANCHOR_KEY_RE  = qr/^- \*\*Review Anchor\*\*:\s*([0-9a-f]{40})\s*$/;
 my $ROSTER_KEY_RE  = qr/^- \*\*Reviewers launched\*\*:\s*([a-z][a-z-]*(?:,[a-z][a-z-]*)*)\s*\z/;
 my $ROSTER_LOOSE_RE = qr/^- \*\*Reviewers launched\*\*:/i;
@@ -628,11 +664,24 @@ my %lens_of = map { lc($_) => $_ } @REVIEW_LENSES;
 # empty entry to prove the empty-set guard actually fires.
 our %PHASE_LENS_OVERRIDE = ( g => ['Security', 'Best-Practice'] );
 
+my $ANCHOR_LOOSE_RE = qr/^- \*\*Review Anchor\*\*:/;
+
 sub anchor_get {
     my ($file_path) = @_;
-    my ($line_idx, $value) = find_field_line($file_path, $REF_SECTION_RE, $ANCHOR_KEY_RE);
-    return undef unless defined $line_idx;
-    return $value;
+    my @lines = _read_lines($file_path);
+    my ($sha, $why);
+    my $loc = _task_reference_locate(\@lines, $ANCHOR_LOOSE_RE);
+    if (defined $loc->{cut}) {
+        $why = $loc->{cut};
+    }
+    else {
+        (undef, $sha) = find_field_line_lines(\@lines, $REF_SECTION_RE, $ANCHOR_KEY_RE);
+    }
+    return ($sha, $why) if wantarray;
+    # Scalar (and void) context cannot carry $why, and undef there means "no
+    # anchor" — the answer that widens the next changeset. Refuse instead.
+    croak "anchor_get: $file_path: $why" if defined $why;
+    return $sha;
 }
 
 =head2 anchor_set($file_path, $sha)
@@ -657,7 +706,7 @@ sub anchor_set {
     die "anchor_set: invalid sha\n" unless defined $sha && $sha =~ /\A[0-9a-f]{40}\z/;
 
     return _task_reference_set($file_path, 'Review Anchor', $ANCHOR_KEY_RE,
-                               qr/^- \*\*Review Anchor\*\*:/, $sha);
+                               $ANCHOR_LOOSE_RE, $sha);
 }
 
 =head2 reviewers_launched_get(\@lines)
@@ -665,12 +714,14 @@ sub anchor_set {
 Returns C<(\@canonical_lens_headings, $why)> for the C<**Reviewers launched**>
 line in the already-slurped C<\@lines>. C<$why> is C<undef> when the line is usable
 or absent, and otherwise names a failure B<class> — C<< <empty> >>,
-C<< <unknown reviewer name> >>, C<< <outside Task Reference> >> — never the
-offending text, which is model-written markdown read by an agent.
+C<< <unknown reviewer name> >>, C<< <outside Task Reference> >>,
+C<< <cut-short Task Reference> >> (see C<anchor_get>; it takes priority over
+C<< <outside Task Reference> >>, whose remedy differs) — never the offending text,
+which is model-written markdown read by an agent.
 
 Takes the lines rather than a path, like C<_collect_review_states> and
-C<_has_deferred_code_review>, so the roster and the states are never judged from
-two different reads of the file.
+C<_disposition_state>, so the roster and the states are never judged from two
+different reads of the file.
 
 Returns B<canonical headings>, not the lowercase tokens it validates. The union in
 C<review_complete> is keyed on headings; returning C<security> where the other
@@ -693,7 +744,9 @@ sub reviewers_launched_get {
     # here was the defect: it had no ``` toggle, so a wf file quoting this field
     # in a fenced example — the shape the contract doc prints for agents to copy
     # — read as an out-of-section roster and stalled the phase forever.
-    my ($in_idx, $out_idx) = _task_reference_key_scan($lines, $ROSTER_LOOSE_RE);
+    my $loc = _task_reference_locate($lines, $ROSTER_LOOSE_RE);
+    return ([], $loc->{cut}) if defined $loc->{cut};
+    my ($in_idx, $out_idx) = @$loc{qw(in_idx out_idx)};
 
     unless (defined $in_idx) {
         # A roster line outside the section would otherwise read as ABSENT and
@@ -789,7 +842,8 @@ sub plan_review_states_get {
     return {} unless defined $content && length $content;
 
     my @lines = split /^/, $content;
-    my ($shape, $states) = _collect_review_states(\@lines);
+    my ($shape, $states, $undecidable) = _collect_review_states(\@lines);
+    return {} if defined $undecidable;    # unknown, never a partial map
     return {} unless defined $shape && $shape eq 'plan';
     return $states;
 }
@@ -946,8 +1000,9 @@ lens carrying a C<< **State**: >> line. C<a>, C<e>, C<h>, C<i> and C<j> reach th
 for free, without a phase-set constant to maintain.
 
 =item * C<ROUND_UNDECIDABLE> — the record cannot be read as a round: an empty or
-unreadable file, an unclosed fence, an empty declared lens set, or an unusable
-roster. It B<gates>; a record that cannot be parsed is not a clean one.
+unreadable file, an unclosed fence, a heading inside the review record, an
+empty declared lens set, or an unusable roster. It B<gates>; a record that
+cannot be parsed is not a clean one.
 
 =back
 
@@ -965,13 +1020,21 @@ sub review_round_state {
 =head2 closure_refusal($file_path, $phase_letter)
 
 The gate's answer: C<undef> when C<$phase_letter> may be closed, or one of the
-five C<REFUSAL_*> classes when it may not.
+C<REFUSAL_*> classes when it may not.
+
+B<The order is the correctness argument>: the undecidable floor; then a
+code-review disposition record that does not verify
+(C<REFUSAL_DISPOSITION_UNVERIFIED>); then a verified C<(Halted)> record
+(C<REFUSAL_CODE_REVIEW_HALTED>) B<whatever the round's shape>; then the
+evidence-free floor; then the configured layer. A halt refuses in every round
+because it is the bar itself — it barring only C<ROUND_COMPLETE> let a partial
+round close over code no reviewer saw.
 
 B<Context-sensitive return, deliberately.> In scalar context the class; in list
 context C<($class, \%detail)>, where C<%detail> carries what a message needs and
 a bare class cannot hold — the roster for C<REFUSAL_EVIDENCE_FREE>, the failure
-class for C<REFUSAL_MARKER_UNUSABLE>, the lens and token for
-C<REFUSAL_CONFIGURED_STATE>. Both enforcement points take the list form; the
+class for C<REFUSAL_MARKER_UNUSABLE> and C<REFUSAL_DISPOSITION_UNVERIFIED>, the
+lens and token for C<REFUSAL_CONFIGURED_STATE>. Both enforcement points take the list form; the
 scalar form exists so a caller that only asks "may this close?" reads as one.
 Note the consequence a dual-context return always has: C<my $c = closure_refusal(…)>
 and C<my ($c) = closure_refusal(…)> agree, but C<return closure_refusal(…)> from
@@ -1017,7 +1080,8 @@ would put that strictness back within reach of the thing it was set to constrain
 sub closure_refusal {
     my ($file_path, $phase_letter) = @_;
 
-    my ($round, $lines, $states) = _judge_round($file_path, undef, $phase_letter);
+    my ($round, $lines, $states, $disposition, $undecidable) =
+        _judge_round($file_path, undef, $phase_letter);
 
     # --- The floor -------------------------------------------------------
     if ($round eq ROUND_UNDECIDABLE) {
@@ -1025,12 +1089,27 @@ sub closure_refusal {
         # the file to tell them apart would let the two answers disagree.
         return _refusal(REFUSAL_UNDECIDABLE_FENCE)
             if @$lines && (fence_map($lines))[1];
+        # Script-built ("orphan-state at line N"), never file text, so safe to echo.
+        return _refusal(REFUSAL_UNDECIDABLE_HEADING, {at => $undecidable})
+            if defined $undecidable;
         # Everything else undecidable — an empty or unreadable file, an empty
         # declared lens set, an unusable roster — lands here. The message says
         # so rather than naming only the roster, which would send an operator
         # looking for a line that may not exist.
         return _refusal(REFUSAL_UNDECIDABLE_ROSTER);
     }
+
+    # Nothing below may act on what an unverified record says, so it refuses
+    # before its kind is consulted. An unverified `(Halted)` refuses here too;
+    # only the diagnosis differs.
+    return _refusal(REFUSAL_DISPOSITION_UNVERIFIED, {class => $disposition->{why}})
+        if $disposition && !$disposition->{verified};
+
+    # THE HALT REFUSES IN EVERY ROUND SHAPE. It used to be answered only inside
+    # the evidence-free arm, so a halt beside earlier terminal lens sections read
+    # PARTIAL and closed.
+    return _refusal(REFUSAL_CODE_REVIEW_HALTED)
+        if $disposition && $disposition->{kind} eq 'halted';
 
     if ($round eq ROUND_EVIDENCE_FREE) {
         my ($roster) = reviewers_launched_get($lines);    # same lines, no second read
@@ -1050,16 +1129,21 @@ sub closure_refusal {
     my $listed = _refuse_on_states();
     return _refusal(undef) unless @$listed;
 
-    # `deferred` is never a lens state: both exec SKILLs write it under
-    # `## Changeset Review — Code (Deferred)`, a heading that does not end in
-    # " Review" and so is never collected as one. Without this clause the token
-    # is dead and the over-cap case — the one an operator configuring it means —
-    # still closes.
-    if (grep { $_ eq 'deferred' } @$listed) {
+    # `deferred` and `waived` are never lens states: the over-cap disposition is
+    # written under `## Changeset Review — Code (<Kind>)`, a heading that does
+    # not end in " Review" and so is never collected as a lens. Without these
+    # clauses the tokens are dead and the over-cap case — the one an operator
+    # configuring them means — still closes.
+    #
+    # Each reads the VERIFIED record's kind, never a heading scan: an unverified
+    # record has already refused above, and a halt has too, so neither token can
+    # be asked about one.
+    my $kind = $disposition ? $disposition->{kind} : '';
+    for my $token (qw(deferred waived)) {
+        next unless $kind eq $token && grep { $_ eq $token } @$listed;
         return _refusal(REFUSAL_CONFIGURED_STATE,
-                        {token => 'deferred',
-                         where => '## Changeset Review — Code (Deferred)'})
-            if _has_deferred_code_review($lines);
+                        {token => $token,
+                         where => '## Changeset Review — Code (' . ucfirst($token) . ')'});
     }
 
     # The domain is the recorded states of the union denominator — NEVER the
@@ -1124,11 +1208,83 @@ sub closure_refusal_explain {
                  . " empty or unreadable,\n  or its **Reviewers launched** line is"
                  . " unusable). Fix the file, then re-run.\n";
         },
+        REFUSAL_UNDECIDABLE_HEADING() => sub {
+            my $at = $detail->{at} // '<unknown>';
+            return "the review round cannot be judged (undecidable-heading: $at).\n"
+                 . "  A heading inside the review record makes it unreadable as a"
+                 . " round.\n  Fix the file, then re-run.\n";
+        },
         REFUSAL_MARKER_UNUSABLE() => sub {
             my $why = $detail->{class} // '<unusable>';
             return "an off-record evidence marker is present but unusable ($why).\n"
                  . "  It is not being read as an exemption. A marker is bound to the file as\n"
                  . "  it stood when it was recorded, so any later edit invalidates it.\n";
+        },
+        # ADDRESSED TO A HUMAN, THROUGH AN AGENT. The reader of this message is
+        # almost always a model, and the one thing it must not do is find a way
+        # onward — so the message says plainly that going on is not available to
+        # it, names the four things that ARE, and does not offer a diagnostic to
+        # go and investigate. There is nothing wrong to find: the round did not
+        # happen because the changeset was too large to review, which is a
+        # decision, not a fault.
+        REFUSAL_CODE_REVIEW_HALTED() => sub {
+            return "code review is HALTED — a human needs to step in and take"
+                 . " over here.\n"
+                 . "  The changeset exceeded the review cap, so NO reviewer saw"
+                 . " the code. This is\n"
+                 . "  not a fault to diagnose and not a step to work around:"
+                 . " the review process has\n"
+                 . "  reached a point where a person has to decide what happens"
+                 . " next.\n"
+                 . "  Do NOT hand-roll a commit, re-run reviewers by hand, raise"
+                 . " the cap, or judge\n"
+                 . "  the code yourself. Put these four routes to the owner and"
+                 . " wait:\n"
+                 . "    review  — split the changeset and review the code for"
+                 . " real, then --clear\n"
+                 . "    waive   — accept the risk, with a stated reason"
+                 . " (the anchor advances)\n"
+                 . "    defer   — review it later in a smaller changeset"
+                 . " (the anchor is held)\n"
+                 . "    discuss — none of the above fits; the halt stands\n"
+                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                 . " --help\n"
+                 . "  An off-record evidence marker does NOT clear this: it is for"
+                 . " a round that\n"
+                 . "  happened off the record, and this is a round that did not"
+                 . " happen.\n";
+        },
+        # The class is from a closed set and is safe to echo; the record's text
+        # is not, and is never read here.
+        #
+        # THE REMEDY IS PER CLASS, because two classes refuse the re-halt this
+        # message would otherwise prescribe for them: the writers refuse a
+        # duplicated section, and they refuse a path with no identity. "A
+        # refusal whose advice cannot be followed teaches the reader to ignore
+        # refusals" — the argument the halt's own class was given for.
+        REFUSAL_DISPOSITION_UNVERIFIED() => sub {
+            my $why = $detail->{class} // '<unverified>';
+            my $remedy =
+                  $why eq '<duplicated>'
+                ? "  Two disposition sections in one file cannot be superseded:"
+                . " remove the extra\n  section by hand, then re-halt.\n"
+                : $why eq '<no identity>'
+                ? "  This record's own path yields no task number and phase letter, so no"
+                . " record\n  written here could verify and every writer refuses it."
+                . " Remove the section by\n  hand, and move the file into a"
+                . " <num>-<type>-<slug> task directory before recording\n"
+                . "  a disposition against it.\n"
+                : "  Record a fresh halt over it, which keeps it as unverified history,"
+                . " then put\n  the routes to the owner:\n"
+                . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                . " --halt --file=…\n";
+            return "the code-review disposition record does not verify ($why).\n"
+                 . "  It was edited after it was recorded, or it was not written for"
+                 . " this file — the\n"
+                 . "  two cannot be told apart. It is not being read as a disposition"
+                 . " at all.\n"
+                 . $remedy
+                 . "  An off-record evidence marker does NOT clear this refusal.\n";
         },
         REFUSAL_CONFIGURED_STATE() => sub {
             my $where = $detail->{where} // 'a review record';
@@ -1150,7 +1306,8 @@ sub closure_refusal_explain {
 Returns C<($value, $why)> for the C<< **Off-record evidence** >> line in the
 already-slurped C<\@lines>, exactly as C<reviewers_launched_get> does for the
 roster — one fence-aware scan, and C<$why> naming a failure B<class>
-(C<< <outside Task Reference> >>, C<< <empty> >>, C<< <malformed> >>), never the
+(C<< <outside Task Reference> >>, C<< <empty> >>, C<< <malformed> >>,
+C<< <cut-short Task Reference> >>), never the
 offending text, which is model-written markdown read by an agent.
 
 An absent marker returns a bare C<return>, so C<my ($v, $w) = ...> binds both to
@@ -1167,7 +1324,9 @@ marker (C<$why> undef) as absent and a malformed one as present. A comment sayin
 sub off_record_evidence_get {
     my ($lines) = @_;
 
-    my ($in_idx, $out_idx) = _task_reference_key_scan($lines, $MARKER_LOOSE_RE);
+    my $loc = _task_reference_locate($lines, $MARKER_LOOSE_RE);
+    return _marker(undef, $loc->{cut}) if defined $loc->{cut};
+    my ($in_idx, $out_idx) = @$loc{qw(in_idx out_idx)};
 
     unless (defined $in_idx) {
         return unless defined $out_idx;
@@ -1231,18 +1390,7 @@ read-side check, because the injected line is not the marker line.
 sub off_record_evidence_set {
     my ($file_path, $reason) = @_;
 
-    croak 'off_record_evidence_set: reason is required'
-        unless defined $reason;
-    # One anchored class covers the line-forging case (\n, \r), the ANSI-escape
-    # variants (\e) and the Unicode line/paragraph separators in one stroke.
-    croak 'off_record_evidence_set: reason contains a control character'
-        if $reason =~ /[\x00-\x1f\x7f\x{2028}\x{2029}]/;
-    croak 'off_record_evidence_set: reason may not look like a Task Reference key'
-        if $reason =~ /\A- \*\*/;
-    croak 'off_record_evidence_set: reason must not be blank'
-        unless $reason =~ /\S/;
-    croak 'off_record_evidence_set: reason exceeds 200 characters'
-        if length($reason) > 200;
+    _validate_reason($reason, 'off_record_evidence_set');
 
     my ($lines) = _read_normalised_for_write($file_path);
     my $digest = _marker_digest($lines);
@@ -1251,9 +1399,844 @@ sub off_record_evidence_set {
                                $MARKER_LOOSE_RE, "$digest $reason");
 }
 
+=head2 The code-review disposition record
+
+C<code_review_disposition_set($file_path, %args)> writes the
+C<< ## Changeset Review — Code (Halted|Waived|Deferred) >> section that records
+what happened to a changeset whose code portion was too large to review;
+C<code_review_disposition_clear($file_path, %args)> discharges the bar when the
+code was in fact reviewed, rewriting the section as C<(Reviewed)>.
+
+B<Named arguments, not positional.> C<kind> is always required; C<window> is
+required for the two routes and optional for C<halted>; C<reason> is required
+for C<waived> and C<deferred>, B<refused> for C<halted>, and optional for
+C<clear>. A conditionally-absent positional would be an C<undef> placeholder at
+the most frequent call site, whose meaning is recoverable only by counting
+commas.
+
+B<There is no C<phase> argument, deliberately.> The phase letter has exactly one
+authority — C<phase_letter_of> over the file's own basename — and it is the same
+one the digest identity and C<code_review_disposition_get> already use. An
+argument carrying a second copy was required and validated here for one release
+and then never read, so it could disagree with the path and nothing noticed;
+what it cost was the illusion of a check. Callers that want to assert which
+phase they are writing into assert it about C<$file_path>, which is the value
+that decides.
+
+B<Refusals carry a structured kind, never a prose string.> The caller owes five
+distinct exit codes and cannot get them by matching on wording that may change.
+Every refusal C<die>s a C<CWF::TaskState::Refusal> whose C<kind> is one of:
+
+=over 4
+
+=item C<usage>
+
+The call was wrong: an unknown kind, a malformed window, a window naming a phase
+other than the file's own, a missing or rejected reason, a reason supplied for a
+halt, or a path from which no record identity can be derived.
+
+=item C<transition>
+
+The call was well-formed but a disposition of a kind that may not be replaced by
+this one is already recorded. Nothing is written and nothing is wrong.
+
+=item C<io>
+
+The write did not happen and the record is unchanged: an unreadable or
+unwritable target, or a target the writer refuses to act on — more than one
+disposition section present, or an existing record that does not verify.
+Investigate; do not retry blindly.
+
+=back
+
+The object stringifies to its message, so an uncaught refusal still prints
+usefully and C<< "$@" >> is unchanged for a caller that does not inspect it.
+
+B<The digest binds the record to itself and to where it is.> It is taken over
+the record's own lines — heading through the closing fence of its one fenced
+block, minus the digest line — prefixed with the identity C<task E<lt>nE<gt> phase
+E<lt>xE<gt>> derived from the file's path. Computed here, from the lines the write
+is about to produce, and read back by the same locator. What that does and does
+not detect is stated once, in C<.cwf/docs/skills/security-review.md> §
+"What the record's binding detects".
+
+=cut
+
+{
+    package CWF::TaskState::Refusal;
+
+    use strict;
+    use warnings;
+    # Stringification so an UNCAUGHT refusal is still a legible die message and
+    # `"$@"` keeps working for every caller that does not inspect the kind. A
+    # bare blessed ref would print as CWF::TaskState::Refusal=HASH(0x…), which
+    # is how a structured exception becomes worse than the string it replaced.
+    use overload '""' => sub { $_[0]->{message} . "\n" }, fallback => 1;
+
+    sub new     { my ($class, %a) = @_; return bless {%a}, $class }
+    sub kind    { return $_[0]->{kind} }
+    sub message { return $_[0]->{message} }
+}
+
+# The heading family. ONE pattern, used only by _disposition_locate, which every
+# writer, the reader and the closure gate go through — so none of them can
+# disagree about what a disposition section is or which kind it names.
+#
+# `/aai`: `/i` is kept for legacy records written in other cases, and `/aa` is
+# what makes keeping it safe — without it a non-ASCII character case-folds onto
+# an ASCII one (U+017F onto `s`), and `\b` is Unicode.
+my $DISPOSITION_HEAD_RE =
+    qr/\A\#\# Changeset Review\b.*\b(Halted|Waived|Deferred|Reviewed)\b/aai;
+
+# The window record, anchored and whole-string.
+#
+# NOT a field-presence check. Per the design the window is transcribed verbatim
+# by an agent out of terminal output and lands at column 0 inside a fenced block
+# — so a value carrying a newline followed by a fence delimiter closes that fence
+# early and returns the rest of the file to top level, which is the same
+# fence-desynchronisation the reason guard exists to close. Anchoring with \A…\z
+# (never \Z) refuses a trailing newline too. `/a`, so `\d` is ASCII: a count in
+# Devanagari or fullwidth digits is not a count any consumer can compare.
+#
+# The phase field CAPTURES BY NAME, because it is the one field the record can be
+# reconciled against something outside itself: the file's own basename. Named,
+# not positional — `$+{phase}` still means the phase after someone adds a group
+# for another field, where `$1` would silently become that other field. Both
+# existing uses are boolean, so the capture costs them nothing.
+my $WINDOW_RE = qr/\Awindow [0-9a-f]{40} phase (?<phase>[a-j]) production \d+ cap \d+ files \d+\z/a;
+
+# The record's other two machine fields, read only from inside its fenced block.
+my $DIGEST_LINE_RE     = qr/\Adigest ([0-9a-f]{12})\z/a;
+my $SUPERSEDED_LINE_RE = qr/\Asuperseded (halted|waived|deferred|reviewed)( unverified)?\z/a;
+
+# The kinds `set` writes. `reviewed` is written only by clear.
+my %DISPOSITION_KIND = map { $_ => 1 } qw(halted waived deferred);
+
+# Which existing kind may be replaced by which new kind.
+#
+# Changing an accepted risk into a postponement is a decision that deserves a
+# human reading the record rather than a flag, which is why no route becomes
+# another. `(Waived)` is never discharged, and clear leaves it in place.
+#
+# ANY RECORD MAY BECOME A HALT. Arriving at the strictest state can never be a
+# fail-open, and the record it replaces is not lost: its kind is carried forward
+# as a `superseded` line (see _disposition_carry). It is also the one way out of
+# a record that does not verify, which is what makes refusing every other
+# transition over such a record survivable.
+#
+# HALT -> HALT is the resume case: a halted phase picked up again re-runs the
+# changeset helper, and if it breaches on a different anchor or production count
+# the recorded window no longer describes the phase.
+my %DISPOSITION_TRANSITION = (
+    halted   => {halted => 1, waived => 1, deferred => 1, reviewed => 1},
+    waived   => {halted => 1},
+    deferred => {halted => 1, reviewed => 1},
+    reviewed => {halted => 1},
+);
+
+# The two writers' argument sets, named ONCE each. The hash slice that unpacks
+# them and the membership test that refuses the rest read the same list, so a key
+# cannot be admitted by one and rejected by the other — the defect this pair of
+# subs exists to stop being possible for `phase` is not worth reintroducing one
+# level down as a regex alternation transcribed beside a `qw()`.
+my @SET_ARGS   = qw(kind window reason);
+my @CLEAR_ARGS = qw(reason);
+
+# AN UNKNOWN ARGUMENT IS A REFUSAL, not a silent ignore. `phase` was required by
+# `set` until it was found to be dead, and a caller still passing it is a caller
+# built against the contract where it meant something — accepting and dropping it
+# would let that caller believe a reconciliation is happening. The same goes for
+# a typo: `windwo => $w` would otherwise record a halt with no window at all, and
+# `resaon => $r` a route with no reason.
+#
+# `exists`, not truth: an explicit `window => undef` is a key the caller meant to
+# pass, and it must reach the branch that decides what an absent window means
+# rather than being confused with one nobody typed.
+sub _refuse_unknown_args {
+    my ($who, $args, $allowed) = @_;
+    my %ok = map { $_ => 1 } @$allowed;
+    my @unknown = grep { !$ok{$_} } sort keys %$args;
+    _refuse(usage => "$who: unknown argument(s): @unknown") if @unknown;
+    return;
+}
+
+sub code_review_disposition_set {
+    my ($file_path, %args) = @_;
+
+    my ($kind, $window, $reason) = @args{@SET_ARGS};
+    _refuse_unknown_args('code_review_disposition_set', \%args, \@SET_ARGS);
+
+    _refuse(usage => 'file path is required')
+        unless defined $file_path && length $file_path;
+    _refuse(usage => "kind must be one of: "
+                   . join(', ', sort keys %DISPOSITION_KIND))
+        unless defined $kind && $DISPOSITION_KIND{$kind};
+    # THE WINDOW IS OPTIONAL FOR A HALT AND REQUIRED FOR EVERY ROUTE.
+    #
+    # The halt is the BAR, and a bar that cannot be recorded is not a bar. The
+    # changeset helper emits no window record when it cannot derive a phase
+    # letter, and an earlier revision made the window unconditional — which left
+    # exactly that run unable to record its halt at all. That is a fail-open
+    # reached through a different door than the one this task closes: a re-run
+    # phase still carries its earlier round's terminal lens sections, so the
+    # round is not evidence-free, an unrecorded halt reads ROUND_COMPLETE, and the
+    # anchor advances over code no reviewer read. A halt with no window bars just as hard; it simply says
+    # less, and the reader surfaces that as `<no window>`.
+    #
+    # The ROUTES still require one. A waiver or a deferral is a decision about a
+    # measured window, and one recorded without the measurement is not auditable.
+    #
+    # The message does NOT echo the window. It is agent-transcribed text bound
+    # for a file an agent reads, and the grammar is the whole diagnosis.
+    my $window_phase;
+    if (defined $window || $kind ne 'halted') {
+        _refuse(usage => 'window does not match'
+                       . ' `window <40-hex> phase <a-j> production <n> cap <n> files <n>`')
+            unless defined $window && $window =~ $WINDOW_RE;
+        $window_phase = $+{phase};
+    }
+
+    if ($kind eq 'halted') {
+        # Not merely "ignored". A caller passing a reason to a halt has
+        # misunderstood which record it is writing, and silently dropping the
+        # text would leave it believing the halt carries it.
+        _refuse(usage => 'a halt takes no reason') if defined $reason;
+    }
+    else {
+        _validate_disposition_reason($reason, 'code_review_disposition_set');
+    }
+
+    my $lines = _disposition_read($file_path);
+    _disposition_require_identity($file_path);
+
+    # THE WINDOW'S PHASE FIELD IS RECONCILED AGAINST THE FILE. The window carries
+    # a third copy of a fact the path and the digest identity already fix, and
+    # for one release nothing compared it — so `window … phase a …` sealed into
+    # `f-implementation-exec.md` verified clean, while
+    # [On resume](../../docs/skills/security-review.md#on-resume) treats that
+    # letter as one of the three machine facts a resume compares. There is one
+    # authority for it and it is the basename; a window that disagrees describes
+    # a different phase and is refused rather than recorded.
+    #
+    # AFTER the read and the identity check, not before: an unreadable or
+    # identity-less target is an `io` refusal ("investigate; do not retry
+    # blindly"), and reconciling first would relabel it `usage` ("fix the
+    # invocation and retry") — advice that cannot succeed.
+    #
+    # The message names BOTH sides. A transcription error is the likely cause and
+    # the operator needs to see which end is wrong.
+    if (defined $window_phase) {
+        my $file_phase = phase_letter_of(basename($file_path));
+        _refuse(usage => "window names phase $window_phase but "
+                       . basename($file_path) . ' is phase '
+                       . (defined $file_phase ? $file_phase : '<none>'))
+            unless defined $file_phase && $file_phase eq $window_phase;
+    }
+
+    my ($start, $end, $existing, undef, undef, $unclosed) =
+        _disposition_locate($lines, $file_path);
+    _disposition_require_closed_fence($unclosed, $file_path);
+
+    my @superseded;
+    if (defined $existing) {
+        my $state = _disposition_state($lines, $file_path);
+        # VERIFICATION GATES ACTING ON A RECORD, NOT REPLACING IT WITH A BAR.
+        #
+        # Every route is acting on what the record says, so it must be able to
+        # trust it. A halt is not: it is the strictest state, so arriving at it
+        # can never be a fail-open, and the record it replaces is not discarded
+        # but kept — tagged `unverified` when it failed. That makes the halt the
+        # route out of a legacy, edited or transplanted record, which every other
+        # transition refuses to touch.
+        _disposition_require_verified($state, $file_path) unless $kind eq 'halted';
+        _refuse(transition =>
+                "a '$existing' disposition is already recorded; it may not become"
+              . " '$kind'")
+            unless $DISPOSITION_TRANSITION{$existing}{$kind};
+        @superseded = _disposition_carry($state);
+    }
+
+    # THE ORDER HERE IS THE CORRECTNESS. The section is placed FIRST, with a
+    # placeholder digest, and sealed from where it then sits: the seal reads the
+    # record back through the same locator the reader uses, so a writer and a
+    # reader cannot compute over two different extents.
+    my @section = _disposition_render(kind => $kind, window => $window,
+                                      reason => $reason, superseded => \@superseded,
+                                      digest => '0' x 12);
+    _disposition_splice($lines, $start, $end, \@section);
+    _disposition_seal($lines, $file_path);
+
+    eval { _write_normalised($file_path, $lines); 1 }
+        or _refuse(io => "cannot write $file_path");
+
+    return 1;
+}
+
+=head2 code_review_disposition_get($file_path)
+
+What C<$file_path> records about its code review, for a reader that has to
+B<surface> it rather than act on it. Returns C<undef> when the file carries no
+disposition at all, otherwise a hashref:
+
+    { kind       => 'halted'|'waived'|'deferred'|'reviewed'|undef,
+      window     => <the window record>|undef,
+      phase      => <the path's phase letter>|undef,
+      why        => <a class>|undef,
+      verified   => 1|0,
+      superseded => [ { kind => <kind>, verified => 1|0 }, ... ] }
+
+B<An unparsable or unverified section is reported AS such, never skipped.>
+Silent omission is the failure that matters for a surfacing feature: a waiver
+that does not appear in the retrospective has, for every practical purpose, not
+been recorded. C<why> names a B<class> — C<< <unreadable> >>,
+C<< <duplicated> >>, C<< <no identity> >>, C<< <no digest> >>,
+C<< <malformed> >>, C<< <digest mismatch> >> (each with C<verified> 0), or
+C<< <no window> >> (informational) — and never the offending text, which is
+model-written markdown read by an agent. B<No reason text is ever returned>, so
+no projection of this value can carry one.
+
+C<phase> comes from the path, not from the record: the digest binds the record
+to its path, so a verified record's phase is the path's by construction. Every
+C<superseded> entry of an unverified record is C<verified> 0, whatever it says.
+
+=cut
+
+sub code_review_disposition_get {
+    my ($file_path) = @_;
+
+    # A file that is not there carries no disposition; a file that IS there and
+    # cannot be read is a diagnostic. _read_lines returns the empty list for
+    # both, so the two are separated before it is called rather than after.
+    return undef unless -e $file_path;
+    return undef if -z _;
+
+    my @lines = _read_lines($file_path);
+    return {kind => undef, window => undef, phase => phase_letter_of(basename($file_path)),
+            why => '<unreadable>', verified => 0, superseded => []}
+        unless @lines;
+
+    my $state = _disposition_state(\@lines, $file_path) or return undef;
+    return {map { $_ => $state->{$_} } qw(kind window phase why verified superseded)};
+}
+
+=head2 code_review_disposition_clear($file_path, %args)
+
+Discharges a C<(Halted)> or C<(Deferred)> bar — the review route, taken when the
+code was reviewed after all — by rewriting the section as C<(Reviewed)>. Returns 1
+if it discharged one, 0 if there was no record or the record is a waiver. An
+optional C<reason> is validated as C<set> validates one.
+
+B<A discharge leaves a record.> Removing the section left nothing to say the
+phase had ever been halted. C<(Reviewed)> is not evidence of review — the lens
+sections are — so the round judges it exactly as it would a file with no record.
+
+B<A C<(Waived)> section is never discharged>, and its presence is not an error. A
+waiver is an accepted risk that must survive the review recorded alongside it,
+or the waiver rate stops being honest. A second discharge is a C<transition>
+refusal.
+
+=cut
+
+sub code_review_disposition_clear {
+    my ($file_path, %args) = @_;
+
+    _refuse(usage => 'file path is required')
+        unless defined $file_path && length $file_path;
+    # The same guard its sibling carries, for the same reason: `clear($p,
+    # resaon => …)` would otherwise record no reason at all, and an old-contract
+    # `clear($p, phase => 'f')` would be accepted where the identical call to
+    # `set` is refused.
+    _refuse_unknown_args('code_review_disposition_clear', \%args, \@CLEAR_ARGS);
+    my $reason = $args{reason};
+    _validate_disposition_reason($reason, 'code_review_disposition_clear')
+        if defined $reason;
+
+    my $lines = _disposition_read($file_path);
+    _disposition_require_identity($file_path);
+    my ($start, $end, $existing, undef, undef, $unclosed) =
+        _disposition_locate($lines, $file_path);
+    _disposition_require_closed_fence($unclosed, $file_path);
+
+    return 0 unless defined $existing;
+
+    # BEFORE the waiver short-circuit, not after. A record whose heading has been
+    # edited from `(Halted)` to `(Waived)` would otherwise be honoured as a
+    # waiver and silently left in place — the bar removed by editing the word
+    # rather than by reviewing the code.
+    my $state = _disposition_state($lines, $file_path);
+    _disposition_require_verified($state, $file_path);
+    return 0 if $existing eq 'waived';
+    _refuse(transition =>
+            "a '$existing' disposition is already recorded; it may not become"
+          . " 'reviewed'")
+        unless $DISPOSITION_TRANSITION{$existing}{reviewed};
+
+    my @section = _disposition_render(kind => 'reviewed', window => $state->{window},
+                                      reason => $reason,
+                                      superseded => [_disposition_carry($state)],
+                                      digest => '0' x 12);
+    _disposition_splice($lines, $start, $end, \@section);
+    _disposition_seal($lines, $file_path);
+    eval { _write_normalised($file_path, $lines); 1 }
+        or _refuse(io => "cannot write $file_path");
+
+    return 1;
+}
+
 =head1 PRIVATE FUNCTIONS
 
 =cut
+
+# Every refusal in the disposition path goes through here, so there is exactly
+# one place a kind can be spelled and exactly one shape a caller has to catch.
+sub _refuse {
+    my ($kind, $message) = @_;
+    die CWF::TaskState::Refusal->new(kind => $kind, message => $message);
+}
+
+sub _disposition_read {
+    my ($file_path) = @_;
+    my $lines = eval { (_read_normalised_for_write($file_path))[0] };
+    unless (defined $lines) {
+        my $err = $@ || "cannot read $file_path";
+        $err =~ s/\s+\z//;
+        _refuse(io => $err);
+    }
+    return $lines;
+}
+
+# ($start, $end, $kind, $why, $fence, $unclosed) for the file's one disposition
+# section. The fence map is returned so the block inside the section is found
+# from the SAME map, never a second fence scan.
+#
+# THE ONE PLACE A DISPOSITION SECTION IS FOUND, for the writers, the reader and
+# the closure gate alike. $soft selects what a fault does, and nothing else: a writer must refuse
+# (it is about to change the file), while a reader must SURFACE the fault as a
+# class — silent omission is the failure that matters for a surfacing feature.
+# Two locators differing only in that would drift, which is the same defect
+# $DISPOSITION_HEAD_RE's own comment exists to prevent one level up.
+#
+# MORE THAN ONE IS REFUSED. Picking one silently is the failure that matters
+# here too: a second section is exactly how a forged disposition would sit beside
+# a real one, and whichever the writer chose, some reader keying on the other
+# would disagree with it.
+#
+# Extent comes from CWF::MarkdownParser::section_bounds — the one section rule —
+# so the fenced window block inside the section is not mistaken for its end.
+sub _disposition_locate {
+    my ($lines, $file_path, $soft) = @_;
+
+    my ($fence, $unclosed) = fence_map($lines);
+    my @heads;
+    for my $i (0 .. $#$lines) {
+        next if $fence->[$i];
+        chomp(my $t = $lines->[$i]);
+        push @heads, [$i, lc $1] if $t =~ $DISPOSITION_HEAD_RE;
+    }
+
+    return (undef, undef, undef, undef, $fence, $unclosed) unless @heads;
+    if (@heads > 1) {
+        return (undef, undef, undef, '<duplicated>', $fence, $unclosed) if $soft;
+        _refuse(io => scalar(@heads) . " code-review disposition sections in"
+                    . " $file_path; exactly one is expected. A duplicated record"
+                    . " cannot be superseded: remove the extra section by hand,"
+                    . " then re-halt");
+    }
+
+    my ($start, $end) =
+        CWF::MarkdownParser::section_bounds($lines, $DISPOSITION_HEAD_RE, $fence);
+    return ($start, $end, $heads[0][1], undef, $fence, $unclosed);
+}
+
+# A line's text without its terminator, CR included. The digest and every field
+# match go through this, so a file whose terminators were rewritten reads the
+# same, and a closing fence that gained a terminator on an append hashes the same.
+sub _disposition_text {
+    my ($line) = @_;
+    $line =~ s/\x0D?\n\z//;
+    return $line;
+}
+
+# The task number of the directory a file sits in — the FULL dotted number — or
+# undef. The one checked reader of it: _wf_file_task_num and the record identity
+# both call this rather than parsing the directory name themselves.
+sub _task_num_of_path {
+    my ($file_path) = @_;
+    return undef unless defined $file_path;
+    # parse_dirname owns the `<num>-<type>-<slug>` grammar, and its own comment
+    # records why: "a third reader in a third file is exactly what D6 of Task 265
+    # removed". An inline regex here would have been that reader. Only $num is
+    # consumed, so parse_dirname's wider `\w+` type class changes no answer.
+    require CWF::TaskPath;
+    my ($num) = CWF::TaskPath::parse_dirname(basename(dirname($file_path)));
+    return undef unless defined $num && $num =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
+    return $num;
+}
+
+# `task <n> phase <x>` for a wf file, or undef.
+#
+# FROM THE PATH ALONE, so the writer, the reader and the gate cannot disagree
+# about it, and nothing in the file can change it. rel2abs first, so a relative
+# `./f-….md` does not yield `.` as its task directory — and not abs_path, so a
+# symlinked task directory keeps its own name. No anchor sha: that changes as the
+# phase proceeds, and an honest record must survive it.
+sub _disposition_identity {
+    my ($file_path) = @_;
+    return undef unless defined $file_path && length $file_path;
+    my $abs    = File::Spec->rel2abs($file_path);
+    my $num    = _task_num_of_path($abs);
+    my $letter = phase_letter_of(basename($abs));
+    return undef unless defined $num && defined $letter;
+    return "task $num phase $letter";
+}
+
+# The section's fenced block and its digest line, found in the locator's fence
+# map. Returns a hashref:
+#   runs   => [[$open, $close], ...]   every fenced run in the section
+#   open, close, digest                indices, when the record is well formed
+#   why    => '<no digest>' | '<malformed>' | undef
+#
+# EXACTLY ONE BLOCK, HOLDING EXACTLY ONE DIGEST LINE. No block, an unclosed one,
+# or no digest line inside it is `<no digest>` — a truncated record lands here.
+# More than one block, or more than one digest line anywhere in the section, is
+# `<malformed>`: a second block is where a forged field would sit beside an
+# honest record, and choosing one of them is how two readers come to disagree.
+sub _disposition_block {
+    my ($lines, $start, $end, $fence, $unclosed) = @_;
+
+    my (@runs, $open);
+    for my $i ($start .. $end) {
+        if ($fence->[$i]) { $open //= $i; next }
+        push @runs, [$open, $i - 1] if defined $open;
+        undef $open;
+    }
+    # A run still open at the section's end is closed only if the file's fence
+    # is: an unclosed fence runs to EOF, which is also where the section ends.
+    my $dangling = defined $open && $unclosed;
+    push @runs, [$open, $end] if defined $open;
+
+    my @digest = grep { _disposition_text($lines->[$_]) =~ $DIGEST_LINE_RE }
+                 $start .. $end;
+
+    my %r = (runs => \@runs);
+    return {%r, why => '<no digest>'} if !@runs || $dangling || !@digest;
+    return {%r, why => '<malformed>'} if @runs > 1 || @digest > 1;
+    my ($o, $c) = @{ $runs[0] };
+    return {%r, why => '<no digest>'} unless $digest[0] > $o && $digest[0] < $c;
+    return {%r, open => $o, close => $c, digest => $digest[0], why => undef};
+}
+
+# The disposition digest: sha256 over the identity and the record's own lines —
+# heading through the block's closing fence — minus the digest line, which
+# cannot hash itself. First 12 hex.
+#
+# RECORD-SCOPED, not whole-document: the whole-document form made every honest
+# record stale on the next edit anywhere in the file. The record's own closing
+# fence ends the scope, so a line inserted between the heading and the block
+# stays in it, and nothing after the block is.
+#
+# TERMINATOR-NORMALISED: each line's terminator is removed and the lines joined
+# with "\n". _disposition_splice moves a file's missing final terminator onto the
+# section's last line — the closing fence — so an append would otherwise change
+# the fence's bytes and break an honest record.
+#
+# NAMED, CHECKED ARGUMENTS. A missing `identity` hashing as empty would silently
+# re-admit a transplanted record, which is the attack this exists to detect — so
+# the check is here, not only in the callers.
+sub _disposition_digest {
+    my ($lines, %args) = @_;
+    _disposition_check_args('_disposition_digest', \%args,
+                            [qw(start end skip identity)], []);
+
+    # EACH PIECE ENCODED ON ITS OWN, never the joined buffer. The lines may be
+    # bytes (a read inside this module) while the identity carries the UTF-8
+    # flag (a path from @ARGV under -CA): joining them first upgrades the bytes
+    # as Latin-1, and the em dash in the heading is then hashed double-encoded —
+    # so the same record verifies in one process and not in another.
+    my $buf = join "\n",
+              map  { my $s = $_; utf8::encode($s) if utf8::is_utf8($s); $s }
+              $args{identity},
+              map  { _disposition_text($lines->[$_]) }
+              grep { $_ != $args{skip} } $args{start} .. $args{end};
+    return substr(sha256_hex($buf), 0, 12);
+}
+
+# Croak on a missing required argument or on any argument not named.
+sub _disposition_check_args {
+    my ($who, $args, $required, $optional) = @_;
+    my %known   = map { $_ => 1 } @$required, @$optional;
+    my @unknown = grep { !$known{$_} } sort keys %$args;
+    croak "$who: unknown argument(s): @unknown" if @unknown;
+    my @missing = grep { !defined $args->{$_} } @$required;
+    croak "$who: missing argument(s): @missing" if @missing;
+    return;
+}
+
+# The ONE judgement of a file's disposition record: locate, verify, extract.
+# Returns undef when the file carries no disposition section, otherwise a
+# hashref {kind, why, verified, window, phase, superseded}.
+#
+# Every point of reliance goes through this — closure_refusal and _judge_round
+# through _judge_round's fourth value, the writers and the reader directly — so
+# none of them re-derives from a heading scan what the record says, and none can
+# forget to verify it.
+#
+# `why` is decided in one order, first match wins, and every class but
+# <no window> sets `verified` to 0. CONSUMERS READ `verified`, never `why`, so
+# the failure/informational split lives here and nowhere else. (<unreadable> is
+# the reader's, the only caller that can meet a file it could not read.)
+#
+# Fields come only from inside the block, each by an anchored pattern: the
+# reason sits outside it, so no reason text can be taken for a field.
+sub _disposition_state {
+    my ($lines, $file_path) = @_;
+
+    my $phase = defined $file_path ? phase_letter_of(basename($file_path)) : undef;
+    my ($start, $end, $kind, $why, $fence, $unclosed) =
+        _disposition_locate($lines, $file_path, 1);
+    return {kind => undef, why => $why, verified => 0, window => undef,
+            phase => $phase, superseded => []}
+        if $why;
+    return undef unless defined $kind;
+
+    my $block = _disposition_block($lines, $start, $end, $fence, $unclosed);
+
+    my ($window, @superseded);
+    for my $run (@{ $block->{runs} }) {
+        for my $i ($run->[0] .. $run->[1]) {
+            my $t = _disposition_text($lines->[$i]);
+            $window //= $t if @{ $block->{runs} } == 1 && $t =~ $WINDOW_RE;
+            next unless $t =~ $SUPERSEDED_LINE_RE;
+            my ($was, $tagged) = ($1, defined $2);
+            # The untagged form names a ROUTE; a halt or a discharge superseded
+            # while verified leaves no line, so an untagged one is not grammar.
+            next unless $tagged || $was eq 'waived' || $was eq 'deferred';
+            push @superseded, [$was, $tagged];
+        }
+    }
+
+    my $identity = _disposition_identity($file_path);
+    my $fail = !defined $identity ? '<no identity>' : $block->{why};
+    unless ($fail) {
+        my ($recorded) = _disposition_text($lines->[ $block->{digest} ]) =~ $DIGEST_LINE_RE;
+        $fail = '<digest mismatch>'
+            unless $recorded eq _disposition_digest($lines,
+                                                    start    => $start,
+                                                    end      => $block->{close},
+                                                    skip     => $block->{digest},
+                                                    identity => $identity);
+    }
+    my $verified = $fail ? 0 : 1;
+
+    return {
+        kind       => $kind,
+        why        => $fail // (defined $window ? undef : '<no window>'),
+        verified   => $verified,
+        window     => $window,
+        phase      => $phase,
+        superseded => [map { {kind => $_->[0], verified => ($verified && !$_->[1]) ? 1 : 0} }
+                       @superseded],
+    };
+}
+
+# An unclosed fence masks every line after it, so the locator sees no heading:
+# the section would be appended INSIDE the fence, where no reader will find it.
+# Refused here, in the words the closure gate uses for the same file, rather
+# than left to _disposition_seal's croak, which reports a module defect and
+# names the wrong thing.
+sub _disposition_require_closed_fence {
+    my ($unclosed, $file_path) = @_;
+    return 1 unless $unclosed;
+    _refuse(io => "$file_path ends inside an unclosed ``` fence"
+                . " (undecidable-fence); a record written now would be fenced"
+                . " and unreadable. Close the fence, then record the disposition");
+}
+
+# Refused because the record such a write produced could never verify.
+sub _disposition_require_identity {
+    my ($file_path) = @_;
+    return 1 if defined _disposition_identity($file_path);
+    _refuse(usage => "no record identity can be derived from $file_path: it must be"
+                   . " a phase file inside a <num>-<type>-<slug> task directory");
+}
+
+# Without this the digest is decorative and the documentation would claim a
+# binding nothing enforces.
+sub _disposition_require_verified {
+    my ($state, $file_path) = @_;
+    return 1 if $state && $state->{verified};
+    my $why = $state ? $state->{why} : '<unverified>';
+    _refuse(io => "the code-review disposition in $file_path does not verify ($why):"
+                . " it was edited after it was recorded, or was not written for this"
+                . " file. Record a fresh halt over it (--halt), then take a route");
+}
+
+# The `superseded` lines a rewrite over $state carries forward.
+#
+# EVERY rewrite carries every well-formed line forward — which is what makes
+# waive -> halt -> discharge -> halt still report the waiver. A halt or a
+# discharge superseded while verified adds no line: neither is a decision anyone
+# needs reported. Nothing an unverified record said can be vouched for, so its
+# own kind and every line it carried are tagged. Tagging is idempotent because
+# the lines are rendered from the parsed entries rather than copied.
+sub _disposition_carry {
+    my ($state) = @_;
+    my @out = map { "superseded $_->{kind}" . ($_->{verified} ? '' : ' unverified') }
+              @{ $state->{superseded} };
+    if (!$state->{verified}) {
+        push @out, "superseded $state->{kind} unverified";
+    }
+    elsif ($state->{kind} eq 'waived' || $state->{kind} eq 'deferred') {
+        push @out, "superseded $state->{kind}";
+    }
+    return @out;
+}
+
+# The disposition-local reason checks, shared by set and clear.
+#
+# _validate_reason holds only the rules every reason-taking writer shares; these
+# are the ones THIS sink adds, because the reason is written on its own line at
+# column 0 in a markdown document. A value that opens a fence, a heading or a
+# bold run is structure rather than data, and one beginning with a field name
+# would read as a field to anything that forgot the fields live in the block.
+sub _validate_disposition_reason {
+    my ($reason, $who) = @_;
+    eval { _validate_reason($reason, $who); 1 }
+        or do {
+            my $err = $@ || 'reason rejected';
+            $err =~ s/\s+\z//;
+            _refuse(usage => $err);
+        };
+    _refuse(usage => 'reason may not open a fenced block')
+        if CWF::MarkdownParser::fence_opener($reason);
+    _refuse(usage => 'reason may not begin with a heading marker')
+        if $reason =~ /\A[ ]{0,3}\#/;
+    _refuse(usage => 'reason may not begin with a bold run')
+        if $reason =~ /\A[ ]{0,3}\*\*/;
+    _refuse(usage => 'reason may not begin with `window ` or `digest `, the'
+                   . " record's field names")
+        if $reason =~ /\A[ ]{0,3}(?:window|digest) /a;
+    return 1;
+}
+
+# The section's lines, terminator-carrying, in the shape c-design-plan.md fixes.
+# NAMED, CHECKED ARGUMENTS: `kind` and `digest` required; `window`, `reason` and
+# `superseded` optional. No phase line: the phase is the path's, and a rendered
+# copy would be a second source that could disagree with it.
+sub _disposition_render {
+    my (%args) = @_;
+    _disposition_check_args('_disposition_render', \%args,
+                            [qw(kind digest)], [qw(window reason superseded)]);
+    my ($kind, $window, $reason) = @args{qw(kind window reason)};
+
+    my @out = ("## Changeset Review — Code (" . ucfirst($kind) . ")\n",
+               "\n",
+               "**State**: $kind\n",
+               "\n");
+    push @out, "$reason\n", "\n" if defined $reason;
+    # The block is emitted even with no window, carrying the digest alone. A
+    # halt recorded on a run that could not measure its own window still binds
+    # to the file it sits in, and the reader reports the absence as `<no window>`
+    # rather than as no record — which is the difference between a bar that says
+    # less and no bar at all.
+    push @out, "```text\n";
+    push @out, "$window\n" if defined $window;
+    push @out, "$_\n" for @{ $args{superseded} || [] };
+    push @out, "digest $args{digest}\n", "```\n";
+    return @out;
+}
+
+# Replace [$start..$end] with @$section, or append the section at end of file
+# when there is none. An empty @$section is a removal. Returns the index the
+# section now begins at (undef for a removal).
+#
+# The end-of-file append MOVES the file's missing-final-terminator state onto
+# the new last line rather than welding two lines together, for the same reason
+# _task_reference_set does: _write_normalised joins with ''.
+sub _disposition_splice {
+    my ($lines, $start, $end, $section) = @_;
+
+    if (defined $start) {
+        splice @$lines, $start, $end - $start + 1, @$section;
+        return @$section ? $start : undef;
+    }
+    return undef unless @$section;
+
+    if (@$lines) {
+        if ($lines->[-1] !~ /\n\z/) {
+            $lines->[-1] .= "\n";
+            $section->[-1] =~ s/\n\z//;
+        }
+        push @$lines, "\n" unless $lines->[-1] =~ /\A\s*\z/;
+    }
+    my $at = scalar @$lines;
+    push @$lines, @$section;
+    return $at;
+}
+
+# Write the real digest into the placed record, found by the SAME locator and
+# block rule the reader uses, so the seal and the verification are one
+# computation read from one extent.
+#
+# A placed record the reader could not verify is THIS MODULE'S invariant, not a
+# caller's misuse, so these die rather than croak: croak reports the caller's
+# frame, which sends a reader to the call site instead of to the disagreement
+# between the splice, the locator and the block rule that actually fired. The
+# write they precede never happens.
+sub _disposition_seal {
+    my ($lines, $file_path) = @_;
+
+    my ($start, $end, undef, undef, $fence, $unclosed) =
+        _disposition_locate($lines, $file_path);
+    die "_disposition_seal: no disposition record to seal in $file_path\n"
+        unless defined $start;
+    my $block = _disposition_block($lines, $start, $end, $fence, $unclosed);
+    die "_disposition_seal: the placed record is not sealable ($block->{why})\n"
+        if $block->{why};
+    my $identity = _disposition_identity($file_path);
+    die "_disposition_seal: no record identity for $file_path\n"
+        unless defined $identity;
+
+    # The digest line is never the last of the section (the closing fence is),
+    # so its terminator is not the one an end-of-file append may have moved.
+    $lines->[ $block->{digest} ] = 'digest '
+        . _disposition_digest($lines, start => $start, end => $block->{close},
+                              skip => $block->{digest}, identity => $identity)
+        . "\n";
+    return;
+}
+
+# The reason guard, shared verbatim by both writers that accept an
+# operator-written reason.
+#
+# IT TAKES NO SINK PARAMETER, and that is the design rather than an omission.
+# There are two sinks, which is one short of the point at which a table of
+# per-sink rules earns its keep, and parameterising by sink would put each
+# sink's grammar one indirection away from the writer that governs it. With no
+# sink argument, "the existing writer's behaviour is unchanged" is true by
+# construction instead of by assertion — there is no branch that could take the
+# wrong arm. A sink with extra rules composes them at its own call site, where
+# its grammar is actually known.
+#
+# $who names the calling writer FOR THE MESSAGE ONLY. It selects nothing.
+sub _validate_reason {
+    my ($reason, $who) = @_;
+
+    croak "$who: reason is required"
+        unless defined $reason;
+    # One anchored class covers the line-forging case (\n, \r), the ANSI-escape
+    # variants (\e) and the Unicode line/paragraph separators in one stroke.
+    croak "$who: reason contains a control character"
+        if $reason =~ /[\x00-\x1f\x7f\x{2028}\x{2029}]/;
+    croak "$who: reason may not look like a Task Reference key"
+        if $reason =~ /\A- \*\*/;
+    croak "$who: reason must not be blank"
+        unless $reason =~ /\S/;
+    croak "$who: reason exceeds 200 characters"
+        if length($reason) > 200;
+
+    return 1;
+}
 
 sub _read_lines {
     my ($file_path) = @_;
@@ -1263,10 +2246,17 @@ sub _read_lines {
     return @lines;
 }
 
-# The round taxonomy, in one walk. Returns ($round, \@lines, \%states) so that
-# closure_refusal can consult the marker, the fence and the recorded states from
-# the SAME read that produced the judgement. Two reads is the defect this shape
-# exists not to introduce: they can disagree, and the disagreement is invisible.
+# The round taxonomy, in one walk. Returns ($round, \@lines, \%states,
+# $disposition) so that closure_refusal can consult the marker, the fence, the
+# recorded states and the disposition record from the SAME read that produced the
+# judgement. Two reads is the defect this shape exists not to introduce: they can
+# disagree, and the disagreement is invisible.
+#
+# $disposition is _disposition_state's answer, computed right after the fence
+# check and returned on EVERY later path — including the empty-lens-set,
+# unusable-roster and ROUND_NONE returns. Computed beside the tally instead, those
+# shapes would carry no disposition, and a halt on a phase with no roster and no
+# lens states would close.
 #
 # ORDER IS THE CORRECTNESS ARGUMENT, and each step is load-bearing:
 #
@@ -1295,18 +2285,27 @@ sub _judge_round {
     return (ROUND_UNDECIDABLE, \@lines, {}) unless @lines;
     return (ROUND_UNDECIDABLE, \@lines, {}) if (fence_map(\@lines))[1];
 
-    my ($shape, $states) = _collect_review_states(\@lines);
+    my $disposition = _disposition_state(\@lines, $file_path);
+    my ($shape, $states, $undecidable) = _collect_review_states(\@lines);
+
+    # Before the roster and the launch test: an inserted heading must not reach
+    # the roster-less ROUND_NONE path or the partial path, both of which close.
+    if (defined $undecidable) {
+        carp "review round: a heading inside the review record in $file_path makes it"
+           . " unreadable: $undecidable";
+        return (ROUND_UNDECIDABLE, \@lines, $states, $disposition, $undecidable);
+    }
 
     # `//`, not `||`: behaviourally identical today, but it is what makes a
     # future empty entry take the guard below instead of silently falling back
     # to the five-lens default.
     my $expected = $PHASE_LENS_OVERRIDE{$phase_letter} // \@REVIEW_LENSES;
-    return (ROUND_UNDECIDABLE, \@lines, $states) unless @$expected;
+    return (ROUND_UNDECIDABLE, \@lines, $states, $disposition) unless @$expected;
 
     my ($recorded, $why) = reviewers_launched_get(\@lines);
     if ($why) {    # $why is a CLASS, never the offending text
         carp "review round: unusable **Reviewers launched** line in $file_path: $why";
-        return (ROUND_UNDECIDABLE, \@lines, $states);
+        return (ROUND_UNDECIDABLE, \@lines, $states, $disposition);
     }
 
     # A phase bears a round when the FILE carries evidence one was launched: a
@@ -1326,7 +2325,7 @@ sub _judge_round {
     # intact is still caught.
     my $launched = (@$recorded ? 1 : 0)
                 || (grep { defined $states->{$_}{state} } keys %$states);
-    return (ROUND_NONE, \@lines, $states) unless $launched;
+    return (ROUND_NONE, \@lines, $states, $disposition) unless $launched;
 
     # Judge the union of "what this phase must record", "what it recorded that it
     # launched" and "what it did record". Nothing here can shrink it: a window
@@ -1375,15 +2374,54 @@ sub _judge_round {
     # four `capture-absent` is PARTIAL and closes. The requirement is a round
     # that produced NO evidence, not one that produced POOR evidence. This branch
     # also covers roster-present-with-zero-sections, which is the same condition.
-    return (ROUND_EVIDENCE_FREE, \@lines, $states) if $members == 0;
+    #
+    # WHEN NO LENS PRODUCED EVIDENCE, THE DISPOSITION RECORD IS THE EVIDENCE.
+    # An over-cap breach now runs NO reviewers at all — not even on the docs —
+    # so `$members == 0` is the ordinary state of a breached phase rather than a
+    # fault, and the question "what happened to this review?" is answered by the
+    # record the owner wrote, not by lens sections that do not exist.
+    #
+    # The answers, and they are not interchangeable. ONLY A VERIFIED RECORD
+    # ANSWERS: one that does not verify is not evidence of anything.
+    #
+    #   (Halted)   — nobody has decided yet. EVIDENCE_FREE. (closure_refusal
+    #                refuses a halt in every round shape, this one included.)
+    #   (Deferred) — decided: review happens later, in a smaller changeset.
+    #                PARTIAL, so the phase closes and the anchor is HELD.
+    #   (Waived)   — decided: the code will not be reviewed, and that is
+    #                accepted. COMPLETE, so the anchor ADVANCES.
+    #   (Reviewed) — a discharged bar. Not evidence of review — the lens
+    #                sections are — so it answers exactly as no record would.
+    #
+    # The waiver MUST reach COMPLETE. `review_complete` is what lets the
+    # checkpoint advance the anchor, and a waiver that did not advance it would
+    # leave this code inside the next phase's window — which breaches, halts,
+    # and is waived again. That is the deferral loop Task 275 removes,
+    # re-entered through the other door.
+    #
+    # NARROW BY CONSTRUCTION: it is reached only when no lens carried a terminal
+    # state, so a round that really did review something is judged exactly as
+    # before and cannot have its verdict overridden by a record.
+    my $verified_kind = $disposition && $disposition->{verified}
+                      ? $disposition->{kind} : '';
+    if ($members == 0) {
+        return (ROUND_COMPLETE, \@lines, $states, $disposition)
+            if $verified_kind eq 'waived';
+        return (ROUND_PARTIAL, \@lines, $states, $disposition)
+            if $verified_kind eq 'deferred';
+        return (ROUND_EVIDENCE_FREE, \@lines, $states, $disposition);
+    }
 
-    # `deferred` bars COMPLETE only. It used to short-circuit the whole function,
-    # which would now make a deferred round with non-terminal lenses read PARTIAL
-    # instead of EVIDENCE_FREE — and so close.
-    return (ROUND_COMPLETE, \@lines, $states)
-        if $full == $seen && !_has_deferred_code_review(\@lines);
+    # A record bars COMPLETE — never more — unless it is a verified waiver or
+    # discharge. It used to short-circuit the whole function, which would now
+    # make such a round with non-terminal lenses read PARTIAL instead of
+    # EVIDENCE_FREE.
+    my $bars = $disposition
+            && !($verified_kind eq 'waived' || $verified_kind eq 'reviewed');
+    return (ROUND_COMPLETE, \@lines, $states, $disposition)
+        if $full == $seen && !$bars;
 
-    return (ROUND_PARTIAL, \@lines, $states);
+    return (ROUND_PARTIAL, \@lines, $states, $disposition);
 }
 
 # The FULL terminality test: %REVIEW_TERMINAL membership AND the shape's
@@ -1491,14 +2529,8 @@ sub _lens_corroborated {
 # as pre-cutover — an unrecognised layout is a shape this cannot judge.
 sub _wf_file_task_num {
     my ($file_path) = @_;
-    return undef unless defined $file_path;
-    # parse_dirname owns the `<num>-<type>-<slug>` grammar, and its own comment
-    # records why: "a third reader in a third file is exactly what D6 of Task 265
-    # removed". An inline regex here would have been that reader. Only $num is
-    # consumed, so parse_dirname's wider `\w+` type class changes no answer.
-    require CWF::TaskPath;
-    my ($num) = CWF::TaskPath::parse_dirname(basename(dirname($file_path)));
-    return undef unless defined $num && $num =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
+    my $num = _task_num_of_path($file_path);
+    return undef unless defined $num;
     # A subtask (`274.1`) inherits its parent's vintage: the leading component is
     # the task that introduced the step, and a subtask of a post-cutover task runs
     # the same skills.
@@ -1576,7 +2608,17 @@ sub _marker_digest {
 # `capture-absent` IS accepted. It is not the floor (the floor is computed from
 # terminality and never read from this list), and barring it would leave a
 # four-clean-plus-one-absent round both closing by default and unconfigurable.
-my %REFUSE_VOCABULARY = map { $_ => 1 } ('findings', 'error', 'capture-absent', 'deferred');
+# `waived` is here AND has its own clause in closure_refusal, for the same reason
+# `deferred` does: neither is ever a lens state, so a vocabulary entry alone
+# would make the token configurable without making it effective — a knob that
+# accepts the setting and then silently never fires, which is a fail-open on a
+# security gate's configuration. `halted` is deliberately absent: a halt is a
+# transient bar an operator resolves, not a disposition a project sets policy
+# about, and it refuses closure in every round shape before this list is read.
+# `reviewed` is absent for the same reason in reverse: a discharged bar is the
+# ordinary state of a phase whose code was reviewed.
+my %REFUSE_VOCABULARY = map { $_ => 1 }
+    ('findings', 'error', 'capture-absent', 'deferred', 'waived');
 
 my $_refuse_on_states_cache;
 
@@ -1826,6 +2868,14 @@ sub _task_reference_set {
 
     my ($lines, $normalised) = _read_normalised_for_write($file_path);
 
+    # Before any branch that writes, including the normalising no-op: a
+    # cut-short section still holds its keys, so every write from here would
+    # add a second one outside the reader's view.
+    my $loc = _task_reference_locate($lines, $loose_re);
+    _refuse(io => "$file_path: $loc->{cut}; remove the heading inserted inside"
+                . " ## Task Reference, or close the fence, then re-run")
+        if defined $loc->{cut};
+
     my ($line_idx, $current) =
         find_field_line_lines($lines, $REF_SECTION_RE, $strict_re);
 
@@ -1851,12 +2901,12 @@ sub _task_reference_set {
         # the reader then reported the phase incomplete forever with no way
         # back. A line outside the section is never touched — it is the
         # reader's job to call that invalid, not this writer's to relocate it.
-        my ($loose) = _task_reference_key_scan($lines, $loose_re);
+        my $loose = $loc->{in_idx};
         if (defined $loose) {
             _replace_keeping_terminator($lines, $loose, $new);
         }
         else {
-            my $insert = _task_reference_insert_point($lines);
+            my $insert = $loc->{insert};
             croak "No ## Task Reference section in $file_path" unless defined $insert;
 
             # Inserting at end-of-array onto a file whose last line has NO
@@ -1888,83 +2938,86 @@ sub _task_reference_set {
     return 1;
 }
 
-# ONE fence-aware scan for a `- **Key**: …` line over already-slurped lines,
-# reporting both positions the callers need: ($in_section_idx, $out_of_section_idx).
-# Either may be undef; the first hit of each kind wins.
+# THE Task Reference locator, for the three writers and the three readers. One
+# fence map and one extent (section_bounds, so the same-or-higher-level rule)
+# answer every question they ask of the section:
 #
-# Every other markdown scanner in reach carries the ``` toggle
-# (find_field_line, _has_deferred_code_review, both loops of
-# _collect_review_states). A scanner without it reads documentation as data —
-# and CwF wf files routinely quote the very contracts they implement.
-sub _task_reference_key_scan {
+#   in_idx, out_idx  first unfenced $loose_re hit inside / outside the section
+#   insert           index for a first-time insert: past the section's last
+#                    `- **` line, else past its heading; undef with no section
+#   cut              undef, or '<cut-short Task Reference>' (Task 275.3, b- FR5)
+#
+# cut is the state in which the keys are still in the file but the section no
+# longer reaches them, so "absent" would be a lie that writes a second key:
+#   1. a hit lies after the extent's end and before the next `##` (level 2)
+#      heading or EOF — a `# x` inserted inside the section ended it early;
+#   2. the file ends inside a fence that opened inside the section;
+#   2'. no section is found, the file ends inside a fence, and a line at or
+#      after the opener matches the section heading — the fence masks it.
+# Gated on fence_map's $unclosed and $open_idx, never on a run of 1s to EOF:
+# closers count as inside, so a closed fence on the last line forms that run too.
+#
+# Every other markdown scanner in reach is fence-aware. A scanner that is not
+# reads documentation as data — and CwF wf files routinely quote the very
+# contracts they implement.
+sub _task_reference_locate {
     my ($lines, $loose_re) = @_;
 
-    my ($in_idx, $out_idx);
-    my ($in_section, $seen_section) = (0, 0);
-    my $fence = scalar fence_map($lines);
+    my $CUT = '<cut-short Task Reference>';
+    my ($fence, $unclosed, $open_idx) = fence_map($lines);
+    my ($start, $end) = section_bounds($lines, $REF_SECTION_RE, $fence);
+    my %loc = (in_idx => undef, out_idx => undef, insert => undef, cut => undef);
+
+    unless (defined $start) {
+        if ($unclosed) {
+            for my $i ($open_idx .. $#$lines) {
+                chomp(my $t = $lines->[$i]);
+                if ($t =~ $REF_SECTION_RE) { $loc{cut} = $CUT; last }
+            }
+        }
+    }
+    else {
+        $loc{insert} = $start + 1;
+        for my $i ($start + 1 .. $end) {
+            next if $fence->[$i];
+            $loc{insert} = $i + 1 if $lines->[$i] =~ /^- \*\*/;
+        }
+
+        $loc{cut} = $CUT if $unclosed && $open_idx <= $end;
+
+        unless (defined $loc{cut}) {
+            my ($next2) = grep { $_->{level} == 2 } @{ headings($lines, $fence, from => $end + 1) };
+            my $stop = defined $next2 ? $next2->{idx} - 1 : $#$lines;
+            for my $i ($end + 1 .. $stop) {
+                next if $fence->[$i];
+                chomp(my $t = $lines->[$i]);
+                if ($t =~ $loose_re) { $loc{cut} = $CUT; last }
+            }
+        }
+    }
 
     for my $i (0 .. $#$lines) {
         next if $fence->[$i];
         chomp(my $t = $lines->[$i]);
-
-        if (!$in_section && !$seen_section && $t =~ $REF_SECTION_RE) {
-            ($in_section, $seen_section) = (1, 1);
-            next;
-        }
-        if ($in_section && $t =~ /^## /) { $in_section = 0; next }
-
         next unless $t =~ $loose_re;
-        if ($in_section) { $in_idx  //= $i }
-        else             { $out_idx //= $i }
+        if (defined $start && $i > $start && $i <= $end) { $loc{in_idx}  //= $i }
+        else                                             { $loc{out_idx} //= $i }
     }
 
-    return ($in_idx, $out_idx);
+    return \%loc;
 }
 
-# Index at which a new `- **Key**: Value` line belongs: just past the last such
-# line of the `## Task Reference` section. Falls back to just past the heading
-# when the section carries no fields at all.
-sub _task_reference_insert_point {
-    my ($lines) = @_;
-
-    my $in_section = 0;
-    my $insert;
-    my $fence = scalar fence_map($lines);
-    for my $i (0 .. $#$lines) {
-        next if $fence->[$i];
-        chomp(my $t = $lines->[$i]);
-        if (!$in_section) {
-            next unless $t =~ $REF_SECTION_RE;
-            $in_section = 1;
-            $insert = $i + 1;
-            next;
-        }
-        last if $t =~ /^## /;
-        $insert = $i + 1 if $t =~ /^- \*\*/;
-    }
-    return $insert;
-}
-
-# True when the file carries a deferred code-review section. Matched on the
-# heading rather than on a bare `**State**: deferred` so an unrelated section
-# using the word cannot make a phase look unreviewed, and so a heading present
-# with no state still counts (a section that exists at all means the deferral
-# happened).
-sub _has_deferred_code_review {
-    my ($lines) = @_;
-    my $fence = scalar fence_map($lines);
-    for my $i (0 .. $#$lines) {
-        next if $fence->[$i];
-        chomp(my $t = $lines->[$i]);
-        return 1 if $t =~ /^## Changeset Review\b.*\bDeferred\b/i;
-    }
-    return 0;
-}
-
-# Returns ($from, $to) — the line range of the LAST `## Plan Review` block,
-# starting AFTER its own heading and bounded at the next top-level heading so a
-# later `## Status` section cannot contribute to it. The empty list when the
-# file carries no such block; a caller distinguishes the two by list length.
+# Returns ($from, $to, $level1_in_block) — the line range of the LAST
+# `## Plan Review` block, starting AFTER its own heading and ending where
+# heading_extent ends it, so a later `## Status` section cannot contribute to it.
+# The empty list when the file carries no such block; a caller distinguishes the
+# two by list length.
+#
+# $level1_in_block is the 1-based line of a level-1 heading between the block
+# heading and the next level-2 heading or EOF, or 0. That heading has ended the
+# block early, so lenses after it are out of range: Task 275.3 (c- D5) makes the
+# round undecidable rather than let it read partial or evidence-free, both of
+# which can close.
 #
 # $fence is passed IN rather than recomputed: both callers already hold the
 # whole-file map, and a second walk here is how the block bounds and the section
@@ -1972,27 +3025,30 @@ sub _has_deferred_code_review {
 sub _last_plan_review_range {
     my ($lines, $fence) = @_;
 
-    my $last_plan_block;
-    for my $i (0 .. $#$lines) {
-        next if $fence->[$i];
-        chomp(my $t = $lines->[$i]);
-        $last_plan_block = $i if $t =~ /^## Plan Review\b/;
-    }
-    return () unless defined $last_plan_block;
+    my $list = headings($lines, $fence);
+    my ($n) = reverse grep { $list->[$_]{level} == 2 && $list->[$_]{title} =~ /\APlan Review\b/ }
+                      0 .. $#$list;
+    return () unless defined $n;
 
-    my $from = $last_plan_block + 1;
-    my $to   = $#$lines;
-    for my $i ($from .. $#$lines) {
-        next if $fence->[$i];
-        chomp(my $t = $lines->[$i]);
-        if ($t =~ /^## /) { $to = $i - 1; last }
+    my $level1 = 0;
+    for my $j ($n + 1 .. $#$list) {
+        last if $list->[$j]{level} == 2;
+        if ($list->[$j]{level} == 1) { $level1 = $list->[$j]{idx} + 1; last }
     }
-    return ($from, $to);
+    return ($list->[$n]{idx} + 1, heading_extent($list, $n, $#$lines), $level1);
 }
 
-# Returns ($shape, \%states) where $shape is 'plan', 'exec', or undef (no review
-# record at all) and %states maps a canonical lens name to
-# { state => $token, report => $repo_relative_path_or_undef }.
+# Returns ($shape, \%states, $undecidable) where $shape is 'plan', 'exec', or
+# undef (no review record at all) and %states maps a canonical lens name to
+# { state => $token, report => $repo_relative_path_or_undef }. $undecidable is
+# undef, or the class that stops the record being read as a round, with the line
+# it was found at (Task 275.3, c- D5):
+#   level1-in-block  a `# x` ended the last Plan Review block early;
+#   orphan-state     a `**State**:` line sits under no lens because a heading
+#                    other than a lens or the disposition section ended the lens
+#                    above it.
+# It is returned on EVERY path, including the no-states one: that is exactly
+# where `# x` above every lens lands, and dropping it there reads ROUND_NONE.
 #
 # The plan shape wins when both are present: a plan file's block is written by
 # the plan-review reduce and is the authority for that phase. Only the LAST
@@ -2015,11 +3071,12 @@ sub _collect_review_states {
     # result.
     my $fence = scalar fence_map($lines);
 
-    my ($shape, $from, $to);
-    if (my ($block_from, $block_to) = _last_plan_review_range($lines, $fence)) {
+    my ($shape, $from, $to, $undecidable);
+    if (my ($block_from, $block_to, $level1) = _last_plan_review_range($lines, $fence)) {
         $shape = 'plan';
         $from  = $block_from;
         $to    = $block_to;
+        $undecidable = "level1-in-block at line $level1" if $level1;
     }
     else {
         $shape = 'exec';
@@ -2029,10 +3086,22 @@ sub _collect_review_states {
 
     # Heading depth differs by shape: `### <Lens> Review` inside a plan block,
     # `## <Lens> Review` at top level for exec.
-    my $head_re = $shape eq 'plan' ? qr/^### (.+?) Review\s*$/ : qr/^## (.+?) Review\s*$/;
+    my ($head_re, $lens_level) = $shape eq 'plan' ? (qr/^### (.+?) Review\s*$/, 3)
+                                                  : (qr/^## (.+?) Review\s*$/,  2);
 
     my %states;
-    my $current;
+    # $strands is true while the latest heading SINCE A LENS WAS ENTERED is one
+    # that owns no State, and undef before any lens: an orphan is a State
+    # stranded from a lens above it, so a record with no lens yet has nothing to
+    # strand. Older exec files keep `### <Lens> Review` sections under a
+    # `## Changeset Review` heading, and those read as no record, not as orphans.
+    #
+    # Exactly one non-lens heading owns State lines: the exec shape's code-review
+    # disposition section. Every other heading strands them, whatever its level
+    # (Task 275.3): an inserted same-level `### Notes` or `## Notes` used to strip
+    # a lens's State silently, so the round read partial and closed past a
+    # configured refusal.
+    my ($current, $strands, $seen_lens);
     for my $i ($from .. $to) {
         next if $fence->[$i];
         chomp(my $t = $lines->[$i]);
@@ -2040,13 +3109,28 @@ sub _collect_review_states {
         if ($t =~ $head_re) {
             my $name = $lens_of{ lc $1 };
             $current = $name;                       # undef for an unknown lens
-            $states{$name} ||= {} if defined $name;
+            if (defined $name) {
+                $states{$name} ||= {};
+                ($seen_lens, $strands) = (1, 0);
+            }
+            elsif ($seen_lens) { $strands = 1 }
             next;
         }
-        # A heading of any depth ends the current lens, so a state written under
-        # a following section cannot be attributed to the preceding lens.
-        if ($t =~ /^#{2,4} /) { $current = undef; next }
-        next unless defined $current;
+        # ANY heading ends the current lens, so a state written under a following
+        # section cannot be attributed to the preceding lens. Deliberately wider
+        # than heading_of (Task 275.3, c- D6): it also ends on an empty-title marker.
+        # See `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
+        if ($t =~ /\A[ ]{0,3}(#{1,6})(?:[ \t]|\z)/a) {
+            $current = undef;
+            $strands = !($shape eq 'exec' && $t =~ $DISPOSITION_HEAD_RE) if $seen_lens;
+            next;
+        }
+
+        unless (defined $current) {
+            $undecidable //= 'orphan-state at line ' . ($i + 1)
+                if $strands && $t =~ /^\*\*State\*\*:/;
+            next;
+        }
 
         if ($t =~ /^\*\*State\*\*:\s*(.+?)\s*$/) {
             $states{$current}{state} //= lc $1;
@@ -2056,8 +3140,8 @@ sub _collect_review_states {
         }
     }
 
-    return (undef, {}) unless %states;
-    return ($shape, \%states);
+    return (undef, {}, $undecidable) unless %states;
+    return ($shape, \%states, $undecidable);
 }
 
 # Ensure $_status_map_cache is populated from config or defaults

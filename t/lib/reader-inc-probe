@@ -1,0 +1,22 @@
+#!/usr/bin/env perl
+# reader-inc-probe: run cwf-markdown-reader in this process and report, on
+# STDERR, every module it loaded and where CWF::MarkdownParser came from.
+#
+# Used by t/cwf-markdown-reader.t to pin the reader's dependency set. It loads
+# nothing beyond the pragmas the reader also uses, so %INC at END is the
+# reader's. The reader closes STDOUT on its way out, hence STDERR. `do` sets
+# __FILE__ to the reader's path, which is what the reader's `use lib` reads.
+use strict;
+use warnings;
+use utf8;
+
+die "reader-inc-probe: must be run by absolute path\n" unless $0 =~ m{\A/};
+(my $reader = $0) =~ s{[^/]*\z}{../../.cwf/scripts/command-helpers/cwf-markdown-reader};
+
+END {
+    print STDERR "INC $_\n" for sort grep { !m{\A/} } keys %INC;
+    print STDERR "FROM ", ($INC{'CWF/MarkdownParser.pm'} // ''), "\n";
+}
+
+do $reader;
+die "reader-inc-probe: $@" if $@;

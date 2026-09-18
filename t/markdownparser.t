@@ -6,12 +6,15 @@ use strict;
 use warnings;
 use Test::More;
 use File::Temp qw(tempdir);
+use File::Find ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
 BEGIN { use_ok('CWF::MarkdownParser', qw(extract_field find_field_line)) }
-use CWF::MarkdownParser qw(find_field_line_lines has_section fence_map);
+use CWF::MarkdownParser qw(find_field_line_lines has_section fence_map
+                           heading_of heading_text headings heading_extent section_bounds);
+use JSON::PP ();
 use CWFTest::Fixtures qw(create_fence_fixtures);
 use Encode qw(encode);
 use POSIX ();
@@ -251,9 +254,9 @@ subtest 'TC-4b - both delimiters classify as INSIDE, both fence characters' => s
 
     # The donor body has FOUR pushes, and a port that converts only two leaves
     # the OPENER pushes emitting a false state — so every fence opening
-    # delimiter would classify as outside the fence. TC-3 structurally cannot
-    # see it: a delimiter line is not a heading and never enters the oracle's
-    # heading set. This is the assertion that does.
+    # delimiter would classify as outside the fence. A heading-list comparison
+    # structurally cannot see it: a delimiter line is not a heading. This is the
+    # assertion that does.
     for my $case (['plain-lf', 2, 4], ['tilde', 2, 4]) {
         my ($name, $open_idx, $close_idx) = @$case;
         my @l = lines_of($FX->{$name});
@@ -285,7 +288,7 @@ subtest 'TC-8 - list, scalar and void context' => sub {
     my @l = lines_of($FX->{'plain-lf'});
 
     my @got = fence_map(\@l);
-    is(scalar @got, 2, 'list context yields exactly two elements');
+    is(scalar @got, 3, 'list context yields exactly three elements');
     is(ref $got[0], 'ARRAY', 'the first is the state arrayref');
     ok(!$got[1], 'and the second is the unclosed boolean');
 
@@ -302,7 +305,7 @@ subtest 'TC-8 - list, scalar and void context' => sub {
     # wantarray slip returning a genuinely empty list binds both to undef, and
     # `next if $fence->[$i]` then autovivifies instead of dying.
     my @empty = fence_map([]);
-    is(scalar @empty, 2, 'empty input still yields two elements');
+    is(scalar @empty, 3, 'empty input still yields all three elements');
 };
 
 subtest 'TC-18 - byte and decoded input agree' => sub {
@@ -321,37 +324,6 @@ subtest 'TC-18 - byte and decoded input agree' => sub {
               'the same file read as bytes and as characters yields identical maps');
 };
 
-subtest 'TC-3 - conformance with the oracle, at the lines it can rule on' => sub {
-    # The reader has no per-line fence output — its fence rule is observable
-    # ONLY through which headings it omits — so this compares heading-shaped
-    # lines. That is the strongest comparison the oracle can answer, and the
-    # bound is stated rather than hidden.
-    my @cases = grep { !/\A(?:empty|frontmatter|lone-cr)\z/ } sort keys %$FX;
-    plan tests => scalar @cases;
-
-    for my $name (@cases) {
-        my ($rc, $out) = reader('sections', $FX->{$name});
-        my @oracle = $out =~ /^\s*\d+\s+(#{1,6} .*)$/mg;
-        s/\s+\z// for @oracle;
-
-        my @l = lines_of($FX->{$name});
-        my $f = scalar fence_map(\@l);
-        my @mine;
-        for my $i (0 .. $#l) {
-            next if $f->[$i];
-            my $t = $l[$i];
-            # chomp strips \n only, leaving the \r on a CRLF line — the
-            # half-correct behaviour the roster records for CWF::TaskState's
-            # own chomps. The oracle splits on /\r\n|\n|\r/ and has no \r to
-            # leave, so the comparison needs the terminator gone, not chomped.
-            $t =~ s/\x0D?\x0A?\z//;
-            push @mine, $t if $t =~ /\A#{1,6} /;
-        }
-        is_deeply(\@mine, \@oracle,
-                  "$name: unfenced heading-shaped lines match the oracle's heading set");
-    }
-};
-
 subtest 'TC-4 / TC-4a - the two expected divergences, asserted not tolerated' => sub {
     plan tests => 3;
 
@@ -359,8 +331,8 @@ subtest 'TC-4 / TC-4a - the two expected divergences, asserted not tolerated' =>
     # classification is authoritative and the two legitimately disagree.
     {
         my ($rc, $out) = reader('sections', $FX->{frontmatter});
-        my @oracle = $out =~ /^\s*\d+\s+(#{1,6} .*)$/mg;
-        s/\s+\z// for @oracle;
+        my @read = $out =~ /^\s*\d+\s+(#{1,6} .*)$/mg;
+        s/\s+\z// for @read;
         my @l = lines_of($FX->{frontmatter});
         my $f = scalar fence_map(\@l);
         my @mine;
@@ -370,10 +342,12 @@ subtest 'TC-4 / TC-4a - the two expected divergences, asserted not tolerated' =>
             push @mine, $t if $t =~ /\A#{1,6} /;
         }
         # The fixture's fence-like line sits inside frontmatter, which the
-        # reader skips entirely and fence_map does not know about.
-        is_deeply(\@oracle, ['## Live Heading'],
-                  'frontmatter: the oracle reports only the live heading');
-        ok(scalar(@mine) >= scalar(@oracle),
+        # reader skips entirely - its fence map starts at the frontmatter
+        # boundary - and whole-file fence_map does not know about. A reader
+        # that mapped the whole file would report '## Fenced Heading' here.
+        is_deeply(\@read, ['## Live Heading'],
+                  'frontmatter: the reader reports only the live heading');
+        ok(scalar(@mine) >= scalar(@read),
            'frontmatter: fence_map diverges, and the divergence is the expected one');
     }
 
@@ -569,6 +543,320 @@ subtest 'TC-43b - CWF::TaskState documents SIX status_set die classes' => sub {
     my ($diag) = $src =~ /=head3 DIAGNOSTICS(.*?)=cut/s;
     my @items = ($diag // '') =~ /^=item \d+\./mg;
     is(scalar @items, 6, 'and enumerates exactly six');
+};
+
+subtest 'TC-47 - fence_opener: the grammar has ONE home (Task 275)' => sub {
+    my @opens = (
+        ['```',                       'a bare backtick opener'],
+        ['```text',                   'with an info string'],
+        ['   ```',                    'indented three'],
+        ['````',                      'a longer run'],
+        ['~~~',                       'a tilde opener'],
+        ['~~~ split for reviewability', 'a tilde opener with trailing text'],
+        ['```' . "\n",                'with a terminator, as a caller may hold it'],
+    );
+    my @closed = (
+        ['``',              'TWO backticks — a code span. {3,} is load-bearing'],
+        ['~~',              'two tildes, likewise'],
+        ['    ```',         'indented FOUR — an indented code block, not a fence'],
+        ['```a`b',          'a backtick in a BACKTICK info string is not an opener'],
+        ['text ```',        'a delimiter that does not start the line'],
+        ['',                'the empty string'],
+    );
+    plan tests => scalar(@opens) + scalar(@closed) + 2;
+
+    for my $c (@opens) {
+        is(CWF::MarkdownParser::fence_opener($c->[0]), 1, "opens: $c->[1]");
+    }
+    for my $c (@closed) {
+        is(CWF::MarkdownParser::fence_opener($c->[0]), 0, "does not open: $c->[1]");
+    }
+    is(CWF::MarkdownParser::fence_opener(undef), 0, 'undef opens nothing');
+
+    # The predicate and the map must not be able to disagree: they are the same
+    # two patterns, and a copy that drifted would fail OPEN — admitting a value
+    # fence_map later reads as an opener, desynchronising every scan after it.
+    my @corpus = map { $_->[0] } (@opens, @closed);
+    my @via_map = map { (fence_map([$_]))->[0] } @corpus;
+    is_deeply([map { CWF::MarkdownParser::fence_opener($_) } @corpus], \@via_map,
+              'fence_opener agrees with fence_map on every case above');
+};
+
+#==============================================================================
+# Task 275.3 — the heading grammar, the heading list and the extent rule
+#==============================================================================
+
+my $HFX = "$FindBin::Bin/fixtures/markdown-headings";
+
+sub fixture_lines {
+    my ($name) = @_;
+    open my $fh, '<:raw:encoding(UTF-8)', "$HFX/$name.md" or die "$name: $!";
+    my @l = <$fh>;
+    close $fh;
+    return @l;
+}
+
+subtest 'TC-1 - headings agrees with the captured reader output on every fixture' => sub {
+    # The .json files were captured from cwf-markdown-reader before the module
+    # had a heading grammar (commit order is AC6). Hand-corrected fixtures:
+    # none. The capture contradicted FR1 nowhere, including the unclosed-fence
+    # case, where CommonMark also runs the fence to end of document.
+    my %from = (frontmatter => 4);    # the reader's frontmatter boundary
+    my @names = sort map { m{/([^/]+)\.md\z} ? $1 : () } glob "$HFX/*.md";
+    plan tests => scalar @names;
+
+    for my $name (@names) {
+        my @l = fixture_lines($name);
+        my $list = headings(\@l, scalar fence_map(\@l), from => $from{$name} // 0);
+        my $got = [ map { { line => $_->{idx} + 1, level => $_->{level},
+                            title => $_->{title} } } @$list ];
+        open my $jh, '<:raw', "$HFX/$name.json" or die "$name.json: $!";
+        my $want = JSON::PP->new->utf8->decode(do { local $/; <$jh> });
+        close $jh;
+        is_deeply($got, $want, "$name: level, title and line match the capture");
+    }
+};
+
+subtest 'TC-4 - heading_extent and section_bounds against the hand-written table' => sub {
+    # [fixture, heading title, start idx, end idx], 0-based. Written by hand, not
+    # derived: the reader's `section` output trims blank lines and is no extent.
+    my @table = (
+        ['nested',          'One',        0, 12],
+        ['nested',          'Two',        2, 10],
+        ['nested',          'Three',      4,  8],
+        ['nested',          'Four',       6,  8],
+        ['nested',          'Three b',    9, 10],
+        ['nested',          'Two b',     11, 12],
+        ['hash-in-h2',      'Alpha',      0,  1],
+        ['hash-in-h2',      'Interloper', 2,  5],
+        ['hash-in-h2',      'Beta',       4,  5],
+        ['fenced-backtick', 'Top',        0,  8],
+        ['fenced-backtick', 'After',      7,  8],
+    );
+    plan tests => 2 * @table;
+
+    for my $row (@table) {
+        my ($name, $title, $start, $end) = @$row;
+        my @l = fixture_lines($name);
+        my $fence = scalar fence_map(\@l);
+        my $list = headings(\@l, $fence);
+        my ($n) = grep { $list->[$_]{title} eq $title } 0 .. $#$list;
+        is_deeply([$list->[$n]{idx}, heading_extent($list, $n, $#l)], [$start, $end],
+                  "$name / $title: heading_extent");
+        is_deeply([section_bounds(\@l, qr/\A#+ \Q$title\E\z/, $fence)], [$start, $end],
+                  "$name / $title: section_bounds");
+    }
+};
+
+subtest 'TC-3 - heading_of at the edges of the grammar' => sub {
+    my @yes = (
+        ["# T\n",            1, 'T',          'LF terminator'],
+        ["## T\r\n",         2, 'T',          'CRLF terminator never reaches the title'],
+        ['## T',             2, 'T',          'no terminator'],
+        [" # T\n",           1, 'T',          'one space of indent'],
+        ["   ### T\n",       3, 'T',          'three spaces of indent'],
+        ["#\tT\n",           1, 'T',          'tab separator'],
+        ["###### T\n",       6, 'T',          'six #'],
+        ["## Sub ###\n",     2, 'Sub',        'closing # run trimmed'],
+        ["## T   \n",        2, 'T',          'trailing blanks trimmed'],
+        ["## Hash#tag\n",    2, 'Hash#tag',   'an inner # is title'],
+        ["## T\x{00A0}\n",   2, "T\x{00A0}",  'U+00A0 is not a trimmed blank'],
+        ["## 0\n",           2, '0',          'a false-looking title is a title'],
+    );
+    my @no = (
+        ["    #### T\n",     'four spaces of indent'],
+        ["####### T\n",      'seven #'],
+        ["##\n",             'a bare ##'],
+        ["## \n",            '## with a trailing space: empty title'],
+        ["#\x{00A0}T\n",     'U+00A0 is not a separator'],
+        ["#T\n",             'no separator'],
+        ["text # T\n",       'not at line start'],
+    );
+    plan tests => @yes + @no + 1;
+
+    for my $c (@yes) {
+        is_deeply([heading_of($c->[0])], [$c->[1], $c->[2]], "heading: $c->[3]");
+    }
+    for my $c (@no) {
+        is_deeply([heading_of($c->[0])], [], "not a heading: $c->[1]");
+    }
+    is_deeply([heading_of(undef)], [], 'undef is not a heading');
+};
+
+subtest 'headings - argument contract' => sub {
+    plan tests => 4;
+    my @l = ("# A\n", "```\n", "# B\n", "```\n", "## C\n");
+    my $f = scalar fence_map(\@l);
+    is_deeply([map { $_->{idx} } @{ headings(\@l, $f) }], [0, 4], 'fenced lines skipped');
+    is_deeply([map { $_->{idx} } @{ headings(\@l, $f, from => 1) }], [4], 'from is honoured');
+    ok(!eval { headings(\@l, undef); 1 } && $@ =~ /arrayref/, 'a missing fence map croaks');
+    ok(!eval { headings(\@l, $f, form => 1); 1 } && $@ =~ /unknown option/,
+       'an unknown option croaks');
+};
+
+subtest 'TC-5 - section_bounds refuses a non-heading start, distinguishably' => sub {
+    plan tests => 4;
+    my @l = split /^/, "# T\n**Status**: secret-value\n## Status\n";
+    my $f = scalar fence_map(\@l);
+    my @got = eval { section_bounds(\@l, qr/^\*\*Status\*\*/, $f) };
+    like($@, qr/\(not-a-heading\)/, 'croaks with the class');
+    unlike($@, qr/secret-value/, 'the message carries no line content');
+    is(scalar @got, 0, 'nothing is returned');
+    my @absent = eval { section_bounds(\@l, qr/^## Nope/, $f) };
+    ok(!$@ && !@absent, 'an absent section is the empty list, not a croak');
+};
+
+subtest 'TC-6 - fence_map records the dangling opener where it opens' => sub {
+    plan tests => 7;
+    my @closed_last = ("# T\n", "```\n", "x\n", "```\n");
+    my (undef, $u1, $o1) = fence_map(\@closed_last);
+    is($u1, 0, 'closed on the last line: not unclosed');
+    ok(!defined $o1, 'and $open_idx is undef');
+
+    my @joined = ("```\n", "x\n", "```\n", "```\n", "y\n");
+    my (undef, $u2, $o2) = fence_map(\@joined);
+    is($u2, 1, 'closed then reopened: unclosed');
+    is($o2, 3, "\$open_idx is the dangling opener's index, not the earlier block's");
+
+    my @single = ("# T\n", "\n", "~~~\n", "## hidden\n");
+    my (undef, $u3, $o3) = fence_map(\@single);
+    is($o3, 2, 'a single unclosed opener at k gives k');
+
+    my ($s, $u) = fence_map(\@single);
+    is($u, 1, 'the two-value form is unchanged');
+    is(ref scalar(fence_map(\@single)), 'ARRAY', 'the scalar form is unchanged');
+};
+
+subtest 'heading_text - the text as written, where heading_of trims' => sub {
+    plan tests => 6;
+    is(heading_text("## Title ##\n"), 'Title ##', 'a closing # run is kept');
+    is((heading_of("## Title ##\n"))[1], 'Title', '(heading_of trims it)');
+    is(heading_text("  ### Name  \t\r\n"), 'Name', 'indent, trailing blanks and CRLF go');
+    is(heading_text("#\tTab separated"), 'Tab separated', 'a tab separator');
+    is(heading_text("##NoSpace"), undef, 'not a heading: undef');
+    is(heading_text("## "), undef, 'an empty title is not a heading: undef');
+};
+
+# TC-71 - the enumeration that must precede TC-5's refusal.
+#
+# section_bounds croaks on a start line that matches but is not an ATX heading
+# (TC-5). That refusal is only safe if no live caller can reach it, so the
+# section patterns reaching these four doors are enumerated here rather than
+# discovered in production: a caller naming a new pattern variable fails the set
+# comparison below, in this file.
+#
+# WHAT THIS DOES NOT ESTABLISH. The enumeration recognises one shape — a
+# single-line call whose pattern argument is a `$NAME_RE` scalar, in a file under
+# the roster. A wrapped call, an inline `qr//` argument, or a caller outside
+# .cwf/lib and .cwf/scripts is invisible to it and leaves the set unchanged. It
+# is a tripwire for the ordinary case, not a proof of absence, and a reviewer
+# adding a call site in any other shape gets no help from it. The roster is
+# walked rather than globbed, and an unreadable source is fatal rather than
+# skipped, so at least the silent-coverage-loss paths are closed.
+#
+# CWF::MarkdownParser itself is excluded: its internal calls forward the
+# caller's own pattern, so they are not independent call sites.
+subtest 'TC-71 - every live section-pattern call site is ATX-anchored' => sub {
+    plan tests => 11;
+
+    # The two detectors, named once so the negative controls below can exercise
+    # the same code the scan uses. A tripwire nobody has seen trip is a tripwire
+    # nobody knows is connected.
+    my $call_re = qr/\b(?:section_bounds|has_section|find_field_line(?:_lines)?)
+                     \(\s*[^,]+,\s*\$(\w+)/xa;
+    # section_bounds alone takes the fence map, and takes it third. has_section
+    # and find_field_line* build their own, so a third argument there is a key
+    # pattern and means nothing here.
+    my $is_fenceless = sub {
+        my ($line) = @_;
+        return $line =~ /\bsection_bounds\(/
+            && $line !~ /\bsection_bounds\([^;]*,[^;]*,/;
+    };
+
+    my $root = "$FindBin::Bin/..";
+    my @sources;
+    File::Find::find(
+        { no_chdir => 1,
+          wanted   => sub {
+              return unless -f $File::Find::name;
+              return if $File::Find::name =~ m{/MarkdownParser\.pm\z};
+              push @sources, $File::Find::name;
+          } },
+        "$root/.cwf/lib", "$root/.cwf/scripts");
+
+    my (%call_site, %fenceless, %definition, %def_count);
+    for my $path (@sources) {
+        open my $fh, '<:encoding(UTF-8)', $path
+            or die "TC-71: unreadable source $path: $!";
+        my $src = do { local $/; <$fh> };
+        close $fh;
+
+        # A definition may wrap, so this one runs over the whole source.
+        while ($src =~ /^\s*(?:my|our)\s+\$(\w+_RE)\s*=\s*([^;]+);/mga) {
+            $definition{$1} = $2;
+            $def_count{$1}++;
+        }
+
+        my $in_pod = 0;
+        for my $line (split /^/, $src) {
+            $in_pod = 1 if $line =~ /\A=\w+/a;
+            $in_pod = 0 if $line =~ /\A=cut\b/a;
+            next if $in_pod;
+            next if $line =~ /\A\s*#/;
+            $call_site{$1} = $path if $line =~ $call_re;
+            $fenceless{$path} = $line if $is_fenceless->($line);
+        }
+    }
+
+    # Negative controls: both detectors, on input whose answer is known. Without
+    # these, an empty %fenceless and a five-name %call_site are equally what a
+    # detector that matches nothing produces.
+    ok('    my @b = section_bounds($lines, $NEW_RE, $fence);' =~ $call_re
+       && $1 eq 'NEW_RE',
+       'the call-site detector picks up an unrecognised pattern variable');
+    ok($is_fenceless->('my @b = section_bounds($lines, $RE);')
+       && !$is_fenceless->('section_bounds($lines, $RE, $fence);'),
+       'the fence-map detector flags a two-argument call and passes a three');
+
+    my @expected = qw(DISPOSITION_HEAD_RE REF_SECTION_RE SECTION_RE
+                      STATUS_SECTION_RE TASK_REFERENCE_RE);
+
+    is_deeply([sort keys %call_site], \@expected,
+              'the live call sites name exactly the five known section patterns');
+
+    # The flat %definition map is only sound while the names are unique, so that
+    # is asserted rather than assumed: a second definition elsewhere in the tree
+    # would silently decide which body the anchoring check below reads.
+    is_deeply([grep { $def_count{$_} != 1 } @expected], [],
+              'each of the five is defined exactly once in the tree');
+
+    # One alias hop: $REF_SECTION_RE is $CWF::WorkflowFiles::TASK_REFERENCE_RE.
+    for my $name (sort keys %call_site) {
+        my $rhs = $definition{$name};
+        $rhs = $definition{$1} if defined $rhs && $rhs =~ /\A\$(?:[\w:]*::)?(\w+_RE)\s*\z/a;
+        # Either delimiter: qr{...} is the house recommendation for anything
+        # long or slash-bearing, and a test that only accepted qr/.../ would
+        # push a future pattern towards the wrong one to stay green.
+        like($rhs, qr{\Aqr[/\{](?:\^|\\A\\)\#},
+             "\$$name is anchored at an ATX heading");
+    }
+
+    # Separate property, and the one the fence-map guarantee rests on: every
+    # direct section_bounds call passes a third argument. section_bounds does
+    # NOT enforce this itself — an undef map scans fence-blind and returns
+    # normally — so until it does, this enumeration is the only thing standing
+    # between a fence-less caller and a heading read out of a fenced block.
+    is_deeply([sort keys %fenceless], [],
+              'and every direct section_bounds call passes a fence map');
+
+    # The refusal these anchors keep out of reach, restated at this level: a
+    # pattern that is not a heading pattern is a programming error, not a
+    # missing section.
+    my @l = split /^/, "# T\n**Status**: x\n";
+    my $f = scalar fence_map(\@l);
+    ok(!eval { section_bounds(\@l, qr/^\*\*Status\*\*/, $f); 1 }
+       && $@ =~ /\(not-a-heading\)/,
+       'and a non-ATX pattern is still refused by that class, not defaulted');
 };
 
 done_testing();

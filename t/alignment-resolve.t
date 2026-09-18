@@ -286,6 +286,25 @@ MD
     assert_invariant($b, 'TC-42');
 };
 
+# Task 275.3: CWF::MarkdownParser::section_bounds refuses a pattern match on a
+# line that is not a heading. A `##<form feed>Index Entry` line matched the old
+# `\s+` pattern, was not a heading, and aborted the whole run.
+subtest '275.3: a non-heading Index Entry line is skipped, not a crash' => sub {
+    my $repo = new_repo();
+    write_source("$repo/.cwf/docs/conventions/ok.md",
+                 summary => 'Fine', applies_when => 'always');
+    write_text("$repo/.cwf/docs/conventions/formfeed.md",
+               "# Doc\n\n##\x0CIndex Entry\n- **Summary**: Not a heading\n- **Applies-when**: always\n");
+
+    my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=plan');
+    is($rc, 0, 'exit 0') or diag($err);
+    my $b = out_body($out);
+    is(entry_count($b), 1, 'only the well-formed source becomes an entry');
+    like($b, qr{^skipped: \.cwf/docs/conventions/formfeed\.md$}m,
+         'the form-feed line is not an index entry');
+    assert_invariant($b, '275.3 form feed');
+};
+
 # ---------------------------------------------------------------------------
 # TC-4 — Containment, including the symlinked-PARENT case a leaf-only check
 # misses. The escaping target is made unreadable-by-content: if it were opened,

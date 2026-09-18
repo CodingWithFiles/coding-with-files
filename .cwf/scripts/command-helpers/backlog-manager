@@ -25,7 +25,7 @@ use File::Spec;
 use CWF::Common qw(find_git_root);
 use CWF::ArtefactHelpers qw(validate_read_path_allowlist);
 use CWF::Backlog qw(
-    parse_backlog_tree parse_changelog_tree
+    parse_backlog_tree parse_changelog_tree canonical_task_num
     write_tree serialize_tree
     validate_backlog_tree validate_changelog_tree
     backlog_structure_errors
@@ -55,14 +55,23 @@ sub die_user    { die "[CWF] ERROR: backlog-manager: $_[0]\n"; }
 sub die_path    { die "[CWF] ERROR: backlog-manager: path: $_[0]\n"; }
 sub info        { warn "[CWF] INFO: backlog-manager: $_[0]\n"; }
 
-# Mutation precondition (Task 190): refuse to mutate a structurally foreign
-# BACKLOG.md. Keys on BACKLOG-000 only (the structural rule), not the full
-# validate result, so legacy `**Field**:` files with recognised entries stay
-# convertible via `normalise`. Call after parse and before any write.
-sub assert_backlog_structure {
-    my ($tree, $path) = @_;
-    my $errs = backlog_structure_errors($tree, $path);
-    die_user($errs->[0]{message}) if @$errs;
+# Mutation precondition: refuse to write a file the manager cannot represent.
+# Dies on a structure rule in the parse errors — a stray heading
+# (BACKLOG-008 / CHANGELOG-006) or a broken fence (BACKLOG-009 / CHANGELOG-007)
+# — and, for a BACKLOG tree, on BACKLOG-000 (Task 190, a foreign file). Not the
+# full validate result, so legacy `**Field**:` files with recognised entries stay
+# convertible via `normalise`. Call after parse and before any write. The
+# would-be result needs no check here: write_tree re-parses its own output and
+# refuses, naming the rule and line, before any I/O.
+my %STRUCTURE_RULE = map { $_ => 1 } qw(BACKLOG-008 BACKLOG-009 CHANGELOG-006 CHANGELOG-007);
+sub assert_structure {
+    my ($errs, $tree, $path) = @_;
+    for my $e (@$errs) {
+        die_user("$path: [$e->{rule}] $e->{message}") if $STRUCTURE_RULE{ $e->{rule} };
+    }
+    return unless ($tree->{_kind} // '') eq 'backlog';
+    my $bl = backlog_structure_errors($tree, $path);
+    die_user($bl->[0]{message}) if @$bl;
 }
 
 #==============================================================================
@@ -189,6 +198,10 @@ Usage: backlog-manager retire (--id=SLUG | --exact-title=TITLE)
   implementing task's `### Retired Backlog Items` subsection. The subsection
   is created if absent. Optional --note adds an HTML-comment annotation
   recording any implementation deviation from the original BACKLOG entry.
+
+  N is a task number such as 131 or 275.3, with no leading zeros. A missing
+  CHANGELOG entry is created for a top-level task only; a subtask's entry must
+  already exist.
 END
 }
 
@@ -347,12 +360,11 @@ sub cmd_add {
         metadata         => \@metadata,
         subsections      => [],
         body_raw         => \@body_lines,
-        body_before_meta => 0,
     };
 
     my ($bl_path, undef) = repo_paths();
-    my ($tree, undef) = parse_backlog_tree($bl_path);
-    assert_backlog_structure($tree, $bl_path);
+    my ($tree, $errs) = parse_backlog_tree($bl_path);
+    assert_structure($errs, $tree, $bl_path);
     add_entry($tree, $new_entry);
     write_tree($bl_path, $tree);
     return 0;
@@ -397,8 +409,8 @@ sub cmd_modify {
         unless defined $opts{id} || defined $opts{'exact-title'};
 
     my ($bl_path, undef) = repo_paths();
-    my ($tree, undef) = parse_backlog_tree($bl_path);
-    assert_backlog_structure($tree, $bl_path);
+    my ($tree, $errs) = parse_backlog_tree($bl_path);
+    assert_structure($errs, $tree, $bl_path);
     my ($target, $idx) = resolve_entry($tree, \%opts);
 
     if (defined $opts{priority}) {
@@ -425,8 +437,8 @@ sub cmd_delete {
         unless $opts{confirm};
 
     my ($bl_path, undef) = repo_paths();
-    my ($tree, undef) = parse_backlog_tree($bl_path);
-    assert_backlog_structure($tree, $bl_path);
+    my ($tree, $errs) = parse_backlog_tree($bl_path);
+    assert_structure($errs, $tree, $bl_path);
     my ($target, $idx) = resolve_entry($tree, \%opts);
     delete_entry($tree, $idx);
     write_tree($bl_path, $tree);
@@ -446,7 +458,8 @@ sub cmd_retire {
     die_user("missing required --task") unless defined $opts{task};
 
     my $task = $opts{task};
-    die_user("invalid --task (must be integer)") unless $task =~ /^\d+$/;
+    die_user("invalid --task (must be a task number such as 131 or 275.3, with no"
+           . " leading zeros)") unless canonical_task_num($task);
 
     my $note = $opts{note};
     if (defined $note) {
@@ -464,11 +477,12 @@ sub cmd_retire {
     die_user("refusing symlink at $bl_path") if -l $bl_path;
     die_user("refusing symlink at $cl_path") if -l $cl_path;
 
-    my ($bl_tree, undef) = parse_backlog_tree($bl_path);
-    # Structural gate before the CHANGELOG bootstrap/write below, so a refusal
-    # on a foreign BACKLOG mutates neither file.
-    assert_backlog_structure($bl_tree, $bl_path);
-    my ($cl_tree, undef) = parse_changelog_tree($cl_path);
+    my ($bl_tree, $bl_errs) = parse_backlog_tree($bl_path);
+    # Structural gates on BOTH files before the CHANGELOG bootstrap/write below,
+    # so a refusal mutates neither file.
+    assert_structure($bl_errs, $bl_tree, $bl_path);
+    my ($cl_tree, $cl_errs) = parse_changelog_tree($cl_path);
+    assert_structure($cl_errs, $cl_tree, $cl_path);
 
     my ($target, $idx) = resolve_entry($bl_tree, \%opts, allow_missing => 1);
     if (!defined $target) {
@@ -480,12 +494,20 @@ sub cmd_retire {
 
     my $title = $target->{title};
     my @body = @{$target->{body_raw} // []};
+    # `#####`, not `###`: the block lands under `#### <title>` inside CHANGELOG's
+    # `### Retired Backlog Items`, where a `###` line would be a new CHANGELOG
+    # subsection and split everything after it out of the retired block. Body
+    # lines need no shift: an unfenced heading in a subsection body is level 4+.
     for my $s (@{$target->{subsections} // []}) {
-        push @body, "\n", "### $s->{name}\n", @{$s->{body_raw} // []};
+        push @body, "\n", "##### $s->{name}\n", @{$s->{body_raw} // []};
     }
 
     my ($cl_entry, $cl_idx) = find_changelog_entry_by_task_num($cl_tree, $task);
     unless (defined $cl_entry) {
+        # _scan_task_dirs enumerates the top level of implementation-guide/ only.
+        die_user("cannot bootstrap a CHANGELOG entry for Task $task: bootstrap supports"
+               . " top-level tasks only; create the '## Task $task: <title>' entry in"
+               . " CHANGELOG.md first") if $task =~ /\./;
         my $title = resolve_task_title_from_dir($task);
         $cl_entry = bootstrap_changelog_entry($cl_tree, $task, $title);
     }
@@ -496,7 +518,7 @@ sub cmd_retire {
     my $need_cl_write = 1;
     if (block_exists_in_retired_tree($cl_entry, $title)) {
         $need_cl_write = 0;
-        info(sprintf("'%s' already present under Task %d; skipping CHANGELOG write",
+        info(sprintf("'%s' already present under Task %s; skipping CHANGELOG write",
             $title, $task));
     } else {
         append_retired_block_tree($cl_entry, $title, \@body, $note);

@@ -1,0 +1,586 @@
+#!/usr/bin/env perl
+#
+# cwf-record-code-review-disposition - record what happened to a changeset whose
+# code portion was too large to review.
+#
+# The over-cap breach used to write `## Changeset Review — Code (Deferred)`
+# automatically and carry on. That was the loop: the deferral barred
+# ROUND_COMPLETE, so `review_complete` stayed false, so the checkpoint INHERITED
+# the previous phase's review anchor instead of advancing it, so the next phase's
+# window reached further back and breached again — each time recording a deferral
+# nobody chose. The way out was another deferral.
+#
+# The breach now HALTS, and a human picks a route. This helper is what writes the
+# record for whichever route they pick, because `CWF::TaskState` is a library and
+# no skill can invoke a Perl sub: without it the two remaining exits are
+# hand-typed markdown — a second authoring path for a section shape the closure
+# gate keys on, and one that cannot compute the digest the record requires —
+# or an inline `perl -e`, which is prohibited.
+#
+# THE WAIVER IS A SELF-CERTIFICATION and nothing here can make it more than one.
+# What it buys is a record: which route, on what stated reason, over which
+# window, bound to its own lines and to this task and phase. That is the difference between an
+# accepted risk and an unnoticed one.
+#
+use strict;
+use warnings;
+use utf8;
+use Cwd qw(abs_path);
+use Fcntl ();
+use File::Basename qw(basename dirname);
+use File::Spec;
+use Getopt::Long qw(GetOptions);
+use Pod::Usage qw(pod2usage);
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::TaskState qw(code_review_disposition_set code_review_disposition_clear
+                      anchor_get);
+use CWF::TaskLayout ();
+use CWF::WorkflowFiles qw(phase_stem_of phase_letter_of);
+use CWF::Versioning ();
+
+my $PROG = 'cwf-record-code-review-disposition';
+
+# The five exits, named once. The CLI's job is to map a REFUSAL KIND onto one of
+# these — never to match on message text, which is why the library throws a
+# structured refusal in the first place.
+use constant {
+    EX_OK            => 0,
+    EX_USAGE         => 1,
+    EX_IO            => 2,
+    EX_ALREADY       => 3,
+    EX_NON_NARROWING => 4,
+};
+
+my %REFUSAL_EXIT = (usage => EX_USAGE, io => EX_IO, transition => EX_ALREADY);
+
+my %opt;
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+GetOptions(\%opt, 'file=s', 'reason=s', 'window=s', 'from-changeset=s',
+                  'halt', 'waive', 'defer', 'clear',
+                  'help', 'usage', 'man', 'version')
+    or pod2usage(-exitval => EX_USAGE, -verbose => 0);
+
+pod2usage(-exitval => EX_OK, -verbose => 0) if $opt{usage};
+pod2usage(-exitval => EX_OK, -verbose => 1) if $opt{help};
+pod2usage(-exitval => EX_OK, -verbose => 2) if $opt{man};
+if ($opt{version}) {
+    # The project's last released version, which is what `--version` means for
+    # every other CwF artefact. An unconfigured or unreadable project reports
+    # 'unknown' rather than dying: this flag must never be the thing that fails.
+    my $v = eval { CWF::Versioning::current_version() };
+    print $PROG, ' ', (defined $v ? $v : 'unknown'), "\n";
+    exit EX_OK;
+}
+
+# --- The route ---------------------------------------------------------------
+
+my @routes = grep { $opt{$_} } qw(halt waive defer clear);
+usage_exit('exactly one of --halt, --waive, --defer or --clear is required')
+    unless @routes == 1;
+my $route = $routes[0];
+
+usage_exit('--file is required') unless defined $opt{file} && length $opt{file};
+
+# --clear discharges a bar; there is no window to record, and a reason is
+# optional — the review happened, and the record says so whether or not it says
+# more.
+#
+# --halt's window is OPTIONAL, and every route's is required. A halt is the bar,
+# and a bar that cannot be recorded is not a bar: the changeset helper emits no
+# `# breach` record on a run whose phase letter it could not derive, and making
+# --window unconditional left exactly that run with no way to record its halt —
+# a fail-open, because an unrecorded halt reads as a complete round and advances
+# the anchor over unreviewed code. A waiver or a deferral is a decision ABOUT a
+# measured window, so those still require one.
+if ($route eq 'clear') {
+    usage_exit('--clear takes no --window') if defined $opt{window};
+}
+elsif ($route ne 'halt') {
+    usage_exit("--$route requires --window") unless defined $opt{window};
+}
+
+usage_exit('--clear takes no --from-changeset')
+    if $route eq 'clear' && defined $opt{'from-changeset'};
+usage_exit('--from-changeset cross-checks --window, so --window is required'
+         . ' with it')
+    if defined $opt{'from-changeset'} && !defined $opt{window};
+usage_exit('--halt takes no --reason')
+    if $route eq 'halt' && defined $opt{reason};
+usage_exit("--$route requires --reason")
+    if ($route eq 'waive' || $route eq 'defer') && !defined $opt{reason};
+
+# --- The file, canonicalised before anything is compared to it ---------------
+#
+# A SYMLINK IS REFUSED OUTRIGHT, here rather than at the write. atomic_write_text
+# does refuse one, but that croak arrives as an IO failure (exit 2, "investigate;
+# do not retry blindly") after the confinement check has already passed — so
+# relying on it both mislabels the failure and lets a link inside the task
+# directory satisfy a confinement test it should not.
+usage_exit("not a file: $opt{file}") unless -e $opt{file};
+usage_exit('--file may not be a symlink') if -l $opt{file};
+usage_exit("not a regular file: $opt{file}") unless -f _;
+
+my $file = abs_path($opt{file});
+usage_exit("cannot resolve --file: $opt{file}") unless defined $file;
+
+my $task_dir = abs_path(dirname($file));
+usage_exit('cannot resolve the task directory') unless defined $task_dir;
+my $basename = basename($file);
+
+# CONFINEMENT IS MEMBERSHIP OF A RESOLVED PHASE SET, and it is done on the
+# CANONICALISED path.
+#
+# A comparison between the file and its own directory would be a tautology:
+# abs_path has already collapsed every `..` and every link, so dirname plus
+# basename reconstructs the input by construction and refuses nothing. What the
+# canonicalisation actually buys is that the directory asked about below is the
+# REAL one — `…/275-…/../..` resolves out of the task before it is asked whether
+# it is a task at all — and the question that then does the confining is whether
+# the resolved directory carries a CwF phase set which this file is a member of.
+# Nothing under `.cwf/`, and no file beside a task rather than in one, can pass.
+my $layout = CWF::TaskLayout::resolve($task_dir);
+usage_exit("--file is not inside a CwF task directory: $task_dir")
+    unless $layout->{determined};
+usage_exit("--file is not a member of this task's phase set: $basename")
+    unless grep { $_ eq $basename } @{ $layout->{files} };
+
+# --- The phase: derived from the file, and from nowhere else -----------------
+#
+# THERE IS ONE AUTHORITY FOR THE LETTER AND IT IS THE BASENAME. This helper used
+# to take a `--phase` as well, described as a cross-check; the library required
+# it, validated it, and then never read it, so the only thing it actually
+# reconciled was itself. Two inputs substituted by the same agent from the same
+# SKILL line do not make an independent check — a wrong --file with a matching
+# --phase is exactly as likely as a mismatch — while the value that does decide
+# is the path, which also fixes the digest identity. The reconciliation worth
+# having is against the window's own phase field, and the library does it.
+my $stem = phase_stem_of($basename);
+usage_exit("--file is not a workflow file: $basename") unless defined $stem;
+
+my $derived = phase_letter_of($basename);
+usage_exit("--file carries no phase letter: $basename") unless defined $derived;
+
+# --- The transcription cross-check -------------------------------------------
+#
+# The window reaches this helper by an agent copying it out of the changeset
+# artefact by hand, and the grammar cannot tell a copy from a mistype: a wrong
+# sha is still 40 hex and a dropped digit is still \d+. Past that point the
+# digest seals it as a machine fact the retrospective prints and the resume path
+# compares. --from-changeset closes that hop for the caller that can name the
+# artefact, by reading the `# breach ` record itself.
+#
+# IT CROSS-CHECKS, IT DOES NOT SOURCE. --window stays required, so the record
+# remains self-contained and readable without the artefact — which matters
+# because the artefact lives in scratch and is swept at the next run boundary,
+# and a halt re-recorded after that sweep must still be recordable.
+#
+# ONLY THE CONTEXT BLOCK IS SCANNED. The rest of the file is the untrusted diff,
+# where a line reading `+# breach …` is attacker- or accident-supplied text; the
+# block is the leading run of `# ` lines and the scan stops at the first line
+# that is not one. Two breach records in that run is a malformed artefact and is
+# refused rather than resolved by picking one.
+if (defined $opt{'from-changeset'}) {
+    my $found = breach_window_of($opt{'from-changeset'});
+    usage_exit("--window does not match the `# breach ` record in"
+             . " $opt{'from-changeset'}; refusing both")
+        unless $found eq $opt{window};
+}
+
+# --- The write ---------------------------------------------------------------
+
+my $wrote;
+my $err = call_library(sub {
+    $wrote = $route eq 'clear'
+           ? code_review_disposition_clear($file,
+                 (defined $opt{reason} ? (reason => $opt{reason}) : ()))
+           : code_review_disposition_set($file,
+                 kind   => kind_of($route),
+                 (defined $opt{window} ? (window => $opt{window}) : ()),
+                 (defined $opt{reason} ? (reason => $opt{reason}) : ()));
+});
+
+if ($err) {
+    my $kind = ref $err ? $err->kind : undef;
+    # A refusal kind this CLI does not know maps to EX_IO, never to EX_OK: an
+    # unrecognised failure is still a failure, and the record does not exist.
+    my $code = defined $kind && exists $REFUSAL_EXIT{$kind} ? $REFUSAL_EXIT{$kind}
+                                                            : EX_IO;
+    my $text = "$err";
+    $text =~ s/\s+\z//;
+    warn "$PROG: $text\n";
+    exit $code;
+}
+
+# --- Did it narrow anything? -------------------------------------------------
+#
+# A disposition offered AFTER this phase's checkpoint has written the successor's
+# anchor is recorded and REPORTED, under its own exit code — not exit 0 with a
+# warning, which is the silent no-op shape this whole mechanism exists to remove.
+# The record stands either way; only the window does not move.
+my $late = successor_anchored($layout, $task_dir, $stem);
+
+# The record is written, but whether it narrows cannot be told: the successor's
+# Task Reference is cut short. Refused under the I/O exit rather than reported
+# as either outcome. Names the class and the file, never its content.
+if ($late eq 'cut') {
+    warn "$PROG: the disposition is recorded in $basename, but the next phase's"
+       . " <cut-short Task Reference> means its review anchor cannot be read; remove"
+       . " the heading inserted inside ## Task Reference, or close the fence\n";
+    exit EX_IO;
+}
+
+# Both outcomes are reported distinctly. "Already recorded" and "nothing
+# happened" looking alike to a calling agent is the indistinguishability the
+# structured refusal above removes at the other end; the same rule applies here.
+# NEITHER message echoes the reason: it is operator-written free text landing in
+# a file an agent reads.
+if ($route eq 'clear') {
+    print $wrote ? "$PROG: discharged the code-review bar in $basename; recorded"
+                 . " '(Reviewed)'\n"
+                 : "$PROG: no code-review bar to discharge in $basename\n";
+}
+else {
+    print "$PROG: recorded a '", kind_of($route), "' code-review disposition"
+        . " for phase $derived in $basename\n";
+}
+
+if ($late) {
+    warn "$PROG: NON-NARROWING — phase '$derived' has already been checkpointed"
+       . " and the next phase's review anchor is written. The record stands; the"
+       . " review window will not narrow. The remedy is a smaller changeset in"
+       . " the next phase, not a correction of this one.\n";
+    exit EX_NON_NARROWING;
+}
+
+exit EX_OK;
+
+#==============================================================================
+
+sub usage_exit {
+    my ($message) = @_;
+    warn "$PROG: $message\n";
+    exit EX_USAGE;
+}
+
+# The CLI's flag names and the library's kinds are deliberately not the same
+# words: `--waive` is what an operator does, `waived` is what the record says.
+sub kind_of {
+    my ($r) = @_;
+    return {halt => 'halted', waive => 'waived', defer => 'deferred'}->{$r};
+}
+
+# `eval { …; 1 } or do { … }`, never `if ($@)`: $@ can be cleared by a destructor
+# running during stack unwinding, and a silent miss here exits 0 having written
+# nothing — while the operator believes the disposition is recorded. Returns the
+# refusal (an object, so the kind survives) or undef.
+sub call_library {
+    my ($code) = @_;
+    eval { $code->(); 1 } and return undef;
+    return $@ || 'unknown error';
+}
+
+# The one `# breach ` record in a changeset artefact's context block, as the
+# window string that follows the prefix. Exits rather than returning on every
+# failure: the caller asked for this cross-check, so "could not check" is not a
+# quiet pass.
+#
+# DELIBERATELY THE SAME SHAPE AS review-report-preserve's `_over_cap_of`, which
+# reads this same block. An earlier revision of this sub invented its own
+# weaker shape and lost four of that sibling's defences at once — the thing this
+# helper's own prose warns about when it refuses a re-derived window. There is no
+# shared library form to call: both readers are script-private, and extracting
+# one is a larger move than this task should make. Matching the shape is the
+# cheap half of that, and the half that stops the two disagreeing.
+#
+# O_NOFOLLOW, AND NO `-e` PRE-TEST. `-e` follows symlinks, so a dangling planted
+# link fails it and gets reported as "not a file" — the wrong diagnosis for the
+# case the check exists to catch. Opening with O_NOFOLLOW refuses the link
+# atomically, with no check-then-open window in between.
+#
+# `:raw`, matching the sibling. The block's grammar is ASCII-anchored (/a), so a
+# window that passes it is byte-identical to its decoded form and the comparison
+# against $opt{window} holds; meanwhile the rest of the file is an arbitrary diff
+# that has no business being decoded.
+#
+# THE HEADER IS WHAT MAKES THIS AN ARTEFACT, and the terminator is what makes it
+# whole. Without the header any comment-headed file the caller names is parsed as
+# a changeset, so the window would be bound to whatever path was typed rather
+# than to the real artefact. Without the terminator a truncated file — an
+# interrupted write, or a read racing the scratch sweep — parses as complete, and
+# its missing breach record is indistinguishable from a genuine no-breach run.
+sub breach_window_of {
+    my ($path) = @_;
+
+    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())
+        or usage_exit("cannot read --from-changeset (or it is a symlink): $path");
+    binmode($fh, ':raw');
+
+    my $first = <$fh>;
+    unless (defined $first && $first =~ /\A\# changeset-context: v\d+ /a) {
+        close $fh;
+        usage_exit("--from-changeset is not a changeset artefact: $path");
+    }
+
+    # `\A\#`, not `\A\# `: the sibling's bound. The block legitimately carries a
+    # bare `#` line, and requiring the space would end the scan there — before
+    # the `# breach` record, which is emitted third from last — and then report
+    # "no breach record", a diagnosis asserting the opposite of the truth.
+    my ($ended, @found);
+    while (my $line = <$fh>) {
+        $line =~ s/\r?\n\z//;
+        if ($line eq '# changeset-context: end') { $ended = 1; last }
+        last unless $line =~ /\A\#/;
+        # Anchored to the producer's own sprintf shape rather than `breach (.+)`.
+        # The block's legend line describes this record as `#   breach window
+        # <sha> …`, separated from a real one by nothing but its indent; pinning
+        # the window grammar here means a re-indented legend cannot become a
+        # second match and turn an optional cross-check into a hard stop.
+        push @found, $1
+            if $line =~ /\A\# breach (window [0-9a-f]{40} phase [a-j] production \d+ cap \d+ files \d+)\z/a;
+        # Bounded in the LOOP, not by a count afterwards. Two records is already
+        # the refusal, so there is nothing a third can add — and collecting every
+        # match first means an artefact that is nothing but `# breach ` lines
+        # grows @found without limit. Stopping here also makes "refuse rather
+        # than resolve by picking one" structural instead of a later check.
+        last if @found > 1;
+    }
+    close $fh;
+
+    # ORDER MATTERS: the duplicate check comes FIRST because the loop stops on
+    # the second record, before the terminator — so `$ended` is legitimately
+    # false in that case and testing it first would report a malformed artefact
+    # as a truncated one, sending the operator after the wrong fault.
+    usage_exit("more than one `# breach ` record in the context block of $path")
+        if @found > 1;
+    usage_exit("--from-changeset has no `# changeset-context: end`; the artefact"
+             . " is truncated: $path")
+        unless $ended;
+    usage_exit("no `# breach ` record in the context block of $path")
+        unless @found;
+    return $found[0];
+}
+
+# Has this phase's successor already had its review anchor written?
+#
+# DIRECT LIBRARY CALLS, not a copy of cwf-checkpoint-commit's `next_wf_file`.
+# That sub is script-private and most of it is operator-facing warn handling for
+# a path that WRITES the anchor; this helper never touches one. All three of
+# next_phase's non-success answers are mapped explicitly below, because each
+# means something different and only one of them is a reason to say nothing.
+sub successor_anchored {
+    my ($layout, $dir, $from_stem) = @_;
+
+    # The layout is passed IN, already resolved and already used to confine
+    # --file. Re-resolving here would let the containment decision and the
+    # narrowing decision be made against two different answers to the same
+    # question — the same class of split the window's phase reconciliation
+    # refuses one layer up.
+    my $next = CWF::TaskLayout::next_phase($layout, $from_stem);
+    # `last` is the designed end of the set, not an anomaly: there is no
+    # successor to carry an anchor, so nothing is late.
+    return 0 if $next->{last};
+    if ($next->{unknown} || $next->{undeterminable}) {
+        warn "$PROG: phase '$from_stem' is not in this task's phase set; the"
+           . " non-narrowing check was not made\n";
+        return 0;
+    }
+
+    my $successor = File::Spec->catfile($dir, $next->{name});
+    return 0 unless -f $successor;
+    # A third outcome: a cut-short Task Reference can neither be read as "not
+    # anchored" (that would report a narrowing that may not happen) nor as
+    # "anchored". The caller refuses.
+    my ($sha, $cut) = anchor_get($successor);
+    return 'cut' if defined $cut;
+    return defined $sha ? 1 : 0;
+}
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+cwf-record-code-review-disposition - record what happened to an unreviewable changeset
+
+=head1 SYNOPSIS
+
+    cwf-record-code-review-disposition --halt \
+        --file=<wf-file> --window=<record> [--from-changeset=<out>]
+    cwf-record-code-review-disposition --waive \
+        --file=<wf-file> --window=<record> --reason=<text> [--from-changeset=<out>]
+    cwf-record-code-review-disposition --defer \
+        --file=<wf-file> --window=<record> --reason=<text> [--from-changeset=<out>]
+    cwf-record-code-review-disposition --clear \
+        --file=<wf-file> [--reason=<text>]
+
+B<The route flag leads in every form above.> Options are order-insensitive to
+C<Getopt::Long>, but the seeded Bash allowlist grants only the C<--halt> route,
+by literal text prefix — so the documented order is what makes the fail-safe
+write prompt-free while the three discharging routes still ask. Writing the flags
+in another order costs a prompt, never a wrong result.
+
+=head1 DESCRIPTION
+
+Writes the C<< ## Changeset Review — Code (Halted|Waived|Deferred|Reviewed) >>
+section that records what happened to a changeset whose B<code> portion exceeded
+the production-line cap, so no reviewer saw it.
+
+The four routes:
+
+=over 4
+
+=item B<--halt>
+
+The bar itself, written at the moment of the breach. It records that the code was
+not reviewed, and the phase cannot close while it stands. Take it when the breach
+has just happened and the route has not been chosen yet.
+
+A halt may be written over B<any> record. The record it replaces is kept as a
+C<superseded> line — tagged C<unverified> when that record did not verify — so a
+waiver is never removed silently. It is also the way out of a record that does
+not verify: every other route refuses to act on one.
+
+=item B<--waive>
+
+The code will not be reviewed, and that is accepted. The anchor B<advances>, so
+the decision is taken once rather than re-charged to every later phase. Take it
+when the changeset is large for a reason review would not have caught — a
+mechanical rename, generated fixtures — and say which in C<--reason>.
+
+=item B<--defer>
+
+The code will be reviewed, in a smaller changeset. The anchor does B<not>
+advance. Take it when the work genuinely needs splitting.
+
+=item B<--clear>
+
+The code was reviewed after all: discharges a C<(Halted)> or C<(Deferred)> bar by
+rewriting the section as C<(Reviewed)>, which leaves a record that the phase was
+barred. C<(Reviewed)> is not evidence of review — the lens sections are. A
+C<(Waived)> section is B<never> discharged — a waiver must survive the review
+recorded beside it, or the waiver rate stops being honest.
+
+=back
+
+B<The waiver is a self-certification.> Nothing here authenticates it. What it
+buys is a record bound to itself and to this task and phase. What the binding
+does and does not detect is stated once, in
+L<What the record's binding detects|.cwf/docs/skills/security-review.md#what-the-records-binding-detects>.
+
+=head1 OPTIONS
+
+=over 4
+
+=item B<--file=>I<path>
+
+The workflow file to record into. Must exist, must be a regular file, and must
+B<not> be a symlink. Compared against its own resolved directory after both have
+been canonicalised, so C<..> traversal and links cannot reach outside it.
+
+=item B<--window=>I<record>
+
+The breach's window record, B<copied verbatim> from the changeset helper's
+output and never re-derived — re-deriving it would be a second implementation of
+the cap arithmetic.
+
+B<Required for --waive and --defer; optional for --halt.> Those two are decisions
+I<about> a measured window and are not auditable without one. The halt is the
+bar, and a bar that cannot be recorded is not a bar — so when the changeset
+helper emitted no C<< # breach >> record (it could not derive a phase letter),
+C<--halt> is taken without a window and the record carries the digest alone. The
+reader then surfaces it as C<< <no window> >>, which says less than a full record
+and a great deal more than no record at all.
+
+Must match
+C<< window <40-hex> phase <a-j> production <n> cap <n> files <n> >> as a whole
+string, with no trailing newline: the value lands at column 0 inside a fenced
+block, so a newline followed by a fence delimiter would close that fence early
+and return the rest of the document to top level.
+
+Its C<phase> field is reconciled against C<--file>'s own phase letter, and a
+window naming a different phase is refused. The letter has one authority — the
+basename — and the window's copy of it is otherwise free-floating while the
+resume comparison treats it as a machine fact.
+
+=item B<--from-changeset=>I<path>
+
+Optional, and only with C<--window>. The changeset artefact C<--window> was
+copied out of. The helper reads the C<< # breach >> record from that file's
+context block and refuses when the two disagree, which is the only check that
+can catch a B<transcription> error: the grammar accepts a mistyped sha (still 40
+hex) and a dropped digit (still C<\d+>), and past this point the digest seals the
+value as a fact the retrospective prints and the resume path compares.
+
+B<It cross-checks; it does not source.> C<--window> stays required, so the record
+is readable without the artefact — which matters because the artefact lives in
+scratch and is swept at the next run boundary, and a halt re-recorded after that
+sweep must still be recordable.
+
+Only the leading run of C<< # >> comment lines is scanned. The rest of the file
+is the diff under review, where a line reading C<< +# breach … >> is supplied by
+the very content being reviewed. Zero breach records, more than one, an
+unreadable path or a symlink are each refused rather than passed over: the caller
+asked for the check, so "could not check" is not a quiet pass.
+
+=item B<--reason=>I<text>
+
+Why. Required for C<--waive> and C<--defer>, optional for C<--clear>, B<refused>
+for C<--halt>. Rejected outright — never sanitised — when it carries a control
+character, is blank, exceeds 200 characters, looks like a Task Reference key,
+would open a fenced block, a heading or a bold run, or begins with C<window > or
+C<digest >. B<Never echoed> on any outcome.
+
+=item B<--help> / B<--usage> / B<--man> / B<--version>
+
+Help at three depths, and the CwF version. All generated from this POD, so the
+interface and its documentation cannot drift.
+
+=back
+
+=head1 DIAGNOSTICS
+
+Each exit code names one recovery, because the recipient is a program following
+skill text.
+
+=over 4
+
+=item B<0> - recorded
+
+Proceed.
+
+=item B<1> - usage error
+
+Bad or missing flags, a C<--file> that is absent, a symlink or outside its own
+directory, a window naming a phase other than C<--file>'s, a failed
+C<--from-changeset> cross-check, or a rejected reason or window. Fix the
+invocation and retry.
+
+=item B<2> - the record does not exist
+
+The write did not happen: an unreadable or unwritable target, more than one
+disposition section in the file (remove the extra one by hand, then re-halt), or
+an existing record that does not verify (re-halt over it). Investigate; do not
+retry blindly.
+
+=item B<3> - already recorded
+
+A disposition that may not become this one is already present. Any record may
+become a halt, and C<(Halted)> may become any route; a recorded route may not
+become another or be re-asserted, and a bar already discharged may not be
+discharged again. Nothing to do.
+
+=item B<4> - recorded, but non-narrowing
+
+The record was written, and the phase has already been checkpointed — the next
+phase's review anchor is set, so the window will not narrow. Proceed knowing
+that. The remedy is a smaller changeset next phase, not a correction of this one.
+
+=back
+
+=head1 SEE ALSO
+
+L<The over-cap halt|.cwf/docs/skills/security-review.md#the-over-cap-halt>.
+
+=cut

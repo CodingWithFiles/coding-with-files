@@ -24,7 +24,54 @@ use CWF::Common ();
 
 our @EXPORT_OK = qw(create_task_dir create_git_repo create_config
                     create_templates_tree create_fence_fixtures
-                    whitespace_class_bases mode_guard permissions_enforced);
+                    whitespace_class_bases mode_guard permissions_enforced
+                    sealed_disposition);
+
+# sealed_disposition($wf_path, $kind, %opt)
+#
+# Writes an HONEST code-review disposition record through the library's own
+# writer, so the record carries the digest the reader verifies. A hand-typed
+# section cannot: its digest is either absent or a guess, and either reads as a
+# verification failure. Tests about tampering or an absent digest hand-write
+# their text; every other test uses this.
+#
+# The path must sit in a parseable task directory (`<num>-<type>-<slug>/`) and
+# be a phase-named file, because the record's identity is derived from both.
+#
+# Options: window => a window record, or undef for none (default: a canned valid
+#          window for the file's phase); reason => text (default: a canned
+#          reason for the two routes, none for a halt). `reviewed` is written as
+#          a halt discharged by clear, which is the only way one comes to exist.
+#
+# Returns: $wf_path
+#
+sub sealed_disposition {
+    my ($path, $kind, %opt) = @_;
+    require CWF::TaskState;
+    require CWF::WorkflowFiles;
+
+    # The letter is still derived here, but only to BUILD a default window whose
+    # phase field matches the file — the setter reconciles the two and refuses a
+    # window naming another phase. It is no longer passed as an argument.
+    my $phase = CWF::WorkflowFiles::phase_letter_of(File::Basename::basename($path));
+    die "sealed_disposition: $path is not a phase-named file\n" unless defined $phase;
+
+    if ($kind eq 'reviewed') {
+        CWF::TaskState::code_review_disposition_set($path, kind => 'halted');
+        CWF::TaskState::code_review_disposition_clear($path);
+        return $path;
+    }
+
+    my $window = exists $opt{window} ? $opt{window}
+               : 'window ' . ('a' x 40) . " phase $phase production 1200 cap 1000 files 9";
+    my $reason = exists $opt{reason} ? $opt{reason}
+               : $kind eq 'halted'   ? undef
+               :                       'fixture: sealed disposition';
+    CWF::TaskState::code_review_disposition_set($path, kind => $kind,
+        (defined $window ? (window => $window) : ()),
+        (defined $reason ? (reason => $reason) : ()));
+    return $path;
+}
 
 # Restore a path's mode when the returned object goes out of scope.
 #

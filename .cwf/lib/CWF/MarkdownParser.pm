@@ -3,17 +3,20 @@ package CWF::MarkdownParser;
 # CWF::MarkdownParser - Section-scoped, code-block-aware markdown field extraction
 #
 # General-purpose parser for extracting **Key**: Value fields from specific
-# ## sections in markdown files. Ignores code blocks and respects section
-# boundaries.
+# sections in markdown files, and the one home of the fence rule, the heading
+# grammar and the section-extent rule.
 #
 
 use strict;
 use warnings;
 use utf8;
+use Carp qw(croak);
 use Exporter 'import';
 
 our @EXPORT_OK = qw(extract_field find_field_line find_field_line_lines
-                    has_section fence_map fence_unclosed
+                    has_section section_bounds
+                    heading_of heading_text headings heading_extent
+                    fence_map fence_unclosed fence_opener
                     extract_path_tokens);
 
 # --- Path tokens -------------------------------------------------------------
@@ -93,10 +96,51 @@ sub extract_path_tokens {
 # does NOT exclude U+00A0 from `[ \t]` (that class is two literal characters and
 # never included it) and it does NOT restrict `\R`.
 
-# fence_map(\@lines) -> (\@state, $unclosed) | \@state
+# The two OPENER patterns, named once so fence_map and fence_opener cannot
+# disagree about what opens a fence.
+#
+# Every element is load-bearing and none of it is style. `{3,}` is the minimum
+# run length — a two-backtick line is a code span, not a fence. `[^`]*` is the
+# backtick form's info-string restriction. `/a` keeps the character classes
+# ASCII, so the rule gives the same answer applied to bytes as to decoded
+# characters, which is what lets a caller that has not decoded ask the same
+# question. A transcription that drops any of them fails OPEN: it admits a
+# string that fence_map will later read as a fence opener.
+our $FENCE_OPEN_BACKTICK_RE = qr/\A[ ]{0,3}(`{3,})[^`]*\z/a;
+our $FENCE_OPEN_TILDE_RE    = qr/\A[ ]{0,3}(~{3,})/a;
+
+# fence_opener($line) -> 1 | 0
+#
+# "Would this line open a fenced block?", for callers that must REFUSE such a
+# string rather than track state across a document — a writer validating a
+# single-line value it is about to place at column 0 in a markdown file.
+#
+# It exists so those callers do not transcribe the grammar a second time. The
+# alternative — building a one-element array and calling fence_map — answers a
+# different question: fence_map reports "inside a fence", which is also true of
+# a CLOSING delimiter, and a caller that cannot see the difference would refuse
+# for the wrong reason. Both openers are matched here because a value only has
+# to open one of them to desynchronise the document.
+#
+# The line is matched as given. A caller holding a value rather than a file line
+# should not append a terminator first: `[^`]*` and `(~{3,})` both admit one.
+sub fence_opener {
+    my ($line) = @_;
+    return 0 unless defined $line;
+    return 1 if $line =~ $FENCE_OPEN_BACKTICK_RE;
+    return 1 if $line =~ $FENCE_OPEN_TILDE_RE;
+    return 0;
+}
+
+# fence_map(\@lines) -> (\@state, $unclosed, $open_idx) | \@state
 #
 # One pass, one answer: $state->[$i] is 1 when line $i is inside a fenced block
 # and 0 otherwise. Both the opening and the closing delimiter count as INSIDE.
+#
+# $open_idx is the index of the dangling opener, recorded where the fence opens,
+# or undef when the file is closed. It cannot be inferred afterwards from a run
+# of 1s reaching EOF: a closer on the last line forms the same run, and a closed
+# fence followed directly by a new opener joins two blocks into one run.
 #
 # READ-ONLY over @$lines, and that is a contract rather than a preference:
 # `for my $line (@$lines)` aliases the caller's elements, and find_field_line
@@ -107,7 +151,7 @@ sub extract_path_tokens {
 sub fence_map {
     my ($lines) = @_;
 
-    my (@state, $fence_re, $fence_len);
+    my (@state, $fence_re, $fence_len, $open_idx);
     for my $line (@$lines) {
         if (defined $fence_re) {
             push @state, 1;
@@ -118,12 +162,14 @@ sub fence_map {
         }
         # A backtick fence's info string may not itself contain a backtick; a
         # tilde fence's may. Four spaces is an indented code block, not a fence.
-        if ($line =~ /\A[ ]{0,3}(`{3,})[^`]*\z/a) {
+        if ($line =~ $FENCE_OPEN_BACKTICK_RE) {
             ($fence_re, $fence_len) = (qr/\A[ ]{0,3}(`+)[ \t]*\R?\z/a, length $1);
+            $open_idx = scalar @state;
             push @state, 1;
         }
-        elsif ($line =~ /\A[ ]{0,3}(~{3,})/a) {
+        elsif ($line =~ $FENCE_OPEN_TILDE_RE) {
             ($fence_re, $fence_len) = (qr/\A[ ]{0,3}(~+)[ \t]*\R?\z/a, length $1);
+            $open_idx = scalar @state;
             push @state, 1;
         }
         else {
@@ -134,7 +180,8 @@ sub fence_map {
     my $unclosed = defined $fence_re ? 1 : 0;
     # Void context is the third case, not an accident of the ternary:
     # wantarray returns true, false, OR undef, and undef takes the scalar arm.
-    return wantarray ? (\@state, $unclosed) : \@state;
+    return wantarray ? (\@state, $unclosed, $unclosed ? $open_idx : undef)
+                     : \@state;
 }
 
 # fence_unclosed($file_path) -> 1 | 0 | undef   (scalar)
@@ -188,41 +235,129 @@ sub fence_unclosed {
     return (fence_map([split /^/, $content]))[1];
 }
 
-# --- Section scoping ---------------------------------------------------------
+# --- Headings and section extent ---------------------------------------------
+#
+# This module is also the single home of the heading grammar and of the extent
+# rule: a section runs from its heading to the line before the next heading of
+# the same or higher level, or to the last line. Before Task 275.3 the reader,
+# the structural map, the Task Reference writers, the review-round readers and
+# the backlog parser each carried their own terminator, most of them `^## `,
+# which let a `# x` inserted inside a section leave the section unended. The
+# roster at `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`
+# records every site and its disposition.
+#
+# Three subs rather than one "extent for this pattern" entry point: every
+# consumer except section_bounds' own callers wants the whole heading list, and
+# a per-pattern entry point would make each of them rescan from line 0 per
+# heading.
+
+# The reader's recorded grammar (FR1). `/a` for the same reason as the fence
+# patterns; `[^\n]*` with the title trimmed in code rather than a lazy
+# quantifier and trailing `\s*`, which backtracks quadratically on a long run of
+# trailing blanks.
+our $HEADING_RE = qr/\A[ ]{0,3}(\#{1,6})[ \t]+([^\n]*)\z/a;
+
+# heading_of($line) -> ($level, $title) | ()
+#
+# "Is this line, in isolation, a heading?" No fence knowledge. Accepts a line
+# with or without its terminator; the terminator never reaches the title.
+sub heading_of {
+    my ($line) = @_;
+    return () unless defined $line;
+    (my $copy = $line) =~ s/\r?\n\z//;
+    return () unless $copy =~ $HEADING_RE;
+    my ($hashes, $title) = ($1, $2);
+    $title =~ s/[ \t]+\z//a;
+    $title =~ s/[ \t]+\#+\z//a;    # closing sequence of #'s
+    $title =~ s/[ \t]+\z//a;
+    return () unless length $title;
+    return (length $hashes, $title);
+}
+
+# heading_text($line) -> $text | undef
+#
+# The heading's text as written: after the `#` run and its separator, with only
+# trailing blanks trimmed — a closing `#` run is kept. For a caller that writes
+# the name back (CWF::Backlog), where heading_of's title would silently rewrite
+# it. undef when the line is not a heading by heading_of's rule.
+sub heading_text {
+    my ($line) = @_;
+    my ($level) = heading_of($line);
+    return undef unless defined $level;
+    (my $copy = $line) =~ s/\r?\n\z//;
+    $copy =~ $HEADING_RE;
+    (my $text = $2) =~ s/[ \t]+\z//a;
+    return $text;
+}
+
+# headings(\@lines, $fence, from => $idx) -> [ { idx, level, title }, ... ]
+#
+# $fence is required: a caller that has not built a fence map is not
+# fence-aware, and an optional argument would let one forget. `from` is how the
+# reader keeps its frontmatter boundary.
+sub headings {
+    my ($lines, $fence, %opt) = @_;
+    croak 'headings: $fence must be an arrayref from fence_map'
+        unless ref $fence eq 'ARRAY';
+    my $from = delete $opt{from} // 0;
+    croak 'headings: unknown option(s): ' . join(', ', sort keys %opt) if %opt;
+
+    my @list;
+    for my $i ($from .. $#$lines) {
+        next if $fence->[$i];
+        my ($level, $title) = heading_of($lines->[$i]);
+        next unless defined $level;
+        push @list, { idx => $i, level => $level, title => $title };
+    }
+    return \@list;
+}
+
+# heading_extent(\@list, $n, $last_idx) -> $end_idx
+#
+# THE termination rule, written once: the index before the next heading of level
+# <= $list->[$n]{level}, or $last_idx when there is none.
+sub heading_extent {
+    my ($list, $n, $last_idx) = @_;
+    my $level = $list->[$n]{level};
+    for my $j ($n + 1 .. $#$list) {
+        return $list->[$j]{idx} - 1 if $list->[$j]{level} <= $level;
+    }
+    return $last_idx;
+}
 
 # section_bounds(\@lines, $section_re, $fence) -> ($start, $end) | ()
 #
-# The ONE section-scoping rule. has_section and find_field_line_lines used to
-# implement it independently — the same defect as the fence rule, one subject up.
-#
+# The section-scoping entry point for callers that locate a section by pattern.
 # $start is the first index where $section_re matches outside a fence; $end is
-# the index of the last line belonging to that section (the line before the next
-# `## ` outside a fence, or the last line of the file).
+# heading_extent's answer for the heading at $start.
+#
+# A match on a line that is not a heading is REFUSED with a croak whose message
+# carries no line content. It cannot be the empty list, which means "no such
+# section", and the return shape is fixed. It is a programming error — a
+# pattern that is not a heading pattern — so no caller catches it.
 #
 # LIST return only, and an EMPTY list on no match — never (undef), which is one
 # element and therefore true. Callers use list assignment: in scalar context
 # `return ($start, $end)` yields $end through the comma operator, so `defined
 # section_bounds(...)` would take its answer from the wrong element.
-#
-# Not exported: both callers are in this module.
 sub section_bounds {
     my ($lines, $section_re, $fence) = @_;
 
-    my $start;
     for my $i (0 .. $#$lines) {
         next if $fence->[$i];
         my $line = $lines->[$i];
         chomp $line;                      # a copy; @$lines is never touched
+        next unless $line =~ $section_re;
 
-        if (!defined $start) {
-            $start = $i if $line =~ $section_re;
-            next;
-        }
-        return ($start, $i - 1) if $line =~ /^## /;
+        # List assignment: in scalar context heading_of yields the title, and a
+        # heading titled "0" is false.
+        my ($level) = heading_of($lines->[$i]);
+        croak 'section_bounds: section pattern matched a line that is not a heading (not-a-heading)'
+            unless defined $level;
+        my $list = headings($lines, $fence, from => $i);
+        return ($i, heading_extent($list, 0, $#$lines));
     }
-
-    return () unless defined $start;
-    return ($start, $#$lines);
+    return ();
 }
 
 # Does $file_path contain a section matching $section_re?
@@ -325,18 +460,29 @@ sub extract_field {
 
 __END__
 
+=encoding utf8
+
 =head1 NAME
 
-CWF::MarkdownParser - the fence rule and the section rule, each written once
+CWF::MarkdownParser - the fence rule, the heading grammar and the extent rule, each written once
 
 =head1 SYNOPSIS
 
-    use CWF::MarkdownParser qw(fence_map fence_unclosed
+    use CWF::MarkdownParser qw(fence_map fence_unclosed fence_opener
+                               heading_of headings heading_extent
+                               section_bounds
                                find_field_line find_field_line_lines
                                has_section extract_field);
 
-    my ($fence, $unclosed) = fence_map(\@lines);   # list context
-    my $state              = scalar fence_map(\@lines);
+    my ($fence, $unclosed, $open_idx) = fence_map(\@lines);   # list context
+    my $state                         = scalar fence_map(\@lines);
+
+    my ($level, $title) = heading_of($line);       # () if not a heading
+    my $list = headings(\@lines, $state, from => 0);
+    my $end  = heading_extent($list, $n, $#lines);
+    my ($start, $end) = section_bounds(\@lines, $section_re, $state);
+
+    my $opens = fence_opener($value);              # 1 | 0
 
     my $unclosed = fence_unclosed($path);          # 1 | 0 | undef
     my ($answer, $reason) = fence_unclosed($path); # (undef, $!) if unreadable
@@ -363,6 +509,23 @@ repository's own markdown parser. See
 C<.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster> for every
 in-tree claimant and its disposition.
 
+=head2 Asking the opener question alone
+
+C<fence_opener($line)> answers "would this line open a fenced block?" for the
+one caller shape C<fence_map> does not serve: a writer holding a B<single value>
+that is about to be placed at column 0 in a markdown document, which must
+B<refuse> it rather than track state across the document.
+
+It is exported so those callers do not transcribe the grammar. The C<{3,}>
+minimum, the backtick info-string restriction and the C</a> are each
+load-bearing, and a copy that drops any of them fails B<open> — it admits a
+value that C<fence_map> will later read as an opener, desynchronising every
+fence-aware scan of the file from that line onward.
+
+C<fence_map> is not the substitute: it reports "inside a fence", which is also
+true of a I<closing> delimiter, so a caller using it cannot tell the two apart
+and would refuse for the wrong reason.
+
 =head2 The input contract: two line producers, and no third
 
 Callers pass lines from C<readline> or from C<< split /^/ >>. Both preserve each
@@ -376,6 +539,22 @@ producer, so a CR-delimited file is one line to this module. That disagrees with
 C<cwf-markdown-reader>, which splits on C</\r\n|\n|\r/a>: the two answer
 different questions about where lines are, before any fence question is asked.
 The divergence is pinned, not converged.
+
+=head2 The heading grammar and the extent rule
+
+A heading is a line outside any fenced block with at most three spaces of
+indent, one to six C<#>, at least one space or tab, and a title that is
+non-empty once trailing blanks and a closing C<#> run are trimmed. This is
+C<cwf-markdown-reader>'s recorded grammar; the fixtures in
+C<t/fixtures/markdown-headings/> are its executable definition.
+
+A section runs from its heading to the line before the next heading of the
+B<same or higher level>, or to the last line. C<heading_extent> is the only
+place that rule is written.
+
+The line-model divergence above carries over: the reader splits on a lone CR
+and this module does not, so the two can disagree about which lines are
+headings in a CR-delimited file. Pinned, not converged.
 
 =head2 Index preservation and input immutability
 
@@ -413,11 +592,14 @@ size-bounded.>
 
 =head2 fence_map(\@lines)
 
-List context returns C<(\@state, $unclosed)>; scalar context returns
-C<\@state>. B<Void context is the third case> -- C<wantarray> returns true,
+List context returns C<(\@state, $unclosed, $open_idx)>; scalar context returns
+C<\@state>. C<$open_idx> is the index of the dangling opener when C<$unclosed>
+is 1, and C<undef> otherwise. It is recorded where the fence opens: a run of
+inside lines reaching EOF does not identify it, because a closer on the last
+line forms the same run. B<Void context is the third case> -- C<wantarray> returns true,
 false, I<or> undef -- and takes the scalar arm, which is harmless.
 
-Empty input returns C<([], 0)>: a two-element list whose first element is an
+Empty input returns C<([], 0, undef)>: a list whose first element is an
 empty arrayref, B<not> an empty list. A C<wantarray> slip returning a genuinely
 empty list would bind both C<$state> and C<$unclosed> to C<undef>, and
 C<< next if $fence->[$i] >> would then autovivify rather than die.
@@ -448,11 +630,42 @@ time-of-check/time-of-use gap.
 B<Unbounded slurp.> The function reads the whole file, so it is unsuitable for
 input of unbounded size.
 
+=head2 heading_of($line)
+
+Returns C<($level, $title)>, or C<()> when the line is not a heading. No fence
+knowledge. One trailing C<\r?\n> is ignored, so a line from C<readline> and a
+chomped line give the same answer. B<Use list assignment>: in scalar context the
+comma operator yields the title, and a title of C<0> is false.
+
+=head2 heading_text($line)
+
+Returns the heading's text as written — after the C<#> run and its separator,
+trailing blanks trimmed, a closing C<#> run kept — or C<undef> when the line is
+not a heading by C<heading_of>. For callers that write a name back, where the
+trimmed title would rewrite it.
+
+=head2 headings(\@lines, $fence, from => $idx)
+
+Returns an arrayref of C<{ idx, level, title }> in document order, C<idx>
+0-based, skipping every line C<$fence> marks. C<$fence> is required and croaks
+unless it is an arrayref; an unknown option croaks. C<from> defaults to 0.
+
+=head2 heading_extent(\@list, $n, $last_idx)
+
+The termination rule: the index before the next element of level less than or
+equal to C<< $list->[$n]{level} >>, or C<$last_idx> when there is none.
+
 =head2 section_bounds(\@lines, $section_re, $fence)
 
-Not exported; documented because it decides B<which line the writers
-overwrite>. Returns C<($start, $end)>, or an B<empty list> on no match -- never
-C<(undef)>, which is one element and therefore true.
+Exported; it decides B<which line the writers overwrite>. Finds the first
+unfenced line matching C<$section_re>, and returns C<($start, $end)> with C<$end>
+from C<heading_extent>, so a section ends at the next heading of the same or
+higher level. Returns an B<empty list> on no match -- never C<(undef)>, which is
+one element and therefore true.
+
+If the matched line is not a heading, it croaks with a message ending
+C<(not-a-heading)> that carries no line content. That is distinguishable from
+the empty list, and callers do not catch it.
 
 B<List return only.> In scalar context C<return ($start, $end)> yields C<$end>
 through the comma operator, so C<< defined section_bounds(...) >> would take its
@@ -486,7 +699,22 @@ line where the normalised text has I<n>.
 
 =head1 DIAGNOSTICS
 
-This module does not die. Its failure signalling is entirely in return values.
+Failure signalling is in return values, with two exceptions that are
+programming errors rather than document states, and so croak:
+
+=over
+
+=item C<section_bounds> -- C<(not-a-heading)>
+
+The section pattern matched a line that is not a heading. Propagates through
+C<has_section>, C<find_field_line>, C<find_field_line_lines> and
+C<extract_field>.
+
+=item C<headings> -- a C<$fence> that is not an arrayref, or an unknown option
+
+=back
+
+The return-value cases:
 
 =over
 

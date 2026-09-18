@@ -4,8 +4,9 @@
 # which a corpus scan cannot supply.
 #
 # A corpus axis that returns empty reads as "no risk", and for the fail-narrow
-# case that is the wrong reading: D10 names _has_deferred_code_review as the one
-# site that can silently advance a checkpoint anchor past unreviewed code, so it
+# case that is the wrong reading: D10 named the disposition heading scan (now
+# _disposition_locate) as the one site that can silently advance a checkpoint
+# anchor past unreviewed code, so it
 # gets a fixture asserted under prove rather than a delta that happened not to
 # fire.
 use strict;
@@ -15,7 +16,10 @@ use Test::More;
 use Encode qw(encode);
 use File::Temp qw(tempdir);
 use FindBin;
+use File::Path qw(make_path);
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(sealed_disposition);
 
 use CWF::TaskState ();
 use CWF::MarkdownParser qw(fence_map fence_unclosed);
@@ -75,15 +79,18 @@ MD
     is(CWF::TaskState::review_complete($fenced, $tmp, 'f'), 1,
        'a deferral heading inside a fence is an EXAMPLE, not a deferral');
 
-    my $live = write_wf('live-deferral.md', <<"MD");
+    # Written by the library's writer into a parseable task directory: a record
+    # carries an identity derived from its path, and a hand-typed one does not
+    # verify. The heading is still what is being tested — the writer is the one
+    # source of that heading.
+    my $task = "$tmp/1-bugfix-fixture";
+    make_path($task);
+    my $live = write_wf('1-bugfix-fixture/f-implementation-exec.md', <<"MD");
 # Exec file
-
-## Changeset Review — Code (Deferred)
-
-**State**: deferred
 
 $REVIEW
 MD
+    sealed_disposition($live, 'deferred');
     is(CWF::TaskState::review_complete($live, $tmp, 'f'), 0,
        'a live deferral heading is decisive on its own');
 };
@@ -193,7 +200,7 @@ subtest 'TC-48: the INSERT path does not weld onto an unterminated last line' =>
     # _task_reference_set. The splice was one of the two that lacked it: when
     # the insert point is end-of-array and the file's last line has no
     # terminator, _write_normalised's `join ''` fuses them into ONE physical
-    # line. The damage is not cosmetic -- _task_reference_key_scan is
+    # line. The damage is not cosmetic -- _task_reference_locate is
     # `^`-anchored, so neither key is ever findable again and the next
     # anchor_set appends a duplicate.
     #

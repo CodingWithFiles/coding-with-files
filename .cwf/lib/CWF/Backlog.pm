@@ -3,14 +3,14 @@ package CWF::Backlog;
 # CWF::Backlog - Parser, serialiser, validator, and mutator for BACKLOG.md and
 # CHANGELOG.md (heading-tree format).
 #
-# Heading-tree parser: split by `^## (Task|Bug):` (BACKLOG) or `^## Task N:`
-# (CHANGELOG) headings. Each entry's H3 children are classified as metadata
-# (`### Key: Value`) or subsection (`### Name`). Body content is captured as
-# raw lines. No `---` separator semantics.
+# Heading-tree parser: split by `## (Task|Bug):` (BACKLOG) or `## Task <num>:`
+# (CHANGELOG) headings, recognised with CWF::MarkdownParser's heading rule. Each
+# entry's H3 children are metadata (`### Key: Value`, leading block only) or
+# subsections (`### Name`). Body content is captured as raw lines. No `---`
+# separator semantics. See _parse_tree for the structure errors.
 #
 # Round-trip property: `parse_*_tree → serialize_tree` is byte-identical for
-# canonical inputs. Postel-liberal inputs are canonicalised on serialise;
-# BACKLOG-007 / CHANGELOG-004 warn.
+# canonical inputs, and write_tree refuses to write anything for which it is not.
 #
 # Mutators (set_metadata_field, add_entry, delete_entry, append_retired_block_tree)
 # operate in-place on the parsed tree; the writer reads the mutated tree.
@@ -27,12 +27,15 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use CWF::Common qw(generate_slug find_git_root);
 use CWF::ArtefactHelpers qw(atomic_write_text);
-use CWF::MarkdownParser qw(fence_map);
+use CWF::MarkdownParser qw(fence_map heading_of heading_text);
 use CWF::WorkflowFiles qw(load_config);
+use CWF::TaskPath ();
 
 our @EXPORT_OK = qw(
     parse_backlog_tree
     parse_changelog_tree
+    parse_tree_string
+    canonical_task_num
     serialize_tree
     write_tree
     write_backlog_tree
@@ -81,13 +84,21 @@ our @CANONICAL_SUBSECTIONS = ('Changes', 'Notable', 'Retired Backlog Items');
 # File IO
 #==============================================================================
 
-sub _read_file_with_global_checks {
+sub _read_bytes {
     my ($path) = @_;
     open(my $fh, '<:raw', $path)
         or die "[CWF] ERROR: cannot read $path: $!\n";
     local $/;
     my $bytes = <$fh>;
     close $fh;
+    return $bytes // '';
+}
+
+# The GLOBAL-001 checks and the line split, over bytes from anywhere: a file, or
+# a writer's own serialisation re-parsed before it is written. One route, so a
+# re-parse keeps the BOM, CRLF and control-character checks.
+sub _check_and_split {
+    my ($bytes, $path) = @_;
 
     my @global_errors;
 
@@ -146,7 +157,7 @@ sub _read_file_with_global_checks {
 #     entries => [
 #       {
 #         type          => "Task" | "Bug",        # BACKLOG type marker
-#         task_num      => 131 | undef,           # CHANGELOG only; undef for BACKLOG
+#         task_num      => "275.3" | undef,       # CHANGELOG only, a string; undef for BACKLOG
 #         title         => "...",
 #         header_lineno => N,
 #         metadata      => [{key, value, lineno}, ...],
@@ -169,16 +180,25 @@ sub _read_file_with_global_checks {
 #   <sub.body_raw lines>\n
 #   \n                            (between subsections / before next entry)
 #
-# Round-trip is byte-identical for entries already in canonical form. Postel-
-# liberal inputs (body before metadata, etc.) are reordered to canonical on
-# write; BACKLOG-007 / CHANGELOG-004 warn about non-canonical inputs.
+# Round-trip is byte-identical for entries already in canonical form. Blank-line
+# placement is canonicalised on write; content never moves, because a
+# metadata-shaped heading below body is a subsection rather than metadata.
 
 sub parse_backlog_tree   { return _parse_path($_[0], 'backlog');   }
 sub parse_changelog_tree { return _parse_path($_[0], 'changelog'); }
 
 sub _parse_path {
     my ($path, $kind) = @_;
-    my ($lines, $global_errors) = _read_file_with_global_checks($path);
+    return parse_tree_string(_read_bytes($path), $kind, $path);
+}
+
+# parse_tree_string($bytes, 'backlog'|'changelog' [, $path]) -> ($tree, \@errors)
+#
+# The same parse as parse_*_tree, over bytes already in hand. $path only labels
+# the errors.
+sub parse_tree_string {
+    my ($bytes, $kind, $path) = @_;
+    my ($lines, $global_errors) = _check_and_split($bytes, $path);
     my ($tree, $parse_errors) = _parse_tree($lines, $kind);
     $_->{file} //= $path for @$parse_errors;
     push @$global_errors, @$parse_errors;
@@ -211,69 +231,133 @@ sub _check_heading_control {
     }
 }
 
+# canonical_task_num($n) -> 1 | 0
+#
+# The repository's task-number grammar (CWF::TaskPath::validate) with no
+# leading zero in any component. Numbers are compared as strings, so `0275` or
+# `275.03` would miss `## Task 275` and a bootstrap would write a duplicate.
+sub canonical_task_num {
+    my ($n) = @_;
+    return CWF::TaskPath::validate($n) && $n !~ /(?:\A|\.)0[0-9]/a ? 1 : 0;
+}
+
+# ($type_or_num, $title) when a level-2 heading's raw text is an entry heading,
+# else the empty list.
+sub _entry_of {
+    my ($text, $kind) = @_;
+    if ($kind eq 'backlog') {
+        return $text =~ /\A(Task|Bug):[ \t]*(.+?)\z/ ? ($1, $2) : ();
+    }
+    return () unless $text =~ /\ATask[ \t]+(\S+?):[ \t]*(.+?)\z/;
+    my ($num, $title) = ($1, $2);
+    return canonical_task_num($num) ? ($num, $title) : ();
+}
+
+# The entry parser, on CWF::MarkdownParser's heading rule (Task 275.3, c- D12).
+#
+# heading_of decides whether an unfenced line is a heading and its level; the
+# entry and metadata grammars then classify it:
+#   - level 2 matching the entry grammar opens an entry, and its leading block;
+#   - level 1 or 2 otherwise, after the first entry, is a structure error
+#     (BACKLOG-008 / CHANGELOG-006): the entry ends, and the lines up to the next
+#     entry heading go nowhere. Before, such a heading was absorbed into the
+#     entry above it, which no other reader agrees with;
+#   - level 3 in an entry is metadata ONLY while the leading block is open (the
+#     blank and metadata-shaped lines directly under the entry heading), and a
+#     subsection otherwise, so a `### Key: value` after body is never hoisted;
+#   - anything else is body, and closes the leading block unless it is blank.
+# An unclosed fence, or an entry heading inside a fence, is BACKLOG-009 /
+# CHANGELOG-007. Both kinds mark the tree `_structure_invalid`, which write_tree
+# refuses. Messages name the kind and the line, never the text.
 sub _parse_tree {
     my ($lines, $kind) = @_;
-    my $fence = scalar fence_map($lines);
-    my $tree  = { intro => [], entries => [] };
+    my ($fence, $unclosed, $open_idx) = fence_map($lines);
+    my $tree  = { intro => [], entries => [], _kind => $kind };
     my @errs;
 
-    my $entry_re = $kind eq 'backlog'
-        ? qr/^## (Task|Bug):[ \t]*(.+?)[ \t]*\n?\z/
-        : qr/^## Task[ \t]+(\d+):[ \t]*(.+?)[ \t]*\n?\z/;
+    my ($stray_rule, $fence_rule) = $kind eq 'backlog'
+        ? ('BACKLOG-008', 'BACKLOG-009')
+        : ('CHANGELOG-006', 'CHANGELOG-007');
     my $h3_meta_re = qr/^(${METADATA_KEY_RE}):[ \t]*(.*?)\s*\z/;
 
-    my $cur_entry;
-    my $body_target = $tree->{intro};
+    my $structure_error = sub {
+        my ($rule, $i, $what) = @_;
+        push @errs, {
+            line     => $i + 1,
+            rule     => $rule,
+            severity => 'error',
+            message  => "$what at line " . ($i + 1),
+        };
+        $tree->{_structure_invalid} = 1;
+    };
 
-    for (my $i = 0; $i < @$lines; $i++) {
+    $structure_error->($fence_rule, $open_idx, 'fence opened here is never closed')
+        if $unclosed;
+
+    my ($cur_entry, $leading_open);
+    my $body_target = $tree->{intro};    # undef: a discarded stray region
+
+    for my $i (0 .. $#$lines) {
         my $line = $lines->[$i];
+        (my $raw = $line) =~ s/\n\z//;
+        my ($level) = heading_of($raw);
 
-        if (!$fence->[$i] && $line =~ $entry_re) {
-            my ($cap1, $cap2) = ($1, $2);
-            _check_heading_control($cap2, $i + 1, \@errs);
-            $cur_entry = {
-                type            => $kind eq 'backlog' ? $cap1 : 'Task',
-                task_num        => $kind eq 'backlog' ? undef : ($cap1 + 0),
-                title           => $cap2,
-                header_lineno   => $i + 1,
-                metadata        => [],
-                subsections     => [],
-                body_raw        => [],
-                # Set true when body content arrives before the first metadata
-                # node — drives BACKLOG-007 / CHANGELOG-004 warnings.
-                body_before_meta => 0,
-            };
-            push @{$tree->{entries}}, $cur_entry;
-            $body_target = $cur_entry->{body_raw};
+        if ($fence->[$i]) {
+            $structure_error->($fence_rule, $i, 'entry heading inside a fence')
+                if defined $level && $level == 2 && _entry_of(heading_text($raw), $kind);
+            push @$body_target, $line if $body_target;
+            $leading_open = 0;
             next;
         }
 
-        if (!$fence->[$i] && $cur_entry && $line =~ /^###[ \t]+(.+?)[ \t]*\n?\z/) {
-            my $text = $1;
-            _check_heading_control($text, $i + 1, \@errs);
-            if ($text =~ $h3_meta_re) {
-                push @{$cur_entry->{metadata}}, {
-                    key    => $1,
-                    value  => $2,
-                    lineno => $i + 1,
-                };
-                # If body_raw already holds non-blank content, this is the
-                # first metadata seen *after* body — record for BACKLOG-007.
-                $cur_entry->{body_before_meta} = 1
-                    if !$cur_entry->{body_before_meta} && _any_nonblank($cur_entry->{body_raw});
-            } else {
-                my $sub = {
-                    name     => $text,
-                    lineno   => $i + 1,
-                    body_raw => [],
-                };
+        unless (defined $level) {
+            push @$body_target, $line if $body_target;
+            $leading_open = 0 if $raw !~ /\A[ \t]*\z/;
+            next;
+        }
+
+        _check_heading_control($raw, $i + 1, \@errs);
+        # heading_text, not heading_of's title: names are written back, and a
+        # trimmed closing `#` run would be rewritten on the next write.
+        my $text = heading_text($raw);
+
+        if ($level == 2 and my ($cap1, $title) = _entry_of($text, $kind)) {
+            $cur_entry = {
+                type          => $kind eq 'backlog' ? $cap1 : 'Task',
+                task_num      => $kind eq 'backlog' ? undef : $cap1,
+                title         => $title,
+                header_lineno => $i + 1,
+                metadata      => [],
+                subsections   => [],
+                body_raw      => [],
+            };
+            push @{$tree->{entries}}, $cur_entry;
+            $body_target  = $cur_entry->{body_raw};
+            $leading_open = 1;
+            next;
+        }
+
+        if ($level <= 2 && @{$tree->{entries}}) {
+            $structure_error->($stray_rule, $i, "level-$level heading that is not an entry");
+            ($cur_entry, $body_target, $leading_open) = (undef, undef, 0);
+            next;
+        }
+
+        if ($level == 3 && $cur_entry) {
+            if ($leading_open && $text =~ $h3_meta_re) {
+                push @{$cur_entry->{metadata}}, { key => $1, value => $2, lineno => $i + 1 };
+            }
+            else {
+                my $sub = { name => $text, lineno => $i + 1, body_raw => [] };
                 push @{$cur_entry->{subsections}}, $sub;
-                $body_target = $sub->{body_raw};
+                $body_target  = $sub->{body_raw};
+                $leading_open = 0;
             }
             next;
         }
 
-        push @$body_target, $line;
+        push @$body_target, $line if $body_target;
+        $leading_open = 0;
     }
 
     trim_blank_lines($tree->{intro});
@@ -367,11 +451,31 @@ sub _serialize_entry {
 sub write_tree {
     my ($path, $tree) = @_;
     die "[CWF] ERROR: refusing symlink at $path\n" if -l $path;
+    # By construction, for every caller: a tree parsed from a file with a stray
+    # heading or a broken fence has dropped the stray region, and writing it
+    # would delete that text.
+    die "[CWF] ERROR: refusing to write $path: the tree was parsed from a file"
+      . " with a structure error; run `backlog-manager validate --all`\n"
+        if $tree->{_structure_invalid};
+
+    # The round trip, before any I/O. A tree built or changed in memory can
+    # serialise to bytes that parse differently: a metadata-shaped first
+    # subsection lands in the leading block and is read back as metadata, a
+    # body line becomes a heading, a name is rewritten. Every such case shows up
+    # as an error on the re-parse or as a different second serialisation.
+    my $bytes = encode('UTF-8', serialize_tree($tree));
+    my $kind  = $tree->{_kind}
+             // ((grep { defined $_->{task_num} } @{$tree->{entries}}) ? 'changelog' : 'backlog');
+    my ($again, $errs) = parse_tree_string($bytes, $kind, $path);
+    die "[CWF] ERROR: refusing to write $path: the result would not parse cleanly"
+      . " ([$errs->[0]{rule}] line $errs->[0]{line})\n" if @$errs;
+    die "[CWF] ERROR: refusing to write $path: the result would read back as a"
+      . " different tree\n" unless encode('UTF-8', serialize_tree($again)) eq $bytes;
+
     # 'preserve': BACKLOG.md/CHANGELOG.md are the project's own files and a
     # rewrite must not change their mode. The symlink refusal above is
     # belt-and-braces — 'preserve' refuses one too.
-    atomic_write_text($path, encode('UTF-8', serialize_tree($tree)),
-                      mode => 'preserve');
+    atomic_write_text($path, $bytes, mode => 'preserve');
 }
 *write_backlog_tree   = \&write_tree;
 *write_changelog_tree = \&write_tree;
@@ -416,13 +520,13 @@ sub validate_backlog_tree {
         }
     }
 
+    my $keys = _metadata_keys($tree, 'Task-Type', 'Priority');
     for my $e (@{$tree->{entries}}) {
         push @errors, _check_required_keys($e, $path, 'BACKLOG-001',
             ['Task-Type', 'Priority']);
         push @errors, _check_priority_value($e, $path);
         push @errors, _check_struck_title($e, $path);
-        push @errors, _check_body_before_meta($e, $path, 'BACKLOG-007',
-            "entry body appears before metadata (non-canonical order); next write will canonicalise");
+        push @errors, _check_metadata_shaped_subsection($e, $path, 'BACKLOG-007', $keys);
     }
 
     # BACKLOG-000 (structural manageability): the preamble before the first
@@ -440,9 +544,9 @@ sub validate_backlog_tree {
 #
 # Scans the *intro region* only: the source lines before the first recognised
 # `## Task:`/`## Bug:` entry, or the whole file when there are no entries (the
-# foreign-file case). This mirrors the CHANGELOG-005 intro-scan concept — the
-# dangerous zero-entry file gets whole-file coverage while a real backlog's
-# rich entry bodies (which legitimately carry `## ` headings) are never scanned.
+# foreign-file case). This mirrors the CHANGELOG-005 intro-scan concept. A
+# level-1/2 heading AFTER the first entry is the parser's own structure error
+# (BACKLOG-008), not this rule's.
 #
 # Within that range, outside fenced code, the only permitted lines are blanks,
 # prose, and at most one leading top-level `# ` H1. Any other heading
@@ -516,12 +620,12 @@ sub validate_changelog_tree {
         };
     }
 
+    my $keys = _metadata_keys($tree, 'Status', 'Impact');
     for my $e (@{$tree->{entries}}) {
         push @errors, _check_required_keys($e, $path, 'CHANGELOG-002',
             ['Status', 'Impact']);
         push @errors, _check_subsection_order($e, $path);
-        push @errors, _check_body_before_meta($e, $path, 'CHANGELOG-004',
-            "changelog entry body appears before metadata (non-canonical order); next write will canonicalise");
+        push @errors, _check_metadata_shaped_subsection($e, $path, 'CHANGELOG-004', $keys);
     }
     return \@errors;
 }
@@ -573,13 +677,30 @@ sub _check_struck_title {
     };
 }
 
-sub _check_body_before_meta {
-    my ($e, $path, $rule, $message) = @_;
-    return () unless $e->{body_before_meta} && @{$e->{metadata}};
-    return {
-        file => $path, line => $e->{header_lineno}, rule => $rule,
-        severity => 'warning', message => $message,
-    };
+# A `### Key: value` below body text is a subsection, not metadata (the leading
+# block has closed), so it could sit beside a contradictory leading-block value
+# and validate clean. Warn when the name starts with a KEY THE FILE USES as
+# metadata (or a required one), not on the bare `Word: text` shape: prose
+# headings such as `### The proposal: …` have that shape too, and a warning that
+# always fires on them is learned as noise.
+sub _check_metadata_shaped_subsection {
+    my ($e, $path, $rule, $keys) = @_;
+    return map {
+        {
+            file => $path, line => $_->{lineno} // $e->{header_lineno}, rule => $rule,
+            severity => 'warning',
+            message  => "subsection heading names a metadata key but is not in the entry's"
+                      . " leading block, so it is not metadata",
+        }
+    } grep { $_->{name} =~ /\A([A-Z][\w\- ]*):/a && $keys->{$1} } @{$e->{subsections}};
+}
+
+# Every metadata key used anywhere in the tree, plus the kind's required keys.
+sub _metadata_keys {
+    my ($tree, @required) = @_;
+    my %k = map { $_ => 1 } @required;
+    $k{ $_->{key} } = 1 for map { @{ $_->{metadata} } } @{ $tree->{entries} };
+    return \%k;
 }
 
 sub _check_subsection_order {
@@ -589,7 +710,7 @@ sub _check_subsection_order {
     my $last_rank = -1;
     for my $s (@{$e->{subsections}}) {
         my $r = $rank{$s->{name}};
-        last unless defined $r;       # extras after canonical prefix → stop checking
+        next unless defined $r;       # a non-canonical name does not end the check
         if ($r < $last_rank) {
             return {
                 file => $path, line => $s->{lineno},
@@ -600,11 +721,6 @@ sub _check_subsection_order {
         $last_rank = $r;
     }
     return ();
-}
-
-sub _any_nonblank {
-    for (@{$_[0]}) { return 1 if !/^\s*$/ }
-    return 0;
 }
 
 #==============================================================================
@@ -662,7 +778,8 @@ sub find_changelog_entry_by_task_num {
     my ($tree, $num) = @_;
     for (my $i = 0; $i < @{$tree->{entries}}; $i++) {
         my $e = $tree->{entries}[$i];
-        return ($e, $i) if defined $e->{task_num} && $e->{task_num} == $num;
+        # `eq`: a task number is a string. Under `==`, 275.1 and 275.10 collide.
+        return ($e, $i) if defined $e->{task_num} && $e->{task_num} eq $num;
     }
     return ();
 }
@@ -790,19 +907,18 @@ sub resolve_task_title_from_dir {
 sub bootstrap_changelog_entry {
     my ($tree, $task_num, $title) = @_;
     my $entry = {
-        type             => 'Task',
-        task_num         => $task_num + 0,
-        title            => $title,
-        header_lineno    => undef,
-        metadata         => [
+        type          => 'Task',
+        task_num      => "$task_num",
+        title         => $title,
+        header_lineno => undef,
+        metadata      => [
             { key => 'Status', value => 'In Progress',       lineno => undef },
             { key => 'Impact', value => 'Task in progress.', lineno => undef },
         ],
-        subsections      => [
+        subsections   => [
             { name => 'Retired Backlog Items', lineno => undef, body_raw => [] },
         ],
-        body_raw         => [],
-        body_before_meta => 0,
+        body_raw      => [],
     };
     unshift @{$tree->{entries}}, $entry;
     return $entry;
@@ -854,27 +970,33 @@ CWF::Backlog - Parse, validate, and edit BACKLOG.md and CHANGELOG.md
 A parsed file is `{ intro => [@raw_lines], entries => [...] }`. Each entry
 holds:
 
-  type             => 'Task' | 'Bug'           (BACKLOG)
-  task_num         => integer | undef          (CHANGELOG only)
-  title            => 'string'
-  header_lineno    => N
-  metadata         => [ { key, value, lineno }, ... ]   (H3 with `:`)
-  subsections      => [ { name, lineno, body_raw }, ... ] (H3 without `:`)
-  body_raw         => [ @raw_lines ]                    (entry body)
-  body_before_meta => 0 | 1                             (Postel-liberal flag;
-                                                         drives BACKLOG-007 /
-                                                         CHANGELOG-004 warnings)
+  type          => 'Task' | 'Bug'                      (BACKLOG)
+  task_num      => 'string' | undef                    (CHANGELOG only; e.g. '275.3')
+  title         => 'string'
+  header_lineno => N
+  metadata      => [ { key, value, lineno }, ... ]     (H3 `Key: value` in the leading block)
+  subsections   => [ { name, lineno, body_raw }, ... ] (every other H3)
+  body_raw      => [ @raw_lines ]                      (entry body)
 
-Entry boundaries: each `^## (Task|Bug):` (BACKLOG) or `^## Task N:`
-(CHANGELOG) opens a new entry. No `---` separators; the heading itself is the
-delimiter.
+Headings are recognised with C<CWF::MarkdownParser::heading_of>. Each level-2
+`## Task:` / `## Bug:` (BACKLOG) or `## Task <num>:` (CHANGELOG, C<num> a
+canonical task number: see C<canonical_task_num>) opens a new entry. Any other
+level-1 or level-2 heading after the first entry is a structure error
+(BACKLOG-008 / CHANGELOG-006), as is an unclosed fence or an entry heading inside
+a fence (BACKLOG-009 / CHANGELOG-007). Such a tree is marked
+C<_structure_invalid>, and C<write_tree> refuses it.
+
+A level-3 heading is metadata only while the entry's B<leading block> is open:
+the blank and C<### Key: value> lines directly under the entry heading. After
+the first other line it is a subsection, and BACKLOG-007 / CHANGELOG-004 warn
+when that subsection's name has the metadata shape.
 
 =head1 ROUND-TRIP
 
-`parse_*_tree → serialize_tree` is byte-identical for canonical inputs (the
-common case after migration to canonical form). For Postel-liberal inputs (e.g. body
-appearing before metadata), the serialiser canonicalises — output differs
-from input by design, and BACKLOG-007 / CHANGELOG-004 warn at validate time.
+`parse_*_tree → serialize_tree` is byte-identical for canonical inputs.
+C<write_tree> checks it before any I/O: it re-parses its own serialisation with
+C<parse_tree_string> and refuses unless that parses cleanly and serialises to the
+same bytes.
 
 =head1 SEE ALSO
 

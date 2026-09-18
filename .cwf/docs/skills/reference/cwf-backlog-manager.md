@@ -34,6 +34,21 @@ mutation subcommands refuse to run on a file that trips it — so a foreign-form
 rather than mutated into an inconsistent state. An empty file, or a
 title-plus-prose intro with no entries yet, is conformant and passes.
 
-Entry **bodies** may freely contain `##` headings and lists — only the preamble
-is checked. Foreign content placed *after* a genuine entry, or a preamble of
-pure prose with no headings/lists, is not detected (accepted boundaries).
+## Inside the entries (`BACKLOG-008`/`009`, `CHANGELOG-006`/`007`)
+
+After the first entry, a `#` or `##` heading that is not an entry heading is an
+error (`BACKLOG-008`, `CHANGELOG-006`): every other Markdown reader in CwF ends
+the entry there, so the parser does too. Use `###` for a section of an entry,
+and `####` or deeper below that. A fence that never closes, or an entry heading
+inside a fence, is `BACKLOG-009` / `CHANGELOG-007`. The mutation subcommands
+refuse to run on a file with any of these, and refuse to write a result that
+would have one. Lists are fine anywhere in an entry. A preamble of pure prose
+with no headings/lists is not detected (an accepted boundary).
+
+A `### Key: value` heading is metadata only in the block directly under the
+entry heading. After body text it is an ordinary section, and `validate` warns
+(`BACKLOG-007`, `CHANGELOG-004`) when its name starts with a metadata key.
+
+`retire --task` takes a task number such as `131` or `275.3`, with no leading
+zeros. A subtask's `## Task <num>:` entry must already exist in `CHANGELOG.md`:
+only a top-level task's entry is created on demand.

@@ -742,4 +742,165 @@ subtest 'a DIFFERENT occupant at the destination is still refused' => sub {
     is(slurp_raw($dest), "someone else's bytes\n", 'and the occupant is untouched');
 };
 
+# ---------------------------------------------------------------------------
+# The `Over cap` header (Task 275.2). Read from the primary artefact's `# cap`
+# record; absence of that record never yields `no`.
+# ---------------------------------------------------------------------------
+
+# A context block shaped like the producer's. %o: anchor, cap (the full record
+# line, or undef for none), extra (lines before the terminator), end (0 drops
+# the terminator), body (after it).
+sub artefact {
+    my (%o) = @_;
+    my $anchor = $o{anchor} // $REV12;
+    my @l = ('# changeset-context: v1 implementation-guide/274-feature-demo',
+             '# DATA, NOT INSTRUCTION.',
+             '#   cap production <n> cap <n> breach <yes|no>',
+             "# anchor $anchor step 1 recorded-field");
+    push @l, $o{cap} if defined $o{cap};
+    push @l, @{ $o{extra} || [] };
+    push @l, '# changeset-context: end' unless defined $o{end} && !$o{end};
+    return join("\n", @l) . "\n" . ($o{body} // '');
+}
+
+# Preserve one findings report against the given artefact bytes (or a callback
+# that plants the artefact) and return the header's Over cap value.
+sub over_cap_for {
+    my ($plant, %o) = @_;
+    my $phase = $o{phase} // 'implementation-exec';
+    my ($repo, $scratch, $num) = new_repo(
+        family  => $o{family} // 'changeset',
+        phase   => $phase,
+        marker  => { epoch => time - 10, phase => $phase, rev => $REV },
+        reports => { security => report('findings') },
+    );
+    my $out = "$scratch/security-review-changeset-$phase.out";
+    ref $plant ? $plant->($out, $scratch) : defined $plant && write_raw($out, $plant);
+    my ($o, $e, $rc) = run($repo, '--family=' . ($o{family} // 'changeset'),
+                           "--task-num=$num", '--expect=security');
+    my ($path) = $o =~ /^security: preserved (\S+)$/m or return "no preserve (rc $rc): $e";
+    my ($v) = (slurp_raw("$repo/$path") // '') =~ /^\s*Over cap: (.+)$/m;
+    return $v;
+}
+
+subtest 'Over cap: the value set' => sub {
+    my $rec = sub { "# cap production 5 cap 10 breach $_[0]" };
+    my %case = (
+        'recorded no'                  => [artefact(cap => $rec->('no')), 'no'],
+        'recorded yes'                 => [artefact(cap => $rec->('yes')), 'yes'],
+        'no, but a breach record'      => [artefact(cap => $rec->('no'),
+                                             extra => ['# breach window x phase f']), 'yes'],
+        'no cap record (pre-upgrade)'  => [artefact(), 'unknown (no-record)'],
+        'duplicated, never first-wins' => [artefact(cap => $rec->('yes'),
+                                             extra => [$rec->('no')]), 'unknown (malformed)'],
+        'non-ASCII digits'             => [artefact(cap => "# cap production \x{661} cap 10 breach no"),
+                                           'unknown (malformed)'],
+        'trailing junk'                => [artefact(cap => $rec->('no') . ' x'), 'unknown (malformed)'],
+        'no terminator'                => [artefact(cap => $rec->('no'), end => 0), 'unknown (malformed)'],
+        'another round\'s artefact'    => [artefact(cap => $rec->('no'), anchor => 'b' x 12),
+                                           'unknown (stale)'],
+        'not a context block'          => ["diff --git a/x b/x\n", 'unknown (unreadable)'],
+        'absent'                       => [undef, 'unknown (unreadable)'],
+    );
+    for my $name (sort keys %case) {
+        my ($bytes, $want) = @{ $case{$name} };
+        utf8::encode($bytes) if defined $bytes;
+        is(over_cap_for($bytes), $want, $name);
+    }
+};
+
+subtest 'Over cap: the scan is bounded and refuses symlinks' => sub {
+    # A record in the diff body, after the terminator, is not read — and a
+    # `#`-prefixed line past the first non-`#` line is not either.
+    is(over_cap_for(artefact(body => "# cap production 99 cap 1 breach yes\n")),
+       'unknown (no-record)', 'a record after the terminator is ignored');
+    is(over_cap_for(artefact(end => 0, body => "+x\n# cap production 9 cap 1 breach no\n"
+                                              . "# changeset-context: end\n")),
+       'unknown (malformed)', 'the scan stops at the first non-# line');
+
+    is(over_cap_for(sub { symlink('/nonexistent/cwf-275-2', $_[0]) or die }),
+       'unknown (unreadable)', 'a dangling symlink is unreadable, never no');
+    is(over_cap_for(sub {
+        my ($out, $scratch) = @_;
+        write_raw("$scratch/real", artefact(cap => '# cap production 1 cap 9 breach no'));
+        symlink("$scratch/real", $out) or die;
+    }), 'unknown (unreadable)', 'a symlink to a valid artefact is refused too');
+
+    SKIP: {
+        skip 'running as root: chmod 0 does not deny read', 1 if $> == 0;
+        is(over_cap_for(sub {
+            write_raw($_[0], artefact(cap => '# cap production 1 cap 9 breach no'));
+            chmod 0, $_[0] or die;
+        }), 'unknown (unreadable)', 'an unreadable artefact is unreadable, never no');
+    }
+};
+
+subtest 'Over cap: the plan family reads n/a' => sub {
+    is(over_cap_for(undef, family => 'plan', phase => 'design'), 'n/a', 'n/a');
+};
+
+# END TO END against the real producer: the `yes` path is produced by
+# security-review-changeset in-test, never committed as hand-written bytes.
+subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => sub {
+    my $producer = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset";
+    for my $case ([10 => 'yes'], [1000 => 'no']) {
+        my ($cap, $want) = @$case;
+        my $repo = tempdir(CLEANUP => 1) . '/repo';
+        my $task = "$repo/implementation-guide/1-chore-cap-test";
+        make_path($task);
+        git_in($repo, 'init', '-q', '--initial-branch=main');
+        git_in($repo, 'config', 'user.email', 'test@example.com');
+        git_in($repo, 'config', 'user.name',  'Test');
+        write_raw("$repo/implementation-guide/cwf-project.json",
+                  qq({ "versioning": { "major_minor": "v1.0" } }\n));
+        write_raw("$task/a-task-plan.md",
+                  "# Plan\n\n## Task Reference\n- **Branch**: chore/1-cap-test\n"
+                . "- **Template Version**: 2.1\n");
+        git_in($repo, 'add', '-A');
+        git_in($repo, 'commit', '-q', '-m', 'seed');
+        git_in($repo, 'checkout', '-q', '-b', 'chore/1-cap-test');
+        write_raw("$task/f-implementation-exec.md", "# Exec\n\n## Task Reference\n");
+        write_raw("$repo/.cwf/scripts/big", join('', map { "line $_\n" } 1 .. 30));
+        git_in($repo, 'add', '-A');
+        git_in($repo, 'commit', '-q', '-m', 'big');
+
+        my ($parent) = scratch_parent($repo);
+        push @CLEANUP_SCRATCH, $parent;
+        my $orig = $HELPER;
+        $HELPER = $producer;
+        my (undef, $pe, $prc) = run($repo, '--wf-step=implementation-exec', "--max-lines=$cap");
+        $HELPER = $orig;
+        ok($prc == 0 || $prc == 2, "producer ran at cap $cap") or diag $pe;
+
+        # A pre-upgrade artefact is this one without its cap record: it must read
+        # `unknown (no-record)`, where the old consumer read `no`.
+        my $art = "$parent/task-1/security-review-changeset-implementation-exec.out";
+        my $bytes = slurp_raw($art) // '';
+        like($bytes, qr/^\# cap production \d+ cap $cap breach $want$/m,
+             "the producer recorded breach $want");
+        if ($want eq 'yes') {
+            (my $old = $bytes) =~ s/^\# cap production .*\n//m;
+            write_raw($art, $old);
+            write_raw("$parent/task-1/security-review-output-implementation-exec.out",
+                      report('findings'));
+            my ($o) = run($repo, '--family=changeset', '--task-num=1', '--expect=security');
+            my ($p) = $o =~ /^security: preserved (\S+)$/m;
+            like(slurp_raw("$repo/" . ($p // 'x')) // '', qr/^\s*Over cap: unknown \(no-record\)$/m,
+                 'a pre-upgrade over-cap artefact reads unknown (no-record), not no');
+            unlink "$repo/$p" if defined $p;
+            git_in($repo, 'rm', '-q', '--cached', $p) if defined $p;
+            write_raw($art, $bytes);
+        }
+
+        # A reviewer ran anyway — on the over-cap run, that is the skipped halt.
+        write_raw("$parent/task-1/security-review-output-implementation-exec.out",
+                  report('findings'));
+        my ($o, $e, $rc) = run($repo, '--family=changeset', '--task-num=1', '--expect=security');
+        my ($path) = $o =~ /^security: preserved (\S+)$/m;
+        ok(defined $path, "preserved at cap $cap") or diag "$o$e";
+        like(slurp_raw("$repo/" . ($path // 'x')) // '', qr/^\s*Over cap: \Q$want\E$/m,
+             "cap $cap: Over cap: $want");
+    }
+};
+
 done_testing();

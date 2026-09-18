@@ -7,9 +7,12 @@
 # fork, not a mirror: it is not resynced from upstream.
 #
 # Uses only the Perl core distribution so that any environment with Perl
-# (e.g. one that ships with git) can run it without installing modules. It is
-# deliberately self-contained: no FindBin, no `use lib`, no .cwf/lib
-# dependency, so it works outside a CwF-configured session.
+# (e.g. one that ships with git) can run it without installing modules. Its one
+# CwF dependency is CWF::MarkdownParser, the single home of the heading grammar,
+# the fence rule and the extent rule (Task 275.3). It is found relative to this
+# file, never through PERL5LIB or the cwd, so it still works
+# outside a CwF-configured session: `use lib` prepends, and a planted
+# CWF/MarkdownParser.pm elsewhere on @INC is never reached.
 #
 # Unicode is handled here, not with a -C switch on the #! line: perl rejects
 # -C on a shebang as "Too late" once the standard streams exist, and under a
@@ -36,6 +39,12 @@ use Encode qw(decode);
 use List::Util qw(first);
 use Getopt::Long qw(GetOptionsFromArray);
 use Pod::Usage qw(pod2usage);
+# __FILE__, not FindBin, which is the helper idiom elsewhere: FindBin falls back
+# to Cwd::cwd() when getcwd() fails, and on Unix that runs /bin/pwd. This tool
+# executes no processes. The reader never chdirs, so a relative __FILE__ still
+# resolves against the cwd it was invoked from.
+use lib((__FILE__ =~ s{[^/]*\z}{}r) . '../../lib');
+use CWF::MarkdownParser qw(fence_map headings heading_extent);
 
 my $PROG = 'cwf-markdown-reader';
 
@@ -175,64 +184,22 @@ sub fail_stdout {
 
 # --- Markdown parsing -------------------------------------------------------
 
-# Parse a file into a list of heading records. Each record is a hashref:
-#   { line => 1-based line number, level => 1..6, title => text }
-# ATX headings only (# .. ######). Headings inside fenced code blocks
-# (``` or ~~~) or inside YAML frontmatter are ignored, which is the main
-# reason to prefer this over a naive grep for '^#'.
+# The document's heading list, as CWF::MarkdownParser::headings records it:
+#   [ { idx => 0-based line index, level => 1..6, title => text }, ... ]
+# ATX headings only. Headings inside fenced code blocks or inside YAML
+# frontmatter are ignored, which is the main reason to prefer this over a naive
+# grep for '^#'.
 #
-# Every pattern below carries /a. The input is decoded text, so an unadorned
-# \s matches U+00A0 and friends, and a fence line padded with a non-breaking
-# space would close a block that CommonMark says stays open. Line ends are
-# \z, never $, so a stray trailing newline cannot satisfy an anchor.
-#
-# This helper is the ORACLE for the fence rule and stays unconverged for that
-# reason: `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`.
-sub parse_headings {
+# The fence map starts at the frontmatter boundary, as this reader's rule always
+# has: frontmatter is not Markdown, so a fence-like line inside it must not open
+# a block that swallows the body. The frontmatter lines are marked unfenced
+# rather than sliced off, so every index stays a document index.
+sub heading_list {
     my ($lines) = @_;
-    my @headings;
-    my $fence_re;    # undef outside a fence; else the closing-line pattern
-    my $fence_len;   # length of the opening run: a shorter run cannot close
-
-    for my $i (frontmatter_end($lines) .. $#$lines) {
-        my $line = $lines->[$i];
-
-        if (defined $fence_re) {
-            # Closes only on a run of the SAME character, at least as long as
-            # the opener, with nothing else on the line.
-            $fence_re = undef if $line =~ $fence_re && length($1) >= $fence_len;
-            next;
-        }
-
-        # Opens on >= 3 backticks or tildes indented at most 3 spaces. Four
-        # spaces is an indented code block, not a fence. A backtick fence's
-        # info string may not itself contain a backtick; a tilde fence's may.
-        if ($line =~ /\A[ ]{0,3}(`{3,})[^`]*\z/a) {
-            ($fence_re, $fence_len) = (qr/\A[ ]{0,3}(`+)[ \t]*\z/a, length $1);
-            next;
-        }
-        if ($line =~ /\A[ ]{0,3}(~{3,})/a) {
-            ($fence_re, $fence_len) = (qr/\A[ ]{0,3}(~+)[ \t]*\z/a, length $1);
-            next;
-        }
-
-        # ATX heading: 1-6 '#', a space, then the title. The title is captured
-        # with a greedy negated class and trimmed in code rather than with a
-        # lazy quantifier and a trailing \s*, which backtracks quadratically on
-        # a long run of trailing spaces.
-        next unless $line =~ /\A[ ]{0,3}(\#{1,6})[ \t]+([^\n]*)\z/a;
-        my ($hashes, $title) = ($1, $2);
-        $title =~ s/[ \t]+\z//a;
-        $title =~ s/[ \t]+\#+\z//a;    # closing sequence of #'s
-        $title =~ s/[ \t]+\z//a;
-        next unless length $title;
-        push @headings, {
-            line  => $i + 1,
-            level => length $hashes,
-            title => $title,
-        };
-    }
-    return @headings;
+    my $from  = frontmatter_end($lines);
+    my @fence = ((0) x $from,
+                 @{ scalar fence_map([ @$lines[$from .. $#$lines] ]) });
+    return headings($lines, \@fence, from => $from);
 }
 
 # Index of the first line after a leading YAML frontmatter block, or 0 when
@@ -348,14 +315,14 @@ sub cmd_sections {
     for my $path (@files) {
         my $lines = read_file($path);
         unless (defined $lines) { $had_error = 1; next }
-        my @h = parse_headings($lines);
-        if (!@h) {
+        my $h = heading_list($lines);
+        if (!@$h) {
             print STDERR "$PROG: no headings found in '$path'\n";
             next;
         }
         # One line per heading - the raw line as written, matching what
         # 'section' prints - with entries joined by a blank line.
-        my @rows = map { [ $_->{line}, $lines->[$_->{line} - 1] ] } @h;
+        my @rows = map { [ $_->{idx} + 1, $lines->[$_->{idx}] ] } @$h;
         push @groups, [ $path, join("\n\n", fmt_rows(\@rows, $line_numbers)) ];
     }
     return 2 if $had_error;    # partial output is never emitted
@@ -371,12 +338,12 @@ sub cmd_sections_json {
     for my $path (@$files) {
         my $lines = read_file($path);
         unless (defined $lines) { $had_error = 1; next }
-        my @h = parse_headings($lines);
-        $found = 1 if @h;
+        my $h = heading_list($lines);
+        $found = 1 if @$h;
         my @items = map {
             sprintf '{"line":%d,"level":%d,"title":%s}',
-                $_->{line}, $_->{level}, json_string($_->{title});
-        } @h;
+                $_->{idx} + 1, $_->{level}, json_string($_->{title});
+        } @$h;
         my $arr = '[' . join(',', @items) . ']';
         push @per_file, $multi
             ? sprintf('{"file":%s,"headings":%s}', json_string($path), $arr)
@@ -476,18 +443,20 @@ sub cmd_section {
     for my $path (@files) {
         my $lines = read_file($path);
         unless (defined $lines) { $had_error = 1; next }
-        my @h = parse_headings($lines);
+        my $h = heading_list($lines);
 
-        # Candidate sections: headings matching the title (every heading when
-        # the title is ""), optionally narrowed to one level. -n indexes here.
+        # Candidate sections, as positions in the heading list: headings
+        # matching the title (every heading when the title is ""), optionally
+        # narrowed to one level. -n indexes here.
         my @candidates = grep {
-            my $hay = trim($_->{title});
+            my $x = $h->[$_];
+            my $hay = trim($x->{title});
             my $match = $match_all ? 1
                       : $o{pcre}   ? ($hay =~ $re)
-                      : $o{exact}  ? ($_->{title} eq $needle)
+                      : $o{exact}  ? ($x->{title} eq $needle)
                       :              (index(lc $hay, $needle) >= 0);
-            $match && (!$o{level} || $_->{level} == $o{level});
-        } @h;
+            $match && (!$o{level} || $x->{level} == $o{level});
+        } 0 .. $#$h;
         if (!@candidates) {
             my $what = $match_all ? "no headings"
                      : $o{pcre}   ? "no heading matching /$title/"
@@ -522,7 +491,7 @@ sub cmd_section {
         my @blocks =
             grep { @$_ }
             map {
-                my @sec = extract_section($lines, \@h, $_, $o{no_heading});
+                my @sec = section_rows($lines, $h, $_, $o{no_heading});
                 splice @sec, 0, $o{offset} if $o{offset};
                 splice @sec, $o{limit} if defined $o{limit} && @sec > $o{limit};
                 \@sec;
@@ -539,20 +508,16 @@ sub cmd_section {
     return $found ? 0 : 1;
 }
 
-# Return the lines of one section as [line-number, text] pairs: the heading
-# (unless $no_heading) plus everything beneath it, up to the next heading of
-# the same or higher level, with leading/trailing blank lines trimmed.
-sub extract_section {
-    my ($lines, $headings, $target, $no_heading) = @_;
-    my $start = $target->{line};               # 1-based
-    # The section ends just before the next heading of the same or higher level
-    # (headings are in document order); if there is none, it runs to end of file.
-    my $next = first { $_->{line} > $start && $_->{level} <= $target->{level} }
-               @$headings;
-    my $end  = $next ? $next->{line} - 1 : scalar @$lines;
-    my $lo = $no_heading ? $start : $start - 1; # 0-based; skip heading if asked
-    my $hi = $end - 1;
-    my @out = map { [ $_ + 1, $lines->[$_] ] } $lo .. $hi;
+# Return the lines of the section headed by $headings->[$n] as [line-number,
+# text] pairs: the heading (unless $no_heading) plus everything beneath it, with
+# leading/trailing blank lines trimmed. Where it ends is heading_extent's
+# answer; only the presentation is decided here.
+sub section_rows {
+    my ($lines, $headings, $n, $no_heading) = @_;
+    my $start = $headings->[$n]{idx};
+    my $end   = heading_extent($headings, $n, $#$lines);
+    my $lo    = $no_heading ? $start + 1 : $start;
+    my @out = map { [ $_ + 1, $lines->[$_] ] } $lo .. $end;
     shift @out while @out && $out[0][1]  =~ /\A\s*\z/a;
     pop   @out while @out && $out[-1][1] =~ /\A\s*\z/a;
     return @out;

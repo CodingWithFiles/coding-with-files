@@ -1190,9 +1190,9 @@ sub md_section {
     # NOTHING else. Stated in one place because the splice and the check must
     # agree; an editor touching either file must not be able to manufacture a
     # finding. This covers section BODIES. Heading matching is a separate
-    # question, and it is the FILE side that is safe: parse_headings strips
-    # trailing whitespace from every captured title
-    # (cwf-markdown-reader:222-224), so a trailing space after
+    # question, and it is the FILE side that is safe: the reader's heading
+    # grammar strips trailing whitespace from every captured title
+    # (CWF::MarkdownParser::heading_of), so a trailing space after
     # `## Standing Requirements` in either file still matches — reflowing the
     # convention cannot break task creation, and cannot silence the check.
     # Only the NEEDLE is untrimmed: --exact sets $needle = $title verbatim

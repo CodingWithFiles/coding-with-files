@@ -30,7 +30,7 @@ The exec-phase subagent reviews the changeset constructed by:
 .cwf/scripts/command-helpers/security-review-changeset --wf-step=<step>
 ```
 
-where `<step>` is the calling workflow step (`implementation-exec` or `testing-exec`). The helper is **agent-invoked**: run it exactly as shown, with no surrounding redirect / `wc` / `cat` / `grep` boilerplate. It writes the full changeset to a per-task `.out` file and prints the confirmation line `security-review-changeset: wrote <N> lines to <abs-path>` on stdout — the agent Reads that file rather than capturing a diff from stdout. On an over-cap breach (exit 2) a **second** confirmation line `wrote <D> doc lines to <docs-abs-path>` follows (see § "Deferred code review (over-cap)").
+where `<step>` is the calling workflow step (`implementation-exec` or `testing-exec`). The helper is **agent-invoked**: run it exactly as shown, with no surrounding redirect / `wc` / `cat` / `grep` boilerplate. It writes the full changeset to a per-task `.out` file and prints the confirmation line `security-review-changeset: wrote <N> lines to <abs-path>` on stdout — the agent Reads that file rather than capturing a diff from stdout. There is exactly **one** confirmation line on every exit. An over-cap breach (exit 2) adds no second line and no second artefact — it stops the phase and runs no reviewer (see § "Over-cap: the phase stops, and no reviewer runs").
 
 This helper is the **single source of truth** for changeset construction (the diff anchor, the output file, and the review cap) in CWF. Both exec SKILLs invoke the helper rather than inlining a pathspec or anchor.
 
@@ -288,8 +288,9 @@ project's own list, never a replacement for it.
 
 ### The changeset context block
 
-Every changeset artefact opens with a **single** block of `#` lines carrying
-three record types — the anchor decision, prior review verdicts, and exclusions:
+Every changeset artefact opens with a **single** block of `#` lines — the anchor
+decision, prior review verdicts, exclusions and the cap. The block's own legend
+enumerates the record types:
 
 ```
 # changeset-context: v1 <task-dir>
@@ -301,8 +302,16 @@ three record types — the anchor decision, prior review verdicts, and exclusion
 # excluded 214 files (37%) vendor/** declared-review
 # excluded 4 files (1%) <later-lettered wf> derived-stub
 # dropped-rule ** declared-review floor
+# cap production 412 cap 1000 breach no
 # changeset-context: end
 ```
+
+**The `cap` record is unconditional**, unlike `breach`, which appears only on an
+over-cap run whose phase letter resolved. `review-report-preserve` reads it for a
+preserved report's `Over cap` header, so that header states a recorded fact rather
+than inferring `no` from an absent `breach`. On the sanctioned path the value is
+`no`, because exit 2 launches no reviewer and leaves nothing to preserve; a `yes`
+means the halt was skipped.
 
 **The `window` record is there because the anchor withholds more than every rule
 combined, and a sha is not a breadth.** The `excluded` records name a rule and a
@@ -395,39 +404,101 @@ The full changeset is always written to the `.out` file for the subagent. Indepe
 
 **Two discount layers.** On top of that *configurable* `max-lines-exclude-paths` list, the helper **always** discounts task-doc markdown under `directory-structure.base-path` (the `<base-path>/**/*.md` glob), independent of any configuration (Task 223). The rationale: CWF authors the a–j workflow markdown, and a consumer's cap must never be billed for CWF-authored process prose. The discount is **markdown-only** — a code file under the task-doc tree still counts (it is not a doc), which is what stops a `base-path` from becoming a whole-tree cap-bypass. The derivation is fail-safe toward *counting*: an absent, empty, or adversarial `base-path` (wildcards, `..`, absolute, `.cwf`, a trailing `/`, or a value carrying pathspec-magic) yields **no** discount, so ambiguity never widens the exclusion. A present-but-malformed value emits a one-line diagnostic (naming the key and that markdown will count as production); an absent one is silent.
 
-Contract: the cap gates the **code** portion only (docs are discounted), so exceeding it is not a hard stop on review — it defers *code* review while docs are still reviewed (Task 223, see § "Deferred code review (over-cap)"). The helper exits `2` (the full `.out` is already written and its confirmation printed) and, when `directory-structure.base-path` is valid, ALSO writes a doc-scoped `…-<step>-docs.out` and prints a second confirmation line; the exec SKILL reviews those docs and records `**State**: deferred` for the code. Exit `1` (any construction failure, including an uncreatable scratch dir, a `.out` write failure, or a malformed `max-lines-exclude-paths` pattern git rejects) is surfaced as `error` — never silently read as an empty "no findings" changeset. An empty changeset is **not** an error: the helper writes an `.out` file carrying the context block and nothing else, prints the confirmation with count 0 (the count is body lines, not file lines), and exits `0`; the exec SKILL reads `**State**: no findings` (`no findings: empty changeset`) from the count, not from empty stdout and not from the file's size.
+Contract: the cap counts the **code** portion only (task-doc markdown under `directory-structure.base-path` is discounted), and exceeding it **is** a hard stop. The helper exits `2` with the full `.out` and its confirmation already written — so the caller can recover the path and read the `# breach` record for its `--window` — and **no reviewer runs, on any artefact**. The exec SKILL records the halt through `cwf-record-code-review-disposition` and stops for the owner to pick a route (see § "Over-cap: the phase stops, and no reviewer runs"). Exit `1` (any construction failure, including an uncreatable scratch dir, a `.out` write failure, or a malformed `max-lines-exclude-paths` pattern git rejects) is surfaced as `error` — never silently read as an empty "no findings" changeset. An empty changeset is **not** an error: the helper writes an `.out` file carrying the context block and nothing else, prints the confirmation with count 0 (the count is body lines, not file lines), and exits `0`; the exec SKILL reads `**State**: no findings` (`no findings: empty changeset`) from the count, not from empty stdout and not from the file's size.
 
 Fail-safe direction and limitation: `security.review.max-lines-exclude-paths` defaults unset, so with no configuration there is no discount and the cap measures raw production lines (no regression for any repo). Any layout that is unconfigured or unmatched counts as *production* — the cap fires earlier, never later. Directory-based test layouts (e.g. `t/**`, `tests/**`) are covered cleanly; co-located suffix conventions (`**/*_test.go`, `**/*.spec.ts`) are expressible as globs but not exhaustively pursued. An uncovered test file is a *coverage* gap (counts as production), never an *unsafe* one. The helper (`.cwf/scripts/command-helpers/security-review-changeset`) is the source of truth for this count.
 
 **Counting basis and cap value.** The production count is `git diff --numstat` added+deleted columns — i.e. **edit-lines** (a modified line counts as one deletion + one addition), not net line growth. This is deliberate: review effort scales with lines touched, not with the file's final length. The built-in cap is `1000` production edit-lines (raised from `500` in Task 221). That threshold is **calibrated observationally** from real changeset sizes across CWF-using projects — this repo dog-foods it and downstream adopters exercise it — rather than from a one-off synthetic study; because the cap is a config knob (`security.review.max-lines`), a project that finds the default too tight or too loose adjusts it without editing the vendored helper, and that lived experience is what informs future default changes.
 
-### Deferred code review (over-cap)
+### Over-cap: the phase stops, and no reviewer runs
 
-Single source of truth for the exit-2 deferred path, referenced by both exec SKILLs (`cwf-implementation-exec` and `cwf-testing-exec`) so the two do not drift. The cap gates **code**, not docs — so an over-cap breach reviews the docs now and defers only the code.
+Single source of truth for the exit-2 path, referenced by both exec SKILLs (`cwf-implementation-exec` and `cwf-testing-exec`) so the two do not drift.
 
-On exit 2 the helper emits a **second** confirmation line and (when `directory-structure.base-path` is valid) a doc-scoped `…-<step>-docs.out`:
+**On exit 2, launch nothing.** Not the five reviewers, not the two, not a doc-scoped subset. Record the halt (§ "The over-cap halt" below) and **STOP** for the owner to pick a route. The helper prints exactly one confirmation line and writes one artefact, whatever the exit code.
+
+**Why the docs are no longer reviewed separately.** An earlier design split the changeset here and reviewed the docs while deferring only the code, on the reasoning that the cap gates code and the docs review was free. It was withdrawn, and the reasons are recorded because the split looks thrifty:
+
+1. **It made a partial round look like a whole one.** The docs round filled the same five `## <Lens> Review` sections, with the same `findings`/`no findings` tokens, that a full round fills. Nothing in those sections said the reviewers had never seen the code — the only thing that did was a `(Halted)` record elsewhere in the file. That is the indistinguishability this mechanism exists to remove, one layer up.
+2. **It put the phase in a catch-22.** Docs reviewed, code not, and no route out: the operator could re-run reviewers by hand (over cap, by hand, unrecorded) or fix the code with no review at all.
+3. **It spent tokens on work most likely to be discarded.** The commonest resolution is to split the changeset, which changes the docs too — so the docs round is redone from scratch.
+
+The task-doc **discount** is unaffected: markdown under `directory-structure.base-path` is still subtracted from the production count, because that is cap arithmetic and has nothing to do with who reviews what.
+
+### The over-cap halt
+
+**The breach stops the phase.** It used to append `## Changeset Review — Code (Deferred)` automatically and carry on, and that was a loop rather than a decision: the deferral barred `ROUND_COMPLETE`, so `review_complete` stayed false, so the checkpoint **inherited** the previous phase's review anchor instead of advancing it, so the next phase's window reached further back and breached again — each time recording a deferral nobody chose. The way out of the deferral was another deferral.
+
+So the automatic write is gone. On exit 2 the SKILL records a provisional halt and **stops**:
 
 ```
-security-review-changeset: wrote <D> doc lines to <docs-abs-path>
+.cwf/scripts/command-helpers/cwf-record-code-review-disposition \
+    --halt --file=<wf-file> --window='<record>' --from-changeset=<abs .out path>
 ```
 
-`<D>` counts the **doc diff body lines only**, excluding the context block, exactly as the primary `<N>` line does — so `D == 0` reliably means an empty doc diff even though the artefact itself is never empty (§ "The changeset context block"). The SKILL parses this line and branches:
+**The route flag leads, and that is not cosmetic.** The seeded allowlist grants this helper only its `--halt` route — `Bash(….../cwf-record-code-review-disposition --halt:*)` — because `--halt` is the route that *records* a bar while `--waive`, `--defer` and `--clear` *discharge* one, and those three may not be taken by self-assessment (§ "The halt may not be skipped"). The permission prompt is the only **mechanical** gate on a model taking one unprompted; everything else in the mechanism is detection after the fact. Bash rules match literal command text, so writing the flags in another order simply misses the grant and prompts — the safe direction, and never a wrong result, since `GetOptions` is order-insensitive.
 
-- **line present, `D` > 0** — review the docs: run the phase's reviewers (five for implementation-exec, security-only + best-practice for testing-exec) with `{changeset_file}` = `<docs-abs-path>`.
-- **line present, `D` == 0** — configured base-path, but this changeset touched no task-doc markdown: record the review sections `no findings` (`no findings: no docs to review`); no agents.
-- **line ABSENT** — `base-path` was absent, empty, or adversarial, so docs could not be separated from code and already counted toward the cap: record the review sections `no findings` (`no findings: docs not separable — base-path unconfigured`); no agents. This is deliberately **distinct** from the `D == 0` message — a missing line must never be mislabelled "no docs".
+**`<record>` is copied verbatim** from the `# breach ` line of the primary `.out`'s context block — everything after `# breach `, unaltered. Never re-derive it: re-deriving is a second implementation of the cap arithmetic the helper has already performed, and the two are then one edit away from disagreeing. There is exactly one source for the **window**. The `# cap` record in the same block also names `production` and `cap`, but it is not a window and `--window` refuses it — copy the `# breach ` line only.
 
-In every case the SKILL ALSO appends a dedicated section for the deferred code:
+**`--from-changeset` names that same `.out`, and is how the copy gets checked.** The grammar cannot tell a faithful transcription from a mistyped one — a wrong sha is still 40 hex, a dropped digit is still `\d+` — and past this point the digest seals the value as a machine fact that the retrospective prints and [On resume](#on-resume) compares. The helper reads the `# breach ` record itself and refuses when the two disagree. It **cross-checks rather than sources**: `--window` stays required, so the record is readable without the artefact, which matters because the `.out` is swept at the next run boundary and a halt re-recorded after that must still be recordable. The exec SKILLs pass it unconditionally — they always hold the path, having just parsed it from the helper's confirmation line.
 
-```
-## Changeset Review — Code (Deferred)
+The helper also reconciles the window's own `phase` field against `--file`'s phase letter and refuses a mismatch. There is **one** authority for that letter — the basename, which also fixes the digest identity — and a `--phase` flag that duplicated it was removed: it was required, validated and then never read, so all it reconciled was itself.
 
-**State**: deferred
+**If there is no `# breach ` line, run the same command with both `--window` and `--from-changeset` omitted.** The helper emits no record when it could not derive the phase letter from the resolved wf file, and `--halt` accepts none for exactly that case. The record then carries its digest alone and the reader surfaces it as `<no window>`. **Do not skip the halt, and do not invent or re-derive a window** — those are the only other two moves available, and skipping is a fail-open: a re-run phase still carries its earlier round's terminal lens sections, so the round is not evidence-free, an unrecorded halt reads `ROUND_COMPLETE`, and the anchor advances over code no reviewer read.
 
-cap exceeded: <P> production lines > <cap>
-```
+The halt bar is written **before** the SKILL stops, not after the owner decides. That is the fail-safe direction and it was got wrong once: an earlier revision of this design had the breach record nothing and relied on `ROUND_EVIDENCE_FREE` to bar closure. It would not have — a phase re-run after an earlier round still carries that round's terminal lens sections, so the round is not evidence-free — and an ignored halt would have read `ROUND_COMPLETE` and advanced the anchor over code no reviewer ever saw. Strictly worse than the bug being fixed.
 
-`**State**: deferred` is a first-class, skill-authored State (not a classifier token — the classifier's `no findings|findings|error` set is unchanged). It exists so a State-keyed reader sees the deferral structurally rather than mistaking an absent code review for a pass. The remedy is to split the task into a smaller changeset (the code is reviewed once under the cap), not to raise the cap to make the signal disappear.
+#### The routes
+
+The owner picks one. Each is a single helper call; the SKILL writes no markdown.
+
+| Route | Command | What it records | Anchor | Choose it when |
+|---|---|---|---|---|
+| **Review** (default) | `--clear [--reason=<text>]` | `(Reviewed)` — the bar, discharged | advances | the changeset can be split, reviewed, and the code has now actually been reviewed |
+| **Waive** | `--waive --reason=<text>` | `(Waived)` | **advances** | the changeset is large for a reason review would not have caught — a mechanical rename, generated fixtures — and you accept the risk once |
+| **Defer** | `--defer --reason=<text>` | `(Deferred)` | held | the work genuinely needs splitting and the code will be reviewed in a smaller changeset |
+| **Discuss** | — | nothing | held | you do not yet know. The halt stands; that is what it is for |
+
+A `(Waived)` section is **never removed silently**. `--clear` leaves it in place, and a halt written over it keeps it as a `superseded waived` line. A waiver must survive the review recorded beside it, or the rate of waivers stops being honest — which is the only thing that makes a self-certification worth recording.
+
+`(Reviewed)` is a record that a bar was discharged, **not evidence of review** — the lens sections are that. The round judges a phase carrying one exactly as it would a phase with no record.
+
+#### What the record's binding detects
+
+Each record carries a digest over its own lines — heading through the closing fence of its one fenced block — prefixed with an identity `task <n> phase <x>` taken from the file's path. Detection, not prevention — see [The code-review waiver](../sandboxing.md#the-code-review-waiver):
+
+- **Detected**: an edit inside the record (reason, window, heading qualifier, a `superseded` line); the record copied into another task's file, a subtask's, or a sibling phase's — wherever the task number or phase letter differs, since those two are the whole of the identity, and a same-numbered task in another checkout is not distinguished; the digest line removed, the block truncated, or a second block or digest line added. Each reads as a failure class, closure refuses with `disposition-unverified`, and every route but a fresh halt refuses to act on it.
+- **Not detected**: deletion of the **whole section**, and **replay of an earlier honest record** from the same file's history. Both are visible only in `git log -p`. These are accepted residual risks; an in-file control cannot close replay.
+- **Not affected**: edits anywhere else in the file. An honest record keeps verifying as the phase proceeds.
+
+A record that does not verify is the case for a fresh `--halt`: it is written over any record, keeps the old one as a `superseded <kind> unverified` line, and the routes proceed from there. Two disposition sections in one file cannot be superseded — remove the extra one by hand, then re-halt.
+
+#### The account
+
+Waive and defer each carry a `--reason` of at most 200 characters, and the SKILL's own report of the halt is at most 20 lines. Three parts, in order: what the changeset contains (the file count and the production count, both from the window record — machine facts, checkable); why it is over the cap; and which route is proposed and why. The 20-line bound is advisory for the narrative and checkable for the machine facts.
+
+The reason is rejected outright — never sanitised — if it carries a control character, is blank, exceeds 200 characters, would open a fenced block, a heading or a bold run, or begins with `window ` or `digest `. It lands at column 0 in a markdown document that fence-aware scanners read, so a reason that is *structure* rather than *data* desynchronises every scan after it.
+
+#### On resume
+
+A halted phase that is picked up again re-runs the changeset helper. If it breaches again, compare the new `# breach ` record with the one in the recorded window block: **the identity is the anchor sha, the phase letter and the production count**. If they differ, the changeset has moved and a fresh halt is recorded — `--halt` over an existing `(Halted)` is **allowed** and replaces the window, precisely so the bar never stands over a measurement that no longer describes the phase. (A recorded route may not become another route, exit `3`; any record may become a halt, which is the bar, not a route.)
+
+**If the recorded record does not verify** — the status walk or a refusal names a class such as `<digest mismatch>` or `<no digest>` — re-halt over it first, then take a route. No route acts on a record nothing can trust.
+
+**Any unparsable, absent or duplicated window block resolves to HALT.** The two directions are not symmetric — "differs, so re-halt" is safe; "matches, so proceed" is fail-open over unreviewed code — so the default is the safe one.
+
+#### Gotchas
+
+1. **A disposition recorded after the phase's checkpoint is non-narrowing.** The helper records it and exits `4` saying so. The record stands; the window does not move. The remedy is a smaller changeset next phase, not a correction of this one.
+2. **A waiver is permanent.** It is not cleared by a later review, it appears in the retrospective's status walk, and it advances the anchor — so the risk is accepted once rather than re-charged to every later phase.
+3. **A route may not become another route; any record may be superseded by a fresh halt.** `(Halted)` may become any route; `(Waived)` → `(Deferred)`, the reverse, a second waiver, a route over `(Reviewed)`, and a second discharge all exit `3`. A halt over a route keeps that route as a `superseded` line, so nothing is lost by it. Changing an accepted risk into a postponement is a decision that deserves a human reading the record.
+4. **Raising the cap is not a route.** The signal disappearing is not the problem being solved.
+5. **A halted phase cannot be checkpoint-committed, and that is the point.** The closure gate refuses a `(Halted)` record **whatever else the file carries** — no lens sections, some, or a complete earlier round — and `cwf-checkpoint-commit` exits `4` and writes nothing. This is where a human steps in, at the place the process left the rails. Do **not** hand-roll a commit around it: take a route, and the gate opens on its own terms ([The closure gate](checkpoint-commit.md#an-over-cap-halt-is-refused-here-too-and-that-is-the-point)).
+
+#### The halt may not be skipped
+
+**This bar is not advisory and it is not a self-assessment.** It may not be skipped, rationalised away, or discharged by concluding that the changeset "looks fine" — a conclusion reached by the same process that produced the code, about code no reviewer read. There is no fifth route. If none of the four fits, the halt stands and the owner is asked.
+
+`**State**: halted|waived|deferred|reviewed` is a first-class, helper-written State (not a classifier token — the classifier's `no findings|findings|error` set is unchanged). It exists so a State-keyed reader sees the disposition structurally rather than mistaking an absent code review for a pass.
 
 ## Threat categories
 

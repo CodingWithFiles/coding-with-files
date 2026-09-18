@@ -117,7 +117,8 @@
       "Bash(.cwf/scripts/hooks/subagentstop-changeset-review-capture)",
       "Bash(.cwf/scripts/command-helpers/cwf-mark-off-record-evidence:*)",
       "Bash(.cwf/scripts/command-helpers/plan-round-resolve:*)",
-      "Bash(.cwf/scripts/hooks/subagentstart-changeset-review-ledger)"
+      "Bash(.cwf/scripts/hooks/subagentstart-changeset-review-ledger)",
+      "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --halt:*)"
     ]
   },
   "worktree" : {

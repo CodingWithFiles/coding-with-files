@@ -293,11 +293,21 @@ sub get_workflow_status {
         my $status = CWF::TaskState::status_get($file->{path});
         my $percent = CWF::TaskState::status_percent($status);
 
+        # The code-review disposition, surfaced from the walk this sub ALREADY
+        # performs over every phase file — no new file read, and the retrospective
+        # SKILL already mandates running this command first.
+        #
+        # DETERMINISTIC, not skill prose. A waiver's whole value is that the rate
+        # of them stays visible; an instruction telling a model to go and read
+        # each phase file asserts nothing, because nothing fails when it does not
+        # happen. The trade-off is stated and accepted: this is installed surface,
+        # so the output shape binds every adopter.
         push @workflow_files, {
             name => $file->{name},
             path => $file->{path},
             status => $status,
-            percent => $percent
+            percent => $percent,
+            code_review => CWF::TaskState::code_review_disposition_get($file->{path}),
         };
     }
 
@@ -511,9 +521,10 @@ if ($format eq "json") {
         );
         if ($t->{workflow_files}) {
             $record{workflow_files} = [ map { +{
-                name    => $_->{name},
-                status  => $_->{status},
-                percent => defined $_->{percent} ? $_->{percent} + 0 : undef,
+                name        => $_->{name},
+                status      => $_->{status},
+                percent     => defined $_->{percent} ? $_->{percent} + 0 : undef,
+                code_review => code_review_json($_->{code_review}),
             } } @{ $t->{workflow_files} } ];
         }
         push @tasks, \%record;
@@ -538,9 +549,52 @@ if ($format eq "json") {
                 my $suffix = $wf->{status} eq "Skipped" ? "(N/A)" : sprintf("(%d%%)", $wf->{percent});
                 printf "  %s %s%s%s\t%s\n",
                     $indicator, $wf->{name}, $padding, $wf->{status}, $suffix;
+
+                # A phase whose code was never reviewed says so HERE, where the
+                # retrospective reads. An UNPARSABLE record is surfaced as
+                # unparsable and never skipped: for a surfacing feature, silent
+                # omission is the failure that matters — a waiver nobody sees has
+                # not, in any practical sense, been recorded.
+                #
+                # `(Reviewed)` prints as DISCHARGED: true whether the bar was a
+                # halt or a deferral, and not a claim that review happened.
+                my $cr = $wf->{code_review} or next;
+                my $what = !defined $cr->{kind}        ? 'UNPARSABLE'
+                         : $cr->{kind} eq 'reviewed'   ? 'DISCHARGED'
+                         :                               uc $cr->{kind};
+                my $detail = defined $cr->{why} ? " ($cr->{why})" : '';
+                $detail .= defined $cr->{window} ? " [$cr->{window}]"
+                         : defined $cr->{phase}  ? " phase $cr->{phase}" : '';
+                my @superseded = map { $_->{kind} . ($_->{verified} ? '' : ' unverified') }
+                                 @{ $cr->{superseded} || [] };
+                $detail .= '; superseded: ' . join(', ', @superseded) if @superseded;
+                printf "      code review: %s%s\n", $what, $detail;
             }
         }
     }
 }
 
 exit 0;
+
+# The disposition for the JSON document: null when the phase carries none,
+# otherwise the reader's fields with its flags as JSON booleans.
+#
+# FIELD BY FIELD, never the reader's hashref passed through: the document is read
+# by agents, and a field added to the reader later must not reach it without
+# someone deciding it should. The reader returns no reason text by construction,
+# and this names no field that could carry one.
+sub code_review_json {
+    my ($cr) = @_;
+    return undef unless $cr;
+    return {
+        kind       => $cr->{kind},
+        window     => $cr->{window},
+        phase      => $cr->{phase},
+        why        => $cr->{why},
+        verified   => $cr->{verified} ? JSON::PP::true() : JSON::PP::false(),
+        superseded => [ map { +{ kind     => $_->{kind},
+                                 verified => $_->{verified} ? JSON::PP::true()
+                                                            : JSON::PP::false() } }
+                        @{ $cr->{superseded} || [] } ],
+    };
+}

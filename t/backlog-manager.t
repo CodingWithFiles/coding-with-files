@@ -15,6 +15,7 @@ use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use File::Copy qw(copy);
 use Cwd qw(getcwd);
+use lib "$FindBin::Bin/../.cwf/lib";
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $SCRIPT    = File::Spec->catfile($REPO_ROOT, '.cwf', 'scripts', 'command-helpers', 'backlog-manager');
@@ -1152,6 +1153,98 @@ subtest 'TC-15: normalise on heading-bearing legacy stays BACKLOG-000-clean (5th
     is($rc, 0, "normalise exit 0 on legacy (err: $err)");
     my ($rc2, undef, $err2) = run_bm($dir, 'validate');
     is($rc2, 0, "post-normalise validate clean — no BACKLOG-000 (err: $err2)");
+};
+
+#==============================================================================
+# Task 275.3 — the writers on the one heading rule (c- D12, D13, D15)
+#==============================================================================
+
+my $STRAY_BACKLOG = $VALID_BACKLOG_MIN . "\n## A stray section\n\nprose no entry owns\n";
+my $STRAY_CHANGELOG = $VALID_CHANGELOG . "\n## A stray section\n\nprose no entry owns\n";
+
+subtest '275.3: every writer refuses a file with a stray heading, and writes nothing' => sub {
+    my @cases = (
+        [ 'add',    [ 'add', '--title=New', '--task-type=chore', '--priority=Low', '--body=x' ] ],
+        [ 'modify', [ 'modify', '--id=sample-active-entry', '--priority=Low' ] ],
+        [ 'delete', [ 'delete', '--id=sample-active-entry', '--confirm' ] ],
+        [ 'retire', [ 'retire', '--id=sample-active-entry', '--task=131' ] ],
+    );
+    plan tests => 3 * @cases + 3;
+    for my $c (@cases) {
+        my ($name, $args) = @$c;
+        my $dir = make_isolated('BACKLOG.md' => $STRAY_BACKLOG, 'CHANGELOG.md' => $VALID_CHANGELOG);
+        my ($bl, $cl) = (_slurp("$dir/BACKLOG.md"), _slurp("$dir/CHANGELOG.md"));
+        my ($rc, undef, $err) = run_bm($dir, @$args);
+        is($rc, 1, "$name exits 1");
+        like($err, qr/BACKLOG-008/, "$name names the rule");
+        ok(_slurp("$dir/BACKLOG.md") eq $bl && _slurp("$dir/CHANGELOG.md") eq $cl,
+           "$name leaves both files byte-unchanged");
+    }
+
+    # retire asserts the CHANGELOG too, before its first write.
+    my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $STRAY_CHANGELOG);
+    my ($bl, $cl) = (_slurp("$dir/BACKLOG.md"), _slurp("$dir/CHANGELOG.md"));
+    my ($rc, undef, $err) = run_bm($dir, 'retire', '--id=sample-active-entry', '--task=131');
+    is($rc, 1, 'retire exits 1 on a stray in CHANGELOG');
+    like($err, qr/CHANGELOG-006/, 'naming the rule');
+    ok(_slurp("$dir/BACKLOG.md") eq $bl && _slurp("$dir/CHANGELOG.md") eq $cl,
+       'and both files are byte-unchanged');
+};
+
+subtest '275.3: add refuses a body that would parse as a stray heading' => sub {
+    plan tests => 2;
+    my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $before = _slurp("$dir/BACKLOG.md");
+    my ($rc) = run_bm($dir, 'add', '--title=New', '--task-type=chore', '--priority=Low',
+                      "--body=first line\n\n## Not an entry\n\nmore");
+    is($rc, 1, 'exit 1');
+    is(_slurp("$dir/BACKLOG.md"), $before, 'BACKLOG byte-unchanged');
+};
+
+subtest '275.3 D15: retiring an entry with subsections keeps Retired Backlog Items whole' => sub {
+    plan tests => 5;
+    my $bl = $VALID_BACKLOG_MIN
+           . "\n### Background\n\nwhy\n\n#### Detail four\n\ntext\n"
+           . "\n### Options\n\n##### Detail five\n\nmore\n";
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, undef, $err) = run_bm($dir, 'retire', '--id=sample-active-entry', '--task=131');
+    is($rc, 0, "retire exit 0 (err: $err)");
+
+    require CWF::Backlog;
+    my ($tree, $errs) = CWF::Backlog::parse_changelog_tree("$dir/CHANGELOG.md");
+    my ($e) = CWF::Backlog::find_changelog_entry_by_task_num($tree, '131');
+    is_deeply([ map { $_->{name} } @{$e->{subsections}} ],
+              ['Changes', 'Notable', 'Retired Backlog Items'],
+              'the CHANGELOG entry gains no subsection');
+    my ($retired) = grep { $_->{name} eq 'Retired Backlog Items' } @{$e->{subsections}};
+    my $text = join '', @{$retired->{body_raw}};
+    like($text, qr/^##### Background\n.*^#### Detail four\n.*^##### Options\n.*^##### Detail five\n/ms,
+         'the retired block holds every subsection and its body headings')
+        or diag($text);
+    is_deeply([ map { $_->{rule} } @$errs ], [], 'with no parse error');
+    my ($rcv, undef, $errv) = run_bm($dir, 'validate');
+    is($rcv, 0, "and validate passes (err: $errv)");
+};
+
+subtest '275.3 D13: retire --task takes a canonical subtask number' => sub {
+    plan tests => 6;
+    my $cl = $VALID_CHANGELOG =~ s/^## Task 131: Add backlog-manager$/## Task 275.3: A subtask/mr;
+
+    my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $cl);
+    my ($rc, undef, $err) = run_bm($dir, 'retire', '--id=sample-active-entry', '--task=275.3');
+    is($rc, 0, "an existing subtask entry is found (err: $err)");
+    like(_slurp("$dir/CHANGELOG.md"), qr/^## Task 275\.3: A subtask\n.*^#### Sample Active Entry$/ms,
+         'and the item lands under it');
+
+    my $boot = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $before = _slurp("$boot/CHANGELOG.md");
+    my ($rc2, undef, $err2) = run_bm($boot, 'retire', '--id=sample-active-entry', '--task=275.3');
+    is($rc2, 1, 'with no entry, a subtask number is not bootstrapped');
+    like($err2, qr/top-level tasks only/, 'and the refusal says why');
+    is(_slurp("$boot/CHANGELOG.md"), $before, 'CHANGELOG byte-unchanged');
+
+    my ($rc3) = run_bm($boot, 'retire', '--id=sample-active-entry', '--task=0131');
+    is($rc3, 1, 'a leading-zero number is refused');
 };
 
 done_testing();

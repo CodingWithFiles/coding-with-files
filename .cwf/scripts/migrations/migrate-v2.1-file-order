@@ -18,6 +18,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(find_git_root);
 use CWF::TaskPath qw(resolve_num list_md_files);
+use CWF::WorkflowFiles ();
 
 # Validate arguments
 unless (@ARGV == 1 && $ARGV[0] =~ /^\d+(\.\d+)*$/) {
@@ -84,16 +85,11 @@ eval { @workflow_files = list_md_files($task_dir); 1 }
     or die "ERROR: Cannot read the directory for task $task_path\n";
 
 for my $file (@workflow_files) {
-    open(my $fh, '<', $file) or next;
-    while (my $line = <$fh>) {
-        if ($line =~ /^\- \*\*Template Version\*\*:\s*2\.1/) {
-            $is_v21 = 1;
-            last;
-        }
-        last if $line =~ /^## / && $line !~ /^## Task Reference/;
+    my $v = CWF::WorkflowFiles::template_version($file);
+    if (defined $v && $v =~ /\A2\.1/) {
+        $is_v21 = 1;
+        last;
     }
-    close($fh);
-    last if $is_v21;
 }
 
 # Fallback: check for presence of old filename

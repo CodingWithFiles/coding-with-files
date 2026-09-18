@@ -39,6 +39,8 @@ use File::Path qw(make_path);
 use File::Basename;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(sealed_disposition);
 
 my $ROOT = "$FindBin::Bin/..";
 my $HELPERS = "$ROOT/.cwf/scripts/command-helpers";
@@ -798,5 +800,108 @@ BEGIN {
     require CWF::SubtaskGate;
     require Cwd;
 }
+
+#==============================================================================
+# TC-26: the aggregator surfaces the code-review disposition (Task 275)
+#==============================================================================
+
+subtest 'TC-26: a waiver reaches the retrospective, and so does an unparsable one'
+    => sub {
+    plan tests => 5;
+
+    # AC10's surfacing costed at one sentence of skill prose would put it back to
+    # the "free property" the design refused: skill text binds nobody, and a
+    # waiver nobody sees has not, in any practical sense, been recorded. This is
+    # the walk the retrospective SKILL already mandates running first.
+    my ($root, $base, $dir) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
+
+    my $sha = 'a' x 40;
+    my $win = "window $sha phase f production 1200 cap 1000 files 9";
+    sealed_disposition("$dir/f-implementation-exec.md", 'waived',
+                       window => $win, reason => 'accepted: generated fixtures');
+
+    # An unparsable one on a DIFFERENT phase, so the two cannot mask each other.
+    open my $g, '>>:encoding(UTF-8)', "$dir/g-testing-exec.md" or die $!;
+    print $g "\n## Changeset Review — Code (Deferred)\n\n**State**: deferred\n";
+    close $g;
+
+    my ($status, $out) = run_cmd(
+        cwd  => $root,
+        argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow'],
+    );
+    is($status, 0, 'the aggregator still exits 0');
+    like($out, qr/code review: WAIVED/, 'the waiver is surfaced');
+    like($out, qr/\Q$win\E/, 'with the window that makes it auditable');
+    like($out, qr/code review: DEFERRED \(<no digest>\)/,
+         'and a section it cannot verify is surfaced AS such, never skipped');
+    unlike($out, qr/code review:.*a-task-plan/,
+           'phases with no disposition say nothing');
+};
+
+#==============================================================================
+# Task 275.1 TC-30/TC-31: the disposition in JSON, and the text wording
+#==============================================================================
+
+subtest '275.1 TC-30: JSON carries the disposition, and never the reason' => sub {
+    plan tests => 7;
+
+    my ($root, $base, $dir) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
+    my $sentinel = 'QQ-json-reason-sentinel-QQ';
+    sealed_disposition("$dir/f-implementation-exec.md", 'waived', reason => $sentinel);
+    sealed_disposition("$dir/e-testing-plan.md", 'reviewed');
+
+    my ($status, $out) = run_cmd(
+        cwd  => $root,
+        argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow', '--format=json'],
+    );
+    is($status, 0, 'the aggregator exits 0');
+    require JSON::PP;
+    my $doc = eval { JSON::PP->new->decode($out) };
+    my %wf = map { $_->{name} => $_ } @{ $doc->{tasks}[0]{workflow_files} || [] };
+
+    is(ref $wf{'f-implementation-exec.md'}{code_review}, 'HASH',
+       'a waived phase carries a code_review object');
+    is($wf{'f-implementation-exec.md'}{code_review}{kind}, 'waived', '...naming its kind');
+    is($wf{'e-testing-plan.md'}{code_review}{kind}, 'reviewed',
+       'a discharged phase carries one too');
+    ok(exists $wf{'a-task-plan.md'}{code_review}
+       && !defined $wf{'a-task-plan.md'}{code_review},
+       'a phase with no record carries null, not an absent key');
+    ok(JSON::PP::is_bool($wf{'f-implementation-exec.md'}{code_review}{verified}),
+       'verified is a JSON boolean');
+    unlike($out, qr/\Q$sentinel\E/, 'and no value anywhere carries the reason text');
+};
+
+subtest '275.1 TC-31: the text projection wording' => sub {
+    plan tests => 4;
+
+    my ($root, $base, $dir) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
+    sealed_disposition("$dir/e-testing-plan.md", 'reviewed');
+    sealed_disposition("$dir/g-testing-exec.md", 'halted', window => undef);
+
+    # A waiver edited after it was written, then superseded by a fresh halt.
+    require CWF::TaskState;
+    my $c = "$dir/c-design-plan.md";
+    sealed_disposition($c, 'waived');
+    open my $in, '<:encoding(UTF-8)', $c or die $!;
+    my $text = do { local $/; <$in> };
+    close $in;
+    $text =~ s/fixture: sealed disposition/fixture: edited/ or die 'fixture';
+    open my $o, '>:encoding(UTF-8)', $c or die $!;
+    print $o $text;
+    close $o;
+    CWF::TaskState::code_review_disposition_set($c, kind => 'halted');
+
+    my ($status, $out) = run_cmd(
+        cwd  => $root,
+        argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow'],
+    );
+    like($out, qr/code review: DISCHARGED/, '(Reviewed) prints as DISCHARGED');
+    unlike($out, qr/code review: REVIEWED/, '...never as REVIEWED');
+    like($out, qr/code review: HALTED \(<no window>\) phase g/,
+         'a windowless halt names its phase');
+    like($out, qr/code review: HALTED.*superseded: waived unverified/,
+         'and a superseded entry prints with its unverified tag');
+};
 
 done_testing();

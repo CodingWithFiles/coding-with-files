@@ -73,6 +73,34 @@ my $settings_path = "$settings_dir/settings.json";
 
 my @ALLOWED_MANIFEST_PATH_PREFIXES = ('.cwf/scripts/');
 
+# HELPERS WHOSE ROUTES ARE NOT EQUALLY AUTHORISED, and the prefix that grants
+# only the authorised one. The default `Bash(<path>:*)` grants every invocation
+# of a helper, which is right where every route is the agent's to take.
+#
+# `cwf-record-code-review-disposition` is not such a helper. The exec SKILLs
+# authorise exactly one of its routes — `--halt`, the fail-safe write that
+# RECORDS a bar. The other three (`--waive`, `--defer`, `--clear`) DISCHARGE one,
+# and security-review.md says they may not be taken by self-assessment. Until
+# this entry existed the permission prompt was the only MECHANICAL gate on a
+# model taking one unprompted; the digest, the `superseded` line and the
+# retrospective's status walk are all detection after the fact. A `:*` grant
+# retires that gate as a side effect of making the halt prompt-free.
+#
+# THE MATCH IS LITERAL TEXT, so flag ORDER is load-bearing: the grant only fires
+# when the invocation is written `<path> --halt …`, which is why every documented
+# form puts the route flag first. Claude Code's own docs call argument-bearing
+# patterns fragile for exactly this reason — a different order, a wrapper or a
+# shell variable defeats them.
+#
+# That fragility is acceptable HERE and would not be everywhere: a rule that
+# fails to match falls through to a PROMPT, never to an unprompted run. The cost
+# of a miss is friction; the cost of the `:*` grant was a silently retired gate.
+# And the friction lands where a human is present by construction — the phase has
+# just halted and stopped for the owner to choose a route.
+my %ROUTE_SCOPED_GRANT = (
+    '.cwf/scripts/command-helpers/cwf-record-code-review-disposition' => '--halt',
+);
+
 # Task 179 — CWF-managed Claude Code sandboxing.
 # cwf-project.json is the single source of truth for the sandbox knobs; the
 # relative path matches this helper's existing cwd==git-root invariant (it is
@@ -193,7 +221,11 @@ sub partition_manifest {
             push @allow, "Bash($path:*)";
         }
         elsif ($path =~ m{^\.cwf/scripts/command-helpers/([^/]+)$}) {
-            push @allow, "Bash($path:*)";
+            # ROUTE-SCOPED GRANT where a helper's routes are not equally
+            # authorised. See %ROUTE_SCOPED_GRANT.
+            my $scope = $ROUTE_SCOPED_GRANT{$path};
+            push @allow, defined $scope ? "Bash($path $scope:*)"
+                                        : "Bash($path:*)";
         }
         elsif ($path =~ m{^\.cwf/scripts/command-helpers/[^/]+\.d/}) {
             # trampoline — reachable via parent's :* glob

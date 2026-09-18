@@ -26,6 +26,8 @@ use Cwd qw(cwd);
 use File::Spec;
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(sealed_disposition);
 use CWF::Common ();
 
 use CWF::TaskState qw(anchor_get anchor_set review_complete reviewers_launched_set
@@ -194,14 +196,16 @@ subtest 'TC5/TC6: both record shapes are read, and all-terminal is complete' => 
 
 subtest 'TC7: `deferred` is not terminal' => sub {
     plan tests => 3;
-    my $d = tempdir(CLEANUP => 1);
+    # A parseable task directory: the disposition record's identity comes from it.
+    my $d = tempdir(CLEANUP => 1) . '/1-bugfix-fixture';
+    make_path($d);
 
     # The five lenses are all clean — the docs WERE reviewed. What was not
     # reviewed is the code, and that is what the deferred section says.
     my $f = wf_file($d, 'f-implementation-exec.md',
-        body => exec_block(state => {%ALL_CLEAN})
-              . "## Changeset Review — Code (Deferred)\n\n**State**: deferred\n\n"
-              . "cap exceeded: 1731 production lines > 1000\n");
+        body => exec_block(state => {%ALL_CLEAN}));
+    sealed_disposition($f, 'deferred',
+                       reason => 'cap exceeded: 1731 production lines > 1000');
 
     ok(!review_complete($f, $d, 'f'),
        'a deferred code review makes the phase incomplete despite five clean lenses');
@@ -215,9 +219,9 @@ subtest 'TC7: `deferred` is not terminal' => sub {
     # `g`'s narrower one, with a valid roster on the file.
     my $g = wf_file($d, 'g-testing-exec.md', roster => 'security,best-practice',
         body => exec_block(state => {Security => 'no findings',
-                                     'Best-Practice' => 'no findings'})
-              . "## Changeset Review — Code (Deferred)\n\n**State**: deferred\n\n"
-              . "cap exceeded: 1731 production lines > 1000\n");
+                                     'Best-Practice' => 'no findings'}));
+    sealed_disposition($g, 'deferred',
+                       reason => 'cap exceeded: 1731 production lines > 1000');
     ok(!review_complete($g, $d, 'g'), 'deferred outranks the narrowed set and the roster too');
 };
 
@@ -868,6 +872,92 @@ subtest 'TC-D4: an all-comma roster is invalid, not absent' => sub {
     like(join('', @warned), qr/\Q<empty>\E/, 'and names the empty class');
 };
 
+# ---------------------------------------------------------------------------
+# AC5 — a cut-short Task Reference (Task 275.3, b- FR5)
+#
+# Case 1: a heading of level <= 2 inserted inside the section ends it early, and a
+# key line sits between that heading and the next `## `. Case 2: a fence opened
+# inside the section never closes, so every later line reads as fenced. Either way
+# the keys are still in the file, and reading them as absent is the path that
+# writes a second anchor and widens the next changeset. The masked case is case 2
+# with the fence opened BEFORE the heading.
+# ---------------------------------------------------------------------------
+my $CUT = '<cut-short Task Reference>';
+my $KEYS = "- **Review Anchor**: $SHA_A\n"
+         . "- **Reviewers launched**: security\n"
+         . "- **Off-record evidence**: 0123456789ab reviewed by hand\n";
+my %CUT_SHORT = (
+    'case 1: # heading inside the section' =>
+        "# Thing - Phase\n\n## Task Reference\n- **Task ID**: internal-1\n"
+        . "# Inserted\n$KEYS- **Template Version**: 2.1\n\n## Status\n**Status**: Finished\n",
+    'case 2: unclosed fence inside the section' =>
+        "# Thing - Phase\n\n## Task Reference\n- **Task ID**: internal-1\n```\n$KEYS",
+    'case 2, masked: unclosed fence before the section' =>
+        "# Thing - Phase\n```\n## Task Reference\n$KEYS",
+);
+
+subtest 'AC5: readers report a cut-short Task Reference, never absence' => sub {
+    plan tests => 5 * keys %CUT_SHORT;
+    my $d = tempdir(CLEANUP => 1);
+    for my $name (sort keys %CUT_SHORT) {
+        my $f = write_file("$d/cut.md", $CUT_SHORT{$name});
+        my @lines = split /^/, $CUT_SHORT{$name};
+
+        my ($sha, $why) = anchor_get($f);
+        is_deeply([$sha, $why], [undef, $CUT], "$name: anchor_get list form");
+        my $err = eval { my $s = anchor_get($f); 1 } ? '' : "$@";
+        like($err, qr/\Q$CUT\E/, "$name: anchor_get in scalar context croaks with the class");
+        ok($err ne '' && $err !~ /\Q$SHA_A\E|reviewed by hand/,
+           "$name: and the croak carries no line content");
+        is((CWF::TaskState::reviewers_launched_get(\@lines))[1], $CUT,
+           "$name: reviewers_launched_get");
+        is((CWF::TaskState::off_record_evidence_get(\@lines))[1], $CUT,
+           "$name: off_record_evidence_get");
+    }
+};
+
+subtest 'AC5: writers refuse a cut-short Task Reference and leave it byte-identical' => sub {
+    plan tests => 6 * keys %CUT_SHORT;
+    my $d = tempdir(CLEANUP => 1);
+    my %write = (
+        anchor_set               => sub { anchor_set($_[0], $SHA_B) },
+        reviewers_launched_set   => sub { reviewers_launched_set($_[0], ['security', 'robustness']) },
+        off_record_evidence_set  => sub { CWF::TaskState::off_record_evidence_set($_[0], 'a new reason') },
+    );
+    for my $name (sort keys %CUT_SHORT) {
+        for my $w (sort keys %write) {
+            my $f = write_file("$d/cut.md", $CUT_SHORT{$name});
+            my $refused = !eval { $write{$w}->($f); 1 };
+            ok($refused && "$@" =~ /\Q$CUT\E/, "$name: $w refuses with the class");
+            is(slurp($f), $CUT_SHORT{$name}, "$name: $w leaves the file byte-identical");
+        }
+    }
+};
+
+subtest 'AC5: a dangling fence that does not reach the section is not cut-short' => sub {
+    plan tests => 7;
+    my $d = tempdir(CLEANUP => 1);
+
+    # Scalar reads throughout: a guard must pass before and after the change, and
+    # the scalar form is the one both versions share.
+    my $after = write_file("$d/after.md",
+        "# T\n\n## Task Reference\n- **Task ID**: x\n\n## Goal\n```\nnever closed\n");
+    my $got = eval { anchor_get($after) };
+    ok(!$@, 'fence opened after the section: no croak');
+    is($got, undef, 'and the anchor reads absent');
+    is(anchor_set($after, $SHA_A), 1, 'and the anchor is written');
+
+    my $none = write_file("$d/none.md", "# T\n```\nno section here\n");
+    $got = eval { anchor_get($none) };
+    ok(!$@, 'no section at all, dangling fence elsewhere: no croak');
+    is($got, undef, 'and the anchor reads absent, not cut');
+
+    my $ok = write_file("$d/ok.md", $CUT_SHORT{'case 1: # heading inside the section'} =~ s/# Inserted\n//r);
+    is(anchor_get($ok), $SHA_A, 'the same file without the inserted heading reads normally');
+    is((CWF::TaskState::reviewers_launched_get([split /^/, slurp($ok)]))[1], undef,
+       'with no class set');
+};
+
 subtest 'TC-D5: every POD-bearing file under .cwf/ parses' => sub {
     # `podchecker` as a manual criterion is how TaskState.pm carried non-ASCII
     # POD with no `=encoding` line undetected for some time. Pod::Checker is
@@ -1139,6 +1229,42 @@ subtest 'TC5e: an incomplete phase carries its inherited anchor forward' => sub 
        'b was not complete, so c inherits b\'s value unchanged — the window stays wide');
     like($err, qr/recorded review anchor [0-9a-f]{7} .*\(inherited from b-/,
          'and the outcome line says the window did NOT advance');
+};
+
+subtest 'AC5: a cut-short Task Reference is named and never written past, at both reads' => sub {
+    plan tests => 6;
+    my $cut_body = "# Inserted\n- **Review Anchor**: $SHA_A\n";
+
+    # :150 — the SUCCESSOR is cut short. Read as "no anchor", a second anchor
+    # would be written into a section that no longer reaches the first.
+    {
+        my ($repo, $task_dir, $files) = make_repo(
+            type => 'feature',
+            body_for => sub {
+                return plan_block('requirements', state => {%ALL_CLEAN}) if $_[0] =~ /\Aa-/;
+                return $_[0] eq 'b-requirements-plan.md' ? $cut_body : '';
+            },
+        );
+        my $b = "$task_dir/$files->[1]";
+        my $before = slurp($b);
+        my ($rc, $err) = run_checkpoint($repo, $task_dir, 'a');
+        is($rc, 0, 'successor cut short: the checkpoint itself still succeeds');
+        like($err, qr/\Q$CUT\E/, 'and the class is named');
+        is(slurp($b), $before, 'and the successor is byte-identical');
+    }
+
+    # :218 — THIS phase is incomplete and cut short. Its anchor is still in the
+    # file, so neither inheriting nothing nor the baseline window is right.
+    {
+        my ($repo, $task_dir, $files) = make_repo(
+            type => 'feature',
+            body_for => sub { $_[0] =~ /\Aa-/ ? $cut_body : '' },
+        );
+        my ($rc, $err) = run_checkpoint($repo, $task_dir, 'a');
+        is($rc, 0, 'phase cut short: the checkpoint itself still succeeds');
+        like($err, qr/\Q$CUT\E/, 'and the class is named');
+        is(anchor_get("$task_dir/$files->[1]"), undef, 'and nothing is carried into the successor');
+    }
 };
 
 subtest 'TC11: a bulk-committed task dir still gets an anchor' => sub {
@@ -1431,8 +1557,8 @@ subtest 'TC-2..TC-11: the round taxonomy' => sub {
         ['TC-8 partial: all terminal but a deferred code review',
          ROUND_PARTIAL,
          {roster => $FULL_ROSTER,
-          body => exec_block(state => {all_lenses('no findings')})
-                . "## Changeset Review — Code (Deferred)\n\n**State**: deferred\n"}],
+          body => exec_block(state => {all_lenses('no findings')}),
+          seal => 'deferred'}],
 
         # The regression guard for the design's largest correction: membership
         # is satisfied, corroboration is not, so the round is not COMPLETE and
@@ -1457,8 +1583,12 @@ subtest 'TC-2..TC-11: the round taxonomy' => sub {
 
     for my $case (@cases) {
         my ($label, $expect, $opt) = @$case;
-        my $dir = tempdir(CLEANUP => 1);
-        my $f = wf_file($dir, 'f-implementation-exec.md', %$opt);
+        my $dir = tempdir(CLEANUP => 1) . '/1-bugfix-fixture';
+        make_path($dir);
+        my %wf = %$opt;
+        my $seal = delete $wf{seal};
+        my $f = wf_file($dir, 'f-implementation-exec.md', %wf);
+        sealed_disposition($f, $seal) if $seal;
         is(review_round_state($f, undef, 'f'), $expect, $label);
         # Non-regression: the boolean has not moved under any of them.
         is(review_complete($f, undef, 'f') ? 1 : 0,

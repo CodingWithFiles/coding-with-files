@@ -89,7 +89,6 @@ subtest 'TC-MUT-add-pos' => sub {
             { key => 'Priority',  value => 'Medium',  lineno => 0 },
         ],
         subsections => [],
-        body_before_meta => 0,
         body_raw => ["a body line\n"],
     };
     add_entry($tree, $new);

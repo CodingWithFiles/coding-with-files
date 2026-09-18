@@ -27,6 +27,7 @@ use CWF::TaskState qw(status_get);
 use CWF::TaskPath qw(get_parent get_depth parse_dirname version_compare
                      list_task_dirs list_md_files);
 use CWF::TaskLayout ();
+use CWF::WorkflowFiles ();
 
 our @EXPORT_OK = qw(validate);
 
@@ -190,7 +191,7 @@ sub validate {
     return @violations;
 }
 
-my $TASK_REF_SECTION_RE = qr/^## Task Reference/;
+my $TASK_REF_SECTION_RE = $CWF::WorkflowFiles::TASK_REFERENCE_RE;
 
 sub _extract_fields {
     my ($file) = @_;

@@ -175,7 +175,9 @@ subtest 'TC-VAL-BACKLOG-005' => sub {
 };
 
 #==============================================================================
-# BACKLOG-007 (warning: body before metadata)
+# BACKLOG-007 (warning: a metadata-shaped subsection). Since Task 275.3 a
+# `### Key: value` after body is not metadata — the leading block has closed —
+# so it parses as a subsection, and this rule warns on the shape.
 #==============================================================================
 subtest 'TC-VAL-BACKLOG-007' => sub {
     plan tests => 3;
@@ -184,7 +186,7 @@ subtest 'TC-VAL-BACKLOG-007' => sub {
 
     my (undef, $errs) = parse_and_validate_backlog(
         "## Task: Foo\n\nprose first\n\n### Task-Type: chore\n### Priority: Low\n");
-    cmp_ok(has_rule($errs, 'BACKLOG-007'), '>=', 1, 'neg: body-before-metadata warns');
+    cmp_ok(has_rule($errs, 'BACKLOG-007'), '>=', 1, 'neg: metadata-shaped headings after body warn');
     my ($w) = get_rule($errs, 'BACKLOG-007');
     is($w->{severity}, 'warning', 'severity is warning');
 };
@@ -265,7 +267,7 @@ subtest 'TC-VAL-CHANGELOG-003' => sub {
 };
 
 #==============================================================================
-# CHANGELOG-004 (warning: body before metadata) — same shape as BACKLOG-007
+# CHANGELOG-004 (warning: a metadata-shaped subsection) — same shape as BACKLOG-007
 #==============================================================================
 subtest 'TC-VAL-CHANGELOG-004' => sub {
     plan tests => 2;
@@ -275,7 +277,7 @@ subtest 'TC-VAL-CHANGELOG-004' => sub {
 
     my $bad = "# Changelog\n\n## Task 131: Foo\n\nbody first\n\n### Status: x\n### Impact: y\n";
     my (undef, $errs) = parse_and_validate_changelog($bad);
-    cmp_ok(has_rule($errs, 'CHANGELOG-004'), '>=', 1, 'neg: body before metadata warns');
+    cmp_ok(has_rule($errs, 'CHANGELOG-004'), '>=', 1, 'neg: metadata-shaped headings after body warn');
 };
 
 #==============================================================================

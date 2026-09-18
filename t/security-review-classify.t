@@ -519,15 +519,17 @@ sub run_argv {
     }
     sub skip_dangling { }
 
-    # Over-cap: the reviewers are handed the doc-scoped artefact, so THAT is the
-    # file to inspect. Reporting on the primary would describe a file nobody read.
+    # Re-cased by Task 275.2. This used to assert the doc-scoped artefact was
+    # preferred, on the premise that over-cap reviewers read it; since Task 275
+    # no reviewer runs over the cap and no -docs.out is written. A stale one from
+    # a pre-275 run, carrying a block, must not mask a primary that has none.
     my $dir = tempdir(CLEANUP => 1);
     writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
     writef("$dir/security-review-changeset-implementation-exec.out", $diff);
     writef("$dir/security-review-changeset-implementation-exec-docs.out", "$ctx$diff");
     ($o) = discover($dir, 'implementation-exec', 'security');
-    like($o, qr/^changeset-context: present$/m,
-         'TC28: on an over-cap run the doc-scoped artefact is the one inspected');
+    like($o, qr/^changeset-context: absent$/m,
+         'TC28: a stale -docs.out never decides the state; the primary does');
 }
 
 #==============================================================================

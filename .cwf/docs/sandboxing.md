@@ -123,3 +123,46 @@ recognised exec phase (ad-hoc maintenance, or during planning) is blocked while
 sandboxed by the OS — this is a Claude Code permission/hook gate, not an
 enforced boundary. The `dangerouslyDisableSandbox` escape hatch and the
 agent-reachability caveats above apply here too.
+
+## The code-review waiver: what authenticates it (nothing)
+
+The over-cap halt (`.cwf/docs/skills/security-review.md` § "The over-cap halt")
+lets a `--waive` route record that a changeset's code will not be reviewed, and
+advance the review anchor past it. This section records what that waiver is, and
+is not, because it is a security-posture statement and belongs where the rest of
+this feature's honest limits are.
+
+**An agent can take the waiver.** There is no separate authority, no second
+party, and no credential. The helper refuses malformed input and nothing else;
+it cannot tell an owner's decision from an agent's.
+
+**Nothing authenticates it.** It is a self-certification bound to a digest. The
+digest covers the record's own lines, prefixed with the task number and phase
+letter taken from the file's path. An edit inside the record, or the record
+copied into another task, a subtask or a sibling phase, does not verify; the
+closure gate then refuses the phase, and only a fresh halt can be written over
+it. An edit elsewhere in the file leaves the record verifying. That is the whole
+of what the binding buys. It is not a signature, it proves nothing about *who*
+wrote it, and it does not survive as evidence that the risk was ever examined.
+
+**Two things it does not detect**, both accepted residual risks: deletion of the
+whole disposition section, and replay of an earlier honest record from the same
+file's history. An in-file control cannot close replay; that would need a store
+outside the record. What each covers is in
+[What the record's binding detects](skills/security-review.md#what-the-records-binding-detects).
+
+**What it does buy is a record**: which route was taken, on what stated reason,
+over which measured window (anchor sha, phase, production count), in a file
+under version control, surfaced again at the retrospective by
+`status-aggregator-v2.1`. That is the difference between an accepted risk and an
+unnoticed one, and it is the only claim made for it.
+
+**Detection, not prevention** — the same posture as everything else on this
+page. The structural asymmetry is what the design leans on rather than the
+guard: reviewing costs nothing extra, waiving costs a distinct command with a
+mandatory reason that lands in a file a human reads.
+
+**Owner acceptance (2026-09-09).** The trade-off above is accepted knowingly for
+CwF's single-developer scope: a second party to authenticate against does not
+exist, so a mechanism that pretended to authenticate would be worse than one
+that states plainly that it does not.

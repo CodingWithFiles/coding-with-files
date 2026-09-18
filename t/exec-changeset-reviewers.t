@@ -317,44 +317,94 @@ subtest 'TC-10: cwf-manage validate clean for the new agents' => sub {
 my $SECREVIEW = "$ROOT/.cwf/docs/skills/security-review.md";
 my $HELPER223 = "$ROOT/.cwf/scripts/command-helpers/security-review-changeset";
 
-subtest 'TC-223-A: impl-exec Step 8 exit-2 defers code, reviews docs' => sub {
+# TC-223-A/B/C, as revised by Task 275.
+#
+# WHAT CHANGED AND WHY IT IS NOT A WEAKENING. These three used to assert that
+# each exec SKILL emits `## Changeset Review — Code (Deferred)` itself on an
+# over-cap breach. That automatic write was the defect: the deferral barred
+# ROUND_COMPLETE, so the checkpoint inherited the previous anchor instead of
+# advancing it, so the next phase's window was wider and breached again — a loop
+# whose only exit was another deferral. The SKILL now records a HALT through the
+# helper and stops, and authors no such markdown at all. So the assertions
+# invert: the heading must be ABSENT from the skill text, and the halt call must
+# be present.
+subtest 'TC-223-A: impl-exec Step 8 exit-2 halts code review, reviews docs' => sub {
     my $txt = slurp($IMPL_EXEC);
     my ($step8) = $txt =~ /(\*\*Step 8.*?)\*\*Step 9\*\*/s;
     ok($step8, 'Step 8 region located');
-    like($step8, qr/## Changeset Review — Code \(Deferred\)/,
-         'emits the deferred code-review section heading');
-    like($step8, qr/\*\*State\*\*: deferred/, 'carries the first-class deferred State');
-    like($step8, qr/docs not separable/, 'distinguishes docs-not-separable from no-docs');
-    like($step8, qr/wrote <D> doc lines/, 'parses the second (doc) confirmation line');
+    like($step8, qr/cwf-record-code-review-disposition.*--halt/s,
+         'records the halt through the helper');
+    like($step8, qr/\bSTOP\b/, 'and stops for the owner to pick a route');
+    # The heading STRING still appears — inside the instruction forbidding it —
+    # so the assertion is on the payload the auto-write used to emit, which has
+    # no reason to be in skill text at all now that the helper writes it.
+    unlike($step8, qr/\*\*State\*\*: deferred/,
+           'the SKILL authors no disposition markdown — one authoring path, and'
+         . ' it is the one that can compute the digest');
+    like($step8, qr/[Aa]uthor no `## Changeset Review/,
+         'and says so explicitly, so the instruction is not merely absent');
+    # NO REVIEWER RUNS ON A BREACH — not even on the docs. The doc-scoped split
+    # made a partial round fill the same five sections a whole one fills, so the
+    # only thing saying the code was never read was a record elsewhere in the
+    # file; and it left the phase with no route out but a hand-run review.
+    unlike($step8, qr/doc lines|docs-abs-path|docs not separable/,
+           'no doc-scoped branch survives — there is nothing to parse');
+    like($step8, qr/NO reviewer is launched/,
+         'and the instruction says so in as many words');
     unlike($step8, qr/exit 2.{0,80}record those same four sections as `error`/s,
-           'exit 2 is no longer recorded as a flat error/no-agents');
+           'exit 2 is not a flat error either');
 };
 
-subtest 'TC-223-B: testing-exec Step 8 exit-2 defers code, reviews docs' => sub {
+subtest 'TC-223-B: testing-exec Step 8 exit-2 halts code review, reviews docs' => sub {
     my $txt = slurp($TEST_EXEC);
     my ($step8) = $txt =~ /(\*\*Step 8.*?)\*\*Step 9\*\*/s;
     ok($step8, 'Step 8 region located');
-    like($step8, qr/## Changeset Review — Code \(Deferred\)/, 'deferred section heading present');
-    like($step8, qr/\*\*State\*\*: deferred/, 'first-class deferred State present');
+    like($step8, qr/cwf-record-code-review-disposition.*--halt/s,
+         'records the halt through the helper');
+    unlike($step8, qr/\*\*State\*\*: deferred/,
+           'and authors no disposition markdown');
+    unlike($step8, qr/doc lines|docs-abs-path|docs not separable/,
+           'no doc-scoped branch survives here either');
     unlike($step8, qr/exit 2.{0,80}record `## Security Review` `error`/s,
            'exit 2 is no longer a flat error');
 };
 
-subtest 'TC-223-C: security-review.md owns the shared deferred contract' => sub {
+subtest 'TC-223-C: security-review.md owns the shared over-cap contract' => sub {
     my $txt = slurp($SECREVIEW);
-    like($txt, qr/### Deferred code review \(over-cap\)/, 'shared section present (DRY home)');
-    like($txt, qr/wrote <D> doc lines to <docs-abs-path>/, 'documents the doc confirmation line');
-    like($txt, qr/\*\*State\*\*: deferred/, 'documents the deferred State');
+    like($txt, qr/### Over-cap: the phase stops, and no reviewer runs/,
+         'shared section present (DRY home)');
+    like($txt, qr/\*\*State\*\*: halted\|waived\|deferred/,
+         'documents the three disposition States');
+    like($txt, qr/may not be skipped, rationalised away/,
+         'and states that the halt is not discharged by self-assessment');
+    # The withdrawal is recorded WITH its reasons rather than simply removed.
+    # A later reader meeting a doc-scoped split in the git history should find
+    # why it was taken out, not have to re-derive it.
+    like($txt, qr/Why the docs are no longer reviewed separately/,
+         'and records why the doc-scoped split was withdrawn');
 };
 
-# TC-223-D (AC4): the now-false "one/exactly-one confirmation line" self-contract
-# is gone from every surface (helper header + POD, both skills, the doc).
-subtest 'TC-223-D: no stale "one confirmation line" wording anywhere' => sub {
-    for my $path ($HELPER223, $IMPL_EXEC, $TEST_EXEC, $SECREVIEW) {
+# TC-223-D: the confirmation-line self-contract, now inverted.
+#
+# WHY THIS ASSERTION FLIPPED. Task 223 added a SECOND confirmation line on a
+# breach, so "exactly one confirmation line" became a false statement and this
+# test existed to keep it out of every surface. Task 275 withdrew the doc-scoped
+# artefact, so there is once again exactly one line on every exit — and the
+# statement is not merely permitted but load-bearing, because a caller that
+# still looks for a second line will sit waiting for one that never comes.
+subtest 'TC-223-D: the one-confirmation-line contract is stated again' => sub {
+    for my $path ($HELPER223, $SECREVIEW) {
         my $txt = slurp($path);
         (my $short = $path) =~ s{.*/}{};
-        unlike($txt, qr/exactly one confirmation line/, "$short: no 'exactly one confirmation line'");
-        unlike($txt, qr/prints one confirmation line/, "$short: no 'prints one confirmation line'");
+        like($txt, qr/one confirmation line/i, "$short: states the single-line contract");
+        unlike($txt, qr/wrote <D> doc lines|docs-abs-path/,
+               "$short: and documents no second line");
+    }
+    for my $path ($IMPL_EXEC, $TEST_EXEC) {
+        my $txt = slurp($path);
+        (my $short = $path) =~ s{.*/}{};
+        unlike($txt, qr/wrote <D> doc lines|docs-abs-path/,
+               "$short: parses no second line");
     }
 };
 

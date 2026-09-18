@@ -22,92 +22,57 @@ use warnings;
 use utf8;
 use File::Basename;
 use CWF::TaskState qw(status_get);
+use CWF::MarkdownParser qw(fence_map headings heading_extent);
 
 =head1 FUNCTIONS
 
 =head2 extract_headers($file_path)
 
-Extract markdown headers with line numbers from a file.
+Extract markdown headers with line numbers from a file. The heading grammar and
+the fence rule are C<CWF::MarkdownParser>'s, so a C<#> comment inside a fenced
+block is not a header.
 
 Parameters:
   $file_path - Path to markdown file
 
 Returns:
-  Array of hashes with level, title, line keys
+  Array of hashes with level, title, line (1-based) keys; empty if the file
+  cannot be opened
 
 =cut
 
 sub extract_headers {
     my ($file_path) = @_;
-    my @headers;
-
-    open(my $fh, '<', $file_path) or return @headers;
-
-    my $line_num = 0;
-    while (my $line = <$fh>) {
-        $line_num++;
-        if ($line =~ /^(#{1,6})\s+(.+)$/) {
-            my $level = length($1);
-            my $title = $2;
-            $title =~ s/\s+$//;  # trim trailing whitespace
-
-            push @headers, {
-                level => $level,
-                title => $title,
-                line => $line_num
-            };
-        }
-    }
-
+    open(my $fh, '<', $file_path) or return ();
+    my @lines = <$fh>;
     close($fh);
-    return @headers;
+    return map { { level => $_->{level}, title => $_->{title}, line => $_->{idx} + 1 } }
+           @{ headings(\@lines, scalar fence_map(\@lines)) };
 }
 
 =head2 calculate_boundaries(\@headers, $total_lines)
 
-Calculate section boundaries from headers.
+Calculate section boundaries from headers: each section ends before the next
+header of the same or higher level (C<CWF::MarkdownParser::heading_extent>), or
+at the last line.
 
 Parameters:
   \@headers     - Array of header hashes from extract_headers()
   $total_lines  - Total number of lines in file
 
 Returns:
-  Array of section hashes with title, level, start, end keys
+  Array of section hashes with title, level, start, end keys (1-based)
 
 =cut
 
 sub calculate_boundaries {
     my ($headers_ref, $total_lines) = @_;
-    my @headers = @$headers_ref;
-    my @sections;
-
-    for my $i (0 .. $#headers) {
-        my $header = $headers[$i];
-        my $start_line = $header->{line};
-        my $end_line;
-
-        # Find next header at same or higher level
-        my $found_end = 0;
-        for my $j ($i+1 .. $#headers) {
-            if ($headers[$j]->{level} <= $header->{level}) {
-                $end_line = $headers[$j]->{line} - 1;
-                $found_end = 1;
-                last;
-            }
-        }
-
-        # If no next header, use end of file
-        $end_line = $total_lines unless $found_end;
-
-        push @sections, {
-            title => $header->{title},
-            level => $header->{level},
-            start => $start_line,
-            end => $end_line
-        };
-    }
-
-    return @sections;
+    my @list = map { { idx => $_->{line} - 1, level => $_->{level} } } @$headers_ref;
+    return map {
+        my $h = $headers_ref->[$_];
+        { title => $h->{title}, level => $h->{level}, start => $h->{line},
+          end   => heading_extent(\@list, $_, $total_lines - 1) + 1 };
+    } 0 .. $#list;
 }
 
 =head2 count_lines($file_path)

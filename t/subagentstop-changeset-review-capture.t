@@ -777,7 +777,8 @@ sub second_stop {
 # grep; three reviewers independently called that a downgrade, and they were
 # right.
 {
-    my $LOG = "$FindBin::Bin/../.cwf/changeset-review-capture.log";
+    # Throwaway repos have no .cwf/, so their lines land in the base log.
+    my $LOG = "$CWF::Common::SCRATCH_BASE/changeset-review-capture.log";
     my $count_lines = sub {
         open(my $fh, '<:encoding(UTF-8)', $LOG) or return 0;
         my $n = 0;
@@ -827,8 +828,139 @@ sub second_stop {
     }
 
     my $src = slurp("$FindBin::Bin/../.cwf/scripts/hooks/subagentstop-changeset-review-capture");
-    unlike($src, qr/append_diagnostic\([^)]*\$(?:info|launched_under|run|agent_id)\b/,
+    unlike($src, qr/(?:append_diagnostic|diag)\([^)]*\$(?:info|launched_under|run|agent_id)\b/,
            'TC-30: nor is any such value interpolated into a diagnostic today');
+}
+
+# ----- TC-31 (Task 275.2): where a diagnostic lands --------------------------
+# The hook resolves its scratch base from CWF::Common's EUID literal, which reads
+# no environment. To make the base a fixture — and to reach the exhausted case at
+# all — a wrapper loads CWF::Common, repoints $SCRATCH_BASE, then runs the hook
+# in the same interpreter. The hook's own `use` does not reload the module.
+{
+    my $tmp = tempdir(CLEANUP => 1);
+    my $wrapper = "$tmp/run-hook";
+    open my $wfh, '>', $wrapper or die $!;
+    print {$wfh} "#!/usr/bin/env perl\n"
+               . "use lib '$FindBin::Bin/../.cwf/lib';\n"
+               . "require CWF::Common;\n"
+               . "\$CWF::Common::SCRATCH_BASE = shift;\n"
+               . "do '$HOOK'; die \$@ if \$@;\n";
+    close $wfh;
+    chmod 0700, $wrapper;
+
+    # Returns ($stdout, $stderr, $exit). A marker-less stop always diagnoses
+    # (`run marker unusable`), which is the line these cases follow.
+    my $stop = sub {
+        my ($repo, $base) = @_;
+        my ($in, $inp) = tempfile(UNLINK => 1);
+        print {$in} payload(last_assistant_message => block_text('findings'),
+                            agent_id => 'ag-diag');
+        close $in;
+        my ($of, $ef) = ("$tmp/out", "$tmp/err");
+        system("cd '$repo' && '$wrapper' '$base' < '$inp' > '$of' 2> '$ef'");
+        my $exit = $? >> 8;
+        return (slurp($of) // '', slurp($ef) // '', $exit);
+    };
+    my $new_repo = sub {
+        my ($name) = @_;
+        my $repo = tempdir(CLEANUP => 1) . '/' . ($name // 'repo');
+        make_path($repo);
+        system('git', 'init', '-q', $repo) == 0 or die 'git init';
+        return $repo;
+    };
+    my $lines = sub { my $c = slurp($_[0]); defined $c ? scalar(() = $c =~ /\n/g) : 0 };
+    my $THIS_LOG = "$FindBin::Bin/../.cwf/changeset-review-capture.log";
+    my $this_before = -s $THIS_LOG // 0;
+
+    # (a) A git repo without .cwf/: the line reaches the base log and names the
+    #     repo. At be711925 it was lost — the open under <root>/.cwf/ failed.
+    {
+        my $repo = $new_repo->();
+        my $base = tempdir(CLEANUP => 1) . '/base';
+        my ($out, $err, $exit) = $stop->($repo, $base);
+        is($exit, 0, 'TC-31a: exit 0');
+        like(slurp("$base/changeset-review-capture.log") // '',
+             qr/^\[\Q$repo\E\] capture skipped: /m,
+             'TC-31a: a repo without .cwf/ logs to the base, attributed to its root');
+        ok(!-e "$repo/.cwf", 'TC-31a: and creates nothing in that repo');
+    }
+
+    # (b) A CwF repo: destination 1, and the base log is untouched.
+    {
+        my $repo = $new_repo->();
+        make_path("$repo/.cwf");
+        my $base = tempdir(CLEANUP => 1) . '/base';
+        $stop->($repo, $base);
+        is($lines->("$repo/.cwf/changeset-review-capture.log"), 1,
+           'TC-31b: a CwF repo logs under its own .cwf/');
+        ok(!-e "$base/changeset-review-capture.log", 'TC-31b: and not to the base');
+    }
+
+    # (c) Destination 1's parent is fine but its log FILE is a symlink: the
+    #     append returns false, and the walk moves on rather than stopping.
+    {
+        my $repo = $new_repo->();
+        make_path("$repo/.cwf");
+        my $target = tempdir(CLEANUP => 1) . '/elsewhere';
+        symlink($target, "$repo/.cwf/changeset-review-capture.log") or die $!;
+        my $base = tempdir(CLEANUP => 1) . '/base';
+        $stop->($repo, $base);
+        ok(!-e $target, 'TC-31c: the symlinked log file is not written through');
+        is($lines->("$base/changeset-review-capture.log"), 1,
+           'TC-31c: the line lands in destination 2 instead');
+    }
+
+    # (d) Both exhausted: an ASSERTED silence — nothing written, nothing emitted.
+    {
+        my $repo = $new_repo->();
+        my $dir  = tempdir(CLEANUP => 1);
+        my $base = "$dir/base";
+        open my $bf, '>', $base or die $!;   # a file where the base directory goes
+        close $bf;
+        my ($out, $err, $exit) = $stop->($repo, $base);
+        is($exit, 0, 'TC-31d: exhaustion still exits 0');
+        is($out, '', 'TC-31d: nothing on stdout');
+        is($err, '', 'TC-31d: nothing on stderr');
+        is(-s $base, 0, 'TC-31d: the file at the base is not written');
+        opendir my $dh, $dir or die $!;
+        is_deeply([sort grep { !/\A\.\.?\z/ } readdir $dh], ['base'],
+                  'TC-31d: and nothing else is created beside it');
+        ok(!-e "$repo/.cwf", 'TC-31d: nor in the repo');
+    }
+
+    # (d2) A symlinked base is unavailable: nothing is written through it.
+    {
+        my $repo   = $new_repo->();
+        my $dir    = tempdir(CLEANUP => 1);
+        my $target = tempdir(CLEANUP => 1);
+        symlink($target, "$dir/base") or die $!;
+        my ($out, $err, $exit) = $stop->($repo, "$dir/base");
+        is($exit, 0, 'TC-31d2: a symlinked base still exits 0');
+        is($out, '', 'TC-31d2: nothing on stdout');
+        is($err, '', 'TC-31d2: nothing on stderr');
+        ok(-l "$dir/base" && readlink("$dir/base") eq $target,
+           'TC-31d2: the symlink is left in place');
+        for ([$target, [], 'nothing is written through the symlink'],
+             [$dir, ['base'], 'nothing else is created beside it']) {
+            my ($d, $want, $what) = @$_;
+            opendir my $dh, $d or die "opendir $d: $!";
+            is_deeply([sort grep { !/\A\.\.?\z/ } readdir $dh], $want, "TC-31d2: $what");
+        }
+        ok(!-e "$repo/.cwf", 'TC-31d2: nor in the repo');
+    }
+
+    # (e) A newline in the repo root cannot forge a second line in the shared log.
+    {
+        my $repo = $new_repo->("evil\ncapture refused: FORGED");
+        my $base = tempdir(CLEANUP => 1) . '/base';
+        $stop->($repo, $base);
+        is($lines->("$base/changeset-review-capture.log"), 1,
+           'TC-31e: a newline in the repo path yields exactly one log line');
+    }
+
+    is(-s $THIS_LOG // 0, $this_before,
+       'TC-31: no throwaway repo wrote into this checkout\'s log');
 }
 
 done_testing();

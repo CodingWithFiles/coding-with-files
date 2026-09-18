@@ -32,7 +32,10 @@ my $ROOT = "$FindBin::Bin/..";
 my @files;
 {
     # -z: a POSIX filename may contain a newline.
-    open my $ls, '-|', 'git', '-C', $ROOT, 'ls-files', '-z', '--', '*.md'
+    # t/fixtures/ is excluded: a parser fixture is malformed on purpose, and
+    # it is data under test rather than a document.
+    open my $ls, '-|', 'git', '-C', $ROOT, 'ls-files', '-z', '--', '*.md',
+            ':(exclude)t/fixtures/'
         or plan skip_all => 'git unavailable';
     local $/ = "\0";
     @files = map { chomp; $_ } <$ls>;

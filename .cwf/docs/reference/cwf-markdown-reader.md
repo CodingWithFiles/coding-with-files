@@ -64,8 +64,10 @@ anchor with `\z` rather than `$`. Without `/a`, `\s` is Unicode-aware on decoded
 input, so a fence line padded with U+00A0 would close a block CommonMark says
 stays open.
 
-`parse_headings` now skips a leading YAML frontmatter block, so a `#` comment
-inside frontmatter is not a heading.
+The heading scan skips a leading YAML frontmatter block, so a `#` comment inside
+frontmatter is not a heading. (It was the fork's `parse_headings`; since Task 275.3
+it is `CWF::MarkdownParser::headings` from the frontmatter boundary, with the fence
+map started there too.)
 
 ### Failure is never emptiness
 
@@ -235,8 +237,21 @@ Run against the **post-fork** file, by reading it end to end, on 2026-08-21.
   content.
 - **`%ENV`, the helper's own reads**: `LC_ALL`, `LC_CTYPE`, `LANG` only, steering
   decode alone — never a path, never a spawn.
-- **No `$0` or `@INC` manipulation**, no `use lib`, no `FindBin`. Satisfiable
-  because the helper is self-contained.
+- **One `@INC` entry, derived from `__FILE__`, and no `FindBin`.** Since Task 275.3
+  the helper `use`s `CWF::MarkdownParser`, the single home of the heading grammar and
+  the extent rule. `use lib` prepends `<dir of __FILE__>/../../lib`, so a planted
+  `CWF/MarkdownParser.pm` on `PERL5LIB` or in the cwd is never the one loaded. The
+  helper never `chdir`s, so a relative `__FILE__` resolves against the invocation
+  cwd. `FindBin`, the idiom in other helpers, is refused here: when `getcwd()` fails
+  it falls back to `Cwd::cwd()`, which on Unix runs `/bin/pwd`
+  (`FindBin.pm:101-106,138`, `Cwd.pm:187-215`), and this helper executes no
+  processes. `t/cwf-markdown-reader.t` asserts the decoy case and pins the loaded
+  module set through `t/lib/reader-inc-probe`. No `$0` manipulation.
+
+  **The helper no longer runs outside a CwF checkout.** It needs
+  `.cwf/lib/CWF/MarkdownParser.pm` at `../../lib` relative to itself; copied on its own,
+  it fails at compile time with exit 2 — a read failure, never exit 1 "nothing
+  matched". The second pass below predates this and describes a self-contained file.
 - **Backtracking.** No nested unbounded quantifiers. The heading title is captured
   with a greedy negated class and trimmed in code, rather than a lazy `(.+?)`
   followed by `\s*\z`, which backtracks quadratically on a long run of trailing
@@ -255,6 +270,17 @@ checked in its installed source.
 | `List::Util` | no | no |
 | `Getopt::Long` | no | `POSIXLY_CORRECT` (`Getopt/Long.pm:80`) — **present and pinned**, not absent; the explicit `Configure` sets the mode so the variable cannot reach the parser |
 | `Pod::Usage` | **yes** | `PAGER`, `PATH` |
+| `lib` | no | no |
+| `CWF::MarkdownParser` | no | no — `use`s only `Carp` and `Exporter` |
+| `Carp` | no | no |
+| `Exporter` | no | no |
+
+The full loaded set on the reference build (Perl 5.38) is 39 modules, all core,
+and `t/cwf-markdown-reader.t` pins it: `CWF/*` exactly `CWF/MarkdownParser.pm`,
+`CWF/Common.pm` and `FindBin.pm` absent by name, everything else within a literal
+superset. `Cwd` is in that set, loaded by `File::Spec`/`Pod::Usage` as it was before
+this dependency; nothing calls its `cwd()`. A module outside the superset is a new
+transitive dependency, and the test fails until this table covers it.
 
 `Pod::Usage` is the one real surface. At `-verbose >= 2` it runs
 `system(@perldoc_cmd)` (`Pod/Usage.pm:161`), searching `$ENV{PATH}` (`:102`), and
@@ -344,21 +370,27 @@ on each.
 
 | Site | Fence rule | Section scoping |
 |---|---|---|
-| `.cwf/lib/CWF/MarkdownParser.pm` | **converged home** — `fence_map`; char + length + indent ≤ 3 + tildes + `/a`, both delimiters inside | **converged home** — `section_bounds` |
-| `.cwf/scripts/command-helpers/cwf-markdown-reader` | **unchanged, with reason** — the oracle | n/a — reports headings, not section bounds |
+| `.cwf/lib/CWF/MarkdownParser.pm` | **converged home** — `fence_map`; char + length + indent ≤ 3 + tildes + `/a`, both delimiters inside | **converged home** — `heading_of`, `headings`, `heading_extent`; `section_bounds` over them |
+| `.cwf/scripts/command-helpers/cwf-markdown-reader` | **converged** (Task 275.3) — `fence_map` from the frontmatter boundary | **converged** — `headings` + `heading_extent`; only blank-line trimming is its own |
 | `.cwf/lib/CWF/Validate/SectionRefs.pm` | **converged** — `_blank_fenced_lines` donated its body and became a caller | n/a |
-| `.cwf/lib/CWF/Backlog.pm` | **converged** — private `_build_fence_map` deleted | n/a |
-| `.cwf/lib/CWF/TaskState.pm` | **converged** — six loops, one map each (three of them share one) | via `find_field_line_lines` |
+| `.cwf/lib/CWF/Backlog.pm` | **converged** — private `_build_fence_map` deleted | **converged** (Task 275.3) — `_parse_tree` recognises headings with `heading_of`; a non-entry `#`/`##` after the first entry ends the entry and is an error (`BACKLOG-008`/`CHANGELOG-006`) where it used to be absorbed; an unclosed fence or a fenced entry heading is `BACKLOG-009`/`CHANGELOG-007`; `write_tree` refuses either, and any tree that does not round-trip |
+| `.cwf/lib/CWF/TaskState.pm` | **converged** — six loops, one map each (three of them share one) | **converged** (Task 275.3): `_task_reference_locate` (was `_task_reference_key_scan` + `_task_reference_insert_point`) and `_last_plan_review_range` take their extent from `section_bounds` / `heading_extent`; `find_field_line_lines` as before. The lens sub-record in `_collect_review_states` is **not an extent**: any heading ends it, deliberately wider than `heading_of`, and a State it strands is `orphan-state` (below) |
+| `.cwf/lib/CWF/WorkflowFiles.pm` (`template_version`), `.cwf/lib/CWF/TaskPath.pm` (`detect_format`), `.cwf/scripts/migrations/migrate-v2.1-file-order` | **converged** (Task 275.3) — were not fence-aware | **converged** — one helper, `find_field_line` over `## Task Reference`; each stopped at the first `## ` before |
+| `.cwf/scripts/command-helpers/context-manager.d/version` (`:76-78`) | **unchanged, with reason** — presence lint, not a reader of content | **n/a** — asks whether `## Task Reference` / `## Status` exist, never where they end. Runs only on a v2.0 file, which `get_template_version` has already found inside `## Task Reference`, so the Task Reference check cannot misfire; the Status check is advisory (found by the Task 275.3 census) |
 | `.cwf/lib/CWF/Common.pm` (`md_section`) | **unchanged by delegation** — shells out to the reader | **unchanged, with reason** (below) |
 | `.cwf/scripts/command-helpers/security-review-classify` | **unchanged, with reason** — deliberately independent | n/a |
-| `.cwf/scripts/command-helpers/security-review-changeset` (`read_verdicts`) | **unchanged, with reason** (below) | n/a |
-| `.cwf/lib/CWF/ContextInheritance/Core.pm` and the two script copies | **out of scope** — they have *no* fence rule rather than a wrong one; split to a follow-up | n/a |
+| `.cwf/scripts/command-helpers/security-review-changeset` (`read_verdicts`) | **unchanged, with reason** (below) | **lens terminator widened** (Task 275.3) to any heading, `\A[ ]{0,3}#{1,6}(?:[ \t]\|\z)`, matching `_collect_review_states`; not converged, for the independence reason below |
+| `.cwf/lib/CWF/ContextInheritance/Core.pm` and the two script copies | **converged** (Task 275.3) — the scripts' copies deleted; Core is an adapter over `headings` | **converged** — `heading_extent` |
 
-`cwf-markdown-reader` stays unconverged because it is the **oracle**: the
-conformance test compares `fence_map`'s answer against this helper's heading set,
-and an oracle that shared an implementation with its subject would check nothing.
-Its rule and `fence_map`'s are deliberately identical in behaviour and
-deliberately separate in code.
+`cwf-markdown-reader` was the **oracle** until Task 275.3, and stayed unconverged
+for that reason: an oracle that shares an implementation with its subject checks
+nothing. The oracle is now data. Before the reader moved, its `sections --json`
+output for every file in `t/fixtures/markdown-headings/` was captured beside the
+fixture, in a commit of its own, and `t/markdownparser.t` compares
+`CWF::MarkdownParser::headings` against those files. The fixtures, not a second
+implementation, are what the rule is checked against. The reader's own conversion
+was checked over the 2918 tracked Markdown files at the baseline: `sections --json`
+and `section ""` output was byte-identical before and after.
 
 `security-review-classify`'s copy is a **carve-out, not drift**. It sits at a trust
 boundary, classifying subagent output, and a verifier that shares an implementation
@@ -366,8 +398,11 @@ with the thing it verifies stops being independent evidence. It covers only the
 length half (backticks only, `^\s*`, no char tracking) and that is acceptable for
 its input.
 
-`security-review-changeset::read_verdicts` is unchanged, and **its failure
-direction and its mechanism both matter**. It reads verdicts at the same trust
+`security-review-changeset::read_verdicts` keeps its own fence toggle and line
+model, and **its failure direction and its mechanism both matter**. Only its lens
+terminator moved (Task 275.3): a `# x`, `##### x` or bare `####` above a
+`**State**:` line used to credit that State to the lens, and now ends the lens so
+the State is not trusted — the same direction the reader already fails in. It reads verdicts at the same trust
 boundary, so it fails toward *not* trusting a verdict. Its line model is
 `open '<:encoding(UTF-8)'` plus `while (my $line = <$fh>)` under the default `$/`
 with `chomp` — a **`readline`** model, not a `split /\n/`. Both enforcement paths
@@ -375,6 +410,14 @@ Task 266 built are split-keyed (the `PerlConventions` `line_model` row, and the
 `git grep 'split /\n/'` check), so a `readline`-based model at the verdict trust
 boundary is invisible to the row *and* to the row's own test. This row is the only
 place that records it.
+
+**A heading inserted inside a section is not "absent".** Since Task 275.3 every
+converged reader ends a section at the next heading of the same or higher level,
+so a `# x` typed inside `## Task Reference` or inside the last `## Plan Review`
+block ends it early. Where that would read as absence and widen or close
+something, it is named instead: `<cut-short Task Reference>` (anchor and roster
+readers, and the three Task Reference writers refuse); `level1-in-block` and
+`orphan-state` (the review round reads undecidable and closure is refused).
 
 `CWF::Common::md_section` answers "where does this section end" too, so it is on
 the section-scoping axis as well. Its own comment objects to re-deriving section
