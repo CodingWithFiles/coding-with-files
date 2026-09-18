@@ -86,9 +86,45 @@ use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
                    review_report_path append_diagnostic
                    read_run_marker run_ledger_path read_ledger_entry);
 
-# Diagnostics live OUTSIDE the scratch tree, so the run-boundary sweep in
+# Diagnostics live OUTSIDE the task scratch leaf, so the run-boundary sweep in
 # security-review-changeset can never eat the record of why a capture failed.
-my $DIAG_LOG = "$FindBin::Bin/../../changeset-review-capture.log";
+#
+# Two destinations, walked at each append, first that takes the line wins:
+#   1. <root>/.cwf/changeset-review-capture.log — the firing repo is a CwF project.
+#   2. $SCRATCH_BASE/changeset-review-capture.log — everything else, including a
+#      git repo without .cwf/ and no git root at all.
+# Never a script-relative path: t/ runs the real hook against throwaway repos,
+# and that fallback logged their fixtures into this checkout.
+#
+# The walk advances when append_diagnostic returns false, not only on a
+# pre-flight test: a symlinked log FILE, a full or read-only filesystem all pass
+# any test of the parent and fail only at the write.
+#
+# Both exhausted: the line is lost, and that is accepted (275.2 c- D5). It needs
+# $SCRATCH_BASE itself unusable, in which case scratch_dir has already failed and
+# the parent reads capture-absent. There is no channel this hook owns to say more.
+sub diag {
+    my ($msg) = @_;
+    my $root = eval { CWF::Common::find_git_root() };
+    $root = undef unless defined $root && length $root;
+
+    if (defined $root && -d "$root/.cwf" && !-l "$root/.cwf") {
+        return if append_diagnostic("$root/.cwf/changeset-review-capture.log", $msg);
+    }
+
+    # An inline guard, not _scratch_levels: that helper is repo-scoped (it calls
+    # scratch_parent first and returns not_a_repo), so it cannot serve the
+    # no-root case this destination exists for. Common.pm:149-151 warns against
+    # a second copy of its ORDER; this checks one level, not two.
+    my $base = $CWF::Common::SCRATCH_BASE;
+    mkdir($base, 0700) unless -e $base || -l $base;
+    return if -l $base || !-d $base;
+
+    # A shared file across every repository, so each line names its repo. The
+    # sink only chomps; an embedded newline in a path would forge a line.
+    (my $where = defined $root ? $root : '(no git root)') =~ s/[\x00-\x1f\x7f]/ /g;
+    append_diagnostic("$base/changeset-review-capture.log", "[$where] $msg");
+}
 
 # The family the BLOCK applies to. Capture runs for both; only the changeset
 # family is asked to re-emit an acknowledgement (Task 243).
@@ -178,19 +214,19 @@ sub belongs_to_run {
     my ($agent_id, $reviewer, $run) = @_;
 
     unless (defined $agent_id && !ref $agent_id) {
-        append_diagnostic($DIAG_LOG,
+        diag(
             "attribution unavailable: no agent_id in the stop payload for $reviewer");
         return 1;
     }
     my ($ledger, $perr) = run_ledger_path();
     unless (defined $ledger) {
-        append_diagnostic($DIAG_LOG,
+        diag(
             "attribution unavailable: no ledger path ($perr) for $reviewer");
         return 1;
     }
     my ($launched_under, $lerr) = read_ledger_entry($ledger, $agent_id);
     unless (defined $launched_under) {
-        append_diagnostic($DIAG_LOG,
+        diag(
             "attribution unavailable ($lerr): capturing $reviewer without a launch record");
         return 1;
     }
@@ -200,7 +236,7 @@ sub belongs_to_run {
     # in principle carry a newline, and this log is read by an agent at the
     # closure gate — a forged line there is a forged finding. The reviewer name
     # comes from a closed roster and is safe to name.
-    append_diagnostic($DIAG_LOG,
+    diag(
         "capture refused (foreign-run): $reviewer was launched under a different "
       . "review run than the one currently marked");
     return 0;
@@ -258,7 +294,7 @@ sub capture_report {
     # the only question anyone brings to it.
     my ($info, $merr) = read_run_marker($family);
     unless ($info) {
-        append_diagnostic($DIAG_LOG,
+        diag(
             "capture skipped: $family run marker unusable ($merr) for $reviewer");
         return undef;
     }
@@ -270,13 +306,13 @@ sub capture_report {
     # symlink-attack guard on a freshly-formed path.
     my ($scratch, $serr) = scratch_dir($task);
     unless (defined $scratch) {
-        append_diagnostic($DIAG_LOG, "capture skipped: scratch unavailable ($serr) for $reviewer task $task");
+        diag("capture skipped: scratch unavailable ($serr) for $reviewer task $task");
         return undef;
     }
 
     my $target = review_report_path($scratch, $reviewer, $phase);
     unless (defined $target) {
-        append_diagnostic($DIAG_LOG, "capture skipped: no path formed for $reviewer phase $phase");
+        diag("capture skipped: no path formed for $reviewer phase $phase");
         return undef;
     }
 
@@ -284,14 +320,14 @@ sub capture_report {
     # $target is already validated above; this asserts the composed result
     # rather than trusting that composition preserved it.
     if ($target =~ /[\r\n]/) {
-        append_diagnostic($DIAG_LOG, "capture skipped: target path contains a newline for $reviewer");
+        diag("capture skipped: target path contains a newline for $reviewer");
         return undef;
     }
 
     # --- The monotonic gate ---------------------------------------------
     my ($state, $existing) = read_existing($target);
     if ($state == -1) {
-        append_diagnostic($DIAG_LOG,
+        diag(
             "capture refused: cannot read existing $target ($existing) for $reviewer — refusing to overwrite");
         return undef;
     }
@@ -306,7 +342,7 @@ sub capture_report {
         unless ($upgrade) {
             my $od = defined $on_disk  ? $on_disk  : 'unclassifiable';
             my $in = defined $incoming ? $incoming : 'unclassifiable';
-            append_diagnostic($DIAG_LOG,
+            diag(
                 "capture refused: $target already holds '$od', incoming '$in' is not an upgrade for $reviewer");
             return undef;
         }
@@ -318,7 +354,7 @@ sub capture_report {
     my $octets = $msg;
     utf8::encode($octets) if utf8::is_utf8($octets);
     unless (eval { atomic_write_text($target, $octets, mode => 0600); 1 }) {
-        append_diagnostic($DIAG_LOG, "capture failed: cannot write $target for $reviewer");
+        diag("capture failed: cannot write $target for $reviewer");
         return undef;
     }
     return ($target, $family);

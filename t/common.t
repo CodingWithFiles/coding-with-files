@@ -397,10 +397,10 @@ subtest 'md_section() - the --level 2 and --exact bounds' => sub {
 
 # Which side of --exact is untrimmed matters, because the copier turns a
 # 'nomatch' into an abort of ALL task creation. The FILE side is safe:
-# parse_headings strips trailing whitespace from every captured title
-# (cwf-markdown-reader:222-224), so reflowing the convention cannot break task
-# creation. The NEEDLE side is not: --exact sets $needle = $title verbatim
-# (:470) and compares eq (:484). Both callsites pass a literal, so the hazard is
+# the reader's heading grammar strips trailing whitespace from every captured
+# title (CWF::MarkdownParser::heading_of), so reflowing the convention cannot
+# break task creation. The NEEDLE side is not: --exact sets $needle = $title
+# verbatim and compares eq (cwf-markdown-reader cmd_section). Both callsites pass a literal, so the hazard is
 # bounded — but it is bounded by a fact worth pinning.
 subtest 'md_section() - --exact trims the heading, not the needle' => sub {
     plan tests => 2;

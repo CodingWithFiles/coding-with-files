@@ -105,6 +105,36 @@ subtest 'calculate_boundaries() - last section ends at total_lines' => sub {
     is($sections[-1]{end}, $total, 'last section ends at total line count');
 };
 
+# Task 275.3. The only class of structural-map change measured over the baseline
+# task tree (1159 headers in 2114 workflow files): a '#' line inside a fence is
+# not a header, and the section around it no longer ends at it.
+subtest 'fenced header lines are not headers; extent is same-or-higher level' => sub {
+    plan tests => 2;
+
+    my $md = write_md('fenced.md', <<'MD');
+# Top
+
+## One
+```bash
+# a shell comment
+## not a heading either
+```
+### One.1
+body
+#### One.1.1
+## Two
+MD
+    my @headers  = CWF::ContextInheritance::Core::extract_headers($md);
+    my $total    = CWF::ContextInheritance::Core::count_lines($md);
+    my @sections = CWF::ContextInheritance::Core::calculate_boundaries(\@headers, $total);
+    is_deeply([ map { "$_->{level} $_->{title}" } @headers ],
+              [ '1 Top', '2 One', '3 One.1', '4 One.1.1', '2 Two' ],
+              'the fenced lines are not in the header list');
+    is_deeply([ map { "$_->{start}-$_->{end}" } @sections ],
+              [ '1-11', '3-10', '8-10', '10-10', '11-11' ],
+              'each section runs to the line before the next same-or-higher header');
+};
+
 #==============================================================================
 # generate_context()
 #==============================================================================

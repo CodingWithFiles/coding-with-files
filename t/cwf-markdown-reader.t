@@ -18,6 +18,7 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Spec;
 use FindBin;
+use Cwd ();
 use POSIX ();
 use Encode qw(encode_utf8 decode);
 use Time::HiRes qw(time);
@@ -75,13 +76,14 @@ sub run {
         open STDOUT, '>', $outf or POSIX::_exit(127);
         open STDERR, '>', $errf or POSIX::_exit(127);
         open STDIN,  '<', $inf  or POSIX::_exit(127);
+        if (defined $a{cwd}) { chdir $a{cwd} or POSIX::_exit(127) }
         for my $k (keys %{ $a{env} || {} }) {
             my $v = $a{env}{$k};
             if (defined $v) { $ENV{$k} = $v } else { delete $ENV{$k} }
         }
         # raw_args bypasses the encode, so a test can hand the child bytes that
         # are deliberately not valid UTF-8.
-        { exec $HELPER, $a{raw_args}
+        { exec { $a{exe} // $HELPER } $a{exe} // $HELPER, $a{raw_args}
             ? @{ $a{raw_args} }
             : map { encode_utf8($_) } @{ $a{args} || [] } }
         POSIX::_exit(127);    # exec failed; _exit skips inherited END blocks
@@ -640,6 +642,61 @@ subtest 'pathological input completes' => sub {
     my $elapsed = time - $t0;
     cmp_ok($elapsed, '<', 10, 'TC-33 pathological fixture completes promptly');
     isnt($exit, 127, 'TC-33 helper ran');
+};
+
+# ---------------------------------------------------------------------------
+# The one CwF dependency (Task 275.3). The reader finds CWF::MarkdownParser
+# relative to its own file; a PERL5LIB or cwd copy must never be the one loaded,
+# and nothing else from .cwf/lib may creep in.
+# ---------------------------------------------------------------------------
+
+subtest 'a planted CWF::MarkdownParser is never loaded' => sub {
+    my $decoy = File::Spec->catdir($TMP, 'decoy');
+    mkdir $decoy;
+    mkdir File::Spec->catdir($decoy, 'CWF');
+    writef(File::Spec->catfile($decoy, 'CWF', 'MarkdownParser.pm'),
+           "die 'decoy CWF::MarkdownParser loaded';\n", raw => 1);
+    my $f = fixture("# One\n\n## Two\n");
+    my ($out, $err, $exit) = run_checked(
+        args => [ 'sections', $f ],
+        cwd  => $decoy,
+        env  => { PERL5LIB => $decoy },
+    );
+    is($exit, 0, 'exit 0 with the decoy on PERL5LIB and as cwd');
+    unlike($err, qr/decoy/, 'the decoy was not loaded');
+    is_deeply(titles_of($out), [ '# One', '## Two' ], 'normal output');
+};
+
+subtest 'the loaded module set is pinned' => sub {
+    my $probe = Cwd::abs_path("$FindBin::Bin/lib/reader-inc-probe");
+    my $lib   = Cwd::abs_path("$FindBin::Bin/../.cwf/lib");
+    my $f = fixture("# One\n");
+    my ($out, $err, $exit) = run(exe => $probe, args => [ 'sections', $f ], cwd => $TMP);
+    is($exit, 0, 'the probe ran the reader');
+
+    my %inc  = map { $_ => 1 } $err =~ /^INC (\S+)$/mg;
+    my ($from) = $err =~ /^FROM (.*)$/m;
+    is_deeply([ sort grep { m{\ACWF/} } keys %inc ], [ 'CWF/MarkdownParser.pm' ],
+              'CWF/* is exactly CWF::MarkdownParser');
+    ok(!$inc{'CWF/Common.pm'}, 'CWF::Common is not loaded');
+
+    # Measured on the reference build, all core. A module outside it is a new
+    # transitive dependency to audit in .cwf/docs/reference/cwf-markdown-reader.md.
+    my %core = map { $_ => 1 } qw(
+        Carp.pm Config.pm Cwd.pm Encode.pm Encode/Alias.pm Encode/Config.pm
+        Encode/Encoding.pm Encode/MIME/Name.pm Exporter.pm Exporter/Heavy.pm
+        Fcntl.pm File/Spec.pm File/Spec/Unix.pm Getopt/Long.pm List/Util.pm
+        Pod/Escapes.pm Pod/Simple.pm Pod/Simple/BlackBox.pm
+        Pod/Simple/LinkSection.pm Pod/Simple/TiedOutFH.pm Pod/Text.pm
+        Pod/Usage.pm Scalar/Util.pm Storable.pm Symbol.pm XSLoader.pm bytes.pm
+        constant.pm if.pm integer.pm lib.pm overload.pm overloading.pm
+        parent.pm strict.pm utf8.pm vars.pm warnings.pm warnings/register.pm
+    );
+    is_deeply([ sort grep { !m{\ACWF/} && !$core{$_} } keys %inc ], [],
+              'every other module is within the audited core set');
+    ok(!$inc{'FindBin.pm'}, 'FindBin is not loaded (its Cwd fallback spawns /bin/pwd)');
+    is(defined $from ? Cwd::abs_path($from) : undef, "$lib/CWF/MarkdownParser.pm",
+       "CWF::MarkdownParser comes from this checkout's .cwf/lib");
 };
 
 # ---------------------------------------------------------------------------

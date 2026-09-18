@@ -1493,4 +1493,34 @@ subtest 'TC-18: dead CWF hook registrations pruned from hooks AND allow' => sub 
        'allow entry for a CWF hook that still exists is untouched');
 };
 
+# ----- TC-ROUTE-SCOPE: a helper whose routes are not equally authorised ------
+#
+# `cwf-record-code-review-disposition` records a bar with --halt and DISCHARGES
+# one with --waive/--defer/--clear, and the discharging routes may not be taken
+# by self-assessment. A `Bash(<path>:*)` grant makes all four prompt-free, which
+# retires the only mechanical gate on a model discharging its own halt — so this
+# helper is granted its --halt route only.
+#
+# Pinned because the failure is silent and in the safe-looking direction: the
+# generator emitting the wildcard again would simply make everything work, and
+# nothing else in the suite would notice.
+subtest 'TC-ROUTE-SCOPE: the disposition helper is granted only its --halt route'
+    => sub {
+    plan tests => 3;
+
+    my $path = '.cwf/scripts/command-helpers/cwf-record-code-review-disposition';
+    my $tmp  = build_fixture(manifest => {
+        'cwf-record-code-review-disposition' => mk_entry($path),
+        'a-helper' => mk_entry('.cwf/scripts/command-helpers/a-helper'),
+    });
+    my ($exit) = run_helper($tmp);
+    is($exit, 0, 'merge succeeds');
+
+    my %allow = map { $_ => 1 } @{ read_settings($tmp)->{permissions}{allow} };
+    ok($allow{"Bash($path --halt:*)"},
+       'the route-scoped grant is emitted');
+    ok(!$allow{"Bash($path:*)"},
+       'and the wildcard that would also grant --waive/--defer/--clear is NOT');
+};
+
 done_testing();

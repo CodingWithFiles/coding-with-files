@@ -47,6 +47,10 @@ sub git_fixture {
         make_path("$root/.cwf/scripts/command-helpers");
         copy($READER, "$root/$READER_REL") or die "copy reader: $!";
         chmod 0755, "$root/$READER_REL";
+        # The reader loads CWF::MarkdownParser relative to itself (Task 275.3).
+        make_path("$root/.cwf/lib/CWF");
+        copy("$REPO/.cwf/lib/CWF/MarkdownParser.pm", "$root/.cwf/lib/CWF/MarkdownParser.pm")
+            or die "copy CWF::MarkdownParser: $!";
     }
     elsif (defined $arg{reader}) {
         _write("$root/$READER_REL", $arg{reader});

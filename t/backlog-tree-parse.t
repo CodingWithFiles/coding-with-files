@@ -126,19 +126,22 @@ subtest 'TC-PARSE-4: fenced code blocks suppress H3 parsing' => sub {
 };
 
 #==============================================================================
-# TC-PARSE-5: Postel-liberal body-before-metadata
+# TC-PARSE-5: body before metadata. Since Task 275.3 a `### Key: value` is
+# metadata only in the entry's leading block, so after body it is a subsection
+# and is never hoisted to the top on write.
 #==============================================================================
-subtest 'TC-PARSE-5: body before metadata captured at entry level' => sub {
+subtest 'TC-PARSE-5: metadata-shaped headings after body are subsections' => sub {
     plan tests => 4;
     my $bytes = "## Task: Foo\n\nprose first\n\n### Task-Type: chore\n### Priority: Low\n";
     my $path = write_tmp($bytes);
     my ($tree, $errs) = parse_backlog_tree($path);
     my $e = $tree->{entries}[0];
-    is(scalar @{$e->{metadata}}, 2, 'metadata still captured');
+    is(scalar @{$e->{metadata}}, 0, 'no metadata: the leading block closed at the prose');
     my $body = join('', @{$e->{body_raw}});
-    like($body, qr/prose first/, 'body_raw contains pre-metadata prose');
-    is($e->{body_before_meta}, 1, 'body_before_meta flag set');
-    is(metadata_get($e, 'Task-Type'), 'chore', 'metadata key still found');
+    like($body, qr/prose first/, 'body_raw contains the prose');
+    is_deeply([ map { $_->{name} } @{$e->{subsections}} ],
+              ['Task-Type: chore', 'Priority: Low'], 'both headings are subsections');
+    is(metadata_get($e, 'Task-Type'), undef, 'so the key is not found as metadata');
 };
 
 #==============================================================================

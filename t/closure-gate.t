@@ -28,12 +28,15 @@ use FindBin;
 use Cwd qw(cwd);
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(sealed_disposition);
 
 use CWF::TaskState qw(
     closure_refusal closure_refusal_explain review_round_state
     off_record_evidence_get off_record_evidence_set reviewers_launched_set
     ROUND_COMPLETE ROUND_EVIDENCE_FREE ROUND_PARTIAL ROUND_NONE ROUND_UNDECIDABLE
     REFUSAL_EVIDENCE_FREE REFUSAL_UNDECIDABLE_FENCE REFUSAL_UNDECIDABLE_ROSTER
+    REFUSAL_UNDECIDABLE_HEADING
     REFUSAL_MARKER_UNUSABLE REFUSAL_CONFIGURED_STATE
 );
 use CWF::WorkflowFiles qw(phase_letter_of);
@@ -97,11 +100,13 @@ sub exec_block {
 
 sub all_of { my ($tok) = @_; return map { $_ => $tok } @LENSES }
 
-# A bare temp dir with one wf file in it — enough for every unit-level case,
-# which never needs a repo.
+# A temp task directory with one wf file in it — enough for every unit-level
+# case, which never needs a repo. A parseable `<num>-<type>-<slug>` name rather
+# than a bare tempdir, because a disposition record's identity comes from it.
 sub scratch_wf {
     my (%opt) = @_;
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = tempdir(CLEANUP => 1) . '/1-bugfix-fixture';
+    make_path($dir);
     return wf_file($dir, ($opt{name} // 'f-implementation-exec.md'), %opt);
 }
 
@@ -293,8 +298,8 @@ subtest 'TC-26: a marker recorded for one phase does not carry to another' => su
 
 subtest 'TC-27: every refusal class produces a distinct, non-empty message' => sub {
     my @classes = (REFUSAL_EVIDENCE_FREE, REFUSAL_UNDECIDABLE_FENCE,
-                   REFUSAL_UNDECIDABLE_ROSTER, REFUSAL_MARKER_UNUSABLE,
-                   REFUSAL_CONFIGURED_STATE);
+                   REFUSAL_UNDECIDABLE_ROSTER, REFUSAL_UNDECIDABLE_HEADING,
+                   REFUSAL_MARKER_UNUSABLE, REFUSAL_CONFIGURED_STATE);
     plan tests => scalar(@classes) + 1;
 
     # The `use constant` hash-key trap fails EXACTLY here: a table written with
@@ -308,7 +313,7 @@ subtest 'TC-27: every refusal class produces a distinct, non-empty message' => s
            "$class has a real message");
         $seen{$msg}++;
     }
-    is(scalar keys %seen, scalar @classes, 'and all five are distinct');
+    is(scalar keys %seen, scalar @classes, 'and all are distinct');
 };
 
 subtest 'TC-28/TC-33/TC-34: cwf-set-status is the second enforcement point' => sub {
@@ -672,18 +677,238 @@ subtest 'TC-46: `deferred` matches the heading, which is where it lives' => sub 
     # token is dead and the over-cap case — the one an operator configuring it
     # means — still closes.
     my ($repo, $task_dir, $f) = closing_repo();
-    write_file($f, slurp_lines($f)
-                 . "\n## Changeset Review — Code (Deferred)\n\n**State**: deferred\n");
+    sealed_disposition($f, 'deferred');
     my ($rc) = run($repo, $SET_STATUS, $f, 'Finished');
     is($rc, 0, 'the heading alone does not refuse by default');
 
     my ($r2, $d2, $f2) = closing_repo();
-    write_file($f2, slurp_lines($f2)
-                  . "\n## Changeset Review — Code (Deferred)\n\n**State**: deferred\n");
+    sealed_disposition($f2, 'deferred');
     with_config($r2, knob('["deferred"]'));
     my ($rc2, $err2) = run($r2, $SET_STATUS, $f2, 'Finished');
     is($rc2, 4, 'and refuses when configured');
     like($err2, qr/Changeset Review/, 'naming the heading, not a lens');
+};
+
+subtest 'TC-46b: the halt bars the ROUND, which is what holds the anchor' => sub {
+    plan tests => 4;
+
+    # WHAT THE BAR IS, stated because it is easy to assume the stronger one: a
+    # `(Halted)` or `(Deferred)` section does NOT refuse closure at the floor —
+    # it bars ROUND_COMPLETE, which is what makes `review_complete` false and so
+    # stops `cwf-checkpoint-commit` advancing the successor's review anchor.
+    # That is the loop this task removes, and the reason D2's provisional
+    # `(Halted)` bar had to exist: without it an ignored halt reads COMPLETE and
+    # the anchor advances over code no reviewer ever saw.
+    my %round;
+    for my $qualifier (qw(Halted Deferred Waived)) {
+        my ($repo, $task_dir, $f) = closing_repo();
+        sealed_disposition($f, lc $qualifier);
+        $round{$qualifier} = review_round_state($f, $repo, 'f');
+    }
+
+    isnt($round{Halted},   ROUND_COMPLETE, 'a halt bars ROUND_COMPLETE');
+    isnt($round{Deferred}, ROUND_COMPLETE, 'so does a deferral, as before');
+    # Asserted directly rather than inferred from the two that do bar: the
+    # waiver's whole point is that it advances the anchor once, so that a
+    # decision already taken is not re-charged to every later phase.
+    is($round{Waived}, ROUND_COMPLETE,
+       'a WAIVER does not — the asymmetry the route table rests on');
+
+    # And a project that configures `deferred` is never told a halt is a
+    # deferral: the halt refuses first, in its own words, whatever the round
+    # (Task 275.1). The configured token never meets a halted record.
+    my ($r2, $d2, $f2) = closing_repo();
+    sealed_disposition($f2, 'halted');
+    with_config($r2, knob('["deferred"]'));
+    my ($rc2, $err2) = run($r2, $SET_STATUS, $f2, 'Finished');
+    like($err2, qr/code review is HALTED/,
+         'the halt refuses as a halt, not as the configured deferral');
+};
+
+subtest 'TC-46d: with NO lens evidence, the disposition IS the round' => sub {
+    plan tests => 11;
+
+    # An over-cap breach now runs NO reviewer at all — not even on the docs — so
+    # a breached phase legitimately has zero lens sections. The question "what
+    # happened to this review?" is then answered by the record the owner wrote.
+    # The three answers are the three round states, and they are not
+    # interchangeable.
+    my $mk = sub {
+        my ($qualifier) = @_;
+        my ($repo, $task_dir, $files) = make_repo();
+        my ($f) = grep { /\Af-/ } @$files;
+        # NO exec_block: no lens sections at all, which is the shape a halted
+        # phase actually has.
+        wf_file($task_dir, $f, roster => $ROSTER, body => '');
+        my $p = "$task_dir/$f";
+        sealed_disposition($p, lc $qualifier) if $qualifier;
+        return ($repo, $p);
+    };
+
+    my ($r0, $f0) = $mk->(undef);
+    is(review_round_state($f0, $r0, 'f'), ROUND_EVIDENCE_FREE,
+       'no sections and no record is evidence-free, as before');
+
+    my ($rh, $fh) = $mk->('Halted');
+    is(review_round_state($fh, $rh, 'f'), ROUND_EVIDENCE_FREE,
+       'a HALT is evidence-free — nobody has decided yet');
+    my ($rch, $errh) = run($rh, $SET_STATUS, $fh, 'Finished');
+    is($rch, 4, '...so the phase cannot close. That is the point of the halt');
+
+    # THE REFUSAL IS ADDRESSED TO A HUMAN, THROUGH AN AGENT. Its reader is
+    # almost always a model, and the one thing it must not do is find a way
+    # onward — so the message says a person has to take over, names the four
+    # routes, and names the ways round it that are NOT available.
+    like($errh, qr/human needs to step in/, 'the refusal asks for a human');
+    unlike($errh, qr/changeset-review-capture\.log/,
+           'and does NOT send it to the capture log — no capture failed, so'
+         . ' there is nothing there to find');
+    unlike($errh, qr/cwf-mark-off-record-evidence/,
+           'nor offer the marker, which cannot clear a halt: the marker is for a'
+         . ' round that happened off the record, this is one that did not happen');
+    like($errh, qr/hand-roll a commit/, 'it forecloses the obvious workaround');
+    like($errh, qr/cwf-record-code-review-disposition/,
+         'and names the command that actually resolves it');
+
+    my ($rd, $fd) = $mk->('Deferred');
+    is(review_round_state($fd, $rd, 'f'), ROUND_PARTIAL,
+       'a DEFERRAL is partial: decided, so it closes; the anchor is held');
+
+    # THE WAIVER MUST REACH COMPLETE. `review_complete` is what lets the
+    # checkpoint advance the anchor, and a waiver that did not advance it would
+    # leave this code inside the next phase's window — which breaches, halts,
+    # and is waived again. That is the deferral loop, re-entered through the
+    # other door.
+    my ($rw, $fw) = $mk->('Waived');
+    is(review_round_state($fw, $rw, 'f'), ROUND_COMPLETE,
+       'a WAIVER is complete, so the anchor advances and the decision is taken once');
+    my ($rcw) = run($rw, $SET_STATUS, $fw, 'Finished');
+    is($rcw, 0, '...and the phase closes');
+};
+
+subtest 'TC-46e: a record never overrides a round that DID produce evidence' => sub {
+    plan tests => 2;
+
+    # The clause above is reached only when no lens carried a terminal state.
+    # If it were not, a `(Waived)` record would be able to promote a round with
+    # real `findings` to COMPLETE — a disposition overriding a reviewer.
+    my ($repo, $task_dir, $f) = closing_repo(Security => 'findings');
+    sealed_disposition($f, 'waived');
+    with_config($repo, knob('["findings"]'));
+    my ($rc) = run($repo, $SET_STATUS, $f, 'Finished');
+    is($rc, 4, 'a waiver does not suppress a lens finding');
+
+    my ($r2, $d2, $f2) = closing_repo(Security => 'capture-absent');
+    sealed_disposition($f2, 'waived');
+    isnt(review_round_state($f2, $r2, 'f'), ROUND_EVIDENCE_FREE,
+         'and a round with four terminal lenses is judged on those, not the record');
+};
+
+subtest 'TC-46c: `waived` is a knob with a clause, not a knob alone' => sub {
+    plan tests => 2;
+
+    # A vocabulary entry without its own predicate clause accepts the setting
+    # and then never fires: `## Changeset Review — Code (Waived)` is not a lens
+    # heading, so the generic lens loop can never see it. That is a fail-open on
+    # a security gate's configuration, and it is why `deferred` needed a clause.
+    my ($repo, $task_dir, $f) = closing_repo();
+    sealed_disposition($f, 'waived');
+    with_config($repo, knob('["waived"]'));
+    my ($rc, $err) = run($repo, $SET_STATUS, $f, 'Finished');
+    is($rc, 4, 'a project that wants waivers refused can say so');
+    like($err, qr/\(Waived\)/, 'and the message names where it looked');
+};
+
+# ---------------------------------------------------------------------------
+# Task 275.1 — the halt refuses in every round shape; the record must verify
+# ---------------------------------------------------------------------------
+
+subtest '275.1 TC-12: a halt refuses closure in every round shape' => sub {
+    plan tests => 9;
+
+    my %shape = (
+        partial  => scratch_wf(roster => $ROSTER,
+                               body => exec_block(state => {all_of('no findings'),
+                                                            Security => 'capture-absent'})),
+        none     => scratch_wf(body => "Nothing review-shaped.\n"),
+        complete => scratch_wf(roster => $ROSTER,
+                               body => exec_block(state => {all_of('no findings')})),
+    );
+    # Controls first: without the halt, each of these closes.
+    is(closure_refusal($shape{$_}, 'f'), undef, "control: the $_ round closes")
+        for qw(partial none complete);
+
+    for my $name (qw(partial none complete)) {
+        sealed_disposition($shape{$name}, 'halted');
+        is(closure_refusal($shape{$name}, 'f'), 'code-review-halted',
+           "with a halt, the $name round is refused as halted");
+    }
+
+    # Both enforcement points refuse, exit 4, and write nothing.
+    my ($repo, $task_dir, $f) = closing_repo(Security => 'capture-absent');
+    sealed_disposition($f, 'halted');
+    my $before = slurp($f);
+    my ($rc) = run($repo, $SET_STATUS, $f, 'Finished');
+    is($rc, 4, 'cwf-set-status refuses a partial round carrying a halt');
+    is(slurp($f), $before, '...and writes nothing');
+    my ($rc2) = run($repo, $CHECKPOINT, $task_dir, 'f', 'because');
+    is($rc2, 4, 'cwf-checkpoint-commit refuses it too');
+};
+
+subtest '275.1 TC-13: the refusal order' => sub {
+    plan tests => 3;
+
+    my $fence = scratch_wf(roster => $ROSTER,
+                           body => exec_block(state => {all_of('no findings')}));
+    sealed_disposition($fence, 'halted');
+    write_file($fence, slurp_lines($fence) . "\n```\nan unclosed fence\n");
+    is(closure_refusal($fence, 'f'), REFUSAL_UNDECIDABLE_FENCE,
+       'an unclosed fence answers before the halt');
+
+    my $edited = scratch_wf(roster => $ROSTER,
+                            body => exec_block(state => {all_of('no findings')}));
+    sealed_disposition($edited, 'halted');
+    my $t = slurp_lines($edited);
+    $t =~ s/production 1200/production 12/ or die 'fixture';
+    write_file($edited, $t);
+    my ($class, $detail) = closure_refusal($edited, 'f');
+    is($class, 'disposition-unverified', 'an edited halt answers as unverified');
+    my $msg = closure_refusal_explain($class, $detail);
+    ok($msg =~ /<digest mismatch>/ && $msg =~ /--halt/,
+       'and the message names the class and the re-halt route');
+};
+
+subtest '275.1 TC-18/TC-19: (Reviewed) is not evidence, not a bar, not a waiver' => sub {
+    plan tests => 6;
+
+    my ($repo, $task_dir, $f) = closing_repo();
+    sealed_disposition($f, 'reviewed');
+    is(review_round_state($f, $repo, 'f'), ROUND_COMPLETE,
+       'a complete round with (Reviewed) is complete — it bars nothing');
+    is(closure_refusal($f, 'f'), undef, '...and closes');
+
+    my ($r2, $d2, $f2) = closing_repo(Security => 'capture-absent');
+    sealed_disposition($f2, 'reviewed');
+    is(review_round_state($f2, $r2, 'f'), ROUND_PARTIAL,
+       'a partial round with (Reviewed) is partial');
+
+    my ($r3, $d3, $files) = make_repo();
+    my ($name) = grep { /\Af-/ } @$files;
+    wf_file($d3, $name, roster => $ROSTER, body => '');
+    sealed_disposition("$d3/$name", 'reviewed');
+    is(closure_refusal("$d3/$name", 'f'), REFUSAL_EVIDENCE_FREE,
+       'and with no lens evidence it is refused evidence-free — it is not evidence');
+
+    my ($r4, $d4, $f4) = closing_repo();
+    sealed_disposition($f4, 'reviewed');
+    with_config($r4, knob('["waived","deferred"]'));
+    my ($rc4) = run($r4, $SET_STATUS, $f4, 'Finished');
+    is($rc4, 0, 'configured `waived` and `deferred` do not match (Reviewed)');
+
+    my $src = slurp("$FindBin::Bin/../.cwf/lib/CWF/TaskState.pm");
+    my ($vocab) = $src =~ /my %REFUSE_VOCABULARY = map \{ \$_ => 1 \}\s*\(([^)]*)\)/;
+    unlike($vocab // 'reviewed', qr/reviewed|halted/,
+           'and the refuse-on-states vocabulary names neither reviewed nor halted');
 };
 
 subtest 'TC-47: the domain is the denominator, NOT the roster' => sub {
@@ -831,7 +1056,9 @@ subtest 'no-false-refusal matrix: every legitimate round closes' => sub {
 
     for my $row (@rows) {
         my ($label, $key) = @$row;
-        my $dir = tempdir(CLEANUP => 1);
+        my $dir = tempdir(CLEANUP => 1) . '/1-bugfix-fixture';
+        make_path($dir);
+        my $seal;
         my ($name, $letter, %opt) = ('f-implementation-exec.md', 'f');
 
         if ($key eq 'plan-present') {
@@ -863,9 +1090,8 @@ subtest 'no-false-refusal matrix: every legitimate round closes' => sub {
             # round is PARTIAL — evidence exists — and does not gate.
             $opt{roster} = $ROSTER;
             $opt{body} = join('', map { "## $_ Review\n\n**State**: no findings\n\n"
-                                      . "no findings: no docs to review\n\n" } @LENSES)
-                       . "## Changeset Review — Code (Deferred)\n\n**State**: deferred\n\n"
-                       . "cap exceeded: 5000 production lines > 4000\n\n";
+                                      . "no findings: no docs to review\n\n" } @LENSES);
+            $seal = 'cap exceeded: 5000 production lines > 4000';
         }
         elsif ($key eq 'no-review') {
             ($name, $letter) = ('j-retrospective.md', 'j');
@@ -881,6 +1107,7 @@ subtest 'no-false-refusal matrix: every legitimate round closes' => sub {
         }
 
         my $f = wf_file($dir, $name, %opt);
+        sealed_disposition($f, 'deferred', reason => $seal) if defined $seal;
         # The 'no-root' row is about the FLOOR, which is what closure_refusal's
         # two-argument signature rests on: no root argument exists to pass, and
         # none of the floor's classes consults one. It is NOT a claim that the

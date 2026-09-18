@@ -38,6 +38,34 @@ An **evidence-free round** is a round that *was launched* — the phase records 
 that cannot be judged at all — an unreadable file, an unclosed fence, an unusable
 roster — is refused on the same footing.
 
+### An over-cap halt is refused here too, and that is the point
+
+A phase halted over the review cap records `## Changeset Review — Code (Halted)`.
+This gate refuses a halted phase **whatever else the file carries** — no lens
+sections, as when no reviewer ran, or lens sections from an earlier round, which
+would otherwise read as a partial round and close. `cwf-checkpoint-commit` exits
+`4` and writes nothing, and `cwf-set-status … Finished` refuses.
+
+A disposition record that **does not verify** — edited after it was written, or
+not written for this file — is refused before its kind is read, as
+`disposition-unverified`. Its remedy is a fresh halt over it, then a route.
+
+**This is deliberate, and it is not a fault to route around.** It is the point at
+which a human steps in, at exactly the place the process left the rails. A
+halted phase is one whose review status is *undecided*; committing it as though
+the phase were done would be recording a decision nobody made.
+
+**The remedy is a route, never a hand-rolled commit.** Take one of the four
+(`.cwf/docs/skills/security-review.md` § "The over-cap halt") and the gate opens
+on its own terms: with no lens evidence, a `(Deferred)` record makes the round
+`ROUND_PARTIAL` and a `(Waived)` record makes it `ROUND_COMPLETE`, because the
+disposition **is** the round's evidence. Reviewing the code for real is the
+fourth and best route: it produces ordinary lens sections, and `--clear` records
+the bar as `(Reviewed)`, which is not itself evidence.
+
+An off-record evidence marker does **not** clear this. The marker is for a round
+that genuinely happened off the record; a halt is a round that did not happen.
+
 Both `cwf-checkpoint-commit` and `cwf-set-status` refuse such a closure with
 **exit 4**, *before* writing the status, and neither commits anything.
 

@@ -797,6 +797,73 @@ subtest 'TC-CAP1: production-only diff exceeding --max-lines exits 2' => sub {
 };
 
 # ---------------------------------------------------------------------------
+# TC-CAP1b: the breach record — the operator's `--window=` argument (Task 275)
+#
+# The record only exists because the ORDER changed. The production count used to
+# run after the block had been rendered and the .out already written, so at the
+# moment the breach became known the artefact that must carry it was on disk.
+# ---------------------------------------------------------------------------
+subtest 'TC-CAP1b: a breach emits one verbatim window record' => sub {
+    my ($repo) = make_cap_repo(config_json => $CFG_NO_TESTPATHS);
+
+    # The phase LETTER comes from the wf file this run resolved, so the fixture
+    # has to have one — the bare cap fixtures carry only `a-task-plan.md`.
+    my ($task_dir) = glob("$repo/implementation-guide/1-*");
+    open my $wf, '>', "$task_dir/f-implementation-exec.md" or die;
+    print $wf "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n";
+    close $wf;
+
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/big-script", 30);
+    git_in($repo, 'add', '.cwf/scripts/big-script', 'implementation-guide/');
+    git_in($repo, 'commit', '-q', '-m', 'big script');
+
+    my ($out, $err, $rc) = run_helper($repo, '--max-lines=10');
+    is($rc, 2, 'the breach still exits 2');
+
+    my $cs = changeset_of($out);
+    my @breach = $cs =~ /^\# breach (.+)$/mg;
+    is(scalar @breach, 1, 'exactly one breach record — it is a single token');
+
+    # THE GRAMMAR IS THE CONTRACT. This is the string an agent transcribes into
+    # `--window=`, and the writer refuses anything that does not match this
+    # anchored shape — so a drift here is caught at the record end rather than
+    # as an unexplained usage refusal three steps later.
+    like($breach[0],
+         qr/\Awindow [0-9a-f]{40} phase [a-j] production \d+ cap 10 files \d+\z/,
+         'and it matches the --window grammar exactly, as a whole string');
+
+    like($cs, qr/^\#   breach window /m, 'the legend describes it');
+    like($cs, qr/^\# cap production \d+ cap 10 breach yes$/m,
+         'the cap record agrees with the breach record');
+    unlike($cs, qr/^\# Three record types/m,
+           'and no longer miscounts its own record types');
+};
+
+subtest 'TC-CAP1c: no breach record when there is no breach' => sub {
+    my ($repo) = make_cap_repo(config_json => $CFG_NO_TESTPATHS);
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/small", 3);
+    git_in($repo, 'add', '.cwf/scripts/small');
+    git_in($repo, 'commit', '-q', '-m', 'small');
+
+    my ($out, $err, $rc) = run_helper($repo, '--max-lines=1000');
+    is($rc, 0, 'under the cap');
+    unlike(changeset_of($out), qr/^\# breach /m,
+           'a record claiming a breach that did not happen would be worse than'
+         . ' none — the whole point is that it is copied without checking');
+
+    # The cap record is unconditional: exactly one, reading `no`, inside the block.
+    my $cs = changeset_of($out);
+    my @cap = $cs =~ /^\# cap (.+)$/mg;
+    is(scalar @cap, 1, 'exactly one cap record on a within-cap run');
+    like($cap[0], qr/\Aproduction \d+ cap 1000 breach no\z/a,
+         'and it reads breach no with the cap disclosed');
+    like($cs, qr/^\#   cap production <n> cap <n> breach <yes\|no>$/m,
+         'the legend describes it');
+};
+
+# ---------------------------------------------------------------------------
 # TC-CAP2: task-166 shape — small production + large test diff stays under cap
 # ---------------------------------------------------------------------------
 subtest 'TC-CAP2: large t/ diff is discounted; production stays under cap' => sub {
@@ -2028,8 +2095,8 @@ subtest 'TC-SEED-GUARDRAIL: no seeded glob excludes a security-relevant path (li
 # Always-review-docs-regardless-of-line-cap — Task 223
 #
 # directory-structure.base-path markdown is discounted from the production cap
-# always-on (FR1) and, on an over-cap breach, written to a doc-scoped .out for
-# review while code review is deferred (FR2). Each case writes its OWN config
+# always-on (FR1). Task 223's FR2 — a doc-scoped .out reviewed on a breach — was
+# withdrawn by Task 275; TC-223-5/6 now assert its absence. Each case writes its OWN config
 # with a NON-default base-path and no overlapping seeded excludes, so the
 # discount under test is observable and never masked (test-isolation).
 # ===========================================================================
@@ -2129,67 +2196,92 @@ subtest 'TC-223-4: adversarial base-path fails safe (no discount)' => sub {
     }
 };
 
-# TC-223-5 (AC3a): an over-cap breach writes a doc-scoped .out containing ONLY
-# the base-path markdown diff, prints a second confirmation line (D>0), and still
-# exits 2 with the cap-exceeded stderr. The full .out remains code+docs.
-subtest 'TC-223-5: over-cap breach writes the deferred doc artefact' => sub {
+# TC-223-5, as revised by Task 275: the breach writes NO second artefact.
+#
+# WHAT CHANGED AND WHY IT IS NOT A LOOSENING. Task 223 shipped a doc-scoped
+# artefact on a breach so the docs could be reviewed while code review was
+# deferred, and this test asserted it existed. It was withdrawn because the
+# split made a partial round indistinguishable from a whole one — the docs round
+# filled the same five lens sections, with the same tokens, that a full round
+# fills — and because it left the phase with no route out but a hand-run review.
+# The cap is now a hard stop: one artefact, one confirmation line, no reviewer.
+#
+# The DISCOUNT is untouched, which is what TC-223-1..4 above still assert.
+subtest 'TC-223-5: an over-cap breach writes no second artefact at all' => sub {
     my ($repo) = make_cap_repo(config_json => cfg_basepath(base_path => 'docs-tree'));
     make_path("$repo/docs-tree");
     make_path("$repo/.cwf/scripts");
-    write_script("$repo/docs-tree/design.md", 40);   # discounted, but reviewed on the doc .out
-    write_script("$repo/.cwf/scripts/big", 60);       # 60 production lines > cap
+    write_script("$repo/docs-tree/design.md", 40);   # discounted from the cap
+    write_script("$repo/.cwf/scripts/big", 60);      # 60 production lines > cap
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'big code + docs');
 
     my ($out, $err, $rc) = run_helper($repo, '--max-lines=10');
-    is($rc, 2, 'exit 2 — code over cap (docs discounted)');
-    like($err, qr{cap exceeded: \d+ production lines > 10}, 'stderr still carries the code breach');
-    like($out, qr{^security-review-changeset: wrote \d+ lines to }m, 'primary confirmation line present');
+    is($rc, 2, 'exit 2 — code over cap (docs still discounted)');
+    like($err, qr{cap exceeded: \d+ production lines > 10}, 'stderr carries the breach');
+    like($out, qr{^security-review-changeset: wrote \d+ lines to }m,
+         'the primary confirmation line is still printed — the caller needs the path');
 
-    my $dp = doc_out_path($out);
-    ok(defined $dp, 'a second, doc-scoped confirmation line is printed');
-    like($dp, qr{/security-review-changeset-implementation-exec-docs\.out$},
-         'doc .out carries the -docs suffix');
-    cmp_ok(doc_confirm_count($out), '>', 0, 'reported doc-line count is > 0');
-    is(((stat($dp))[2] & 07777), 0600, 'doc .out mode is 0600 (no world-read widening)');
+    is(doc_out_path($out), undef, 'NO second confirmation line');
+    is(scalar(() = $out =~ /wrote \d+ (?:doc )?lines to/g), 1,
+       'exactly one confirmation line, which is the contract on every exit');
 
-    my $dc = doc_changeset_of($out);
-    like($dc, qr{docs-tree/design\.md}, 'doc .out contains the base-path markdown diff');
-    unlike($dc, qr{\.cwf/scripts/big}, 'doc .out excludes the code (docs-only)');
+    my ($scratch) = $out =~ m{(.*)/security-review-changeset-implementation-exec\.out};
+    ok(!-e "$scratch/security-review-changeset-implementation-exec-docs.out",
+       'and no doc-scoped artefact on disk');
+
+    # The primary artefact still carries everything, including the code — it is
+    # what the owner reads to choose a route.
+    like(changeset_of($out), qr{\.cwf/scripts/big}, 'the primary still carries the code');
+
+    # NO PHASE LETTER, NO RECORD — this fixture has no f- file, so the wf step
+    # does not resolve and the window cannot name a phase. The breach still
+    # exits 2 and still halts; only the record is withheld, because a window
+    # carrying a scrubbed `unknown` is a token the route helper refuses whole.
+    # `--halt` takes no window on this branch, which is what keeps the bar
+    # recordable. (TC-CAP1b covers the record's presence on a resolvable phase.)
+    unlike(changeset_of($out), qr{^\# breach }m,
+           'and withholds the window record when no phase letter resolves');
+
+    # THE CAP RECORD IS NOT WITHHELD. It derives from the over-cap fact, not from
+    # the window, so this is exactly the run where `breach no` would be a lie.
+    like(changeset_of($out), qr{^\# cap production \d+ cap 10 breach yes$}m,
+         'the cap record still reads breach yes when no phase letter resolves');
 };
 
-# TC-223-6 (AC2c/robustness F1): the doc line PRESENT-with-0 (configured, no
-# docs in this changeset) is distinguishable on the wire from ABSENT (base-path
-# unconfigured → docs not separable). The exec skill keys off this distinction.
-subtest 'TC-223-6: present-0 doc line vs absent doc line are distinguishable' => sub {
-    # (a) valid base-path, over-cap code, NO markdown → line present, count 0.
+# TC-223-6, as revised: the base-path branch no longer reaches the artefact at
+# all. It survives only as a CAP DISCOUNT, so the distinction that matters is
+# whether the markdown counted, not whether a doc line was printed.
+subtest 'TC-223-6: base-path now affects only the count, never a second artefact' => sub {
+    # (a) valid base-path: markdown discounted, no doc line, no doc artefact.
     my ($ra) = make_cap_repo(config_json => cfg_basepath(base_path => 'docs-tree'));
+    make_path("$ra/docs-tree");
     make_path("$ra/.cwf/scripts");
+    write_script("$ra/docs-tree/design.md", 40);
     write_script("$ra/.cwf/scripts/big", 60);
     git_in($ra, 'add', '.');
-    git_in($ra, 'commit', '-q', '-m', 'code only, valid base-path');
+    git_in($ra, 'commit', '-q', '-m', 'code + docs, valid base-path');
     my ($oa, $ea, $rca) = run_helper($ra, '--max-lines=10');
     is($rca, 2, '(a) exit 2');
-    is(doc_confirm_count($oa), 0,
-       '(a) configured base-path with no doc churn → "wrote 0 doc lines" (present, zero)');
-    # Block-only, not zero-byte — the same contract as the primary artefact.
-    # Counting the FILE here instead would make this branch unreachable, and an
-    # over-cap run with no doc changes would ship an empty artefact to five
-    # reviewers rather than recording that there was nothing to review.
-    like(doc_changeset_of($oa), qr/\A# changeset-context: v1 /,
-         '(a) doc .out is block-only: the count is the body, so D == 0 stays reachable');
-    unlike(doc_changeset_of($oa), qr/^diff --git/m, '(a) and carries no doc diff');
+    is(doc_out_path($oa), undef, '(a) no doc line');
+    my ($pa) = $ea =~ /\((\d+) production\)/;
 
-    # (b) base-path unconfigured, over-cap code → NO doc line at all.
+    # (b) base-path unconfigured: the SAME markdown counts toward the cap, which
+    # is the whole of what the key still does.
     my ($rb) = make_cap_repo(config_json => cfg_basepath());   # no directory-structure
+    make_path("$rb/docs-tree");
     make_path("$rb/.cwf/scripts");
+    write_script("$rb/docs-tree/design.md", 40);
     write_script("$rb/.cwf/scripts/big", 60);
     git_in($rb, 'add', '.');
-    git_in($rb, 'commit', '-q', '-m', 'code only, no base-path');
+    git_in($rb, 'commit', '-q', '-m', 'code + docs, no base-path');
     my ($ob, $eb, $rcb) = run_helper($rb, '--max-lines=10');
     is($rcb, 2, '(b) exit 2');
-    is(doc_out_path($ob), undef,
-       '(b) unconfigured base-path → NO doc line (docs not separable, not mislabelled "no docs")');
+    is(doc_out_path($ob), undef, '(b) no doc line either');
+    my ($pb) = $eb =~ /\((\d+) production\)/;
+
+    cmp_ok($pb, '>', $pa,
+           'the discount is alive: unconfigured base-path counts the markdown');
 };
 
 #==============================================================================
@@ -2492,13 +2584,6 @@ subtest 'TC26: an unrecognised --wf-step yields an EMPTY derived class' => sub {
     unlike(block_of($out), qr/derived-stub/, 'and nothing is disclosed as derived');
 };
 
-# ---------------------------------------------------------------------------
-# TC16/TC17: the two declared lists, and the derived cap rule.
-#
-# `.review` implies `.cap` — a file nobody reviews cannot contribute to how much
-# there is to review. The converse does NOT hold: tests are reviewed AND
-# discounted, deliberately.
-# ---------------------------------------------------------------------------
 sub cfg_exclude {
     my (%o) = @_;
     my %cfg = ( versioning => { major_minor => 'v1.0' } );
@@ -2509,6 +2594,13 @@ sub cfg_exclude {
     return JSON::PP->new->canonical->encode(\%cfg);
 }
 
+# ---------------------------------------------------------------------------
+# TC16/TC17: the two declared lists, and the derived cap rule.
+#
+# `.review` implies `.cap` — a file nobody reviews cannot contribute to how much
+# there is to review. The converse does NOT hold: tests are reviewed AND
+# discounted, deliberately.
+# ---------------------------------------------------------------------------
 subtest 'TC16/TC17: a review exclusion leaves the body AND the count' => sub {
     my ($repo) = make_cap_repo(config_json => cfg_exclude(review => ['vendor/**']));
     make_path("$repo/.cwf/scripts");
@@ -2815,6 +2907,30 @@ subtest 'TC13: a too-new anchor that IS an ancestor is still rejected' => sub {
          'the too-new anchor is named and rejected');
     like(changeset_of($out), qr{\.cwf/scripts/early},
          'and the earlier work stays in the window — the rejection WIDENED');
+};
+
+subtest 'AC5: a cut-short Task Reference is an error, never the baseline fallback' => sub {
+    # Task 275.3. The anchor is still in the file; a `# x` inserted above it ends
+    # the section early. Falling back would widen silently from a file whose
+    # anchor exists, so the helper exits non-zero naming the class and the file.
+    my ($repo, $task_dir) = anchor_repo();
+    set_anchor($task_dir, 'c-design-plan.md', 'a' x 40);
+    my $p = "$task_dir/c-design-plan.md";
+    open my $fh, '<:encoding(UTF-8)', $p or die $!;
+    my $t = do { local $/; <$fh> };
+    close $fh;
+    $t =~ s/(## Task Reference\n)/$1# Inserted\n/ or die 'fixture';
+    put($p, $t);
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/work", 5);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'work');
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=design-plan');
+    is($rc, 1, 'exit 1, the "any other non-zero" branch');
+    like($err, qr/\Q<cut-short Task Reference>\E/, 'naming the class');
+    like($err, qr/c-design-plan\.md/, 'and the file');
+    unlike($err, qr/a{40}/, 'with no line content');
 };
 
 # ---------------------------------------------------------------------------
@@ -3153,6 +3269,54 @@ MD
          'a summary-less record still carries the report path, and no summary text');
     like($block, qr{^# verdict requirements-plan robustness no-findings \S*/robustness\.md nothing worth reporting here$}m,
          'and a record with a summary carries both');
+};
+
+subtest 'Task 275.3: any heading ends a lens record, as in _collect_review_states' => sub {
+    # The terminator was `^#{2,4} `: a `##### x` or a bare `####` above a State
+    # credited that State to the lens. It now fails toward not trusting it.
+    my ($repo, $task_dir) = anchor_repo();
+    put("$task_dir/b-requirements-plan.md", <<'MD');
+# b-requirements-plan.md
+
+## Task Reference
+- **Template Version**: 2.1
+
+## Plan Review — requirements
+
+### Security Review
+
+##### Detail
+
+**State**: no findings
+
+### Robustness Review
+
+####
+
+**State**: no findings
+
+### Improvements Review
+
+**State**: no findings
+
+## Status
+**Status**: Finished
+MD
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'b phase');
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/work", 5);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'work');
+
+    my ($out) = run_helper($repo, '--wf-step=design-plan');
+    my $block = block_of($out);
+    like($block, qr/^# verdict requirements-plan security unreviewed\b/m,
+         'a State behind `##### x` is not credited');
+    like($block, qr/^# verdict requirements-plan robustness unreviewed\b/m,
+         'nor one behind a bare `####` marker');
+    like($block, qr/^# verdict requirements-plan improvements no-findings\b/m,
+         'and a State directly under its lens still is');
 };
 
 done_testing();

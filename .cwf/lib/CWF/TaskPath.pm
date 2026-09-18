@@ -16,6 +16,7 @@ use Errno ();
 use File::Basename;
 use Cwd 'abs_path';
 use CWF::Common qw(capture_git find_git_root run_quiet);
+use CWF::WorkflowFiles ();
 
 our @EXPORT_OK = qw(
     normalize validate find_base_dir get_parent get_depth
@@ -619,15 +620,7 @@ sub detect_format {
     # Step 1: Read header version (authoritative)
     my $header_version = undef;
     for my $file (list_md_files($full_path)) {
-        open(my $fh, '<', $file) or next;
-        while (my $line = <$fh>) {
-            if ($line =~ /^\- \*\*Template Version\*\*:\s*([0-9.]+)/) {
-                $header_version = $1;
-                close($fh);
-                last;
-            }
-            last if $line =~ /^## / && $line !~ /^## Task Reference/;
-        }
+        $header_version = CWF::WorkflowFiles::template_version($file);
         last if $header_version;
     }
 

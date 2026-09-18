@@ -27,6 +27,43 @@ Before documenting retrospective:
 4. **100% is the norm.** If below 100%: identify and resolve missing work or create
    follow-up tasks. The user must be explicitly informed if the task cannot reach 100%
    before the retrospective proceeds.
+5. **Read the `code review:` lines that walk prints.** `--workflow` surfaces any
+   phase carrying a code-review disposition, with the window it was recorded
+   against. This is deterministic output, not something to go looking for.
+
+## Code review that did not happen (Step 6a)
+
+A `code review: WAIVED`, `DEFERRED` or `HALTED` line means a phase's code changes
+were **over the review cap and no reviewer read them**, and a `superseded:` list
+on any line names routes taken earlier in that phase. Report each one in the
+retrospective, with its window:
+
+- **WAIVED** — the risk was accepted. Say so, name the reason recorded in the
+  phase file, and say whether the judgement still looks right now the work is
+  done. A waiver is never removed by a later review, so it stays visible
+  precisely to be re-examined here. If waivers are becoming routine, that is the
+  finding: the cap is doing its job and the changesets are too large.
+- **DEFERRED** — the code was to be reviewed in a smaller changeset. Confirm it
+  actually was. A deferral that reached the retrospective undischarged is a gap,
+  not a footnote.
+- **DISCHARGED** — a halt or deferral whose code was reviewed after all. Confirm
+  the lens sections show the review; the record itself is not evidence of it.
+- **`superseded: waived`**, **`superseded: deferred`** — a route taken earlier in
+  the phase and later replaced by a halt. Report it as you would the route
+  itself: a waiver superseded is still a waiver that was taken. Only the fact
+  survives in the file — the superseded record's reason and window do not — so
+  the account for one is in `git log -p`, not in the phase file.
+- **`unverified`**, on a superseded entry or as the line's class — the record was
+  edited after it was written, or was not written for this file. **Flag it.**
+  Treat the phase as unreviewed code: the record cannot be relied on, so it does
+  not discharge anything. The classes are listed in `glossary.md`
+  (`disposition-unverified`); any of them means the same thing here.
+- **UNPARSABLE** — a disposition section whose kind the aggregator could not read
+  at all. Treat it as above.
+
+**Do not summarise these away.** A waiver nobody mentions has, for every
+practical purpose, not been recorded, and the rate of them is the only measure
+of whether the cap is being respected or worked around.
 
 ## Retrospective Checkpoint Commit
 

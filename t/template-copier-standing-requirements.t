@@ -358,7 +358,7 @@ subtest 'TC-I: a template set with no b-template -> the pre-flight is a no-op' =
 };
 
 # The splice range comes from the reader, which is fence-aware
-# (cwf-markdown-reader parse_headings tracks fences). A '## '-looking line
+# (cwf-markdown-reader lists headings through CWF::MarkdownParser). A '## '-looking line
 # inside a fenced block in a NEIGHBOURING section must not be read as a heading
 # and truncate or extend the range — the boundary case that motivated using the
 # reader rather than scanning /^## /.

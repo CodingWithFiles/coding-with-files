@@ -14,12 +14,19 @@ use Carp qw(carp croak);
 use File::Basename;
 use JSON::PP;
 use CWF::Common qw(find_git_root);
+use CWF::MarkdownParser qw(find_field_line);
+
+# THE `## Task Reference` section heading, for every reader of its fields
+# (Task 275.3). Case-insensitive, and anchored at both ends: three readers
+# carried three variants (one case-sensitive, one unanchored) and could disagree
+# about the same heading. Referenced fully qualified, as the module's house style.
+our $TASK_REFERENCE_RE = qr/^## Task Reference\s*$/aai;
 
 # phase_set_from_dir is deliberately NOT exported. Every caller is fully
 # qualified, and the house pattern for this module is `use CWF::WorkflowFiles ()`
 # — "imports nothing, deliberately". An export with no importer is surface for
 # nobody.
-our @EXPORT_OK = qw(list get_template_version status_to_percent load_config workflow_file_mappings
+our @EXPORT_OK = qw(list get_template_version template_version status_to_percent load_config workflow_file_mappings
                     template_phase_entries phase_entry_name phase_stem_of phase_letter_of
                     duplicate_phase_letters config_file_present);
 
@@ -495,20 +502,19 @@ sub list {
 #
 sub get_template_version {
     my ($file_path) = @_;
+    return template_version($file_path) // "1.0";  # Default for files without version marker
+}
 
-    open(my $fh, '<', $file_path) or return "1.0";
-
-    while (my $line = <$fh>) {
-        if ($line =~ /^\- \*\*Template Version\*\*:\s*([0-9.]+)/) {
-            close($fh);
-            return $1;
-        }
-        # Stop searching after Task Reference section
-        last if $line =~ /^## / && $line !~ /^## Task Reference/;
-    }
-
-    close($fh);
-    return "1.0";  # Default for files without version marker
+# The **Template Version** field of a file's `## Task Reference` section, or undef
+# when the file cannot be read, has no such section, or the section has no such
+# field. The one reading of this field (Task 275.3): three copies each stopped at
+# the first `## ` line, so a `# x` inside the section never ended it and a fenced
+# example of the field was read as the field.
+sub template_version {
+    my ($file_path) = @_;
+    my (undef, $v) = find_field_line($file_path, $TASK_REFERENCE_RE,
+                                     qr/^- \*\*Template Version\*\*:\s*([0-9.]+)/);
+    return $v;
 }
 
 # Convert status to percentage

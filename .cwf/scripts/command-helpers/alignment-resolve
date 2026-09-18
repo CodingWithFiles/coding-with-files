@@ -107,7 +107,10 @@ my $ENTRY_CEILING  = 200;             # report-and-keep, never a silent drop
 my $GLOB_LEN_CAP   = 200;             # characters, per glob
 my $GLOB_COUNT_CAP = 20;              # globs per entry
 
-my $SECTION_RE = qr/^##\s+Index Entry\s*$/i;
+# `[ \t]+`, not `\s+`: the separator must be one the heading grammar accepts.
+# CWF::MarkdownParser::section_bounds refuses a match on a line that is not a
+# heading, so `##<form feed>Index Entry` in a project file would abort the run.
+my $SECTION_RE = qr/^##[ \t]+Index Entry\s*$/i;
 sub key_re { my ($k) = @_; return qr/^\s*(?:[-*]\s+)?\*\*\Q$k\E\*\*:\s*(.+?)\s*$/i }
 
 # The four sources, applied identically under each root. A HARDCODED LITERAL

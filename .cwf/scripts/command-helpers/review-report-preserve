@@ -350,11 +350,16 @@ unless (path_contained($run_dir, $task_dir)) {
 # ---- Preserve ----------------------------------------------------------------
 # The over-cap fact. It is NOT in the marker: security-review-changeset writes
 # the marker at its run boundary and decides the cap breach several hundred lines
-# later, so the marker could not carry it without a second write. The
-# doc-scoped artefact is written only on the over-cap branch and is swept at each
-# run boundary, so its presence is run-scoped. The plan family never has one.
+# later, so the marker could not carry it without a second write. It is read
+# from the `# cap` record the producer emits unconditionally, and absence of that
+# record NEVER yields `no`. The plan family has no changeset and reads `n/a`.
+#
+# On the sanctioned path this is `no` by construction — exit 2 launches no
+# reviewer, so nothing reaches this helper. A `yes` means the halt was skipped.
 my $over_cap = $opt{family} eq 'changeset'
-    && -e "$scratch/security-review-changeset-$phase-docs.out" ? 'yes' : 'no';
+    ? _over_cap_of("$scratch/security-review-changeset-$phase.out",
+                   substr($marker->{rev}, 0, 12))
+    : 'n/a';
 
 # Written but not yet known to be staged: [$lens, $abs_path]. A lens moves from
 # here to the stdout record only once its staging has been verified.
@@ -749,6 +754,57 @@ sub _slurp_raw {
     my $blob = do { local $/; <$fh> };
     close $fh;
     return $blob;
+}
+
+# The over-cap value from the primary changeset artefact's context block:
+# `yes`, `no`, or `unknown (<reason>)`.
+#
+# A SECOND O_NOFOLLOW reader beside _slurp_raw, deliberately: that one slurps
+# whole, and this scan must stop at the block's end rather than read the diff.
+#
+# The open is attempted unconditionally — no `-e` pre-test. `-e` follows
+# symlinks, so a planted dangling symlink would fail it and fall through to a
+# no-file answer; every open failure is `unreadable` instead.
+sub _over_cap_of {
+    my ($path, $rev12) = @_;
+    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())
+        or return 'unknown (unreadable)';
+    binmode($fh, ':raw');
+
+    my $first = <$fh>;
+    unless (defined $first && $first =~ /\A\# changeset-context: v\d+ /a) {
+        close $fh;
+        return 'unknown (unreadable)';
+    }
+
+    # Bounded: the block ends at its terminator or at the first non-`#` line.
+    # That a diff body line cannot match the grammar (every one carries a
+    # ` `/`+`/`-`/`@` prefix) is incidental; the bound is what is relied on.
+    my ($ended, @cap, @anchor, $breach);
+    while (my $line = <$fh>) {
+        chomp $line;
+        if ($line eq '# changeset-context: end') { $ended = 1; last }
+        last unless $line =~ /\A\#/;
+        if ($line =~ /\A\# cap /) {
+            push @cap, $line;
+        } elsif ($line =~ /\A\# anchor ([0-9a-f]{12}) /a) {
+            push @anchor, $1;
+        } elsif ($line =~ /\A\# breach /) {
+            $breach = 1;
+        }
+    }
+    close $fh;
+
+    return 'unknown (malformed)' unless $ended && @anchor == 1;
+    return 'unknown (stale)'     unless $anchor[0] eq $rev12;
+    return 'unknown (no-record)' unless @cap;
+    # More than one is malformed, never first-wins: a forged second `breach no`
+    # need only land on a run where no `# breach` record is emitted.
+    return 'unknown (malformed)' if @cap > 1;
+    $cap[0] =~ m{\A\# cap production (\d+) cap (\d+) breach (?:(yes)|no)\z}a
+        or return 'unknown (malformed)';
+    # Two records carry the same fact; if they disagree, resolve toward `yes`.
+    return defined $3 || $breach ? 'yes' : 'no';
 }
 
 # Collapse a captured diagnostic to one line for a single-line refusal message.

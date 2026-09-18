@@ -211,13 +211,11 @@ MD
     # invisible, the `## ` line ended the section, and the splice landed at 4 —
     # in the middle of the document. THIS is the behaviour change the case
     # exists to pin.
-    my $insert = CWF::TaskState::_task_reference_insert_point(\@lines);
-    is($insert, 10, 'the insert point is past the tilde block, after the last field line');
-
-    my ($in, $out) = CWF::TaskState::_task_reference_key_scan(
+    my $loc = CWF::TaskState::_task_reference_locate(
         \@lines, qr/^\s*-\s*\*\*Task ID\*\*:/);
-    is($in, 3, 'the in-section index is the real field line');
-    is($out, undef, 'and nothing outside the section matched');
+    is($loc->{insert}, 10, 'the insert point is past the tilde block, after the last field line');
+    is($loc->{in_idx}, 3, 'the in-section index is the real field line');
+    is($loc->{out_idx}, undef, 'and nothing outside the section matched');
 };
 
 #==============================================================================
@@ -293,13 +291,13 @@ subtest 'TC-37 - the ladder rejects every clause, and accepts a valid value' => 
         { 'directory-structure' => { 'base-path' => 'implementation-guide' } });
     is($ok, 'implementation-guide', 'a valid value is returned unchanged');
 
-    # doc_pathspec keeps only its two-line pathspec construction.
+    # doc_pathspec keeps only its pathspec construction.
     open my $fh, '<:encoding(UTF-8)',
         "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset" or die;
     my $src = do { local $/; <$fh> };
     close $fh;
-    like($src, qr/exclude\s*=>\s*":\(glob,exclude\)\$bp\/\*\*\/\*\.md"/,
-         'doc_pathspec still builds the same pathspec pair');
+    like($src, qr/return ":\(glob,exclude\)\$bp\/\*\*\/\*\.md"/,
+         'doc_pathspec still builds the same exclude pathspec');
 };
 
 subtest 'TC-36c - the rejected value is not echoed raw into an agent-read sink' => sub {

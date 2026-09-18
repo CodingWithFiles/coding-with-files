@@ -226,10 +226,10 @@ if (defined $dir) {
 # it — the opposite of the rule this file already applies to reports 50 lines
 # below, where an unreadable report classifies `error` rather than vanishing.
 #
-# The over-cap path hands the reviewers the doc-scoped artefact instead, so that
-# is the file to inspect when it exists — checking the primary would report on a
-# file nobody read. security-review-changeset sweeps a stale one at its run
-# boundary, so its presence means THIS run wrote it.
+# Only the primary artefact is inspected. An over-cap run launches no reviewer
+# (Task 275), so there is no doc-scoped artefact anyone reads; a
+# `-docs.out` left by a pre-275 run describes a different changeset and must not
+# decide this one's state.
 #
 # Anchored at \A, and only the head is read. The marker is emitted at the very
 # start of the artefact, so position is part of the contract; matching anywhere
@@ -239,29 +239,23 @@ if (defined $dir) {
 # in the one helper whose subject is not doing that.
 sub context_state {
     my ($dir, $phase) = @_;
-    for my $name ("security-review-changeset-$phase-docs.out",
-                  "security-review-changeset-$phase.out") {
-        # `-e || -l`: -e FOLLOWS symlinks, so a planted symlink with a missing
-        # target would fail it, fall through the loop, and end at
-        # `no-changeset` — the one state the caller prints nothing for. That is
-        # precisely the outcome the paragraph above says must not be possible.
-        # A symlink to an existing file is already handled (O_NOFOLLOW =>
-        # ELOOP => `unreadable`); this covers the dangling case, and stops a
-        # dangling symlink planted over the -docs.out from silently redirecting
-        # the report to the primary artefact instead.
-        next unless -e "$dir/$name" || -l "$dir/$name";
-        sysopen(my $fh, "$dir/$name", Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())
-            or return 'unreadable';
-        binmode($fh, ':encoding(UTF-8)');
-        my $first = <$fh>;
-        close $fh;
-        return 'absent' unless defined $first && length $first;
-        # /a: the handle is decoded, so a bare \d matches any Unicode Nd digit.
-        # Tokenising wants the ASCII sense, as `--expect`'s validation above
-        # already does.
-        return $first =~ /\A# changeset-context: v\d+ /a ? 'present' : 'absent';
-    }
-    return 'no-changeset';
+    my $path = "$dir/security-review-changeset-$phase.out";
+    # `-e || -l`: -e FOLLOWS symlinks, so a planted symlink with a missing target
+    # would fail it and end at `no-changeset` — the one state the caller prints
+    # nothing for. That is precisely the outcome the paragraph above says must
+    # not be possible. A symlink to an existing file is already handled
+    # (O_NOFOLLOW => ELOOP => `unreadable`); this covers the dangling case.
+    return 'no-changeset' unless -e $path || -l $path;
+    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())
+        or return 'unreadable';
+    binmode($fh, ':encoding(UTF-8)');
+    my $first = <$fh>;
+    close $fh;
+    return 'absent' unless defined $first && length $first;
+    # /a: the handle is decoded, so a bare \d matches any Unicode Nd digit.
+    # Tokenising wants the ASCII sense, as `--expect`'s validation above
+    # already does.
+    return $first =~ /\A# changeset-context: v\d+ /a ? 'present' : 'absent';
 }
 
 # ---- Discovery mode ----------------------------------------------------------

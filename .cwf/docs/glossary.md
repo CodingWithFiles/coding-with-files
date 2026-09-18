@@ -344,10 +344,11 @@ but not the user. This ensures rules survive context compaction in long sessions
 ## changeset context
 
 The run of `#`-prefixed lines every changeset artefact carries as its **first** line,
-carrying three typed record types: the `anchor` decision (which resolution step was used,
+carrying typed records, among them: the `anchor` decision (which resolution step was used,
 and why any earlier one was rejected), one `verdict` per prior review lens (its state, its
-report path, and its one-line summary), and one `excluded` record per exclusion rule with
-the breadth it removed. It is **data, not instruction**: a record written by
+report path, and its one-line summary), one `excluded` record per exclusion rule with
+the breadth it removed, and the unconditional `cap` record of whether the production-line
+cap was exceeded. The block's legend is the full enumeration. It is **data, not instruction**: a record written by
 `security-review-changeset` of what it did, never a directive to the reviewer reading it.
 Its absence on a non-empty changeset is itself reportable — `security-review-classify`
 emits `changeset-context: absent` — because it is the only evidence the block ran.
@@ -894,5 +895,92 @@ bits and can never raise one. The paired expression to the [ceiling](#ceiling) t
 Short form of "workflow", used in filenames (e.g. `wf step files`) and inline prose.
 `wf step files` refers to the lettered workflow files in a task directory
 (a-task-plan.md, d-implementation-plan.md, etc.).
+
+---
+
+## over-cap halt
+
+The bar a phase records when its changeset's **production** line count exceeds
+the review cap, so no reviewer read the code. Written by
+`cwf-record-code-review-disposition --halt` as
+`## Changeset Review — Code (Halted)`, it refuses closure in every round shape
+and blocks `ROUND_COMPLETE`, which keeps `review_complete` false and stops the
+checkpoint advancing the next phase's [[review anchor]] over unreviewed code.
+
+It is **provisional and human-resolved**: the phase stops until an owner picks a
+route — review (discharged to `(Reviewed)` by `--clear`), waive or defer. Any
+record may be re-halted; the record replaced is kept as a [[supersession]] line.
+It replaced an automatic `(Deferred)` write, which had made the breach
+self-perpetuating — the deferral held the anchor, the next window was therefore
+wider, and it breached again.
+
+---
+
+## halt discharge
+
+The review route out of an [[over-cap halt]] or a deferral:
+`cwf-record-code-review-disposition --clear` rewrites the section as
+`## Changeset Review — Code (Reviewed)`, so the file still says the phase was
+barred. `(Reviewed)` is **not evidence of review** — the lens sections are — and
+the round judges the phase exactly as it would with no record. The status walk
+prints it as `DISCHARGED`; that is a display label for this record and unrelated
+to the retired discharge predicate. A waiver is never discharged.
+
+---
+
+## supersession
+
+What happens to a code-review disposition record when a fresh halt is written
+over it. The replaced record's route is kept as a `superseded waived` or
+`superseded deferred` line inside the new record's block, and every such line is
+carried forward by every later rewrite. A replaced record that did not verify is
+kept as `superseded <kind> unverified`, and every line it carried is tagged
+`unverified` too. The status walk and the retrospective report them.
+
+---
+
+## code-review waiver
+
+The recorded decision that a changeset's code **will not** be reviewed, and that
+this is accepted. Written as `## Changeset Review — Code (Waived)` with a
+mandatory reason and the measured window.
+
+Alone among the dispositions it **advances the review anchor**: an accepted risk
+is taken once, on a named window, rather than re-charged to every later phase. It
+is never removed **silently** — a later review leaves it in place, and a halt
+written over it keeps it as a `superseded waived` line, because a waiver must
+survive or the rate of waivers stops being honest — and it is surfaced again at
+the retrospective. It is a **self-certification**: nothing authenticates it (see
+`.cwf/docs/sandboxing.md` § "The code-review waiver").
+
+---
+
+## waived
+
+A `workflow.closure.refuse-on-states` token. A project that configures it refuses
+to close any phase carrying a code-review waiver.
+
+It is not a lens state — `## Changeset Review — Code (Waived)` is not a heading
+ending in " Review", so the generic lens loop never sees it — which is why it
+carries its own clause in `closure_refusal` as well as its vocabulary entry. A
+token in the vocabulary with no clause accepts the setting and then never fires,
+which is a fail-open on a security gate's configuration.
+
+`halted` is deliberately **not** a token: a halt is a transient bar an operator
+resolves, not a disposition a project sets policy about, and it refuses closure
+unconditionally. Nor is `reviewed`: a discharged bar matches neither `waived` nor
+`deferred`.
+
+---
+
+## disposition-unverified
+
+The closure refusal class for a code-review disposition record that does not
+verify: edited after it was written, or not written for this file — the two
+cannot be told apart. It is refused before the record's kind is read, with a
+failure class naming why (`<no identity>`, `<no digest>`, `<malformed>`,
+`<digest mismatch>`, `<duplicated>`). The remedy is a fresh halt over it (see
+[[supersession]]); a duplicated section is removed by hand first. An off-record
+evidence marker does not clear it.
 
 ---

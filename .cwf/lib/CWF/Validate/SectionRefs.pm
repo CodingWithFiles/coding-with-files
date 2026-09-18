@@ -214,7 +214,7 @@ sub _slurp {
 # every violation after the first fence would point at the wrong line.
 #
 # Fence semantics are deliberately IDENTICAL to cwf-markdown-reader's
-# (`parse_headings`, the `[ ]{0,3}` / same-character / at-least-as-long /
+# (`CWF::MarkdownParser::headings`, the `[ ]{0,3}` / same-character / at-least-as-long /
 # nothing-else-on-the-closing-line rules). This changeset made fence semantics
 # load-bearing - schematic citations are placed inside fences so they do not
 # count - so a scanner that disagreed with the repo's own Markdown parser about
