@@ -2341,8 +2341,14 @@ subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run
     unlike($body2, qr/implementation-exec/, 'no residue of the previous phase');
 };
 
-# ----- TC-9/TC-10: stale reports for THIS phase are swept ------------------
-subtest 'TC-9/TC-10: stale reports for the phase swept; other phase and log kept' => sub {
+# ----- TC-9/TC-10: reports SURVIVE the boundary (Task 277) ------------------
+#
+# These asserted the opposite until Task 277: the boundary swept this phase's
+# reports. It no longer removes any report — the account is in
+# CWF::ArtefactHelpers::begin_review_run. Only what the caller NAMES in
+# `extra_sweep` is still removed, and that is its own regenerated changeset
+# artefact, not a report.
+subtest 'TC-9/TC-10: reports survive the boundary; named artefacts are still removed' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     make_path("$repo/.cwf/scripts");
     open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
@@ -2357,26 +2363,29 @@ subtest 'TC-9/TC-10: stale reports for the phase swept; other phase and log kept
     my ($leaf, $parent) = scratch_of($p0);
     push @CLEANUP_OUT, "$parent/changeset-review-run";
 
-    my @stale = map { touch_report($leaf, "$_-review-output-implementation-exec.out") }
+    my @prior = map { touch_report($leaf, "$_-review-output-implementation-exec.out") }
                 qw(security improvements robustness);
     my $other = touch_report($leaf, 'security-review-output-testing-exec.out');
     my $keep  = touch_report($leaf, 'not-a-report.txt');
-    push @CLEANUP_OUT, $other, $keep;
+    my $docs  = touch_report($leaf, 'security-review-changeset-implementation-exec-docs.out');
+    push @CLEANUP_OUT, @prior, $other, $keep;
 
     my ($out1, $err1, $rc1) = run_helper($repo);
     is($rc1, 0, 'helper exits 0');
-    is(scalar(grep { -e $_ } @stale), 0,
-       'TC-9: every stale report for THIS phase is gone');
+    is(scalar(grep { -e $_ } @prior), 3,
+       'TC-9: the previous round\'s reports for THIS phase all survive');
     ok(-e $other, 'TC-9: the other phase\'s report is untouched');
     ok(-e $keep,  'TC-9: a non-report file in the same dir is untouched');
-    ok(-e $p0,    'TC-9: the changeset .out itself is not swept');
+    ok(-e $p0,    'TC-9: the changeset .out itself is untouched');
+    ok(!-e $docs, 'TC-9: what extra_sweep NAMES is still removed');
 };
 
-# TC-10 is the space-in-path case: the sweep must use readdir, not glob (which
-# word-splits on whitespace). make_synthetic_repo controls the repo path, and the
-# scratch path is derived from it, so a space in the repo dir puts a space in the
-# dashified scratch path.
-subtest 'TC-10: sweep works when the scratch path contains a space' => sub {
+# TC-10 is the space-in-path case. The sweep it was written for is gone
+# (Task 277), but the boundary still removes what `extra_sweep` names, and that
+# removal is still a path composed from a scratch dir the fixture controls.
+# make_synthetic_repo controls the repo path, and the scratch path is derived
+# from it, so a space in the repo dir puts a space in the dashified scratch path.
+subtest 'TC-10: the boundary handles a scratch path containing a space' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__', dir_suffix => 'has space');
     make_path("$repo/.cwf/scripts");
     open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
@@ -2387,14 +2396,17 @@ subtest 'TC-10: sweep works when the scratch path contains a space' => sub {
 
     my ($out0, $err0, $rc0) = run_helper($repo);
   SKIP: {
-        skip 'fixture does not support a space in the repo path', 2 unless $rc0 == 0;
+        skip 'fixture does not support a space in the repo path', 3 unless $rc0 == 0;
         my $p0 = out_path($out0);
         my ($leaf, $parent) = scratch_of($p0);
         push @CLEANUP_OUT, "$parent/changeset-review-run";
-        my $stale = touch_report($leaf, 'security-review-output-implementation-exec.out');
+        my $report = touch_report($leaf, 'security-review-output-implementation-exec.out');
+        my $docs   = touch_report($leaf,
+                                  'security-review-changeset-implementation-exec-docs.out');
         like($leaf, qr/ /, 'the scratch path really does contain a space');
         my ($out1, $err1, $rc1) = run_helper($repo);
-        ok(!-e $stale, 'stale report removed despite the space (readdir, not glob)');
+        ok(-e $report, 'the report survives despite the space');
+        ok(!-e $docs,  'the named artefact is removed despite the space');
     }
 };
 
@@ -2414,7 +2426,7 @@ subtest 'TC-11: unlink failure other than ENOENT is fatal, not silently swept' =
         my $p0 = out_path($out0);
         my ($leaf, $parent) = scratch_of($p0);
         push @CLEANUP_OUT, "$parent/changeset-review-run";
-        touch_report($leaf, 'security-review-output-implementation-exec.out');
+        touch_report($leaf, 'security-review-changeset-implementation-exec-docs.out');
 
         chmod 0500, $leaf;    # readable + traversable, but no unlink
         my ($out1, $err1, $rc1) = run_helper($repo);

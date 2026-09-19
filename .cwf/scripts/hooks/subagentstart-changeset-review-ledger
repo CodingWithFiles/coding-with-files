@@ -65,8 +65,10 @@ use JSON::PP;
 use CWF::Common qw(reviewer_and_family_from_agent_type read_run_marker
                    run_ledger_path ledger_entry_text append_diagnostic);
 
-# Diagnostics live OUTSIDE the scratch tree, so the run-boundary sweep can never
-# eat the record of why a launch went unrecorded. Same file as the capture
+# Diagnostics live OUTSIDE the scratch tree: they are a cross-run record and the
+# leaf is per-task. (Written when the boundary still deleted reports from the
+# leaf — Task 277 removed that; the placement still holds for its own reason.)
+# Same file as the capture
 # hook's: the two halves of one mechanism, and reading them interleaved is how
 # an `unledgered` stop is traced back to its missing start.
 my $DIAG_LOG = "$FindBin::Bin/../../changeset-review-capture.log";

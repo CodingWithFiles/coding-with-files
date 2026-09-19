@@ -2,6 +2,186 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 277: namespace reviewer captures per run
+
+### Status: Finished (2026-09-19)
+### Impact: the review run boundary deleted the previous run's reviewer reports out of the task scratch leaf, and re-running either helper mid-phase is the natural thing to do — to confirm an exclusion took effect, to re-verify a path finding just fixed, to re-scope after a cap breach. Nothing in the invocation distinguished "scan" from "start a new run and destroy the last one", and one of the two commands is named `check`. Three observed incidents: Task 253 (one report destroyed unread), Task 260 (five lost), Task 276 (five lost, `classify` reporting `missing:` ×5 and `preserved 0 of 5`). In each case the review had happened; what was destroyed was the evidence that it had. Estimated 1 day; **actual 1**.
+
+### What shipped
+- **The sweep is deleted, and nothing replaces it.** The task is named for namespacing captures under a per-run directory; the design chose the opposite. Task 273's run marker already carries an epoch and Task 274 already preserves each round under a run-keyed directory in git, so a per-run *scratch* path would have been a third place to spell run identity for a fact the dating already settles. `begin_review_run` went from "THREE JOBS" to two.
+- **The staleness property is carried by a comparison that already existed.** `classify_dir` dates each report against the run epoch by `fstat` on the already-open descriptor (no second path lookup), and the stale check runs **before** `%found`, so a previous round's report yields a loud `missing:` line rather than a verdict.
+- **Two staleness predicates, deliberately opposite, both named and tested.** `classify_dir` uses `<=` (a wrong "stale" costs a `missing:` line); the capture hook uses strict `<` via the new `CWF::SecurityReview::overwrite_licensed` (a wrong "stale" destroys a real report). The predicate was extracted at the security lens's suggestion: the hook is a subprocess, so the arm licensing destruction had no test that fails when inverted. Its header records both reasons it is a single-callsite export — reachability, and naming the direction so a later unification is visibly wrong.
+- **An undatable round is refused, not reported as absence.** `security-review-classify` exits 1 with a `[CWF] ERROR:` naming the cause rather than emitting `missing:` for every reviewer. This reverses Task 273's disposition deliberately — that disposition was safe *because* the sweep existed. `run-attribution:`'s emission set is now exactly `ok | ledger-absent | ledger-unavailable`.
+- **Preservation now runs FIRST, before the classify**, in both exec `SKILL.md` files and both skill docs. The `f`-round robustness and security lenses independently showed that the planned order made a round unrecoverable: a classify refusal stops the skill, leaving a complete round unpreserved in scratch, and the instructed re-run would overwrite it at the new boundary.
+- **`cwf-checkpoint-commit` staging narrowed to `git add -u` and made fail-closed**, after security, robustness and best-practice each flagged it.
+- **Tests**: suite **114 files / 2281 tests**, green; `cwf-manage validate` OK. TC-1/TC-2 demonstrated failing on the pre-change code. New file `t/checkpoint-commit-staging.t` is a real regression guard for the motivating defect, which the test plan had accepted as live-verified only.
+- **No code review was waived, deferred or halted.** The status walk printed no `code review:` line for any phase.
+
+### Deviations
+- **Two planned outcomes were deferred rather than built**, each with its own backlog entry: per-run scratch namespacing (superseded by the dating) and the `Stop`-hook backstop for preservation. **FR8/AC7 is therefore partially met** — the ordering defect is fixed, but preservation remains a step a session can skip, and only a `Stop` hook removes that.
+- **`.claude/skills/*/SKILL.md` are not registered in `script-hashes.json`**, which `d-implementation-plan.md` had assumed. No hash refresh was owed for them. `cwf-manage validate` is allowlist-based, so absence of a complaint is not evidence of coverage.
+- **`run-attribution: ledger-absent` on this task's own `f` round** — the `SubagentStart` hook recorded no launch, so the straggler refusal was silently off for a review of the very subsystem under repair. No verdict was affected (the marker was fine and the reports were dated). Backlogged as a High feature during the review window, with the owner-designed `template | in-flight | ok | ledger-absent | ledger-unavailable` vocabulary and a "refuse unless `ok`" whitelist gate.
+- **The capture hand-back defect reached its sixth observation** — the security reviewer's first capture was a 17-byte stub. Recovered in full (10,567 bytes) via a re-emit, which the monotonic gate admitted because the stub classified `error`. Carried by its existing entry.
+- **A `CORE::GLOBAL::stat` override written in the test body was inert** and the test passed while asserting nothing; an override only reaches call sites compiled after it exists. Moved to a `BEGIN` above the `use`. Two deliberately failing assertions are what revealed it.
+- **`fix-security` clamping dropped exec bits three times** on hashed scripts chmod'd for editing; each caught by `validate` and corrected by hand.
+
+### Retired Backlog Items
+#### Namespace reviewer captures per run instead of sweeping them
+
+Two helpers own a "run boundary" that deletes files: `plan-mechanical-check` (`:165-179`)
+and `security-review-changeset` (`:404-413`). Each `unlink`s the previous run's
+`<reviewer>-review-output-<phase>.out` captures from the task scratch directory and writes
+a marker naming the task and phase, which `subagentstop-changeset-review-capture` reads to
+derive where to write each reviewer's report.
+
+The deletion exists to keep the reconciler honest, and that is worth stating precisely
+because it is the constraint any fix must still satisfy. `security-review-classify` runs in
+**discovery mode**: it `readdir`s the directory and classifies *every* matching
+`*-review-output-<phase>.out` it finds (`:320-329`). With one fixed path per
+`(reviewer, phase)`, a leftover from a previous run is indistinguishable from this run's
+output, so the reconciliation "reads a stale success as a fresh one"
+(`plan-mechanical-check:145-147`). The two helpers are deliberately anchored the same way
+as the classifier (`security-review-classify:322-327`), because a name one matches and the
+other does not would be "a stale report surviving every run AND suppressing this reviewer's
+`missing:` line".
+
+So the staleness problem is real. Deletion is one solution to it, and it is the one that
+introduces a destructive operation into a command named `check`.
+
+**Second occurrence, Task 276 implementation round (2026-09-18) — five reports lost again, and
+the failure mode is worth recording because it is not the one Task 260 hit.** The author ran
+`plan-mechanical-check --plan-type=implementation` *before* the MAP (correctly), then re-ran it
+*after* the round completed, to re-verify a path the first run had flagged and the author had
+fixed. The second run swept all five `.out` files and rewrote the marker;
+`security-review-classify` then reported `missing:` ×5 with `run-attribution: ledger-unavailable`,
+and `review-report-preserve` recorded `preserved 0 of 5`.
+
+The pull towards the re-run is the point: the helper reports a path finding, you fix the path, and
+**re-running the checker to confirm the fix is the obvious next action**. Nothing in the
+invocation distinguishes "scan the plan" from "start a new run and destroy the last one", and the
+command is named `check`. `plan-review.md` does state the ordering constraint, but it states it as
+a property of *step 0 before the MAP* — it does not warn that the same command is unsafe to
+re-run afterwards, which is the situation an author actually lands in.
+
+**This strengthens the case for the proposal below** and adds a second, cheaper mitigation worth
+considering on its own: split the scan from the run-boundary side effect — a `--no-boundary` scan
+mode, or a refusal to sweep when a marker for the current plan revision already exists with
+captures present. Either would have made this occurrence a no-op. Note the round's findings were
+all applied from the in-session hand-backs, so the *review* happened; what was destroyed was the
+evidence that it happened, which is the thing this project treats as load-bearing.
+
+##### The proposal: namespace the capture path per run, and delete nothing
+Write captures to `<scratch>/<run-id>/<reviewer>-review-output-<phase>.out` instead of
+`<scratch>/<reviewer>-review-output-<phase>.out`, and point
+`security-review-classify --dir` at the run directory.
+
+Staleness then becomes structurally impossible rather than swept: a previous run's report
+is not in this run's directory, so the classifier cannot read it as fresh. The `missing:`
+line still fires correctly, because an absent report in *this* run's directory is a genuine
+absence. Nothing is deleted, so there is no destructive half to name, gate, or get wrong.
+
+**It is cheap.** The marker is already a generic `key=value` file, parsed with
+`/\A([a-z]+)=(.*)\z/a` into a hash (`subagentstop-changeset-review-capture:177`), so a
+`run=<id>` line costs the writer one line and the reader a validation. The hook's existing
+rule — "every path component of `$target` is hook-derived … a task number the marker reader
+validated" (`:136-137`) — gives the pattern to follow: bound the run id by charset before it
+becomes a path component. `\A[0-9a-f]{12}(-[0-9]+)?\z` is the bound `plan-review.md` § 0f
+already applies to run keys, so the two agree by construction.
+
+##### What namespacing fixes beyond the naming defect
+**1. The unrecoverable first-write loss.** Today the destructive window runs from MAP launch
+until the reports have been appended to `plan-reviews/<type>/<run-key>/`. In that window the
+captures have never been committed, so there is no earlier version in git and checkpoint
+commits — which protect everything else in the workflow — do not protect this. A single
+re-invocation destroys the only copy that exists.
+
+Observed in task 260's design phase: five reviewers returned `findings`; `plan-mechanical-check`
+was re-run after the MAP to re-check path findings on the edited plan; all five captures were
+swept before preservation. The verdicts survived only because they were still in the session's
+context. The preserved files for that run carry the Author Response and an explicit
+`## Reviewer report NOT preserved` note instead of the reviewers' text — deliberately not
+reconstructed from the transcript, because those files' headers assert capture by the hook and
+a remembered approximation under that header would be indistinguishable from a real one.
+
+Downstream, a preserved report is the input to the next phase's same-lens reviewer (§ 0f), so
+a loss degrades that phase's review to `predecessor state unknown`.
+
+**2. The name stops lying.** With no sweep, `plan-mechanical-check` does what its name says:
+a read-only scan plus its own announced output. The helper's comment at `:157-160` already
+records that the scan half is advisory and the run-boundary half is not — two different
+failure postures behind one read-only-sounding name. Removing the deletion removes the
+mismatch rather than documenting it.
+
+**3. Better isolation of reviewer context than deletion ever gave.** Reviewers are never
+handed a `*-review-output-*.out` path. But `alignment-set-<phase>.out` and
+`best-practice-context-<phase>.out` live in that same scratch directory and *are* passed to
+reviewers, so every reviewer holds the directory path in context and has `Read`/`Glob`.
+Nothing points them at the reports; nothing stops them either. Deletion barely helps, since
+it only removes the *previous* run's files — this run's reports land during the MAP, as each
+SubagentStop fires, while sibling reviewers are still running. Namespacing puts every report
+in a directory reviewers are never given, which is strictly better isolation than clearing
+last run's files out of the directory you then hand them.
+
+##### Bounds worth preserving
+Any fix should keep these two properties, which the current implementation has and which
+kept the observed incident from being worse:
+
+- **The sweep can only touch scratch.** It is `readdir` filtered to one filename shape; it
+  never looks at `plan-reviews/` or anything else committed. No committed artefact is
+  reachable from it under any invocation order.
+- **Under one invocation per phase, nothing is lost.** The files deleted are the previous
+  run's, which have already been appended to `plan-reviews/<type>/<run-key>/` and
+  checkpoint-committed. They are redundant copies. The sweep is phase-scoped, so this holds
+  across phases too.
+
+##### Alternatives, recorded and not preferred
+- **Gate the sweep on a clean working tree.** Rejected: the tree is *always* dirty at run
+  time by design — the plan file is deliberately uncommitted at review time
+  (`plan-review.md` § 0e), so a clean-tree gate refuses every legitimate invocation. It also
+  asks the wrong question: the files being deleted live in scratch and are never in git, so
+  "does this exist in git?" has no answer for them.
+- **Gate on the marker.** Refuse when a marker for this phase is open and unpreserved
+  captures are present. This is the right invariant if the sweep stays, and is the fallback
+  if namespacing is judged too large — but it guards the hazard rather than removing it.
+- **Rename the helpers to admit they mutate state**, with a `--scan-only` for the re-run
+  case. Makes the safe path discoverable rather than documented; strictly worse than having
+  no destructive half.
+
+##### Scope
+Both families: `plan-mechanical-check` (plan) and `security-review-changeset` (changeset),
+which carry the same sweep and the same marker design. `security-review-classify` takes the
+directory as `--dir` already, so that side is close to free.
+
+##### Not in scope, noted
+A reviewer could in principle read a *sibling's* report from the same run — the hook writes
+on each SubagentStop, so lens A's output is on disk while B–E are still running. Namespacing
+does not address this, and neither does the sweep. Whether it is a real exposure depends on
+whether independence is expected to rest on reviewer prompts or on the filesystem; worth its
+own entry if pursued, not folded in here.
+
+<!-- Note: Implemented by deleting the sweep rather than namespacing the scratch path: the run marker epoch (Task 273) plus the run-keyed preserved directory (Task 274) already carry run identity, so classify_dir dates reports instead. The per-run scratch namespace is deferred to its own entry. -->
+
+#### security-review-changeset destroys the current phase reviewer .out files when re-run
+
+Observed directly in Task 253 g-testing-exec. Sequence: run the two testing-exec reviewers; security-review-classify reports both as findings; read the security report; edit cwf-project.json to add a review exclusion; re-run `security-review-changeset --wf-step=testing-exec` to confirm the exclusion took effect. Both `*-review-output-testing-exec.out` files were then GONE. The security findings had been read and were already acted on; the best-practice report was destroyed UNREAD, and its findings are unrecoverable except by re-running the reviewer.
+
+The mechanism is presumably the run marker being rewritten, resetting the phase scratch. Whatever the cause, the shape is: re-running the CHANGESET helper is a natural and encouraged thing to do mid-phase (to verify an exclusion, to re-scope after a cap breach), and it silently destroys evidence that the classify step has already blessed. Nothing warns, and the loss is invisible unless you happen to re-read a report you already classified.
+
+This is a THIRD observation of the same class as the existing entry "Reviewer .out files are unprotected against post-stop overwrite (observed twice, once pre-emptive)" — but the trigger here is not a subagent overwriting its own report, it is an orchestrator-invoked helper wiping the directory. The monotonic-capture rule (a write may only improve what is on disk) governs the hook and does not cover this path.
+
+Candidate fixes: have security-review-changeset leave existing `*-review-output-<phase>.out` alone; or make it move them aside with a suffix rather than remove them; or refuse to reset a phase whose reports exist without an explicit flag. Losing a report that has already been classified is strictly worse than a stale changeset.
+
+**The plan-family twin is the same class, and it has now fired too.** `plan-mechanical-check`
+owns the equivalent run boundary for plan reviews, and a post-MAP re-run of it destroyed all five
+reports of Task 276's implementation round (2026-09-18). That occurrence is recorded under
+"Namespace reviewer captures per run instead of sweeping them", which does name
+`plan-mechanical-check`; this entry names only the changeset helper. **The three candidate fixes
+above transfer unchanged to the plan-family helper**, so whichever entry is worked should fix both
+paths — the trigger is identical (re-running a helper mid-phase is natural and encouraged) and so
+is the loss.
+
+<!-- Note: Fixed for both families by the same change: begin_review_run no longer deletes anything, so neither security-review-changeset nor plan-mechanical-check can destroy a report on re-run. -->
+
 ## Task 276: what belongs in the review cap denominator
 
 ### Status: Finished (2026-09-19)

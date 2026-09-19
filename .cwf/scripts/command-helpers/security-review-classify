@@ -74,8 +74,7 @@
 #                   .cwf/docs/skills/security-review.md § "The changeset context
 #                   block").
 #                   then one
-#                   `run-attribution: ok|unavailable (<reason>)|ledger-absent|
-#                   ledger-unavailable` line.
+#                   `run-attribution: ok|ledger-absent|ledger-unavailable` line.
 #                   FOUR line shapes, not two. A `[CWF] WARNING:` goes to
 #                   stderr on zero matches, a per-file read failure (that file's
 #                   line is `error`), or a report that predates the run.
@@ -84,24 +83,33 @@
 #                   record of its own anchor or exclusions, so coverage is intact
 #                   but the disclosure the block carries was not obtained.
 #                   `run-attribution:` (Task 273) is likewise NOT a reviewer.
-#                   `ok` means every report was dated against this run's marker;
-#                   `unavailable (<reason>)` means it could not be dated and the
-#                   verdicts stand unchecked for age; `ledger-absent` means the
+#                   `ok` means every report was dated against this run's marker.
+#                   There is no `unavailable` token: a round that cannot be dated
+#                   at all refuses instead (Task 277, see Exit).
+#                   `ledger-absent` means the
 #                   SubagentStart hook never ran (usually: not registered) and
 #                   `ledger-unavailable` means it ran but recorded nothing for
 #                   this run (correlation lapsed, or a drifted matcher). In both
-#                   the straggler refusal is silently off. A report OLDER than the run epoch
-#                   is not classified at all — it gets a `missing:` line,
-#                   because this reviewer produced nothing this round.
+#                   the straggler refusal is silently off. A report NOT NEWER than
+#                   the run epoch is not classified at all — it gets a `missing:`
+#                   line, because this reviewer produced nothing this round.
+#                   When there is no run epoch at all, nothing is printed and the
+#                   helper exits 1 — see Exit.
 #
 # Exit:
 #   0 on any successful run. The token (including `error`) and the `missing:`
-#   lines are the signal, not the exit code — a shortfall is a reportable state,
-#   not a helper failure.
+#   lines are the signal, not the exit code — a REVIEWER shortfall is a
+#   reportable state, not a helper failure.
 #   1 on a usage error (unknown argument, --dir/--phase not paired, --expect
-#   absent or malformed in discovery mode). A usage error means NO classification
-#   was performed, so a caller must stop rather than read the empty stdout as
-#   "no reports".
+#   absent or malformed in discovery mode), OR — discovery mode only, and only
+#   when this helper resolved attribution itself — when there is no run epoch to
+#   date the reports against (Task 277). Both mean NO classification was
+#   performed, so a caller must stop rather than read the empty stdout as
+#   "no reports". The second is not a reviewer shortfall: with the run-boundary
+#   sweep removed, the dating is the only thing separating this round's reports
+#   from a previous round's, so presenting undated verdicts as current is the
+#   failure it exists to stop. A caller that supplies its own `run_epoch` did
+#   its own dating and never reaches it.
 #
 use strict;
 use warnings;
@@ -271,6 +279,34 @@ if (defined $dir) {
     if ($res->{unreadable_dir}) {
         print "missing: $_\n" for @{ $res->{missing} };
         exit 0;
+    }
+
+    # ATTRIBUTION IS NOW LOAD-BEARING (Task 277). The run-boundary sweep is
+    # gone, so the dating in classify_dir is the only thing separating this
+    # round's reports from a previous round's. With no run epoch nothing was
+    # dated, and every line below would present a possibly-stale verdict as
+    # current — the exact failure the dating exists to stop, now with no
+    # backstop behind it. So this ONE shortfall refuses instead of reporting.
+    #
+    # Deliberately NOT a `missing:` line: `missing:` means "this reviewer wrote
+    # nothing", and saying that about reports we simply could not date would be
+    # a false statement about a reviewer. It is an error, and it is reported as
+    # one — nothing is printed on stdout, because nothing was classified.
+    #
+    # Scope: discovery mode where THIS helper resolved attribution. A caller
+    # that supplies its own `run_epoch` (review-report-preserve, under
+    # `ttl => 'exempt'`) did its own dating and is unaffected — classify_dir
+    # returns `attribution => undef` for exactly those callers.
+    #
+    # Every OTHER attribution shortfall keeps its existing non-fatal
+    # `run-attribution: unavailable (<reason>)` line below: `ledger-absent` and
+    # `ledger-unavailable` still have an epoch and still date their reports.
+    if (!defined $res->{run_epoch}) {
+        my $why = defined $res->{attribution} ? $res->{attribution} : 'unavailable (unknown)';
+        warn "[CWF] ERROR: $PROG: cannot date the reports against this review run "
+           . "($why) — refusing to classify, because an undated report cannot be "
+           . "told from a previous round's\n";
+        exit 1;
     }
 
     print "$_->[0]: $_->[1]\n" for @{ $res->{states} };

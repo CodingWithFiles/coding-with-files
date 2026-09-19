@@ -118,7 +118,11 @@ subtest 'TC-13: {alignment_set_file} only where it belongs' => sub {
     }
     # And the SKILL must hand it to exactly one reviewer.
     my $skill = slurp($IMPL_EXEC);
-    my ($map) = $skill =~ /\*\*MAP \(launch in parallel\)\*\*(.*?)\*\*Classify/s;
+    # Ends at the roster line, which directly follows the MAP bullets and has
+    # stayed put. It used to end at `**Classify`, which Task 277 renamed when
+    # preservation moved ahead of the classify — a step-name terminator makes
+    # this assertion silently locate nothing on the next reordering.
+    my ($map) = $skill =~ /\*\*MAP \(launch in parallel\)\*\*(.*?)\*\*Record the roster/s;
     ok($map, 'MAP region located');
     my @with = $map =~ /^- (\w[\w-]*):.*\{alignment_set_file\}/mg;
     is_deeply(\@with, ['misalignment'],

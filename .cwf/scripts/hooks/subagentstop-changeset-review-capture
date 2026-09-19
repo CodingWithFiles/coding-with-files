@@ -80,14 +80,16 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use Fcntl ();
 use JSON::PP;
-use CWF::SecurityReview qw(classify_message);
+use CWF::SecurityReview qw(classify_message overwrite_licensed);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
                    review_report_path append_diagnostic
                    read_run_marker run_ledger_path read_ledger_entry);
 
-# Diagnostics live OUTSIDE the task scratch leaf, so the run-boundary sweep in
-# security-review-changeset can never eat the record of why a capture failed.
+# Diagnostics live OUTSIDE the task scratch leaf: they are a cross-run record,
+# and the leaf is per-task. (They were put here when the run boundary still
+# deleted reports from the leaf — Task 277 removed that, but a cross-run log
+# still does not belong in a per-task directory.)
 #
 # Two destinations, walked at each append, first that takes the line wins:
 #   1. <root>/.cwf/changeset-review-capture.log — the firing repo is a CwF project.
@@ -126,6 +128,28 @@ sub diag {
     append_diagnostic("$base/changeset-review-capture.log", "[$where] $msg");
 }
 
+# Something the session should SEE, not only the log (Task 277, FR6). The log is
+# the record; STDERR is the only channel that reaches the session in the same
+# turn, and a capture that silently did not happen is indistinguishable from a
+# quiet one until someone thinks to read the log.
+#
+# STDERR, never STDOUT: stdout is this hook's block-decision JSON channel and a
+# warning there corrupts the decision.
+#
+# TWO CLASSES, both loud, and deliberately not the ordinary refusals:
+#   1. the hook wanted to write and could not (six paths);
+#   2. the hook DESTROYED something — the cross-round overwrite below. That is
+#      the only branch here that removes a previous round's report, and it must
+#      not be the one branch nobody sees in the turn it happens.
+# The ordinary monotonic and foreign-run refusals stay on `diag` alone: those
+# are the mechanism working, and they lose nothing.
+sub warn_nonwrite {
+    my ($msg) = @_;
+    diag($msg);
+    print STDERR "[CWF] WARNING: subagentstop-changeset-review-capture: $msg\n";
+    return;
+}
+
 # The family the BLOCK applies to. Capture runs for both; only the changeset
 # family is asked to re-emit an acknowledgement (Task 243).
 #
@@ -139,8 +163,8 @@ sub diag {
 # enters the parent's context through the Read instead of through the result.
 #
 # The plan family still gets everything else this task builds: its reports are
-# captured, swept at the run boundary, and reconciled from disk, which is what
-# closes plan-review's fail-open "skip any that failed".
+# captured, dated against the run boundary, and reconciled from disk, which is
+# what closes plan-review's fail-open "skip any that failed".
 my $BLOCK_FAMILY = 'changeset';
 
 # The per-family marker table and its reader moved to CWF::Common (Task 273),
@@ -243,26 +267,32 @@ sub belongs_to_run {
 }
 
 # Read $target for the monotonic comparison. Returns:
-#   (1, $text)  the file exists and was read
-#   (0, undef)  the file is definitely absent (ENOENT)
-#   (-1, $why)  the file could not be read for any other reason
+#   (1, $text, $mtime)  the file exists and was read ($mtime undef if unknowable)
+#   (0, undef)          the file is definitely absent (ENOENT)
+#   (-1, $why)          the file could not be read for any other reason
 #
 # The three-way return matters. "Absent" is the only state that licenses a
 # write, so "could not tell" must NOT collapse into it — a symlinked target
 # (ELOOP under O_NOFOLLOW) and an unreadable one would otherwise both read as
 # absent and license an overwrite, which is precisely the destruction the
 # monotonic rule exists to prevent.
+#
+# The mtime comes from an fstat on the descriptor already open, never from a
+# second `stat $target`: a path lookup follows symlinks and would re-create the
+# check-then-use pair the O_NOFOLLOW open exists to remove.
 sub read_existing {
     my ($target) = @_;
     if (sysopen(my $fh, $target, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
         binmode($fh, ':encoding(UTF-8)') or do { close $fh; return (-1, 'no utf8 layer') };
+        my @st = stat $fh;
+        my $mtime = @st ? $st[9] : undef;     # undef => undeterminable, NOT stale
         # Slurp mode returns '' (not undef) for a zero-byte file, so an empty
         # report classifies `error` and stays UPGRADEABLE rather than jamming
         # this reviewer's slot for the run. Verified, not assumed.
         my $text = do { local $/; <$fh> };
         close $fh;
         return (-1, 'unreadable') unless defined $text;   # e.g. target is a directory
-        return (1, $text);
+        return (1, $text, $mtime);
     }
     return (0, undef) if $!{ENOENT};
     return (-1, "$!");                                    # ELOOP for a symlink, EACCES, …
@@ -294,7 +324,7 @@ sub capture_report {
     # the only question anyone brings to it.
     my ($info, $merr) = read_run_marker($family);
     unless ($info) {
-        diag(
+        warn_nonwrite(
             "capture skipped: $family run marker unusable ($merr) for $reviewer");
         return undef;
     }
@@ -306,13 +336,13 @@ sub capture_report {
     # symlink-attack guard on a freshly-formed path.
     my ($scratch, $serr) = scratch_dir($task);
     unless (defined $scratch) {
-        diag("capture skipped: scratch unavailable ($serr) for $reviewer task $task");
+        warn_nonwrite("capture skipped: scratch unavailable ($serr) for $reviewer task $task");
         return undef;
     }
 
     my $target = review_report_path($scratch, $reviewer, $phase);
     unless (defined $target) {
-        diag("capture skipped: no path formed for $reviewer phase $phase");
+        warn_nonwrite("capture skipped: no path formed for $reviewer phase $phase");
         return undef;
     }
 
@@ -320,16 +350,34 @@ sub capture_report {
     # $target is already validated above; this asserts the composed result
     # rather than trusting that composition preserved it.
     if ($target =~ /[\r\n]/) {
-        diag("capture skipped: target path contains a newline for $reviewer");
+        warn_nonwrite("capture skipped: target path contains a newline for $reviewer");
         return undef;
     }
 
     # --- The monotonic gate ---------------------------------------------
-    my ($state, $existing) = read_existing($target);
+    my ($state, $existing, $mtime) = read_existing($target);
     if ($state == -1) {
-        diag(
+        warn_nonwrite(
             "capture refused: cannot read existing $target ($existing) for $reviewer — refusing to overwrite");
         return undef;
+    }
+    # A report left from a PREVIOUS run is not a peer of this one: the run
+    # boundary no longer deletes it (Task 277), so without this it would jam
+    # this reviewer's slot for the whole round under the monotonic rule below.
+    # It has already been preserved, or it never will be.
+    #
+    # STRICTLY OLDER, and deliberately not classify_dir's `<=`. Here a "stale"
+    # verdict LICENSES A DESTRUCTIVE OVERWRITE, so erring towards stale destroys
+    # a real report — and the message that would replace it is routinely the
+    # reviewer's post-hand-back acknowledgement, which is the loss this whole
+    # task exists to prevent. A wrong "current" costs nothing: the monotonic
+    # rule still admits a genuine verdict-bearing upgrade. An undeterminable
+    # mtime therefore falls through to the monotonic rule, not to stale.
+    if ($state == 1 && overwrite_licensed($mtime, $info->{epoch})) {
+        warn_nonwrite(
+            "capture: $target predates this review run — OVERWRITING a previous "
+          . "round's report for $reviewer");
+        $state = 0;
     }
     if ($state == 1) {
         my $on_disk  = classify_message($existing);
@@ -354,7 +402,7 @@ sub capture_report {
     my $octets = $msg;
     utf8::encode($octets) if utf8::is_utf8($octets);
     unless (eval { atomic_write_text($target, $octets, mode => 0600); 1 }) {
-        diag("capture failed: cannot write $target for $reviewer");
+        warn_nonwrite("capture failed: cannot write $target for $reviewer");
         return undef;
     }
     return ($target, $family);

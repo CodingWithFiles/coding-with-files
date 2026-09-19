@@ -92,6 +92,36 @@ if ($@) {
 system('git', 'add', $wf_file) == 0
     or do { warn "$PROG: git add failed\n"; exit 1 };
 
+# The preserved review record goes in with the phase that produced it (Task 277).
+# review-report-preserve stages the reports it writes, but the Author Response is
+# written into them AFTERWARDS, `destination-exists` blocks a second preserve,
+# and this commit takes the index without `-a` — so without this the committed
+# record systematically carries pre-response bytes. Observed on Task 277's own
+# phase b, where the checkpoint committed the reports as captured and the
+# responses never reached git at all.
+#
+# `-u`, NOT a plain `git add <dir>`. The reports were already staged, path by
+# path, by review-report-preserve after its own length, containment and index
+# checks; all that is wanted here is the later modification to those same paths.
+# `-u` restricts to paths already known to the index, so a stray file dropped
+# under these directories is not swept into a commit unreviewed — and these two
+# prefixes are in the changeset excludes, so anything that landed there would
+# never be shown to a reviewer again.
+#
+# Directory-scoped: a task with no preserved round has neither directory, and a
+# phase must not fail to close over a review record that does not exist. `git
+# add` on an absent path is an error, so each is tested first — which means a
+# failure past that point is a real one, and fails the commit like the wf file's
+# own `git add` above. Carrying on would silently reinstate the defect this
+# block exists to fix, in the commit that closes the phase.
+for my $reviews (qw(plan-reviews changeset-reviews)) {
+    my $path = "$task->{full_path}/$reviews";
+    next unless -d $path;
+    next if system('git', 'add', '-u', '--', $path) == 0;
+    warn "$PROG: git add -u $reviews failed (git exit " . ($? >> 8) . ")\n";
+    exit 1;
+}
+
 # The stem, derived ONCE. It is what the commit subject renders and what
 # next_wf_file indexes the phase set with, and those had been two separate
 # hand-written derivations of the same thing.

@@ -71,7 +71,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
      - Record the halt: `.cwf/scripts/command-helpers/cwf-record-code-review-disposition --halt --file=<wf-file> --window='<record>' --from-changeset=<abs .out path>`. **Write the flags in that order.** The allowlist grants this helper only its `--halt` route, by literal text prefix, so a different order costs you a permission prompt (never a wrong result — `GetOptions` does not care). The discharging routes are meant to prompt. Here, `<record>` is `<record>` is everything after `# breach ` on that line of the primary `.out`'s context block, **copied verbatim and never re-derived**. `--from-changeset` names that same `.out` — the absolute path from the confirmation line you parsed a moment ago — and makes the helper check your transcription against it. **Always pass it**; you always have the path, because you cannot have reached this branch without it. If there is no `# breach ` line, run the same command with **both** `--window` and `--from-changeset` omitted — never invent or re-derive one, and never skip the halt.
      - **If the halt command fails, read WHICH failure it is — the two are opposite.** The bar not being recorded is the fail-open this whole branch exists to prevent, so the one thing you may never do is carry on with no record.
        - **The cross-check refused** (`--window does not match the \`# breach \` record`): your transcription is wrong. Re-copy the `# breach ` line verbatim and retry. Do not drop `--from-changeset` to make this one pass — it is telling the truth.
-       - **The cross-check could not run** (artefact swept, unreadable, truncated, not a changeset, or no `# breach ` record in it): re-run **without** `--from-changeset` so the bar lands, then report the discrepancy to the owner. A halt that is recorded but unverified beats no halt at all.
+       - **The cross-check could not run** (artefact removed, unreadable, truncated, not a changeset, or no `# breach ` record in it): re-run **without** `--from-changeset` so the bar lands, then report the discrepancy to the owner. A halt that is recorded but unverified beats no halt at all.
        - **The write itself failed** (exit 2, or any refusal naming the wf file): **STOP** and report the exit code and message. There is nothing to retry around.
      - Then **STOP** and put the four routes (review / waive / defer / discuss) to the owner. Record **no** review sections: no reviewer ran, so there is no verdict to record, and writing `no findings` into any of them would state that something was reviewed. The `(Halted)` record is the phase's review evidence until a route is taken, and the closure gate reads it as such.
      - Author no `## Changeset Review — Code (…)` markdown yourself. The bar may not be skipped, rationalised away, or discharged by self-assessment — see § "The over-cap halt" for the routes, the resume rule and the gotchas.
@@ -100,7 +100,19 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 
 **Never format that line yourself**, and **never re-run it after the classify** — the roster is what was *launched*, not what came back. Both prohibitions and the reasoning behind them are in [The **Reviewers launched** roster](../../../.cwf/docs/skills/security-review.md#the-reviewers-launched-roster).
 
-**Classify + record**: each reviewer's report is written to `<scratch>/<reviewer>-review-output-testing-exec.out` by `.cwf/scripts/hooks/subagentstop-changeset-review-capture` (SubagentStop), whichever way the Agent call returned. You run **no** write command; you run exactly one classify command.
+**Step 8a — Preserve the reports. FIRST, before the classify.** Each reviewer's report is written to `<scratch>/<reviewer>-review-output-testing-exec.out` by `.cwf/scripts/hooks/subagentstop-changeset-review-capture` (SubagentStop), whichever way the Agent call returned. Scratch is outside git: until this runs, the round exists only under `/tmp`, where nothing commits it and a reaper may remove it.
+
+```
+.cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=testing-exec --expect=<r1,r2,...>
+```
+
+`--expect` is the launched roster — the same value you will give the classify. It prints one line per lens and a summary naming the run key. **Keep that stdout**: the `Report:` paths you record below come from it, never from a path you compose yourself — the run-key segment carries an epoch only the marker holds, so a hand-composed one names a directory that does not exist.
+
+**Why before the classify and not after.** This helper reads its own marker and does its own dating, so it takes nothing from the classify and succeeds in cases the classify refuses — including an expired marker, where the classify aborts the round outright. Ordered after it, a refusal would leave a complete round of reports sitting unpreserved in scratch, and the instructed recovery (re-run) would then overwrite them. Ordered here, the round is durable whatever happens next.
+
+The gotchas, the exit codes and the closed cause vocabulary are in [Preserving the reports](../../../.cwf/docs/skills/security-review.md#preserving-the-reports) — read that section, not a copy of it here.
+
+**Step 8b — Classify + record**: you run **no** write command; you run exactly one classify command.
 
 Most reviewers will return a single acknowledgement line naming that path — the hook asks them for one once their report is safely on disk, which is why the full report no longer floods this context. **That line is a courtesy, not a verdict.** It carries no disposition, and you must not read one into it. A reviewer that ignores the instruction and returns its full report instead is *not* a failure — it degrades to the old behaviour and changes nothing below.
 
@@ -148,11 +160,11 @@ A `findings` token is a pointer to where the reasoning is, **not** an instructio
 
 Each section is recorded **independently**: one reviewer's `error` never suppresses another's.
 
-**A non-zero exit stops the line**: exit 1 is a usage error (bad or absent `--expect`), not "no reports found". Fix the invocation and re-run; never proceed as though the reviewers were clean.
+**A non-zero exit stops the line**, and it is never "no reports found": exit 1 is either a usage error (bad or absent `--expect`) or, since Task 277, a round the helper could not date against its run marker — nothing is printed and the `[CWF] ERROR:` names which. Fix the named cause and re-run; never proceed as though the reviewers were clean.
 
 **A third line shape: `changeset-context: present | absent | unreadable`.** It is **not** a reviewer, maps to no review section, and must never be recorded as one — it reports whether the changeset carried its own disclosure block. Act on it per `.cwf/docs/skills/security-review.md` § "When the block is absent": `absent` means the reviewers saw a changeset with no record of what it left out, so obtain that another way or record it as unobtained — never read it as a clean review.
 
-**A fourth line shape: `run-attribution: ok | unavailable (<reason>) | ledger-unavailable`.** Also **not** a reviewer and mapping to no review section, and emitted on every reconcile. It reports whether the reports on disk could be dated against the run that was supposed to produce them (`.cwf/docs/skills/security-review.md` § "Run attribution"). Two consequences for the lines above it: a report **older than the run** is not classified at all — it appears as `missing:`, because that reviewer produced nothing this round; and `unavailable (<reason>)` never discards a round — every verdict still stands, you simply record that their age was not checked. `ledger-absent` and `ledger-unavailable` are narrower and worth surfacing to the user: the marker was fine but no reviewer has a launch record. They are separate tokens because they call for different responses — `ledger-absent` means the `SubagentStart` hook is not registered (a deployment step: run `cwf-claude-settings-merge`), `ledger-unavailable` means it ran and correlated nothing (a regression to investigate). In both, the stale-report refusal is silently off.
+**A fourth line shape: `run-attribution: ok | ledger-absent | ledger-unavailable`.** Also **not** a reviewer and mapping to no review section, and emitted on every reconcile. It reports whether the reports on disk could be dated against the run that was supposed to produce them (`.cwf/docs/skills/security-review.md` § "Run attribution"). Two consequences for the lines above it: a report **not newer than the run** is not classified at all — it appears as `missing:`, because that reviewer produced nothing this round; and a round that cannot be dated **at all** is refused rather than reported (Task 277) — nothing is printed, the `[CWF] ERROR:` names the reason, and the exit is 1, because with the run boundary no longer deleting the previous round's reports the dating is the only thing separating them from this round's. `ledger-absent` and `ledger-unavailable` are narrower and worth surfacing to the user: the marker was fine but no reviewer has a launch record. They are separate tokens because they call for different responses — `ledger-absent` means the `SubagentStart` hook is not registered (a deployment step: run `cwf-claude-settings-merge`), `ledger-unavailable` means it ran and correlated nothing (a regression to investigate). In both, the stale-report refusal is silently off.
 
 **Catch-all — a launched reviewer in neither list is `error`.** The three rules above cover the three line shapes the helper emits. A reviewer you launched that appears in *neither* — no `<reviewer>:` line and no `missing:` line — has no disposition at all, which can happen if stdout was truncated or its name was left out of `--expect`. Record it `**State**: error`, never `no findings`. Absence of evidence is never evidence of a clean review.
 
@@ -161,16 +173,6 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 Do NOT block on `findings` from either reviewer. Surface them; the user decides whether to fix-and-re-run or accept-and-record before Step 9.
 
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — both reviewers `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
-
-**Step 8b (Preserve the reports)**: The scratch reports are swept at the next run boundary, so the `Report:` pointers you just recorded name files that will not exist by the next phase. Run this once, after the classify, with `--expect` naming **exactly the reviewers you launched** — the same value you gave the classify:
-
-```
-.cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=testing-exec --expect=<r1,r2,...>
-```
-
-It prints one line per lens and a summary naming the run key. Take the recorded `Report:` paths from **its stdout**, not from a path you compose yourself: the run-key segment comes from the marker, and a hand-composed one names a directory that does not exist.
-
-The gotchas, the exit codes and the closed cause vocabulary are in [Preserving the reports](../../../.cwf/docs/skills/security-review.md#preserving-the-reports) — read that section, not a copy of it here.
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`
 

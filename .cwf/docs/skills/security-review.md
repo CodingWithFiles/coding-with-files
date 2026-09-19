@@ -372,7 +372,7 @@ Like it, `run-attribution:` is **not a reviewer** and maps to no review section.
 | Value | Meaning | What to do |
 |---|---|---|
 | `ok` | Every report was dated against this run's marker, and at least one reviewer has a launch record. | Nothing. |
-| `unavailable (<reason>)` | The reports could not be dated. `<reason>` is one of `unmapped-phase`, `dir-not-task-scoped`, `task-mismatch`, `phase-mismatch`, or `marker-<absent\|legacy\|expired\|malformed\|unreadable\|symlink_parent>`. | The verdicts above still stand — record them. Note that their age was not checked. |
+| *(the reports could not be dated at all)* | **Not a line — a refusal** (Task 277). The helper prints nothing, writes `[CWF] ERROR:` naming the reason (`unmapped-phase`, `dir-not-task-scoped`, `task-mismatch`, `phase-mismatch`, or `marker-<absent\|legacy\|expired\|malformed\|unreadable\|symlink_parent>`) and exits 1. | Fix the named cause and re-run the reconcile. Never read the empty stdout as "no reports". |
 | `ledger-absent` | No launch ledger exists at all — the `SubagentStart` hook never ran. Almost always: it is not registered in `.claude/settings.json`. | A **deployment** state. Record the verdicts, and tell the owner to run `cwf-claude-settings-merge`. |
 | `ledger-unavailable` | The ledger exists but holds nothing for this run — the hook ran and recorded nothing usable (`agent_id` correlation lapsing in a newer build, or a drifted matcher). | A **correlation** state. Record the verdicts, and treat it as a regression to investigate, not a quiet round. |
 
@@ -383,13 +383,20 @@ responses. In both, the straggler refusal is silently off.
 
 Two things this changes about reading the reviewer lines:
 
-- **A report older than the run epoch is not classified at all.** It gets a
-  `missing:` line instead, because that reviewer produced nothing *this* round.
-  Classifying it would report a previous round's verdict as current.
-- **Attribution being unavailable never discards a round.** Every verdict prints
-  exactly as it would have; the caller simply learns that the dating could not be
-  done. The one wrong response is to read `unavailable` as a reason to re-run and
-  overwrite real reports.
+- **A report not strictly newer than the run epoch is not classified at all.** It
+  gets a `missing:` line instead, because that reviewer produced nothing *this*
+  round. Classifying it would report a previous round's verdict as current.
+- **An undatable round refuses rather than reporting** (Task 277). This reversed
+  the earlier disposition, and the reason it could be earlier is that the run
+  boundary used to delete the previous round's reports: anything still on disk
+  had to be this round's, so printing it undated was safe. The boundary deletes
+  nothing now — it was destroying real reviewer output in the window before the
+  new reports landed — so the dating is the only separation left, and an undated
+  report is indistinguishable from a previous round's verdict presented as
+  current. The cost is availability: a round whose marker aged out is re-run
+  rather than reported. `ledger-absent` and `ledger-unavailable` are NOT this
+  case — they still have an epoch, so their reports are dated and their verdicts
+  print.
 
 `ledger-unavailable` is the standing guard for the two undocumented facts this
 rests on — that `agent_id` is the same value in a subagent's `SubagentStart` and
@@ -439,7 +446,7 @@ So the automatic write is gone. On exit 2 the SKILL records a provisional halt a
 
 **`<record>` is copied verbatim** from the `# breach ` line of the primary `.out`'s context block — everything after `# breach `, unaltered. Never re-derive it: re-deriving is a second implementation of the cap arithmetic the helper has already performed, and the two are then one edit away from disagreeing. There is exactly one source for the **window**. The `# cap` record in the same block also names `production` and `cap`, but it is not a window and `--window` refuses it — copy the `# breach ` line only.
 
-**`--from-changeset` names that same `.out`, and is how the copy gets checked.** The grammar cannot tell a faithful transcription from a mistyped one — a wrong sha is still 40 hex, a dropped digit is still `\d+` — and past this point the digest seals the value as a machine fact that the retrospective prints and [On resume](#on-resume) compares. The helper reads the `# breach ` record itself and refuses when the two disagree. It **cross-checks rather than sources**: `--window` stays required, so the record is readable without the artefact, which matters because the `.out` is swept at the next run boundary and a halt re-recorded after that must still be recordable. The exec SKILLs pass it unconditionally — they always hold the path, having just parsed it from the helper's confirmation line.
+**`--from-changeset` names that same `.out`, and is how the copy gets checked.** The grammar cannot tell a faithful transcription from a mistyped one — a wrong sha is still 40 hex, a dropped digit is still `\d+` — and past this point the digest seals the value as a machine fact that the retrospective prints and [On resume](#on-resume) compares. The helper reads the `# breach ` record itself and refuses when the two disagree. It **cross-checks rather than sources**: `--window` stays required, so the record is readable without the artefact, which matters because the `.out` is regenerated on the next run and a halt re-recorded after that must still be recordable. The exec SKILLs pass it unconditionally — they always hold the path, having just parsed it from the helper's confirmation line.
 
 The helper also reconciles the window's own `phase` field against `--file`'s phase letter and refuses a mismatch. There is **one** authority for that letter — the basename, which also fixes the digest identity — and a `--phase` flag that duplicated it was removed: it was required, validated and then never read, so all it reconciled was itself.
 
@@ -677,6 +684,11 @@ that does not exist. The hook is otherwise fail-open — every failure
 appends a diagnostics line and still exits 0, because trapping a subagent
 is worse than losing a report.
 
+**Preservation comes first.** This section is ordered as reference, not as the
+procedure: [Preserving the reports](#preserving-the-reports) runs at the *start*
+of REDUCE, before the reconcile below, and the reason is given there. A reader
+arriving here first should run that one first.
+
 **Reconcile — `--dir` discovery mode, mandatory on every run.** Under this
 design the parent normally receives an acknowledgement rather than a
 report, so a check that ran only "when the full report arrives" would
@@ -765,10 +777,24 @@ allowlist violation) is likewise recorded as `error`.
 
 ## Preserving the reports
 
-The reports the reconcile just classified live in the scratch directory, which is
-swept at the next run boundary — so the `Report:` pointers recorded in the wf file
-name files that will not exist by the next phase. One invocation fixes that, after
-the classify:
+The reports live in the scratch directory, outside git, where nothing commits them
+and a reaper may remove them — so the `Report:` pointers recorded in the wf file
+would name files that outlive nothing.
+
+**Run this FIRST — at the start of REDUCE, before the classify and before reading
+a single report.** Everything after it is synthesis, and synthesis is where a
+session gets compacted, distracted or re-run; until this has run, the round exists
+only under `/tmp`.
+
+**Why before the classify.** This helper reads its own marker `ttl => 'exempt'`
+and passes the epoch into `classify_dir` itself, so it takes nothing from the
+classify and succeeds in exactly the cases the classify refuses — an expired
+marker above all, where the classify aborts the round outright. Ordered after it,
+a refusal would leave a complete round of reports unpreserved in scratch, and the
+instructed recovery (fix the cause and re-run) would then overwrite them at the
+new run boundary. Ordered first, the round is durable whatever happens next.
+
+One invocation:
 
 ```
 .cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=<wf_step> --expect=<r1,r2,...>

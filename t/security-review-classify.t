@@ -39,6 +39,69 @@ sub writef {
     close $fh;
 }
 
+# A discovery-mode fixture that is a REAL round (Task 277).
+#
+# These cases used a bare tempdir with no run marker anywhere. That was fine
+# while an unresolvable attribution was merely reported; since Task 277 a
+# discovery run that cannot date its reports refuses instead, so a fixture with
+# no marker is no longer a fixture of anything the helper is asked to do.
+#
+# ONE fixture builder for the whole file. `mk_round` returns ($repo, $leaf,
+# $parent); `mk_leaf` is the discovery-mode shorthand that also points the
+# runners at that repo. The attribution cases below had their own near-identical
+# closure until Task 277 gave the classification cases the same need.
+#
+# Sets $CWD_REPO, so `discover` and `run_argv` run the helper from inside the
+# throwaway repo — never this checkout, where a real review round's marker sits
+# while `prove` runs.
+our @SCRATCH_LITTER;
+our $CWD_REPO;
+sub mk_round {
+    my (%o) = @_;
+    require File::Path;
+    require CWF::Common;
+    my $repo = tempdir(CLEANUP => 1);
+    system('git', 'init', '-q', $repo) == 0 or die 'git init';
+    # Ask git for the root rather than using $repo: where the tempdir is reached
+    # through a symlink, git reports the resolved form, and that is the form the
+    # helper's own derivation will produce.
+    my $root = `cd '$repo' && git rev-parse --show-toplevel 2>/dev/null`;
+    chomp $root;
+    # CHECKED, not assumed. $parent is pushed to a list that is remove_tree'd at
+    # the end of this file, so an empty $root would aim a recursive delete at
+    # "$SCRATCH_BASE/cwf". Task 272 was a test destroying five real reports.
+    die "rev-parse gave no root for $repo\n" unless length $root;
+    # The one Perl implementation of this derivation (tmp-paths.md), never a
+    # hand-rolled copy of it.
+    my ($parent, $perr) = CWF::Common::scratch_parent($root);
+    die "scratch_parent: $perr\n" unless defined $parent;
+    my $leaf = "$parent/task-" . ($o{dir_task} // '273');
+    File::Path::make_path($leaf);
+    push @SCRATCH_LITTER, $parent;
+    if (exists $o{marker}) {
+        open my $fh, '>', "$parent/changeset-review-run" or die $!;
+        print {$fh} $o{marker};
+        close $fh;
+    }
+    if ($o{ledger}) {
+        open my $fh, '>', "$parent/review-run-ledger" or die $!;
+        print {$fh} $o{ledger};
+        close $fh;
+    }
+    $CWD_REPO = $repo;
+    return ($repo, $leaf, $parent);
+}
+
+sub mk_leaf {
+    my (%o) = @_;
+    # 120s back, so every report these cases write afterwards is strictly newer
+    # than the run — the boundary edge is TC-5's subject, not incidental here.
+    my $phase = $o{phase} // 'implementation-exec';
+    my $run   = sprintf('%d-1-abcdef01', time - 120);
+    my (undef, $leaf) = mk_round(marker => "task=273\nphase=$phase\nrun=$run\n");
+    return $leaf;
+}
+
 # Run the classifier in discovery mode. Returns ($stdout, $stderr, $exit).
 #
 # $expect (Task 239) is the --expect roster. It is REQUIRED by the helper, so
@@ -67,7 +130,8 @@ sub discover {
     }
     my ($efh, $epath) = tempfile(UNLINK => 1);
     close $efh;
-    my $out = `'$HELPER' --dir '$dir' --phase '$phase' --expect '$expect' 2>'$epath'`;
+    my $cd = defined $CWD_REPO ? "cd '$CWD_REPO' && " : '';
+    my $out = `$cd'$HELPER' --dir '$dir' --phase '$phase' --expect '$expect' 2>'$epath'`;
     my $exit = $? >> 8;
     open my $e, '<', $epath or die "read stderr: $!";
     my $err = do { local $/; <$e> };
@@ -199,7 +263,7 @@ sub block {
 
 # ----- TC-D1: happy path — mixed states, lexical order ---------------------
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     writef("$dir/best-practice-review-output-implementation-exec.out", block('findings'));
     writef("$dir/security-review-output-implementation-exec.out",      block('no findings'));
     writef("$dir/improvements-review-output-implementation-exec.out",  "prose only, no block\n");
@@ -212,7 +276,7 @@ sub block {
 
 # ----- TC-D2: phase scoping — testing-exec and -changeset- excluded --------
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     writef("$dir/best-practice-review-output-implementation-exec.out", block('findings'));
     writef("$dir/security-review-output-implementation-exec.out",      block('no findings'));
     writef("$dir/improvements-review-output-implementation-exec.out",  "prose only\n");
@@ -235,7 +299,7 @@ sub block {
 # than printing nothing. Silence is exactly what this task removed, so the
 # assertion is on the absence of CLASSIFICATION lines, not on empty output.
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     writef("$dir/unrelated.txt", "noise\n");
     my ($out, $err, $exit) = discover($dir, 'implementation-exec');
     is(scalar(grep { !/^missing: / && /\S/ } split /\n/, $out), 0,
@@ -256,7 +320,7 @@ sub block {
 # before. The symlink here points at a `findings` report; the assertion is that
 # the token is `error` and NOT `findings`, i.e. the link was never followed.
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
     writef("$dir/target.txt", block('findings'));
     my $sym = "$dir/improvements-review-output-implementation-exec.out";
@@ -272,6 +336,12 @@ sub block {
                'TC-D4: the symlink referent was NOT read');
         like($out, qr/^robustness: error$/m,
              'TC-D4: matching subdir classifies error, not silently skipped');
+        # Task 277 moved the dating inside this branch, so the `found`
+        # bookkeeping moved with it. A read failure must still COUNT as found:
+        # something is sitting at the report path, and reporting it as "this
+        # reviewer never wrote a report" is the Task 243 D9 regression.
+        unlike($out, qr/^missing: (?:improvements|robustness)$/m,
+               'TC-D4: an unreadable report is `error`, never also `missing:`');
     }
 }
 
@@ -282,7 +352,7 @@ sub block {
 # rule the quoted block turned a real verdict into `error`. File mode takes the
 # LAST block — the contract puts the verdict last. stdin mode is unchanged.
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     my $two = "Prose that quotes an example:\n\n"
             . block('error') . "\n...and then the real verdict:\n\n"
             . block('findings');
@@ -298,7 +368,7 @@ sub block {
 
 # ----- TC-D5: per-file open failure -> error line, not dropped -------------
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     my $f = "$dir/security-review-output-implementation-exec.out";
     writef($f, block('no findings'));
     chmod 0, $f;
@@ -315,7 +385,7 @@ sub block {
 
 # ----- TC-D6: argument errors ----------------------------------------------
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     `'$HELPER' --dir '$dir' 2>/dev/null`;
     is($? >> 8, 1, 'TC-D6a: --dir without --phase -> exit 1');
     `'$HELPER' --phase implementation-exec 2>/dev/null`;
@@ -335,6 +405,7 @@ sub run_argv {
     my ($efh, $epath) = tempfile(UNLINK => 1);
     close $efh;
     my $cmd = join ' ', map { "'$_'" } ($HELPER, @args);
+    $cmd = "cd '$CWD_REPO' && $cmd" if defined $CWD_REPO;
     my $out = `$cmd 2>'$epath'`;
     my $exit = $? >> 8;
     open my $e, '<', $epath or die $!;
@@ -345,7 +416,7 @@ sub run_argv {
 
 # ----- TC-12: shortfall is reported ---------------------------------------
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     writef("$dir/security-review-output-implementation-exec.out",     block('no findings'));
     writef("$dir/improvements-review-output-implementation-exec.out", block('findings'));
     writef("$dir/robustness-review-output-implementation-exec.out",   block('no findings'));
@@ -363,7 +434,7 @@ sub run_argv {
 
 # ----- TC-13: --expect is mandatory in discovery mode ---------------------
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
     my ($out, $err, $exit) = run_argv('--dir', $dir, '--phase', 'implementation-exec');
     is($exit, 1, 'TC-13: exit 1 without --expect');
@@ -374,7 +445,7 @@ sub run_argv {
 
 # ----- TC-14: --expect grammar --------------------------------------------
 {
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
 
     my ($o1, $e1, $x1) = run_argv('--dir', $dir, '--phase', 'implementation-exec',
@@ -448,7 +519,7 @@ sub run_argv {
 {
     my $mk = sub {
         my ($body) = @_;
-        my $dir = tempdir(CLEANUP => 1);
+        my $dir = mk_leaf();
         writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
         writef("$dir/security-review-changeset-implementation-exec.out", $body) if defined $body;
         return $dir;
@@ -523,7 +594,7 @@ sub run_argv {
     # preferred, on the premise that over-cap reviewers read it; since Task 275
     # no reviewer runs over the cap and no -docs.out is written. A stale one from
     # a pre-275 run, carrying a block, must not mask a primary that has none.
-    my $dir = tempdir(CLEANUP => 1);
+    my $dir = mk_leaf();
     writef("$dir/security-review-output-implementation-exec.out", block('no findings'));
     writef("$dir/security-review-changeset-implementation-exec.out", $diff);
     writef("$dir/security-review-changeset-implementation-exec-docs.out", "$ctx$diff");
@@ -545,41 +616,25 @@ sub run_argv {
     require Cwd;
     use lib "$FindBin::Bin/../.cwf/lib";
     require CWF::Common;
-    # Named once below; the explicit reference silences the "used only once"
-    # warning without importing anything.
-    our $SCRATCH_BASE_REF = \$CWF::Common::SCRATCH_BASE;
 
-    my @SCRATCH_LITTER;
-    my $mk_round = sub {
-        my (%o) = @_;
-        my $repo = tempdir(CLEANUP => 1);
-        system("cd '$repo' && git init -q 2>/dev/null") == 0 or die 'git init';
-        my $root = `cd '$repo' && git rev-parse --show-toplevel 2>/dev/null`;
-        chomp $root;
-        (my $dashed = $root) =~ s{/}{-}g;
-        my $parent = "$CWF::Common::SCRATCH_BASE/cwf$dashed";
-        my $leaf   = "$parent/task-" . ($o{dir_task} // '273');
-        File::Path::make_path($leaf);
-        push @SCRATCH_LITTER, $parent;
-        if ($o{marker}) {
-            open my $fh, '>', "$parent/changeset-review-run" or die $!;
-            print {$fh} $o{marker};
-            close $fh;
-        }
-        if ($o{ledger}) {
-            open my $fh, '>', "$parent/review-run-ledger" or die $!;
-            print {$fh} $o{ledger};
-            close $fh;
-        }
-        return ($repo, $leaf, $parent);
-    };
+    # The fixture builder and both runners are the file-scoped ones above.
+    # `mk_round` sets $CWD_REPO, which is what `discover` and `run_argv` use to
+    # run the helper from inside the throwaway repo, so a per-case closure that
+    # re-passed $repo would be a third way of saying the same thing.
+    my $mk_round = \&mk_round;
     my $run_in = sub {
         my ($repo, $dir, $phase, $expect) = @_;
-        my $out = `cd '$repo' && '$HELPER' --dir '$dir' --phase '$phase' --expect '$expect' 2>/dev/null`;
-        $out //= '';
-        my $attr;
-        $attr = $1 if $out =~ s/^run-attribution: (.*)\n//m;
+        local $CWD_REPO = $repo;
+        my ($out, undef, undef, $attr) = discover($dir, $phase, $expect);
         return ($out, $attr);
+    };
+    # Same run, but keeping stderr and the exit code. Task 277 made an
+    # unresolvable attribution a refusal, and a refusal is only meaningful if
+    # both halves are asserted: nothing on stdout AND a non-zero exit.
+    my $run_in_full = sub {
+        my ($repo, $dir, $phase, $expect) = @_;
+        local $CWD_REPO = $repo;
+        return run_argv('--dir', $dir, '--phase', $phase, '--expect', $expect);
     };
     my $report = sub {
         my ($leaf, $who, $phase, $mtime) = @_;
@@ -610,60 +665,72 @@ sub run_argv {
                'TC-21: and no verdict is printed for it');
     }
 
-    # ----- TC-23/24: the marker names another task, or another phase -------
+    # ----- TC-5 (Task 277): the equal-mtime edge is STALE -------------------
+    # Fabricated with utime, never waited for: second granularity puts a report
+    # written in the same second as the run boundary exactly here, and a test
+    # that raced the clock would pass for the wrong reason. `<=`, deliberately
+    # opposite to the capture hook's strict `<` — there a wrong "stale" licenses
+    # a destructive overwrite, here it costs a recoverable `missing:` line.
     {
         my ($repo, $leaf) = $mk_round->(
-            marker => "task=999\nphase=implementation-exec\nrun=$RUN\n",
+            marker => "task=273\nphase=implementation-exec\nrun=$RUN\n",
             ledger => "agent_id=a1 run=$RUN\n");
-        $report->($leaf, 'security', 'implementation-exec', $NOW - 3600);
+        $report->($leaf, 'security', 'implementation-exec', $NOW - 60);   # == the run epoch
         my ($out, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
-        is($attr, 'unavailable (task-mismatch)', 'TC-23: another task is its own reason');
-        # The verdicts still print. Attribution being unavailable is not a
-        # reason to discard a round of real reviews.
-        like($out, qr/^security: findings$/m,
-             'TC-23: today\'s verdicts are printed regardless');
-    }
-    {
-        my ($repo, $leaf) = $mk_round->(
-            marker => "task=273\nphase=testing-exec\nrun=$RUN\n",
-            ledger => "agent_id=a1 run=$RUN\n");
-        $report->($leaf, 'security', 'implementation-exec');
-        my (undef, $attr) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
-        is($attr, 'unavailable (phase-mismatch)', 'TC-24: another phase is a DIFFERENT reason');
+        is($attr, 'ok', 'TC-5: attribution is available');
+        like($out, qr/^missing: security$/m,
+             'TC-5: a report with mtime EQUAL to the run epoch is stale');
+        unlike($out, qr/^security: /m, 'TC-5: and no verdict is printed for it');
     }
 
-    # ----- TC-25: an unmapped --phase --------------------------------------
-    {
-        my ($repo, $leaf) = $mk_round->(
-            marker => "task=273\nphase=implementation-exec\nrun=$RUN\n");
-        $report->($leaf, 'security', 'rollout');
-        my (undef, $attr) = $run_in->($repo, $leaf, 'rollout', 'security');
-        is($attr, 'unavailable (unmapped-phase)',
-           'TC-25: a phase no reviewer MAP runs under is diagnosed as such');
-    }
-
-    # ----- TC-26: the marker cannot be read, in four distinguishable ways ---
-    {
-        my ($repo, $leaf) = $mk_round->();                       # no marker
-        my (undef, $a) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
-        is($a, 'unavailable (marker-absent)', 'TC-26a: absent');
-    }
-    {
-        my ($repo, $leaf) = $mk_round->(marker => "task=273\nphase=implementation-exec\n");
-        my (undef, $a) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
-        is($a, 'unavailable (marker-legacy)', 'TC-26b: a pre-Task-273 marker is legacy');
-    }
-    {
-        my ($repo, $leaf) = $mk_round->(marker => "garbage\n");
-        my (undef, $a) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
-        is($a, 'unavailable (marker-malformed)', 'TC-26c: malformed');
-    }
-    {
-        my ($repo, $leaf) = $mk_round->(
-            marker => sprintf("task=273\nphase=implementation-exec\nrun=%d-1-abcdef01\n",
-                              $NOW - CWF::Common::RUN_MARKER_TTL() - 60));
-        my (undef, $a) = $run_in->($repo, $leaf, 'implementation-exec', 'security');
-        is($a, 'unavailable (marker-expired)', 'TC-26d: expired');
+    # ----- TC-23..TC-26: every attribution shortfall now REFUSES (Task 277) --
+    #
+    # These cases asserted the opposite until Task 277: the reason was reported
+    # on a `run-attribution: unavailable (<reason>)` line and the verdicts
+    # printed anyway, on the reasoning that attribution being unavailable is not
+    # a reason to discard a round of real reviews.
+    #
+    # THAT REASONING DEPENDED ON THE SWEEP. While the run boundary deleted the
+    # previous round's reports, anything still on disk had to be this round's,
+    # so printing it undated was safe. The sweep is gone (it was destroying real
+    # reports in the window before the new ones landed), which makes the dating
+    # the ONLY thing separating this round from the last — and an undated report
+    # indistinguishable from a previous round's verdict presented as current.
+    #
+    # So the shortfall is now a refusal: nothing on stdout, a `[CWF] ERROR:`
+    # naming the reason, exit 1. The reason itself is still distinguished — it
+    # is the only actionable part — it has simply moved from a stdout line to
+    # the error. The cost is availability: a round whose marker aged out is
+    # re-run rather than reported. That is the safe direction, and it is a
+    # deliberate reversal of the Task 273 disposition, not an oversight.
+    my @shortfalls = (
+        ['TC-23: another task',        'task-mismatch',
+         { marker => "task=999\nphase=implementation-exec\nrun=$RUN\n",
+           ledger => "agent_id=a1 run=$RUN\n" }, 'implementation-exec'],
+        ['TC-24: another phase',       'phase-mismatch',
+         { marker => "task=273\nphase=testing-exec\nrun=$RUN\n",
+           ledger => "agent_id=a1 run=$RUN\n" }, 'implementation-exec'],
+        ['TC-25: an unmapped phase',   'unmapped-phase',
+         { marker => "task=273\nphase=implementation-exec\nrun=$RUN\n" }, 'rollout'],
+        ['TC-26a: no marker',          'marker-absent',   {}, 'implementation-exec'],
+        ['TC-26b: a legacy marker',    'marker-legacy',
+         { marker => "task=273\nphase=implementation-exec\n" }, 'implementation-exec'],
+        ['TC-26c: a malformed marker', 'marker-malformed',
+         { marker => "garbage\n" }, 'implementation-exec'],
+        ['TC-26d: an expired marker',  'marker-expired',
+         { marker => sprintf("task=273\nphase=implementation-exec\nrun=%d-1-abcdef01\n",
+                             $NOW - CWF::Common::RUN_MARKER_TTL() - 60) },
+         'implementation-exec'],
+    );
+    for my $c (@shortfalls) {
+        my ($name, $reason, $fixture, $phase) = @$c;
+        my ($repo, $leaf) = $mk_round->(%$fixture);
+        $report->($leaf, 'security', $phase);
+        my ($out, $err, $exit) = $run_in_full->($repo, $leaf, $phase, 'security');
+        is($exit, 1, "$name: refuses");
+        is($out, '', "$name: prints nothing — no verdict, and no missing: line either");
+        like($err, qr/\[CWF\] ERROR:.*\Q$reason\E/,
+             "$name: the error names '$reason', so the cause is still actionable");
     }
 
     # ----- TC-27: the two "no launch record" causes are NOT one token ------
@@ -709,10 +776,12 @@ sub run_argv {
         is($attr, 'ok', 'TC-27c: an entry for this run is the ok case');
     }
 
-    # The scratch mirror sits outside the CLEANUP-managed tempdirs (it is
-    # derived from the repo path, not created inside it), so remove it here
-    # rather than leaving per-run litter in the shared scratch base.
-    File::Path::remove_tree($_, { safe => 1 }) for @SCRATCH_LITTER;
 }
+
+# The scratch mirrors sit outside the CLEANUP-managed tempdirs (each is derived
+# from a repo path, not created inside it), so remove them here rather than
+# leaving per-run litter in the shared scratch base. One list for the whole
+# file: every fixture comes from one builder.
+File::Path::remove_tree($_, { safe => 1 }) for @SCRATCH_LITTER;
 
 done_testing();

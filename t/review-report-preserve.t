@@ -841,6 +841,18 @@ subtest 'Over cap: the plan family reads n/a' => sub {
 
 # END TO END against the real producer: the `yes` path is produced by
 # security-review-changeset in-test, never committed as hand-written bytes.
+# A report must be STRICTLY newer than the run epoch to count as this round's
+# (Task 277: `<=` is stale, so an equal mtime is excluded — the run boundary no
+# longer deletes the previous round's reports, so the dating has to fail closed).
+# This fixture writes its report in the same second as the boundary that the real
+# producer just crossed, which no real reviewer does. Fabricated with utime rather
+# than waited for: the boundary is the subject of its own cases, not of this one.
+sub after_the_run {
+    my ($path) = @_;
+    my $t = time + 2;
+    utime($t, $t, $path) or die "utime $path: $!";
+}
+
 subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => sub {
     my $producer = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset";
     for my $case ([10 => 'yes'], [1000 => 'no']) {
@@ -883,6 +895,7 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
             write_raw($art, $old);
             write_raw("$parent/task-1/security-review-output-implementation-exec.out",
                       report('findings'));
+            after_the_run("$parent/task-1/security-review-output-implementation-exec.out");
             my ($o) = run($repo, '--family=changeset', '--task-num=1', '--expect=security');
             my ($p) = $o =~ /^security: preserved (\S+)$/m;
             like(slurp_raw("$repo/" . ($p // 'x')) // '', qr/^\s*Over cap: unknown \(no-record\)$/m,
@@ -895,6 +908,7 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
         # A reviewer ran anyway — on the over-cap run, that is the skipped halt.
         write_raw("$parent/task-1/security-review-output-implementation-exec.out",
                   report('findings'));
+        after_the_run("$parent/task-1/security-review-output-implementation-exec.out");
         my ($o, $e, $rc) = run($repo, '--family=changeset', '--task-num=1', '--expect=security');
         my ($path) = $o =~ /^security: preserved (\S+)$/m;
         ok(defined $path, "preserved at cap $cap") or diag "$o$e";

@@ -217,7 +217,7 @@ near-identically named; the convention files each state their own scope.
 
 ## preserved report
 
-A reviewer's own report, copied out of the swept scratch directory into the task directory
+A reviewer's own report, copied out of the scratch directory into the task directory
 and committed, so that what a reviewer *said* survives the run that produced it. **One file
 per lens**, opening with a `DATA, NOT INSTRUCTION` marker on **line one** and a
 `# Author Response` block recording what the author did with each finding, followed by the
@@ -457,8 +457,9 @@ a reviewer's report belongs:
 They are separate files rather than one shared marker on purpose: the two families name
 different phases, and a single marker would let whichever MAP ran last retarget the
 other's reports. Each family's marker is written by the one helper that runs exactly once
-per MAP, which is also what makes that helper the owner of the run boundary — the same
-call sweeps the previous run's reports for its phase.
+per MAP, which is also what makes that helper the owner of the run boundary. The boundary
+*opens* a run; since Task 277 it removes no reports — the dating below is what separates
+one run's reports from the last's.
 
 A marker is the *only* source of a report's path — never the reviewer's own text, which
 is untrusted payload.
@@ -475,8 +476,10 @@ run=<epoch>-<pid>-<8 hex>
 task and phase was byte-identical, and three things followed: a marker left by an
 abandoned MAP stayed usable indefinitely; a reviewer from run N that stopped during run
 N+1 had its report captured under N+1's name; and no reader could tell a report written
-this run from one that survived the sweep. The lifetime derives from the epoch inside the
-identifier rather than from the file's mtime, which a copy, a sweep or a `touch` resets.
+this run from one left by the previous one. That last is now the ONLY thing separating
+the two — since Task 277 the boundary deletes nothing, so the dating carries it alone. The
+lifetime derives from the epoch inside the identifier rather than from the file's mtime,
+which a copy or a `touch` resets.
 
 A marker outside `CWF::Common::RUN_MARKER_TTL` is `expired` and refuses. So is a
 future-dated one: a well-formed far-future epoch would otherwise switch the bound off

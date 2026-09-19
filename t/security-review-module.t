@@ -14,6 +14,23 @@ use utf8;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+
+# A switchable `stat` failure, installed BEFORE CWF::SecurityReview is compiled.
+# A CORE::GLOBAL override only reaches call sites compiled after it exists, so a
+# `local *CORE::GLOBAL::stat` inside the test body is inert against a module
+# already loaded — it looks like it works and asserts nothing.
+#
+# Off by default and toggled for exactly one call: it is the only way to reach
+# classify_dir's "mtime undeterminable" arm, since there is no portable way to
+# make fstat fail on a descriptor that is already open.
+our $STAT_FAILS = 0;
+BEGIN {
+    *CORE::GLOBAL::stat = sub (;*) {
+        return () if $main::STAT_FAILS;
+        return @_ ? CORE::stat($_[0]) : CORE::stat();
+    };
+}
+
 use CWF::SecurityReview qw(classify_message);
 
 sub block {
@@ -95,14 +112,35 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     is($res->{attribution}, undef,
        'a caller that supplied its own epoch gets no attribution line invented for it');
 
-    # THE AGE DEMOTION. A report older than the run did not come from it — it
-    # survived the sweep, or the marker rotated under it. It must be `missing`,
+    # THE AGE DEMOTION. A report older than the run did not come from it — the
+    # marker rotated under it, or it is a previous round's. It must be `missing`,
     # not classified: classifying it would report a previous round's verdict as
-    # though it were current.
+    # though it were current. Since Task 277 removed the run-boundary sweep this
+    # is the ONLY thing that separates the two.
     my $future = time + 3600;
     my $demoted = classify_dir($d, $P, ['security'], run_epoch => $future, prog => 'test');
     is(scalar @{ $demoted->{states} }, 0, 'a report predating the run is not classified');
     is_deeply($demoted->{missing}, ['security'], 'it is reported missing instead');
+
+    # AN UNDETERMINABLE MTIME IS STALE TOO (Task 277), and this is the one place
+    # that arm is reachable: the capture hook runs as a subprocess, so its
+    # opposite disposition cannot be driven this way. Both are deliberate and
+    # opposite — stale here costs a loud `missing:` line, stale there licenses a
+    # destructive overwrite — so each needs a case, or a later tidy-up unifies
+    # them silently.
+    #
+    # `stat` is overridden rather than a filesystem trick because there is no
+    # portable way to make fstat fail on a descriptor that is already open. The
+    # override itself is installed in a BEGIN at the top of this file — see the
+    # note there for why it cannot be done here.
+    {
+        local $STAT_FAILS = 1;
+        my $blind = classify_dir($d, $P, ['security'], run_epoch => 1, prog => 'test');
+        is(scalar @{ $blind->{states} }, 0,
+           'a report whose fstat fails is not classified — fail closed, not open');
+        is_deeply($blind->{missing}, ['security'],
+                  'and it is reported missing, never silently dropped');
+    }
 
     # An unreadable directory is a STATE, not an exception: it is the one input
     # where nothing at all could be read, so it is where silence is most
@@ -110,6 +148,39 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     my $gone = classify_dir("$d/nope", $P, ['security'], run_epoch => 1, prog => 'test');
     ok($gone->{unreadable_dir}, 'an unreadable dir is flagged');
     is_deeply($gone->{missing}, ['security'], 'and every expected reviewer is missing');
+}
+
+# ---------------------------------------------------------------------------
+# overwrite_licensed — the OTHER staleness predicate, and the opposite direction
+#
+# It lives in this module rather than in the capture hook precisely so it can be
+# asserted: inside the hook the undeterminable-mtime arm is only reachable by
+# making a subprocess's fstat fail, so the branch that licenses DESTROYING a
+# real reviewer's report had no case that fails when it is inverted.
+#
+# Every row states the direction it protects. A change that unified this with
+# classify_dir's `<=` would turn "age unknown" into "overwrite permitted", and
+# these are what go red.
+# ---------------------------------------------------------------------------
+{
+    use CWF::SecurityReview qw(overwrite_licensed);
+
+    ok( overwrite_licensed(100, 200), 'strictly older than the run: licensed');
+    ok(!overwrite_licensed(200, 200),
+       'EQUAL to the run epoch: NOT licensed — this round\'s report, and the '
+     . 'message that would replace it is routinely a post-hand-back acknowledgement');
+    ok(!overwrite_licensed(300, 200), 'newer than the run: not licensed');
+    ok(!overwrite_licensed(undef, 200),
+       'UNDETERMINABLE mtime: NOT licensed — absence of evidence never licenses '
+     . 'a destructive write. This is the arm the hook cannot reach in-process');
+    ok(!overwrite_licensed(100, undef), 'no run epoch: not licensed');
+    ok(!overwrite_licensed(undef, undef), 'neither: not licensed');
+
+    # The asymmetry, asserted rather than only commented: the same inputs get
+    # opposite answers from the two sites, on purpose.
+    ok(!overwrite_licensed(200, 200),
+       'the equal-mtime case is NOT stale here, while classify_dir treats it AS '
+     . 'stale (`<=`) — one loud missing: line there, one destroyed report here');
 }
 
 done_testing();

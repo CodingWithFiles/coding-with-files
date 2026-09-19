@@ -413,23 +413,43 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
         return $t;
     };
 
-    # -- the sweep is scoped to this phase, and to reports only ---------------
+    # -- TC-1/TC-2 (Task 277, FR1): the boundary PRESERVES reports ------------
+    # This was the sweep test. The sweep is gone (Task 277) — the account is in
+    # begin_review_run's own header, above. `extra_sweep` still removes what it
+    # names; that is not a report.
     {
         my ($base, $parent, $leaf) = $setup->();
         local $CWF::Common::SCRATCH_BASE = $base;
-        $spit->("$leaf/security-review-output-implementation-exec.out", "stale\n");
+        $spit->("$leaf/security-review-output-implementation-exec.out", "round one\n");
         $spit->("$leaf/security-review-output-testing-exec.out",        "other phase\n");
         $spit->("$leaf/security-review-changeset-implementation-exec.out", "the diff\n");
+        $spit->("$leaf/security-review-changeset-implementation-exec-docs.out", "docs\n");
         my ($run, $err) = begin_review_run(
             family => 'changeset', task => '273',
-            phase => 'implementation-exec', scratch => $leaf);
+            phase => 'implementation-exec', scratch => $leaf,
+            extra_sweep => ['security-review-changeset-implementation-exec-docs.out']);
         ok(defined $run, 'boundary succeeded') or diag($err);
-        ok(!-e "$leaf/security-review-output-implementation-exec.out",
-           'this phase\'s stale report is swept');
+        is($slurp->("$leaf/security-review-output-implementation-exec.out"), "round one\n",
+           'TC-2: the previous round\'s report survives the changeset boundary');
         ok(-e "$leaf/security-review-output-testing-exec.out",
            'the OTHER phase\'s report is untouched');
         ok(-e "$leaf/security-review-changeset-implementation-exec.out",
            'the changeset artefact itself is not a report and is untouched');
+        ok(!-e "$leaf/security-review-changeset-implementation-exec-docs.out",
+           'extra_sweep entries are still removed');
+    }
+    {
+        # TC-1, the plan family — a separate caller of the same sub, so one
+        # family passing is not evidence for the other.
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        $spit->("$leaf/security-review-output-design.out", "plan round one\n");
+        my ($run, $err) = begin_review_run(
+            family => 'plan', task => '273',
+            phase => 'design', scratch => $leaf);
+        ok(defined $run, 'plan boundary succeeded') or diag($err);
+        is($slurp->("$leaf/security-review-output-design.out"), "plan round one\n",
+           'TC-1: the previous round\'s report survives the plan boundary');
     }
 
     # -- `rev` is recorded when supplied, and absent is not an error (Task 274)

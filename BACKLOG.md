@@ -5740,29 +5740,6 @@ CwF treats a doc that BINDS AGENT BEHAVIOUR as in effect a script, and requires 
 
 Task 253 shipped the agent-scope bound with NO exemption path, so under activation enforce EVERY subagent is bounded — general-purpose, Explore and Plan included, all of which compose ad-hoc commands and will be denied against a reviewer-shaped allowlist. That is the release headline consequence, and THIS ENTRY IS ITS REMEDY. Owner ruling: match rules against an agent slug directory, ~/.cwf/tool-check/{slug}/ and <root>/.cwf/tool-check/{slug}/. The slug directory subsumes exemption — an agent with no rules for its slug has nothing to match, and that IS the exemption — which is why no one-off exempt-agents key was built. What the successor inherits and should not re-derive: trusted_layers (.cwf/lib/CWF/ToolCheck.pm) is a fixed project-local/user-global slice, so no synthetic provenance is readable through it; a bare agent token is repo-authored and clone-travelling, so a forged match is a real threat on this axis; and replace-versus-union plus the failed-layer direction were reasoned through in Task 253 d-implementation-plan.md Step 5, retained there as the starting analysis.
 
-## Task: security-review-changeset destroys the current phase reviewer .out files when re-run
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 253 (g-testing-exec, observed)
-
-Observed directly in Task 253 g-testing-exec. Sequence: run the two testing-exec reviewers; security-review-classify reports both as findings; read the security report; edit cwf-project.json to add a review exclusion; re-run `security-review-changeset --wf-step=testing-exec` to confirm the exclusion took effect. Both `*-review-output-testing-exec.out` files were then GONE. The security findings had been read and were already acted on; the best-practice report was destroyed UNREAD, and its findings are unrecoverable except by re-running the reviewer.
-
-The mechanism is presumably the run marker being rewritten, resetting the phase scratch. Whatever the cause, the shape is: re-running the CHANGESET helper is a natural and encouraged thing to do mid-phase (to verify an exclusion, to re-scope after a cap breach), and it silently destroys evidence that the classify step has already blessed. Nothing warns, and the loss is invisible unless you happen to re-read a report you already classified.
-
-This is a THIRD observation of the same class as the existing entry "Reviewer .out files are unprotected against post-stop overwrite (observed twice, once pre-emptive)" — but the trigger here is not a subagent overwriting its own report, it is an orchestrator-invoked helper wiping the directory. The monotonic-capture rule (a write may only improve what is on disk) governs the hook and does not cover this path.
-
-Candidate fixes: have security-review-changeset leave existing `*-review-output-<phase>.out` alone; or make it move them aside with a suffix rather than remove them; or refuse to reset a phase whose reports exist without an explicit flag. Losing a report that has already been classified is strictly worse than a stale changeset.
-
-**The plan-family twin is the same class, and it has now fired too.** `plan-mechanical-check`
-owns the equivalent run boundary for plan reviews, and a post-MAP re-run of it destroyed all five
-reports of Task 276's implementation round (2026-09-18). That occurrence is recorded under
-"Namespace reviewer captures per run instead of sweeping them", which does name
-`plan-mechanical-check`; this entry names only the changeset helper. **The three candidate fixes
-above transfer unchanged to the plan-family helper**, so whichever entry is worked should fix both
-paths — the trigger is identical (re-running a helper mid-phase is natural and encouraged) and so
-is the loss.
-
 ## Task: A design-decision reversal has no dependency check
 
 ### Task-Type: chore
@@ -7596,143 +7573,6 @@ convention resolution through a single named point shared by `template-copier-v2
 splice and `plan-mechanical-check`'s comparison. When this task lands, 260's override
 falls out of changing that one resolution point — provided 260 does not hardcode the path
 in both consumers, which is a constraint recorded in its design.
-
-## Task: Namespace reviewer captures per run instead of sweeping them
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 260 design phase (observed: five reviewer reports lost)
-
-Two helpers own a "run boundary" that deletes files: `plan-mechanical-check` (`:165-179`)
-and `security-review-changeset` (`:404-413`). Each `unlink`s the previous run's
-`<reviewer>-review-output-<phase>.out` captures from the task scratch directory and writes
-a marker naming the task and phase, which `subagentstop-changeset-review-capture` reads to
-derive where to write each reviewer's report.
-
-The deletion exists to keep the reconciler honest, and that is worth stating precisely
-because it is the constraint any fix must still satisfy. `security-review-classify` runs in
-**discovery mode**: it `readdir`s the directory and classifies *every* matching
-`*-review-output-<phase>.out` it finds (`:320-329`). With one fixed path per
-`(reviewer, phase)`, a leftover from a previous run is indistinguishable from this run's
-output, so the reconciliation "reads a stale success as a fresh one"
-(`plan-mechanical-check:145-147`). The two helpers are deliberately anchored the same way
-as the classifier (`security-review-classify:322-327`), because a name one matches and the
-other does not would be "a stale report surviving every run AND suppressing this reviewer's
-`missing:` line".
-
-So the staleness problem is real. Deletion is one solution to it, and it is the one that
-introduces a destructive operation into a command named `check`.
-
-**Second occurrence, Task 276 implementation round (2026-09-18) — five reports lost again, and
-the failure mode is worth recording because it is not the one Task 260 hit.** The author ran
-`plan-mechanical-check --plan-type=implementation` *before* the MAP (correctly), then re-ran it
-*after* the round completed, to re-verify a path the first run had flagged and the author had
-fixed. The second run swept all five `.out` files and rewrote the marker;
-`security-review-classify` then reported `missing:` ×5 with `run-attribution: ledger-unavailable`,
-and `review-report-preserve` recorded `preserved 0 of 5`.
-
-The pull towards the re-run is the point: the helper reports a path finding, you fix the path, and
-**re-running the checker to confirm the fix is the obvious next action**. Nothing in the
-invocation distinguishes "scan the plan" from "start a new run and destroy the last one", and the
-command is named `check`. `plan-review.md` does state the ordering constraint, but it states it as
-a property of *step 0 before the MAP* — it does not warn that the same command is unsafe to
-re-run afterwards, which is the situation an author actually lands in.
-
-**This strengthens the case for the proposal below** and adds a second, cheaper mitigation worth
-considering on its own: split the scan from the run-boundary side effect — a `--no-boundary` scan
-mode, or a refusal to sweep when a marker for the current plan revision already exists with
-captures present. Either would have made this occurrence a no-op. Note the round's findings were
-all applied from the in-session hand-backs, so the *review* happened; what was destroyed was the
-evidence that it happened, which is the thing this project treats as load-bearing.
-
-### The proposal: namespace the capture path per run, and delete nothing
-Write captures to `<scratch>/<run-id>/<reviewer>-review-output-<phase>.out` instead of
-`<scratch>/<reviewer>-review-output-<phase>.out`, and point
-`security-review-classify --dir` at the run directory.
-
-Staleness then becomes structurally impossible rather than swept: a previous run's report
-is not in this run's directory, so the classifier cannot read it as fresh. The `missing:`
-line still fires correctly, because an absent report in *this* run's directory is a genuine
-absence. Nothing is deleted, so there is no destructive half to name, gate, or get wrong.
-
-**It is cheap.** The marker is already a generic `key=value` file, parsed with
-`/\A([a-z]+)=(.*)\z/a` into a hash (`subagentstop-changeset-review-capture:177`), so a
-`run=<id>` line costs the writer one line and the reader a validation. The hook's existing
-rule — "every path component of `$target` is hook-derived … a task number the marker reader
-validated" (`:136-137`) — gives the pattern to follow: bound the run id by charset before it
-becomes a path component. `\A[0-9a-f]{12}(-[0-9]+)?\z` is the bound `plan-review.md` § 0f
-already applies to run keys, so the two agree by construction.
-
-### What namespacing fixes beyond the naming defect
-**1. The unrecoverable first-write loss.** Today the destructive window runs from MAP launch
-until the reports have been appended to `plan-reviews/<type>/<run-key>/`. In that window the
-captures have never been committed, so there is no earlier version in git and checkpoint
-commits — which protect everything else in the workflow — do not protect this. A single
-re-invocation destroys the only copy that exists.
-
-Observed in task 260's design phase: five reviewers returned `findings`; `plan-mechanical-check`
-was re-run after the MAP to re-check path findings on the edited plan; all five captures were
-swept before preservation. The verdicts survived only because they were still in the session's
-context. The preserved files for that run carry the Author Response and an explicit
-`## Reviewer report NOT preserved` note instead of the reviewers' text — deliberately not
-reconstructed from the transcript, because those files' headers assert capture by the hook and
-a remembered approximation under that header would be indistinguishable from a real one.
-
-Downstream, a preserved report is the input to the next phase's same-lens reviewer (§ 0f), so
-a loss degrades that phase's review to `predecessor state unknown`.
-
-**2. The name stops lying.** With no sweep, `plan-mechanical-check` does what its name says:
-a read-only scan plus its own announced output. The helper's comment at `:157-160` already
-records that the scan half is advisory and the run-boundary half is not — two different
-failure postures behind one read-only-sounding name. Removing the deletion removes the
-mismatch rather than documenting it.
-
-**3. Better isolation of reviewer context than deletion ever gave.** Reviewers are never
-handed a `*-review-output-*.out` path. But `alignment-set-<phase>.out` and
-`best-practice-context-<phase>.out` live in that same scratch directory and *are* passed to
-reviewers, so every reviewer holds the directory path in context and has `Read`/`Glob`.
-Nothing points them at the reports; nothing stops them either. Deletion barely helps, since
-it only removes the *previous* run's files — this run's reports land during the MAP, as each
-SubagentStop fires, while sibling reviewers are still running. Namespacing puts every report
-in a directory reviewers are never given, which is strictly better isolation than clearing
-last run's files out of the directory you then hand them.
-
-### Bounds worth preserving
-Any fix should keep these two properties, which the current implementation has and which
-kept the observed incident from being worse:
-
-- **The sweep can only touch scratch.** It is `readdir` filtered to one filename shape; it
-  never looks at `plan-reviews/` or anything else committed. No committed artefact is
-  reachable from it under any invocation order.
-- **Under one invocation per phase, nothing is lost.** The files deleted are the previous
-  run's, which have already been appended to `plan-reviews/<type>/<run-key>/` and
-  checkpoint-committed. They are redundant copies. The sweep is phase-scoped, so this holds
-  across phases too.
-
-### Alternatives, recorded and not preferred
-- **Gate the sweep on a clean working tree.** Rejected: the tree is *always* dirty at run
-  time by design — the plan file is deliberately uncommitted at review time
-  (`plan-review.md` § 0e), so a clean-tree gate refuses every legitimate invocation. It also
-  asks the wrong question: the files being deleted live in scratch and are never in git, so
-  "does this exist in git?" has no answer for them.
-- **Gate on the marker.** Refuse when a marker for this phase is open and unpreserved
-  captures are present. This is the right invariant if the sweep stays, and is the fallback
-  if namespacing is judged too large — but it guards the hazard rather than removing it.
-- **Rename the helpers to admit they mutate state**, with a `--scan-only` for the re-run
-  case. Makes the safe path discoverable rather than documented; strictly worse than having
-  no destructive half.
-
-### Scope
-Both families: `plan-mechanical-check` (plan) and `security-review-changeset` (changeset),
-which carry the same sweep and the same marker design. `security-review-classify` takes the
-directory as `--dir` already, so that side is close to free.
-
-### Not in scope, noted
-A reviewer could in principle read a *sibling's* report from the same run — the hook writes
-on each SubagentStop, so lens A's output is on disk while B–E are still running. Namespacing
-does not address this, and neither does the sweep. Whether it is a real exposure depends on
-whether independence is expected to rest on reviewer prompts or on the filesystem; worth its
-own entry if pursued, not folded in here.
 
 ## Task: Audit atomic_write_text callers for the bytes-vs-text contract
 
@@ -11082,6 +10922,24 @@ hand-back channel. The pattern is now reliable enough that every plan round pays
 one resume. The design round reproduced it five of five, even though the launch prompt told
 each reviewer to end on its report.
 
+**Reproduced twice more on Task 277 (2026-09-19), and the requirements round shows a
+PARTIAL failure that narrows the cause.** The requirements round captured three of five
+correctly (5–6.5 KB, `findings`) and lost two to 17-byte `Report delivered.` placeholders.
+`.cwf/changeset-review-capture.log` recorded `capture refused: … already holds 'findings',
+incoming 'error' is not an upgrade` for exactly the three that survived — so their real
+report was written on an *earlier* SubagentStop and the monotonic gate then rejected the
+placeholder that followed. Where no earlier stop wrote a report, the placeholder is all
+there is. **The monotonic gate, not the capture path, is why any report survives at all.**
+The design round then failed five of five (17–100 bytes); the resume workaround recovered
+all five, again at the cost of `ledger-absent`.
+
+That partial case is the useful datum: the difference between a lens that survives and one
+that does not is whether the agent emitted its report as assistant text on some stop
+*before* handing back — not whether it used the hand-back channel, which all of them did.
+An investigation should start there, and should consider recognising the placeholder at
+capture time: it classifies `error`, so the gate already protects an existing verdict, and
+the gap is only the first write.
+
 **Reproduced on Task 276's requirements round (2026-09-18), and it was PARTIAL for the first
 time.** Four of five captures held the 17-byte string `Report delivered.`; the misalignment
 lens captured intact at 6432 bytes. Classifier: `error` ×4, `findings` ×1,
@@ -12076,3 +11934,180 @@ anticipates a wrong-**lens** pointer and not a stale-**round** one.
 
 The second is the cheapest and closest to how the skills already work; the third is the only one
 that detects a hand-edited record.
+
+## Task: Author Response edits are left unstaged by the phase checkpoint
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 277 (phase b, observed)
+
+Observed in Task 277 phase b (2026-09-19). `review-report-preserve` copies each report
+into `<task_dir>/<family>-reviews/<phase>/<run-key>/<lens>.md` and `git add`s it, verifying
+the staging before returning. The author then fills in the `# Author Response` block, which
+the helper left as a stub — and that edit is **not** re-staged. `cwf-checkpoint-commit`
+commits the index, so the checkpoint captures the **pre-response** version of every report
+and leaves the responses as unstaged working-tree changes.
+
+Nothing warns. The phase commit succeeds, the reports are in git, and the only thing
+missing is the block that records which findings were applied and which were rejected —
+which `plan-review.md` itself calls "the one part of a review that cannot be reconstructed
+afterwards — the only thing distinguishing a finding that was *rejected* from one silently
+*dropped*". In this instance it was caught by chance, by a later `git status` before an
+unrelated commit; had the phase ended there, five Author Response blocks would have been
+left out of the record with a green checkpoint over them.
+
+The ordering is inherent rather than accidental: the helper must stage to verify its own
+write, and the response can only be written after the findings have been adjudicated, which
+is after preservation. So either the checkpoint restages the run directory, or the response
+is written before preservation, or the helper's staging verification is decoupled from
+leaving the path staged.
+
+Note this interacts with Task 277's DD0 (preservation moves into the round-completion path):
+whatever carries the invocation must leave the responses stageable afterwards. Not a reason
+to defer this entry — the defect predates that change and survives it.
+
+## Task: Namespace the scratch capture path per run (deferred from Task 277)
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 277 (owner decision, deferred)
+
+Task 277 took the owner decision (2026-09-19) to close the report-loss window by making
+preservation part of run completion and by removing the boundary sweep, rather than by
+namespacing the scratch capture path. This entry holds the namespacing option and the
+condition for revisiting it, so a deferral does not become a disappearance.
+
+**What it would buy.** A per-run scratch directory
+(`<scratch>/task-N/<run-key>/<lens>-review-output-<phase>.out`) lets two runs' captures
+coexist, so a round that has not yet been preserved survives a helper re-run and can still
+be preserved afterwards with its own attribution.
+
+**Why it was deferred.** With preservation part of round completion, the remaining exposure
+is a helper re-run landing *between* the MAP launching and its reviewers finishing — not
+the natural and encouraged "re-run to confirm a fix", which now happens after the round has
+been preserved. Against that residue it costs: a new mutable directory level under a
+world-writable `/tmp` lineage which the producer and both consumers must each lstat-reject
+(a symlinked parent would otherwise be copied through into the committed tree by
+`review-report-preserve`); a retention lifetime and eventually a directory deleter, in the
+function whose deletions caused the incidents; and an undefined key when `rev` is absent at
+the boundary, since `run_key` requires one.
+
+**The condition for revisiting, and how to measure it.** If a report loss is observed after
+Task 277 lands, the window is not closed and this is the next move. The measurement is the
+rounds-per-task-phase distribution over the committed record — at 2026-09-19 it was 129
+rounds across 83 task-phases, 28 of them carrying two or more (16×2, 7×3, 4×4, 1×5). A
+round that dies before preservation leaves no directory at all, so the signal is a *fall*
+in rounds-per-phase relative to how often wf steps are re-run, never an absence of
+complaints.
+
+Context lives in Task 277's `c-design-plan.md` (DD6 and the "What this task is actually
+fixing" section).
+
+## Task: Stop-hook backstop for reviewer-report preservation (deferred from Task 277)
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 277 (implementation plan, deferred)
+
+Task 277 makes reviewer-report preservation automatic by folding the Record step's
+`review-report-preserve` invocation into the REDUCE step's classify invocation, so a round
+is preserved before the author does anything else. That removes the *ordering* hazard every
+observed loss fell into, but it does not remove the *step*: a skill still has to run one
+helper, so a compacted or hurried session can still end a round with nothing preserved.
+
+`b-requirements-plan.md` FR8 asks for preservation that is "not a step an author or a
+compacted session can skip". Only a hook meets that literally, and Task 277's
+`d-implementation-plan.md` records the fold as the first move rather than the last one.
+
+**The candidate**: a `Stop` hook. This is an existing registered family in
+`.claude/settings.json` (`stop-stale-status-detector`, `stop-uncommitted-changes-warning`),
+not a new class of mechanism.
+
+**The costs, already established during Task 277's design review, so they are not
+rediscovered:**
+- `review-report-preserve` needs `--family`, `--task-num` and `--expect`. The run marker
+  carries task, phase, run id, rev and epoch — but **not** family (it is implied by which
+  marker file exists) and **not** the lens roster, which would have to come from the plan
+  file's `Reviewers launched:` line or from the launch ledger.
+- The helper runs `git add`. Mutating the index from a hook is a large thing to do and needs
+  its own argument.
+- It must not be the `SubagentStop` hook: that fires once per reviewer, cannot know whether
+  the roster is complete, and is deliberately fail-open and non-mutating. Task 277's design
+  (DD0) disqualifies it explicitly, and that disqualification stands here.
+- A `Stop` hook fires at the end of a session turn, which is near but not identical to round
+  completion, so it is a backstop rather than a primary path — it must be idempotent against
+  an already-preserved round (`destination-exists` must not become routine noise).
+
+**The trigger for taking this**: a round lost to the one remaining skippable step. If that
+does not happen, the fold was sufficient and this entry stays closed.
+
+## Task: Record run-attribution as a parsed field and refuse closure unless it is ok
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 277
+
+`run-attribution:` is reported in prose and acted on by nobody. The reconcile prints
+`ok | ledger-absent | ledger-unavailable`, the SKILL is told to "surface it to the user",
+and that is where it stops: nothing parses it, so nothing can gate on it. A round can
+close green with the straggler refusal silently off.
+
+Observed on Task 277's own `f-implementation-exec` round, which reconciled `ledger-absent`
+and closed normally.
+
+**Why it matters.** `ledger-absent` means the `SubagentStart` hook recorded no launch for
+the run, which disables the straggler refusal — the control that stops a reviewer from run
+N, still running when run N+1 opens, having its report captured under N+1's name. The
+run-epoch dating added in Task 273 does **not** substitute for it: a straggler's report is
+written *now*, so its mtime is current and `classify_dir` accepts it. `ledger-unavailable`
+is narrower and worse — the hook ran and correlated nothing, which is a regression rather
+than a deployment state.
+
+**Shape (owner-designed, 2026-09-19).** Record it as a parsed field rather than prose, and
+make the gate refuse on anything but a clean outcome. Two-phase-commit: the value is reset
+pessimistically when a round opens and only settled when the round reconciles, so an
+interrupted round leaves the pessimistic value rather than a stale clean one.
+
+```
+run-attribution: template | in-flight | ok | ledger-absent | ledger-unavailable
+                 └── lifecycle ──┘      └──────── outcome ────────┘
+```
+
+- **template** — seeded in the wf step templates. True at task creation: no round has run.
+  Deliberately *not* `ledger-template`; it asserts nothing about a ledger, because nothing
+  has been attempted.
+- **in-flight** — written by the helper that owns the family's run boundary, which is
+  already the first deterministic step of the MAP and already runs exactly once per round:
+  `security-review-changeset` for the changeset family, `plan-mechanical-check` for the
+  plan family. Both already locate and read the wf file (`anchor_get`), and
+  `CWF::TaskState` already has `anchor_set`/`status_set` as write siblings. **No new init
+  script is needed.**
+- **outcome** — written by the reconcile, verbatim from `security-review-classify`'s
+  stdout. Since Task 277 removed `unavailable (<reason>)` from that line, the helper's
+  closed emission set is exactly these three, so there is no mapping table to drift.
+
+**Gate clause: refuse unless `ok`** — a whitelist, not a blacklist over the other four.
+Same behaviour today; the difference is that a sixth token added later defaults to
+refusing rather than closing silently. Same discipline as the review anchor's closed token
+set, where loosening the match to a prefix would have deleted the guarantee.
+
+**Why not a halt disposition.** `CWF::TaskState` already has one (`%DISPOSITION_KIND`:
+`halted|waived|deferred`, refusing in every round shape via `REFUSAL_CODE_REVIEW_HALTED`),
+and routing attribution failures into it was the first proposal. It is the worse fit: its
+`--window`/`--from-changeset` arguments cross-check the over-cap `# breach ` record and
+would need generalising, its heading is `## Changeset Review — Code (<Kind>)` which
+misdescribes a hook-registration fault, and the plan family has no disposition path at all
+— so the plan side would be new work rather than a re-wire. The field approach is one
+template field, two helper writes, one reconcile write and one gate clause, symmetric
+across both families.
+
+**Not a review section.** `run-attribution:` maps to no lens and must not be recorded as
+one. It is a Task Reference field, in the same shape as `**Reviewers launched**`, which
+`closure_refusal` already reads via `reviewers_launched_get($lines)`.
+
+**Cost to accept up front.** Every interrupted round then blocks until it is re-run or
+discharged. That is the intent, but it converts a class of silent-and-fine into
+visible-and-stuck. Decide whether `in-flight` at closure gets a discharge route or only a
+re-run. Note also that `ledger-absent` is the guaranteed state of the first round after
+the hook is registered or its settings change, so the first one costs a discharge — which
+is arguably exactly when it should be noticed.

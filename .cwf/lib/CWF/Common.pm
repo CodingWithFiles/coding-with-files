@@ -621,11 +621,11 @@ sub append_diagnostic {
 #      N+1's name — landing first and making the genuine report of run N+1 fail
 #      the capture hook's monotonic gate as a non-upgrade (Task 239's straggler).
 #   3. No way to date a report. The discovery scan could not tell a file written
-#      this run from one that survived the sweep.
+#      this run from one left by the previous run.
 #
 # `run=<epoch>-<pid>-<8 hex>` fixes all three, and deliberately puts the run's
 # start time INSIDE the identifier: a lifetime derived from the marker's own
-# content survives a copy, a sweep and a touch, none of which an mtime does.
+# content survives a copy and a touch, neither of which an mtime does.
 # The pid and the random tail make two runs starting in the same second
 # distinguishable, which the epoch alone would not.
 #

@@ -139,6 +139,11 @@ acknowledgement, so the parent's tool result is one line rather than the report.
 when it needs the reasoning. A reviewer with no report on disk is recorded
 `capture-absent`, never `no findings` — broken must never read as clean.
 
+**A non-zero exit from that classify is never "no reports".** Since Task 277 it
+also fires when the round could not be dated against its run marker at all: the
+helper prints nothing and names the reason on stderr. Fix the named cause and
+re-run — this section's rule is about the token on a line, and there is no line.
+
 See `.cwf/docs/skills/security-review.md` § "Classification" for the capture
 rule (monotonic), the two re-emit instructions, and why the acknowledgement
 carries no verdict token.
