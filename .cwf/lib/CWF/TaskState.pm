@@ -999,6 +999,17 @@ stated here so a later reader does not "fix" it.
 lens carrying a C<< **State**: >> line. C<a>, C<e>, C<h>, C<i> and C<j> reach this
 for free, without a phase-set constant to maintain.
 
+B<C<b>, C<c> and C<d> are deliberately not in that list, and the omission is
+load-bearing.> A plan phase carries a C<< ## Plan Review — <type> >> block whose
+lens sections hold real C<< **State**: >> lines, so it reaches a genuine round
+state — commonly C<ROUND_COMPLETE> — and the review anchor advances past it.
+Reading the list above as "every phase that runs no B<changeset> review" is the
+available misreading, and it is wrong in the direction that matters: it makes a
+plan phase look like it confers nothing, when in fact it is the reason the anchor
+sits where it does by the time C<f> runs. (Recorded because CwF's own task 276 made
+exactly this error while reasoning about what a recorded window start is. Task
+numbers are per-project, so that is CwF's history, not a path to look up here.)
+
 =item * C<ROUND_UNDECIDABLE> — the record cannot be read as a round: an empty or
 unreadable file, an unclosed fence, a heading inside the review record, an
 empty declared lens set, or an unusable roster. It B<gates>; a record that
