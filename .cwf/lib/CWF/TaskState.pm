@@ -949,7 +949,7 @@ have its C<Report:> file on disk: the report is preserved for plan phases, so it
 absence means the record outran what was kept.
 
 =item * B<exec shape> — top-level C<< ## <Lens> Review >> sections. B<No disk
-corroboration>: exec reports are swept scratch files, never preserved, so requiring
+corroboration>: exec reports were scratch-only and never preserved, so requiring
 one would make C<f> and C<g> permanently incomplete and every later window would
 re-ship the whole implementation phase. The closed token set already carries that
 signal — C<capture-absent> is non-terminal.
@@ -2462,7 +2462,7 @@ sub _lens_corroborated {
     # Exec shape, VINTAGE-SCOPED (Task 274).
     #
     # Before Task 274 the exec phases had no preservation step: their reports were
-    # swept scratch files, so requiring one would have made `f` and `g`
+    # scratch-only files, so requiring one would have made `f` and `g`
     # permanently incomplete and every later window would re-ship the whole
     # implementation phase. Those records stay legitimate for ever, so the old
     # best-effort rule still applies to them.
@@ -2483,7 +2483,7 @@ sub _lens_corroborated {
     unless ($post_cutover) {
         # Residual of the old rule, stated rather than left to be found: a state
         # recorded with NO `Report:` line at all still counts, because that is the
-        # legitimate shape for a phase whose scratch has been swept. What is
+        # legitimate shape for a phase that preserved nothing. What is
         # closed is the case where a pointer IS recorded and does not resolve.
         return 1 unless defined $rec->{report};
         my $path = $rec->{report} =~ m{\A/}

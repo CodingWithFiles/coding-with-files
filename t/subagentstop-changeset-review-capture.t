@@ -81,9 +81,17 @@ sub run_hook {
     print $fh $stdin_text;
     close $fh;
     $cwd = isolated_repo() unless defined $cwd;
-    my $out = `cd '$cwd' && '$HOOK' < '$path'`;
+    # STDERR is captured as a THIRD value (Task 277, FR6): the hook now announces
+    # every non-write, and the destructive cross-round overwrite, on that stream.
+    # Existing two-value callers are unaffected.
+    my ($efh, $epath) = tempfile(UNLINK => 1);
+    close $efh;
+    my $out = `cd '$cwd' && '$HOOK' < '$path' 2>'$epath'`;
     my $exit = $? >> 8;
-    return ($out // '', $exit);
+    open my $e, '<', $epath or die $!;
+    my $err = do { local $/; <$e> };
+    close $e;
+    return ($out // '', $exit, $err // '');
 }
 
 # A SubagentStop JSON payload. agent_type defaults to the security reviewer so
@@ -701,6 +709,115 @@ sub second_stop {
        'TC-18: the straggler\'s report is NOT written under run B\'s name');
 }
 
+#==============================================================================
+# The run-scoped monotonic gate (Task 277)
+#==============================================================================
+#
+# The run boundary no longer deletes the previous round's reports, so one is
+# still sitting at the target path when the new round's reviewer stops. Without
+# a run-scoped rule it would jam this reviewer's slot for the whole round under
+# the monotonic comparison — which is FR1's second half: not losing the old
+# report must not cost capturing the new one.
+#
+# The predicate here is STRICTLY older, and deliberately NOT classify_dir's
+# `<=`. There a wrong "stale" costs a recoverable `missing:` line; here it
+# licenses a destructive overwrite of a real report, and the message that would
+# replace it is routinely a post-hand-back acknowledgement. Both directions are
+# tested against each other (TC-40 vs TC-41), so a later tidy-up that unifies
+# them fails.
+
+# ----- TC-40 (FR1 second half): a PREVIOUS round's report is overwritten ----
+{
+    my ($repo, $leaf, $parent) = scratch_tree();
+    my $target = "$leaf/security-review-output-implementation-exec.out";
+    open my $fh, '>', $target or die $!;
+    print {$fh} block_text('findings');       # a complete, verdict-bearing report
+    close $fh;
+    my $before = time - 3600;                 # fabricated, never waited for
+    utime($before, $before, $target) or die $!;
+
+    my ($out, $exit, $err) = run_hook(payload(
+        last_assistant_message => block_text('no findings'),
+        agent_id               => 'ag-new-round',
+    ), $repo);
+    is($exit, 0, 'TC-40: exit 0');
+    is(slurp($target), block_text('no findings'),
+       'TC-40: the new round\'s report is captured over a PREVIOUS round\'s, '
+       . 'which the monotonic rule alone would have refused as a non-upgrade');
+    # The one branch here that DESTROYS a report must not be the one branch
+    # nobody sees in the turn it happens (Task 277, FR6). STDERR, not stdout:
+    # stdout is the block-decision JSON channel.
+    like($err, qr/\[CWF\] WARNING:.*OVERWRITING a previous round's report/,
+         'TC-40: and the destruction is announced on STDERR, not only logged');
+    unlike($out, qr/\[CWF\] WARNING:/,
+           'TC-40: never on stdout — a warning there corrupts the block decision');
+}
+
+# ----- TC-41: an mtime EQUAL to the run epoch is NOT stale ------------------
+# The counterpart to the classifier's TC-5, and the opposite answer on purpose.
+{
+    my ($repo, $leaf, $parent) = scratch_tree();
+    my $target = "$leaf/security-review-output-implementation-exec.out";
+    open my $fh, '>', $target or die $!;
+    print {$fh} block_text('findings');
+    close $fh;
+    my ($epoch) = $RUN_NOW =~ /\A([0-9]+)-/;
+    utime($epoch, $epoch, $target) or die $!;
+
+    my ($out, $exit) = run_hook(payload(
+        last_assistant_message => block_text('no findings'),
+        agent_id               => 'ag-same-second',
+    ), $repo);
+    is($exit, 0, 'TC-41: exit 0');
+    is(slurp($target), block_text('findings'),
+       'TC-41: an equal mtime is this round\'s, so the monotonic rule still '
+       . 'refuses a non-upgrade — a wrong "stale" here DESTROYS a real report');
+}
+
+# ----- TC-42: a report from THIS run is not overwritten ---------------------
+# A CONTROL CASE, and named as one. An earlier draft claimed it pinned the
+# `defined $mtime` guard; it does not — with the guard removed or inverted, a
+# defined current mtime still fails `$mtime < $info->{epoch}` and the branch is
+# still not taken, so this case passes either way. The hook runs as a
+# subprocess, so the undeterminable-mtime arm is not reachable from here; its
+# counterpart in `classify_dir` IS reachable and is pinned in
+# t/security-review-module.t, which overrides `CORE::GLOBAL::stat`. What this
+# case does carry is the ordinary in-run refusal, which TC-40 must not weaken.
+{
+    my ($repo, $leaf, $parent) = scratch_tree();
+    my $target = "$leaf/security-review-output-implementation-exec.out";
+    open my $fh, '>', $target or die $!;
+    print {$fh} block_text('findings');
+    close $fh;
+    my ($out, $exit) = run_hook(payload(
+        last_assistant_message => block_text('no findings'),
+        agent_id               => 'ag-current',
+    ), $repo);
+    is(slurp($target), block_text('findings'),
+       'TC-42: a report from THIS run is not stale and is not overwritten');
+}
+
+# ----- TC-43: the unreadable-target refusal is announced too -----------------
+# A second FR6 stream assertion, on a different one of the six non-write paths:
+# TC-31d/d2 cover "marker unusable", this covers "cannot read existing". The
+# property under test is the STREAM, and one site passing is not evidence for
+# another — they are separate call sites of the same helper.
+{
+    my ($repo, $leaf, $parent) = scratch_tree();
+    my $target = "$leaf/security-review-output-implementation-exec.out";
+    my $elsewhere = tempdir(CLEANUP => 1) . '/pointed-at';
+    symlink($elsewhere, $target) or die $!;
+    my ($out, $exit, $err) = run_hook(payload(
+        last_assistant_message => block_text('findings'),
+        agent_id               => 'ag-symlinked',
+    ), $repo);
+    is($exit, 0, 'TC-43: a refusal is never a trap');
+    ok(!-e $elsewhere, 'TC-43: the symlink was not written through');
+    like($err, qr/\[CWF\] WARNING:.*cannot read existing/,
+         'TC-43: and the refusal reaches the session on STDERR');
+    is($out, '', 'TC-43: nothing on stdout — no write, so no block');
+}
+
 # ----- TC-19: the native case is untouched ---------------------------------
 # The both-sides pair for TC-18. A reviewer launched under the run that is
 # still current is captured exactly as before.
@@ -921,7 +1038,9 @@ sub second_stop {
         my ($out, $err, $exit) = $stop->($repo, $base);
         is($exit, 0, 'TC-31d: exhaustion still exits 0');
         is($out, '', 'TC-31d: nothing on stdout');
-        is($err, '', 'TC-31d: nothing on stderr');
+        like($err, qr/\[CWF\] WARNING:.*run marker unusable/,
+           'TC-31d: the non-write is still announced on stderr (Task 277 FR6); '
+           . 'the log sink being exhausted is exactly when that channel matters');
         is(-s $base, 0, 'TC-31d: the file at the base is not written');
         opendir my $dh, $dir or die $!;
         is_deeply([sort grep { !/\A\.\.?\z/ } readdir $dh], ['base'],
@@ -938,7 +1057,8 @@ sub second_stop {
         my ($out, $err, $exit) = $stop->($repo, "$dir/base");
         is($exit, 0, 'TC-31d2: a symlinked base still exits 0');
         is($out, '', 'TC-31d2: nothing on stdout');
-        is($err, '', 'TC-31d2: nothing on stderr');
+        like($err, qr/\[CWF\] WARNING:.*run marker unusable/,
+           'TC-31d2: the non-write is still announced on stderr (Task 277 FR6)');
         ok(-l "$dir/base" && readlink("$dir/base") eq $target,
            'TC-31d2: the symlink is left in place');
         for ([$target, [], 'nothing is written through the symlink'],

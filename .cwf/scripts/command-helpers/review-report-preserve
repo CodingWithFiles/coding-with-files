@@ -7,7 +7,8 @@
 # model to read each report and write a copy with a composed header, and the exec
 # skills did not do it at all. A step described to a model is a step that is
 # sometimes performed, and the evidence it produces is the only durable record of
-# what a reviewer said — the scratch copies are swept at the next run boundary.
+# what a reviewer said: the scratch copies live in /tmp, outside git, and last
+# only until a reaper or the next round supersedes them.
 # Everything below is deterministic, so it belongs in code.
 #
 # WHAT IT DOES, once, per review round:
@@ -649,8 +650,8 @@ exit($refused ? 3 : 0);
 # in the background and it takes `.git/index.lock` for the duration. Without the
 # retry a perfectly good round loses to a collision it had nothing to do with —
 # and the consequence is disproportionate, because a refusal here stalls the
-# review anchor and the operator's recovery is to re-run a MAP whose scratch
-# reports the next run boundary will have swept.
+# review anchor and the operator's recovery is to re-run a whole MAP whose
+# reports are already on disk.
 #
 # WHY IT IS NARROW, three ways:
 #   1. It fires only on a matched lock message. Every other failure — a broken

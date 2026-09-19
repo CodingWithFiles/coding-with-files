@@ -497,9 +497,10 @@ unless (defined $scratch) {
 # third job — compacting, never truncating, the launch ledger — and mints the
 # run id that gives the marker an identity and a lifetime.
 #
-# The sweep is deliberately NARROW: only `<reviewer>-review-output-<phase>.out`
-# for this exact phase, plus whatever `extra_sweep` names. It must not touch the
-# other phase's reports, the changeset .out itself, or the diagnostics log.
+# IT REMOVES NO REPORTS (Task 277) — why, in CWF::ArtefactHelpers::begin_review_run.
+# What is left is `extra_sweep`, which removes only what this caller NAMES:
+# never another phase's reports, never the changeset .out itself, never the
+# diagnostics log.
 #
 # The doc-scoped artefact is passed in extra_sweep although nothing writes it
 # since Task 275: a checkout upgraded from a pre-275 run can still hold one, and
@@ -509,7 +510,8 @@ unless (defined $scratch) {
 # misled.
 #
 # A --wf-step outside the changeset family's admitted set (i.e. any step that
-# launches no reviewer MAP) sweeps and compacts but writes NO marker, and that
+# launches no reviewer MAP) still removes the named artefact and compacts the
+# ledger but writes NO marker, and that
 # is success, not an error. Writing one would leave a marker naming a phase no
 # reviewer will ever stop under, which is precisely the stale-marker class this
 # task closes.
@@ -534,8 +536,8 @@ unless (defined $scratch) {
     );
     if (defined $err) {
         warn "$PROG: run boundary failed: $err\n";
-        exit 1;      # fail CLOSED here: a missing sweep leaves stale reports and
-                     # a missing marker silently disables capture for the whole MAP
+        exit 1;      # fail CLOSED here: a missing marker silently disables
+                     # capture for the whole MAP
     }
     warn "$PROG: --wf-step '$opt{wf_step}' launches no changeset-review MAP; "
        . "no run marker written\n"

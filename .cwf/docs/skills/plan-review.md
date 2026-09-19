@@ -51,11 +51,11 @@ Regardless of exit code, surface any `warning:` line from the helper's stderr to
 
 A deterministic scan of the plan file for two defect classes the agent reviewers structurally miss: referenced helper/script paths that do not resolve, and symbols a `- **Deletes**:` line declares whose references still exist repo-wide. Read its confirmation line `plan-mechanical-check: wrote <N> findings to <abs-path>`:
 
-- **exit 1**: the helper failed — surface stderr. The scan half is advisory, but this helper **also owns the plan-family run boundary** (Task 243): it sweeps the previous run's reports for this plan type and writes the `plan-review-run` marker the capture hook reads. On exit 1 neither happened, so reviewer reports will **not** be captured and step 2's disk reconcile has nothing to read. Proceed with the MAP — the reviewers still run and still return their reports directly — but say in the REDUCE that capture was unavailable, and do not read an absent report as a clean one.
+- **exit 1**: the helper failed — surface stderr. The scan half is advisory, but this helper **also owns the plan-family run boundary** (Task 243): it writes the `plan-review-run` marker the capture hook reads and compacts the launch ledger. On exit 1 neither happened, so reviewer reports will **not** be captured, and step 2's preserve and classify will both refuse with `marker-absent` — which is correct, not a second failure to fix: there is no marker, so nothing can be dated or filed. Proceed with the MAP — the reviewers still run and still return their reports directly — and in the REDUCE record every lens from what the reviewers returned to you, stating that capture, preservation and the disk reconcile were all unavailable for this round. **Do not** read an absent report as a clean one, and do not re-run the round to "fix" the refusal: the boundary failure is the cause, and the reports you have in context are the only copy.
 - **exit 0, count 0**: no mechanical findings — nothing to fold in.
 - **exit 0, count ≥1**: read the `<abs-path>` and carry its findings into the REDUCE (step 2).
 
-**All of step 0 completes before the MAP launches**, and that ordering is load-bearing here rather than merely tidy: the sweep deletes the previous run's reports for this plan type, so running it once agents were in flight would delete reports from the run in progress.
+**All of step 0 completes before the MAP launches**, and that ordering is load-bearing here rather than merely tidy: the marker it writes is what every reviewer's capture reads to know which run it belongs to, so a reviewer launched before it lands is captured under the previous run, or not at all.
 
 These findings are a **net, not a proof**: a `path-high` finding is a likely wrong path, a `path-advisory` may simply be a new file the task creates, and a `symbol` finding lists live references for a declared deletion. The grep/path checks can over- or under-report (substring noise, dynamic dispatch); the reviewer adjudicates. The gate **never blocks** — it surfaces.
 
@@ -481,7 +481,28 @@ So the MAP launches **4 agents, or 5 when best-practices match**.
 
 ### 2. REDUCE: Reconcile from disk, then synthesise
 
-Each reviewer's report is written to `<scratch>/task-<num>/<reviewer>-review-output-<plan_type>.out` by `.cwf/scripts/hooks/subagentstop-changeset-review-capture`, whichever way its Agent call returned. **Reconcile the roster against disk before synthesising** — this is mandatory, not a fallback:
+Each reviewer's report is written to `<scratch>/task-<num>/<reviewer>-review-output-<plan_type>.out` by `.cwf/scripts/hooks/subagentstop-changeset-review-capture`, whichever way its Agent call returned.
+
+**First, preserve them.** The reports live in scratch, which is not the record; until this
+runs, the round exists only as files under `/tmp` that nothing has committed.
+
+```
+.cwf/scripts/command-helpers/review-report-preserve --family=plan --task-num=<num> --expect=<r1,r2,...>
+```
+
+`--expect` is the launched roster — the same value the classify below is given. The full
+contract, the stdout shape, the exit codes and the recovery from a refusal are in
+[Preserving the reports](#preserving-the-reports); read that section, not a copy of it
+here. Keep its stdout: the `Report:` pointers and the run key recorded in step 3 come
+from it.
+
+**Why before the classify rather than after.** This helper reads its own marker and does
+its own dating, so it takes nothing from the classify and succeeds in cases the classify
+refuses — including an expired marker, where the classify aborts the round outright.
+Ordered after it, a refusal would leave a complete round of reports unpreserved in scratch,
+and the instructed recovery (re-run) would then overwrite them.
+
+**Then reconcile the roster against disk before synthesising** — mandatory, not a fallback:
 
 ```
 .cwf/scripts/command-helpers/security-review-classify --dir <scratch-dir> --phase <plan_type> --expect <r1,r2,...>
@@ -489,9 +510,9 @@ Each reviewer's report is written to `<scratch>/task-<num>/<reviewer>-review-out
 
 `<r1,r2,...>` names **exactly the reviewers you launched** — four, or five when step 0a matched. Naming one you did not launch produces a spurious `missing:` line.
 
-It prints one `<reviewer>: <token>` line per report found, then one `missing: <reviewer>` line per expected reviewer with no report, then one `run-attribution: ok | unavailable (<reason>) | ledger-unavailable` line. A non-zero exit is a **usage error**, not "no reports": fix the invocation and re-run, never proceed as though the reviewers were clean.
+It prints one `<reviewer>: <token>` line per report found, then one `missing: <reviewer>` line per expected reviewer with no report, then one `run-attribution: ok | ledger-absent | ledger-unavailable` line. **A non-zero exit is never "no reports"**: it is either a usage error, or (Task 277) the round could not be dated at all, in which case nothing is printed and the `[CWF] ERROR:` names the reason. Fix the named cause and re-run; never proceed as though the reviewers were clean.
 
-`run-attribution:` is **not** a reviewer and maps to no section (`.cwf/docs/skills/security-review.md` § "Run attribution"). It says whether the reports could be dated against the run that was meant to produce them. A report **older than this run** is not classified at all — it appears as `missing:`, because that reviewer produced nothing this round; before this, a report surviving the sweep classified exactly like a fresh one. `unavailable (<reason>)` never discards a round: the verdicts stand, and you record that their age was unchecked. `ledger-absent` and `ledger-unavailable` both mean no reviewer in the round has a launch record — the first because the `SubagentStart` hook is not registered, the second because it ran and correlated nothing. Name whichever fired in the step-2 summary.
+`run-attribution:` is **not** a reviewer and maps to no section (`.cwf/docs/skills/security-review.md` § "Run attribution"). It says whether the reports could be dated against the run that was meant to produce them. A report **not newer than this run** is not classified at all — it appears as `missing:`, because that reviewer produced nothing this round. Since Task 277 the run boundary deletes nothing, so this dating is the ONLY thing separating a previous round's report from this one's — which is why a round that cannot be dated at all now refuses outright rather than reporting undated verdicts. `ledger-absent` and `ledger-unavailable` do **not** refuse: they still carry an epoch, so the reports are dated and the verdicts stand. Both mean no reviewer in the round has a launch record — the first because the `SubagentStart` hook is not registered, the second because it ran and correlated nothing. Name whichever fired in the step-2 summary.
 
 Then:
 
@@ -667,15 +688,14 @@ Report: `implementation-guide/<task-dir>/plan-reviews/requirements/<run-key>/sec
 
 #### Preserving the reports
 
-**One invocation, after the classify.** The reports are copied out of scratch and staged by
-a helper, not by prose here:
+**Already run — at the start of step 2, before the classify.** It is invoked there and
+documented here; do not invoke it a second time (`destination-exists` would refuse). This
+section is the contract for the stdout you kept.
 
-```
-.cwf/scripts/command-helpers/review-report-preserve --family=plan --task-num=<num> --expect=<r1,r2,...>
-```
-
-`--expect` is the launched roster — the same value the classify was given. Run it exactly
-as shown, with no surrounding redirect / `wc` / `cat` / `grep`, like 0a–0c.
+The reports are copied out of scratch and staged by a helper, not by prose here. The
+invocation is deliberately **not** repeated in this section: a second copy of the command
+is a second thing to run, and one skipped-then-repeated preservation is how a round ends
+up half in git.
 
 It prints one line per lens and a summary naming the run key:
 
@@ -712,7 +732,7 @@ passed rather than re-derived, and why `EEXIST` is not a collision.
   helper opens the source `O_NOFOLLOW`, takes its expected length from `fstat` on the open
   descriptor, and writes header-plus-body through a `:raw` handle. Do **not** "improve" this
   step by reading a report in order to write it.
-- **What is committed is unread, and that is an accepted risk.** The bytes move from a swept
+- **What is committed is unread, and that is an accepted risk.** The bytes move from the
   scratch directory into tracked git history without inspection. A reviewer holds broad read
   access and consumes an untrusted plan file, so anything it quoted is committed verbatim,
   and on a public repository, published. The narrow known instance is **absolute paths**:

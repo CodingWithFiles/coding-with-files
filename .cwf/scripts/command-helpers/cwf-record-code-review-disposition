@@ -172,8 +172,8 @@ usage_exit("--file carries no phase letter: $basename") unless defined $derived;
 #
 # IT CROSS-CHECKS, IT DOES NOT SOURCE. --window stays required, so the record
 # remains self-contained and readable without the artefact — which matters
-# because the artefact lives in scratch and is swept at the next run boundary,
-# and a halt re-recorded after that sweep must still be recordable.
+# because the artefact lives in scratch and is regenerated on the next run,
+# and a halt re-recorded after that must still be recordable.
 #
 # ONLY THE CONTEXT BLOCK IS SCANNED. The rest of the file is the untrusted diff,
 # where a line reading `+# breach …` is attacker- or accident-supplied text; the
@@ -307,7 +307,8 @@ sub call_library {
 # whole. Without the header any comment-headed file the caller names is parsed as
 # a changeset, so the window would be bound to whatever path was typed rather
 # than to the real artefact. Without the terminator a truncated file — an
-# interrupted write, or a read racing the scratch sweep — parses as complete, and
+# interrupted write, or a read racing the artefact's regeneration — parses as
+# complete, and
 # its missing breach record is indistinguishable from a genuine no-breach run.
 sub breach_window_of {
     my ($path) = @_;
@@ -515,8 +516,8 @@ value as a fact the retrospective prints and the resume path compares.
 
 B<It cross-checks; it does not source.> C<--window> stays required, so the record
 is readable without the artefact — which matters because the artefact lives in
-scratch and is swept at the next run boundary, and a halt re-recorded after that
-sweep must still be recordable.
+scratch and is regenerated on the next run, and a halt re-recorded after that
+must still be recordable.
 
 Only the leading run of C<< # >> comment lines is scanned. The rest of the file
 is the diff under review, where a line reading C<< +# breach … >> is supplied by

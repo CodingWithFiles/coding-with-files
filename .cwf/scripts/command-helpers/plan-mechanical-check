@@ -19,11 +19,13 @@
 # exits 1.
 #
 # It also owns the PLAN-FAMILY RUN BOUNDARY (Task 243) - it is the one helper
-# that runs exactly once per plan-review MAP, so it sweeps the previous run's
-# reports for this plan type and writes the `plan-review-run` marker the
-# SubagentStop capture hook reads. That half is NOT advisory: a failed sweep
-# leaves stale reports and a missing marker silently disables capture for the
-# whole MAP, so both exit 1.
+# that runs exactly once per plan-review MAP, so it opens the run: it compacts
+# the launch ledger and writes the `plan-review-run` marker the SubagentStop
+# capture hook reads. That half is NOT advisory: a missing marker silently
+# disables capture for the whole MAP, so it exits 1.
+#
+# It removes NOTHING (Task 277) — why, in
+# CWF::ArtefactHelpers::begin_review_run.
 #
 # Usage:
 #   plan-mechanical-check --task-num=NUM --plan-type=TYPE
@@ -40,7 +42,7 @@
 # Exit:
 #   0 ok (including 0 findings; absent plan file; fail-open scan errors)
 #   1 resolution failure (bad args, unresolvable task/root, scratch/write
-#     failure), or a run-boundary failure (sweep or marker write)
+#     failure), or a run-boundary failure (ledger compaction or marker write)
 #
 use strict;
 use warnings;
@@ -166,15 +168,16 @@ eval { atomic_write_text($out, Encode::encode('UTF-8', render(\@findings)), mode
 #
 # The failure posture differs from the scan above, and deliberately. The scan is
 # advisory and degrades to "0 findings"; the run boundary is not, because a
-# missing sweep leaves stale reports and a missing marker silently disables
-# capture for the whole MAP. Both therefore exit 1, as the changeset owner does.
+# missing marker silently disables capture for the whole MAP. It therefore
+# exits 1, as the changeset owner does.
 #
 # Both jobs — plus compacting the shared launch ledger, and minting the run id
 # that gives the marker an identity and a lifetime — now live in
 # CWF::ArtefactHelpers::begin_review_run (Task 273), which
 # security-review-changeset also calls. The two copies of this block were
-# near-identical, and the sweep is still deliberately NARROW: only
-# `<reviewer>-review-output-<type>.out` for this exact plan type.
+# near-identical. Since Task 277 it removes no reports at all, and this family
+# names nothing in `extra_sweep`, so for this caller the boundary is marker and
+# ledger only.
 {
     # The identity of the bytes the plan reviewers are about to read. The plan
     # file is routinely UNCOMMITTED at this point — the round reviews a working

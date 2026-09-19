@@ -34,7 +34,7 @@ use CWF::Common qw(run_marker_family_for_phase read_run_marker run_ledger_path
                    read_ledger);
 
 our @EXPORT_OK = qw(classify_message classify_text classify_dir
-                    run_attribution ledger_state);
+                    run_attribution ledger_state overwrite_licensed);
 
 # The classifier, resolved from this module's directory: .cwf/lib/CWF/ -> ../../
 # is .cwf/, then scripts/command-helpers/security-review-classify. Caller-
@@ -176,9 +176,10 @@ sub classify_text {
 # ---- Run attribution (Task 273) ---------------------------------------------
 #
 # Answers one question: are the reports in this directory the ones THIS review
-# run produced? Before this, the answer was assumed — a report surviving the
-# sweep, or written under a marker naming a different task, classified exactly
-# like a fresh one.
+# run produced? Before this, the answer was assumed — a report left by the
+# previous round, or written under a marker naming a different task, classified
+# exactly like a fresh one. Since Task 277 removed the run-boundary sweep, this
+# is the ONLY thing that answers it.
 #
 # Returns ($epoch, $reason) — VALUE FIRST, reason second, the same shape as
 # every sub CWF::Common added for this feature:
@@ -202,6 +203,31 @@ sub classify_text {
 # Attribution being unavailable is NOT a reason to discard the round. Every
 # verdict still prints exactly as it would have; the caller simply learns that
 # the dating could not be done.
+# May an existing report be DESTROYED because it belongs to a previous run?
+#
+# One caller (the SubagentStop capture hook) and it stays here anyway, for two
+# reasons that are about this predicate specifically rather than about reuse:
+#
+#   1. IT IS REACHABLE. Inside the hook the arm is only exercisable by running a
+#      subprocess and making its fstat fail, which nothing portable can do — so
+#      the branch that licenses destroying a real reviewer's report had no test
+#      that fails when it is inverted. Here it has one.
+#   2. IT IS NAMED FOR ITS DIRECTION. `classify_dir` above answers the same
+#      question with the OPPOSITE fail-safe (`!@st || $st[9] <= $run_epoch`),
+#      because a wrong "stale" there costs a loud `missing:` line while a wrong
+#      "stale" here destroys a real report. The two sitting in one file under
+#      names that state their directions is what makes a later "tidy-up" that
+#      unifies them visibly wrong. Task 277 removed the run-boundary sweep,
+#      which promoted both from one guard among several to the only guard.
+#
+# So: an undeterminable mtime is NOT a licence. Absence of evidence never
+# licenses a destructive write.
+sub overwrite_licensed {
+    my ($mtime, $run_epoch) = @_;
+    return 0 unless defined $mtime && defined $run_epoch;
+    return $mtime < $run_epoch ? 1 : 0;      # strictly older, never `<=`
+}
+
 sub run_attribution {
     my ($dir, $phase) = @_;
 
@@ -330,10 +356,9 @@ sub classify_dir {
         sort { $a->[1] cmp $b->[1] }
         # \A...\z, not ^...$: `$` also matches before a trailing newline, so a
         # file literally named "...-<phase>.out\n" would classify here while the
-        # sweep in security-review-changeset (which anchors \A...\z) would never
-        # delete it — a stale report surviving every run AND suppressing this
-        # reviewer's `missing:` line. The deleter and the classifier must agree
-        # on exactly which names are reports.
+        # dating below would never reach it — a report invisible to the
+        # classifier AND suppressing this reviewer's `missing:` line. Every
+        # reader of these names must agree on exactly which names are reports.
         map  { /\A(.+)-review-output-\Q$phase\E\.out\z/ ? [$1, $_] : () }
         readdir $dh;
     closedir $dh;
@@ -355,36 +380,65 @@ sub classify_dir {
     my %found;
     for my $p (@pairs) {
         my ($who, $file) = @$p;
-        # A report older than the run that is supposed to have produced it did
-        # not come from this run — it survived the sweep, or the marker rotated
-        # under it. Leaving it out of %found gives it a `missing:` line, which
-        # the caller already records as `capture-absent`: this reviewer produced
-        # nothing THIS round, which is the truth. Classifying it instead would
-        # report a previous round's verdict as though it were current, and that
-        # is the failure this dating exists to stop.
-        #
-        # Only when attribution is available. With no run epoch there is nothing
-        # to compare against, and every report is classified exactly as before.
-        if (defined $run_epoch) {
-            my @st = stat "$dir/$file";
-            if (@st && $st[9] < $run_epoch) {
-                warn "[CWF] WARNING: $prog: $file predates this review run — not counted\n";
-                next;
-            }
-        }
-        $found{$who} = 1;
         # O_NOFOLLOW, not `-l` then open: an lstat followed by an open is
         # check-then-use, and a same-uid process can swap the file for a symlink
         # in the gap. The kernel refuses the symlink atomically instead (ELOOP),
         # and the refusal lands in the same branch as any other read failure —
         # `error`. A symlinked report is NEVER followed, never read, and never
         # reported as `no findings`.
+        #
+        # The open comes FIRST so the dating below can fstat this descriptor
+        # rather than the path: a second path lookup is a check-then-use pair of
+        # exactly the kind the O_NOFOLLOW open exists to avoid.
         if (sysopen(my $rfh, "$dir/$file", Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
+            # A report older than the run that is supposed to have produced it
+            # did not come from this run — the marker rotated under it, or it is
+            # a previous round's. Leaving it out of %found gives it a `missing:`
+            # line, which the caller already records as `capture-absent`: this
+            # reviewer produced nothing THIS round, which is the truth.
+            # Classifying it instead would report a previous round's verdict as
+            # though it were current, and that is the failure this dating exists
+            # to stop.
+            #
+            # STALE unless strictly newer than the run, and an undeterminable
+            # mtime is stale too. Task 277 removed the run-boundary sweep, so
+            # this comparison is now the ONLY thing keeping a previous round's
+            # verdict out of the current round's record — it must fail closed.
+            # The two directions are not symmetric HERE: a wrongly-skipped report
+            # is a loud `missing:` line, a wrongly-accepted one is a silent false
+            # verdict. `<=`, not `<`, and deliberately NOT the strict `<` the
+            # capture hook's monotonic gate uses, where a wrong "stale" licenses
+            # a destructive overwrite instead. Same asymmetry, opposite sides.
+            #
+            # Only when attribution is available. With no run epoch there is
+            # nothing to compare against, and every report is classified exactly
+            # as before.
+            if (defined $run_epoch) {
+                my @st = stat $rfh;              # fstat: no second path lookup
+                if (!@st || $st[9] <= $run_epoch) {
+                    close $rfh;
+                    # Two causes, two messages. This is what a maintainer reads
+                    # while working out why a report vanished from a round, and
+                    # "predates the run" would be a false statement about the
+                    # arm where the age is simply unknown.
+                    warn @st
+                        ? "[CWF] WARNING: $prog: $file predates this review run — not counted\n"
+                        : "[CWF] WARNING: $prog: $file has no determinable mtime — "
+                        . "not counted, because it cannot be shown to be this run's\n";
+                    next;                        # BEFORE %found: it must still be `missing:`
+                }
+            }
+            $found{$who} = 1;                    # AFTER the stale next, never before
             binmode($rfh, ':encoding(UTF-8)');
             my $in = do { local $/; <$rfh> };
             close $rfh;
             push @{ $out{states} }, [$who, classify_text($in, 1)];  # file mode: last block wins
         } else {
+            # Found, not missing (Task 243 D9): something IS sitting at the
+            # report path. A planted symlink must never surface as "this
+            # reviewer never wrote a report" — it is a read failure, which is a
+            # different thing from an undeterminable mtime above.
+            $found{$who} = 1;
             warn "[CWF] WARNING: $prog: cannot read $dir/$file: $!\n";
             push @{ $out{states} }, [$who, 'error'];
         }

@@ -275,12 +275,35 @@ sub read_file_raw {
 # warn: the two callers differ in their diagnostics wording and both already own
 # an exit-1 posture, so the decision stays with them.
 #
-# THREE JOBS, in this order:
-#   1. Sweep this phase's stale reports from the scratch LEAF.
-#   2. Compact — never truncate — the launch ledger in the scratch PARENT.
-#   3. Write this family's marker with a freshly minted run id.
+# TWO JOBS, in this order:
+#   1. Compact — never truncate — the launch ledger in the scratch PARENT.
+#   2. Write this family's marker with a freshly minted run id.
 #
-# Step 2 is the one that is easy to get wrong, and getting it wrong is silent.
+# IT NO LONGER REMOVES REPORTS (Task 277). It used to sweep this phase's reports
+# from the leaf first. That sweep was a backstop for a property Task 273 already
+# provides non-destructively: classify_dir dates every report against the run
+# epoch, so a previous round's report is excluded from this round's record
+# whether or not it is still on disk. Deleting it as well only bought a window —
+# from here until the new round's reports land — in which the previous round's
+# work is gone and nothing has replaced it. Three rounds of real reviewer output
+# were lost in that window before it was removed. `extra_sweep` still removes
+# what it names; those are changeset artefacts, not reports.
+#
+# SAFE HERE BECAUSE the reports sit under a 0700 scratch PARENT that CwF created
+# through the mkdir-then-lstat-recheck triad, and each report is written 0600 —
+# so a report left in place is exposed to the same uid and no one else. State it
+# that way and not more strongly: the triad in `CWF::Common::_scratch_levels`
+# covers $SCRATCH_BASE and the `cwf<dashed-root>` parent, NOT the task leaf,
+# which is a plain `mkdir(0700)` behind a `-d` test; and `_scratch_levels`
+# deliberately does not clamp a parent it did not create. The bound is the
+# parent's mode, not a leaf-level recheck.
+#
+# Nothing in CwF removes these files any more, and no reaper was added, so they
+# accumulate for the life of the scratch tree. That is the accepted posture —
+# losing them is what this task exists to stop — and this comment is where a
+# future reader will look for both halves of it.
+#
+# Step 1 is the one that is easy to get wrong, and getting it wrong is silent.
 # Truncating the ledger here would erase the start-time record of every reviewer
 # still running from the PREVIOUS run — which is the only evidence that a
 # straggler's report belongs to that run and not this one. The `foreign-run`
@@ -296,31 +319,30 @@ sub begin_review_run {
     my $spec = $CWF::Common::RUN_MARKER{ $args{family} }
         or return (undef, "unknown family '$args{family}'");
 
-    # --- 1. Sweep the leaf --------------------------------------------------
-    # readdir, not glob: glob word-splits on whitespace (csh semantics), and
-    # this is a deleter.
-    {
-        opendir(my $dh, $args{scratch})
-            or return (undef, "cannot read scratch dir $args{scratch}: $!");
-        my @stale = grep { /\A[a-z-]+-review-output-\Q$args{phase}\E\.out\z/a } readdir $dh;
-        closedir $dh;
-        push @stale, @{ $args{extra_sweep} || [] };
-        for my $name (@stale) {
-            # "stale report" is the wording both callers' existing diagnostics
-            # already used, and t/security-review-changeset.t TC-11 pins it. The
-            # message is part of the contract this factoring must preserve —
-            # a test that needs editing here would be evidence the factoring
-            # changed behaviour, not just structure.
-            my $err = _unlink_guarded("$args{scratch}/$name", 'stale report');
-            return (undef, $err) if defined $err;
-        }
+    # --- 0. Remove only what the caller NAMED --------------------------------
+    # No enumeration of the leaf any more (Task 277): reports stay. These are
+    # the caller's own artefacts — security-review-changeset's doc-scoped
+    # changeset — and a caller that names a file has already decided it is
+    # regenerating it.
+    #
+    # The scratch leaf is still required to exist, which the sweep's opendir
+    # used to establish incidentally. It is checked directly rather than by
+    # enumerating a directory this sub no longer reads.
+    unless (-d $args{scratch} && !-l $args{scratch}) {
+        return (undef, "cannot read scratch dir $args{scratch}: not a directory");
+    }
+    for my $name (@{ $args{extra_sweep} || [] }) {
+        # "stale report" is the wording both callers' existing diagnostics
+        # already used, and t/security-review-changeset.t TC-11 pins it.
+        my $err = _unlink_guarded("$args{scratch}/$name", 'stale report');
+        return (undef, $err) if defined $err;
     }
 
-    # --- 2. Compact the ledger ---------------------------------------------
+    # --- 1. Compact the ledger ---------------------------------------------
     my $compact_err = _compact_ledger($args{now});
     return (undef, $compact_err) if defined $compact_err;
 
-    # --- 3. Write the marker ------------------------------------------------
+    # --- 2. Write the marker ------------------------------------------------
     # A phase outside this family's admitted set is NOT an error: the run
     # boundary is only meaningful for the phases that launch a reviewer MAP, and
     # every other workflow step legitimately runs this code with nothing to
