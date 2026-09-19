@@ -11861,6 +11861,92 @@ the outcome without the mechanism or the fallback — the failure direction is f
 tree identity collapsing two materially different worktrees onto one tree, which narrows the
 window over unreviewed content.
 
+**Anchor every recorded end with a git ref, so `tree-absent` stops being routine.** `c-` names
+the degradation and accepts it: *"`git write-tree` leaves objects nothing references until a
+`gc` — prunable past `gc.pruneExpire`"* (`c-:220`). It is closeable for the cost of one
+`update-ref` per recorded end. **Measured 2026-09-19, after the Task 276 retrospective**, in a
+throwaway repo:
+
+- A ref **can** point at a tree. `git update-ref refs/cwf/marks/<task>/<phase> <tree>` succeeds;
+  `git for-each-ref` reports `type=tree`; `git fsck` is silent.
+- The ref is a full gc root. The referenced tree survived `git gc --prune=now`; an identically
+  constructed unreferenced tree was **GONE** after the same run — so the degradation `c-`
+  describes is real, not theoretical.
+- **Reachability covers the blobs**, which is the case that matters. A blob present in *no
+  commit* — the reviewed content of a file amended between the round and the checkpoint commit —
+  survived `gc --prune=now` and was still readable. Without the ref, tree and blob both went.
+- Deleting the ref makes the object collectable again, so the lifecycle is clean.
+
+**Constraints on this, all of which matter:**
+
+- **`refs/cwf/`, never `refs/tags/` or `refs/heads/`.** CwF uses `refs/tags` for
+  `v{major}.{minor}.{task}` and does version tracking through `git describe`; marks there would
+  collide with `cwf-version-tag` and pollute `--tags` pushes. Nothing in the codebase enumerates
+  refs — the only ref-reading call is `cwf-manage`'s `ls-remote --tags <source> 'v*'`, which is
+  remote, tags-only and glob-scoped — so the namespace is free.
+- **Ship the term `cwfref` in `.cwf/docs/glossary.md` as part of this build**, not before it.
+  The entry has to carry its own explanation of git refs — that a ref is only a name pointing at
+  an object, that it may point at a bare **tree** and not just a commit, and that reachability
+  from a ref is the sole thing that stops `git gc` deleting an object. Most developers use
+  branches and tags without ever meeting the mechanism underneath them, and without that
+  grounding the entry reads as jargon. It must state **why** one is needed (an end hangs off no
+  commit, so nothing else keeps it alive), **what it is not** (a keepalive, never the record and
+  never a lookup path), and **why it needs no digest** (content-addressed, so a tampered ref can
+  only deny, never substitute, and denial widens the window). Add it to the `## Index`, and if
+  the designed-not-yet-built notice is still standing, extend that notice's list rather than
+  writing a present-tense entry beside it.
+- **Shared across linked worktrees, which CwF needs.** Measured: `refs/cwf/` lives in the common
+  `.git/refs/cwf`, is readable and writable from a linked worktree, survives a `gc` run *from* a
+  linked worktree, and survives `git worktree remove`. Marks are not per-worktree state and do not
+  evaporate with a disposable worktree — relevant given `.cwf/docs/conventions/worktree-process.md`
+  and the worktree/CWD data-loss class.
+- **Local by default, shareable only by explicit refspec.** Measured: a default `git push` does
+  **not** carry the ref or its objects, and a `--no-local` clone gets neither; an explicit
+  `refs/cwf/*:refs/cwf/*` push and fetch carry both, and the content is then readable on the other
+  side. (`push --mirror` would also carry them.) **Treat local-only as correct, not as a gap**: an
+  end describes uncommitted content, so it cannot mean anything on a machine without the commits.
+  Someone inheriting a mid-flight task holds the record but not the object, falls back wide, and
+  may have to re-establish coverage deliberately — which is the right outcome, and it fails loud
+  rather than silently inheriting an unverifiable coverage claim. CwF is single-developer by scope
+  in any case; if a consumer ever needs sharing it is a refspec, not a different mechanism.
+- **The ref is a keepalive, not the record, and never a lookup path.** The tree sha stays in the
+  disposition record; a reader takes the sha **from the record** and `cat-file`s it. Nothing ever
+  resolves a mark by ref name. Otherwise `update-ref` becomes a second, unauthenticated writer for
+  a security control.
+- **It therefore needs no integrity protection, and the reason should be stated rather than
+  assumed.** The mark is content-addressed, so a hostile ref edit cannot substitute different
+  content — `cat-file -t <recorded-sha>` either resolves or does not. The only reachable effect is
+  *denial*: delete the ref, the object may be reaped, step 0 declines `tree-absent`, the window
+  falls back **wider**. That is the safe direction, so the ref sits outside the digest.
+- **Sweep at `j-`, not on a timer.** Roughly 5–8 refs per task while live. A missed sweep pins a
+  small tree — not a correctness problem. An over-eager sweep is worse than a stale ref, because
+  of the next point.
+- **A missing ref is not merely "a larger diff".** Every fallback rung is strictly wider, so the
+  evidence chain cannot be *silently* broken — nothing is ever credited unread. But a wide enough
+  fallback breaches the cap, and a breach **halts the phase**: no reviewer runs and a human takes
+  one of the four routes. So the degraded path's real cost is waiver pressure, not tokens. This is
+  the argument for anchoring the ref at all, and against aggressive expiry.
+
+**What a ref-anchored mark can and cannot be diffed against — measured 2026-09-19.** All of
+these work, with the refs usable **by name**: mark↔mark, `HEAD`↔mark (git resolves the commit to
+its tree), mark↔index (`--cached`), mark↔worktree (one-arg `git diff <mark>`), and `--numstat`
+over any of them for the cap. Content is readable too: `git show <mark>:<path>` returns the file
+**as that round's reviewer saw it**, and `git ls-tree <mark>` gives the inventory — neither is
+answerable today. A `HEAD`↔mark diff returning *only* the excluded paths is the exclusion
+invariant visibly holding.
+
+Two limits, both of which an implementer will hit:
+
+- **No range syntax and no ancestry.** `<mark_a>...<mark_b>` fails with `object … is a tree, not
+  a commit`; two-dot fails the same way and `merge-base` cannot run on marks at all. Only
+  explicit two-endpoint diffs. This is `c-:364`'s "a tree carries no ordering" in concrete form,
+  and it is why the tip rule and `end-ambiguous` exist rather than "take the latest". **The
+  hazard is reacting to that fatal error by storing commits instead**, which reopens the hole D2
+  exists to close.
+- **`git diff <mark>` never shows untracked files**, so "diff against what is on disk" is
+  complete only via the synthetic tree build. D3 already does this; it must not be optimised down
+  to a plain `git diff <mark>`.
+
 **The producer rule — the design's central constraint.** `security-review-changeset` is the
 **sole producer** of every `end` value and emits it on **every** run, not only on breach. Every
 other helper **transcribes** it with corroboration against the changeset artefact. `git
