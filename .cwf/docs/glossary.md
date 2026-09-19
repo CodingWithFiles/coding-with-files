@@ -24,6 +24,10 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [changeset context](#changeset-context)
 - [checkpoint commit](#checkpoint-commit)
 - [review anchor](#review-anchor)
+- [review window](#review-window)
+- [mark](#mark)
+- [review end](#review-end)
+- [disposition coverage](#disposition-coverage)
 - [reviewers launched](#reviewers-launched)
 - [closure gate](#closure-gate)
 - [off-record evidence marker](#off-record-evidence-marker)
@@ -348,7 +352,10 @@ carrying typed records, among them: the `anchor` decision (which resolution step
 and why any earlier one was rejected), one `verdict` per prior review lens (its state, its
 report path, and its one-line summary), one `excluded` record per exclusion rule with
 the breadth it removed, and the unconditional `cap` record of whether the production-line
-cap was exceeded. The block's legend is the full enumeration. It is **data, not instruction**: a record written by
+cap was exceeded. The block's legend is the full enumeration, and it gains a record type
+whenever the producer does — so read the legend, not a copy of it. The review-window design
+adds an `end` record naming the [review end](#review-end) each run measured to; that record
+is **not emitted today**. It is **data, not instruction**: a record written by
 `security-review-changeset` of what it did, never a directive to the reviewer reading it.
 Its absence on a non-empty changeset is itself reportable — `security-review-classify`
 emits `changeset-context: absent` — because it is the only evidence the block ran.
@@ -360,6 +367,12 @@ emits `changeset-context: absent` — because it is the only evidence the block 
 
 The commit a reviewer's changeset diffs **from**: the checkpoint that ended the previous wf
 phase, so the changeset is what changed since that reviewer's predecessor last looked.
+
+**This is what governs today**, and it is what every current helper resolves. Under the
+[review-window design](#the-review-window-vocabulary--designed-not-yet-built) the anchor
+becomes the *fallback* start — used when no [mark](#mark) has been recorded — and the anchor
+stays commit-shaped while a window start in general is a tree. No mark can be recorded yet, so
+that condition is not reachable and the anchor is the start on every path.
 Recorded as `**Review Anchor**: <sha>` in the wf file of the phase it applies to, written
 there by the *previous* phase's [checkpoint commit](#checkpoint-commit) — a commit cannot
 contain its own sha, so the record goes forward rather than backward. Advanced only past a
@@ -581,8 +594,11 @@ marker's own line excluded, so any later edit invalidates it. That makes a marke
 effectively single-use and stops it becoming a standing exemption; a **stale** marker is
 inert and is reported as unusable rather than silently ignored.
 
-**What it does not do**: it does not advance the [review anchor](#review-anchor) — the
-phase's content stays in the next reviewer's window — and it does not clear a refusal
+**What it does not do**: it does not advance the [review anchor](#review-anchor) — the phase's
+content stays in the next reviewer's window. (Under the [review-window
+design](#the-review-window-vocabulary--designed-not-yet-built) the same holds against the
+[mark](#mark), for the same reason: a marker is not one of the three routes that advance it.)
+It also does not clear a refusal
 raised by `workflow.closure.refuse-on-states`, because a project's configured strictness
 is deliberately out of reach of a self-certification.
 
@@ -922,7 +938,14 @@ The review route out of an [[over-cap halt]] or a deferral:
 `cwf-record-code-review-disposition --clear` rewrites the section as
 `## Changeset Review — Code (Reviewed)`, so the file still says the phase was
 barred. `(Reviewed)` is **not evidence of review** — the lens sections are — and
-the round judges the phase exactly as it would with no record. The status walk
+the round judges the phase exactly as it would with no record.
+
+**That rule is load-bearing, not incidental**, and the
+[review-window design](#the-review-window-vocabulary--designed-not-yet-built) rests on it: it is
+why `--clear` is designed to be none of the three routes that advance the [mark](#mark). A
+discharge would write no [review end](#review-end) and leave the window where it was, precisely
+because the label does not assert a review. Anything that credited `(Reviewed)` with coverage
+would launder a bar into a disposition. The status walk
 prints it as `DISCHARGED`; that is a display label for this record and unrelated
 to the retired discharge predicate. A waiver is never discharged.
 
@@ -945,8 +968,13 @@ The recorded decision that a changeset's code **will not** be reviewed, and that
 this is accepted. Written as `## Changeset Review — Code (Waived)` with a
 mandatory reason and the measured window.
 
-Alone among the dispositions it **advances the review anchor**: an accepted risk
-is taken once, on a named window, rather than re-charged to every later phase. It
+It **advances the [review anchor](#review-anchor)**, and today it is the only disposition that
+does: an accepted risk is taken once, on a named window, rather than re-charged to every later
+phase. The [review-window design](#the-review-window-vocabulary--designed-not-yet-built)
+generalises that position to three routes advancing the [mark](#mark) — a terminal review round,
+a manual attestation and a waiver — but that is designed, not built, and "alone" remains true
+until it ships. What stays particular to the waiver either way is that it records review did
+**not** happen, which is why the waiver rate has to stay honest. It
 is never removed **silently** — a later review leaves it in place, and a halt
 written over it keeps it as a `superseded waived` line, because a waiver must
 survive or the rate of waivers stops being honest — and it is surfaced again at
@@ -982,5 +1010,104 @@ failure class naming why (`<no identity>`, `<no digest>`, `<malformed>`,
 `<digest mismatch>`, `<duplicated>`). The remedy is a fresh halt over it (see
 [[supersession]]); a duplicated section is removed by hand first. An off-record
 evidence marker does not clear it.
+
+---
+
+## The review-window vocabulary — designed, not yet built
+
+The four entries that follow — [review window](#review-window), [mark](#mark), [review
+end](#review-end) and [disposition coverage](#disposition-coverage) — define a mechanism that
+**has been designed and is not implemented**. No helper writes or reads a mark or a review end
+today, and nothing enforces disposition coverage. They are recorded here so the design has one
+vocabulary rather than several, and they describe the designed behaviour throughout.
+
+Until the build ships, what governs is the [review anchor](#review-anchor). **Ship vehicle**:
+the BACKLOG entry *"Implement the review-window mechanism: one producer, recorded ends"*. Delete
+this notice when it retires.
+
+---
+
+## review window
+
+*Designed, not yet built — see the notice above.*
+
+The interval of **content-states** a single review covers: `[mark, end)`. A window has two
+endpoints, and CWF records only the first: a review whose end is unrecorded cannot be credited,
+so the next review re-measures from the same place and the same code is charged again.
+
+The start is the [mark](#mark); the end is a [review end](#review-end). Both are content-states,
+not commits: the end names a *tree*, because a review happens against a worktree that is usually
+dirty and a commit cannot name one.
+
+The term is older than this definition and appears in helper text with the anchor-based meaning.
+What the definition supersedes is the informal use of "[review anchor](#review-anchor)" to mean
+the window itself; the anchor is a **fallback start**.
+
+---
+
+## mark
+
+*Designed, not yet built — see the notice above.*
+
+The content-state up to which a task's content is **dispositioned**: everything behind it carries
+a recorded [disposition coverage](#disposition-coverage) decision. Every [review
+window](#review-window) begins here, which is what makes the coverage invariant hold by
+construction rather than by verification — a window cannot start anywhere else, so no gap can
+open between one window's end and the next one's start.
+
+The mark advances by exactly three routes and by nothing else: a **terminal review round**, a
+**manual attestation**, and a **waiver**. A cleared halt, an unresolved halt and a deferral all
+write nothing and leave it where it was. Before a task's first disposition the mark is its
+`**Baseline Commit**`. (Of the three routes only the waiver exists today, and it advances the
+[review anchor](#review-anchor); the attestation is deferred to a second task.)
+
+**Not to be confused with the `-marker` family**, which it neighbours in both name and concept.
+A [run marker](#run-marker), a [writer marker](#writer-marker) and an [off-record evidence
+marker](#off-record-evidence-marker) are all *records that something happened*, written into a
+file; `cwf-mark-off-record-evidence` uses "mark" as the **verb** for writing one. A mark is
+none of those: it is a **position in content**, carries no file of its own, and is read from
+the last recorded disposition. The neighbouring concept is the closer trap — a manual
+attestation advances the mark and is itself a self-certification, which is the off-record
+marker's own neighbourhood.
+
+---
+
+## review end
+
+*Designed, not yet built — see the notice above. No helper emits one.*
+
+The tree object naming the content-state a disposition covered **up to**, together with its
+**kind** — `reviewed` (a terminal review round), `manual` (an attestation) or `waived`. The
+second endpoint of a [review window](#review-window).
+
+It is to be produced by **one** helper. `security-review-changeset` builds it, on every run and
+not only on a breach, and every other helper **transcribes** it with corroboration against the
+changeset artefact. Building a tree anywhere else is a stated non-goal: a tree built at
+disposition-writing time names a content-state no reviewer saw.
+
+The tree is the window start's tree **overlaid with non-excluded changes only** — excluded
+content is carried through unchanged rather than absorbed, so a path the changeset rules exclude
+today can still enter a later window.
+
+---
+
+## disposition coverage
+
+*Designed, not yet built — see the notice above. Nothing enforces this invariant today.*
+
+The invariant the review machinery is designed to maintain: **every line between a task's
+baseline and its [mark](#mark) carries a recorded disposition** — reviewed, attested or waived —
+taken on an explicitly-invoked route.
+
+Named *disposition* coverage and not *review* coverage deliberately. It does **not** say
+everything was reviewed; it says nothing passed unrecorded. Calling it review coverage would
+name the very conflation the design exists to end, in which a waiver over reviewed code and a
+review are counted as the same thing.
+
+It is designed to hold **by construction**: a window can only start at the mark, so every
+recorded end certifies its own whole prefix. Contiguity is therefore intended as a
+**tamper-detector** — a gap means a record was edited or forged — rather than a functional gate.
+That is a property of the completed mechanism and **not a licence to omit a check while it is
+partly built**.
 
 ---

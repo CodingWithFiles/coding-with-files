@@ -171,7 +171,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "1dc692f7bca320ac3bc3c1ed73b2d275bf1100085baca168b0468853db107ee4"
+      "sha256" : "97ec0fe9df8d3c3030313aaa9d03b2d6aaa4879461815d833bc8ac02b7697e44"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -245,7 +245,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "abdbe4b446454e54c0f60e51caf8ba35af73e9bd95ce3e0af822de293b0d216e"
+      "sha256" : "ae27ef16e40b2eeb46891433c42f77b5e8df8ba1e14bd7764ff5478c7916abeb"
     },
     "CWF::TemplateCopier::Core" : {
       "path" : ".cwf/lib/CWF/TemplateCopier/Core.pm",

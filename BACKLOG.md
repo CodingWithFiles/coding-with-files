@@ -2119,6 +2119,17 @@ phases regardless of what is committed vs uncommitted.
 
 Identified during Task 231 (scrub private data) while amending the f/g exec phases.
 
+**Disposition (Task 276 `c-`): subsumed by D3.** First folded into "What belongs in the review
+cap's denominator" as shape 4 (the under-coverage shape), with the instruction to resolve it
+against that assessment's model rather than patch it at its own site; that assessment has now
+reported and D3 is the answer, so this supersedes the earlier folding note. Kept here for its
+repro and provenance. D3 replaces the tracked/untracked two-half
+assembly with a single tree-to-tree diff, which is what makes this shape structurally
+impossible rather than patched: the end tree is built from the worktree, so a modification to an
+already-committed file is in it whether staged or not. **Retire on implementation**, not now —
+the fix ships with "Implement the review-window mechanism: one producer, recorded ends", and this
+entry stays **active** until it does.
+
 ## Task: Standardise command-helpers on CWF::Options for argument parsing
 
 ### Task-Type: chore
@@ -5743,6 +5754,15 @@ This is a THIRD observation of the same class as the existing entry "Reviewer .o
 
 Candidate fixes: have security-review-changeset leave existing `*-review-output-<phase>.out` alone; or make it move them aside with a suffix rather than remove them; or refuse to reset a phase whose reports exist without an explicit flag. Losing a report that has already been classified is strictly worse than a stale changeset.
 
+**The plan-family twin is the same class, and it has now fired too.** `plan-mechanical-check`
+owns the equivalent run boundary for plan reviews, and a post-MAP re-run of it destroyed all five
+reports of Task 276's implementation round (2026-09-18). That occurrence is recorded under
+"Namespace reviewer captures per run instead of sweeping them", which does name
+`plan-mechanical-check`; this entry names only the changeset helper. **The three candidate fixes
+above transfer unchanged to the plan-family helper**, so whichever entry is worked should fix both
+paths — the trigger is identical (re-running a helper mid-phase is natural and encouraged) and so
+is the loss.
+
 ## Task: A design-decision reversal has no dependency check
 
 ### Task-Type: chore
@@ -7602,6 +7622,28 @@ other does not would be "a stale report surviving every run AND suppressing this
 
 So the staleness problem is real. Deletion is one solution to it, and it is the one that
 introduces a destructive operation into a command named `check`.
+
+**Second occurrence, Task 276 implementation round (2026-09-18) — five reports lost again, and
+the failure mode is worth recording because it is not the one Task 260 hit.** The author ran
+`plan-mechanical-check --plan-type=implementation` *before* the MAP (correctly), then re-ran it
+*after* the round completed, to re-verify a path the first run had flagged and the author had
+fixed. The second run swept all five `.out` files and rewrote the marker;
+`security-review-classify` then reported `missing:` ×5 with `run-attribution: ledger-unavailable`,
+and `review-report-preserve` recorded `preserved 0 of 5`.
+
+The pull towards the re-run is the point: the helper reports a path finding, you fix the path, and
+**re-running the checker to confirm the fix is the obvious next action**. Nothing in the
+invocation distinguishes "scan the plan" from "start a new run and destroy the last one", and the
+command is named `check`. `plan-review.md` does state the ordering constraint, but it states it as
+a property of *step 0 before the MAP* — it does not warn that the same command is unsafe to
+re-run afterwards, which is the situation an author actually lands in.
+
+**This strengthens the case for the proposal below** and adds a second, cheaper mitigation worth
+considering on its own: split the scan from the run-boundary side effect — a `--no-boundary` scan
+mode, or a refusal to sweep when a marker for the current plan revision already exists with
+captures present. Either would have made this occurrence a no-op. Note the round's findings were
+all applied from the in-session hand-backs, so the *review* happened; what was destroyed was the
+evidence that it happened, which is the thing this project treats as load-bearing.
 
 ### The proposal: namespace the capture path per run, and delete nothing
 Write captures to `<scratch>/<run-id>/<reviewer>-review-output-<phase>.out` instead of
@@ -11040,6 +11082,57 @@ hand-back channel. The pattern is now reliable enough that every plan round pays
 one resume. The design round reproduced it five of five, even though the launch prompt told
 each reviewer to end on its report.
 
+**Reproduced on Task 276's requirements round (2026-09-18), and it was PARTIAL for the first
+time.** Four of five captures held the 17-byte string `Report delivered.`; the misalignment
+lens captured intact at 6432 bytes. Classifier: `error` ×4, `findings` ×1,
+`run-attribution: ok`. Two things this occurrence adds that the prior five-of-five ones could
+not show:
+
+1. **The failure is not all-or-nothing**, so an operator cannot use "all five errored" as the
+   tell. A round with one good capture looks partially healthy and closes as `partial`, where
+   an evidence-free round would refuse. The direction of that difference is towards *less*
+   scrutiny on a more confusing failure.
+2. **`review-report-preserve` preserved the acknowledgement bytes as reports** and reported
+   `preserved 5 of 5 lenses`, producing four ~410-byte files (header + `Report delivered.`)
+   against misalignment's 6830. The helper verifies that what it wrote matches what it read;
+   it has no notion of whether what it read is a report. So a capture defect is laundered into
+   four committed artefacts that are structurally valid, named by `Report:` pointers, and carry
+   no review. **That is a gap in the preserve path, not only in the hook** — the round's
+   `error` states are the only thing marking them, and a reader who trusts the pointer rather
+   than the State finds a report-shaped file with nothing in it. Consider a minimum-plausible-
+   length or verdict-block presence check at preserve time, refusing rather than preserving.
+
+The resume workaround was **not** used on this round; the findings were applied from the
+in-session hand-backs and the four `error` states recorded as such, with each preserved file's
+`# Author Response` block naming the capture failure and carrying the reviewer's verbatim
+summary. Recorded that way deliberately: the alternative was to spend the round's age check on
+a resume, and this task is itself about what a review record must carry.
+
+**Reproduced again on Task 276's own `g-` round (2026-09-18), 1 of 2 — and the acknowledgement
+named a verdict token.** The security lens's capture held
+`Report delivered: \`findings\` — one category (e) pattern-risk item …`, not the report. Two
+things this occurrence adds. First, **the stored acknowledgement asserted a disposition**, which
+the capture contract forbids precisely so the party under review cannot author its own verdict;
+`security-review-classify` refused it and returned `error`, so the fail-closed path held — but
+the bytes on disk now *look* like a verdict to anything less strict than that parser, and
+`review-report-preserve` would have committed them. Second, **the round's other lens captured
+cleanly**, so the partial shape seen at Task 276's requirements round is now confirmed across
+both a five-lens and a two-lens round. The resume workaround recovered it (`findings`) at the
+usual price: `run-attribution` fell from `ok` to `ledger-absent`.
+
+Counter-evidence worth recording against the "every round pays a resume" reading: the **same
+task's `f-` round captured 5 of 5 intact**, two lenses via the acknowledgement path working as
+designed. So the defect is intermittent, not universal.
+
+**Disposition (Task 276 `c-`): narrowed to the capture path.** This entry had acquired a second
+half — that an `error` round gives the phase no verdict to credit, so the anchor does not advance
+and the next window widens. **D7 settles that half**: a terminal round advances the mark, and the
+three routes that advance it (terminal round, attestation, waiver) are named, so the credit
+question no longer lives here. The **capture defect itself is untouched by Task 276 and remains
+independently live** — the hook still stores the acknowledgement, `review-report-preserve` still
+launders those bytes into report-shaped artefacts, and neither is in the review-window design's
+scope. Read this entry as being about capture and preservation only.
+
 ## Task: closure_refusal does not refuse ROUND_NONE, so an unrecordable over-cap halt would close
 
 ### Task-Type: bugfix
@@ -11550,6 +11643,16 @@ contract covers report *preservation* across re-runs; it does not narrow the win
   cover the phase's whole diff, and that is the invariant to test;
 - the first review of a phase is unchanged.
 
+**Disposition (Task 276 `c-`): subsumed by D4.** D4 adds a step 0 to anchor resolution that reads
+**the mark** — one record, never a walk — so a phase re-entered after its own checkpoint diffs
+from its last recorded disposition rather than from the phase anchor. That answers all four Scope
+bullets directly: the narrowing start is a recorded fact (the mark, digest-verified) rather than
+an inference, and the invariant this entry asks to test is the design's *disposition coverage* —
+which holds **by construction**, because a window can only start at the mark, so no gap can form.
+The first review of a phase is unchanged, since the mark then equals the baseline.
+**Retire on implementation**; the fix ships with "Implement the review-window mechanism: one
+producer, recorded ends", and this entry stays **active** until it does.
+
 ## Task: The over-cap review route leaves no captured evidence
 
 ### Task-Type: feature
@@ -11597,7 +11700,7 @@ one that leaves nothing behind.
 ### Priority: High
 ### Identified in: Task 275 f-implementation-exec.md Pass 2 (parent window swallowed its own subtasks)
 
-The review anchor has now failed the same way three times, in three different shapes, and each
+The review anchor has now failed the same way four times, in four different shapes, and each
 time the answer has been a disposition rather than a mechanism. Before another narrow fix is
 attempted, the question worth settling is the one none of the three fixes asked: **what should
 be in the cap's denominator?** The intended answer is *code no reviewer has seen*. The
@@ -11621,15 +11724,40 @@ The three shapes observed:
    cap was blocking the re-review of reviewed code, and `g-testing-exec.md` carried the same
    anchor, so it would have halted identically.
 
-**Why it matters**: every one of these pushes the same direction. The routes out of a halt are
+   **CORRECTED 2026-09-18 (Task 276 `c-`), on both counts.** *The figures*: the recorded
+   disposition reads `window 0dc151fc… phase f production 5522 cap 2000 files 261` — **5522/261**,
+   not 5326/255, which appear nowhere in the 275 tree (probable source: the superseded *halted*
+   measurement; the live record carries `superseded halted unverified`). *The "roughly 85%"*: it
+   does not hold. 275.1 records 1140 production lines and 275.3 records 2080; **275.2 recorded no
+   disposition at all**. More decisively, the subtask window starts are **not** ancestors of the
+   parent's — the relation runs the other way (parent `0dc151fc` anchored 2026-09-09 *is* an
+   ancestor of 275.1 `ead017ff` and 275.3 `01aa9e21`), so each subtask window opens strictly
+   *inside* the parent's, leaving an uncovered parent-frame interval before the first subtask's
+   start. The parent's actual discharge covered a hand-scoped `0dc151fca7a1..008d575c`, recorded
+   as "26 files, ~1500 production lines" — an approximation, not a measurement. So the honest
+   reading is not "85% was already reviewed and the cap blocked it" but **"nobody could tell what
+   had been covered, and the gaps and the overlaps were equally invisible"** — which is the same
+   conclusion this entry reaches by a different route, reached on real figures.
+4. **A re-run that under-covers.** On a testing-exec re-execution, an amended
+   already-committed phase file dropped out of the changeset entirely — staged and unstaged —
+   while a co-present untracked file survived, so the reviewer was handed a changeset missing
+   the file under review. Folded in from "security-review-changeset --wf-step=testing-exec
+   misses tracked-file changes on re-execution" (Task 231). Same seam as 1–3: the window is
+   derived from commit state plus an anchor rather than from a record of what has been
+   reviewed. It fails open where the others fail closed, which is why it belongs here — a
+   model that only narrows is a model that can skip code.
+
+**Why it matters**: shapes 1–3 all push the same direction. The routes out of a halt are
 review, waive and defer; two of the three record that review did not happen, and the third has
 no capture path. So the mechanism's failure mode is to manufacture waivers over code that was
 reviewed, which devalues the waiver as a signal precisely where the record is meant to carry
 weight. It also pushes towards fewer, larger passes, because every extra pass inside a phase
-makes the next breach more likely.
+makes the next breach more likely. Shape 4 is the mirror: the same anchor-plus-commit-state
+derivation silently drops code out of the window, so the mechanism can under-cover as readily
+as it over-counts. Both are the cost of having no recorded fact to measure against.
 
-**Why discovery rather than bugfix**: the three shapes have been treated as three defects and
-patched at three sites. The recurrence is the evidence that the model is wrong, not that the
+**Why discovery rather than bugfix**: the shapes have been treated as separate defects and
+patched at separate sites. The recurrence is the evidence that the model is wrong, not that the
 patches were. The output wanted is an assessment of what the denominator should be and where
 the "already reviewed" fact is allowed to live, with the narrow fixes reconsidered against it.
 
@@ -11643,8 +11771,12 @@ the "already reviewed" fact is allowed to live, with the narrow fixes reconsider
   parent's evidence, or they are not, and the current mechanics have no opinion;
 - the safety invariant to test in every case: the union of a task's review windows covers the
   task's whole diff, so narrowing can never skip code;
-- reconsider the two narrow entries — the re-run narrowing bugfix and the manual-review capture
-  gap — against whatever model comes out, since both may be subsumed.
+- settle whether the anchor→working-tree diff is the authoritative changeset for every phase
+  regardless of what is committed versus uncommitted — shape 4 is the case that says it is not
+  today, and it is the under-coverage half of the same question;
+- reconsider the three narrow entries — the re-run narrowing bugfix, the manual-review capture
+  gap, and the Task 231 testing-exec re-execution bug — against whatever model comes out, since
+  all three may be subsumed.
 
 ## Task: section_bounds accepts an undef fence map and scans fence-blind
 
@@ -11690,3 +11822,171 @@ cannot be called without a fence map". That test was attempted in Task 275's
 `g-testing-exec` phase, failed, and was withdrawn rather than weakened into an
 assertion that the fail-open is correct. `g-testing-exec.md` records it as NOT
 MET with the probe output.
+
+## Task: Implement the review-window mechanism: one producer, recorded ends
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 276 c-design-plan.md (D1-D4, D6, D7, D9)
+
+Task 276 (discovery) settled what belongs in the review cap's denominator and designed the
+mechanism. This entry is the build. **The specification is
+`implementation-guide/276-discovery-what-belongs-in-the-review-cap-denominator/c-design-plan.md`** —
+plan from it, not from a summary.
+
+**On this body's relationship to that file**: the constraints below are **deliberately restated
+here, and `c-` is authoritative on every one of them.** They are repeated because this entry is
+what a planner reads first and some of them are load-bearing enough that discovering them late
+is expensive. That is a second home for the same facts and it can drift — if the two disagree,
+`c-` wins, and this body should be corrected rather than reconciled.
+
+**Scope**: the design's **Component Overview** and **Interface Design** are what gets built,
+under the constraints in Key Decisions **D1–D4, D6, D7 and D9** and in *Adversarial Cases*,
+where the rejections that rest on them live. Interface Design is named explicitly because two
+controls live only there: the `# credited` record's **closed-set scrub with a reject-don't-
+sanitise rule** (its field values come from a parsed record in *another task's* directory — the
+least-trusted input reaching a block a reviewer model reads), and the **deliberate weakening of
+`--window`'s byte-for-byte cross-check to prefix equality**. A narrowing of an existing control
+must be inherited knowingly, not rediscovered. **D5 (subtask end adoption) and D8 (manual attestation) are
+a separate, deferred entry** — see "Adopt a subtask's review end, and record a manual
+attestation". D2 and D6 hold the security-bearing constraints (temp-index derivation and
+freshness, `.gitattributes` neutralisation; digest-verify-before-use, the tree type check, the
+fail-wide reason set) and must be read, not inferred from a decision range.
+
+**`.gitattributes` neutralisation is an open question, not a satisfied requirement.** In-tree
+attribute files are not governed by the same switches as system and global ones, so the
+mechanism may be unreachable. **The fallback is mandatory and travels with it**: refuse to build
+a tree when a clean filter is configured, halting with `clean-filter-configured`. Do not inherit
+the outcome without the mechanism or the fallback — the failure direction is filter-dependent
+tree identity collapsing two materially different worktrees onto one tree, which narrows the
+window over unreviewed content.
+
+**The producer rule — the design's central constraint.** `security-review-changeset` is the
+**sole producer** of every `end` value and emits it on **every** run, not only on breach. Every
+other helper **transcribes** it with corroboration against the changeset artefact. `git
+write-tree` outside that helper is a stated **non-goal on all routes**. An implementer who
+rebuilds the tree at write time records a content-state no reviewer ever saw, which is the defect
+three rounds of design review converged on.
+
+**Ordering**: **D1 before D4** — step 0 reads what D1 writes. **D3 is independent** and can ship
+first on its own; it alone fixes shape 4 (the re-run that under-covers).
+
+**The main site is `.cwf/lib/CWF/TaskState.pm`, not the helpers.** It owns `review_complete` /
+`_judge_round`, `_disposition_digest`, the anchor accessors, `%REVIEW_TERMINAL` and
+`%REFUSE_VOCABULARY`. A hash refresh planned from the helper list alone misses it.
+
+**The follow-on's `d-` plan must declare `- **Deletes**: @UNTRACKED_TO_RESET`** (and the restore
+subs by name), so `plan-mechanical-check` sweeps for stray references. D3 retires the Task-194
+`git add -N` sweep along with its `END` restore, forked-child guard and signal handlers.
+
+**Allowlist posture — do not widen it casually.** The automatic `reviewed` end is written by
+`cwf-checkpoint-commit`, so **no new grant is needed** and the seed stays
+`Bash(…/cwf-record-code-review-disposition --halt:*)` only. That grant is narrow because `--halt`
+records a bar while the other routes *discharge* one. Any design that needs a new always-run
+disposition route is a **change of security posture** and requires its own decision.
+
+## Task: Adopt a subtask's review end, and record a manual attestation
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 276 c-design-plan.md (D5, D8) — deferred by owner decision
+
+The two parts of Task 276's design that were deliberately held back from the first build, deferred
+together by owner decision because both need the same thing the first build does not: a
+cross-boundary read. Specification is
+`implementation-guide/276-discovery-what-belongs-in-the-review-cap-denominator/c-design-plan.md`,
+Key Decisions **D5** and **D8**.
+
+**Entry condition**: **a task that creates a subtask at its own mark.** Until one exists there is
+nothing for D5 to adopt — this is not "a chain that chains", which was the earlier wording and
+predated the adoption condition below.
+
+**D5 — adopt a subtask's review end.** A parent adopts a subtask's end **iff the subtask's
+`**Baseline Commit**` equals the parent's mark at the time**. Not a chain across a gap: a join
+that either holds or does not. Built on `CWF::TaskPath` and `CWF::SubtaskGate`. **D5's path
+constraints travel with this deferral and must not be dropped** — the subtask wf file is reached
+by a *constructed* path, so the read refuses a symlink, refuses a path resolving inside `.git`,
+and verifies the disposition digest before trusting any field it reads. A deferral of unbounded
+duration is exactly where such a precondition gets lost.
+
+**Three preconditions this entry must carry, all found in Task 276 `g-`. `c-`'s *Task 275
+measured* section is known-defective and was left uncorrected as a historic record — read it with
+this entry beside it.** (i) and (ii) are **absent** from `c-`; (iii) is worse than absent —
+`c-` asserts both sides of it.
+
+**(i) A phase with no review concept defeats the adoption condition structurally.** `a`, `e`,
+`h`, `i` and `j` run no review, so they confer no end and the mark holds — but their checkpoints
+still move `HEAD`, and a new task's `**Baseline Commit**` is `HEAD` at creation. So a subtask
+created immediately after `e-` — the natural decomposition point, planning done and implementation
+not yet started — **can never satisfy `baseline == parent's mark`**. Worked case: Task 275.1's
+baseline `867a6d0d` **is** the parent's own `e-` checkpoint. D5 as specified would decline the
+single commonest shape it exists to serve. Settle this before building D5: either the mark
+advances across no-review phases (and the design must say why that is not crediting unreviewed
+content), or the condition needs to compare something other than exact state equality.
+
+**(ii) Assert the field type as a precondition — this is not a citation detail.** `c-`'s worked
+example cites **window-start / anchor** values where the condition is written over
+`**Baseline Commit**`. The true baselines are `202acf42` (parent 275 — which is Task *274*'s
+release commit), `867a6d0d` (275.1) and `f0d513aa` (275.3 — which is 275.2's completion commit, a
+*sibling*, so 275.3 has no join to the parent to evaluate at all). The
+conclusion is unaffected — no adoption either way — but the two fields are **40 lowercase hex,
+in the same task tree and often the same record**, and every check the resolver applies
+(`\A[0-9a-f]{40}\z`, `--is-ancestor`, not-too-new, is-a-checkpoint) passes on both. A wrong-field
+comparison is therefore well-formed and silent, and it **fails open by narrowing the window** —
+crediting code no reviewer read. Every other resolver fall-through fails *wide* so that direction
+is unreachable by accident; this would be the one path that reaches it. Establish which field a
+recorded sha came from before comparing it.
+
+**(iii) `c-` asserts two irreconcilable positions on whether a plan round advances the mark.**
+D7's worked negative applies the mark rule to `b-`, `c-` and `d-` explicitly, so plan rounds
+confer. But a plan round reviews a *plan file*, not a changeset, so crediting it with a
+content-state `end` credits content no reviewer read — the exact conflation this design exists to
+end. `c-`'s Task-275 walkthrough assumes the opposite of D7. **Resolve this first**: it decides
+where a task's mark sits when `f-` begins, and therefore what D1 and D4 actually measure.
+
+**D8 — manual attestation (`--attest`).** The design's answer stands; only the build is deferred.
+It is a **state-machine change, not a flag**: `--attest` must add a **new disposition state** to
+`CWF::TaskState`'s route→state map (currently `{halt=>halted, waive=>waived, defer=>deferred}`
+plus clear), because reusing `(Waived)` with `kind manual` would corrupt the waiver rate that D7
+exists to keep honest. The new state needs `%REFUSE_VOCABULARY` membership with a paired
+`closure_refusal` clause, and it must **never** be seeded in the allowlist — it discharges a bar.
+Attribution (a `by` term) was **withdrawn** during design review and is explicitly deferred: no
+closed identity set exists, and the design's invariant was reworded so nothing depends on one.
+
+## Task: Lens corroboration accepts a previous round's report, so a re-run can advance the anchor fail-open
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 276 g-testing-exec Pass 2 changeset security review, 2026-09-19
+
+`_lens_corroborated` (`.cwf/lib/CWF/TaskState.pm`) validates a post-cutover `Report:` pointer
+three ways: the run key matches `$CWF::Common::RUN_KEY_ATOM`, the file exists (`-f`), and it is
+git-tracked. **It never compares the run key's epoch against the round being judged.** So a
+pointer to a *previous* round's preserved report for the same phase satisfies every check.
+
+**Failure shape**: a phase is re-run, the new round's reports are preserved under a new run key,
+but the wf file's `Report:` lines are left naming the old key — or are only partly updated.
+`review_complete` returns true on the strength of the earlier round, and
+`cwf-checkpoint-commit` **advances the review anchor over content the reports named never
+covered**. Fail-open.
+
+**Observed** in Task 276 `g-` Pass 2 (2026-09-19), caught by the changeset security lens before
+the checkpoint. Pass 1 reviewed 1 file / 139 lines / **0 production**; Pass 2's changeset was 24
+files / 486 lines / **64 production**, the difference being `.cwf/lib/CWF/TaskState.pm` and its
+manifest entry. Pass 1's preserved reports were committed and git-tracked, so all three checks
+passed. Had the phase been checkpointed with those pointers in place, the anchor would have
+advanced past 64 production lines of Perl on the strength of a review of one markdown file.
+
+**Why the existing entries do not cover it.** "A re-run within a phase re-reviews the whole
+phase" is about the *window* not moving — it fails closed, wide, and noisily. This is the
+opposite: the *pointer still resolves*, and it fails open and silently. The gate's own comment
+anticipates a wrong-**lens** pointer and not a stale-**round** one.
+
+**Candidate fixes** (not decided):
+- carry the round's run key in the wf record and require the pointer's key to equal it;
+- have the exec skills rewrite every `Report:` line from `review-report-preserve`'s stdout rather
+  than leaving them to be edited by hand;
+- compare the pointer's run-key epoch against the phase's own run marker and refuse an older one.
+
+The second is the cheapest and closest to how the skills already work; the third is the only one
+that detects a hand-edited record.
