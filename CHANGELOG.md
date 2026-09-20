@@ -182,6 +182,35 @@ is the loss.
 
 <!-- Note: Fixed for both families by the same change: begin_review_run no longer deletes anything, so neither security-review-changeset nor plan-mechanical-check can destroy a report on re-run. -->
 
+#### Author Response edits are left unstaged by the phase checkpoint
+
+Observed in Task 277 phase b (2026-09-19). `review-report-preserve` copies each report
+into `<task_dir>/<family>-reviews/<phase>/<run-key>/<lens>.md` and `git add`s it, verifying
+the staging before returning. The author then fills in the `# Author Response` block, which
+the helper left as a stub — and that edit is **not** re-staged. `cwf-checkpoint-commit`
+commits the index, so the checkpoint captures the **pre-response** version of every report
+and leaves the responses as unstaged working-tree changes.
+
+Nothing warns. The phase commit succeeds, the reports are in git, and the only thing
+missing is the block that records which findings were applied and which were rejected —
+which `plan-review.md` itself calls "the one part of a review that cannot be reconstructed
+afterwards — the only thing distinguishing a finding that was *rejected* from one silently
+*dropped*". In this instance it was caught by chance, by a later `git status` before an
+unrelated commit; had the phase ended there, five Author Response blocks would have been
+left out of the record with a green checkpoint over them.
+
+The ordering is inherent rather than accidental: the helper must stage to verify its own
+write, and the response can only be written after the findings have been adjudicated, which
+is after preservation. So either the checkpoint restages the run directory, or the response
+is written before preservation, or the helper's staging verification is decoupled from
+leaving the path staged.
+
+Note this interacts with Task 277's DD0 (preservation moves into the round-completion path):
+whatever carries the invocation must leave the responses stageable afterwards. Not a reason
+to defer this entry — the defect predates that change and survives it.
+
+<!-- Note: Fixed within Task 277 itself: cwf-checkpoint-commit now runs `git add -u` over plan-reviews/ and changeset-reviews/ after staging the wf file, so a response written after preservation reaches the phase commit. Guarded by t/checkpoint-commit-staging.t (TC-20), which also pins the -u narrowing; verified live on 277 phase-f commit 9dd2c1aa. The entry was written in 277 phase b, before the fix, and never retired. -->
+
 ## Task 276: what belongs in the review cap denominator
 
 ### Status: Finished (2026-09-19)

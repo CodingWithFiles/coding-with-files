@@ -11935,37 +11935,6 @@ anticipates a wrong-**lens** pointer and not a stale-**round** one.
 The second is the cheapest and closest to how the skills already work; the third is the only one
 that detects a hand-edited record.
 
-## Task: Author Response edits are left unstaged by the phase checkpoint
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 277 (phase b, observed)
-
-Observed in Task 277 phase b (2026-09-19). `review-report-preserve` copies each report
-into `<task_dir>/<family>-reviews/<phase>/<run-key>/<lens>.md` and `git add`s it, verifying
-the staging before returning. The author then fills in the `# Author Response` block, which
-the helper left as a stub — and that edit is **not** re-staged. `cwf-checkpoint-commit`
-commits the index, so the checkpoint captures the **pre-response** version of every report
-and leaves the responses as unstaged working-tree changes.
-
-Nothing warns. The phase commit succeeds, the reports are in git, and the only thing
-missing is the block that records which findings were applied and which were rejected —
-which `plan-review.md` itself calls "the one part of a review that cannot be reconstructed
-afterwards — the only thing distinguishing a finding that was *rejected* from one silently
-*dropped*". In this instance it was caught by chance, by a later `git status` before an
-unrelated commit; had the phase ended there, five Author Response blocks would have been
-left out of the record with a green checkpoint over them.
-
-The ordering is inherent rather than accidental: the helper must stage to verify its own
-write, and the response can only be written after the findings have been adjudicated, which
-is after preservation. So either the checkpoint restages the run directory, or the response
-is written before preservation, or the helper's staging verification is decoupled from
-leaving the path staged.
-
-Note this interacts with Task 277's DD0 (preservation moves into the round-completion path):
-whatever carries the invocation must leave the responses stageable afterwards. Not a reason
-to defer this entry — the defect predates that change and survives it.
-
 ## Task: Namespace the scratch capture path per run (deferred from Task 277)
 
 ### Task-Type: feature
@@ -12111,3 +12080,41 @@ visible-and-stuck. Decide whether `in-flight` at closure gets a discharge route 
 re-run. Note also that `ledger-absent` is the guaranteed state of the first round after
 the hook is registered or its settings change, so the first one costs a discharge — which
 is arguably exactly when it should be noticed.
+
+## Task: cwf-delete-task cannot delete a task that has no commits yet
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 278 creation/rollback 2026-09-20 (observed)
+
+Observed 2026-09-20 attempting `/cwf-delete-task 278` on a task created minutes
+earlier with no commits on its branch.
+
+`task-workflow.d/delete` Check 8 (FR5, already-merged) asks
+`git merge-base --is-ancestor <task_branch> main`. For a branch created by
+`/cwf-new-task` and not yet committed to, the branch tip **is** main's tip, so
+the ancestry test is trivially true and the helper reports
+
+```
+[CWF] ERROR: task already merged to main (squash commit <main tip>);
+archaeological main is immutable
+```
+
+naming the *previous* task's squash commit as though it were this task's. The
+refusal is unconditional — `--force` does not override Check 8 by design — so a
+freshly created task **cannot be deleted by the skill at all**. That is the
+single most likely reason to invoke `/cwf-delete-task`: a task created against
+the wrong number, type or description, or one abandoned on discovering the work
+was already done.
+
+The fix must distinguish "the branch's commits are on main" from "the branch has
+no commits". `git rev-list --count main..<task_branch>` is zero in the second
+case, which is the discriminator; ancestry alone cannot see the difference.
+Whatever shape it takes, the existing protection must survive: a task whose
+squash commit really is on main must still be refused, and "cannot tell" must
+still refuse rather than proceed (the surrounding checks are careful about this
+and the replacement must be too).
+
+Workaround until fixed, for a zero-commit task only: `git branch -d` the task
+branch (which refuses if it carries unmerged commits, so it is self-guarding)
+and `rm -rf` the still-untracked task directory.
