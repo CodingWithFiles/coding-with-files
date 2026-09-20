@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/28-enhance-workflow-scope-and-control-instructions
-- **Template Version**: 2.0
+- **Template Version**: 2.1
 
 ## Goal
 Define architecture for consolidating verbose workflow instructions into concise "Scope & Boundaries" sections and implementing workflow-control helper script.

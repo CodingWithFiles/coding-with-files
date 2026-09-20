@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/28-enhance-workflow-scope-and-control-instructions
-- **Template Version**: 2.0
+- **Template Version**: 2.1
 
 ## Goal
 Define functional and non-functional specifications for consolidating workflow scope instructions and implementing workflow control logic.

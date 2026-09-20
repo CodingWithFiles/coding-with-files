@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/29-fix-order-of-workflow-steps
-- **Template Version**: 2.0
+- **Template Version**: 2.1
 - **Retrospective Date**: 2026-01-26
 
 ## Executive Summary

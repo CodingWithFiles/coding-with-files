@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/29-fix-order-of-workflow-steps
-- **Template Version**: 2.0
+- **Template Version**: 2.1
 
 ## Goal
 Define the file renaming strategy, component update approach, and migration script design for fixing v2.1 workflow file order.

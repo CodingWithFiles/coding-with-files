@@ -2429,37 +2429,6 @@ Scope if taken up:
 Sequencing note: this overlaps the existing "Retrofit create_skill_symlinks" and hook-related
 items only in mechanism, not in purpose.
 
-## Task: Version-reporting defects: stale 2.0 constants and tasks 27-29 header drift
-
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 238 (AR5b audit)
-
-Two related version-reporting defects, found during Task 238's helper-output audit and
-deliberately left unfixed there (both sit outside that task's recommendation set).
-
-**1. Stale format constants.** `.cwf/scripts/command-helpers/context-manager.d/version`
-hard-codes `$CIG_SOFTWARE_VERSION = "2.0"` and `$EXPECTED_TEMPLATE_VERSION = "2.0"` while
-the current workflow-file format is **2.1**. The helper therefore reports a stale expected
-format. **Cross-reference**: the same constant is already named in the existing
-"Branding cleanup: CWF to CwF rebrand and retire residual CIG naming" entry, which covers
-the *name*. This entry covers the *value* — they should be fixed in one pass, but the
-rebrand item alone would not catch the wrong number.
-
-**2. Task dirs 27–29 carry `v2.0` headers over v2.1 file sets.**
-`implementation-guide/27-bugfix-standardise-script-naming`,
-`28-feature-enhance-workflow-scope-and-control-instructions` and
-`29-bugfix-fix-order-of-workflow-steps` each declare `Template Version: 2.0` in their
-headers while containing v2.1 files, so `CWF::TaskPath::detect_format` warns on every
-scan. Task 238 fixed the *duplication* of those warnings but not the cause, because the
-cause is three completed historical task records: they are `a-`–`j-` files that
-`.claude/rules/cwf-workflow-files.md` says not to edit directly, `docs/conventions/design-alignment.md`
-excludes `^implementation-guide/` from repo sweeps, and their accuracy is not a later
-task's to relitigate.
-
-Deciding whether to migrate the headers, migrate the files, or record the three as
-knowingly-inconsistent is the point of this entry.
-
 ## Task: best-practice-resolve cannot detect an incomplete corpus registration
 
 ### Task-Type: feature
@@ -10880,7 +10849,7 @@ script sites.
 ## Task: the review capture hook stores a reviewer's post-hand-back acknowledgement instead of its report
 
 ### Task-Type: bugfix
-### Priority: High
+### Priority: Very High
 ### Identified in: Task 275.1 requirements plan review, 2026-09-15 (measured in-session)
 
 All five plan reviewers of Task 275.1's requirements round delivered complete reports with
@@ -11189,7 +11158,7 @@ S1 and B1 each touch hash-recorded files and so need a hash refresh in the same 
 ## Task: Plan-family review capture has no re-emit, so a summarising reviewer's report is lost with no recovery
 
 ### Task-Type: bugfix
-### Priority: High
+### Priority: Very High
 
 The plan-review capture path loses a reviewer's report whenever that reviewer summarises
 instead of returning its report as its final message — and unlike the changeset family, it
@@ -12118,3 +12087,133 @@ and the replacement must be too).
 Workaround until fixed, for a zero-commit task only: `git branch -d` the task
 branch (which refuses if it carries unmerged commits, so it is self-guarding)
 and `rm -rf` the still-untracked task directory.
+
+## Task: Two helpers are pinned to template version 2.0 and wrong for every v2.1 task
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 278 requirements review 2026-09-20 (measured)
+
+Two shipped helpers are pinned to template version `2.0` and have been wrong for
+every v2.1 task in the tree since v2.1 landed. Both were found by the misalignment
+lens during Task 278's requirements review and then verified by running them.
+
+- `.cwf/scripts/command-helpers/context-manager.d/version:30-31` hardcodes
+  `$CIG_SOFTWARE_VERSION = "2.0"` and `$EXPECTED_TEMPLATE_VERSION = "2.0"`. For any
+  `2.1` header it prints a `Warning: Version Discrepancies` block, sets
+  `upgrade_recommended: true` and exits **3**. Measured against task 277's
+  `a-task-plan.md`, it advises "This workflow file uses template version 2.1. Consider
+  upgrading to version 2.0 for latest features" — that is, it recommends downgrading to
+  the version the project left behind, and calls it the latest.
+- `.cwf/scripts/validate-migration.sh:46` requires `Template Version.*2\.0` somewhere in
+  the task directory and exits 2 with "Template Version 2.0 not found in any file"
+  otherwise. Measured against task 277: it fails.
+
+**Why this surfaced now.** Task 278 aligns the stale `2.0` headers in tasks 27–29 to
+`2.1`. Those three directories were the last in the tree that these two helpers still
+passed, so afterwards both are uniformly wrong instead of wrong-except-for-three. Task
+278 deliberately did not fix them (the owner's framing was a quick header-only bugfix)
+and scoped its own FR2 to exclude them, with the exclusion recorded rather than left
+implicit.
+
+**The judgement call this entry is really asking for** is not "update 2.0 to 2.1".
+`$CIG_SOFTWARE_VERSION` and `$EXPECTED_TEMPLATE_VERSION` are a software-version
+expectation, so bumping the literal just moves the same staleness one version along and
+guarantees a repeat at 2.2. The question is whether that expectation should be derived
+(from the template pool, which is the thing that defines what the current template
+version *is*) or whether the check earns its place at all: `context-manager version`'s
+"upgrade recommended" advice has no upgrade path behind it, and `validate-migration.sh`
+validates a v1→v2 migration that finished long ago and may simply be dead. Check
+`.cwf/docs/dead-code-audit.md` before repairing either.
+
+Identified in Task 278 requirements review, 2026-09-20 (measured, both helpers run
+against task 277).
+
+## Task: Task 30 d-implementation-plan.md has its Before/After blocks both reading 2.1
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 278 design round
+
+`implementation-guide/30-bugfix-fix-format-detector-for-v2.1-format/d-implementation-plan.md:273-292` documents the v2.0 -> v2.1 header change with a "**Before**" block and an "**After**" block. Both now read `2.1`, so the distinction the document exists to show has been erased. An earlier blanket substitution across the string `Template Version` is the cause, and it was committed in that state (`551ebad6`), so git history does not hold the original pre-image.
+
+This is a realised corruption of the archaeological record, not a hypothetical: it is the evidence task 278 cites for deciding that a closed file list, rather than regex anchoring, is what bounds a header rewrite (`c-design-plan.md` D2). Once task 278 closes, the observation lives only inside that task's design file.
+
+Fixing it means reconstructing the intended "Before" block from the surrounding prose and the v2.0 template, and marking the reconstruction as such. Out of scope for 278, which is header-only by constraint.
+
+## Task: warnings_from is copied privately into a third test file
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 278 implementation round
+
+The warning-capture wrapper `warnings_from` is defined as a file-scoped `sub` in `t/workflowfiles-v21.t:23` and copied again in `t/tasklayout.t:43`. Task 278 adds a third copy to `t/task-reference-template-version.t` because the existing ones are neither exported nor in `t/lib/CWFTest/`.
+
+A shared test library already exists at `t/lib/CWFTest/Fixtures.pm` and is `use lib`-ed by several tests, so the lift has a home. It already carries non-fixture utilities (`mode_guard`, `permissions_enforced`, `sealed_disposition`), and it is not registered in `.cwf/security/script-hashes.json`, so adding an export costs no hash refresh.
+
+It was deliberately not done in task 278, but the reason first recorded here was wrong and two exec-phase reviewers caught it. "Rewiring two unrelated test files" is the cost of converging all three copies; the minimal move — export from `Fixtures.pm`, import in the new test — touches two files and leaves `t/tasklayout.t` and `t/workflowfiles-v21.t` alone. `t/workflowfiles-v21.t`, the file the copy was taken from, already imports `CWFTest::Fixtures` beside its own private duplicate.
+
+The actual reason task 278 declined it: `b-` AC3 and `d-` step 16 pin that changeset at exactly 19 entries, and adding `Fixtures.pm` makes it 20. An exec phase does not get to move its own acceptance criterion.
+
+Rule of Three is now met, which is the trigger for doing it.
+
+## Task: detect_format warn-once memo is documented but not asserted
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 278 implementation-exec changeset review
+
+`CWF::TaskPath::detect_format` emits its five-line mismatch block only on the first call per distinct path, guarded by the `!$warned_mismatch{$full_path}++` memo at `.cwf/lib/CWF/TaskPath.pm:645-646`.
+
+S7 in `t/task-reference-template-version.t` now asserts the warning count per case, and those counts of `5` hold only because S7 builds a fresh `$tmp/s7-N` directory for every case. The dependency is documented in three places (the `@CASES` comment, `e-testing-plan.md` TC-5, and task 278's `f-implementation-exec.md`) but is asserted nowhere: consolidating the fixtures would drop every expectation to `0` and the subtest would go green while covering nothing.
+
+A second `detect_format` call on one existing fixture, asserting `0` warnings, would turn a documented landmine into a covered contract — and would make the "reads as a detector bug" failure mode the plan warns about into a test that explains itself.
+
+Task 278 declined it in-phase only because it moves the subtest's assertion inventory off the 17 that `e-testing-plan.md` TC-5 states, and that phase was already closed. Raised by the robustness reviewer in task 278's implementation-exec changeset round.
+
+## Task: A task that straddles a workflow-file format change stays half-versioned forever
+
+### Task-Type: chore
+### Priority: Low
+### Status: Follow-up from Task 278
+### Identified in: Task 278 retrospective (j-retrospective.md)
+
+A task created under one workflow-file format and finished after the next one lands
+ends up half-versioned: the files written before the change carry the old
+`**Template Version**:` header, the files written after carry the new one, and the
+directory's file layout reads as the new format. `CWF::TaskPath::detect_format` then
+warns on every scan that touches it, for the life of the repository, because a finished
+task's records are not a later task's to rewrite.
+
+This is exactly what happened to tasks 27, 28 and 29 across the 2.0→2.1 change, and
+Task 278 corrected those three by hand — eighteen one-line header edits. Nothing in the
+system stops the next one.
+
+**This entry records the condition; it is not a proposal to build the rejected tool.**
+A general 2.0→2.1 migrator was put to the owner during Task 278 and rejected as
+disproportionate to three directories that will never grow. That judgement was about
+the three, not about the class, and the class has no record anywhere else.
+
+What is actually cheap, in rough order:
+
+- **Detect at the boundary.** The version change is a CwF development event with a task
+  of its own. That task could sweep `implementation-guide/` for directories whose
+  in-flight files straddle the change and either align them (they are not yet history)
+  or list them for the owner. The cost is one step in the migration task, not a
+  standing mechanism.
+- **Make the condition visible without a scan.** `cwf-manage validate` already reports
+  phase-shaped-file conditions as "reported, not a violation"; a straddled directory is
+  the same class of thing and would be seen once rather than printed on every helper
+  invocation.
+- **Do nothing, knowingly.** Template-format changes are rare and CwF is
+  single-developer; three occurrences in 278 tasks may be the whole population. If that
+  is the answer, it should be the recorded answer.
+
+What this entry must not turn into: suppressing or downgrading the mismatch warning.
+Task 278's whole position is that the check is right and the data was wrong.
+
+**Identified in**: Task 278 retrospective (j-retrospective.md), 2026-09-20. The risk was
+named in `a-task-plan.md`'s Risk Assessment ("fixing the symptom at one site while the
+class survives") and its Open Decisions required the durable-guard question be decided
+rather than left unnamed. It was decided — backlog entry, not in scope — and this is
+that entry.
