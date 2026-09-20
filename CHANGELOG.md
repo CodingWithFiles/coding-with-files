@@ -2,6 +2,57 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 278: align template-version headers in tasks 27-29
+
+### Status: Finished (2026-09-20)
+### Impact: tasks 27, 28 and 29 were created under v2.0 and finished after the 2.0→2.1 template change, so their `a-`…`e-` files carried `2.0` headers while their file layout read as 2.1. `detect_format` derives the version twice and warns when the two disagree, so every helper that enumerates tasks printed three five-line mismatch blocks before its real output. The cost is not the noise: a warning that has fired on every invocation for months is a warning nobody reads, so the next true one arrives pre-ignored. Estimated `<1 day`; **actual 3h06**, roughly half of it a review round run twice.
+
+### What shipped
+- **Eighteen header lines raised from `2.0` to `2.1`** across `implementation-guide/27-*`, `28-*` and `29-*`. Not the thirteen the request named — the inventory found task 28 also carries `h-` and `i-` files. The widening was surfaced as a decision in `a-`'s Open Decisions before anything was edited.
+- **The detector is untouched.** `.cwf/lib/CWF/TaskPath.pm` is not in the changeset. It falls silent for these three because the discrepancy is gone, not because it was quieted. The two `2.0`-pinned helpers still complain, correctly.
+- **`detect_format`'s warning has test coverage for the first time.** S7 of `t/task-reference-template-version.t` (`+56 −13`) now asserts the return value *and* the diagnostic: a per-case warning count (five `warn` calls per mismatch, zero otherwise) plus the identifying first line. The fixture table gained a fourth column, stated per case rather than derived from the third, so it corroborates rather than restates.
+- **Absence proved as a positive control.** TC-5 diffs each helper's stdout against its pre-change baseline and asserts the sole differing line is `Format:`. An absence check passes on a truncated capture; a diff does not.
+- **Tests**: suite **114 files / 2281 tests**, green, captured to `verify/prove-final.out`; `cwf-manage validate` OK; all eight planned test cases plus TC-6b PASS.
+- **Security: no findings** on either exec phase. **No code review was waived, deferred or halted** — the status walk printed no `code review:` line for any phase.
+
+### Deviations
+- **Twelve of the fifteen reviewer reports in the first design and implementation plan rounds were lost to the subagent capture defect**, so those rounds carried no usable record and were re-run in full. That re-review round is this task's whole overrun. Seventh observation of the defect; carried by its existing backlog entry.
+- **The misalignment lens hit the same defect in `f-`** — a 17-byte stub, classified `error`, restored from the agent's own transcript to 7,641 bytes. The restored file was handed back to `security-review-classify` for its verdict rather than self-certified; both the `error` and the restored `findings` are recorded in the phase file.
+- **Two defects were caught by review inside `f-`, both in work written that phase.** Robustness: deleting S7's `plan tests` removed the guarantee every fixture ran, not just the arity coupling — S7 would have gone green on a truncated `@CASES`. Best-practice: the guard added in response shipped without the teeth check the test plan requires of every other assertion in S7. TC-6b now demonstrates it failing (`got: '3' expected: '7'`).
+- **One reviewer claim was wrong and is recorded as such.** Best-practice inferred from the unchanged `Tests=2281` that the closing run predated the guard. `prove`'s `Tests=` counts top-level results only, so an assertion inside a subtest does not move it — measured, not argued. Its adjacent point stood: the number had been quoted rather than captured, and now is not.
+- **A wrong rationale in BACKLOG was corrected**, not merely noted: the `warnings_from` entry claimed lifting the helper would "rewire two unrelated test files". That is the cost of full convergence, not of the minimal move. The decline still stands — `b-` AC3 pins the tree-wide diff at 19 entries and lifting the helper makes it 20.
+- **Out of scope by the owner's "quick bugfix" framing**, each with a backlog entry: a general 2.0→2.1 migrator (put to the owner and rejected), the two `2.0`-pinned helpers, and Task 30's `d-` file whose Before/After blocks both read `2.1`.
+
+### Retired Backlog Items
+#### Version-reporting defects: stale 2.0 constants and tasks 27-29 header drift
+
+Two related version-reporting defects, found during Task 238's helper-output audit and
+deliberately left unfixed there (both sit outside that task's recommendation set).
+
+**1. Stale format constants.** `.cwf/scripts/command-helpers/context-manager.d/version`
+hard-codes `$CIG_SOFTWARE_VERSION = "2.0"` and `$EXPECTED_TEMPLATE_VERSION = "2.0"` while
+the current workflow-file format is **2.1**. The helper therefore reports a stale expected
+format. **Cross-reference**: the same constant is already named in the existing
+"Branding cleanup: CWF to CwF rebrand and retire residual CIG naming" entry, which covers
+the *name*. This entry covers the *value* — they should be fixed in one pass, but the
+rebrand item alone would not catch the wrong number.
+
+**2. Task dirs 27–29 carry `v2.0` headers over v2.1 file sets.**
+`implementation-guide/27-bugfix-standardise-script-naming`,
+`28-feature-enhance-workflow-scope-and-control-instructions` and
+`29-bugfix-fix-order-of-workflow-steps` each declare `Template Version: 2.0` in their
+headers while containing v2.1 files, so `CWF::TaskPath::detect_format` warns on every
+scan. Task 238 fixed the *duplication* of those warnings but not the cause, because the
+cause is three completed historical task records: they are `a-`–`j-` files that
+`.claude/rules/cwf-workflow-files.md` says not to edit directly, `docs/conventions/design-alignment.md`
+excludes `^implementation-guide/` from repo sweeps, and their accuracy is not a later
+task's to relitigate.
+
+Deciding whether to migrate the headers, migrate the files, or record the three as
+knowingly-inconsistent is the point of this entry.
+
+<!-- Note: Part 2 (tasks 27-29 header drift) is what Task 278 fixed: eighteen headers raised to 2.1, the detector untouched, the warning now covered by a test in both directions. Part 1 (stale 2.0 constants) is NOT fixed here and is not being dropped -- it is superseded in place by the newer entry "Two helpers are pinned to template version 2.0 and wrong for every v2.1 task", which names both helpers, records measured evidence against task 277, and asks the sharper question (derive the expectation, or retire the check) rather than "bump the literal". The decision this entry asked for -- migrate the headers, migrate the files, or record the three as knowingly-inconsistent -- was taken: migrate the headers. -->
+
 ## Task 277: namespace reviewer captures per run
 
 ### Status: Finished (2026-09-19)

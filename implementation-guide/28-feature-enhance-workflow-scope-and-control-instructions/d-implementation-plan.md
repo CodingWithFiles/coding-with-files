@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/28-enhance-workflow-scope-and-control-instructions
-- **Template Version**: 2.0
+- **Template Version**: 2.1
 
 ## Goal
 Implement consolidated "Scope & Boundaries" sections in all workflow commands and create workflow-control helper script following approved design.

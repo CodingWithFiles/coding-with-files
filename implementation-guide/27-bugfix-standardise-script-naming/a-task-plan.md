@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/27-standardise-script-naming
-- **Template Version**: 2.0
+- **Template Version**: 2.1
 
 ## Goal
 Remove file extensions from all CIG helper scripts and standardize invocation using portable shebangs with environment configuration.

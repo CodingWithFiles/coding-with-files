@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/28-enhance-workflow-scope-and-control-instructions
-- **Template Version**: 2.0
+- **Template Version**: 2.1
 
 ## Goal
 Consolidate verbose workflow instructions into concise "Scope & Boundaries" sections and create workflow-control helper script to centralize continuation logic for both user-driven and LLM-driven workflow modes.
