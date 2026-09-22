@@ -1,6 +1,6 @@
 # Stop Hooks Framework for CWF
 
-A framework for evaluating whether a Stop event hook improves CWF quality enough to justify its context cost. CWF also ships subagent-scoped hooks (event-scoped, matcher-based) — one **SubagentStop** capture hook and its **SubagentStart** counterpart, which records which review run launched each reviewer; their mechanics and registration differ from Stop and are documented in § "SubagentStop hooks" below.
+A framework for evaluating whether a Stop event hook improves CWF quality enough to justify its context cost. CWF also ships subagent-scoped hooks (event-scoped, matcher-based) — the **PreToolUse** hand-back capture hook that is the primary review-capture path since Task 279, a **SubagentStop** capture hook retained behind it as the matcher-miss fallback, their **SubagentStart** counterpart, which records which review run launched each reviewer, plus an opt-in, default-off **SubagentStop** payload recorder (`subagentstop-payload-capture`, Task 279) that is registered only while `tool-check.subagentstop-payload-capture` is true — see [tool-check-rules](../tool-check-rules.md). Their mechanics and registration differ from Stop and are documented in § "Subagent-scoped capture hooks" and § "SubagentStop hooks" below.
 
 ## Stop Hook Mechanics
 
@@ -111,18 +111,61 @@ supports a **matcher** that scopes the hook to a single subagent by its
 (true when the stop was itself produced by a prior block decision — the
 harness's loop guard, capped at a small number of consecutive blocks).
 
-CWF ships one such hook:
+## Subagent-scoped capture hooks
+
+### The hand-back capture hook (PreToolUse) — the primary path since Task 279
+
+`.cwf/scripts/hooks/pretooluse-changeset-review-capture` fires on the reviewer's
+**`SubagentHandback`** tool call, before the tool runs, and writes
+`tool_input.message` verbatim to
+`<scratch>/<reviewer>-review-output-<phase>.out`. That field **is** the report —
+measured at 6928, 8536 and 8713 bytes across three reviewers, with `message` the
+tool input's only key — so there is no selection rule to get wrong.
+
+Three consequences of its shape, none of them cosmetic:
+
+- **Its matcher is a TOOL NAME, not an `agent_type`.** Every subagent's hand-back
+  reaches it. The roster check inside `CWF::ReviewCapture::capture_report` is
+  therefore the only authorisation on the path, and on **every path where
+  `agent_type` is obtainable** nothing is read, logged or written before it; a
+  non-reviewer is refused **silently**, because a diagnostic per unrelated
+  hand-back would make the capture log useless. Three causes necessarily precede
+  the gate — empty stdin, a non-object payload, and an internal error — because
+  on those paths there is no decoded payload to take an `agent_type` from. They
+  are kept deliberately: a silent decode failure would otherwise be misdiagnosed
+  as `handback-capture-missing`, which names registration drift.
+- **Its stdout is empty unconditionally.** For a PreToolUse hook stdout is the
+  permission channel (`hookSpecificOutput.permissionDecision`), so anything
+  JSON-shaped there would turn an observe-only recorder into a tool gate.
+- **It is registered unconditionally**, with no `tool-check.*` knob despite the
+  `pretooluse-` prefix. The knob-gated siblings are opt-in observe-only probes;
+  this is the production capture path.
+
+Every abstention names its own cause — `handback-no-tool-input`,
+`handback-no-message`, `handback-message-not-text`, `handback-message-empty`,
+`handback-no-agent-id` — on stderr and in `.cwf/changeset-review-capture.log`.
+Fail-open, but never fail-silent.
+
+### The SubagentStop capture hook — retained as the matcher-miss fallback
+
+CWF ships this hook at
 `.cwf/scripts/hooks/subagentstop-changeset-review-capture`, matched against all
 **ten** reviewers — the five `cwf-*-reviewer-changeset` and, since Task 243, the
 five `cwf-plan-reviewer-*`. It does two jobs, in this order:
 
 1. **Capture (all ten reviewers)** — writes `last_assistant_message` verbatim
-   to `<scratch>/<reviewer>-review-output-<phase>.out`. It is the only capture
-   path, because this build launches every reviewer asynchronously and Task
-   234's PostToolUse interceptor fired on the launch stub rather than the
-   report; Task 243 retired it. The scratch dir and phase come from a
-   **run marker** — one per family, written by `security-review-changeset` and
-   `plan-mechanical-check` respectively — never from the reviewer's text.
+   to `<scratch>/<reviewer>-review-output-<phase>.out`. **This was the primary
+   capture path until Task 279 and is now the fallback**: `last_assistant_message`
+   is whatever the model said *last*, and since Task 243 asks reviewers to
+   acknowledge after handing back, that was usually the acknowledgement —
+   measured in 22 instances where the stored artefact was 17–358 bytes against a
+   7–9 KB report. Neither hook is PostToolUse, because this build launches every
+   reviewer asynchronously and Task 234's interceptor fired on the launch stub
+   rather than the report; Task 243 retired it. The scratch dir and phase come
+   from a **run marker** — one per family, written by `security-review-changeset`
+   and `plan-mechanical-check` respectively — never from the reviewer's text.
+   A write **here** now means the hand-back capture did not happen, and says so
+   as `handback-capture-missing`; that signal is why the hook is retained.
 2. **Re-emit (changeset family only, Task 162 + Task 243)** — after a
    successful capture, on the first stop, the hook returns
    `{"decision":"block","reason":…}` once. A report with no valid `cwf-review`
@@ -136,7 +179,18 @@ first is what lets a re-emit be judged at all: a corrected report is accepted as
 an upgrade over a verdict-less one, and a short or malformed re-emit is refused
 rather than allowed to destroy a complete report. The previous "last stop wins"
 rule had no such refusal, and lost exactly the reports the guard exists to
-protect.
+protect. Both hooks share that gate through `CWF::ReviewCapture`, **whose header
+owns the two-hook bound** — at most two writes per reviewer per round across
+both hooks, exclusive on the initial write only. Adding the second hook did not
+add a second block chain. Do not restate the derivation here; it was previously
+carried in five places and the copies disagreed.
+
+**The re-emit is reachable only on the fallback path.** The block fires behind a
+*stop-time* write, and on the primary path the hand-back hook already holds the
+slot — so neither instruction is sent. Keeping the code path is not the same as
+keeping the capability: the Task 162 correction request no longer fires on the
+primary path, and moving that trigger is an open decision rather than an
+oversight.
 
 **The block is gated on the capture having written.** The acknowledgement names
 the report's path, so blocking after a failed capture would tell a reviewer to
@@ -211,6 +265,11 @@ The resulting `.claude/settings.json` shape is a `{matcher, hooks}` group under
   }
 ]
 ```
+
+A second `{matcher, hooks}` group appears alongside it — same event, its own
+matcher — while `tool-check.subagentstop-payload-capture` is true. It is
+observe-only and never blocks; the knob is documented in
+[SubagentStop payload capture](../tool-check-rules.md#subagentstop-payload-capture-opt-in-off-by-default).
 
 **Widening a matcher supersedes the old registration.** The merge keys a
 registration on `(command, matcher)`, so changing a hook's matcher would

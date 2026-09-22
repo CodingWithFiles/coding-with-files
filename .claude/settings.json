@@ -13,6 +13,16 @@
           }
         ],
         "matcher" : "Bash"
+      },
+      {
+        "hooks" : [
+          {
+            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/pretooluse-changeset-review-capture",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "SubagentHandback"
       }
     ],
     "Stop" : [
@@ -118,7 +128,8 @@
       "Bash(.cwf/scripts/command-helpers/cwf-mark-off-record-evidence:*)",
       "Bash(.cwf/scripts/command-helpers/plan-round-resolve:*)",
       "Bash(.cwf/scripts/hooks/subagentstart-changeset-review-ledger)",
-      "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --halt:*)"
+      "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --halt:*)",
+      "Bash(.cwf/scripts/hooks/pretooluse-changeset-review-capture)"
     ]
   },
   "worktree" : {

@@ -1,0 +1,152 @@
+#!/usr/bin/env perl
+#
+# pretooluse-changeset-review-capture — capture a reviewer's report at hand-back
+# (Task 279).
+#
+# WHY IT EXISTS. The SubagentStop sibling reads `last_assistant_message`, which
+# is whatever the model said LAST. Since Task 243 asks reviewers to acknowledge
+# after handing back, that is usually the ACKNOWLEDGEMENT — measured in 22
+# instances, where the captured artefact was 17 to 358 bytes and the report was
+# 7-9 KB. Every selection rule proposed to tell them apart was a heuristic over
+# the wrong input.
+#
+# `SubagentHandback`'s `tool_input` has exactly ONE key, `message`, and it IS the
+# report: 6928, 8536 and 8713 bytes across three measured reviewers. So there is
+# no selection rule here at all — not a better one, none. That is the whole
+# change, and it is structural rather than heuristic.
+#
+# THIN BY DESIGN. No selection, no transcript read, no containment anchor. The
+# monotonic write path is CWF::ReviewCapture, shared with the stop hook, so the
+# two cannot disagree about what counts as an upgrade.
+#
+# Registration directives (read by cwf-claude-settings-merge):
+# cwf-hook-event: PreToolUse
+# cwf-hook-matcher: SubagentHandback
+#
+# THE MATCHER IS A TOOL NAME, AND THAT IS A WIDENING. Unlike the sibling's
+# agent-type matcher, this fires for EVERY subagent's hand-back, of every type.
+# The roster gate is therefore the only authorisation on this path, and on
+# EVERY PATH WHERE `agent_type` IS OBTAINABLE nothing is read, logged or written
+# before it. It refuses SILENTLY, because a diagnostic per unrelated hand-back
+# would make the log useless (t/pretooluse-changeset-review-capture.t TC-HB-9,
+# TC-HB-9b).
+#
+# THE EXCEPTION, STATED RATHER THAN LEFT TO BE REDISCOVERED. Three causes fire
+# BEFORE the gate — `handback-empty-stdin`, `handback-payload-not-object` and
+# `handback-internal-error` — because on those paths there is no decoded payload
+# and so no `agent_type` to check. They are kept, not removed: a silent decode
+# failure would be misdiagnosed by the stop hook as `handback-capture-missing`,
+# which names registration drift. The cost is bounded but real — a harness
+# envelope rename would put one line per subagent hand-back, project-wide, into
+# an uncapped log. That is the trade, and it is deliberate.
+#
+# REGISTERED UNCONDITIONALLY — no `tool-check.*` knob, despite the `pretooluse-`
+# prefix. The knob-gated siblings are opt-in observe-only recorders of untrusted
+# payloads; this is the production capture path, and an off-by-default
+# production path is just an outage with a switch.
+#
+# STDOUT IS EMPTY ON EVERY PATH, UNCONDITIONALLY (security-critical, FR4). For a
+# PreToolUse hook stdout is the PERMISSION channel —
+# `hookSpecificOutput.permissionDecision` — so anything JSON-shaped there turns
+# an observe-only recorder into a tool gate that can deny or rewrite a genuine
+# hand-back. Asserted by a table-driven test over every path, not per case.
+#
+# FAIL-OPEN, BUT NOT FAIL-SILENT (FR7, NFR2). The whole body runs in eval; on
+# malformed stdin, a missing or unusable field, a refused or failed capture, or
+# any exception, the tool call is ALLOWED and the exit is 0. Every failure
+# nonetheless names its own cause on stderr and in
+# .cwf/changeset-review-capture.log — an unrecorded non-capture is
+# indistinguishable from a quiet success until someone thinks to look.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use JSON::PP;
+use CWF::Common qw(reviewer_and_family_from_agent_type);
+use CWF::ReviewCapture qw(capture_report warn_nonwrite);
+
+my $ok = eval {
+    my $raw = do { local $/; <STDIN> };
+    do { warn_nonwrite('handback-empty-stdin'); return 1 } unless defined $raw && length $raw;
+
+    my $data = JSON::PP->new->decode($raw);
+    do { warn_nonwrite('handback-payload-not-object'); return 1 } unless ref $data eq 'HASH';
+
+    # THE ROSTER GATE IS THE FIRST THING THAT RUNS, and it runs HERE rather than
+    # only inside capture_report. The matcher is a tool name, so every subagent
+    # of every type reaches this hook as the normal case; with the field guards
+    # first, any unrelated subagent could append to <root>/.cwf/changeset-review-
+    # capture.log — which has no size ceiling — and put a line on stderr, without
+    # ever being a reviewer. The header, capture_report's header and
+    # stop-hooks-framework.md all assert that cannot happen; before this reorder
+    # they were all three wrong.
+    #
+    # Silent on a miss, deliberately: a diagnostic per unrelated hand-back is
+    # exactly what would make the log useless. capture_report re-checks the
+    # roster for its own callers; this is not redundant with it, it is what makes
+    # the named-cause diagnostics below reviewer-only.
+    my ($reviewer) = reviewer_and_family_from_agent_type($data->{agent_type});
+    return 1 unless defined $reviewer;
+
+    # Each failure is its OWN named cause. Collapsing them into one guard —
+    # `return unless defined $msg && !ref $msg && length $msg` — is shorter and
+    # strictly worse: a harness change that starts sending empty hand-backs
+    # would then be indistinguishable from a key rename, and both from a build
+    # that supplies no tool_input at all.
+    #
+    # `ref $ti eq 'HASH'` is not defensive padding: `$data->{tool_input}{message}`
+    # DIES rather than naming a cause when tool_input is present but not a
+    # hashref, and a die inside this eval is fail-SILENT.
+    my $ti = $data->{tool_input};
+    do { warn_nonwrite('handback-no-tool-input'); return 1 } unless ref $ti eq 'HASH';
+    my $msg = $ti->{message};
+    do { warn_nonwrite('handback-no-message'); return 1 } unless defined $msg;
+    do { warn_nonwrite('handback-message-not-text'); return 1 } if ref $msg;
+    do { warn_nonwrite('handback-message-empty'); return 1 } unless length $msg;
+
+    # agent_id is what belongs_to_run needs. Without it a write would be
+    # unattributable, which c- ranks below writing nothing: an unattributed
+    # artefact is what the foreign-run straggler refusal exists to prevent.
+    #
+    # That a subagent's PreToolUse payload carries agent_id was measured by Task
+    # 241 on `Bash` calls; that it holds for SubagentHandback is an inference,
+    # and NFR3 requires inferences to be pinned by a runtime assertion rather
+    # than assumed. This line is that assertion — if the inference is wrong, the
+    # log says so by name on the first round.
+    do { warn_nonwrite('handback-no-agent-id'); return 1 } unless defined $data->{agent_id};
+
+    # VOID CONTEXT, deliberately. This hook never blocks and never names the
+    # path it wrote, so it has no use for any of capture_report's three return
+    # values — binding one would leave a reader inferring that the block
+    # decision lives here too.
+    capture_report($data->{agent_type}, $data->{agent_id}, $msg);
+    return 1;
+};
+
+# $@ is INSPECTED, not discarded. Without this, a payload whose shape changed
+# enough to make the JSON undecodable would write nothing and say nothing — and
+# the stop hook would then take the slot and announce `handback-capture-missing`,
+# which names registration drift. That is the wrong diagnosis, arrived at
+# silently, on the one failure this design is least able to see coming.
+#
+# PAYLOAD BYTES DO REACH THIS LINE, and an earlier revision of this comment
+# claimed otherwise. JSON::PP quotes the offending input in a decode error —
+# measured: `'null' expected, at character offset 0 (before "not json AAA…")` —
+# so $@ is NOT payload-free and must be treated as untrusted text.
+#
+# The controls are therefore explicit rather than assumed: the whitespace
+# collapse is what defeats line forging in an agent-read log, and the length cap
+# bounds an unbounded decoder message. The sibling subagentstop-payload-capture
+# states the same fact in its own header and caps for the same reason; the two
+# must not disagree about it.
+unless ($ok) {
+    my $why = $@;
+    $why = 'unknown' unless defined $why && length $why;
+    $why =~ s/\s+/ /g;                       # no forged second line
+    $why = substr($why, 0, 200) . '…' if length($why) > 200;
+    eval { warn_nonwrite("handback-internal-error: $why"); 1 };
+}
+
+exit 0;

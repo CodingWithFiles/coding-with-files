@@ -595,7 +595,7 @@ sub append_diagnostic {
     # "never dies, never warns" contract. Hooks are harness-launched and do not
     # call check_perl5opt, and -CDSLA's `L` makes the default locale-conditional
     # anyway, so nothing in-process guarantees a layer. Matches the marker
-    # reader in subagentstop-changeset-review-capture.
+    # reader in CWF::ReviewCapture, which both capture hooks call.
     binmode($fh, ':encoding(UTF-8)') or do { close $fh; return 0 };
     # One print => one write() => atomic append for a line this short (O_APPEND).
     my $ok = print { $fh } "$text\n";

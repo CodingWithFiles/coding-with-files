@@ -633,23 +633,36 @@ than costing this one anything.
 
 The exec SKILL does **not** apply a prose rule, and it never takes a
 verdict from anything a reviewer says. Capture is done **for it** by
-`.cwf/scripts/hooks/subagentstop-changeset-review-capture`; the SKILL's
+`.cwf/scripts/hooks/pretooluse-changeset-review-capture`; the SKILL's
 only classify command is the discovery-mode reconcile below.
 
-#### Capture — SubagentStop, one path
+#### Capture — at hand-back, where the report is the tool input
 
-The hook fires on the subagent's own stop event, matched by `agent_type`
-against the reviewer roster, and writes the reviewer's
-`last_assistant_message` verbatim to
-`<reviewer>-review-output-<phase>.out` in the per-task scratch dir. The
-target directory comes from a **run marker** written by
-`security-review-changeset` (see the glossary), never from the reviewer's
-text.
+The hook fires on the reviewer's `SubagentHandback` tool call and writes
+`tool_input.message` verbatim to `<reviewer>-review-output-<phase>.out`
+in the per-task scratch dir. That field **is** the report, so there is no
+selection rule: the hook cannot pick the wrong text because there is no
+other text to pick. The target directory comes from a **run marker**
+written by `security-review-changeset` (see the glossary), never from the
+reviewer's text.
 
-SubagentStop is the only capture path because it works however the Agent
-call returned. Task 234's PostToolUse interceptor fired on the *stub* of
-an async launch, so it captured nothing; Task 243 established that this
-build backgrounds every Agent call and retired it.
+The matcher is a **tool name**, so every subagent's hand-back reaches the
+hook. `agent_type` is validated against the reviewer roster before
+anything is read, logged or written, and a non-reviewer is refused
+silently — a line per unrelated hand-back would make the log useless.
+
+**Why not SubagentStop (Task 279).** That hook read
+`last_assistant_message`, which is whatever the model said *last* — and
+since the re-emit below asks reviewers to acknowledge after handing back,
+that was usually the acknowledgement. Measured: 22 instances where the
+stored artefact was 17–358 bytes and the report was 7–9 KB. It remains
+registered as the **matcher-miss fallback**, and a write there now means
+the hand-back capture did not happen, announced as
+`handback-capture-missing`.
+
+Neither path is PostToolUse: Task 234's interceptor fired on the *stub*
+of an async launch, so it captured nothing; Task 243 established that
+this build backgrounds every Agent call and retired it.
 
 **Capture is monotonic (Task 243).** A write may only improve what is on
 disk: an absent target is written; a stored report carrying no valid
@@ -660,6 +673,14 @@ previous "last stop wins" rule let a short or malformed second message
 destroy a complete report.
 
 #### Re-emit — one block, two instructions
+
+**Reachable only on the fallback path since Task 279.** The block fires
+behind a *stop-time* write, and on the primary path the hand-back hook
+has already taken the slot — so the monotonic rule refuses the stop's
+capture and neither instruction below is sent. Both remain reachable when
+the hand-back capture did not write. The Task 162 correction request
+therefore no longer fires on the primary path; whether to move that
+trigger to the hand-back hook is an open decision, not an oversight.
 
 After a successful capture, on the first stop only, the hook blocks once
 to send the reviewer one of two instructions:
@@ -764,11 +785,13 @@ document that may legitimately quote a block in its prose, and the
 contract puts the verdict last. Zero valid blocks is `error` in both. A
 report path that is a symlink is never followed and classifies `error`.
 All paths
-share one parser — the PostToolUse interceptor, the SubagentStop
-capture-and-guard hook
+share one parser — the hand-back capture hook
+(`.cwf/scripts/hooks/pretooluse-changeset-review-capture`), the
+SubagentStop capture-and-guard hook
 (`.cwf/scripts/hooks/subagentstop-changeset-review-capture`), and the
 `--dir` fallback all route through `security-review-classify` — so there
-is no classifier drift.
+is no classifier drift. Both hooks share one write path,
+`CWF::ReviewCapture`, for the same reason.
 
 `error` is the conservative default — an absent, malformed, duplicated,
 or non-token verdict surfaces as `error`, never silently downgraded to

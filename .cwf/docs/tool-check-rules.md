@@ -394,6 +394,24 @@ The sink is capped at 1 MiB; on reaching the cap it writes one final
 `capture-cap-reached` record and stops, so a truncated capture never reads as a
 complete one. Individual records are truncated at 8192 characters, marked.
 
+## The one PreToolUse hook that is NOT knob-gated
+
+`.cwf/scripts/hooks/pretooluse-changeset-review-capture` (Task 279) shares the
+`pretooluse-` prefix and the event with the recorders above, and is otherwise
+nothing like them. It is listed here so the prefix is not read as a promise.
+
+- **Registered unconditionally.** There is no `tool-check.*` knob and there will
+  not be one. The recorders above are opt-in probes of untrusted payloads; this
+  is the production capture path for reviewer reports, and a production path that
+  is off by default is an outage with a switch.
+- **It is not part of the tool-check composition.** It makes no decision, reads
+  no rules, and its stdout is empty on every path — which for a PreToolUse hook
+  is the permission channel, so anything else there would turn it into a gate.
+- **Its matcher is the tool name `SubagentHandback`**, not `Bash`. See
+  [Subagent-scoped capture hooks](workflow/stop-hooks-framework.md#subagent-scoped-capture-hooks)
+  for its authorisation model — the roster check is the only gate on a path
+  every subagent reaches.
+
 ## Safety posture
 
 The hook is **fail-open**: any error, malformed input, unreadable/odd config, or

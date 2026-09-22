@@ -2,16 +2,28 @@
 #
 # subagentstop-changeset-review-capture — SubagentStop event hook for CWF
 #
+# NO LONGER THE PRIMARY CAPTURE PATH (Task 279). `last_assistant_message` holds
+# whatever the model said LAST, and since Task 243 asked reviewers to
+# acknowledge after handing back, that is usually the acknowledgement rather
+# than the report — measured in 22 instances. The report is now captured at
+# `SubagentHandback` by pretooluse-changeset-review-capture, where
+# `tool_input.message` IS the report by construction.
+#
+# THIS HOOK IS RETAINED AS THE MATCHER-MISS FALLBACK, on an owner decision
+# (Task 279 d- Step 4, decision (a)): a recovery mechanism is not removed in the
+# same change that is trying to fix what it recovers from. Its retirement is
+# deferred behind a stated trigger — the missing-review / missing-report problem
+# being reliably fixed — and the dead-code audit it will then owe is enumerated
+# in that step rather than left to be rediscovered.
+#
 # Two jobs, deliberately in one hook because both need the same stop payload:
 #
 #   1. CAPTURE (Task 239; both reviewer families since Task 243). Writes the
 #      reviewer's full report verbatim to
-#      <scratch>/<reviewer>-review-output-<phase>.out. This is the ONLY capture
-#      path that works for a backgrounded reviewer: the Task 234 PostToolUse
-#      interceptor fired on the Agent tool call, which for an async launch
-#      returns an `async_launched` stub carrying no report. Task 243 confirmed
-#      this build backgrounds every Agent call and retired that hook; SubagentStop
-#      is now the sole capture path, whichever way the parent's call returned.
+#      <scratch>/<reviewer>-review-output-<phase>.out. Since Task 279 the write
+#      path itself lives in CWF::ReviewCapture, shared with the hand-back hook.
+#      A write HERE now means the hand-back capture did not happen, so it is
+#      announced as `handback-capture-missing` — the matcher-miss signal.
 #
 #   2. BLOCK (Task 162, extended by Task 243). After a SUCCESSFUL capture of a
 #      CHANGESET-family report, and only on the first stop, return
@@ -42,7 +54,14 @@
 #
 # The matcher is ROUTING, not validation — it decides which stops reach this
 # hook, and a registration can drift from this file. `agent_type` is therefore
-# re-validated in-file against the CWF::Common roster before any path is formed.
+# re-validated against the CWF::Common roster before any path is formed.
+#
+# That re-validation used to be justified as covering a case that arises "only
+# if a registration has drifted". Task 279 makes that premise false by design:
+# the sibling hand-back hook matches on a TOOL NAME, so every subagent of every
+# type reaches the shared roster gate as the NORMAL case. The gate is load-
+# bearing authorisation now, not a drift backstop — which is also why it logs
+# nothing when it refuses.
 #
 # FAIL-OPEN INVARIANT (security-critical): this hook must never trap the
 # subagent. The whole body runs in eval; on malformed stdin, a missing message,
@@ -71,6 +90,23 @@
 # rule, you must re-derive this bound — do not assume `stop_hook_active` alone
 # still carries it.
 #
+# THE BOUND WITH TWO LIVE HOOKS (Task 279): see CWF::ReviewCapture's header,
+# which owns the derivation. In short — at most two writes per reviewer per
+# round across both hooks (the initial write plus one `error`->verdict upgrade),
+# the hooks are exclusive with respect to the INITIAL write only, the block
+# still fires only behind a write, and the chain still terminates in <= 2 with
+# `stop_hook_active` never set. No worse than before. Asserted by
+# t/subagentstop-changeset-review-capture.t TC-2H-4 and TC-2H-6, which count the
+# WRITES rather than the blocks.
+#
+# THE CONSEQUENCE, STATED BECAUSE IT IS EASY TO MISS. Exclusivity means that on
+# the primary path — where the hand-back hook wrote — this hook's capture is
+# refused, `$target` is undef, and NEITHER block arm fires. Both arms are
+# reachable on exactly one path: when the hand-back capture did not write. The
+# Task 162 correction request therefore no longer fires on the primary path.
+# Keeping this code path is not the same as keeping that capability; see
+# e-testing-plan.md TC-2H-2, which pins the loss deliberately.
+#
 # Must always exit 0 — a non-zero exit surfaces an error to the user.
 
 use strict;
@@ -78,77 +114,15 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use Fcntl ();
 use JSON::PP;
-use CWF::SecurityReview qw(classify_message overwrite_licensed);
-use CWF::ArtefactHelpers qw(atomic_write_text);
-use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
-                   review_report_path append_diagnostic
-                   read_run_marker run_ledger_path read_ledger_entry);
+use CWF::SecurityReview qw(classify_message);
+use CWF::ReviewCapture qw(capture_report warn_nonwrite);
 
-# Diagnostics live OUTSIDE the task scratch leaf: they are a cross-run record,
-# and the leaf is per-task. (They were put here when the run boundary still
-# deleted reports from the leaf — Task 277 removed that, but a cross-run log
-# still does not belong in a per-task directory.)
-#
-# Two destinations, walked at each append, first that takes the line wins:
-#   1. <root>/.cwf/changeset-review-capture.log — the firing repo is a CwF project.
-#   2. $SCRATCH_BASE/changeset-review-capture.log — everything else, including a
-#      git repo without .cwf/ and no git root at all.
-# Never a script-relative path: t/ runs the real hook against throwaway repos,
-# and that fallback logged their fixtures into this checkout.
-#
-# The walk advances when append_diagnostic returns false, not only on a
-# pre-flight test: a symlinked log FILE, a full or read-only filesystem all pass
-# any test of the parent and fail only at the write.
-#
-# Both exhausted: the line is lost, and that is accepted (275.2 c- D5). It needs
-# $SCRATCH_BASE itself unusable, in which case scratch_dir has already failed and
-# the parent reads capture-absent. There is no channel this hook owns to say more.
-sub diag {
-    my ($msg) = @_;
-    my $root = eval { CWF::Common::find_git_root() };
-    $root = undef unless defined $root && length $root;
-
-    if (defined $root && -d "$root/.cwf" && !-l "$root/.cwf") {
-        return if append_diagnostic("$root/.cwf/changeset-review-capture.log", $msg);
-    }
-
-    # An inline guard, not _scratch_levels: that helper is repo-scoped (it calls
-    # scratch_parent first and returns not_a_repo), so it cannot serve the
-    # no-root case this destination exists for. Common.pm:149-151 warns against
-    # a second copy of its ORDER; this checks one level, not two.
-    my $base = $CWF::Common::SCRATCH_BASE;
-    mkdir($base, 0700) unless -e $base || -l $base;
-    return if -l $base || !-d $base;
-
-    # A shared file across every repository, so each line names its repo. The
-    # sink only chomps; an embedded newline in a path would forge a line.
-    (my $where = defined $root ? $root : '(no git root)') =~ s/[\x00-\x1f\x7f]/ /g;
-    append_diagnostic("$base/changeset-review-capture.log", "[$where] $msg");
-}
-
-# Something the session should SEE, not only the log (Task 277, FR6). The log is
-# the record; STDERR is the only channel that reaches the session in the same
-# turn, and a capture that silently did not happen is indistinguishable from a
-# quiet one until someone thinks to read the log.
-#
-# STDERR, never STDOUT: stdout is this hook's block-decision JSON channel and a
-# warning there corrupts the decision.
-#
-# TWO CLASSES, both loud, and deliberately not the ordinary refusals:
-#   1. the hook wanted to write and could not (six paths);
-#   2. the hook DESTROYED something — the cross-round overwrite below. That is
-#      the only branch here that removes a previous round's report, and it must
-#      not be the one branch nobody sees in the turn it happens.
-# The ordinary monotonic and foreign-run refusals stay on `diag` alone: those
-# are the mechanism working, and they lose nothing.
-sub warn_nonwrite {
-    my ($msg) = @_;
-    diag($msg);
-    print STDERR "[CWF] WARNING: subagentstop-changeset-review-capture: $msg\n";
-    return;
-}
+# The capture path itself — capture_report and the diag / warn_nonwrite /
+# belongs_to_run / read_existing helpers it is built from — moved to
+# CWF::ReviewCapture in Task 279, unchanged, so the new PreToolUse hook reaches
+# the same monotonic gate rather than reimplementing it. What stayed here is
+# what only this hook does: the block decision and its two reasons.
 
 # The family the BLOCK applies to. Capture runs for both; only the changeset
 # family is asked to re-emit an acknowledgement (Task 243).
@@ -203,210 +177,6 @@ sub ack_reason {
          . "report written to $target";
 }
 
-# Decide whether this stopping subagent belongs to the run its marker names
-# (Task 273). Returns 1 to proceed with the capture, 0 to refuse it.
-#
-# THE CASE THIS EXISTS FOR. A reviewer launched in run N that is still running
-# when run N+1 opens reads N+1's marker here — it has no way to know otherwise,
-# because the stop payload carries no launch time and no run field. Its stale
-# report was therefore written under N+1's name, landed first, and made the
-# genuine run-N+1 report fail the monotonic gate below as a non-upgrade. The
-# launch ledger, written by subagentstart-changeset-review-ledger, is the only
-# record of which run actually launched this agent_id.
-#
-# WHICH WAY EACH FAILURE FALLS, and they are not the same way:
-#
-#   - the ledger says a DIFFERENT run   -> refuse. This is the straggler, and
-#                                          capturing it is the bug.
-#   - the ledger says the SAME run      -> proceed. The ordinary case.
-#   - no entry for this agent_id        -> PROCEED, with a diagnostic. This is
-#     ("unledgered")                       the guaranteed state of the first
-#                                          round after this ships, because
-#                                          hooks load at session start and the
-#                                          start hook was not registered when
-#                                          this reviewer launched. Refusing
-#                                          here would discard a whole real
-#                                          round.
-#   - the ledger cannot be read at all  -> PROCEED, with a diagnostic. An
-#                                          unusable ledger is not evidence
-#                                          against a report.
-#
-# So the refusal is narrow by construction: it fires only on positive evidence
-# of a mismatch, never on the absence of evidence. That is the right asymmetry
-# for a capture path whose failure mode is losing a real reviewer's work.
-sub belongs_to_run {
-    my ($agent_id, $reviewer, $run) = @_;
-
-    unless (defined $agent_id && !ref $agent_id) {
-        diag(
-            "attribution unavailable: no agent_id in the stop payload for $reviewer");
-        return 1;
-    }
-    my ($ledger, $perr) = run_ledger_path();
-    unless (defined $ledger) {
-        diag(
-            "attribution unavailable: no ledger path ($perr) for $reviewer");
-        return 1;
-    }
-    my ($launched_under, $lerr) = read_ledger_entry($ledger, $agent_id);
-    unless (defined $launched_under) {
-        diag(
-            "attribution unavailable ($lerr): capturing $reviewer without a launch record");
-        return 1;
-    }
-    return 1 if $launched_under eq $run;
-
-    # NO run id in the message. The marker is untrusted input, a run id could
-    # in principle carry a newline, and this log is read by an agent at the
-    # closure gate — a forged line there is a forged finding. The reviewer name
-    # comes from a closed roster and is safe to name.
-    diag(
-        "capture refused (foreign-run): $reviewer was launched under a different "
-      . "review run than the one currently marked");
-    return 0;
-}
-
-# Read $target for the monotonic comparison. Returns:
-#   (1, $text, $mtime)  the file exists and was read ($mtime undef if unknowable)
-#   (0, undef)          the file is definitely absent (ENOENT)
-#   (-1, $why)          the file could not be read for any other reason
-#
-# The three-way return matters. "Absent" is the only state that licenses a
-# write, so "could not tell" must NOT collapse into it — a symlinked target
-# (ELOOP under O_NOFOLLOW) and an unreadable one would otherwise both read as
-# absent and license an overwrite, which is precisely the destruction the
-# monotonic rule exists to prevent.
-#
-# The mtime comes from an fstat on the descriptor already open, never from a
-# second `stat $target`: a path lookup follows symlinks and would re-create the
-# check-then-use pair the O_NOFOLLOW open exists to remove.
-sub read_existing {
-    my ($target) = @_;
-    if (sysopen(my $fh, $target, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
-        binmode($fh, ':encoding(UTF-8)') or do { close $fh; return (-1, 'no utf8 layer') };
-        my @st = stat $fh;
-        my $mtime = @st ? $st[9] : undef;     # undef => undeterminable, NOT stale
-        # Slurp mode returns '' (not undef) for a zero-byte file, so an empty
-        # report classifies `error` and stays UPGRADEABLE rather than jamming
-        # this reviewer's slot for the run. Verified, not assumed.
-        my $text = do { local $/; <$fh> };
-        close $fh;
-        return (-1, 'unreadable') unless defined $text;   # e.g. target is a directory
-        return (1, $text, $mtime);
-    }
-    return (0, undef) if $!{ENOENT};
-    return (-1, "$!");                                    # ELOOP for a symlink, EACCES, …
-}
-
-# Capture the report, monotonically.
-#
-# Returns the written target on success, or undef if nothing was written — for
-# ANY reason, refusal and failure alike. The caller blocks only on a defined
-# return, so an undef here is what keeps the hook from promising a path it did
-# not write. Every non-write leaves a diagnostics line; a die is never allowed
-# to escape, because it would skip the block decision and surface a hook error
-# on every reviewer stop.
-sub capture_report {
-    my ($agent_type, $agent_id, $msg) = @_;
-
-    my ($reviewer, $family) = reviewer_and_family_from_agent_type($agent_type);
-    unless (defined $reviewer) {
-        # Neither family's. No diagnostics line: the matcher routes other
-        # subagents here only if a registration has drifted, and logging every
-        # unrelated subagent stop would make the log useless.
-        return undef;
-    }
-
-    # Each refusal now carries its own token — `absent` is an ordinary first
-    # round, `expired` a stale run, `legacy` a pre-Task-273 marker, `malformed`
-    # corruption or tampering. The single "no usable run marker" line this
-    # replaces named all four identically, which made the log unable to answer
-    # the only question anyone brings to it.
-    my ($info, $merr) = read_run_marker($family);
-    unless ($info) {
-        warn_nonwrite(
-            "capture skipped: $family run marker unusable ($merr) for $reviewer");
-        return undef;
-    }
-    my ($task, $phase) = @{$info}{qw(task phase)};
-
-    return undef unless belongs_to_run($agent_id, $reviewer, $info->{run});
-
-    # scratch_dir re-validates the task number and applies the two-level
-    # symlink-attack guard on a freshly-formed path.
-    my ($scratch, $serr) = scratch_dir($task);
-    unless (defined $scratch) {
-        warn_nonwrite("capture skipped: scratch unavailable ($serr) for $reviewer task $task");
-        return undef;
-    }
-
-    my $target = review_report_path($scratch, $reviewer, $phase);
-    unless (defined $target) {
-        warn_nonwrite("capture skipped: no path formed for $reviewer phase $phase");
-        return undef;
-    }
-
-    # Defence in depth for ack_reason's sole interpolation. Every component of
-    # $target is already validated above; this asserts the composed result
-    # rather than trusting that composition preserved it.
-    if ($target =~ /[\r\n]/) {
-        warn_nonwrite("capture skipped: target path contains a newline for $reviewer");
-        return undef;
-    }
-
-    # --- The monotonic gate ---------------------------------------------
-    my ($state, $existing, $mtime) = read_existing($target);
-    if ($state == -1) {
-        warn_nonwrite(
-            "capture refused: cannot read existing $target ($existing) for $reviewer — refusing to overwrite");
-        return undef;
-    }
-    # A report left from a PREVIOUS run is not a peer of this one: the run
-    # boundary no longer deletes it (Task 277), so without this it would jam
-    # this reviewer's slot for the whole round under the monotonic rule below.
-    # It has already been preserved, or it never will be.
-    #
-    # STRICTLY OLDER, and deliberately not classify_dir's `<=`. Here a "stale"
-    # verdict LICENSES A DESTRUCTIVE OVERWRITE, so erring towards stale destroys
-    # a real report — and the message that would replace it is routinely the
-    # reviewer's post-hand-back acknowledgement, which is the loss this whole
-    # task exists to prevent. A wrong "current" costs nothing: the monotonic
-    # rule still admits a genuine verdict-bearing upgrade. An undeterminable
-    # mtime therefore falls through to the monotonic rule, not to stale.
-    if ($state == 1 && overwrite_licensed($mtime, $info->{epoch})) {
-        warn_nonwrite(
-            "capture: $target predates this review run — OVERWRITING a previous "
-          . "round's report for $reviewer");
-        $state = 0;
-    }
-    if ($state == 1) {
-        my $on_disk  = classify_message($existing);
-        my $incoming = classify_message($msg);
-        # Write ONLY to upgrade a verdict-less report to one with a verdict.
-        # A classifier that returns undef is not an `error` verdict, it is no
-        # verdict at all, so it cannot license the upgrade either.
-        my $upgrade = defined $on_disk  && $on_disk  eq 'error'
-                   && defined $incoming && $incoming ne 'error';
-        unless ($upgrade) {
-            my $od = defined $on_disk  ? $on_disk  : 'unclassifiable';
-            my $in = defined $incoming ? $incoming : 'unclassifiable';
-            diag(
-                "capture refused: $target already holds '$od', incoming '$in' is not an upgrade for $reviewer");
-            return undef;
-        }
-    }
-
-    # atomic_write_text writes :raw and DIES on failure, so encode to UTF-8
-    # octets first and wrap the call. Its same-dir temp + rename REPLACES a
-    # pre-planted symlink rather than writing through it.
-    my $octets = $msg;
-    utf8::encode($octets) if utf8::is_utf8($octets);
-    unless (eval { atomic_write_text($target, $octets, mode => 0600); 1 }) {
-        warn_nonwrite("capture failed: cannot write $target for $reviewer");
-        return undef;
-    }
-    return ($target, $family);
-}
 
 my $decision;   # undef => allow the stop; defined => block-JSON to emit
 eval {
@@ -424,7 +194,30 @@ eval {
     # CORRECTED report (which the upgrade rule accepts) or the acknowledgement
     # line (which the refusal rule rejects), and only capture_report can tell
     # them apart — it is the one place both classifications are available.
-    my ($target, $family) = capture_report($data->{agent_type}, $data->{agent_id}, $msg);
+    my ($target, $family, $kind) = capture_report($data->{agent_type}, $data->{agent_id}, $msg);
+
+    # --- 1b. MATCHER-MISS DETECTION (Task 279) ---------------------------
+    # A stop-time CREATE means the hand-back hook did not take the slot, so its
+    # registration or matcher may have drifted. That is the signal this hook is
+    # retained for, and it must be visible in the turn it happens rather than
+    # inferred later from five capture-absent lenses.
+    #
+    # GATED ON 'create', NOT ON "we wrote". An 'upgrade' is a legitimate second
+    # write — the hand-back hook stored a verdict-less report and this message
+    # carries a verdict — and warning there would send the reader after a
+    # registration problem that does not exist. An earlier revision made exactly
+    # that mistake, on the back of an over-strong "at most one write across both
+    # hooks" claim; the bound is two, and CWF::ReviewCapture's header owns the
+    # corrected derivation.
+    #
+    # (warn_nonwrite is named for the class it usually carries; what it actually
+    # guarantees is "the session sees this", which is what is wanted here.)
+    if (defined $target && defined $kind && $kind eq 'create') {
+        warn_nonwrite(
+            "handback-capture-missing: captured at SubagentStop for $family — the "
+          . "SubagentHandback hook did not write, so its registration or matcher "
+          . "may have drifted");
+    }
 
     # --- 2. BLOCK — once, and only behind a real write -------------------
     return unless defined $target;              # nothing written → never block

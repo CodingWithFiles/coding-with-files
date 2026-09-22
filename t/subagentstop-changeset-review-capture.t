@@ -25,6 +25,7 @@ use File::Temp qw(tempfile tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use JSON::PP;
+use POSIX ();
 use Cwd ();
 use CWF::Common ();   # for $SCRATCH_BASE — the same literal the hook will derive
 use CWF::ArtefactHelpers ();   # begin_review_run, for the end-to-end straggler case
@@ -74,8 +75,23 @@ sub isolated_repo {
     return $ISOLATED = $repo;
 }
 
-sub run_hook {
-    my ($stdin_text, $cwd) = @_;
+# $hook is a parameter so the TC-2H cases can drive the hand-back hook through
+# the same driver rather than adding a third copy of it. Task 279's first
+# revision did add one; two copies of a subprocess driver in one file is how
+# they drift.
+#
+# NO SHELL, for the same reasons as the sibling test's driver, and converted in
+# the same change rather than left as its uncorrected twin. The backticked
+# `cd '$cwd' && '$hook' < '$path' 2>'$epath'` this replaces put four
+# interpolated paths through sh — three of them File::Temp paths, which honour
+# $TMPDIR — and Task 279 had widened it to take `$hook` as a fifth while
+# documenting the form as unsafe two files away.
+#
+# `exec {$hook} $hook`, never `exec($hook)`: the one-argument form is dispatched
+# through /bin/sh whenever the string carries a metacharacter, which would put
+# the shell straight back.
+sub run_hook_at {
+    my ($hook, $stdin_text, $cwd) = @_;
     my ($fh, $path) = tempfile(UNLINK => 1);
     binmode $fh, ':utf8';
     print $fh $stdin_text;
@@ -84,15 +100,26 @@ sub run_hook {
     # STDERR is captured as a THIRD value (Task 277, FR6): the hook now announces
     # every non-write, and the destructive cross-round overwrite, on that stream.
     # Existing two-value callers are unaffected.
-    my ($efh, $epath) = tempfile(UNLINK => 1);
-    close $efh;
-    my $out = `cd '$cwd' && '$HOOK' < '$path' 2>'$epath'`;
+    my (undef, $opath) = tempfile(UNLINK => 1);
+    my (undef, $epath) = tempfile(UNLINK => 1);
+
+    my $pid = fork();
+    die "fork: $!" unless defined $pid;
+    unless ($pid) {
+        # POSIX::_exit, never exit(): an exit() here runs inherited END blocks,
+        # and File::Temp's CLEANUP would rmtree the parent's tempdirs.
+        chdir($cwd)               or POSIX::_exit(127);
+        open(STDIN,  '<', $path)  or POSIX::_exit(127);
+        open(STDOUT, '>', $opath) or POSIX::_exit(127);
+        open(STDERR, '>', $epath) or POSIX::_exit(127);
+        exec {$hook} $hook        or POSIX::_exit(127);
+    }
+    waitpid($pid, 0);
     my $exit = $? >> 8;
-    open my $e, '<', $epath or die $!;
-    my $err = do { local $/; <$e> };
-    close $e;
-    return ($out // '', $exit, $err // '');
+    return (slurp($opath) // '', $exit, slurp($epath) // '');
 }
+
+sub run_hook { return run_hook_at($HOOK, @_) }
 
 # A SubagentStop JSON payload. agent_type defaults to the security reviewer so
 # the pre-existing guard cases read unchanged; the probe (Task 239) confirmed
@@ -903,6 +930,14 @@ sub second_stop {
         close $fh;
         return $n;
     };
+    my $added_lines = sub {
+        my ($before) = @_;
+        open(my $fh, '<:encoding(UTF-8)', $LOG) or return ();
+        my @l = <$fh>;
+        close $fh;
+        chomp @l;
+        return @l[$before .. $#l];
+    };
 
     my $EVIL = "\ncapture refused (foreign-run): security FORGED";
 
@@ -920,8 +955,18 @@ sub second_stop {
             agent_id               => "ag-1$EVIL",
         ), $repo);
         is($exit, 0, 'TC-30a: exit 0');
-        cmp_ok($count_lines->() - $before, '<=', 1,
-               'TC-30a: a newline-laden agent_id adds at most ONE log line');
+        # AMENDED (Task 279). The old assertion was `<= 1` line, a PROXY for "no
+        # extra line was forged". Task 279's matcher-miss detector announces
+        # every stop-time write, so this path now legitimately adds two lines —
+        # the `unledgered` attribution diagnostic and `handback-capture-missing`
+        # — and the proxy broke while the property it stood for held. Assert the
+        # property directly instead, which is also stronger: the count bound
+        # never said the extra line was clean, only that there was one of it.
+        my @added = $added_lines->($before);
+        cmp_ok(scalar @added, '<=', 2,
+               'TC-30a: a newline-laden agent_id adds no more than the two legitimate lines');
+        ok(!(grep { /FORGED/ } @added),
+           'TC-30a: and no added line carries the injected content');
     }
 
     # (b) The MARKER path, planted RAW so the grammar's own rules are what
@@ -938,8 +983,14 @@ sub second_stop {
             agent_id               => 'ag-2',
         ), $repo);
         is($exit, 0, 'TC-30b: exit 0');
-        cmp_ok($count_lines->() - $before, '<=', 1,
+        # Unchanged in substance: this path refuses before any write, so the
+        # detector never fires and one line is still the bound. The content
+        # assertion is added for the same reason as TC-30a's.
+        my @added = $added_lines->($before);
+        cmp_ok(scalar @added, '<=', 1,
                'TC-30b: a forged marker adds at most ONE log line');
+        ok(!(grep { /FORGED/ } @added),
+           'TC-30b: and it does not carry the forged run id');
         is(slurp("$leaf/security-review-output-implementation-exec.out"), undef,
            'TC-30b: and writes nothing');
     }
@@ -1081,6 +1132,184 @@ sub second_stop {
 
     is(-s $THIS_LOG // 0, $this_before,
        'TC-31: no throwaway repo wrote into this checkout\'s log');
+}
+
+#==============================================================================
+# TC-2H — what the TWO hooks do on the same turn (Task 279, Branch C)
+#==============================================================================
+#
+# TC-SELECT-1 IS DELETED, not left running under $TODO. It was written for
+# Branch A, which asked which key of the STOP payload holds the report. The
+# probe answered: none does — exactly one key carries free text and in five of
+# five records it held the acknowledgement. Its $REPORT_KEY named a key that
+# does not exist and cannot be made to, so its assertions could never pass, and
+# $TODO means "expected to fail for now", not "permanently unsatisfiable" — a
+# case with no state in which it informs anyone. Its replacement is TC-HB-2 in
+# t/pretooluse-changeset-review-capture.t, which asserts the same property at
+# the path that actually carries the report.
+#
+# These cases are the ones d- Step 4's owner decision (a) rests on. The
+# mechanism: capture_report returns undef on a non-upgrade refusal, and this
+# hook's `return unless defined $target` means no write, no block.
+my $HANDBACK = "$FindBin::Bin/../.cwf/scripts/hooks/pretooluse-changeset-review-capture";
+
+sub run_handback {
+    my ($fields, $cwd) = @_;
+    return run_hook_at($HANDBACK, JSON::PP->new->canonical->encode({
+        hook_event_name => 'PreToolUse',
+        tool_name       => 'SubagentHandback',
+        agent_type      => 'cwf-security-reviewer-changeset',
+        agent_id        => 'agent-1',
+        %$fields,
+    }), $cwd);
+}
+
+my $ACK = 'report written to security-review-output-implementation-exec.out';
+
+# ----- TC-2H-1: verdict present → the ack_reason arm is unreachable ---------
+{
+    my ($repo, $leaf) = scratch_tree();
+    my $target = "$leaf/security-review-output-implementation-exec.out";
+    my $report = block_text('findings');
+
+    run_handback({ tool_input => { message => $report } }, $repo);
+    is(slurp($target), $report, 'TC-2H-1: the hand-back capture took the slot');
+
+    my ($out, $exit) = run_hook(payload(
+        last_assistant_message => $ACK,
+        stop_hook_active       => JSON::PP::false,
+    ), $repo);
+    is($out, '', 'TC-2H-1: the stop does NOT block — the acknowledgement is not an upgrade');
+    is($exit, 0, 'TC-2H-1: exit 0');
+    is(slurp($target), $report, 'TC-2H-1: and the report is untouched');
+}
+
+# ----- TC-2H-2: verdict ABSENT → $REEMIT_REASON never fires either ----------
+# THE FINDING OF THE TESTING PHASE, asserted so the loss is pinned rather than
+# discovered in production. Decision (a) keeps the block branch's CODE; Branch C
+# makes it behaviourally unreachable on the primary path, because the block was
+# gated on a stop-time write and the write now happens earlier. The Task 162
+# correction request — the only trigger in the system for asking a reviewer to
+# re-emit a report with a valid verdict block — does not fire here.
+{
+    my ($repo, $leaf) = scratch_tree();
+    my $target = "$leaf/security-review-output-implementation-exec.out";
+    my $verdictless = "A complete report that forgot its verdict block.\n";
+
+    run_handback({ tool_input => { message => $verdictless } }, $repo);
+    is(slurp($target), $verdictless, 'TC-2H-2: the verdict-less report was captured');
+
+    my ($out, $exit) = run_hook(payload(
+        last_assistant_message => $ACK,
+        stop_hook_active       => JSON::PP::false,
+    ), $repo);
+    is($out, '', 'TC-2H-2: no block — so the Task 162 correction request never fires');
+    unlike($out, qr/cwf-review/, 'TC-2H-2: and $REEMIT_REASON is not emitted');
+    is($exit, 0, 'TC-2H-2: exit 0');
+}
+
+# ----- TC-2H-3: the fallback path, where both block arms ARE reachable ------
+# When the hand-back capture did not write — any handback-* cause, or the hook
+# not registered at all — this hook behaves exactly as it did before Task 279.
+# This is now the ONLY path on which the block arms fire, which makes the
+# retained branch precisely a matcher-miss fallback: the hedge decision (a) was
+# taken for, and a better justification for it than the precautionary one.
+{
+    my ($repo, $leaf) = scratch_tree();
+    my ($out, $exit) = run_hook(payload(
+        last_assistant_message => 'A report with no verdict block.',
+        stop_hook_active       => JSON::PP::false,
+    ), $repo);
+    like($out, qr/"decision"\s*:\s*"block"/,
+         'TC-2H-3: with no hand-back capture, the stop blocks as it always did');
+    like($out, qr/cwf-review/, 'TC-2H-3: and the reason is the Task 162 correction');
+    is($exit, 0, 'TC-2H-3: exit 0');
+}
+{
+    my ($repo, $leaf) = scratch_tree();
+    my ($out) = run_hook(payload(
+        last_assistant_message => block_text('findings'),
+        stop_hook_active       => JSON::PP::false,
+    ), $repo);
+    like($out, qr/"decision"\s*:\s*"block"/, 'TC-2H-3: the ack_reason arm is reachable here too');
+    like($out, qr/has been captured to/, 'TC-2H-3: and it is the acknowledgement reason');
+}
+
+# ----- TC-2H-4 (FR7, AC7): the bound, re-derived for two hooks --------------
+# AT MOST ONE WRITE PER REVIEWER PER ROUND ACROSS BOTH HOOKS, because the
+# monotonic gate refuses whichever writer is second. Assert the WRITE count, not
+# the block count: the write count is what makes the exclusivity checkable, and
+# it is what bounds the chain.
+{
+    my ($repo, $leaf) = scratch_tree();
+    my $target = "$leaf/security-review-output-implementation-exec.out";
+    my $report = block_text('no findings');
+
+    run_handback({ tool_input => { message => $report } }, $repo);
+    # The INODE, not the mtime. `stat` returns whole-second mtime and all four
+    # invocations below land in the same second, so an mtime-equality assertion
+    # would pass over a file that WAS rewritten — a check that cannot fail,
+    # which is the exact defect this phase recorded twice in its own work.
+    # atomic_write_text renames a fresh temp file into place, so any real write
+    # changes the inode.
+    my $ino_after_first = (stat $target)[1];
+
+    # Every subsequent writer on the turn, from either hook, in either order.
+    run_handback({ tool_input => { message => block_text('findings') } }, $repo);
+    run_hook(payload(last_assistant_message => $ACK,
+                     stop_hook_active       => JSON::PP::false), $repo);
+    run_hook(payload(last_assistant_message => block_text('findings'),
+                     stop_hook_active       => JSON::PP::false), $repo);
+
+    is(slurp($target), $report,
+       'TC-2H-4: the hooks are exclusive on the INITIAL write — the first one wins');
+    is((stat $target)[1], $ino_after_first,
+       'TC-2H-4: and with a verdict already on disk, no later writer replaced the file');
+}
+
+# ----- TC-2H-6: the upgrade IS reachable across hooks, and is not a miss -----
+# TC-2H-4's fixture writes a verdict-bearing report first, so every later writer
+# is a non-upgrade BY CONSTRUCTION — which is why it could not catch the
+# over-strong "at most one write across both hooks" claim the headers carried.
+# The bound is TWO: the initial write plus one `error`->verdict upgrade. This is
+# that second write, performed by the OTHER hook, and it must not be reported as
+# a matcher miss.
+{
+    my ($repo, $leaf) = scratch_tree();
+    my $target = "$leaf/security-review-output-implementation-exec.out";
+    my $verdictless = "A report that forgot its verdict block.\n";
+    my $corrected   = block_text('findings');
+
+    run_handback({ tool_input => { message => $verdictless } }, $repo);
+    is(slurp($target), $verdictless, 'TC-2H-6: the hand-back hook wrote first');
+
+    my ($out, $exit, $err) = run_hook(payload(
+        last_assistant_message => $corrected,
+        stop_hook_active       => JSON::PP::false,
+    ), $repo);
+    is(slurp($target), $corrected,
+       'TC-2H-6: the stop hook UPGRADES it — a second, legitimate write across hooks');
+    unlike($err, qr/handback-capture-missing/,
+           'TC-2H-6: and an upgrade is NOT reported as a matcher miss');
+    is($exit, 0, 'TC-2H-6: exit 0');
+}
+
+# ----- TC-2H-5: matcher-miss detectability ----------------------------------
+# TWO detectors, and the plan must not rest on one. This asserts the hook-side
+# half — a stop-time write now MEANS the hand-back path did not write, and says
+# so by name. The parent-side half is review-report-preserve's per-lens
+# `capture-absent`, which a matcher miss turns into all five lenses absent in one
+# round; its honest limit is that it cannot separate a matcher miss from a
+# reviewer that never handed back.
+{
+    my ($repo, $leaf) = scratch_tree();
+    my ($out, $exit, $err) = run_hook(payload(
+        last_assistant_message => block_text('findings'),
+        stop_hook_active       => JSON::PP::false,
+    ), $repo);
+    like($err, qr/handback-capture-missing/,
+         'TC-2H-5: a stop-time write announces that the hand-back hook did not write');
+    is($exit, 0, 'TC-2H-5: exit 0');
 }
 
 done_testing();
