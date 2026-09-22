@@ -99,6 +99,22 @@ ok(CWF::Validate::Hooks::command_is_rooted({}),    'predicate: hashref is rooted
     is(scalar @v, 0, 'TC-4: permissions.allow bare .cwf/ patterns are not flagged');
 }
 
+# TC-HB-15 (Task 279): the hand-back capture hook's registration is rooted.
+# The shape is what matters, so it is asserted on the generated form rather
+# than on whatever .claude/settings.json currently holds — a settings file that
+# has not been re-merged is a deployment state, not a defect in the hook.
+{
+    my $cmd = '${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/pretooluse-changeset-review-capture';
+    ok(CWF::Validate::Hooks::command_is_rooted($cmd),
+       'TC-HB-15: the hand-back capture hook registers as a rooted command');
+    ok(!CWF::Validate::Hooks::command_is_rooted(
+            '.cwf/scripts/hooks/pretooluse-changeset-review-capture'),
+       'TC-HB-15: and its bare relative form is still caught as unrooted');
+    my $root = fixture_root(settings_with_command($cmd));
+    my @v = CWF::Validate::Hooks::validate($root);
+    is(scalar @v, 0, 'TC-HB-15: the rooted registration raises no violation');
+}
+
 # TC-4b: an unrooted command inside the hooks tree is caught
 {
     my $root = fixture_root(settings_with_command($UNROOTED));

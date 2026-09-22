@@ -10846,120 +10846,6 @@ loader, delete the module, its `script-hashes.json` entry and `t/contextinherita
 amend the roster row in `.cwf/docs/reference/cwf-markdown-reader.md` to name only the two
 script sites.
 
-## Task: the review capture hook stores a reviewer's post-hand-back acknowledgement instead of its report
-
-### Task-Type: bugfix
-### Priority: Very High
-### Identified in: Task 275.1 requirements plan review, 2026-09-15 (measured in-session)
-
-All five plan reviewers of Task 275.1's requirements round delivered complete reports with
-well-formed ```` ```cwf-review ```` blocks to the parent session through the harness's
-subagent hand-back channel, then ended their turn with a short plain-prose acknowledgement
-("I sent the review back to you: no misalignment findings. …"). The SubagentStop hook
-(`.cwf/scripts/hooks/subagentstop-changeset-review-capture`) captured that **final
-message**, 1.3–2.1 KB and with no verdict block, so `security-review-classify` returned
-`error` for all five — including two `no findings` and three `findings` verdicts — with
-`run-attribution: ok`.
-
-**Why it matters**: an all-`error` block is an evidence-free round, so the closure gate
-refuses the phase even though every reviewer ran and reported. It fails closed, which is the
-safe direction, but the parent holds the real verdicts only in its context, and the rules
-correctly forbid it from taking a verdict from there. The only legitimate recoveries are a
-re-run or an owner-recorded off-record marker; a hand-copied `.out` would be
-self-certification. And the hook asks reviewers for a courtesy acknowledgement once their
-report is on disk — so a reviewer that emits the acknowledgement *after* handing back is
-following the capture path's own instruction in the wrong order.
-
-**Probable cause, unverified**: the hand-back channel is newer than the hook's assumption
-that the last assistant message is the report. Check whether the hook can read the hand-back
-payload, or whether the transcript holds the report as an earlier message.
-
-**Workaround used**: resume each reviewer and ask it to end with the full report as its final
-message, no hand-back and nothing after, so the hook's next capture is an upgrade from
-`error`. **Measured**: it works — all five re-captured and classified correctly (four
-`findings`, one `no findings`) — but the resumed captures log `attribution unavailable
-(malformed)` and the classifier then reports `run-attribution: ledger-absent`, so the
-workaround spends the round's age check. A fix in the hook is needed, not the workaround.
-**Reproduced** on the design round of the same task (five of five again), and a prompt
-instruction to end on the report with nothing after it did **not** prevent it — so the
-acknowledgement is not reviewer non-compliance that a prompt can fix.
-**Reproduced again** on Task 275.3's requirements round (2026-09-17). Five of five captures
-held acknowledgements of 1.6–2.2 KB, and the classifier returned `error` ×5 with
-`run-attribution: ok`. The resume workaround recovered all five (`findings` ×5,
-`ledger-absent`). Even when resumed, two reviewers also sent their report through the
-hand-back channel. The pattern is now reliable enough that every plan round pays the cost of
-one resume. The design round reproduced it five of five, even though the launch prompt told
-each reviewer to end on its report.
-
-**Reproduced twice more on Task 277 (2026-09-19), and the requirements round shows a
-PARTIAL failure that narrows the cause.** The requirements round captured three of five
-correctly (5–6.5 KB, `findings`) and lost two to 17-byte `Report delivered.` placeholders.
-`.cwf/changeset-review-capture.log` recorded `capture refused: … already holds 'findings',
-incoming 'error' is not an upgrade` for exactly the three that survived — so their real
-report was written on an *earlier* SubagentStop and the monotonic gate then rejected the
-placeholder that followed. Where no earlier stop wrote a report, the placeholder is all
-there is. **The monotonic gate, not the capture path, is why any report survives at all.**
-The design round then failed five of five (17–100 bytes); the resume workaround recovered
-all five, again at the cost of `ledger-absent`.
-
-That partial case is the useful datum: the difference between a lens that survives and one
-that does not is whether the agent emitted its report as assistant text on some stop
-*before* handing back — not whether it used the hand-back channel, which all of them did.
-An investigation should start there, and should consider recognising the placeholder at
-capture time: it classifies `error`, so the gate already protects an existing verdict, and
-the gap is only the first write.
-
-**Reproduced on Task 276's requirements round (2026-09-18), and it was PARTIAL for the first
-time.** Four of five captures held the 17-byte string `Report delivered.`; the misalignment
-lens captured intact at 6432 bytes. Classifier: `error` ×4, `findings` ×1,
-`run-attribution: ok`. Two things this occurrence adds that the prior five-of-five ones could
-not show:
-
-1. **The failure is not all-or-nothing**, so an operator cannot use "all five errored" as the
-   tell. A round with one good capture looks partially healthy and closes as `partial`, where
-   an evidence-free round would refuse. The direction of that difference is towards *less*
-   scrutiny on a more confusing failure.
-2. **`review-report-preserve` preserved the acknowledgement bytes as reports** and reported
-   `preserved 5 of 5 lenses`, producing four ~410-byte files (header + `Report delivered.`)
-   against misalignment's 6830. The helper verifies that what it wrote matches what it read;
-   it has no notion of whether what it read is a report. So a capture defect is laundered into
-   four committed artefacts that are structurally valid, named by `Report:` pointers, and carry
-   no review. **That is a gap in the preserve path, not only in the hook** — the round's
-   `error` states are the only thing marking them, and a reader who trusts the pointer rather
-   than the State finds a report-shaped file with nothing in it. Consider a minimum-plausible-
-   length or verdict-block presence check at preserve time, refusing rather than preserving.
-
-The resume workaround was **not** used on this round; the findings were applied from the
-in-session hand-backs and the four `error` states recorded as such, with each preserved file's
-`# Author Response` block naming the capture failure and carrying the reviewer's verbatim
-summary. Recorded that way deliberately: the alternative was to spend the round's age check on
-a resume, and this task is itself about what a review record must carry.
-
-**Reproduced again on Task 276's own `g-` round (2026-09-18), 1 of 2 — and the acknowledgement
-named a verdict token.** The security lens's capture held
-`Report delivered: \`findings\` — one category (e) pattern-risk item …`, not the report. Two
-things this occurrence adds. First, **the stored acknowledgement asserted a disposition**, which
-the capture contract forbids precisely so the party under review cannot author its own verdict;
-`security-review-classify` refused it and returned `error`, so the fail-closed path held — but
-the bytes on disk now *look* like a verdict to anything less strict than that parser, and
-`review-report-preserve` would have committed them. Second, **the round's other lens captured
-cleanly**, so the partial shape seen at Task 276's requirements round is now confirmed across
-both a five-lens and a two-lens round. The resume workaround recovered it (`findings`) at the
-usual price: `run-attribution` fell from `ok` to `ledger-absent`.
-
-Counter-evidence worth recording against the "every round pays a resume" reading: the **same
-task's `f-` round captured 5 of 5 intact**, two lenses via the acknowledgement path working as
-designed. So the defect is intermittent, not universal.
-
-**Disposition (Task 276 `c-`): narrowed to the capture path.** This entry had acquired a second
-half — that an `error` round gives the phase no verdict to credit, so the anchor does not advance
-and the next window widens. **D7 settles that half**: a terminal round advances the mark, and the
-three routes that advance it (terminal round, attestation, waiver) are named, so the credit
-question no longer lives here. The **capture defect itself is untouched by Task 276 and remains
-independently live** — the hook still stores the acknowledgement, `review-report-preserve` still
-launders those bytes into report-shaped artefacts, and neither is in the review-window design's
-scope. Read this entry as being about capture and preservation only.
-
 ## Task: closure_refusal does not refuse ROUND_NONE, so an unrecordable over-cap halt would close
 
 ### Task-Type: bugfix
@@ -12217,3 +12103,168 @@ named in `a-task-plan.md`'s Risk Assessment ("fixing the symptom at one site whi
 class survives") and its Open Decisions required the durable-guard question be decided
 rather than left unnamed. It was decided — backlog entry, not in scope — and this is
 that entry.
+
+## Task: Exec-phase review sections omit the Summary line, so findings do not cross the phase boundary
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 279 testing-exec security review
+
+`security-review-changeset` builds the next phase's `# changeset-context:` block by parsing `^Summary: <text>` out of each lens section of the preceding wf file (`security-review-changeset:1294`). The PLAN-phase path emits that line; the EXEC-phase path does not — `.cwf/docs/skills/security-review.md` and the implementation-exec / testing-exec skill bodies instruct the author to record `**State**:` and `Report:` only.
+
+Measured in Task 279: `b-requirements-plan.md` and `d-implementation-plan.md` each carry three `Summary:` lines matching their three findings-bearing lenses, while `f-implementation-exec.md` carried five lenses with none. The testing-exec security reviewer therefore received `# verdict implementation-exec security findings <path>` — a path and nothing else — for all five, and had to grep the preserved reports to recover a $TMPDIR convention breach, a capture knob committed armed, and an absent matcher.
+
+The failure is silent and reads as clean: a path-only record is well-formed and looks like a complete record rather than a degraded one.
+
+Fix belongs in the writer, not in any one task: have the exec-phase skills emit `Summary:` alongside `**State**:` and `Report:`, taking the text from the preserved report's `cwf-review` `summary:` field. Consider whether `cwf-record-reviewers` or a sibling helper should write all three lines so the shape is not hand-authored at all — the same reasoning that put the roster line in a helper.
+
+## Task: Session-start-cached registrations need a register-first workflow step, not a risk note
+
+### Task-Type: chore
+### Priority: High
+### Status: Follow-up from Task 279
+### Identified in: Task 279 retrospective (j-retrospective.md)
+
+A task whose evidence depends on a hook registration, an agent definition or a
+`.claude/settings.json` change cannot observe its own change: both load at session start.
+This has now ended or stalled three tasks — 206 (settings-hook case, confirmed), 239
+("Hook registrations load at session start, so capture did not fire in the authoring
+session", discharged in the next session as its round 4) and 279, where it stopped the
+task at its own gating milestone with the apparatus built and unfired.
+
+In each case the constraint was **known and written down** before it bit: Task 279 named
+it in `a-` Risk 4 *and* in `d-` § Ordering, and still ran into it. Recording an ordering
+constraint in prose does not reorder anything.
+
+**What to decide**: whether the workflow should carry this as a first-class step rather
+than as a risk. The shape suggested by 279's retrospective is *register first, build
+second* — the first session makes the registration change and nothing else, so the
+session that builds on it is already the fresh one, and the estimate carries the boundary
+as a phase rather than as a risk with a documentation mitigation.
+
+Scope to settle: whether this is guidance in `.cwf/docs/workflow/` (cheapest), a
+decomposition signal, or a detector that notices a task changing `.claude/settings.json`,
+`.claude/agents/` or a hook registration and says so at plan time. Adjacent: the existing
+entry "cwf-claude-settings-merge fails under the Bash-tool sandbox" is the *other* half of
+why 279 could not self-serve — the model cannot even write the registration, so the owner
+is in the loop regardless.
+
+**Identified in**: Task 279 retrospective (`j-retrospective.md`, § Process Learnings).
+
+## Task: Payload-capture caps conflate sink bounding with measurement fidelity
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 279 implementation-plan review
+
+The two payload-capture hooks bound their records with a single whole-blob character cap, and
+that one number is doing two different jobs: bounding sink growth (a real need) and deciding
+how much of the measurement survives (which it should never decide). The second job is done
+badly enough to return confident wrong answers.
+
+**The divergence, measured.** `pretooluse-payload-capture` caps at `CAPTURE_RECORD_MAX_CHARS
+=> 8192`; `subagentstop-payload-capture` caps at `262144` **and** records a separate, uncapped
+`keys => key_shapes($data)` field. The SubagentStop sibling carries the reasoning in its own
+header: `JSON::PP` `canonical` serialises alphabetically, so a whole-blob truncation "amputates
+the alphabetically-LAST keys — names and all", which are "exactly the unknown keys the probe
+exists to find". That lesson was learned during Task 279 and applied only to the file it was
+found on. The PreToolUse sibling still has the original shape.
+
+**How it bit.** Task 279 scheduled an observation — "does the hand-back payload carry `message`
+whole?" — on the 8192-capped hook. Measured reviewer reports run 6928-8713 bytes, i.e. the cap
+sits *inside* the range, so some reports would be clipped by our own instrument and some not.
+The observation would have reported harness truncation where there was none, and the failure
+mode it was checking for (truncation removes the verdict block first, because it is last) is
+the bug the task exists to fix. An instrument that clips exactly the thing being measured
+returns a wrong answer confidently.
+
+**Why neither "bigger" nor "smaller" nor "delete" is the fix.** Smaller is strictly worse.
+Bigger is a guess with a shelf life — 8192 was sized for `Bash` `{command, description}` and is
+wrong the moment a matcher widens; 262144 is wrong the moment a payload exceeds it. Deleting it
+leaves an unbounded plaintext file in a world-writable `/tmp` holding untrusted reviewer text,
+which is a disk-fill vector and a growing residue.
+
+**The structural fix: separate shape from content, and declare every truncation.**
+
+1. Record **shape uncapped** — key set, per-key type, and critically **per-key original
+   length**. Small, and bounded by key count rather than payload size.
+2. Cap **values individually**, each carrying `truncated: true` and `original_length: N` rather
+   than a silent clip.
+3. Bound the **sink** by file size and record count — which both hooks already do via a size
+   ceiling and a stale-sentinel reset — not by mutilating individual records.
+
+The property this buys: **"was the value whole?" becomes answerable from the record itself**, by
+comparing `original_length` against the artefact, *even when the value was capped*. The bound
+stops being able to silence the question it sits next to. That is the same principle CwF
+already applies elsewhere — hitting a bound is a reported condition, never a silent partial.
+
+**Scope**: both hooks, plus whatever `cap_text`'s other callers need to keep working. Worth
+checking whether `cap_text` itself should return the original length rather than each caller
+re-deriving it.
+
+**Not urgent, and deliberately not folded into Task 279**: 279's probe steps work around it by
+raising the cap for the probe session and comparing captured lengths against it. This entry is
+the general fix, on shipped hooks that are not 279's subject.
+
+## Task: workflow-manager status scores a deleted mandatory phase file as absent, not 0%
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 279 retrospective (j-retrospective.md, What Could Be Improved)
+
+`workflow-manager status <num> --workflow` computes progress over the phase files that
+exist, so a mandatory phase file that has been **deleted** drops out of the calculation
+instead of counting as 0%.
+
+**Observed**: Task 279's `j-retrospective.md` was removed with `rm -f` on 2026-09-21. For
+the next day and a half `status 279 --workflow` listed `a-`…`g-` as Finished and reported
+**100%**. While the file existed it had listed `- j-retrospective.md Backlog (0%)`, so the
+helper already knows the phase belongs in the set. It fails only when the file is absent.
+
+**Why it matters**: every task must have a retrospective, and the retrospective gate
+(Step 6) relies on this helper reporting 100% only when every phase is terminal. A deleted
+phase file is the one state that makes the gate read green while a phase is missing. The
+owner caught it; nothing deterministic did.
+
+**Fix direction**: derive the expected phase set from the task type's template symlinks
+(`.cwf/templates/<type>/`) and report each expected-but-absent file as `missing` (0%),
+never omitted. `cwf-checkpoint-commit` and the closure gate should read the same set.
+
+## Task: workflow-manager status <num> does not auto-enable --workflow as /cwf-status documents
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 279 retrospective (j-retrospective.md, Future Work)
+
+The `/cwf-status` skill says `workflow-manager status [task-path]` auto-enables
+`--workflow` when a task path is given. It does not. `workflow-manager status 279` printed
+only the one-line summary (`* 279 (bugfix): … - 100%`), and the per-phase view needed
+`--workflow` passed explicitly (observed 2026-09-22).
+
+Either the helper or the skill text is wrong. The skill's behaviour is the useful one: a
+per-phase view is what a single-task query is for.
+
+## Task: Phase Finished stamps mask an unmet goal, and a phase cannot dissent from its own closure
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 279 Pass 1 (a-task-plan.md Actual Results); recorded at retrospective
+
+Two related workflow defects surfaced in Task 279 Pass 1:
+
+1. **Phase completion is mistaken for goal completion.** Every phase `a-`…`g-` closed
+   `Finished` while `f-`'s Deferral Check recorded that the production change had not
+   landed and zero success criteria were met. `workflow-manager` then reported the task at
+   100%. Phase status measures "this phase's document is done", and nothing reconciles it
+   with `a-`'s success criteria.
+2. **`cwf-checkpoint-commit` stamps `Finished` over whatever the phase recorded**, so a phase
+   cannot dissent from its own closure. A phase whose honest state is "complete as a record,
+   but blocked on an owner action" has no way to say so that survives the commit.
+
+**Why it matters**: the retrospective gate and every status view read the stamped value.
+A task can therefore report complete with its goal unmet, which is how Pass 1 was closed
+and a false "Suspended" CHANGELOG entry written.
+
+**Fix direction** (to be designed): surface a- success-criteria state beside phase status
+in `status --workflow`, and let a phase record a non-`Finished` terminal outcome that the
+checkpoint helper preserves rather than overwrites.

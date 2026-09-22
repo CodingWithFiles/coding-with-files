@@ -446,8 +446,8 @@ preserved report's header. It cannot be derived from the revision: the revision 
 A small file a command-helper writes to record the parameters of the run it just
 started, so that a [hook](#hook) firing later — in a process that shares no state with
 the helper and cannot be passed arguments — can recover them. CWF has **one per
-reviewer family**, both read by `subagentstop-changeset-review-capture` to work out where
-a reviewer's report belongs:
+reviewer family**, both read by `CWF::ReviewCapture` — on behalf of whichever capture hook
+called it — to work out where a reviewer's report belongs:
 
 - `<scratch-parent>/changeset-review-run` — written by `security-review-changeset` with
   the task number and the exec phase.
@@ -499,15 +499,23 @@ agent_id=<id> run=<epoch>-<pid>-<8 hex>
 ```
 
 Written by `subagentstart-changeset-review-ledger` (SubagentStart), read by
-`subagentstop-changeset-review-capture` (SubagentStop), which looks up its own `agent_id`
-and refuses the capture if the ledger names a different run than the marker does.
+`CWF::ReviewCapture`, which looks up the capturing agent's own `agent_id` and refuses the
+capture if the ledger names a different run than the marker does. Both capture hooks —
+`pretooluse-changeset-review-capture` at hand-back and
+`subagentstop-changeset-review-capture` at stop — go through it.
 
-**Why launch time is the only time this can be recorded.** A stopping reviewer reads
-whatever marker is current at *stop*, so a straggler from the previous run looks native;
-the stop payload carries no launch time and no run field. The two alternatives were
+**Why launch time is the only time this can be recorded.** A reviewer reads whatever
+marker is current when it hands back or stops, so a straggler from the previous run looks
+native; neither payload carries a launch time or a run field. The two alternatives were
 rejected on their merits — parsing the session transcript depends on an undocumented file
 format, and a run token passed through the reviewer's prompt would make the party under
 review the author of its own attribution.
+
+**Task 279 reconciles rather than reverses that rejection.** Capturing at
+`SubagentHandback` reads a *tool input*, not a transcript: it depends on a documented
+payload field supplied by the harness, so the objection to transcript parsing — an
+undocumented file format that a build change can break silently — does not transfer to
+it. The rejection of transcript parsing stands.
 
 **Append-only, and compacted rather than truncated.** A reviewer MAP launches every lens
 in one parallel message, so several SubagentStart hooks write at once: a whole-file
@@ -540,8 +548,12 @@ If a later build breaks either, every reviewer becomes unattributed at once, whi
 
 ## acknowledgement
 
-The single line a changeset reviewer sends **in place of** repeating its report, once
-`subagentstop-changeset-review-capture` has captured that report to disk and asked for one. It
+The single line a changeset reviewer sends **in place of** repeating its report, once that
+report has been captured to disk and `subagentstop-changeset-review-capture` has asked for
+one. **Since Task 279 the asking is reachable only on the fallback path**: the report is
+normally captured at hand-back, which means the stop-time write the block is gated on does
+not happen, so no acknowledgement is requested. A reviewer that sends one anyway is
+covered by the paragraph below. It
 names the report's path and carries **no verdict** — deliberately, because a disposition typed by
 the reviewer would make the party under review the author of its own verdict. The parent takes
 every verdict from `security-review-classify` reading the file.

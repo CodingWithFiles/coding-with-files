@@ -64,7 +64,13 @@ update (Step 3 below).
 
 ### 3. Rename audit checklist
 
-Before committing a rename of any artefact in §1:
+Before committing a rename of any artefact in §1 — **and before moving a
+responsibility from one artefact to another**, which is a rename in every
+respect this checklist cares about. Task 279 moved the review capture from one
+hook to another and initially audited by grepping the *payload field* the old
+writer read. That answers "which docs name the field", not "which docs name the
+writer": the correct grep returned 20 files, two of which the plan had recorded
+as unaffected.
 
 1. **Grep the repo** for the old name, excluding task records:
 

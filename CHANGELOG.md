@@ -2,6 +2,167 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 279: capture reviewer reports, not acknowledgements
+
+### Status: Finished (2026-09-22)
+### Impact: `subagentstop-changeset-review-capture` stored `last_assistant_message`. Since Task 243's capture-then-block re-emit, that was often the reviewer's *acknowledgement* rather than its report, so a one-line acknowledgement landed on disk, classified `error`, and the closure gate refused an evidence-free round even though every reviewer had reported. The defect was measured across Tasks 275.1, 275.2, 275.3, 277, 278 and 279 itself, and a prompt instruction did not prevent it. **Fixed and proven live**: the report is now captured at `SubagentHandback` from `tool_input.message`, which is the report by construction. Estimated 1–2 days; delivered across three passes over 2026-09-20 → 2026-09-22. Success criteria 1, 3, 4 and 5 are met. Criterion 2 (keep the report body out of the parent's context) was not attempted.
+
+### What shipped
+- **`.cwf/scripts/hooks/pretooluse-changeset-review-capture`**, a PreToolUse hook on `SubagentHandback`. It captures the reviewer's report from the hand-back tool input.
+  - It is roster-gated first, before any diagnostic, and a roster miss is silent.
+  - It fails open, and its stdout is always empty, because PreToolUse stdout is the permission channel.
+  - Every non-write logs a named `handback-*` cause.
+- **`.cwf/lib/CWF/ReviewCapture.pm`**: the monotonic write path (`capture_report`, `warn_nonwrite`), extracted so both hooks share one writer. A write lands only if the slot is absent, or if it holds `error` and the incoming message carries a verdict. That bounds each reviewer to at most two writes per round across both hooks.
+- **`subagentstop-changeset-review-capture` is retained as the matcher-miss fallback.** A new `handback-capture-missing` detector fires only when the stop hook *creates* the artefact, so a hand-back that went uncaptured is named rather than absorbed.
+- **Registration**: the rooted `SubagentHandback` entry in `.claude/settings.json`, merged by the owner and made live in a fresh session.
+- **Tests**:
+  - `t/pretooluse-changeset-review-capture.t` (TC-HB-1…16, 9b), with a fork/exec driver using indirect-object `exec {$hook} $hook`;
+  - the two-hook turn TC-2H-1…6 in `t/subagentstop-changeset-review-capture.t`;
+  - rooted-registration coverage in `t/validate-hooks.t`.
+
+  Suite **115 files / 2404 tests**, green. `cwf-manage validate` OK.
+- **Docs**: the capture writer is described writer-neutrally across ten homes, including a new "Subagent-scoped capture hooks" section in `stop-hooks-framework.md`.
+- **Live proof** (`g-` Pass 3): the hand-back hook wrote each report (`findings`, 10306 and 9016 bytes). The stop hook's `error`-classifying acknowledgement was then refused as a non-upgrade. No `handback-capture-missing` fired. Across the three passes, the best-practice lens went `error`, `error`, `findings`, and the only variable was the registration.
+- **No code review was waived, deferred or halted**: the status walk printed no `code review:` line.
+
+### Deviations
+- **The Pass 1 probe was removed at retrospective.** `subagentstop-payload-capture` was a one-off SubagentStop payload recorder, built only to answer the task's gating question: is the report reachable from any stop-payload key? It answered **no** (fifteen keys), which killed the payload-key branch and chose the hand-back capture. Once answered it had no further use, so the owner had it removed from everywhere except prose that mentions it:
+  - the hook and its test;
+  - the `tool-check` knob block;
+  - the settings-merge registration and allowlist entry;
+  - the manifest;
+  - its `tool-check-rules.md` section;
+  - its registration subtest.
+- **Pass 1 closed on a false blocker.** "Hooks need a fresh session" is true of registrations and false of scripts. The probe had in fact fired in its own session. An earlier version of this entry reported the task "Suspended at its gating milestone"; that entry was wrong and is replaced here.
+- **Parent-context cost (criterion 2) was not addressed.** No mechanism in play changes what the hand-back delivers to the parent. The one that might, a `tool_input` rewrite, was never measured.
+- **The Task 162 automatic retry is not restored.** The owner decided that recovery from a lost report is a human re-run. What must hold are the deterministic gates.
+- **Every exec review round found defects in work written that same phase.** Among them:
+  - the roster gate was not actually first;
+  - the matcher-miss warning fired on the upgrade path;
+  - the write bound was overstated as one;
+  - three unfalsifiable assertions;
+  - a one-argument `exec($hook)` under a comment calling it shell-free. **Measured: a `;` in the path executed the injected command.**
+
+  All were fixed, each with the case that would have caught it.
+- **`j-retrospective.md` was deleted mid-task** (`rm -f`, 2026-09-21) and `workflow-manager status` still reported 100%. The owner caught it. Backlogged (High).
+- **New backlog entries**:
+  - the deleted-phase-file scoring;
+  - `status <num>` not auto-enabling `--workflow`;
+  - phase `Finished` stamps masking an unmet goal.
+
+### Retired Backlog Items
+#### the review capture hook stores a reviewer's post-hand-back acknowledgement instead of its report
+
+All five plan reviewers of Task 275.1's requirements round delivered complete reports with
+well-formed ```` ```cwf-review ```` blocks to the parent session through the harness's
+subagent hand-back channel, then ended their turn with a short plain-prose acknowledgement
+("I sent the review back to you: no misalignment findings. …"). The SubagentStop hook
+(`.cwf/scripts/hooks/subagentstop-changeset-review-capture`) captured that **final
+message**, 1.3–2.1 KB and with no verdict block, so `security-review-classify` returned
+`error` for all five — including two `no findings` and three `findings` verdicts — with
+`run-attribution: ok`.
+
+**Why it matters**: an all-`error` block is an evidence-free round, so the closure gate
+refuses the phase even though every reviewer ran and reported. It fails closed, which is the
+safe direction, but the parent holds the real verdicts only in its context, and the rules
+correctly forbid it from taking a verdict from there. The only legitimate recoveries are a
+re-run or an owner-recorded off-record marker; a hand-copied `.out` would be
+self-certification. And the hook asks reviewers for a courtesy acknowledgement once their
+report is on disk — so a reviewer that emits the acknowledgement *after* handing back is
+following the capture path's own instruction in the wrong order.
+
+**Probable cause, unverified**: the hand-back channel is newer than the hook's assumption
+that the last assistant message is the report. Check whether the hook can read the hand-back
+payload, or whether the transcript holds the report as an earlier message.
+
+**Workaround used**: resume each reviewer and ask it to end with the full report as its final
+message, no hand-back and nothing after, so the hook's next capture is an upgrade from
+`error`. **Measured**: it works — all five re-captured and classified correctly (four
+`findings`, one `no findings`) — but the resumed captures log `attribution unavailable
+(malformed)` and the classifier then reports `run-attribution: ledger-absent`, so the
+workaround spends the round's age check. A fix in the hook is needed, not the workaround.
+**Reproduced** on the design round of the same task (five of five again), and a prompt
+instruction to end on the report with nothing after it did **not** prevent it — so the
+acknowledgement is not reviewer non-compliance that a prompt can fix.
+**Reproduced again** on Task 275.3's requirements round (2026-09-17). Five of five captures
+held acknowledgements of 1.6–2.2 KB, and the classifier returned `error` ×5 with
+`run-attribution: ok`. The resume workaround recovered all five (`findings` ×5,
+`ledger-absent`). Even when resumed, two reviewers also sent their report through the
+hand-back channel. The pattern is now reliable enough that every plan round pays the cost of
+one resume. The design round reproduced it five of five, even though the launch prompt told
+each reviewer to end on its report.
+
+**Reproduced twice more on Task 277 (2026-09-19), and the requirements round shows a
+PARTIAL failure that narrows the cause.** The requirements round captured three of five
+correctly (5–6.5 KB, `findings`) and lost two to 17-byte `Report delivered.` placeholders.
+`.cwf/changeset-review-capture.log` recorded `capture refused: … already holds 'findings',
+incoming 'error' is not an upgrade` for exactly the three that survived — so their real
+report was written on an *earlier* SubagentStop and the monotonic gate then rejected the
+placeholder that followed. Where no earlier stop wrote a report, the placeholder is all
+there is. **The monotonic gate, not the capture path, is why any report survives at all.**
+The design round then failed five of five (17–100 bytes); the resume workaround recovered
+all five, again at the cost of `ledger-absent`.
+
+That partial case is the useful datum: the difference between a lens that survives and one
+that does not is whether the agent emitted its report as assistant text on some stop
+*before* handing back — not whether it used the hand-back channel, which all of them did.
+An investigation should start there, and should consider recognising the placeholder at
+capture time: it classifies `error`, so the gate already protects an existing verdict, and
+the gap is only the first write.
+
+**Reproduced on Task 276's requirements round (2026-09-18), and it was PARTIAL for the first
+time.** Four of five captures held the 17-byte string `Report delivered.`; the misalignment
+lens captured intact at 6432 bytes. Classifier: `error` ×4, `findings` ×1,
+`run-attribution: ok`. Two things this occurrence adds that the prior five-of-five ones could
+not show:
+
+1. **The failure is not all-or-nothing**, so an operator cannot use "all five errored" as the
+   tell. A round with one good capture looks partially healthy and closes as `partial`, where
+   an evidence-free round would refuse. The direction of that difference is towards *less*
+   scrutiny on a more confusing failure.
+2. **`review-report-preserve` preserved the acknowledgement bytes as reports** and reported
+   `preserved 5 of 5 lenses`, producing four ~410-byte files (header + `Report delivered.`)
+   against misalignment's 6830. The helper verifies that what it wrote matches what it read;
+   it has no notion of whether what it read is a report. So a capture defect is laundered into
+   four committed artefacts that are structurally valid, named by `Report:` pointers, and carry
+   no review. **That is a gap in the preserve path, not only in the hook** — the round's
+   `error` states are the only thing marking them, and a reader who trusts the pointer rather
+   than the State finds a report-shaped file with nothing in it. Consider a minimum-plausible-
+   length or verdict-block presence check at preserve time, refusing rather than preserving.
+
+The resume workaround was **not** used on this round; the findings were applied from the
+in-session hand-backs and the four `error` states recorded as such, with each preserved file's
+`# Author Response` block naming the capture failure and carrying the reviewer's verbatim
+summary. Recorded that way deliberately: the alternative was to spend the round's age check on
+a resume, and this task is itself about what a review record must carry.
+
+**Reproduced again on Task 276's own `g-` round (2026-09-18), 1 of 2 — and the acknowledgement
+named a verdict token.** The security lens's capture held
+`Report delivered: \`findings\` — one category (e) pattern-risk item …`, not the report. Two
+things this occurrence adds. First, **the stored acknowledgement asserted a disposition**, which
+the capture contract forbids precisely so the party under review cannot author its own verdict;
+`security-review-classify` refused it and returned `error`, so the fail-closed path held — but
+the bytes on disk now *look* like a verdict to anything less strict than that parser, and
+`review-report-preserve` would have committed them. Second, **the round's other lens captured
+cleanly**, so the partial shape seen at Task 276's requirements round is now confirmed across
+both a five-lens and a two-lens round. The resume workaround recovered it (`findings`) at the
+usual price: `run-attribution` fell from `ok` to `ledger-absent`.
+
+Counter-evidence worth recording against the "every round pays a resume" reading: the **same
+task's `f-` round captured 5 of 5 intact**, two lenses via the acknowledgement path working as
+designed. So the defect is intermittent, not universal.
+
+**Disposition (Task 276 `c-`): narrowed to the capture path.** This entry had acquired a second
+half — that an `error` round gives the phase no verdict to credit, so the anchor does not advance
+and the next window widens. **D7 settles that half**: a terminal round advances the mark, and the
+three routes that advance it (terminal round, attestation, waiver) are named, so the credit
+question no longer lives here. The **capture defect itself is untouched by Task 276 and remains
+independently live** — the hook still stores the acknowledgement, `review-report-preserve` still
+launders those bytes into report-shaped artefacts, and neither is in the review-window design's
+scope. Read this entry as being about capture and preservation only.
+
+<!-- Note: Fixed by Branch C: pretooluse-changeset-review-capture captures SubagentHandback tool_input.message; proven live in g- Pass 3. Parent-context cost (property 2) not addressed. -->
+
 ## Task 278: align template-version headers in tasks 27-29
 
 ### Status: Finished (2026-09-20)

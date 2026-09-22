@@ -927,9 +927,9 @@ my $register_capture = ($tool_check && $tool_check->{'payload-capture'}) ? 1 : 0
 
 my $manifest = read_manifest();
 my ($allow_entries, $hook_entries) = partition_manifest($manifest, {
-    $R3_HOOK_PATH      => $register_r3,
-    $GUARD_HOOK_PATH   => $register_guard,
-    $CAPTURE_HOOK_PATH => $register_capture,
+    $R3_HOOK_PATH           => $register_r3,
+    $GUARD_HOOK_PATH        => $register_guard,
+    $CAPTURE_HOOK_PATH      => $register_capture,
 });
 # Task 227: append the read-only generic-command corpus to the manifest-derived
 # entries, so the single existing merge_allow call below adds both in one pass.

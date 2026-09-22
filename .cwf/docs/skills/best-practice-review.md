@@ -128,10 +128,11 @@ Follow the procedure in your agent definition.
 ### Classification
 
 Identical to the security review, and `best-practice` is on the reviewer roster,
-so nothing here is special-cased. `.cwf/scripts/hooks/subagentstop-changeset-review-capture`
+so nothing here is special-cased. `.cwf/scripts/hooks/pretooluse-changeset-review-capture`
 writes the verbatim report to `best-practice-review-output-<phase>.out` in the
-per-task scratch dir; the reviewer is then asked to reply with a short
-acknowledgement, so the parent's tool result is one line rather than the report.
+per-task scratch dir, taking it from the `SubagentHandback` tool input; the
+reviewer is then asked to reply with a short acknowledgement, so the parent's
+tool result is one line rather than the report.
 
 **The exec SKILL takes the verdict from disk, never from that line.** It runs
 `security-review-classify --dir … --expect …` on every run and records

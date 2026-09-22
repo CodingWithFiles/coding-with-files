@@ -100,7 +100,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 
 **Never format that line yourself**, and **never re-run it after the classify** — the roster is what was *launched*, not what came back. Both prohibitions and the reasoning behind them are in [The **Reviewers launched** roster](../../../.cwf/docs/skills/security-review.md#the-reviewers-launched-roster).
 
-**Step 8a — Preserve the reports. FIRST, before the classify.** Each reviewer's report is written to `<scratch>/<reviewer>-review-output-testing-exec.out` by `.cwf/scripts/hooks/subagentstop-changeset-review-capture` (SubagentStop), whichever way the Agent call returned. Scratch is outside git: until this runs, the round exists only under `/tmp`, where nothing commits it and a reaper may remove it.
+**Step 8a — Preserve the reports. FIRST, before the classify.** Each reviewer's report is written to `<scratch>/<reviewer>-review-output-testing-exec.out` by CwF's review-capture hooks, whichever way the Agent call returned. Which hook and which payload field is reference material — see `.cwf/docs/workflow/stop-hooks-framework.md` § "Subagent-scoped capture hooks". Scratch is outside git: until this runs, the round exists only under `/tmp`, where nothing commits it and a reaper may remove it.
 
 ```
 .cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=testing-exec --expect=<r1,r2,...>
