@@ -27,11 +27,13 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use Fcntl ();
 use File::Basename ();
 use POSIX ();
+use Encode ();
 use CWF::Common qw(run_marker_family_for_phase read_run_marker run_ledger_path
-                   read_ledger);
+                   read_ledger read_regular capture_record_admits
+                   preserved_report_path review_report_path);
+use CWF::ReportPreserve qw(preserved_run_dir preserved_state);
 
 our @EXPORT_OK = qw(classify_message classify_text classify_dir
                     run_attribution ledger_state overwrite_licensed);
@@ -183,8 +185,9 @@ sub classify_text {
 #
 # Returns ($epoch, $reason) — VALUE FIRST, reason second, the same shape as
 # every sub CWF::Common added for this feature:
-#   ($epoch, undef)  attribution is available; $epoch is the run's start time and
-#                    a report older than it did not come from this run.
+#   ($epoch, undef, \%info)  attribution is available; $epoch is the run's start
+#                    time and a report older than it did not come from this run.
+#                    %info is the validated marker (Task 281).
 #   (undef, $reason) attribution is NOT available, for a NAMED reason.
 #
 # The order is not cosmetic. The two orders have opposite scalar-context
@@ -248,7 +251,10 @@ sub run_attribution {
     return (undef, 'task-mismatch')  unless $info->{task}  eq $task;
     return (undef, 'phase-mismatch') unless $info->{phase} eq $phase;
 
-    return ($info->{epoch}, undef);
+    # The validated marker rides along third (Task 281): classify_dir keys the
+    # capture record by its run id and derives the preserved run from it, so the
+    # round is described by ONE marker read.
+    return ($info->{epoch}, undef, $info);
 }
 
 # What state is the launch ledger in for this run?
@@ -295,9 +301,13 @@ sub ledger_state {
 # which expected reviewer produced nothing this round.
 #
 # %opt:
-#   run_epoch => the epoch to date reports against. A caller that already holds
-#                the run's epoch passes it. ABSENT means "resolve it here", and
-#                the difference matters:
+#   run       => the round, as CWF::ReportPreserve::preserved_run_dir returns it:
+#                `epoch` dates reports, `run` keys the capture record (absent:
+#                provenance is not checked), and task_dir/family/phase/key locate
+#                the round's preserved copies (absent: scratch only). A caller
+#                that already holds the round passes it. ABSENT means "resolve
+#                it here" — attribution, then preserved_run_dir from the same
+#                marker, creating nothing — and the difference matters:
 #
 #                run_attribution re-reads the marker at the DEFAULT TTL. The
 #                preserve helper reads its marker `ttl => 'exempt'`, because it
@@ -318,7 +328,10 @@ sub ledger_state {
 #     run_epoch => $epoch | undef,
 #     attribution => 'ok' | 'ledger-absent' | 'ledger-unavailable'
 #                    | 'unavailable (<reason>)' | undef,
-#     unreadable_dir => 1 | 0 }
+#     unreadable_dir => 1 | 0,
+#     source    => { $who => 'preserved' },  # the verdict came from the copy
+#     copy      => { $who => [$path, $octets] },  # ... read from here, as read
+#     untrusted => { $who => 1 } }           # scratch report not in the record
 #
 # `unreadable_dir` is a state, not an exception: it is the one input where
 # nothing at all could be read, so it is the input where silence is most
@@ -331,7 +344,50 @@ sub classify_dir {
     my %out = (states => [], missing => [], run_epoch => undef,
                attribution => undef, unreadable_dir => 0);
 
-    opendir(my $dh, $dir) or do {
+    # Attribution is resolved ONCE for the round, before any report is read, so
+    # every report is dated against the same run. Before the opendir as well
+    # (Task 281): it needs only the directory's NAME, and the round it names is
+    # what locates the preserved copies when the directory itself is gone.
+    my ($run, $attr_reason) = ($opt{run});
+    unless ($run) {
+        my ($epoch, $info);
+        ($epoch, $attr_reason, $info) = run_attribution($dir, $phase);
+        $run = $info ? _derive_run($info, $prog) : {};
+    }
+    my ($run_epoch, $run_id) = @{$run}{qw(epoch run)};
+
+    my @pairs;
+    if (opendir(my $dh, $dir)) {
+        # One pass: capture reviewer + canonical filename from a single match. NO
+        # lstat filter (Task 243, D9): a matching symlink or subdir used to be
+        # silently skipped, which then produced a `missing:` line — reporting a
+        # planted symlink as "this reviewer never wrote a report". It is the
+        # opposite: something IS sitting at the report path, and swapping a
+        # report for a symlink is the attack this helper is the last reader
+        # before. Every matching name is now classified, and an unreadable one
+        # classifies `error`. The `-review-output-` infix excludes the larger
+        # `-review-changeset-` diffs; the `\Q$phase\E` suffix scopes to this phase.
+        @pairs =
+            sort { $a->[1] cmp $b->[1] }
+            # \A...\z, not ^...$: `$` also matches before a trailing newline, so
+            # a file literally named "...-<phase>.out\n" would classify here while
+            # the dating below would never reach it — a report invisible to the
+            # classifier AND suppressing this reviewer's `missing:` line. Every
+            # reader of these names must agree on exactly which names are reports.
+            map  { /\A(.+)-review-output-\Q$phase\E\.out\z/ ? [$1, $_] : () }
+            readdir $dh;
+        closedir $dh;
+        warn "[CWF] WARNING: $prog: no *-review-output-$phase.out files in $dir\n"
+            unless @pairs;
+    }
+    elsif ($!{ENOENT} && defined $run->{task_dir}) {
+        # A REAPED LEAF (Task 281): the scratch directory is gone, but the round
+        # is known and its preserved copies are in the task tree. They are read
+        # below; every lens without one is `missing:`, which is the truth.
+        warn "[CWF] WARNING: $prog: $dir does not exist — reading this round's "
+           . "preserved copies only\n";
+    }
+    else {
         warn "[CWF] WARNING: $prog: cannot open dir $dir: $!\n";
         # RECONCILE BEFORE EXITING (Task 239). An unreadable dir is the one input
         # where nothing at all could be read, so it is the input where silence is
@@ -342,55 +398,70 @@ sub classify_dir {
         $out{unreadable_dir} = 1;
         $out{missing} = [@expected];
         return \%out;
-    };
-    # One pass: capture reviewer + canonical filename from a single match. NO
-    # lstat filter (Task 243, D9): a matching symlink or subdir used to be
-    # silently skipped, which then produced a `missing:` line — reporting a
-    # planted symlink as "this reviewer never wrote a report". It is the
-    # opposite: something IS sitting at the report path, and swapping a report
-    # for a symlink is the attack this helper is the last reader before. Every
-    # matching name is now classified, and an unreadable one classifies `error`.
-    # The `-review-output-` infix excludes the larger `-review-changeset-`
-    # diffs; the `\Q$phase\E` suffix scopes to this phase.
-    my @pairs =
-        sort { $a->[1] cmp $b->[1] }
-        # \A...\z, not ^...$: `$` also matches before a trailing newline, so a
-        # file literally named "...-<phase>.out\n" would classify here while the
-        # dating below would never reach it — a report invisible to the
-        # classifier AND suppressing this reviewer's `missing:` line. Every
-        # reader of these names must agree on exactly which names are reports.
-        map  { /\A(.+)-review-output-\Q$phase\E\.out\z/ ? [$1, $_] : () }
-        readdir $dh;
-    closedir $dh;
-
-    warn "[CWF] WARNING: $prog: no *-review-output-$phase.out files in $dir\n"
-        unless @pairs;
-
-    # Attribution is resolved ONCE for the round, before any report is read, so
-    # every report is dated against the same run.
-    my ($run_epoch, $attr_reason);
-    if (exists $opt{run_epoch}) {
-        $run_epoch = $opt{run_epoch};
-    }
-    else {
-        ($run_epoch, $attr_reason) = run_attribution($dir, $phase);
     }
     $out{run_epoch} = $run_epoch;
 
-    my %found;
+    # THE ROUND'S PRESERVED COPIES (Task 281), looked up for every lens this
+    # round names — launched or found in scratch. A lens with a copy but no
+    # scratch report (the scratch leaf was reaped) still needs a place in the
+    # FILENAME order, so it is given its would-be scratch name.
+    my %copy;
+    if (defined $run->{task_dir}) {
+        my %seen;
+        for my $who (grep { !$seen{$_}++ } @expected, map { $_->[0] } @pairs) {
+            my $path = preserved_report_path(@{$run}{qw(task_dir family phase key)}, $who);
+            next unless defined $path;
+            my ($octets, $why, undef, $detail) = read_regular($path);
+            next if !defined $octets && $why eq 'absent';
+            $copy{$who} = [$path, $octets, $detail];
+        }
+        my %scratch = map { $_->[0] => 1 } @pairs;
+        @pairs = sort { $a->[1] cmp $b->[1] } @pairs,
+            map { [$_, File::Basename::basename(review_report_path($dir, $_, $phase)), 1] }
+            grep { !$scratch{$_} } keys %copy;
+    }
+
+    my (%found, $record_warned);
     for my $p (@pairs) {
-        my ($who, $file) = @$p;
-        # O_NOFOLLOW, not `-l` then open: an lstat followed by an open is
-        # check-then-use, and a same-uid process can swap the file for a symlink
-        # in the gap. The kernel refuses the symlink atomically instead (ELOOP),
-        # and the refusal lands in the same branch as any other read failure —
-        # `error`. A symlinked report is NEVER followed, never read, and never
-        # reported as `no findings`.
+        my ($who, $file, $copy_only) = @$p;
+
+        # THE AUTHORITY RULE, step 1: this round's preserved `findings` copy is
+        # the lens's source. It was written from the octets the capture path
+        # received, so a later substitution in scratch cannot change the verdict,
+        # and a reaped scratch leaf cannot lose it. A copy whose body disagrees
+        # with its own State line is `error` — never its own verdict and never a
+        # fall-through to scratch — so an in-tree edit can only RAISE a lens.
+        if (my $c = $copy{$who}) {
+            my $verdict = _copy_verdict(@$c, $prog);
+            if (defined $verdict) {
+                $found{$who} = 1;
+                push @{ $out{states} }, [$who, $verdict];
+                if ($verdict eq 'findings') {
+                    $out{source}{$who} = 'preserved';
+                    $out{copy}{$who}   = [@$c[0, 1]];   # [path, octets]
+                }
+                next;
+            }
+            # A declared `error` copy is not an authority: scratch decides.
+        }
+        if ($copy_only) {
+            # No scratch report left to decide, so the copy's own declared
+            # `error` stands: the REDUCE recorded it, and it is not an absence.
+            $found{$who} = 1;
+            push @{ $out{states} }, [$who, 'error'];
+            next;
+        }
+        # read_regular: O_NOFOLLOW, not `-l` then open — an lstat followed by an
+        # open is check-then-use, and a same-uid process can swap the file for a
+        # symlink in the gap. The kernel refuses the symlink atomically instead
+        # (ELOOP), and the refusal lands in the same branch as any other read
+        # failure — `error`. A symlinked report is NEVER followed, never read,
+        # and never reported as `no findings`; nor is a FIFO waited on.
         #
-        # The open comes FIRST so the dating below can fstat this descriptor
-        # rather than the path: a second path lookup is a check-then-use pair of
-        # exactly the kind the O_NOFOLLOW open exists to avoid.
-        if (sysopen(my $rfh, "$dir/$file", Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
+        # The dating below uses the stat of the descriptor that was read, never
+        # a second path lookup.
+        my ($raw, undef, $rst, $rdetail) = read_regular("$dir/$file");
+        if (defined $raw) {
             # A report older than the run that is supposed to have produced it
             # did not come from this run — the marker rotated under it, or it is
             # a previous round's. Leaving it out of %found gives it a `missing:`
@@ -400,46 +471,52 @@ sub classify_dir {
             # though it were current, and that is the failure this dating exists
             # to stop.
             #
-            # STALE unless strictly newer than the run, and an undeterminable
-            # mtime is stale too. Task 277 removed the run-boundary sweep, so
-            # this comparison is now the ONLY thing keeping a previous round's
-            # verdict out of the current round's record — it must fail closed.
-            # The two directions are not symmetric HERE: a wrongly-skipped report
-            # is a loud `missing:` line, a wrongly-accepted one is a silent false
-            # verdict. `<=`, not `<`, and deliberately NOT the strict `<` the
-            # capture hook's monotonic gate uses, where a wrong "stale" licenses
-            # a destructive overwrite instead. Same asymmetry, opposite sides.
+            # STALE unless strictly newer than the run. Task 277 removed the
+            # run-boundary sweep, so this comparison is now the ONLY thing
+            # keeping a previous round's verdict out of the current round's
+            # record — it must fail closed. The two directions are not symmetric
+            # HERE: a wrongly-skipped report is a loud `missing:` line, a
+            # wrongly-accepted one is a silent false verdict. `<=`, not `<`, and
+            # deliberately NOT the strict `<` the capture hook's monotonic gate
+            # uses, where a wrong "stale" licenses a destructive overwrite
+            # instead. Same asymmetry, opposite sides.
             #
             # Only when attribution is available. With no run epoch there is
             # nothing to compare against, and every report is classified exactly
             # as before.
-            if (defined $run_epoch) {
-                my @st = stat $rfh;              # fstat: no second path lookup
-                if (!@st || $st[9] <= $run_epoch) {
-                    close $rfh;
-                    # Two causes, two messages. This is what a maintainer reads
-                    # while working out why a report vanished from a round, and
-                    # "predates the run" would be a false statement about the
-                    # arm where the age is simply unknown.
-                    warn @st
-                        ? "[CWF] WARNING: $prog: $file predates this review run — not counted\n"
-                        : "[CWF] WARNING: $prog: $file has no determinable mtime — "
-                        . "not counted, because it cannot be shown to be this run's\n";
-                    next;                        # BEFORE %found: it must still be `missing:`
-                }
+            if (defined $run_epoch && $rst->[9] <= $run_epoch) {
+                warn "[CWF] WARNING: $prog: $file predates this review run — not counted\n";
+                next;                            # BEFORE %found: it must still be `missing:`
             }
             $found{$who} = 1;                    # AFTER the stale next, never before
-            binmode($rfh, ':encoding(UTF-8)');
-            my $in = do { local $/; <$rfh> };
-            close $rfh;
-            push @{ $out{states} }, [$who, classify_text($in, 1)];  # file mode: last block wins
+
+            # THE AUTHORITY RULE, steps 2-3 (Task 281): AFTER the dating, so a
+            # previous round's leftover is `missing:` and never a false tamper
+            # warning. Only a record that was READ and lacks the digest makes a
+            # report untrusted; an unreadable record is provenance unknown, and
+            # the report is classified as before, with one warning for the round.
+            if (defined $run_id) {
+                my ($admitted, $why) = capture_record_admits($run_id, $phase, $who, $raw);
+                if (defined $admitted && !$admitted) {
+                    warn "[CWF] WARNING: $prog: $file is not in this run's capture "
+                       . "record — untrusted, recorded as error\n";
+                    push @{ $out{states} }, [$who, 'error'];
+                    $out{untrusted}{$who} = 1;
+                    next;
+                }
+                if (!defined $admitted && !$record_warned++) {
+                    warn "[CWF] WARNING: $prog: the capture record is unavailable "
+                       . "($why) — report provenance is not checked this round\n";
+                }
+            }
+            push @{ $out{states} }, [$who, classify_text(Encode::decode('UTF-8', $raw), 1)];
         } else {
             # Found, not missing (Task 243 D9): something IS sitting at the
             # report path. A planted symlink must never surface as "this
-            # reviewer never wrote a report" — it is a read failure, which is a
-            # different thing from an undeterminable mtime above.
+            # reviewer never wrote a report" — it is a read failure.
             $found{$who} = 1;
-            warn "[CWF] WARNING: $prog: cannot read $dir/$file: $!\n";
+            warn "[CWF] WARNING: $prog: cannot read $dir/$file: "
+               . "$rdetail\n";
             push @{ $out{states} }, [$who, 'error'];
         }
     }
@@ -454,13 +531,63 @@ sub classify_dir {
         push @{ $out{missing} }, $who;
     }
 
-    # A caller that supplied its own epoch did its own dating, so there is no
+    # A caller that supplied its own round did its own dating, so there is no
     # attribution to report and none is invented.
-    unless (exists $opt{run_epoch}) {
+    unless ($opt{run}) {
         $out{attribution} = defined $attr_reason ? "unavailable ($attr_reason)"
                                                  : ledger_state($run_epoch);
     }
     return \%out;
+}
+
+# The round for a validated marker: preserved_run_dir, creating nothing. Its
+# epoch and run id come from the marker whatever happens, so a failure to derive
+# the preserved run costs the copies and never the dating or the provenance
+# check. Two failures are ordinary — `no-rev` (a pre-Task-274 marker) and
+# `task-unresolved` (no task tree) — and are silent, as at hand-back. Every other
+# cause is announced: `allocation-failed` includes a task directory that resolves
+# outside the repository, which is a tamper signal, not a state.
+sub _derive_run {
+    my ($info, $prog) = @_;
+    my ($run, $cause, $detail) = eval {
+        preserved_run_dir(scalar run_marker_family_for_phase($info->{phase}),
+                          marker => $info, create => 0, prog => $prog);
+    };
+    ($cause, $detail) = ('internal-error', $@) unless $run || defined $cause;
+    if (!$run && $cause ne 'no-rev' && $cause ne 'task-unresolved') {
+        $detail = defined $detail ? $detail : '';
+        chomp $detail;
+        warn "[CWF] WARNING: $prog: this round's preserved copies are not read "
+           . "($cause: $detail)\n";
+    }
+    return $run || { epoch => $info->{epoch}, run => $info->{run} };
+}
+
+# The verdict a preserved copy supplies (authority step 1): 'findings', 'error',
+# or undef for a copy that declares `State: error` — that one is the REDUCE's
+# record of a verdict-less capture, not an authority, and scratch decides.
+#
+# $octets/$detail are read_regular's (O_NOFOLLOW, O_NONBLOCK, regular file), so a
+# symlink or FIFO planted in the task tree is `error`, never followed and never
+# waited on — and so is a copy in a run directory that cannot be searched.
+sub _copy_verdict {
+    my ($path, $octets, $detail, $prog) = @_;
+    unless (defined $octets) {
+        warn "[CWF] WARNING: $prog: cannot read the preserved copy $path ("
+           . (defined $detail ? $detail : 'unreadable') . ") — recorded as error\n";
+        return 'error';
+    }
+    my $declared = preserved_state($octets);
+    unless (defined $declared) {
+        warn "[CWF] WARNING: $prog: the preserved copy $path has no recognisable State "
+           . "line — recorded as error, not read from scratch\n";
+        return 'error';
+    }
+    return undef if $declared eq 'error';
+    return 'findings' if classify_text(Encode::decode('UTF-8', $octets), 1) eq 'findings';
+    warn "[CWF] WARNING: $prog: the preserved copy $path declares State: findings but "
+       . "does not classify findings — possible tampering, recorded as error\n";
+    return 'error';
 }
 
 1;

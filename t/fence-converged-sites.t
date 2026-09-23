@@ -275,8 +275,16 @@ subtest 'TC-36b - each caller supplies its own consequence clause' => sub {
 
 subtest 'TC-37 - the ladder rejects every clause, and accepts a valid value' => sub {
     my @reject = ('.', './', './x', 'x/', 'a//b', '..', 'a/../b', '/abs',
-                  '.cwf', '.cwf/x', 'has space', "nl\nx");
-    plan tests => scalar(@reject) + 2;
+                  '.cwf', '.cwf/x', '.claude', '.claude/skills', '.git', '.git/x',
+                  # Case-insensitive filesystems (macOS default) fold these.
+                  '.CWF', '.Cwf/x', '.Claude', '.CLAUDE/skills', '.GIT', '.Git/hooks',
+                  'has space', "nl\nx");
+    plan tests => scalar(@reject) + 3;
+
+    # The .cwf/.claude/.git clause is a whole-component match, not a prefix.
+    is(CWF::Versioning::base_path_checked('p', 'c',
+           { 'directory-structure' => { 'base-path' => '.github-docs' } }),
+       '.github-docs', 'a name that merely starts with .git is accepted');
 
     for my $bp (@reject) {
         my $cfg = { 'directory-structure' => { 'base-path' => $bp } };

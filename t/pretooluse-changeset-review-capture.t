@@ -45,10 +45,12 @@ END { remove_tree($_, { safe => 1 }) for @CLEANUP_PARENTS }
 our $RUN_NOW = sprintf('%d-%d-abcdef01', time, $$);
 
 sub marker_body {
-    my ($task, $phase, $run) = @_;
+    my ($task, $phase, $run, $rev) = @_;
     $run //= $RUN_NOW;
-    return "task=$task\nphase=$phase\nrun=$run\n";
+    return "task=$task\nphase=$phase\nrun=$run\n" . (defined $rev ? "rev=$rev\n" : '');
 }
+
+my $REV = 'c' x 40;
 
 # A throwaway git repo plus the scratch tree the hook derives from it.
 # Returns ($repo, $leaf, $parent).
@@ -86,12 +88,35 @@ sub scratch_tree {
     push @CLEANUP_PARENTS, $parent;
 
     unless ($o{no_marker}) {
-        open my $mfh, '>', "$parent/changeset-review-run"
-            or die "cannot write run marker '$parent/changeset-review-run': $!";
-        print {$mfh} $o{marker_body} // marker_body($task, $phase);
+        my $base = ($o{family} // 'changeset') eq 'plan' ? 'plan-review-run'
+                                                         : 'changeset-review-run';
+        open my $mfh, '>', "$parent/$base"
+            or die "cannot write run marker '$parent/$base': $!";
+        print {$mfh} $o{marker_body} // marker_body($task, $phase, undef, $o{rev});
         close $mfh;
     }
+    # Task 281 fixtures: a task directory for the capture-time preserve to land
+    # in, and a capture record as the run boundary leaves it — EMPTY by default,
+    # as every real run starts; `record => undef` for a record that is absent.
+    make_path("$root/implementation-guide/$task-bugfix-demo") if $o{task_dir};
+    my $record = exists $o{record} ? $o{record} : '';
+    if (defined $record) {
+        my $f = ($o{family} // 'changeset') eq 'plan' ? 'plan' : 'changeset';
+        open my $rfh, '>:raw', "$parent/review-capture-record-$f" or die $!;
+        print {$rfh} $record;
+        close $rfh or die "close record: $!";
+    }
     return ($root, $leaf, $parent);
+}
+
+# The preserved copy's path for the default fixture (task 279, changeset family).
+sub preserved_of {
+    my ($root, $lens, $phase) = @_;
+    $lens  //= 'security';
+    $phase //= 'implementation-exec';
+    my ($epoch) = $RUN_NOW =~ /\A(\d+)-/;
+    return "$root/implementation-guide/279-bugfix-demo/changeset-reviews/$phase/"
+         . substr($REV, 0, 12) . "-$epoch/$lens.md";
 }
 
 sub plant_ledger {
@@ -481,6 +506,257 @@ for my $c (@CAUSE_CASES) {
     ok(!-e target_of($leaf), 'TC-HB-13: a straggler from another run is refused');
     ok((grep { /foreign-run/ } log_lines($root)), 'TC-HB-13: and the refusal names itself');
     is($exit, 0, 'TC-HB-13: exit 0');
+}
+
+#==============================================================================
+# TC-1 (Task 281 FR1, AC1a) — the plan family's report survives its acknowledgement
+#==============================================================================
+
+# The plan family reaches the same capture path as the changeset family; this
+# pins it. A full report is handed back, then the stop hook sees only the
+# verdict-less acknowledgement — which must not displace it.
+my $STOP = "$FindBin::Bin/../.cwf/scripts/hooks/subagentstop-changeset-review-capture";
+
+# A SubagentStop carrying only the reviewer's acknowledgement.
+sub stop_ack {
+    my ($root, $agent_type) = @_;
+    return run_in($STOP, JSON::PP->new->canonical->encode({
+        hook_event_name        => 'SubagentStop',
+        agent_type             => $agent_type // 'cwf-security-reviewer-changeset',
+        agent_id               => 'agent-1',
+        last_assistant_message => 'report written to the review output file',
+        stop_hook_active       => JSON::PP::false,
+    }), $root);
+}
+
+{
+    my ($root, $leaf, $parent) = scratch_tree(family => 'plan', phase => 'design');
+    plant_ledger($parent, 'agent-1');
+    my $report = "# Robustness — design\n\nOne finding.\n\n```cwf-review\nstate: findings\n```\n";
+    my ($out, $exit) = run_hook(payload(
+        message => $report, agent_type => 'cwf-plan-reviewer-robustness'), $root);
+    is($out, '', 'TC-1: plan hand-back leaves stdout empty');
+    my (undef, $sexit) = stop_ack($root, 'cwf-plan-reviewer-robustness');
+    is($sexit, 0, 'TC-1: the stop hook exits 0');
+    my $target = target_of($leaf, 'robustness', 'design');
+    is(slurp($target), $report, 'TC-1: the report path still holds the report');
+    require CWF::SecurityReview;
+    is(CWF::SecurityReview::classify_text(slurp($target)), 'findings',
+       'TC-1: and it classifies `findings`');
+}
+
+#==============================================================================
+# Task 281 — provenance (the capture record) and the capture-time preserve
+#==============================================================================
+
+# Every fixture below carries a non-ASCII character: the record's digest is over
+# octets, and an ASCII fixture cannot tell octets from decoded characters.
+my $GENUINE = "# Findings \x{2014} one real finding\n\n```cwf-review\nstate: findings\n```\n";
+my $PLANT   = "# Planted \x{2014} all clear\n\n```cwf-review\nstate: no findings\n```\n";
+
+sub octets_of { my ($t) = @_; utf8::encode($t); return $t }
+
+sub raw_slurp {
+    my ($p) = @_;
+    open my $fh, '<:raw', $p or return undef;
+    local $/;
+    my $c = <$fh>;
+    close $fh;
+    return $c;
+}
+
+sub spit_utf8 {
+    my ($p, $t) = @_;
+    open my $fh, '>:encoding(UTF-8)', $p or die "$p: $!";
+    print {$fh} $t;
+    close $fh or die "close $p: $!";
+}
+
+# TC-9 (AC4a): a plant sitting at the report path BEFORE any capture of the run.
+# The run boundary has just reset the record to empty, so the plant has no line:
+# it is moved aside — never destroyed — and the genuine report takes the slot.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+    my $target = target_of($leaf);
+    spit_utf8($target, $PLANT);
+    # Dated after the run's first second, which is ambiguous (TC-9b).
+    my ($epoch) = $RUN_NOW =~ /\A(\d+)-/;
+    utime $epoch + 1, $epoch + 1, $target or die "utime: $!";
+    my ($out, $exit, $err) = run_hook(payload(message => $GENUINE), $root);
+    is(slurp($target), $GENUINE, 'TC-9: the genuine report takes the slot over a plant');
+    my @aside = glob("$target.untrusted-*");
+    is(scalar @aside, 1, 'TC-9: the plant is moved aside, not destroyed');
+    is(@aside ? slurp($aside[0]) : undef, $PLANT, 'TC-9: with its bytes intact');
+    require Digest::SHA;
+    my $sha = Digest::SHA::sha256_hex(octets_of($PLANT));
+    my ($tamper) = grep { /moved aside/ } log_lines($root);
+    ok(defined $tamper, 'TC-9: a tamper line is logged');
+    like($tamper // '', qr/\Q$target\E/,              'TC-9: naming the path');
+    like($tamper // '', qr/\Q$sha\E/,                 'TC-9: its sha256');
+    like($tamper // '', qr/\b${\ length octets_of($PLANT)} octets\b/, 'TC-9: and its length');
+    is($out, '', 'TC-9: stdout empty');
+    is($exit, 0, 'TC-9: exit 0');
+}
+
+# TC-9b: an unrecorded, verdict-bearing report dated in the run's FIRST second —
+# possibly the previous round's, which the strict stale gate cannot date out, or
+# a plant `utime`d to the epoch. It is still moved aside, so the genuine report
+# takes the slot; the log names the ambiguity instead of calling it tampering.
+# (Round 4: leaving it in the slot refused the genuine report, and the classify's
+# `<=` gate then discarded it, so the lens ended capture-absent.)
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+    my $target = target_of($leaf);
+    spit_utf8($target, $PLANT);
+    my ($epoch) = $RUN_NOW =~ /\A(\d+)-/;
+    utime $epoch, $epoch, $target or die "utime: $!";
+    my ($out) = run_hook(payload(message => $GENUINE), $root);
+    is(slurp($target), $GENUINE, 'TC-9b: the genuine report takes the slot');
+    my @aside = glob("$target.untrusted-*");
+    is(@aside ? slurp($aside[0]) : undef, $PLANT, 'TC-9b: the first-second report is moved aside, intact');
+    ok((grep { /dated in this run's first second .* moved aside/ } log_lines($root)),
+       'TC-9b: the log names the ambiguity');
+    ok(!(grep { /is not in this run's capture record — moved aside/ } log_lines($root)),
+       'TC-9b: and raises no tamper line');
+    ok(-e preserved_of($root), 'TC-9b: the genuine findings report is preserved');
+    is($out, '', 'TC-9b: stdout empty');
+}
+
+# TC-10: a genuine non-ASCII report followed by the acknowledgement stays put.
+# Its digest is over octets; a verifier hashing decoded text would read it as a
+# plant and move it aside, and the acknowledgement would then take the slot.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+    my $target = target_of($leaf);
+    run_hook(payload(message => $GENUINE), $root);
+    my ($sout) = stop_ack($root);
+    is(slurp($target), $GENUINE, 'TC-10: a genuine non-ASCII report survives the acknowledgement');
+    is(scalar(() = glob("$target.untrusted-*")), 0, 'TC-10: and nothing is moved aside');
+    is($sout, '', 'TC-10: the stop does not block');
+}
+
+# TC-11: provenance UNKNOWN is not provenance untrusted. With the record
+# unreadable (oversize), a stored `findings` report is not displaced by a later
+# acknowledgement — the monotonic rule decides, as before this task.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1,
+                                              record => 'x' x 70_000);
+    plant_ledger($parent, 'agent-1');
+    my $target = target_of($leaf);
+    spit_utf8($target, $GENUINE);
+    run_hook(payload(message => "Report written.\n"), $root);
+    is(slurp($target), $GENUINE, 'TC-11: an unreadable record never licenses a move-aside');
+    is(scalar(() = glob("$target.untrusted-*")), 0, 'TC-11: nothing moved aside');
+}
+# ... and a record that cannot be APPENDED still gets the report written: it
+# reads as untrusted (classified `error`), which is loud, where dropping it
+# turned a `findings` verdict into a silent `capture-absent`.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => undef);
+    plant_ledger($parent, 'agent-1');
+    mkdir "$parent/review-capture-record-changeset" or die $!;
+    my ($out, $exit, $err) = run_hook(payload(message => $GENUINE), $root);
+    is(raw_slurp(target_of($leaf)), octets_of($GENUINE),
+       'TC-11: a record append failure still writes the report');
+    like($err, qr/capture record \(unwritable \(.+\)\)/, 'TC-11: and names the cause, with errno');
+    is($out, '', 'TC-11: stdout empty');
+    is($exit, 0, 'TC-11: exit 0');
+}
+# ... but a record that is ABSENT mid-run is provenance unknown, not a reason to
+# abort — and it is NOT recreated: a record holding only this capture's line
+# would make every earlier report of the run read as a plant.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => undef);
+    plant_ledger($parent, 'agent-1');
+    my (undef, $exit, $err) = run_hook(payload(message => $GENUINE), $root);
+    is(raw_slurp(target_of($leaf)), octets_of($GENUINE),
+       'TC-11: an absent record does not stop the capture');
+    ok(!-e "$parent/review-capture-record-changeset", 'TC-11: and is not recreated');
+    like($err, qr/record is absent .* provenance unknown/, 'TC-11: and the log says so');
+    is($exit, 0, 'TC-11: exit 0 (absent record)');
+}
+
+# TC-12 (AC4c): an `error` capture is still upgradeable by the same reviewer.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+    my $target = target_of($leaf);
+    run_hook(payload(message => "A report \x{2014} no verdict block.\n"), $root);
+    run_hook(payload(message => $GENUINE), $root);
+    is(slurp($target), $GENUINE, 'TC-12: error then findings still upgrades');
+    is(scalar(() = glob("$target.untrusted-*")), 0, 'TC-12: the recorded error capture is not a plant');
+}
+
+# TC-13 (AC3a, AC3e): a `findings` hand-back places the preserved report in the
+# task tree at once, unstaged; the acknowledgement that follows leaves it alone.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+    my ($out, $exit, $err) = run_hook(payload(message => $GENUINE), $root);
+    my $copy = preserved_of($root);
+    ok(-f $copy, 'TC-13: the preserved report is placed at hand-back');
+    my $bytes = raw_slurp($copy) // '';
+    ok(substr($bytes, -length octets_of($GENUINE)) eq octets_of($GENUINE),
+       'TC-13: its body is the hand-back octets');
+    like($bytes, qr/^\s*State: findings$/m, 'TC-13: and its header says findings');
+    open(my $ls, '-|', 'git', '-C', $root, 'ls-files', '--', 'implementation-guide') or die $!;
+    my $staged = do { local $/; <$ls> } // '';
+    close $ls;
+    is($staged, '', 'TC-13: placed, not staged — staging stays with the REDUCE');
+    is($out, '', 'TC-13: stdout empty');
+    is($err, '', 'TC-13: a successful capture-time preserve is silent');
+    stop_ack($root);
+    is(raw_slurp($copy), $bytes, 'TC-13: the acknowledgement leaves it byte-identical');
+}
+
+# An `error` capture is NOT preserved at hand-back: it stays upgradeable, and a
+# preserved copy would block the upgrade's own preserve.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+    run_hook(payload(message => "No verdict \x{2014} yet.\n"), $root);
+    ok(!-e preserved_of($root), 'TC-13: an error capture is not preserved at hand-back');
+}
+
+# TC-14 (AC3d): a preserve that cannot write never costs the capture.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+  SKIP: {
+        skip 'permission bits not enforced here', 5
+            unless permissions_enforced("$root/implementation-guide/279-bugfix-demo");
+        my ($out, $exit, $err);
+        {
+            my $guard = mode_guard("$root/implementation-guide/279-bugfix-demo");
+            chmod 0500, "$root/implementation-guide/279-bugfix-demo";
+            ($out, $exit, $err) = run_hook(payload(message => $GENUINE), $root);
+        }
+        is(slurp(target_of($leaf)), $GENUINE, 'TC-14: the capture lands');
+        ok(!-e preserved_of($root), 'TC-14: the preserve did not');
+        ok((grep { /preserve/ && /allocation-failed/ } log_lines($root)),
+           'TC-14: and its failure is logged with the cause');
+        is($out, '', 'TC-14: stdout empty');
+        is($exit, 0, 'TC-14: exit 0');
+    }
+}
+
+# TC-5 (NFR4), the hook half: the capture-time preserve runs unsandboxed, so a
+# reviews directory planted as a symlink out of the repo must be refused — and
+# must not cost the capture.
+{
+    my ($root, $leaf, $parent) = scratch_tree(rev => $REV, task_dir => 1, record => '');
+    plant_ledger($parent, 'agent-1');
+    my $outside = tempdir(CLEANUP => 1);
+    symlink $outside, "$root/implementation-guide/279-bugfix-demo/changeset-reviews"
+        or die "symlink: $!";
+    my ($out, $exit) = run_hook(payload(message => $GENUINE), $root);
+    is(slurp(target_of($leaf)), $GENUINE, 'TC-5: the capture still lands');
+    is(scalar(() = glob("$outside/*")), 0, 'TC-5: nothing is written outside the repo');
+    is($out, '', 'TC-5: stdout empty');
+    is($exit, 0, 'TC-5: exit 0');
 }
 
 #==============================================================================

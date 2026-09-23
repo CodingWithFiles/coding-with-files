@@ -1,0 +1,261 @@
+#!/usr/bin/env perl
+#
+# report-preserve.t — unit tests for CWF::ReportPreserve (Task 281): the one
+# derivation of a round's preserved-report directory and the one writer.
+#
+# The module now runs from the UNSANDBOXED hand-back hook as well as from
+# review-report-preserve, so its refusals are tested directly here rather than
+# only through the helper's stdout.
+#
+# Isolation: each case chdirs into a throwaway git repo, so find_git_root() — and
+# the scratch parent derived from it — is unique to the case. Nothing here can
+# reach this repo's real scratch dir.
+#
+use strict;
+use warnings;
+use utf8;
+
+use Test::More;
+use File::Temp qw(tempdir);
+use File::Path qw(make_path remove_tree);
+use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use Cwd qw(cwd);
+use POSIX ();
+use CWF::Common qw(scratch_parent);
+use CWF::ReportPreserve qw(preserved_run_dir preserve_lens compose_header);
+
+plan skip_all => 'git not available' if system('git --version >/dev/null 2>&1') != 0;
+
+my $ORIG = cwd();
+my @CLEANUP_SCRATCH;
+END { chdir $ORIG; remove_tree($_) for grep { defined && m{/cwf-} } @CLEANUP_SCRATCH }
+
+my $REV = 'b' x 40;
+
+sub write_raw {
+    my ($path, $content) = @_;
+    (my $dir = $path) =~ s{/[^/]+$}{};
+    make_path($dir) if length $dir && !-d $dir;
+    open my $f, '>:raw', $path or die "open $path: $!";
+    print {$f} $content;
+    close $f or die "close $path: $!";
+}
+
+# A repo with task 281's directory and a marker; chdir into it.
+# %o: task (marker task), phase, family, rev (undef for none), epoch.
+# Returns ($root, $parent).
+sub fixture {
+    my (%o) = @_;
+    my $family = $o{family} // 'plan';
+    my $phase  = $o{phase}  // ($family eq 'plan' ? 'design' : 'implementation-exec');
+    my $repo = tempdir(CLEANUP => 1) . '/repo';
+    make_path("$repo/implementation-guide/281-bugfix-demo");
+    system('git', '-C', $repo, 'init', '-q') == 0 or die 'git init';
+    chdir $repo or die "chdir $repo: $!";
+    my $root = Cwd::abs_path($repo);
+    my ($parent) = scratch_parent($root);
+    push @CLEANUP_SCRATCH, $parent;
+    make_path("$parent/task-281", { mode => 0700 });
+    my $epoch = $o{epoch} // time - 10;
+    # The production writer spells the marker, so no fixture copy can drift from it.
+    my ($text, $err) = CWF::Common::run_marker_text(
+        $o{task} // '281', $phase, sprintf('%d-%d-abcdef01', $epoch, $$), $o{rev});
+    die "fixture: run_marker_text: $err" unless defined $text;
+    write_raw("$parent/$CWF::Common::RUN_MARKER{$family}{basename}", $text);
+    return ($root, $parent);
+}
+
+my $BODY = "# Robustness — report\n\n```cwf-review\nstate: findings\n```\n";
+utf8::encode(my $OCTETS = $BODY);
+
+#==============================================================================
+# TC-3 — preserved_run_dir refusals and options
+#==============================================================================
+{
+    fixture(rev => $REV, task => '999');
+    my ($run, $cause) = preserved_run_dir('plan', task_num => '281');
+    is($cause, 'task-mismatch', 'TC-3: a marker naming another task is refused');
+
+    fixture(rev => $REV);
+    ($run, $cause) = preserved_run_dir('plan', phase => 'requirements');
+    is($cause, 'marker-unusable', 'TC-3: a phase the marker does not name is refused');
+
+    fixture();
+    ($run, $cause) = preserved_run_dir('plan');
+    is($cause, 'no-rev', 'TC-3: a marker with no rev cannot name a round');
+
+    fixture(rev => $REV, task => '999');
+    ($run, $cause) = preserved_run_dir('plan');
+    is($cause, 'task-unresolved', 'TC-3: a task number with no directory is named');
+}
+
+# `marker =>` is used as given: the file on disk is not re-read, so a run boundary
+# between the hook's read and this one cannot move the report to another round.
+{
+    my ($root, $parent) = fixture(rev => $REV);
+    my $given = { task => '281', phase => 'design', rev => $REV,
+                  run => '1000-1-abcdef01', epoch => 1000 };
+    unlink "$parent/plan-review-run";
+    my ($run, $cause) = preserved_run_dir('plan', marker => $given);
+    ok($run, 'TC-3: marker => is used without re-reading the file')
+        or diag("cause: $cause");
+    is($run && $run->{key}, substr($REV, 0, 12) . '-1000', 'TC-3: and names ITS round');
+}
+
+# create => 0 creates nothing, and still reports where the directory would be.
+{
+    my ($root) = fixture(rev => $REV);
+    my ($run) = preserved_run_dir('plan', create => 0);
+    ok($run, 'TC-3: create => 0 still derives the run');
+    ok(!-e "$root/implementation-guide/281-bugfix-demo/plan-reviews",
+       'TC-3: and creates nothing in the task tree');
+}
+
+# A symlinked destination is refused, never followed.
+{
+    my ($root) = fixture(rev => $REV);
+    my ($run) = preserved_run_dir('plan');
+    my $elsewhere = tempdir(CLEANUP => 1) . '/target';
+    symlink $elsewhere, "$run->{run_dir}/robustness.md" or die "symlink: $!";
+    my ($r, $cause) = preserve_lens($run, 'robustness', 'findings', $OCTETS);
+    is($cause, 'destination-exists', 'TC-3: a symlinked destination is refused');
+    ok(!-e $elsewhere, 'TC-3: and nothing is written through it');
+}
+
+# Written, then identical on a second call; and the moved code prints nothing.
+{
+    my ($root) = fixture(rev => $REV);
+    my $out = '';
+    {
+        local *STDOUT;
+        open STDOUT, '>', \$out or die;
+        my ($run) = preserved_run_dir('plan');
+        my ($r1, $p1) = preserve_lens($run, 'robustness', 'findings', $OCTETS);
+        my ($r2, $p2) = preserve_lens($run, 'robustness', 'findings', $OCTETS);
+        is($r1, 'written',   'TC-3: first preserve writes');
+        is($r2, 'identical', 'TC-3: a second with the same bytes is identical, not a refusal');
+        my ($r3, $c3) = preserve_lens($run, 'robustness', 'findings', "other\n");
+        is($c3, 'destination-exists', 'TC-3: different bytes are refused, never overwritten');
+    }
+    is($out, '', 'TC-3: the module prints nothing on stdout');
+}
+
+#==============================================================================
+# TC-4 (AC3h) — five concurrent preserves into one new run directory
+#==============================================================================
+{
+    my ($root) = fixture(rev => $REV);
+    my @lenses = qw(improvements misalignment robustness security best-practice);
+    my @pids;
+    for my $lens (@lenses) {
+        my $pid = fork;
+        die "fork: $!" unless defined $pid;
+        unless ($pid) {
+            my ($run) = preserved_run_dir('plan');
+            my ($r) = $run ? preserve_lens($run, $lens, 'findings', $OCTETS) : ();
+            POSIX::_exit(defined $r && $r eq 'written' ? 0 : 1);
+        }
+        push @pids, $pid;
+    }
+    my $ok = 0;
+    for my $pid (@pids) { waitpid($pid, 0); $ok++ if $? == 0 }
+    is($ok, 5, 'TC-4: five concurrent preserves into one new run dir all succeed');
+    my ($run) = preserved_run_dir('plan', create => 0);
+    is(scalar(grep { -f "$run->{run_dir}/$_.md" } @lenses), 5, 'TC-4: and all five files are there');
+}
+
+#==============================================================================
+# TC-5 (NFR4) — a task tree symlinked outside the repo is refused
+#==============================================================================
+{
+    my ($root) = fixture(rev => $REV);
+    my $outside = tempdir(CLEANUP => 1);
+    make_path("$outside/281-bugfix-demo");
+    remove_tree("$root/implementation-guide");
+    symlink $outside, "$root/implementation-guide" or die "symlink: $!";
+    my ($run, $cause) = preserved_run_dir('plan');
+    is($cause, 'allocation-failed', 'TC-5: a task tree outside the repo is refused');
+    ok(!-e "$outside/281-bugfix-demo/plan-reviews", 'TC-5: and nothing is created outside');
+}
+{
+    my ($root) = fixture(rev => $REV);
+    my $outside = tempdir(CLEANUP => 1);
+    make_path("$root/implementation-guide/281-bugfix-demo/plan-reviews");
+    symlink $outside, "$root/implementation-guide/281-bugfix-demo/plan-reviews/design"
+        or die "symlink: $!";
+    my ($run, $cause) = preserved_run_dir('plan');
+    is($cause, 'allocation-failed', 'TC-5: a reviews dir symlinked outside is refused');
+    my @inside = glob("$outside/*");
+    is(scalar @inside, 0, 'TC-5: and nothing is left outside');
+}
+
+# TC-5, the race half: the run directory is derived and checked, then a
+# component is swapped for a symlink out of the repo before the write. The
+# write is bound to the directory actually entered, so it is refused, nothing
+# lands outside, and the caller's cwd is restored.
+{
+    my ($root) = fixture(rev => $REV);
+    my ($run) = preserved_run_dir('plan');
+    my $outside = tempdir(CLEANUP => 1);
+    my $reviews = "$root/implementation-guide/281-bugfix-demo/plan-reviews/design";
+    remove_tree($reviews);
+    symlink $outside, $reviews or die "symlink: $!";
+    make_path("$outside/" . (split m{/}, $run->{run_dir})[-1]);
+    my $before = cwd();
+    my ($r, $cause) = preserve_lens($run, 'robustness', 'findings', $OCTETS);
+    is($cause, 'allocation-failed', 'TC-5: a run dir swapped out after the check is refused');
+    is(scalar(() = glob("$outside/*/*")), 0, 'TC-5: and nothing is written outside');
+    is(cwd(), $before, 'TC-5: and the cwd is restored');
+}
+
+# TC-5, round 2: the TASK DIRECTORY itself, and then the task TREE, swapped for
+# a symlink out of the repo after the round was derived. A containment check
+# re-resolved at write time follows such a swap; the identity recorded when the
+# round was derived does not.
+for my $swap (qw(task-dir task-tree)) {
+    my ($root) = fixture(rev => $REV);
+    my ($run) = preserved_run_dir('plan', create => 0);
+    my $outside = tempdir(CLEANUP => 1);
+    my $victim = $swap eq 'task-dir' ? $run->{task_dir} : "$root/implementation-guide";
+    # The task-tree swap carries a look-alike task directory, so its path resolves.
+    make_path("$outside/281-bugfix-demo") if $swap eq 'task-tree';
+    remove_tree($victim);
+    symlink $outside, $victim or die "symlink: $!";
+    my $before = cwd();
+    my ($r, $cause) = preserve_lens($run, 'robustness', 'findings', $OCTETS);
+    is($cause, 'allocation-failed', "TC-5: a $swap swapped out after derivation is refused");
+    is(scalar(() = glob("$outside/*-reviews $outside/*/*-reviews")), 0,
+       "TC-5: and nothing is created outside ($swap)");
+    is(cwd(), $before, "TC-5: and the cwd is restored ($swap)");
+}
+
+# TC-5, round 3: a symlink that stays INSIDE the repository — at a directory the
+# sandbox denies, such as `.claude/skills` — passed a resolved-prefix check
+# against the git root. Every write now walks from the root through real
+# directories, so any symlink on the path is refused, wherever it points.
+{
+    my ($root) = fixture(rev => $REV);
+    my $denied = "$root/.claude/skills";
+    make_path("$denied/281-bugfix-demo");
+    remove_tree("$root/implementation-guide");
+    symlink $denied, "$root/implementation-guide" or die "symlink: $!";
+    my ($run, $cause) = preserved_run_dir('plan');
+    is($cause, 'allocation-failed', 'TC-5: a task tree symlinked within the repo is refused');
+    is(scalar(() = glob("$denied/281-bugfix-demo/*")), 0,
+       'TC-5: and nothing is created in the denied directory');
+}
+
+# A task-tree lookup that DIES is a fault, not "no such task": the hand-back
+# announces allocation-failed and only logs task-unresolved.
+{
+    fixture(rev => $REV);
+    no warnings 'redefine';
+    local *CWF::TaskPath::resolve_num = sub { die "cannot read the task tree\n" };
+    my ($run, $cause, $detail) = preserved_run_dir('plan');
+    is($cause, 'allocation-failed', 'a dying task lookup is allocation-failed');
+    like($detail, qr/task directory lookup failed: cannot read the task tree/,
+         'and carries the exception');
+}
+
+done_testing();

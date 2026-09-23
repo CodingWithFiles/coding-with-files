@@ -14,7 +14,7 @@ use Carp ();
 use File::Basename ();
 use POSIX ();
 
-our @EXPORT_OK = qw(capture_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
+our @EXPORT_OK = qw(capture_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block capture_record_path capture_record_line capture_record_admits run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
                     @REVIEW_FAMILIES);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
@@ -570,41 +570,68 @@ sub review_report_path {
 }
 
 # Append one diagnostic line to $file, creating it 0600 and refusing to follow a
-# symlink.
+# symlink. O_NONBLOCK and the regular-file test on the handle, so a FIFO planted
+# at the path can neither hang the hook (no reader: the open fails ENXIO) nor
+# take the line (a reader: refused before the write).
 #
 # FAILURE IS SWALLOWED BY DESIGN — a considered exception, not an oversight.
 # Every caller is a hook on a fail-open path: a hook that dies while recording
 # why it bailed would trap the subagent it was trying to let through, turning a
 # diagnostic into an outage. The trace is best-effort; the fail-open invariant
-# is not.
+# is not. A record whose failure matters uses append_record instead.
 #
 # Args: $file (absolute path), $line (text, no trailing newline needed)
 # Returns: 1 if the line was written, 0 otherwise. Never dies, never warns.
 sub append_diagnostic {
-    my ($file, $line) = @_;
-    return 0 unless defined $file && length $file;
-    return 0 unless defined $line && !ref $line;
+    my ($ok) = _append_line($_[0], $_[1], create => 1);
+    return $ok;
+}
+
+# Append one line to an EXISTING record (Task 281: the capture record), never
+# creating it. Same open discipline as append_diagnostic.
+#
+# NOT CREATING IS THE POINT. The record is made (empty) only at a run boundary,
+# so a record missing mid-run means something removed it — and recreating it
+# here would hold this one line and none of the run's earlier ones, turning
+# "provenance unknown" into false evidence that every earlier report is a plant.
+#
+# Returns (1, undef) / (0, $why), $why ∈ {absent, not-regular, unwritable} with
+# the errno text appended for the last: the caller decides, and says why. In
+# SCALAR context, the flag alone.
+sub append_record {
+    my ($ok, $why) = _append_line($_[0], $_[1], create => 0);
+    return wantarray ? ($ok, $why) : $ok;
+}
+
+sub _append_line {
+    my ($file, $line, %opt) = @_;
+    return (0, 'unwritable (no path)') unless defined $file && length $file;
+    return (0, 'unwritable (no line)') unless defined $line && !ref $line;
     require Fcntl;
     chomp(my $text = $line);
-    sysopen(my $fh, $file,
-            Fcntl::O_WRONLY() | Fcntl::O_APPEND() | Fcntl::O_CREAT() | Fcntl::O_NOFOLLOW(),
-            0600) or return 0;
+    my $flags = Fcntl::O_WRONLY() | Fcntl::O_APPEND() | Fcntl::O_NOFOLLOW()
+              | Fcntl::O_NONBLOCK();
+    $flags |= Fcntl::O_CREAT() if $opt{create};
+    # ENXIO is a FIFO with no reader: not a regular file, like the -f refusal.
+    sysopen(my $fh, $file, $flags, 0600)
+        or return (0, $!{ENOENT} ? 'absent' : $!{ENXIO} ? 'not-regular' : "unwritable ($!)");
+    unless (-f $fh) { close $fh; return (0, 'not-regular') }
     # Declare the encoding rather than inheriting an ambient default. Callers
     # interpolate repo-derived paths, so a non-ASCII path would put wide
-    # characters on a raw handle and warn — breaching this sub's documented
-    # "never dies, never warns" contract. Hooks are harness-launched and do not
-    # call check_perl5opt, and -CDSLA's `L` makes the default locale-conditional
-    # anyway, so nothing in-process guarantees a layer. Matches the marker
-    # reader in CWF::ReviewCapture, which both capture hooks call.
-    binmode($fh, ':encoding(UTF-8)') or do { close $fh; return 0 };
+    # characters on a raw handle and warn — breaching append_diagnostic's
+    # documented "never dies, never warns" contract. Hooks are harness-launched
+    # and do not call check_perl5opt, and -CDSLA's `L` makes the default
+    # locale-conditional anyway, so nothing in-process guarantees a layer.
+    binmode($fh, ':encoding(UTF-8)') or do { close $fh; return (0, 'unwritable (layer)') };
     # One print => one write() => atomic append for a line this short (O_APPEND).
     my $ok = print { $fh } "$text\n";
+    my $err = $ok ? undef : "$!";
     # close is part of the write, not cleanup: print only reports the buffered
     # write, so a flush failure (disk-full, NFS) surfaces here and nowhere else.
-    # Discarding it would let this sub return 1 — "the line was written" per the
-    # contract above — for a line that never reached the file.
-    $ok = 0 unless close $fh;
-    return $ok ? 1 : 0;
+    # Discarding it would report "the line was written" for a line that never
+    # reached the file.
+    unless (close $fh) { $ok = 0; $err //= "$!" }
+    return $ok ? (1) : (0, "unwritable ($err)");
 }
 
 # --- Run markers, run identity and the launch ledger (Task 273) -------------
@@ -651,13 +678,17 @@ sub append_diagnostic {
 # `implementation` (a plan type) and `implementation-exec` (a workflow step) are
 # deliberately different strings for exactly this reason. Asserted by
 # t/run-marker-contract.t rather than left as a comment.
+#
+# `record` is the family's capture record (Task 281): see capture_record_line.
 our %RUN_MARKER = (
     changeset => {
         basename => 'changeset-review-run',
+        record   => 'review-capture-record-changeset',
         phases   => { map { $_ => 1 } qw(implementation-exec testing-exec) },
     },
     plan => {
         basename => 'plan-review-run',
+        record   => 'review-capture-record-plan',
         phases   => { map { $_ => 1 } qw(requirements design implementation) },
     },
 );
@@ -683,11 +714,11 @@ my $RUN_LEDGER_BASENAME = 'review-run-ledger';
 # when in doubt this value goes up, never down.
 use constant RUN_MARKER_TTL => 7200;
 
-# Largest ledger this will read. A ledger is one short line per subagent launch
-# and a round launches at most ten, so anything approaching this is either a
-# compaction that never ran or a file that is not ours. Refusing is cheaper than
-# discovering the difference.
-my $LEDGER_MAX_BYTES = 65536;
+# Largest scratch-parent record (the ledger, a capture record) this will read.
+# Both hold one short line per launch or capture and a round has at most ten of
+# each, so anything approaching this is either a compaction that never ran or a
+# file that is not ours. Refusing is cheaper than discovering the difference.
+my $RECORD_MAX_BYTES = 65536;
 
 # A run id: `<epoch>-<pid>-<8 hex>`. Anchored \A…\z (not ^…$, which would admit
 # a trailing newline) under /aa (so a non-ASCII digit cannot pass for a digit).
@@ -815,13 +846,19 @@ sub mint_run_id {
 # FAILED. Every sub in this section returns this shape, and the contract test
 # asserts both contexts for each.
 sub run_marker_path {
-    my ($family) = @_;
+    my @r = _family_file($_[0], 'basename');
+    return wantarray ? @r : $r[0];
+}
+
+# A per-family file in the scratch parent, named by %RUN_MARKER's $key.
+# Returns ($path, undef) / (undef, $reason).
+sub _family_file {
+    my ($family, $key) = @_;
     my $spec = (defined $family && !ref $family) ? $RUN_MARKER{$family} : undef;
-    return wantarray ? (undef, 'unknown_family') : undef unless $spec;
+    return (undef, 'unknown_family') unless $spec;
     my ($parent, $err) = _scratch_levels(create => 0);
-    return wantarray ? (undef, $err) : undef unless defined $parent;
-    my $path = "$parent/$spec->{basename}";
-    return wantarray ? ($path, undef) : $path;
+    return (undef, $err) unless defined $parent;
+    return ("$parent/$spec->{$key}", undef);
 }
 
 # The absolute path of the shared launch ledger. Same shape as run_marker_path.
@@ -930,36 +967,24 @@ sub parse_run_marker {
 # `malformed` is either corruption or tampering. Collapsing them into a boolean
 # is what made the old capture path's single "no usable marker" line useless.
 #
-# O_NOFOLLOW rather than `-l` then open: an lstat followed by an open is
-# check-then-use, and a same-uid process can swap the file in the gap.
+# O_NOFOLLOW (in read_regular) rather than `-l` then open: an lstat followed by
+# an open is check-then-use, and a same-uid process can swap the file in the gap.
 sub read_run_marker {
     my ($family, %opt) = @_;
     my $spec = (defined $family && !ref $family) ? $RUN_MARKER{$family} : undef;
     return wantarray ? (undef, 'unknown_family') : undef unless $spec;
     my ($path, $perr) = run_marker_path($family);
     return wantarray ? (undef, $perr) : undef unless defined $path;
-    require Fcntl;
-    unless (sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
-        # ENOENT is the ordinary first round; anything else (ELOOP for a planted
-        # symlink, EACCES) is a refusal to be reported, never folded into it.
-        my $why = $!{ENOENT} ? 'absent' : 'unreadable';
+    # The shared bounded reader (Task 281): O_NONBLOCK and the regular-file test,
+    # so a FIFO planted at the marker path cannot stall the fail-open hook that
+    # reads it on every hand-back. ENOENT is the ordinary first round; anything
+    # else (ELOOP for a planted symlink, EACCES, a FIFO, an oversize file) is a
+    # refusal to be reported, never folded into it.
+    my ($text, $why) = _read_bounded_text($path);
+    unless (defined $text) {
+        $why = 'unreadable' unless $why eq 'absent';
         return wantarray ? (undef, $why) : undef;
     }
-    else {
-        binmode($fh, ':encoding(UTF-8)')
-            or do { close $fh; return wantarray ? (undef, 'unreadable') : undef };
-        my $text = do { local $/; <$fh> };
-        close $fh;
-        return wantarray ? (undef, 'unreadable') : undef unless defined $text;
-        return _finish_marker($spec, $text, $opt{now}, $opt{ttl});
-    }
-}
-
-# The validation half of read_run_marker, split out only so the sysopen block
-# above has a single exit. Same return shape; wantarray is the CALLER's here,
-# which is what makes that legal.
-sub _finish_marker {
-    my ($spec, $text, $now_opt, $ttl_opt) = @_;
     my ($info, $err) = parse_run_marker($text);
     return wantarray ? (undef, $err) : undef unless $info;
     return wantarray ? (undef, 'foreign_phase') : undef
@@ -967,7 +992,7 @@ sub _finish_marker {
     # The bound is two-sided. A future-dated epoch is not "extra fresh": a
     # well-formed far-future value would otherwise switch the lifetime off
     # entirely, which is the one thing this field exists to prevent.
-    my $now = defined $now_opt ? $now_opt : time;
+    my $now = defined $opt{now} ? $opt{now} : time;
     my $age = $now - $info->{epoch};
     # `ttl => 'exempt'` WAIVES THE UPPER BOUND ONLY. The preserve helper runs
     # after the reviewers it is preserving, so a slow round can legitimately put
@@ -976,7 +1001,7 @@ sub _finish_marker {
     # epoch becomes a committed directory name, and waiving both halves would
     # make a planted far-future marker name a directory of the attacker's
     # choosing with no bound at all.
-    my $exempt = defined $ttl_opt && $ttl_opt eq 'exempt';
+    my $exempt = defined $opt{ttl} && $opt{ttl} eq 'exempt';
     return wantarray ? (undef, 'expired') : undef
         if ($age > RUN_MARKER_TTL && !$exempt) || $age < 0;
     return wantarray ? ($info, undef) : $info;
@@ -1014,26 +1039,7 @@ sub read_ledger {
         return wantarray ? (undef, $err) : undef unless defined $p;
         $path = $p;
     }
-    require Fcntl;
-    unless (sysopen(my $probe, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
-        my $why = $!{ENOENT} ? 'absent' : 'unreadable';
-        return wantarray ? (undef, $why) : undef;
-    }
-    my ($text, $why);
-    {
-        sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())
-            or do { $why = 'unreadable'; last };
-        my @st = stat $fh;
-        # -f via the OPEN handle, not the path: a path test would be a second
-        # lookup and could describe a different file than the one being read.
-        unless (@st && -f _) { close $fh; $why = 'unreadable'; last }
-        if ($st[7] > $LEDGER_MAX_BYTES) { close $fh; $why = 'oversize'; last }
-        binmode($fh, ':encoding(UTF-8)') or do { close $fh; $why = 'unreadable'; last };
-        local $/;
-        $text = <$fh>;
-        close $fh;
-        $why = 'unreadable' unless defined $text;
-    }
+    my ($text, $why) = _read_bounded_text($path);
     return wantarray ? (undef, $why) : undef if $why;
     my %entries;
     for my $line (split /^/, $text) {
@@ -1069,6 +1075,221 @@ sub read_ledger_entry {
     my $e = $entries->{$agent_id};
     return wantarray ? (undef, 'unledgered') : undef unless $e;
     return wantarray ? ($e->{run}, undef) : $e->{run};
+}
+
+# A regular file's octets, read through one descriptor (Task 281). The reader
+# for the files an adversary can plant at a predictable path and that are read
+# whole: reports, preserved copies, the run marker, the ledger and the capture
+# record. (The changeset artefact is read only to the end of its head block, by
+# read_context_block, with the same open discipline.)
+#
+#   O_NOFOLLOW   the kernel refuses a symlink atomically (ELOOP) — no lstat-then-
+#                open pair for a same-uid process to swap a file into.
+#   O_NONBLOCK   a FIFO planted at the path cannot hang the caller on open.
+#   -f _         on the OPEN handle, so a FIFO, directory or device is refused;
+#                a path test would be a second lookup.
+#   fstat length taken BEFORE the read, so a short read cannot shorten its own
+#                expectation and pass. A LONGER read is not an error: the records
+#                are appended to while they are read.
+#
+# %opt: max => refuse a file larger than this many octets.
+# Returns ($octets, undef, \@st) on success, or (undef, $why, undef, $detail),
+# $why ∈ {absent, unreadable, oversize} and $detail a human-readable cause (the
+# open's errno text, "not a regular file", a short read) for a diagnostic. Each
+# slot holds one kind of value whatever the outcome. In SCALAR context, $octets.
+sub read_regular {
+    my @r = _read_regular(@_);
+    return wantarray ? @r : $r[0];
+}
+
+sub _read_regular {
+    my ($path, %opt) = @_;
+    require Fcntl;
+    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW() | Fcntl::O_NONBLOCK())
+        or return (undef, $!{ENOENT} ? 'absent' : 'unreadable', undef, "$!");
+    my @st = stat $fh;
+    unless (@st && -f _) {
+        close $fh;
+        return (undef, 'unreadable', undef, 'not a regular file');
+    }
+    if (defined $opt{max} && $st[7] > $opt{max}) {
+        close $fh;
+        return (undef, 'oversize', undef, "larger than $opt{max} octets");
+    }
+    binmode($fh, ':raw');
+    my $octets = do { local $/; <$fh> };
+    close $fh;
+    $octets = '' unless defined $octets;
+    return (undef, 'unreadable', undef,
+            'short read (' . length($octets) . " of $st[7] octets)")
+        if length($octets) < $st[7];
+    return ($octets, undef, \@st);
+}
+
+# The `# changeset-context:` block at the head of a changeset artefact, as its
+# `#` lines — the one reader for the three parties that bind to it
+# (CWF::ReportPreserve's over-cap fact, cwf-record-code-review-disposition's
+# breach window, security-review-classify's `changeset-context:` state). Each
+# keeps its own grammar; this owns the open and the bounds. A change to the
+# return slots or the $why vocabulary must be checked against all three.
+#
+# THE HEADER IS WHAT MAKES A FILE AN ARTEFACT, and the terminator what makes it
+# whole: without the first, any comment-headed file is parsed as a changeset;
+# without the second, a truncated one parses as complete and a missing record
+# reads as a genuine absence. `\A\#`, not `\A\# `: the block carries a bare `#`
+# line. Only the block is read — the rest of the file is a diff under review,
+# and a `#` line in it is content, never a record.
+#
+# Open discipline as read_regular (O_NOFOLLOW, O_NONBLOCK, -f on the handle), and
+# `:raw`: the grammars are ASCII-anchored, and the diff has no business being
+# decoded. Bounded at $CONTEXT_MAX_LINES, so a file of nothing but `#` lines
+# cannot grow the result without limit.
+#
+# Returns (\@lines, undef, $ended) — the lines between header and terminator,
+# without line ends; $ended 0 when the scan stopped first (truncated or
+# malformed) — or (undef, $why), $why ∈ {absent, unreadable, not-regular,
+# not-artefact, oversize}. The slots mirror read_regular's. In SCALAR context,
+# \@lines.
+my $CONTEXT_MAX_LINES = 256;
+
+sub read_context_block {
+    my @r = _read_context_block(@_);
+    return wantarray ? @r : $r[0];
+}
+
+sub _read_context_block {
+    my ($path) = @_;
+    require Fcntl;
+    # A dangling symlink is ELOOP under O_NOFOLLOW, so `absent` is only ever a
+    # missing name, never a planted link.
+    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW() | Fcntl::O_NONBLOCK())
+        or return (undef, $!{ENOENT} ? 'absent' : 'unreadable');
+    unless (-f $fh) { close $fh; return (undef, 'not-regular') }
+    binmode($fh, ':raw');
+    my $first = <$fh>;
+    unless (defined $first && $first =~ /\A\# changeset-context: v\d+ /a) {
+        close $fh;
+        return (undef, 'not-artefact');
+    }
+    my ($ended, @lines);
+    while (my $line = <$fh>) {
+        $line =~ s/\r?\n\z//;
+        if ($line eq '# changeset-context: end') { $ended = 1; last }
+        last unless $line =~ /\A\#/;
+        if (@lines >= $CONTEXT_MAX_LINES) { close $fh; return (undef, 'oversize') }
+        push @lines, $line;
+    }
+    close $fh;
+    return (\@lines, undef, $ended ? 1 : 0);
+}
+
+# The bounded text read both scratch-parent records share (the ledger and the
+# capture record). Returns ($text, undef) / (undef, $why), $why as read_regular.
+sub _read_bounded_text {
+    my ($path) = @_;
+    my ($octets, $why) = read_regular($path, max => $RECORD_MAX_BYTES);
+    return (undef, $why) unless defined $octets;
+    # STRICT, unlike the report decodes (which substitute): these records are
+    # machine-written ASCII, so an invalid byte is corruption, not content.
+    require Encode;
+    my $text = eval { Encode::decode('UTF-8', $octets, Encode::FB_CROAK()) };
+    return defined $text ? ($text, undef) : (undef, 'unreadable');
+}
+
+# --- The capture record (Task 281) -------------------------------------------
+#
+# WHAT IT ANSWERS. Was the file at a report path written by the capture path?
+# The report paths sit at predictable names in a directory the Bash tool can
+# write, and until this record a report planted there before the real one
+# arrived took the reviewer's slot under the monotonic rule — or, planted after,
+# was preserved as the round's evidence. Each capture write now appends
+# `run=… phase=… reviewer=… sha256=…` BEFORE it writes the report, so a report
+# path whose bytes have no line for (run, phase, reviewer) was not written by it.
+#
+# WHY NOT THE LEDGER. Its grammar is one line per agent_id and a duplicate makes
+# the whole file `malformed`, which fails the straggler refusal OPEN; a capture
+# writes up to twice per reviewer per run (create + upgrade).
+#
+# ONE FILE PER FAMILY, RESET TO EMPTY AT THAT FAMILY'S RUN BOUNDARY
+# (CWF::ArtefactHelpers::begin_review_run). Only the current run's lines are
+# ever read, so earlier runs' lines have no reader and need no compaction; and an
+# EMPTY file rather than none means a record missing mid-run is itself a signal.
+#
+# THE DIGEST IS OVER THE OCTETS WRITTEN, and every verifier hashes raw file
+# bytes. Hashing text decoded through :encoding(UTF-8) would make every
+# non-ASCII report unverifiable, and read as a plant.
+#
+# THE BOUNDARY: the record is in the scratch parent, inside the Bash-tool sandbox's
+# write allowlist. It detects a writer that does not know about it. An informed
+# same-uid writer — a prompt-injected reviewer with Bash, or the parent session —
+# can forge both the report and its line. Not defended.
+
+# The absolute path of a family's capture record. Same shape as run_marker_path.
+sub capture_record_path {
+    my @r = _family_file($_[0], 'record');
+    return wantarray ? @r : $r[0];
+}
+
+# Compose one capture-record line for $octets (the exact bytes about to be
+# written). Validated like ledger_entry_text: every field reaches a
+# line-oriented file, and a field carrying a space or newline would forge one.
+# Returns ($line, undef) / (undef, $reason).
+sub capture_record_line {
+    my ($run, $phase, $lens, $octets) = @_;
+    return wantarray ? (undef, 'bad_run') : undef
+        unless defined $run && !ref $run && $run =~ $RUN_ID_RE;
+    # A phase no family admits would record a line no reader ever looks up.
+    return wantarray ? (undef, 'bad_phase') : undef
+        unless defined scalar run_marker_family_for_phase($phase);
+    return wantarray ? (undef, 'bad_lens') : undef unless is_changeset_reviewer($lens);
+    return wantarray ? (undef, 'not_octets') : undef
+        unless defined $octets && !ref $octets && !utf8::is_utf8($octets);
+    require Digest::SHA;
+    my $line = "run=$run phase=$phase reviewer=$lens sha256="
+             . Digest::SHA::sha256_hex($octets) . "\n";
+    return wantarray ? ($line, undef) : $line;
+}
+
+# Does the family's record list $octets for (run, phase, lens)? The one
+# provenance question the capture path and the classify both ask.
+# %opt: path => an explicit record path (tests).
+#
+# Returns (1 | 0, undef) — a known answer; 0 includes a record that was read and
+# holds nothing for this key — or (undef, $why) when the record could not be
+# read at all. The two must never be confused: only a 0 is evidence that a report
+# is not the capture path's, and a destructive action is never taken on the
+# absence of evidence. In SCALAR context, the answer alone (undef when unknown).
+#
+# A malformed line is IGNORED rather than failing the file (the ledger's rule is
+# the opposite): a line can only ADMIT bytes, so ignoring one can only make a
+# report less trusted, never more.
+sub capture_record_admits {
+    my @r = _capture_record_admits(@_);
+    return wantarray ? @r : $r[0];
+}
+
+sub _capture_record_admits {
+    my ($run, $phase, $lens, $octets, %opt) = @_;
+    my $path = $opt{path};
+    unless (defined $path) {
+        my ($family) = run_marker_family_for_phase($phase);
+        return (undef, 'unmapped_phase') unless defined $family;
+        my $err;
+        ($path, $err) = capture_record_path($family);
+        return (undef, $err) unless defined $path;
+    }
+    my ($text, $why) = _read_bounded_text($path);
+    return (undef, $why) unless defined $text;
+    require Digest::SHA;
+    my $sha = Digest::SHA::sha256_hex(defined $octets ? $octets : '');
+    for my $line (split /^/, $text) {
+        chomp $line;
+        next unless $line =~ /\Arun=(?<run>\S+) [ ] phase=(?<phase>[a-z-]+) [ ]
+                               reviewer=(?<lens>[a-z-]+) [ ] sha256=(?<sha>[0-9a-f]{64})\z/xaa;
+        return (1, undef) if $+{run} eq $run && $+{phase} eq $phase && $+{lens} eq $lens
+                          && $+{sha} eq $sha;
+    }
+    return (0, undef);
 }
 
 # The standing-requirements convention, resolved through ONE named point so the

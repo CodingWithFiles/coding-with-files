@@ -44,6 +44,12 @@ package CWF::ReviewCapture;
 # demonstrated two writes in a round through one hook. TC-2H-4 asserts the
 # cross-hook count; TC-2H-6 asserts the upgrade is still reachable across hooks.
 #
+# PROVENANCE COMES FIRST (Task 281). Before the monotonic compare, a current-run
+# report whose bytes the family's capture record does not list is moved aside as
+# a plant, and the slot is treated as absent. Every write appends its line to the
+# record first. An unreadable record is provenance UNKNOWN and changes nothing.
+# See CWF::Common's capture-record section for the record and its boundary.
+#
 # INTERFACE. Only capture_report and warn_nonwrite are exported. diag,
 # belongs_to_run and read_existing are internal: a caller that reaches
 # read_existing directly can form its own opinion about what is an upgrade,
@@ -54,12 +60,16 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use File::Basename qw(basename);
-use Fcntl ();
-use CWF::SecurityReview qw(classify_message overwrite_licensed);
+use Digest::SHA qw(sha256_hex);
+use Encode ();
+use CWF::SecurityReview qw(classify_message classify_text overwrite_licensed);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
-                   review_report_path append_diagnostic
-                   read_run_marker run_ledger_path read_ledger_entry);
+                   review_report_path append_diagnostic append_record
+                   read_run_marker run_ledger_path read_ledger_entry
+                   read_regular capture_record_path capture_record_line
+                   capture_record_admits);
+use CWF::ReportPreserve qw(preserved_run_dir preserve_lens);
 
 our @EXPORT_OK = qw(capture_report warn_nonwrite);
 
@@ -199,9 +209,15 @@ sub belongs_to_run {
 }
 
 # Read $target for the monotonic comparison. Returns:
-#   (1, $text, $mtime)  the file exists and was read ($mtime undef if unknowable)
-#   (0, undef)          the file is definitely absent (ENOENT)
-#   (-1, $why)          the file could not be read for any other reason
+#   (1, $octets, $mtime) the file exists and was read
+#   (0, undef)           the file is definitely absent (ENOENT)
+#   (-1, $why)           the file could not be read for any other reason
+#
+# RAW OCTETS (Task 281), not decoded text: the capture record's digest is over
+# the octets written, and hashing decoded text would make every non-ASCII report
+# read as a plant. The caller decodes for classification. Read through
+# CWF::Common::read_regular, so a FIFO planted at the path cannot hang the hook,
+# and it and every other non-regular file is "could not tell", not absent.
 #
 # The three-way return matters. "Absent" is the only state that licenses a
 # write, so "could not tell" must NOT collapse into it — a symlinked target
@@ -212,22 +228,15 @@ sub belongs_to_run {
 # The mtime comes from an fstat on the descriptor already open, never from a
 # second `stat $target`: a path lookup follows symlinks and would re-create the
 # check-then-use pair the O_NOFOLLOW open exists to remove.
+#
+# A zero-byte report reads as '' (not undef), so it classifies `error` and stays
+# UPGRADEABLE rather than jamming this reviewer's slot for the run.
 sub read_existing {
     my ($target) = @_;
-    if (sysopen(my $fh, $target, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())) {
-        binmode($fh, ':encoding(UTF-8)') or do { close $fh; return (-1, 'no utf8 layer') };
-        my @st = stat $fh;
-        my $mtime = @st ? $st[9] : undef;     # undef => undeterminable, NOT stale
-        # Slurp mode returns '' (not undef) for a zero-byte file, so an empty
-        # report classifies `error` and stays UPGRADEABLE rather than jamming
-        # this reviewer's slot for the run. Verified, not assumed.
-        my $text = do { local $/; <$fh> };
-        close $fh;
-        return (-1, 'unreadable') unless defined $text;   # e.g. target is a directory
-        return (1, $text, $mtime);
-    }
-    return (0, undef) if $!{ENOENT};
-    return (-1, "$!");                                    # ELOOP for a symlink, EACCES, …
+    my ($octets, $why, $st, $detail) = read_regular($target);
+    return (1, $octets, $st->[9]) if defined $octets;
+    return (0, undef) if $why eq 'absent';
+    return (-1, $detail);                                 # ELOOP for a symlink, EACCES, …
 }
 
 # Capture the report, monotonically.
@@ -333,8 +342,39 @@ sub capture_report {
           . "round's report for $reviewer");
         $state = 0;
     }
+    # PROVENANCE (Task 281). A current-run report whose bytes the capture record
+    # does not list was not written by this path: something planted it before
+    # the real report arrived, and under the monotonic rule alone it would keep
+    # the slot. AFTER the stale branch, so a previous round's report is dated out
+    # first and never raises a false tamper line.
+    #
+    # Only a SUCCESSFUL record read that lacks the digest is evidence. A record
+    # that cannot be read is provenance UNKNOWN, and the monotonic rule decides
+    # as it did before — a move-aside is never taken on the absence of evidence.
+    #
+    # A report dated in the run's FIRST SECOND is still moved aside, but not
+    # announced as tampering: the strict stale gate above cannot date it out, and
+    # it may be the previous round's. Leaving it in the slot instead let it
+    # refuse the genuine report (a verdict is not an upgrade over a verdict),
+    # while the classify's `<=` gate discarded it — so the lens ended
+    # capture-absent (Task 281 round 4). A move destroys nothing either way.
     if ($state == 1) {
-        my $on_disk  = classify_message($existing);
+        my ($admitted, $why) = capture_record_admits($info->{run}, $phase, $reviewer,
+                                                     $existing);
+        if (!defined $admitted) {
+            diag("capture provenance unknown ($why) for $reviewer — the monotonic rule decides");
+        }
+        elsif (!$admitted) {
+            my $in_first_second = defined $mtime && $mtime == $info->{epoch};
+            return unless _move_aside($target, $existing, $reviewer,
+                                      ambiguous => $in_first_second);
+            $state = 0;
+        }
+    }
+    if ($state == 1) {
+        # Decoded into its own variable: $existing stays octets throughout. A
+        # malformed byte is substituted, never fatal, as in classify_dir.
+        my $on_disk  = classify_message(Encode::decode('UTF-8', $existing));
         my $incoming = classify_message($msg);
         # Write ONLY to upgrade a verdict-less report to one with a verdict.
         # A classifier that returns undef is not an `error` verdict, it is no
@@ -355,15 +395,113 @@ sub capture_report {
     # pre-planted symlink rather than writing through it.
     my $octets = $msg;
     utf8::encode($octets) if utf8::is_utf8($octets);
+
+    # RECORD, THEN WRITE. When the line cannot be appended the report is STILL
+    # written, and the bytes survive. Where the record is absent or not a regular
+    # file every verifier reads provenance unknown. Where it is readable the
+    # report reads as untrusted: the classify records `error` — unless it is a
+    # `findings` report, whose preserved copy (placed below) then decides the
+    # lens as `findings`. A later capture for this lens moves it aside with a
+    # tamper line, a false one in this case, which the warning here explains.
+    # Dropping the report instead turned a `findings` verdict into a silent
+    # `capture-absent`. Recreating the record would make the run's earlier
+    # reports read as plants.
+    my ($record, $rerr) = capture_record_path($family);
+    my ($line,   $lerr) = capture_record_line($info->{run}, $phase, $reviewer, $octets);
+    my ($appended, $awhy) = (defined $record && defined $line)
+        ? append_record($record, $line) : (0, $rerr // $lerr);
+    if (!$appended && ($awhy eq 'absent' || $awhy eq 'not-regular')) {
+        warn_nonwrite(
+            "capture: the $family capture record is $awhy — writing the report for "
+          . "$reviewer with provenance unknown");
+    }
+    elsif (!$appended) {
+        warn_nonwrite(
+            "capture: cannot append to the $family capture record ($awhy) — writing the "
+          . "report for $reviewer, which verifiers will not trust");
+    }
+
     unless (eval { atomic_write_text($target, $octets, mode => 0600); 1 }) {
         warn_nonwrite("capture failed: cannot write $target for $reviewer");
         return;
     }
+
+    # A `findings` report is placed in the task tree now, from these octets, so
+    # it no longer lives only in /tmp until the REDUCE. `classify_text`, not
+    # classify_message: the same parser in-process, so no new subprocess.
+    _preserve_at_capture($info, $family, $reviewer, $octets)
+        if classify_text($msg) eq 'findings';
     # $state is read AFTER the stale-overwrite branch above, deliberately:
     # replacing a previous round's report is a 'create' for this round, and the
     # stop hook's matcher-miss warning should fire on it for the same reason it
     # fires on a genuinely absent target — the hand-back hook did not write.
     return ($target, $family, $state == 1 ? 'upgrade' : 'create');
+}
+
+# Move a report the capture record does not list out of the reviewer's slot.
+# MOVED, NOT DESTROYED: the bytes are evidence of whatever planted them, and
+# `<report>.untrusted-<epoch>-<pid>` is a name classify_dir's anchored pattern
+# does not match, so it can never be read as a report. If the rename fails the
+# capture is refused — never overwrite evidence.
+#
+# The tamper line carries the sha256 and the length, never the content: the
+# content is untrusted, and this log is read by an agent. %opt: ambiguous => 1
+# for a report dated in the run's first second, possibly the previous round's,
+# which says so in place of the tamper wording.
+# Returns 1 when moved, 0 when refused.
+sub _move_aside {
+    my ($target, $octets, $reviewer, %opt) = @_;
+    my $ambiguous = $opt{ambiguous};
+    my $aside = "$target.untrusted-" . time . "-$$";
+    unless (rename $target, $aside) {
+        warn_nonwrite(
+            "capture refused: $target is not in this run's capture record and could "
+          . "not be moved aside ($!) for $reviewer — refusing to overwrite");
+        return 0;
+    }
+    my $what = $ambiguous
+        ? "is dated in this run's first second and not in its capture record (possibly "
+        . "the previous round's report)"
+        : "is not in this run's capture record";
+    warn_nonwrite(
+        "capture: $target $what — moved aside to $aside "
+      . "(sha256 " . sha256_hex($octets) . ', ' . length($octets) . " octets) for $reviewer");
+    return 1;
+}
+
+# Place the preserved report for a `findings` capture (Task 281 D1). NEVER
+# blocks the hand-back: any failure, a die included, is one log line, and the
+# REDUCE preserves the lens later from scratch.
+#
+# The marker PASSED IN is the one this capture validated, so a run boundary
+# between two reads cannot file this report under the next run.
+#
+# Two failures are expected states rather than faults, and go to the log only:
+# `no-rev` (a marker written before Task 274) and `task-unresolved` (no task
+# directory — a capture outside a CwF task tree). Everything else wanted to
+# write and could not, so it is announced.
+sub _preserve_at_capture {
+    my ($info, $family, $reviewer, $octets) = @_;
+    my ($result, $cause, $detail);
+    eval {
+        my $run;
+        ($run, $cause, $detail) = preserved_run_dir($family, marker => $info,
+                                                    prog => basename($0));
+        ($result, $cause, $detail) = preserve_lens($run, $reviewer, 'findings', $octets)
+            if $run;
+        1;
+    } or do {
+        my $e = $@;
+        ($result, $cause, $detail) = (undef, 'internal-error', $e);
+    };
+    return if $result;
+    $detail = defined $detail ? $detail : '';
+    $detail =~ s/[\x00-\x1f\x7f]/ /g;
+    my $msg = "preserve at hand-back failed ($cause) for $reviewer: $detail "
+            . "— the REDUCE preserves it from scratch";
+    if ($cause eq 'no-rev' || $cause eq 'task-unresolved') { diag($msg) }
+    else                                                   { warn_nonwrite($msg) }
+    return;
 }
 
 1;

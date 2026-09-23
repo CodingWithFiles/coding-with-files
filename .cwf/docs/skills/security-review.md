@@ -863,6 +863,31 @@ tokens mean to the phase:
   the helper exists to supply. Recording evidence off-record is owner-authorised
   only, and the marker is written by `cwf-mark-off-record-evidence`, never by hand;
   see [The closure gate](checkpoint-commit.md#the-closure-gate).
+- **`refused (source-untrusted)` and `refused (source-diverged)` are provenance
+  refusals, not I/O failures.** The first means the scratch report is not in this
+  run's capture record, so the capture path did not write it; its bytes are never
+  copied into the task tree, and the classify records the lens `error` with an
+  `untrusted` warning. The second means this run's preserved copy exists and the
+  scratch report no longer holds its body; the copy stands as the lens's verdict.
+  **Do not re-run to clear either** — something wrote to scratch that should not
+  have. Report it to the owner.
+
+### A `findings` report is preserved at hand-back
+
+Since Task 281 the capture hook places a `findings` report in the task tree the
+moment the reviewer hands it back, from the bytes it received — so a finding no
+longer lives only in `/tmp` until this step. It is placed, not staged; this step
+re-stages it as an identical occupant and does not recompose it. An `error` capture
+is **not** placed at hand-back: it stays upgradeable, and this step preserves it.
+
+Each preserved file's header carries a `State:` line. For an `error` lens it reads
+`State: error — this capture holds no verdict; it is NOT the reviewer's report`: an
+`error` capture is usually the reviewer's acknowledgement or a report with no verdict
+block, and a reader following a `Report:` pointer must not take it for the review.
+
+Two limits, both accepted: an `error` lens whose scratch copy is reaped before this
+step records `capture-absent`, and an `error` → `findings` upgrade that arrives after
+this step has preserved the `error` copy cannot be placed — recovery is a re-run.
 
 ### What a refusal actually costs, stated precisely
 

@@ -15,13 +15,14 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 
-# A switchable `stat` failure, installed BEFORE CWF::SecurityReview is compiled.
-# A CORE::GLOBAL override only reaches call sites compiled after it exists, so a
-# `local *CORE::GLOBAL::stat` inside the test body is inert against a module
-# already loaded — it looks like it works and asserts nothing.
+# A switchable `stat` failure, installed BEFORE CWF::SecurityReview (and the
+# CWF::Common reader it calls) is compiled. A CORE::GLOBAL override only reaches
+# call sites compiled after it exists, so a `local *CORE::GLOBAL::stat` inside
+# the test body is inert against a module already loaded — it looks like it
+# works and asserts nothing.
 #
 # Off by default and toggled for exactly one call: it is the only way to reach
-# classify_dir's "mtime undeterminable" arm, since there is no portable way to
+# classify_dir's "mtime undeterminable" case, since there is no portable way to
 # make fstat fail on a descriptor that is already open.
 our $STAT_FAILS = 0;
 BEGIN {
@@ -99,7 +100,7 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
 
     # A caller-supplied epoch OLDER than every file: nothing is demoted.
     my $res = classify_dir($d, $P, ['security', 'improvements', 'robustness', 'misalignment'],
-                           run_epoch => 1, prog => 'test');
+                           run => { epoch => 1 }, prog => 'test');
     my %st = map { $_->[0] => $_->[1] } @{ $res->{states} };
     is($st{security},     'findings',    'classify_dir: a findings report');
     is($st{improvements}, 'no findings', 'classify_dir: a clean report');
@@ -118,16 +119,17 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     # though it were current. Since Task 277 removed the run-boundary sweep this
     # is the ONLY thing that separates the two.
     my $future = time + 3600;
-    my $demoted = classify_dir($d, $P, ['security'], run_epoch => $future, prog => 'test');
+    my $demoted = classify_dir($d, $P, ['security'], run => { epoch => $future },
+                               prog => 'test');
     is(scalar @{ $demoted->{states} }, 0, 'a report predating the run is not classified');
     is_deeply($demoted->{missing}, ['security'], 'it is reported missing instead');
 
-    # AN UNDETERMINABLE MTIME IS STALE TOO (Task 277), and this is the one place
-    # that arm is reachable: the capture hook runs as a subprocess, so its
-    # opposite disposition cannot be driven this way. Both are deliberate and
-    # opposite — stale here costs a loud `missing:` line, stale there licenses a
-    # destructive overwrite — so each needs a case, or a later tidy-up unifies
-    # them silently.
+    # AN UNDETERMINABLE MTIME FAILS CLOSED. Task 277 made it stale (`missing:`);
+    # since Task 281 the report is read through CWF::Common::read_regular, which
+    # cannot test a descriptor it cannot fstat for a regular file, so it is an
+    # unreadable report: `error`, found and loud. Either way its verdict is never
+    # classified. The capture hook's opposite disposition — where a wrong
+    # "stale" licenses a destructive overwrite — is pinned in its own suite.
     #
     # `stat` is overridden rather than a filesystem trick because there is no
     # portable way to make fstat fail on a descriptor that is already open. The
@@ -135,19 +137,44 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     # note there for why it cannot be done here.
     {
         local $STAT_FAILS = 1;
-        my $blind = classify_dir($d, $P, ['security'], run_epoch => 1, prog => 'test');
-        is(scalar @{ $blind->{states} }, 0,
-           'a report whose fstat fails is not classified — fail closed, not open');
-        is_deeply($blind->{missing}, ['security'],
-                  'and it is reported missing, never silently dropped');
+        my $blind = classify_dir($d, $P, ['security'], run => { epoch => 1 }, prog => 'test');
+        my %blind = map { $_->[0] => $_->[1] } @{ $blind->{states} };
+        is($blind{security}, 'error', 'a report whose fstat fails is error — fail closed, not open');
+        is_deeply($blind->{missing}, [], 'and it is found, never silently dropped');
     }
 
     # An unreadable directory is a STATE, not an exception: it is the one input
     # where nothing at all could be read, so it is where silence is most
     # dangerous.
-    my $gone = classify_dir("$d/nope", $P, ['security'], run_epoch => 1, prog => 'test');
+    my $gone = classify_dir("$d/nope", $P, ['security'], run => { epoch => 1 }, prog => 'test');
     ok($gone->{unreadable_dir}, 'an unreadable dir is flagged');
     is_deeply($gone->{missing}, ['security'], 'and every expected reviewer is missing');
+
+    # ... but a MISSING dir with a known round is a reaped leaf, not an unreadable
+    # one (Task 281): the round's preserved copies are still looked up.
+    my $round = { epoch => 1, task_dir => $d, family => 'changeset', phase => $P,
+                  key => ('e' x 12) . '-1' };
+    my $reaped = classify_dir("$d/nope", $P, ['security'], run => $round, prog => 'test');
+    ok(!$reaped->{unreadable_dir}, 'a missing dir with a known round is not unreadable');
+    is_deeply($reaped->{missing}, ['security'], 'and a lens with no copy is missing');
+
+    # ... and a lens whose copy declares `State: error` stays `error` when there
+    # is no scratch report left to decide: the REDUCE recorded it, and it is not
+    # an absence.
+    require CWF::ReportPreserve;
+    require File::Path;
+    my $copy = CWF::Common::preserved_report_path($d, 'changeset', $P, $round->{key}, 'security');
+    (my $copy_dir = $copy) =~ s{/[^/]+\z}{};
+    File::Path::make_path($copy_dir);
+    my %hdr = (%$round, task_num => '1', rev => 'e' x 40, over_cap => 'no');
+    open my $cfh, '>:raw', $copy or die "$copy: $!";
+    print {$cfh} CWF::ReportPreserve::compose_header(\%hdr, 'security', 'error'), "\n",
+                 "Report written.\n";
+    close $cfh or die $!;
+    my $err_copy = classify_dir("$d/nope", $P, ['security'], run => $round, prog => 'test');
+    is_deeply($err_copy->{states}, [['security', 'error']],
+              'a declared-error copy with no scratch report is error');
+    is_deeply($err_copy->{missing}, [], 'never missing');
 }
 
 # ---------------------------------------------------------------------------
