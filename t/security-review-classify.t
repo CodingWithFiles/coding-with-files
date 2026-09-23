@@ -778,6 +778,148 @@ sub run_argv {
 
 }
 
+#==============================================================================
+# Task 281 D4 — the authority rule: preserved copy, then trusted scratch
+#==============================================================================
+{
+    require CWF::Common;
+    require CWF::ReportPreserve;
+    my $REV = 'd' x 40;
+    my $P   = 'implementation-exec';
+    my $RUN = sprintf('%d-1-abcdef01', time - 60);
+    my $findings = "# Report \x{2014} one finding\n\n```cwf-review\nstate: findings\n```\n";
+    utf8::encode($findings);
+    my $clean = "# Report \x{2014} all clear\n\n```cwf-review\nstate: no findings\n```\n";
+    utf8::encode($clean);
+
+    # A round with a rev'd marker, a task directory, and a capture record listing
+    # (lens => octets). Returns ($repo, $leaf, $parent).
+    my $round = sub {
+        my (%recorded) = @_;
+        my ($repo, $leaf, $parent) = mk_round(
+            marker => "task=273\nphase=$P\nrun=$RUN\nrev=$REV\n",
+            ledger => "agent_id=a1 run=$RUN\n");
+        File::Path::make_path("$repo/implementation-guide/273-bugfix-demo");
+        my $text = '';
+        for my $l (sort keys %recorded) {
+            my ($line) = CWF::Common::capture_record_line($RUN, $P, $l, $recorded{$l});
+            $text .= $line;
+        }
+        writef("$parent/review-capture-record-changeset", $text);
+        return ($repo, $leaf, $parent);
+    };
+    # Place the preserved copy the way the hand-back does, in-process from the
+    # repo, so the fixture is the module's own bytes.
+    my $place = sub {
+        my ($repo, $lens, $body) = @_;
+        my $cwd = Cwd::getcwd();
+        chdir $repo or die "chdir $repo: $!";
+        my ($run, $c, $d) = CWF::ReportPreserve::preserved_run_dir('changeset');
+        my ($r, $path) = $run
+            ? CWF::ReportPreserve::preserve_lens($run, $lens, 'findings', $body) : ();
+        chdir $cwd or die "chdir $cwd: $!";          # restored before any die
+        die "fixture: preserved_run_dir: $c $d" unless $run;
+        die "fixture: preserve_lens $path" unless $r;
+        return $path;
+    };
+
+    # TC-15 (AC3b): scratch reaped after a capture-time preserve.
+    {
+        my ($repo, $leaf) = $round->(security => $findings);
+        $place->($repo, 'security', $findings);
+        my ($out, $err, $exit) = do { local $CWD_REPO = $repo;
+                                      run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
+        like($out, qr/^security: findings$/m, 'TC-15: a reaped scratch leaf still classifies findings');
+        unlike($out, qr/^missing: security$/m, 'TC-15: and is not missing');
+    }
+    # ... and when the WHOLE scratch leaf directory is gone, not just its files.
+    {
+        my ($repo, $leaf) = $round->(security => $findings);
+        $place->($repo, 'security', $findings);
+        File::Path::remove_tree($leaf);
+        my ($out, $err) = do { local $CWD_REPO = $repo;
+                               run_argv('--dir', $leaf, '--phase', $P,
+                                        '--expect', 'security,robustness') };
+        like($out, qr/^security: findings$/m, 'TC-15: a deleted leaf dir still classifies the copy');
+        like($out, qr/^missing: robustness$/m, 'TC-15: a lens with no copy is missing');
+        # Deriving the round goes through scratch_dir, which recreates the leaf
+        # empty; where that cannot happen, classify_dir reads the copies from a
+        # leaf that does not exist. Either way the absence is said on stderr.
+        like($err, qr/does not exist|no \*-review-output/, 'TC-15: and says so on stderr');
+    }
+
+    # A task directory that resolves outside the repository is announced, not
+    # silently dropped: it is a tamper signal, and the hand-back announces it too.
+    {
+        my ($repo, $leaf) = $round->();
+        my $outside = File::Temp::tempdir(CLEANUP => 1);
+        File::Path::remove_tree("$repo/implementation-guide/273-bugfix-demo");
+        symlink $outside, "$repo/implementation-guide/273-bugfix-demo" or die $!;
+        my (undef, $err) = do { local $CWD_REPO = $repo;
+                                run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
+        like($err, qr/preserved copies are not read \(allocation-failed/,
+             'a task directory outside the repo is announced by the classify');
+    }
+
+    # TC-16 (AC4b): scratch substituted after the capture.
+    {
+        my ($repo, $leaf) = $round->(security => $findings);
+        $place->($repo, 'security', $findings);
+        writef("$leaf/security-review-output-$P.out", $clean);
+        my ($out) = do { local $CWD_REPO = $repo;
+                         run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
+        like($out, qr/^security: findings$/m, 'TC-16: with a copy, the copy decides — findings');
+    }
+    {
+        my ($repo, $leaf) = $round->();                       # nothing recorded
+        writef("$leaf/robustness-review-output-$P.out", $clean);
+        my ($out, $err) = do { local $CWD_REPO = $repo;
+                               run_argv('--dir', $leaf, '--phase', $P, '--expect', 'robustness') };
+        like($out, qr/^robustness: error$/m, 'TC-16: an unrecorded report is error, not its own verdict');
+        like($err, qr/robustness.*untrusted/, 'TC-16: with an untrusted warning on stderr');
+    }
+
+    # TC-17 (security D4-1): the copy edited to a clean body under State: findings.
+    {
+        my ($repo, $leaf) = $round->(security => $findings);
+        writef("$leaf/security-review-output-$P.out", $findings);
+        my $path = $place->($repo, 'security', $findings);
+        open my $fh, '<:raw', $path or die $!;
+        my $copy = do { local $/; <$fh> };
+        close $fh;
+        $copy =~ s/state: findings/state: no findings/ or die 'no block';
+        writef($path, $copy);
+        my ($out, $err) = do { local $CWD_REPO = $repo;
+                               run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
+        like($out, qr/^security: error$/m, 'TC-17: a copy whose body disagrees with its State is error');
+        like($err, qr/preserved copy/, 'TC-17: with a tamper warning');
+        unlike($out, qr/^security: findings$/m, 'TC-17: and no fall-through to the trusted scratch');
+    }
+
+    # TC-18: a previous round's leftover is `missing:`, never a tamper warning.
+    {
+        my ($repo, $leaf) = $round->();
+        my $p = "$leaf/security-review-output-$P.out";
+        writef($p, $clean);
+        my $old = time - 3600;
+        utime($old, $old, $p) or die $!;
+        my ($out, $err) = do { local $CWD_REPO = $repo;
+                               run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
+        like($out, qr/^missing: security$/m, 'TC-18: a leftover is missing');
+        unlike($err, qr/untrusted/, 'TC-18: and raises no tamper warning');
+    }
+
+    # TC-21: the classify creates nothing in the task tree.
+    {
+        my ($repo, $leaf) = $round->(security => $findings);
+        writef("$leaf/security-review-output-$P.out", $findings);
+        do { local $CWD_REPO = $repo;
+             run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
+        ok(!-e "$repo/implementation-guide/273-bugfix-demo/changeset-reviews",
+           'TC-21: security-review-classify creates nothing in the task tree');
+    }
+}
+
 # The scratch mirrors sit outside the CLEANUP-managed tempdirs (each is derived
 # from a repo path, not created inside it), so remove them here rather than
 # leaving per-run litter in the shared scratch base. One list for the whole

@@ -143,7 +143,12 @@ sub base_path_checked {
     elsif ($bp =~ m{//})                         { $bad = 'contains //' }
     elsif ($bp =~ m{(?:\A|/)\.\.(?:/|\z)})       { $bad = 'contains ..' }
     elsif ($bp =~ m{\A/})                        { $bad = 'is absolute' }
-    elsif ($bp eq '.cwf' || $bp =~ m{\A\.cwf/})  { $bad = 'names or is under .cwf' }
+    # `.cwf` is CwF's own tree. `.claude` and `.git` the Bash sandbox may not
+    # write, and the unsandboxed review-capture hook creates directories under
+    # the task tree, so a task tree there would carry its writes in (Task 281).
+    # CASE-INSENSITIVE, whole component: on a case-insensitive filesystem (the
+    # macOS default) `.Claude` IS `.claude`. /aa keeps the fold ASCII-only.
+    elsif ($bp =~ m{\A\.(cwf|claude|git)(?:/|\z)}iaa) { $bad = "names or is under .\L$1" }
 
     if (defined $bad) {
         # SANITISE BEFORE ECHOING, and note WHICH branch this is: the value

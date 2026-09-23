@@ -114,9 +114,9 @@
 use strict;
 use warnings;
 use utf8;
-use Fcntl ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
+use CWF::Common qw(read_context_block);
 use CWF::SecurityReview qw(classify_text classify_dir);
 
 my $PROG = 'security-review-classify';
@@ -239,31 +239,17 @@ if (defined $dir) {
 # `-docs.out` left by a pre-275 run describes a different changeset and must not
 # decide this one's state.
 #
-# Anchored at \A, and only the head is read. The marker is emitted at the very
-# start of the artefact, so position is part of the contract; matching anywhere
-# would rest on the incidental fact that a unified diff cannot put a '#' at
-# column 0. Reading the head rather than slurping also avoids pulling a
-# multi-thousand-line diff into memory to test for a marker in its first line —
-# in the one helper whose subject is not doing that.
+# The block is read by CWF::Common::read_context_block, the one reader its other
+# two parties share, so the open discipline (O_NOFOLLOW, O_NONBLOCK, a regular
+# file) and the \A-anchored header test are the same here as there. Its `absent`
+# is only ever a missing name — a dangling planted symlink is ELOOP, `unreadable`
+# — so it alone maps to `no-changeset`. An oversize block still began with the
+# header, which is all this state asks.
 sub context_state {
     my ($dir, $phase) = @_;
-    my $path = "$dir/security-review-changeset-$phase.out";
-    # `-e || -l`: -e FOLLOWS symlinks, so a planted symlink with a missing target
-    # would fail it and end at `no-changeset` — the one state the caller prints
-    # nothing for. That is precisely the outcome the paragraph above says must
-    # not be possible. A symlink to an existing file is already handled
-    # (O_NOFOLLOW => ELOOP => `unreadable`); this covers the dangling case.
-    return 'no-changeset' unless -e $path || -l $path;
-    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())
-        or return 'unreadable';
-    binmode($fh, ':encoding(UTF-8)');
-    my $first = <$fh>;
-    close $fh;
-    return 'absent' unless defined $first && length $first;
-    # /a: the handle is decoded, so a bare \d matches any Unicode Nd digit.
-    # Tokenising wants the ASCII sense, as `--expect`'s validation above
-    # already does.
-    return $first =~ /\A# changeset-context: v\d+ /a ? 'present' : 'absent';
+    my ($lines, $why) = read_context_block("$dir/security-review-changeset-$phase.out");
+    return 'present' if $lines || $why eq 'oversize';
+    return { absent => 'no-changeset', 'not-artefact' => 'absent' }->{$why} // 'unreadable';
 }
 
 # ---- Discovery mode ----------------------------------------------------------

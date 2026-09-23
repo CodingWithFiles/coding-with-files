@@ -22,6 +22,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [CWF](#cwf)
 - [index entry](#index-entry)
 - [cwf- prefix](#cwf--prefix)
+- [capture record](#capture-record)
 - [changeset context](#changeset-context)
 - [checkpoint commit](#checkpoint-commit)
 - [review anchor](#review-anchor)
@@ -264,10 +265,23 @@ implementation-guide/<task-dir>/plan-reviews/<plan_type>/<run-key>/<lens>.md
 implementation-guide/<task-dir>/changeset-reviews/<phase>/<run-key>/<lens>.md
 ```
 
-`.cwf/scripts/command-helpers/review-report-preserve` is the sole producer, and its header
-comment carries the contract: the closed cause vocabulary, the exit mapping, and why the
-copy is byte-exact. A run directory holds exactly what that run wrote and is never
-rewritten, so a State and the report it names always describe the same run.
+**Two producers, one writer** (Task 281): `CWF::ReportPreserve` composes and writes every
+preserved report. The capture hook calls it **at hand-back** for a `findings` report, from
+the bytes it received, and places the file unstaged; `review-report-preserve` calls it at the
+REDUCE for the rest and stages everything, re-staging a hand-back copy as an identical
+occupant rather than recomposing it. The helper's header carries the contract: the closed
+cause vocabulary, the exit mapping, and why the copy is byte-exact. A run directory holds
+exactly what that run wrote and is never rewritten, so a State and the report it names
+always describe the same run.
+
+**The header's `State:` line** says which state was preserved. For an `error` lens it reads
+`State: error — this capture holds no verdict; it is NOT the reviewer's report`: such a
+capture is usually an [acknowledgement](#acknowledgement) or a report with no verdict block,
+and a reader following a `Report:` pointer must not take it for the review. A preserved
+`findings` copy is the lens's authority for the rest of the round: the classify reads its
+verdict from the copy, not from scratch, so a later change to the scratch report cannot alter
+it and a reaped scratch leaf cannot lose it. A copy whose body does not match its `State:`
+line is `error`.
 
 Retrieval is `Read <path>` on the whole file: the file *is* the lens, so there is no index,
 no offsets and no section to locate — which is what keeps it within the grant of a reviewer
@@ -596,6 +610,9 @@ every verdict from `security-review-classify` reading the file.
 
 An acknowledgement is a *reply to a specific instruction*, never a reviewer's opening move. Sent
 unprompted it is simply a report with no verdict block, and is captured and classified `error`.
+Sent after a report was captured, it never displaces it: it is not an upgrade under the
+monotonic rule. Preserved as an `error` lens, its header says it is not the reviewer's report
+(see [preserved report](#preserved-report)).
 
 Named here rather than left to each site because it is quoted from ten agent definitions and two
 exec SKILLs, and a second name for it in any one of them is how a contract drifts.
@@ -681,7 +698,34 @@ write to the wrong path" detectable rather than merely describable. Paired with 
 [launch ledger](#launch-ledger), it also decides whether the *stopping writer* belongs to
 the run the marker names — which no field of the marker alone can answer.
 
-**See**: [run marker](#run-marker), [launch ledger](#launch-ledger), [hook](#hook)
+**See**: [run marker](#run-marker), [launch ledger](#launch-ledger), [hook](#hook),
+[capture record](#capture-record)
+
+---
+
+## capture record
+
+A provenance record, in the sense [writer marker](#writer-marker) contrasts with: it says
+what *produced* a report file. One file per review family in the scratch
+parent, `review-capture-record-<family>`, reset to empty at that family's run boundary; the
+capture path appends `run=<run-id> phase=<phase> reviewer=<lens> sha256=<hex>` **before**
+it writes each report. If it cannot, the report is still written, with a warning: it then
+reads as provenance unknown (record absent) or untrusted (record readable), which is loud,
+where dropping it would lose the verdict. The digest is over the octets written. (Task 281.)
+
+A report path whose bytes the record does not list for the current run was not written by
+the capture path. At capture it is **moved aside** (renamed `<report>.untrusted-<epoch>-<pid>`,
+never destroyed) and the genuine report takes the slot; at classify it is `error` with an
+`untrusted` warning; the preserve helper refuses it `source-untrusted`. Only a record that was
+read and lacks the digest counts as evidence: an unreadable record is provenance
+**unknown**, and the monotonic rule decides as before.
+
+**The boundary**: the record and the report paths are both inside the Bash-tool sandbox's
+write allowlist. It detects a writer that does not know about it; an informed same-uid writer
+— a prompt-injected reviewer with `Bash`, or the parent session — can forge both. Not defended.
+
+**See**: [writer marker](#writer-marker), [launch ledger](#launch-ledger),
+[preserved report](#preserved-report), [run marker](#run-marker)
 
 ---
 

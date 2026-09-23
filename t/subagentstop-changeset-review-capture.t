@@ -168,6 +168,10 @@ sub scratch_tree {
             : marker_body($task, $phase);
         close $mfh;
     }
+    # An empty capture record, as every real run boundary leaves (Task 281).
+    # Absent, each capture would log "provenance unknown" — true, but noise here.
+    open my $rfh, '>', "$parent/review-capture-record-changeset" or die $!;
+    close $rfh or die "close record: $!";
     return ($repo, $leaf, $parent);
 }
 
@@ -780,6 +784,19 @@ sub second_stop {
            'TC-40: never on stdout — a warning there corrupts the block decision');
 }
 
+# Record $octets as the capture path would have for this run's security report
+# (Task 281): a current-run report the record does not list is moved aside as a
+# plant, so a case about the STALE rule records its report first.
+sub record_captured {
+    my ($parent, $octets) = @_;
+    my ($line, $err) = CWF::Common::capture_record_line(
+        $RUN_NOW, 'implementation-exec', 'security', $octets);
+    die "fixture: capture_record_line: $err" unless defined $line;
+    open my $fh, '>>:raw', "$parent/review-capture-record-changeset" or die $!;
+    print {$fh} $line;
+    close $fh or die "close record: $!";
+}
+
 # ----- TC-41: an mtime EQUAL to the run epoch is NOT stale ------------------
 # The counterpart to the classifier's TC-5, and the opposite answer on purpose.
 {
@@ -788,6 +805,7 @@ sub second_stop {
     open my $fh, '>', $target or die $!;
     print {$fh} block_text('findings');
     close $fh;
+    record_captured($parent, block_text('findings'));
     my ($epoch) = $RUN_NOW =~ /\A([0-9]+)-/;
     utime($epoch, $epoch, $target) or die $!;
 
@@ -816,6 +834,7 @@ sub second_stop {
     open my $fh, '>', $target or die $!;
     print {$fh} block_text('findings');
     close $fh;
+    record_captured($parent, block_text('findings'));
     my ($out, $exit) = run_hook(payload(
         last_assistant_message => block_text('no findings'),
         agent_id               => 'ag-current',
@@ -962,9 +981,12 @@ sub second_stop {
         # — and the proxy broke while the property it stood for held. Assert the
         # property directly instead, which is also stronger: the count bound
         # never said the extra line was clean, only that there was one of it.
+        # AMENDED AGAIN (Task 281): a `findings` capture now attempts the
+        # capture-time preserve, and this fixture's marker has no `rev`, so a
+        # third legitimate line names `no-rev`.
         my @added = $added_lines->($before);
-        cmp_ok(scalar @added, '<=', 2,
-               'TC-30a: a newline-laden agent_id adds no more than the two legitimate lines');
+        cmp_ok(scalar @added, '<=', 3,
+               'TC-30a: a newline-laden agent_id adds no more than the three legitimate lines');
         ok(!(grep { /FORGED/ } @added),
            'TC-30a: and no added line carries the injected content');
     }

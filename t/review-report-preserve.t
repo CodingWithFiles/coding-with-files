@@ -61,23 +61,24 @@ sub slurp_raw {
     return $c;
 }
 
-# The ONE place a fixture marker is spelled. new_repo writes the first one and a
-# subtest advancing the round rewrites it; two literal copies would mean a field
-# added to the grammar updates one and not the other, and the divergence surfaces
-# as a test that either fails obscurely or exercises a lenient parse path.
+# The ONE place this file writes a fixture marker, and the production writer
+# (CWF::Common::run_marker_text) spells it — so a field added to the grammar
+# cannot update one copy and not another, and no fixture exercises a lenient
+# parse path by accident.
 # %opt: family (default changeset), task, phase, epoch, rev, seq.
 sub write_marker {
     my ($repo, %o) = @_;
+    require CWF::Common;
     my $family = $o{family} // 'changeset';
     my $epoch  = $o{epoch}  // time;
     my $seq    = $o{seq}    // 1;
-    my $text = "task=$o{task}\nphase=$o{phase}\n"
-             . sprintf("run=%d-%d-abcdef%02d\n", $epoch, $$, $seq);
-    $text .= "rev=$o{rev}\n" if defined $o{rev};
+    my ($text, $err) = CWF::Common::run_marker_text(
+        $o{task}, $o{phase}, sprintf('%d-%d-abcdef%02d', $epoch, $$, $seq), $o{rev});
+    die "fixture: run_marker_text: $err" unless defined $text;
     my ($parent) = scratch_parent($repo);
-    my $base = $family eq 'plan' ? 'plan-review-run' : 'changeset-review-run';
-    write_raw("$parent/$base", $text);
-    return "$parent/$base";
+    my $path = "$parent/$CWF::Common::RUN_MARKER{$family}{basename}";
+    write_raw($path, $text);
+    return $path;
 }
 
 # Build a repo plus its scratch leaf. %opt:
@@ -125,6 +126,26 @@ sub new_repo {
 }
 
 sub report { my ($state) = @_; return "# Report\n\n```cwf-review\nstate: $state\n```\n" }
+
+# Write the changeset capture record as the capture path would have: one line per
+# (lens => octets), under the CURRENT marker's run and phase — read from the
+# marker, so a fixture cannot record under a run it did not start. An empty list
+# writes an EMPTY record, the state the run boundary leaves (Task 281).
+sub write_record {
+    my ($repo, %lens) = @_;
+    require CWF::Common;
+    my ($parent) = scratch_parent($repo);
+    my $marker = slurp_raw("$parent/changeset-review-run") // '';
+    my ($run)   = $marker =~ /^run=(\S+)$/m;
+    my ($phase) = $marker =~ /^phase=(\S+)$/m;
+    my $text = '';
+    for my $l (sort keys %lens) {
+        my ($line, $err) = CWF::Common::capture_record_line($run, $phase, $l, $lens{$l});
+        die "fixture: capture_record_line: $err" unless defined $line;
+        $text .= $line;
+    }
+    write_raw("$parent/review-capture-record-changeset", $text);
+}
 
 sub run {
     my ($repo, @args) = @_;
@@ -290,6 +311,35 @@ subtest 'a preserved report is committed, header-marked and byte-identical' => s
     ok(index($got, $body) == length($got) - length($body),
        'the body is the source bytes, verbatim, at the end');
     is(-s "$repo/$rel", length($got), 'and the size assert agrees');
+};
+
+# TC-6 (Task 281 FR2, AC2a–c): the header says which state was preserved, and an
+# `error` capture says in words that it is not the reviewer's report — a reader
+# reaches these files through a `Report:` pointer and must not take one for a
+# verdict.
+subtest 'the header states the lens state; an error capture disowns itself' => sub {
+    plan tests => 5;
+    my $epoch = time - 10;
+    my $findings = "# Report — one finding\n\n```cwf-review\nstate: findings\n```\n";
+    utf8::encode($findings);
+    my $verdictless = "Report written — see the file.\n";
+    utf8::encode($verdictless);
+    my ($repo, undef, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => $findings, robustness => $verdictless },
+    );
+    my (undef, undef, $rc) = run($repo, '--family=changeset', "--task-num=$num",
+                                 '--expect=security,robustness');
+    is($rc, 0, 'exit 0');
+    my $dir = "$repo/implementation-guide/$num-feature-demo/changeset-reviews/"
+            . "implementation-exec/$REV12-$epoch";
+    my $err = slurp_raw("$dir/robustness.md") // '';
+    like($err, qr/^\s*State: error \xE2\x80\x94 this capture holds no verdict; it is NOT the reviewer's report$/m,
+         'an error lens carries the not-a-report State line');
+    my $fnd = slurp_raw("$dir/security.md") // '';
+    like($fnd, qr/^\s*State: findings$/m, 'a findings lens carries State: findings');
+    ok(substr($fnd, -length $findings) eq $findings, 'and its body is byte-identical');
+    ok(substr($err, -length $verdictless) eq $verdictless, 'as is the error lens body');
 };
 
 subtest 'bytes survive: non-ASCII and invalid UTF-8 alike' => sub {
@@ -895,6 +945,9 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
             write_raw($art, $old);
             write_raw("$parent/task-1/security-review-output-implementation-exec.out",
                       report('findings'));
+            # The producer reset the record at its run boundary, so an
+            # unrecorded report would — correctly — be untrusted.
+            write_record($repo, security => report('findings'));
             after_the_run("$parent/task-1/security-review-output-implementation-exec.out");
             my ($o) = run($repo, '--family=changeset', '--task-num=1', '--expect=security');
             my ($p) = $o =~ /^security: preserved (\S+)$/m;
@@ -908,6 +961,7 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
         # A reviewer ran anyway — on the over-cap run, that is the skipped halt.
         write_raw("$parent/task-1/security-review-output-implementation-exec.out",
                   report('findings'));
+        write_record($repo, security => report('findings'));
         after_the_run("$parent/task-1/security-review-output-implementation-exec.out");
         my ($o, $e, $rc) = run($repo, '--family=changeset', '--task-num=1', '--expect=security');
         my ($path) = $o =~ /^security: preserved (\S+)$/m;
@@ -915,6 +969,89 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
         like(slurp_raw("$repo/" . ($path // 'x')) // '', qr/^\s*Over cap: \Q$want\E$/m,
              "cap $cap: Over cap: $want");
     }
+};
+
+# ---------------------------------------------------------------------------
+# Task 281 D4 — the preserved copy is the authority; scratch must agree with it
+# ---------------------------------------------------------------------------
+# Fixture: a findings round preserved once (as the hand-back now does), with the
+# capture record listing the scratch bytes. Returns ($repo, $scratch, $num, $rel).
+sub preserved_round {
+    my $epoch = time - 10;
+    my $body  = "# Report \x{2014} one finding\n\n```cwf-review\nstate: findings\n```\n";
+    utf8::encode($body);
+    my ($repo, $scratch, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => $body },
+    );
+    write_record($repo, security => $body);
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    my ($rel) = $o =~ /^security: preserved (\S+)$/m;
+    die "fixture: first preserve failed: $o$e" unless defined $rel;
+    return ($repo, $scratch, $num, $rel, $epoch);
+}
+
+subtest 'TC-15 (AC3b): a reaped scratch leaf does not lose a preserved findings lens' => sub {
+    plan tests => 3;
+    my ($repo, $scratch, $num, $rel) = preserved_round();
+    unlink "$scratch/security-review-output-implementation-exec.out" or die $!;
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 0, 'exit 0');
+    like($o, qr/^security: preserved \Q$rel\E$/m, 'the existing copy is re-staged');
+    unlike($o, qr/capture-absent/, 'and the lens is not read as capture-absent');
+};
+
+subtest 'TC-16 (AC4b): scratch substituted after the capture' => sub {
+    plan tests => 6;
+    # A findings lens: the copy is the authority, and scratch that no longer
+    # matches its body is refused `source-diverged`.
+    my ($repo, $scratch, $num, $rel) = preserved_round();
+    my $copy = slurp_raw("$repo/$rel");
+    write_raw("$scratch/security-review-output-implementation-exec.out", report('no findings'));
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 3, 'findings lens: exit 3');
+    like($o, qr/^security: refused \(source-diverged\)$/m, 'findings lens: refused source-diverged');
+    is(slurp_raw("$repo/$rel"), $copy, 'findings lens: the copy is untouched');
+
+    # A no-findings lens with no copy: an unrecorded report is untrusted.
+    my $epoch = time - 10;
+    my ($repo2, undef, $num2) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { robustness => report('no findings') },
+    );
+    write_record($repo2);                                    # empty: nothing recorded
+    ($o, $e, $rc) = run($repo2, '--family=changeset', "--task-num=$num2", '--expect=robustness');
+    is($rc, 3, 'untrusted lens: exit 3');
+    like($o, qr/^robustness: refused \(source-untrusted\)$/m, 'untrusted lens: refused source-untrusted');
+    like($e, qr/untrusted/, 'and the classify warns on stderr');
+};
+
+subtest 'TC-19 (AC4f): an untrusted report is never copied into the task tree' => sub {
+    plan tests => 3;
+    my $epoch = time - 10;
+    my ($repo, undef, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('findings') },
+    );
+    write_record($repo);                                     # the report was never captured
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 3, 'exit 3');
+    like($o, qr/^security: refused \(source-untrusted\)$/m, 'refused source-untrusted');
+    my $dir = "$repo/implementation-guide/$num-feature-demo/changeset-reviews/"
+            . "implementation-exec/$REV12-$epoch";
+    ok(!-e "$dir/security.md", 'and its bytes are not in the run directory');
+};
+
+subtest 'TC-20: an author response written into the copy does not read as divergence' => sub {
+    plan tests => 3;
+    my ($repo, undef, $num, $rel) = preserved_round();
+    my $copy = slurp_raw("$repo/$rel");
+    $copy =~ s/^# Author Response\n/# Author Response\n\n- 1: applied.\n/m or die 'no stub';
+    write_raw("$repo/$rel", $copy);
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 0, 'exit 0');
+    like($o, qr/^security: preserved \Q$rel\E$/m, 're-staged');
+    is(slurp_raw("$repo/$rel"), $copy, 'and the response is kept');
 };
 
 done_testing();

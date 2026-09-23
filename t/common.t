@@ -733,4 +733,176 @@ subtest 'capture_git() - a failed chdir fails, and never answers from the parent
     is($out, '', 'and no output from the repository the parent happened to be in');
 };
 
+# ---------------------------------------------------------------------------
+# TC-7 (Task 281 D4) — the capture record: one line per capture write, whose
+# digest is over the octets written. A report path whose bytes are not recorded
+# for (run, phase, reviewer) was not written by the capture path.
+# ---------------------------------------------------------------------------
+subtest 'capture record: line grammar, digests, and what counts as unknown' => sub {
+    plan tests => 15;
+    require Digest::SHA;
+    my $RUN  = '1790000000-42-abcdef01';
+    my $body = "Report \x{2014} one finding\n";   # non-ASCII: octets and characters differ
+    utf8::encode(my $octets = $body);
+
+    my ($line, $why) = CWF::Common::capture_record_line($RUN, 'design', 'robustness', $octets);
+    is($line, "run=$RUN phase=design reviewer=robustness sha256="
+            . Digest::SHA::sha256_hex($octets) . "\n", 'the line is the grammar, over the octets');
+    (undef, $why) = CWF::Common::capture_record_line('not-a-run', 'design', 'robustness', $octets);
+    ok(defined $why, 'a malformed run id is refused');
+    (undef, $why) = CWF::Common::capture_record_line($RUN, 'design', '../x', $octets);
+    ok(defined $why, 'a lens outside the roster is refused');
+    (undef, $why) = CWF::Common::capture_record_line($RUN, 'deployment', 'robustness', $octets);
+    is($why, 'bad_phase', 'a phase no family admits is refused: no reader would look it up');
+
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $rec = "$tmp/review-capture-record-plan";
+    my $write = sub {
+        open my $fh, '>:raw', $rec or die "open $rec: $!";
+        print {$fh} @_;
+        close $fh or die "close $rec: $!";
+    };
+    my ($other) = CWF::Common::capture_record_line($RUN, 'design', 'security', 'x');
+    my ($older) = CWF::Common::capture_record_line('1780000000-1-abcdef01', 'design', 'robustness', 'y');
+    my ($up)    = CWF::Common::capture_record_line($RUN, 'design', 'robustness', "upgrade\n");
+
+    my $admits = sub { CWF::Common::capture_record_admits($RUN, 'design', 'robustness', @_) };
+
+    $write->('');
+    my ($d, $e) = $admits->($octets, path => $rec);
+    is($d, 0, 'an EMPTY record is a known no, not unknown');
+
+    $write->($other, $older);
+    ($d) = $admits->('x', path => $rec);
+    is($d, 0, "another lens's and another run's lines admit nothing here");
+
+    $write->($line, "garbage line\n", $up);
+    ok(($admits->($octets, path => $rec))[0] && ($admits->("upgrade\n", path => $rec))[0],
+       'both writes (create + upgrade) are admitted; a malformed line is ignored, not fatal');
+
+    ($d, $e) = $admits->($octets, path => "$tmp/absent");
+    ok(!defined $d, 'an absent record is unknown');
+    is($e, 'absent', 'and says so');
+
+    $write->('x' x 70_000);
+    ($d, $e) = $admits->($octets, path => $rec);
+    ok(!defined $d, 'an oversize record is unknown');
+    is($e, 'oversize', 'and says so');
+
+    unlink $rec;
+    symlink "$tmp/elsewhere", $rec or die $!;
+    ($d, $e) = $admits->($octets, path => $rec);
+    ok(!defined $d, 'a symlinked record is unknown, never followed');
+
+    local $CWF::Common::SCRATCH_BASE = "$tmp/base";
+    my ($p, $perr) = CWF::Common::capture_record_path('plan');
+    ok(!defined $p, 'no scratch parent, no record path');
+    my ($cp) = CWF::Common::capture_record_path('nonsense');
+    ok(!defined $cp, 'an unknown family has no record path');
+    mkdir "$tmp/base", 0700;
+    my ($parent) = CWF::Common::scratch_parent();
+    mkdir $parent, 0700 or die "mkdir $parent: $!";
+    ($p) = CWF::Common::capture_record_path('changeset');
+    like($p, qr{/review-capture-record-changeset\z}, 'one record per family, beside the marker');
+};
+
+subtest 'capture_record_admits: a known yes, a known no, and unknown' => sub {
+    plan tests => 7;
+    my $RUN = '1790000000-42-abcdef01';
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $rec = "$tmp/record";
+    my ($line) = CWF::Common::capture_record_line($RUN, 'design', 'robustness', "genuine\n");
+    open my $fh, '>:raw', $rec or die "open $rec: $!";
+    print {$fh} $line;
+    close $fh or die "close $rec: $!";
+
+    my ($ok) = CWF::Common::capture_record_admits($RUN, 'design', 'robustness', "genuine\n",
+                                                  path => $rec);
+    is($ok, 1, 'recorded octets are admitted');
+    ($ok) = CWF::Common::capture_record_admits($RUN, 'design', 'robustness', "planted\n",
+                                               path => $rec);
+    is($ok, 0, 'unrecorded octets are a known no');
+    my $why;
+    ($ok, $why) = CWF::Common::capture_record_admits($RUN, 'design', 'robustness', "genuine\n",
+                                                     path => "$tmp/absent");
+    ok(!defined $ok, 'an unreadable record is unknown, never a no');
+    is($why, 'absent', 'and says why');
+
+    # SCALAR context binds the answer, never the reason: a naive list return
+    # would bind $why, which is true exactly when the answer is unknown.
+    my $s = CWF::Common::capture_record_admits($RUN, 'design', 'robustness', "genuine\n",
+                                               path => $rec);
+    is($s, 1, 'scalar context: a yes is 1');
+    $s = CWF::Common::capture_record_admits($RUN, 'design', 'robustness', "planted\n",
+                                            path => $rec);
+    is($s, 0, 'scalar context: a no is 0');
+    $s = CWF::Common::capture_record_admits($RUN, 'design', 'robustness', "genuine\n",
+                                            path => "$tmp/absent");
+    ok(!defined $s, 'scalar context: unknown is undef');
+};
+
+# Task 281: every reader and the appender refuse a FIFO without blocking on it.
+# Each call runs under an alarm, so a regression fails the case instead of
+# hanging the suite.
+subtest 'read_regular and append_diagnostic: FIFO, symlink, oversize, short' => sub {
+    plan tests => 15;
+    require POSIX;
+    my $tmp  = File::Temp->newdir(CLEANUP => 1);
+    my $fifo = "$tmp/fifo";
+    POSIX::mkfifo($fifo, 0600) or die "mkfifo: $!";
+    my $bounded = sub {
+        my ($code) = @_;
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm 5;
+        my @r = eval { $code->() };
+        alarm 0;
+        return $@ eq "timeout\n" ? ('HUNG') : @r;
+    };
+
+    my ($o, $why) = $bounded->(sub { CWF::Common::read_regular($fifo) });
+    ok(!defined $o && $why eq 'unreadable', 'a FIFO is unreadable, and the read did not hang');
+    is(($bounded->(sub { CWF::Common::append_diagnostic($fifo, 'x') }))[0], 0,
+       'an append to a FIFO fails, and did not hang');
+
+    open my $fh, '>:raw', "$tmp/f" or die $!;
+    print {$fh} "abc";
+    close $fh or die $!;
+    my ($octets, undef, $st) = CWF::Common::read_regular("$tmp/f");
+    is($octets, 'abc', 'a regular file reads its octets');
+    is($st->[7], 3, 'with the stat of the descriptor read');
+    ($o, $why) = CWF::Common::read_regular("$tmp/f", max => 2);
+    is($why, 'oversize', 'max refuses a larger file');
+
+    symlink "$tmp/f", "$tmp/l" or die $!;
+    ($o, $why) = CWF::Common::read_regular("$tmp/l");
+    ok(!defined $o && $why eq 'unreadable', 'a symlink is never followed');
+    ($o, $why) = CWF::Common::read_regular("$tmp/none");
+    is($why, 'absent', 'ENOENT is absent');
+    ($o, $why) = CWF::Common::read_regular($tmp);
+    is($why, 'unreadable', 'a directory is unreadable');
+
+    ok(CWF::Common::append_diagnostic("$tmp/log", 'line'), 'an append to a new file succeeds');
+    is(CWF::Common::append_diagnostic("$tmp/l", 'line'), 0, 'an append through a symlink fails');
+
+    # append_record never creates: a record missing mid-run stays missing.
+    is_deeply([CWF::Common::append_record("$tmp/norecord", 'line')], [0, 'absent'],
+              'append_record does not create a missing record, and says absent');
+    my $flag = CWF::Common::append_record("$tmp/norecord", 'line');
+    is($flag, 0, 'append_record in scalar context is the flag, never the reason');
+    is_deeply([$bounded->(sub { CWF::Common::append_record($fifo, 'line') })],
+              [0, 'not-regular'], 'append_record refuses a FIFO without hanging');
+
+    # The run marker is read through the same reader: a FIFO at its path is
+    # `unreadable`, not a stalled hook (BACKLOG "Changeset-review capture
+    # hardening" item 1).
+    local $CWF::Common::SCRATCH_BASE = "$tmp/base";
+    mkdir "$tmp/base", 0700 or die $!;
+    my ($parent) = CWF::Common::scratch_parent();
+    mkdir $parent, 0700 or die "mkdir $parent: $!";
+    POSIX::mkfifo("$parent/changeset-review-run", 0600) or die "mkfifo: $!";
+    my (undef, $merr) = $bounded->(sub { CWF::Common::read_run_marker('changeset') });
+    is($merr, 'unreadable', 'a FIFO run marker is unreadable, and the read did not hang');
+    ok(!-e "$tmp/norecord", 'and the refused record append created nothing');
+};
+
 done_testing();

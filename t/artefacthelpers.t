@@ -452,6 +452,40 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
            'TC-1: the previous round\'s report survives the plan boundary');
     }
 
+    # -- TC-8 (Task 281 D4): the boundary resets THIS family's capture record to
+    # empty, and leaves the other family's alone. Empty rather than absent, so a
+    # record missing mid-run is itself a signal.
+    {
+        my ($base, $parent, $leaf) = $setup->();
+        local $CWF::Common::SCRATCH_BASE = $base;
+        $spit->("$parent/review-capture-record-changeset", "run=1-1-abcdef01 old\n");
+        $spit->("$parent/review-capture-record-plan",      "plan line\n");
+        my ($run, $err) = begin_review_run(
+            family => 'changeset', task => '273',
+            phase => 'implementation-exec', scratch => $leaf);
+        ok(defined $run, 'boundary succeeded') or diag($err);
+        my $rec = "$parent/review-capture-record-changeset";
+        ok(-f $rec && !-l $rec, 'TC-8: the family\'s record exists as a regular file');
+        is(-s $rec, 0, 'TC-8: and is empty');
+        is((stat $rec)[2] & 07777, 0600, 'TC-8: mode 0600');
+        is($slurp->("$parent/review-capture-record-plan"), "plan line\n",
+           'TC-8: the other family\'s record is untouched');
+
+        # A phase outside the family writes no marker, so it resets nothing.
+        $spit->($rec, "kept\n");
+        begin_review_run(family => 'changeset', task => '273',
+                         phase => 'design', scratch => $leaf);
+        is($slurp->($rec), "kept\n", 'TC-8: a non-admitted phase resets nothing');
+
+        # A run start that fails forming its marker must leave the previous
+        # run's record: emptied with no new run, that run's genuine reports
+        # would read as plants to every later verifier.
+        my ($bad, $berr) = begin_review_run(family => 'changeset', task => 'not-a-task',
+                                            phase => 'implementation-exec', scratch => $leaf);
+        ok(!defined $bad && defined $berr, 'TC-8: a malformed task fails the run start');
+        is($slurp->($rec), "kept\n", 'TC-8: and the previous run\'s record is left intact');
+    }
+
     # -- `rev` is recorded when supplied, and absent is not an error (Task 274)
     # The identity of the bytes under review is PASSED IN by the caller that
     # knows it, never re-derived downstream: re-deriving at preserve time would
@@ -605,6 +639,11 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
         is($run, undef, 'no run id is returned when the marker could not be written');
         like($err, qr/cannot write run marker/,
              'and the reason names the failure, for the caller to exit 1 on');
+        # The record was emptied for a run that never started, and the previous
+        # run's marker still stands: its reports must read provenance unknown,
+        # never as plants, so the emptied record is removed.
+        ok(!-e scalar(CWF::Common::capture_record_path('changeset')),
+           'the emptied capture record is removed, not left empty');
     }
 
     # -- an unreadable scratch leaf refuses rather than proceeding ------------

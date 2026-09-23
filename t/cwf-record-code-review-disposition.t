@@ -277,7 +277,7 @@ subtest 'D4a — the window is reconciled against the file it lands in' => sub {
 };
 
 subtest '--from-changeset cross-checks the transcription' => sub {
-    plan tests => 16;
+    plan tests => 18;
 
     # The grammar cannot tell a faithful copy from a mistyped one: a wrong sha is
     # still 40 hex, a dropped digit is still \d+. This is the only check that can.
@@ -394,6 +394,17 @@ subtest '--from-changeset cross-checks the transcription' => sub {
     my ($rc10) = run_helper('--file', f_of($d10), '--halt', "--window=$WIN",
                             '--from-changeset=/nonexistent/nowhere.out');
     is($rc10, 1, 'an absent artefact is refused, never treated as no-breach');
+
+    # A FIFO (Task 281, parity with CWF::ReportPreserve's _over_cap_of): opened
+    # O_NONBLOCK, so there is no writer to wait for, and refused as not a file.
+    my (undef, $d11) = make_task();
+    my $fifo = File::Spec->catfile($d11, 'fifo.out');
+    require POSIX;
+    POSIX::mkfifo($fifo, 0600) or die "mkfifo: $!";
+    my ($rc11, undef, $err11) = run_helper('--file', f_of($d11), '--halt',
+                                           "--window=$WIN", "--from-changeset=$fifo");
+    is($rc11, 1, 'a FIFO is refused, without waiting for a writer');
+    like($err11, qr/not a regular file/, 'named as what it is');
 
     # --window stays REQUIRED: the artefact is swept at the next run boundary, so
     # a record that could only be written while it existed would be unrecordable

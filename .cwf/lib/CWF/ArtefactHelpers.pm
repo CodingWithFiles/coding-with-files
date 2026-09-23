@@ -166,8 +166,6 @@ sub atomic_write_text {
     binmode($tmp, ':raw');
     print {$tmp} $blob
         or do { my $e = $!; unlink "$tmp"; die "[CWF] ERROR: cannot write $tmp: $e\n" };
-    close $tmp
-        or do { my $e = $!; unlink "$tmp"; die "[CWF] ERROR: cannot close $tmp: $e\n" };
 
     # `die`, with this module's existing dialect, like the four sites around it.
     # The design phase had this croaking on the grounds that "the mode came from
@@ -177,8 +175,15 @@ sub atomic_write_text {
     # prevented, and the caller's line number explains nothing about it. This
     # phase produced the live counter-example — ten `chmod failed: Read-only
     # file system` events under a sandbox.
-    chmod $mode, "$tmp"
+    #
+    # ON THE HANDLE (fchmod), before close, never by name: the temp name sits in
+    # a directory another same-uid process may write, and a name swapped for a
+    # symlink would carry a by-path chmod to any file that uid owns — reachable
+    # from the unsandboxed hooks (Task 281 round-3 security review).
+    chmod $mode, $tmp
         or do { my $e = $!; unlink "$tmp"; die "[CWF] ERROR: cannot chmod $tmp: $e\n" };
+    close $tmp
+        or do { my $e = $!; unlink "$tmp"; die "[CWF] ERROR: cannot close $tmp: $e\n" };
 
     rename "$tmp", $path
         or do {
@@ -275,9 +280,10 @@ sub read_file_raw {
 # warn: the two callers differ in their diagnostics wording and both already own
 # an exit-1 posture, so the decision stays with them.
 #
-# TWO JOBS, in this order:
+# THREE JOBS, in this order:
 #   1. Compact — never truncate — the launch ledger in the scratch PARENT.
-#   2. Write this family's marker with a freshly minted run id.
+#   2. Reset this family's capture record to empty (Task 281).
+#   3. Write this family's marker with a freshly minted run id.
 #
 # IT NO LONGER REMOVES REPORTS (Task 277). It used to sweep this phase's reports
 # from the leaf first. That sweep was a backstop for a property Task 273 already
@@ -362,6 +368,22 @@ sub begin_review_run {
         CWF::Common::run_marker_text($args{task}, $args{phase}, $run, $args{rev});
     return (undef, "cannot form run marker ($terr)") unless defined $text;
 
+    # --- 2a. Reset this family's capture record to EMPTY (Task 281) ---------
+    # Only the current run's lines are ever read, so there is nothing to keep;
+    # an empty file rather than none makes a record that is missing mid-run a
+    # signal in itself. AFTER the marker text is known to be valid — a run start
+    # that fails there must leave the previous run's record, or its genuine
+    # reports read as plants — and BEFORE the marker is written, so no capture of
+    # the new run can append to a file this then empties. atomic_write_text
+    # replaces a planted symlink rather than writing through it, as below.
+    my ($record, $cerr) = CWF::Common::capture_record_path($args{family});
+    return (undef, "scratch parent unavailable ($cerr)") unless defined $record;
+    unless (eval { atomic_write_text($record, '', mode => 0600); 1 }) {
+        my $e = $@ || 'unknown error';
+        chomp $e;
+        return (undef, "cannot reset capture record $record: $e");
+    }
+
     # atomic_write_text, not a hand-rolled sysopen: its same-dir temp + rename
     # REPLACES a pre-planted symlink rather than writing through one, and a
     # partial write here would leave a truncated marker that every reader would
@@ -369,6 +391,11 @@ sub begin_review_run {
     unless (eval { atomic_write_text($marker, $text, mode => 0600); 1 }) {
         my $e = $@ || 'unknown error';
         chomp $e;
+        # The record is now empty but the previous run's marker still stands, so
+        # that run's genuine reports would read as plants. Removing the record
+        # turns that into "provenance unknown", which is never evidence of one.
+        unlink $record or $!{ENOENT}
+            or $e .= "; could not remove the emptied capture record ($!)";
         return (undef, "cannot write run marker $marker: $e");
     }
     return ($run, undef);

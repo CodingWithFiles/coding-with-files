@@ -26,7 +26,6 @@ use strict;
 use warnings;
 use utf8;
 use Cwd qw(abs_path);
-use Fcntl ();
 use File::Basename qw(basename dirname);
 use File::Spec;
 use Getopt::Long qw(GetOptions);
@@ -36,6 +35,7 @@ use lib "$FindBin::Bin/../../lib";
 use CWF::TaskState qw(code_review_disposition_set code_review_disposition_clear
                       anchor_get);
 use CWF::TaskLayout ();
+use CWF::Common qw(read_context_block);
 use CWF::WorkflowFiles qw(phase_stem_of phase_letter_of);
 use CWF::Versioning ();
 
@@ -285,73 +285,39 @@ sub call_library {
 # failure: the caller asked for this cross-check, so "could not check" is not a
 # quiet pass.
 #
-# DELIBERATELY THE SAME SHAPE AS review-report-preserve's `_over_cap_of`, which
-# reads this same block. An earlier revision of this sub invented its own
-# weaker shape and lost four of that sibling's defences at once — the thing this
-# helper's own prose warns about when it refuses a re-derived window. There is no
-# shared library form to call: both readers are script-private, and extracting
-# one is a larger move than this task should make. Matching the shape is the
-# cheap half of that, and the half that stops the two disagreeing.
-#
-# O_NOFOLLOW, AND NO `-e` PRE-TEST. `-e` follows symlinks, so a dangling planted
-# link fails it and gets reported as "not a file" — the wrong diagnosis for the
-# case the check exists to catch. Opening with O_NOFOLLOW refuses the link
-# atomically, with no check-then-open window in between.
-#
-# `:raw`, matching the sibling. The block's grammar is ASCII-anchored (/a), so a
-# window that passes it is byte-identical to its decoded form and the comparison
-# against $opt{window} holds; meanwhile the rest of the file is an arbitrary diff
-# that has no business being decoded.
-#
-# THE HEADER IS WHAT MAKES THIS AN ARTEFACT, and the terminator is what makes it
-# whole. Without the header any comment-headed file the caller names is parsed as
-# a changeset, so the window would be bound to whatever path was typed rather
-# than to the real artefact. Without the terminator a truncated file — an
-# interrupted write, or a read racing the artefact's regeneration — parses as
-# complete, and
-# its missing breach record is indistinguishable from a genuine no-breach run.
+# THE BLOCK IS READ BY CWF::Common::read_context_block (Task 281), whose header
+# names every consumer. An earlier revision of this
+# sub invented its own weaker reader and lost four of its sibling's defences at
+# once; a later one had to harden both copies separately. The open discipline
+# (O_NOFOLLOW with no `-e` pre-test, O_NONBLOCK, `-f` on the handle, `:raw`), the
+# header and terminator checks and the line bound now live there once. This owns
+# only the breach grammar and the order of its refusals.
 sub breach_window_of {
     my ($path) = @_;
 
-    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW())
-        or usage_exit("cannot read --from-changeset (or it is a symlink): $path");
-    binmode($fh, ':raw');
-
-    my $first = <$fh>;
-    unless (defined $first && $first =~ /\A\# changeset-context: v\d+ /a) {
-        close $fh;
-        usage_exit("--from-changeset is not a changeset artefact: $path");
+    my ($lines, $why, $ended) = read_context_block($path);
+    unless ($lines) {
+        usage_exit("--from-changeset is not a regular file: $path") if $why eq 'not-regular';
+        usage_exit("--from-changeset is not a changeset artefact: $path")
+            if $why eq 'not-artefact';
+        usage_exit("--from-changeset has an oversize context block: $path")
+            if $why eq 'oversize';
+        usage_exit("cannot read --from-changeset (or it is a symlink): $path");
     }
 
-    # `\A\#`, not `\A\# `: the sibling's bound. The block legitimately carries a
-    # bare `#` line, and requiring the space would end the scan there — before
-    # the `# breach` record, which is emitted third from last — and then report
-    # "no breach record", a diagnosis asserting the opposite of the truth.
-    my ($ended, @found);
-    while (my $line = <$fh>) {
-        $line =~ s/\r?\n\z//;
-        if ($line eq '# changeset-context: end') { $ended = 1; last }
-        last unless $line =~ /\A\#/;
-        # Anchored to the producer's own sprintf shape rather than `breach (.+)`.
-        # The block's legend line describes this record as `#   breach window
-        # <sha> …`, separated from a real one by nothing but its indent; pinning
-        # the window grammar here means a re-indented legend cannot become a
-        # second match and turn an optional cross-check into a hard stop.
-        push @found, $1
-            if $line =~ /\A\# breach (window [0-9a-f]{40} phase [a-j] production \d+ cap \d+ files \d+)\z/a;
-        # Bounded in the LOOP, not by a count afterwards. Two records is already
-        # the refusal, so there is nothing a third can add — and collecting every
-        # match first means an artefact that is nothing but `# breach ` lines
-        # grows @found without limit. Stopping here also makes "refuse rather
-        # than resolve by picking one" structural instead of a later check.
-        last if @found > 1;
-    }
-    close $fh;
+    # Anchored to the producer's own sprintf shape rather than `breach (.+)`. The
+    # block's legend line describes this record as `#   breach window <sha> …`,
+    # separated from a real one by nothing but its indent; pinning the window
+    # grammar here means a re-indented legend cannot become a second match and
+    # turn an optional cross-check into a hard stop.
+    my @found = map {
+        /\A\# breach (window [0-9a-f]{40} phase [a-j] production \d+ cap \d+ files \d+)\z/a
+            ? $1 : ()
+    } @$lines;
 
-    # ORDER MATTERS: the duplicate check comes FIRST because the loop stops on
-    # the second record, before the terminator — so `$ended` is legitimately
-    # false in that case and testing it first would report a malformed artefact
-    # as a truncated one, sending the operator after the wrong fault.
+    # ORDER MATTERS: the duplicate check comes FIRST, so a malformed artefact that
+    # is also unterminated is reported as malformed — the fault the operator must
+    # fix — rather than as truncated.
     usage_exit("more than one `# breach ` record in the context block of $path")
         if @found > 1;
     usage_exit("--from-changeset has no `# changeset-context: end`; the artefact"
