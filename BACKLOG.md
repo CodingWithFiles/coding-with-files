@@ -255,7 +255,7 @@ purely a robustness/quality gain.
 ## Task: Task 219 cross-project friction remediation (14 seeded follow-ups)
 
 ### Task-Type: feature (group — promote items individually)
-### Priority: High (R1 delivered by Task 221, R2 by Task 222, R7 by Task 224; R3 by Tasks 220+224+227)
+### Priority: High (R1 delivered by Task 221, R2 by Task 222, R7 by Task 224; R3 by Tasks 220+224+227; R4 by Task 228; R6 by Task 280)
 ### Status: Follow-up from Task 219 (j-retrospective.md §Future Work)
 ### Identified in: Task 219 f-implementation-exec.md §4
 
@@ -291,12 +291,30 @@ task via the normal workflow. Ordered impact-desc, effort-asc:
   `merge_allow` path, additive + idempotent, fail-closed test gate). The original "new projects
   re-derive them all" premise was noted stale — the corpus predates the maintainer's Jul-2026
   user-global ruleset — so the beneficiary is a new/other CwF project without that setup.
-- **R4 (feature, Med)** — Add an "unresolved decisions" gate to `a-task-plan` (name every
-  open surface/mechanism/constraint) and forbid mechanism-named acceptance criteria. 6 projects.
+- **R4 (feature, Med)** — ✅ **Delivered by Task 228** (`b77a8c1b`). `a-task-plan` has an
+  `## Open Decisions` gate (name every open surface/mechanism/constraint, or justify
+  "None open"), and `planning.md` forbids mechanism-named success criteria. 6 projects.
 - **R5 (feature, Med)** — CwF upgrade runbook; fix `.cwf/version` read-tree restage;
   document sandbox-off requirement + expect-perm-drift/`fix-security`. 5 projects.
-- **R6 (chore, Med)** — Replace the `a-task-plan` day-effort field with a complexity tier +
-  risk register (LLM-paced work makes calendar estimates noise). 4 projects.
+  **Still open in part** (checked against the tree at Task 280):
+  - **Runbook: partial.** `INSTALL.md` has the update commands and "Recovering an install
+    stuck on an old `cwf-manage`", which covers the installed-tool point. There is no
+    consolidated upgrade runbook.
+  - **`.cwf/version` restage: open.** `scripts/install.bash` clears `.cwf/` from the index
+    before laydown (`git rm -r --cached`) and then rewrites `.cwf/version` without
+    staging it. The source tree does not track that file, so an upgrade still leaves it
+    staged-deleted and untracked.
+  - **Lock before clean-tree: fixed.** The update lock is excluded from
+    `check_clean_tree` (`cwf-manage`, `$UPDATE_LOCK_REL`).
+  - **Sandbox-off requirement: open.** It is not documented in `INSTALL.md`, `README.md`
+    or `.cwf/docs/migration.md`.
+  - **Perm drift: largely moot.** `cwf-manage update` now clamps permissions itself
+    (`apply_exact_perms_or_die`), and `fix-security` is documented in `README.md` and
+    `COMMANDS.md`. There is no upgrade-specific note.
+- **R6 (chore, Med)** — ✅ **Delivered by Task 280**, as widened by the owner. `a-task-plan`
+  asks for a per-phase **hours** estimate. The retrospective compares it with measured
+  active hours from `cwf-active-hours`, a transcript-derived, human-wait-excluding,
+  advisory measure. The complexity tier and risk register are kept as they were. 4 projects.
 - **R7 (bugfix, High)** — ✅ **Delivered by Task 224**, with a corrected premise. The stated
   defect — hook paths resolved from cwd, so rules silently skip from a subdirectory — was
   **already fixed by Task 204** (`d985db3`, one day after R7's evidence was recorded);
@@ -12268,3 +12286,45 @@ and a false "Suspended" CHANGELOG entry written.
 **Fix direction** (to be designed): surface a- success-criteria state beside phase status
 in `status --workflow`, and let a phase record a non-`Finished` terminal outcome that the
 checkpoint helper preserves rather than overwrites.
+
+## Task: Move the three inline Baseline Commit parsers onto TaskState::baseline_get
+
+### Task-Type: chore
+### Priority: Low
+### Status: Follow-up from Task 280
+### Identified in: Task 280 d-implementation-plan.md plan review (misalignment, improvements)
+
+Task 280 adds `CWF::TaskState::baseline_get($a_plan_path)`, the single definition of where
+`**Baseline Commit**` lives (section-scoped, fence-aware, strict 40-hex, `absent` vs
+`malformed`), modelled on `anchor_get`. Three callers still parse the field with their own
+inline regex, which `TaskState.pm`'s `anchor_get` POD already names as the defect a single
+accessor exists to prevent:
+
+- `.cwf/scripts/command-helpers/alignment-resolve:636`
+- `.cwf/scripts/command-helpers/task-workflow.d/delete:196`
+- `.cwf/scripts/command-helpers/security-review-changeset:1556-1558`
+
+Move each onto `baseline_get`, keep each caller's own policy for `absent`/`malformed`, and
+refresh each helper's hash in the same commit. Task 280 did not do this because it would
+widen a feature task into three unrelated hashed helpers.
+
+**Acceptance.** No `Baseline Commit` regex outside `CWF::TaskState`; each caller's
+existing tests pass unchanged; a cut-short Task Reference is reported, not read as absent.
+
+## Task: Share the checkpoint commit subject between its writer and its two readers
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 280 (f-implementation-exec misalignment review)
+
+The checkpoint commit subject `Task <num>: Complete <phase> phase` is written in one place and matched in two others:
+- written: `cwf-checkpoint-commit` (the `$msg` line)
+- matched: `task-workflow.d/delete` (the non-checkpoint-commit refusal) and `CWF::ActiveHours::parse_boundaries` (phase boundaries, plus the retrospective's `Complete retrospective` form)
+
+Each copy is its own contract. A change to the writer that is not made in both readers fails silently. `delete` would refuse a clean branch as having unmerged work. The active-hours measure would lose its boundaries and put the whole task in one phase.
+
+Move the subject into one shared module: a builder for the writer and a matcher that returns the phase stem, used by all three sites. The retrospective subject is written by `retrospective-extras.md`, so fold it in too, or record why it stays separate.
+
+Acceptance: one definition in `.cwf/lib/CWF/`, all three sites use it, and a test pins the round trip: the builder's output matches the matcher, and the matcher returns the same stem.
+
+Raised by the Task 280 f-phase misalignment review (finding 6, advisory). That task added the third copy.

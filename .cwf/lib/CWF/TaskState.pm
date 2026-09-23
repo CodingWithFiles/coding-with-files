@@ -25,6 +25,7 @@ our @EXPORT_OK = qw(
     status_is_terminal
     anchor_get
     anchor_set
+    baseline_get
     reviewers_launched_get
     reviewers_launched_set
     plan_review_header_get
@@ -608,8 +609,9 @@ written there by the I<previous> phase's checkpoint — a commit cannot contain 
 sha, so the record goes forward rather than backward.
 
 This is the single definition of where the field lives. Readers call it rather than
-re-deriving the section and key, which C<**Baseline Commit**> did not do and which is
-why that field is parsed by three separate inline regexes today.
+re-deriving the section and key. C<**Baseline Commit**> now has the same, in
+C<baseline_get>; three older callers still parse it inline and are recorded in
+BACKLOG.md for migration.
 
 =cut
 
@@ -681,6 +683,43 @@ sub anchor_get {
     # Scalar (and void) context cannot carry $why, and undef there means "no
     # anchor" — the answer that widens the next changeset. Refuse instead.
     croak "anchor_get: $file_path: $why" if defined $why;
+    return $sha;
+}
+
+=head2 baseline_get($a_plan_path)
+
+    my ($sha, $why) = baseline_get($a_plan_path);   # list context
+    my $sha         = baseline_get($a_plan_path);   # scalar: croaks on a cut-short section
+
+Returns the C<**Baseline Commit**: E<lt>shaE<gt>> recorded in the task plan's
+C<## Task Reference> section: the commit C<HEAD> pointed to when the task was created.
+Modelled on C<anchor_get>, with the same section and key handling.
+
+C<$why> is C<undef> with a sha; otherwise C<'absent'> (no such line in the section),
+C<'malformed'> (a line whose value is not 40 lower-case hex digits, so it is never
+handed to git), or the C<< <cut-short Task Reference> >> class, which scalar context
+croaks on exactly as C<anchor_get> does. Absent and malformed return C<undef> in scalar
+context: a caller for which the baseline is optional reads them as "none".
+
+=cut
+
+my $BASELINE_KEY_RE   = qr/^- \*\*Baseline Commit\*\*:\s*([0-9a-f]{40})\s*$/;
+my $BASELINE_LOOSE_RE = qr/^- \*\*Baseline Commit\*\*:/;
+
+sub baseline_get {
+    my ($file_path) = @_;
+    my @lines = _read_lines($file_path);
+    my ($sha, $why);
+    my $loc = _task_reference_locate(\@lines, $BASELINE_LOOSE_RE);
+    if (defined $loc->{cut}) {
+        $why = $loc->{cut};
+    }
+    else {
+        (undef, $sha) = find_field_line_lines(\@lines, $REF_SECTION_RE, $BASELINE_KEY_RE);
+        $why = defined $loc->{in_idx} ? 'malformed' : 'absent' unless defined $sha;
+    }
+    return ($sha, $why) if wantarray;
+    croak "baseline_get: $file_path: $why" if defined $loc->{cut};
     return $sha;
 }
 

@@ -27,7 +27,11 @@
 - [ ] Criterion 3 - measurable outcome
 
 ## Original Estimate
-**Effort**: X days
+**Effort** (active hours — see `.cwf/docs/glossary.md#active-hours`; n/a for phases this
+task type lacks):
+- a Planning: X h · b Requirements: X h · c Design: X h · d Implementation plan: X h
+- e Testing plan: X h · f Implementation: X h · g Testing: X h · h Rollout: X h
+- i Maintenance: X h · j Retrospective: X h · **Total**: X h
 **Complexity**: Low|Medium|High
 **Dependencies**: List key dependencies
 

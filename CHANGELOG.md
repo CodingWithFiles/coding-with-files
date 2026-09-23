@@ -2,6 +2,50 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 280: hours-based estimation and the active-hours measure
+
+### Status: Finished (2026-09-23)
+### Impact: Delivers Task 219 R6, as widened by the owner. `a-task-plan` now asks for a **per-phase hours** estimate instead of calendar days; the complexity tier and risk register are unchanged. The retrospective compares that estimate, phase by phase, with **measured active hours** from a new deterministic helper, `cwf-active-hours`. The helper reads Claude Code session transcripts and excludes time spent waiting on the human. It checks the shape of every key it uses and refuses the run if one has moved, rather than computing around it. This task measured 1.0 active hours; it had no estimate to compare against, because it replaced the estimate field. No template-version bump.
+
+### What shipped
+- **`.cwf/lib/CWF/ActiveHours.pm`** and **`.cwf/scripts/command-helpers/cwf-active-hours`** (`0500`). The helper is advisory only: never a gate, never used to attribute runs or reviewers.
+  - **What counts as waiting**: a gap after a turn end, a gap before a human prompt, or a gap longer than `GAP_CAP` (15 min).
+  - **What counts as the task**: a transcript entry whose branch parses to the task number.
+  - **Phase boundaries**: checkpoint commits, taken from `git log --all` author times, so they survive amend and rebase.
+  - **Unattributed time**: time on other branches during the task window, reported beside the phases.
+  - **Reading safety**: transcript files are opened with `O_NOFOLLOW`, only regular files are read, and entries are confined to this project by their `cwd`.
+  - **Shape check**: per entry kind, stopping at the first failure with `shape change: <key> on <kind>`.
+  - **Output**: no transcript string is ever printed.
+- **`TaskState::baseline_get`**, a Baseline Commit reader beside `anchor_get`.
+- **Templates**: the `a-` per-phase hours block, and the `j-` Time and Effort table (rows a–j, Unattributed and Total, plus a `Measured by:` line).
+- **Glossary**: a new `active hours` entry. The launch-ledger paragraph's rejection of transcript parsing is now scoped to attribution and gates, with a carve-out.
+- **Retrospective guidance** (`cwf-retrospective` Step 7 and `workflow-steps/retrospective.md`): run the helper; on any non-zero exit, record its diagnostic and never substitute estimates.
+- **Tests**:
+  - `t/active-hours.t` (21 subtests);
+  - `t/cwf-active-hours.t` (9);
+  - a `baseline_get` subtest in `t/checkpoint-anchor.t`;
+  - TC-N in `t/template-copier-standing-requirements.t`.
+
+  Suite **117 files / 2436 tests**, green. `cwf-manage validate` OK.
+- **No code review was waived, deferred or halted.** Two coverage gaps are recorded in g-:
+  - the fixes applied after f-'s review round went unreviewed;
+  - g-'s own round reviewed a template stub.
+
+### Deviations
+- **The requirements and the design disagree in two places.** In both, the owner chose the design:
+  - FR4 excludes other-branch time, but D-B reports it as unattributed.
+  - FR4 AC3 expects pre-first-boundary time to be unattributed, but D-C puts it in the first phase.
+- The task began as a chore (R6 as written) and was restarted as a feature when the owner widened the scope.
+
+### Task 219 R-list
+- R4: marked delivered by Task 228.
+- R6: delivered by this task.
+- R5: checked against the tree and left open in part: the `.cwf/version` restage and the sandbox-off doc are still open.
+
+### Follow-ups (BACKLOG)
+- Share the checkpoint commit subject between its writer and its two readers.
+- Move the three inline Baseline Commit parsers onto `TaskState::baseline_get`.
+
 ## Task 279: capture reviewer reports, not acknowledgements
 
 ### Status: Finished (2026-09-22)

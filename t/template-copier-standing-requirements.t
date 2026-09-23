@@ -2,7 +2,8 @@
 #
 # template-copier-standing-requirements.t - Integration tests for the
 # standing-requirements pre-flight and splice in template-copier-v2.1
-# (CWF Task 260).
+# (CWF Task 260), and the hours-based estimate blocks a new task gets from the
+# pool (Task 280, TC-N).
 #
 # Runs the helper as a subprocess (fork + exec, per
 # t/template-copier-baseline-default.t) against a SYNTHETIC git repo built in a
@@ -128,13 +129,16 @@ sub create_task {
     return ($dest, $err, $rc);
 }
 
-# The section, extracted the same way the helper extracts it.
+# The section, extracted the same way the helper extracts it. Title and level
+# default to the standing-requirements section; TC-N reads others.
 sub section_of {
-    my ($path) = @_;
+    my ($path, $title, $level) = @_;
+    $title //= 'Standing Requirements';
+    $level //= 2;
     my $reader = File::Spec->catfile(
         $REPO, '.cwf', 'scripts', 'command-helpers', 'cwf-markdown-reader');
-    open my $fh, '-|', $reader, 'section', '--exact', '--level', '2',
-        '-n', '1', '--no-line-numbers', '--', 'Standing Requirements', $path
+    open my $fh, '-|', $reader, 'section', '--exact', '--level', $level,
+        '-n', '1', '--no-line-numbers', '--', $title, $path
         or return undef;
     binmode $fh, ':encoding(UTF-8)';
     my $t = do { local $/; <$fh> };
@@ -142,7 +146,30 @@ sub section_of {
     return $t;
 }
 
-plan tests => 13;
+plan tests => 14;
+
+# Task 280 (TC-1, FR1/FR2). This file already copies the real pool through the
+# production copier, which is what a new task's a- and j- files come from.
+subtest 'TC-N: a new task estimates and reports in active hours, not days' => sub {
+    plan tests => 9;
+    my $repo = make_repo();
+    my ($dest, $err, $rc) = create_task($repo, type => 'feature');
+    is($rc, 0, 'task created') or diag $err;
+
+    my $est = section_of("$dest/a-task-plan.md", 'Original Estimate') // '';
+    like($est, qr/active hours/, 'a-: names active hours');
+    like($est, qr/a Planning: X h .*j Retrospective: X h/s, 'a-: per-phase hours list a to j');
+    like($est, qr/\*\*Total\*\*: X h/, 'a-: a total');
+    unlike($est, qr/\bdays?\b/, 'a-: no days');
+
+    my $j = "$dest/j-retrospective.md";
+    my $te = section_of($j, 'Time and Effort', 3) // '';
+    like($te, qr/^Measured by: `cwf-active-hours <num>`/m, 'j-: Measured by line');
+    like($te, qr/^\| Phase \| Estimated \(h\) \| Actual \(h\) \| Variance \|$/m, 'j-: the hours table');
+    like($te, qr/^\| Unattributed \|.*^\| Total \|/ms, 'j-: Unattributed and Total rows');
+    unlike((section_of($j, 'Executive Summary') // '') . $te, qr/\bdays?\b/,
+           'j-: no days in the Executive Summary or Time and Effort');
+};
 
 # The half of the encoding finding that TC-L alone does not answer. TC-L passes
 # under the session's PERL5OPT=-CDSLA, which supplies default layers and hides a

@@ -30,7 +30,7 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(sealed_disposition);
 use CWF::Common ();
 
-use CWF::TaskState qw(anchor_get anchor_set review_complete reviewers_launched_set
+use CWF::TaskState qw(anchor_get anchor_set baseline_get review_complete reviewers_launched_set
                       review_round_state
                       ROUND_COMPLETE ROUND_EVIDENCE_FREE ROUND_PARTIAL
                       ROUND_NONE ROUND_UNDECIDABLE);
@@ -913,6 +913,50 @@ subtest 'AC5: readers report a cut-short Task Reference, never absence' => sub {
            "$name: reviewers_launched_get");
         is((CWF::TaskState::off_record_evidence_get(\@lines))[1], $CUT,
            "$name: off_record_evidence_get");
+    }
+};
+
+# Task 280 TC-11. The Baseline Commit key is read the same way as the anchor, and
+# a cut-short section is the same class, never "absent": absent only switches off
+# an optional pre-filter, so reading a cut section as absent would hide the damage.
+subtest 'baseline_get: present, absent, malformed, out of section, cut short' => sub {
+    plan tests => 11 + 3 * keys %CUT_SHORT;
+    my $d = tempdir(CLEANUP => 1);
+    my $plan = sub {
+        my ($ref, $after) = @_;
+        write_file("$d/a-task-plan.md",
+            "# T - Task Plan\n\n## Task Reference\n- **Task ID**: internal-1\n$ref"
+            . "- **Template Version**: 2.1\n\n## Goal\n" . ($after // '') . "x\n");
+    };
+
+    my $f = $plan->("- **Baseline Commit**: $SHA_A\n");
+    is_deeply([baseline_get($f)], [$SHA_A, undef], 'present: the sha');
+    is(scalar baseline_get($f), $SHA_A, 'present: scalar form');
+
+    $f = $plan->('');
+    is_deeply([baseline_get($f)], [undef, 'absent'], 'absent');
+    is(scalar baseline_get($f), undef, 'absent: scalar undef, no croak');
+
+    for my $bad ('abc123', uc($SHA_A), "-$SHA_A", "$SHA_A extra") {
+        $f = $plan->("- **Baseline Commit**: $bad\n");
+        is_deeply([baseline_get($f)], [undef, 'malformed'], "malformed: '$bad'");
+    }
+
+    $f = $plan->("```\n- **Baseline Commit**: $SHA_A\n```\n");
+    is_deeply([baseline_get($f)], [undef, 'absent'], 'inside a fence: ignored');
+
+    $f = $plan->('', "- **Baseline Commit**: $SHA_A\n");
+    is_deeply([baseline_get($f)], [undef, 'absent'], 'outside ## Task Reference: ignored');
+
+    is_deeply([baseline_get("$d/missing.md")], [undef, 'absent'], 'missing file reads absent');
+
+    for my $name (sort keys %CUT_SHORT) {
+        my $text = $CUT_SHORT{$name} =~ s/Review Anchor/Baseline Commit/r;
+        my $cut = write_file("$d/cut.md", $text);
+        is_deeply([baseline_get($cut)], [undef, $CUT], "$name: list form");
+        my $err = eval { my $s = baseline_get($cut); 1 } ? '' : "$@";
+        like($err, qr/\Q$CUT\E/, "$name: scalar context croaks with the class");
+        unlike($err, qr/\Q$SHA_A\E/, "$name: and the croak carries no line content");
     }
 };
 
