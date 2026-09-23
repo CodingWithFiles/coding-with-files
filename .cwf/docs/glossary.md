@@ -15,6 +15,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 ## Index
 
 - [abstraction](#abstraction)
+- [active hours](#active-hours)
 - [alignment set](#alignment-set)
 - [applies-to / applies-when](#applies-to--applies-when)
 - [archaeological main](#archaeological-main)
@@ -69,6 +70,38 @@ A load-bearing idea the system is built out of, recorded as one file under
 leaks** — the last part is what keeps it honest rather than decorative. Distinct from a
 [convention](#alignment-set), which is a rule to follow rather than a structure to
 recognise.
+
+## active hours
+
+The time a task's phases took with human waits taken out: the merged wall-clock time of
+the task's activity in Claude Code session transcripts, main sessions and subagents
+together, so parallel work counts once. Measured by
+`.cwf/scripts/command-helpers/cwf-active-hours <num>`; the a-plan estimates in it and the
+retrospective compares against it.
+
+**The rule.** Between two consecutive transcript entries the time is a wait, not active,
+when the earlier entry ends a turn, the later one is a human prompt, or the gap is longer
+than 15 minutes (`GAP_CAP` in `CWF::ActiveHours`). An entry belongs to the task when its git branch carries the task number
+(so a renamed branch still counts, and a subtask's branch does not). A phase gets the
+task's active time up to and including its checkpoint commit; time after the last
+checkpoint goes to the phase in progress. Time on another branch inside the task's span is
+reported as *unattributed*; conversation before the task branch exists is not counted.
+
+**What it cannot see.** A permission prompt or other mid-turn wait shorter than 15 minutes
+counts as active. A background shell command counts as wait; a background subagent counts
+only through its own transcript. Work on another machine or in a cloud session is
+missing, as are sessions the harness has pruned — and a phase with only some sessions
+pruned under-counts with no flag. A worktree outside the repository root is not found.
+Rework done before a checkpoint is amended goes to the next phase, because the amend
+keeps the original author time.
+
+**Advisory only.** Never a gate, never run or reviewer attribution. The transcript format
+belongs to the harness, so every key the measure uses is checked on every entry and the
+helper refuses at the first one that has changed, printing no hours. When it exits non-zero, the
+retrospective records the diagnostic and leaves the actual figures blank rather than
+substituting estimates. When it finds no task activity at all, it prints `-`, not `0.0`.
+
+**See**: [launch ledger](#launch-ledger) (why transcripts are otherwise not parsed)
 
 ## alignment set
 
@@ -515,7 +548,10 @@ review the author of its own attribution.
 `SubagentHandback` reads a *tool input*, not a transcript: it depends on a documented
 payload field supplied by the harness, so the objection to transcript parsing — an
 undocumented file format that a build change can break silently — does not transfer to
-it. The rejection of transcript parsing stands.
+it. The rejection of transcript parsing stands for run and reviewer attribution and for
+anything that gates. The one carve-out is [active hours](#active-hours) (Task 280): it is
+advisory and gates nothing, and it checks every transcript key it reads and stops at the
+first one that has moved, so a format change stops it rather than breaking it silently.
 
 **Append-only, and compacted rather than truncated.** A reviewer MAP launches every lens
 in one parallel message, so several SubagentStart hooks write at once: a whole-file

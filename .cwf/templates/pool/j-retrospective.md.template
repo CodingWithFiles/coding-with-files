@@ -10,26 +10,29 @@
 - **Retrospective Date**: YYYY-MM-DD
 
 ## Executive Summary
-- **Duration**: X days (estimated: Y days, variance: ±Z%)
+- **Duration**: see Time and Effort
 - **Scope**: Original vs. final scope comparison
 - **Outcome**: Success level and business impact
 
 ## Variance Analysis
 ### Time and Effort
-- **Estimated**: Original time estimates by phase
-  - Planning: X days
-  - Requirements: X days
-  - Design: X days
-  - Implementation: X days
-  - Testing: X days
-  - Rollout: X days
-- **Actual**: Actual time spent by phase
-  - Planning: X days
-  - Requirements: X days
-  - Design: X days
-  - Implementation: X days
-  - Testing: X days
-  - Rollout: X days
+Measured by: `cwf-active-hours <num>` on YYYY-MM-DD (advisory; see `.cwf/docs/glossary.md#active-hours`)
+
+| Phase | Estimated (h) | Actual (h) | Variance |
+|---|---|---|---|
+| a Planning | | | |
+| b Requirements | | | |
+| c Design | | | |
+| d Implementation plan | | | |
+| e Testing plan | | | |
+| f Implementation | | | |
+| g Testing | | | |
+| h Rollout | | | |
+| i Maintenance | | | |
+| j Retrospective | | | |
+| Unattributed | – | | |
+| Total | | | |
+
 - **Variance**: Analysis of over/under estimates with reasons
 
 ### Scope Changes

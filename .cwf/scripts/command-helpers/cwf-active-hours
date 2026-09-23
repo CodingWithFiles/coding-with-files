@@ -1,0 +1,144 @@
+#!/usr/bin/env perl
+#
+# cwf-active-hours - active hours per phase for one task, from Claude Code
+# session transcripts (Task 280).
+#
+# ADVISORY ONLY: the figure fills the retrospective's estimate-versus-actual
+# table. It is never a gate and never run or reviewer attribution. The rules and
+# the cases it cannot detect are in the glossary's "active hours" entry.
+#
+# This is the wiring: task, phase set, statuses, baseline time, checkpoint
+# boundaries and the transcript root are gathered here, and CWF::ActiveHours
+# does the measuring. Only a `shape change:` error is a refusal; any other error
+# is re-thrown, so a bug is not reported as a refusal.
+#
+# Reads two environment variables: CLAUDE_CONFIG_DIR, else HOME (for
+# $HOME/.claude). Each must be absolute with no `.` or `..` segment.
+#
+# Exit: 0 report printed; 1 refusal; 2 usage.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::Common qw(capture_git find_git_root);
+use CWF::TaskPath ();
+use CWF::TaskLayout ();
+use CWF::TaskState qw(status_get baseline_get);
+use CWF::ActiveHours qw(parse_boundaries measure plain_abs_path);
+
+my $PROG = 'cwf-active-hours';
+
+sub usage {
+    print STDERR "Usage: $PROG <task-num>\n";
+    exit 2;
+}
+
+sub refuse {
+    print STDERR "$PROG: $_[0]\n";
+    exit 1;
+}
+
+if (@ARGV == 1 && $ARGV[0] eq '--help') {
+    print <<"EOF";
+Usage: $PROG <task-num>
+
+Active hours per phase for one task, measured from Claude Code session
+transcripts: merged wall-clock time with human waits excluded. See the
+glossary's "active hours" entry for the rule and what it cannot detect.
+
+Advisory only: never a gate, never run or reviewer attribution.
+
+Exit status: 0 report printed; 1 refusal (bad or unknown task, bad
+environment, unreadable transcript directory, transcript shape change);
+2 usage error.
+EOF
+    exit 0;
+}
+usage() unless @ARGV == 1 && $ARGV[0] !~ /\A-/;
+
+my $num = $ARGV[0];
+refuse('invalid task number') unless CWF::TaskPath::validate($num);
+
+my $root = find_git_root() // refuse('not inside a git repository');
+my $task = CWF::TaskPath::resolve_num($num) // refuse("task $num not found");
+my $layout = CWF::TaskLayout::resolve($task->{full_path});
+refuse("task $num: phase set undeterminable") unless $layout->{determined};
+
+my @phases = map {
+    +{ name => s/\.md\z//r, status => status_get("$task->{full_path}/$_") }
+} @{ $layout->{files} };
+
+# Baseline: only the mtime pre-filter depends on it, so anything short of a
+# reachable 40-hex commit turns that pre-filter off and says so.
+my ($baseline, $prefilter);
+my ($sha, $why) = baseline_get("$task->{full_path}/$layout->{files}[0]");
+if (defined $sha) {
+    my ($out, $code) = capture_git({ stderr => 'discard' }, 'show', '-s', '--format=%ct', "$sha^{commit}");
+    if ($code == 0 && $out =~ /\A([0-9]+)\n?\z/) { $baseline = $1; $prefilter = 'on' }
+    else                                          { $prefilter = 'off (baseline unreachable)' }
+}
+else {
+    $prefilter = "off (baseline $why)";
+}
+
+my ($log, $code) = capture_git({}, 'log', '--all', '--format=%at%x09%s');
+refuse('git log failed') unless $code == 0;
+my ($boundaries, $unknown) = parse_boundaries($log, $num, $layout);
+
+my $config;
+if (defined $ENV{CLAUDE_CONFIG_DIR}) {
+    $config = $ENV{CLAUDE_CONFIG_DIR};
+    refuse('CLAUDE_CONFIG_DIR must be an absolute path with no . or .. segment')
+        unless plain_abs_path($config);
+}
+else {
+    refuse('HOME must be an absolute path with no . or .. segment')
+        unless plain_abs_path($ENV{HOME});
+    $config = "$ENV{HOME}/.claude";
+}
+my $projects = "$config/projects";
+opendir(my $probe, $projects) or refuse('cannot read the transcript directory');
+closedir $probe;
+
+my $report;
+eval {
+    $report = measure({ projects_root => $projects, repo_root => $root, task_num => $num,
+                        phases => \@phases, boundaries => $boundaries,
+                        baseline => $baseline, unknown_stems => $unknown });
+    1;
+} or do {
+    my $err = $@;
+    refuse($err =~ s/\n\z//r) if $err =~ /\Ashape change:/;
+    die $err;
+};
+
+print qq{Active hours for task $num (advisory; see glossary "active hours")\n};
+# No task activity at all: the totals are undef, and an open phase's 0 is not a
+# measurement either, so every figure prints `-`.
+my $found = defined $report->{total};
+my (%seen_state);
+for my $p (@{ $report->{phases} }) {
+    $seen_state{ $p->{state} }++;
+    my $value = $p->{state} eq 'hours' || ($p->{state} eq 'open' && $found)
+              ? hours($p->{seconds}) : '-';
+    my $label = $p->{state} eq 'hours' ? '' : "  $p->{state}";
+    printf "%-24s %5s%s\n", $p->{name}, $value, $label;
+}
+printf "%-24s %5s\n", 'unattributed', hours($report->{unattributed});
+
+my $c = $report->{counts};
+my @notes;
+push @notes, 'includes an open phase'       if $seen_state{open};
+push @notes, 'includes an unmeasured phase' if $seen_state{unmeasured};
+push @notes, 'incomplete: unreadable files' if $c->{unreadable};
+push @notes, 'no task activity found'       unless $found;
+printf "%-24s %5s%s\n", 'total', hours($report->{total}),
+       @notes ? '  (' . join('; ', @notes) . ')' : '';
+print "read: $c->{files} files, $c->{entries} entries; skipped: $c->{unreadable} unreadable files, "
+    . "$c->{malformed} malformed lines, $c->{cwd_excluded} cwd-excluded entries, "
+    . "$c->{unknown_stems} unknown checkpoint stems; mtime pre-filter $prefilter\n";
+exit 0;
+
+sub hours { defined $_[0] ? sprintf('%.1f', $_[0] / 3600) : '-' }

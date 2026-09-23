@@ -171,7 +171,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "22aacba44c7fac4a1deda593aace7edd79c37edbbc4d39502464fcb971265d04"
+      "sha256" : "3ea281786dcf2e29130d00cdb492c2ec4be4e9773ac3593561b8f2990d2df1dd"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -190,6 +190,10 @@
     }
   },
   "lib" : {
+    "CWF::ActiveHours" : {
+      "path" : ".cwf/lib/CWF/ActiveHours.pm",
+      "sha256" : "f05c98a253330d79af34c070f2b32a699bdb85c56ad0d461328107a939369b4e"
+    },
     "CWF::ArtefactHelpers" : {
       "path" : ".cwf/lib/CWF/ArtefactHelpers.pm",
       "permissions" : "0400",
@@ -249,7 +253,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "d968deb83d80c9c2b42aacc1bbbc99feff899b61b0fafb6d0b4e3a4813265a56"
+      "sha256" : "1990ef9676f10516079f6db379824bd1c95364a9735d5ecfe2c413bc7dc0569f"
     },
     "CWF::TemplateCopier::Core" : {
       "path" : ".cwf/lib/CWF/TemplateCopier/Core.pm",
@@ -428,6 +432,11 @@
       "path" : ".cwf/scripts/command-helpers/cwf-record-reviewers",
       "permissions" : "0500",
       "sha256" : "16ff34412fb870e420cddafef713dd4126b9ca3cc9fdd5386ce71d1cbf3c9a64"
+    },
+    "cwf-active-hours" : {
+      "path" : ".cwf/scripts/command-helpers/cwf-active-hours",
+      "permissions" : "0500",
+      "sha256" : "cba5534bd4759a8cd78464487b3d7260b53a2f8922e37efd736183573fcc9804"
     },
     "review-report-preserve" : {
       "path" : ".cwf/scripts/command-helpers/review-report-preserve",
