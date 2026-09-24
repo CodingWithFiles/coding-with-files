@@ -20,7 +20,7 @@ allowed-tools:
 
 **This step**: Complete d-implementation-plan.md with files to modify, implementation steps, and validation criteria.
 **Not this step**: Writing code (that's f-implementation-exec), testing, or deployment.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=d-implementation-plan --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=d-implementation-plan --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -48,7 +48,7 @@ allowed-tools:
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `d-implementation-plan.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Move to testing planning → `/cwf-testing-plan <task-path>`
+- **Primary**: Move to testing planning → `/cwf-testing-plan <task-num>`
 - **Alt**: Return to design if implementation reveals gaps
 - **Alt**: Create subtasks if too complex
 

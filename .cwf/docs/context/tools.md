@@ -5,32 +5,38 @@ This document describes the context tools used by workflow commands to provide t
 ## Command Arguments
 
 All workflow commands accept a single argument:
-- `<task-path>`: Task identifier (e.g., "1", "1.1", "1/1.1/1.1.1")
+- `<task-num>`: the task's dotted number (e.g., "1", "1.1", "1.1.1"); see
+  [task-num](../glossary.md#task-num). It is screened by the preamble's
+  [Task-num Validation](../skills/workflow-preamble.md#task-num-validation) before any
+  helper is called.
+
+The helpers below accept more than a skill does: any [task-id](../glossary.md#task-id),
+including a full or last-element [task-path](../glossary.md#task-path).
 
 ## Context Tools
 
-### hierarchy-resolver
-**Purpose**: Resolve task paths to full directory paths with metadata
+### context-manager hierarchy
+**Purpose**: Resolve a task-id to its task directory, with metadata
 
-**Usage**: `.cwf/scripts/command-helpers/hierarchy-resolver <task-path>`
+**Usage**: `.cwf/scripts/command-helpers/context-manager hierarchy <task-num> [--format=json]`
 
 **Returns**:
 - Full directory path to task
 - Task number, type, and slug
-- Template format version (1.0 or 2.0)
-- Parent path (if subtask)
+- Template format version (1.0, 2.0 or 2.1)
+- Parent task-num (if subtask; `parent_num` in JSON)
 - Task depth in hierarchy
 
 **Exit codes**:
 - 0: Success
-- 1: Invalid path format
-- 2: Task not found
+- 1: Invalid or conflicting identifier
+- 2: Task not found, or not uniquely resolvable
 - 3: Missing required argument
 
-### context-inheritance
+### context-manager inheritance
 **Purpose**: Extract parent task context with headers, line ranges, and status markers
 
-**Usage**: `.cwf/scripts/command-helpers/context-inheritance <task-path>`
+**Usage**: `.cwf/scripts/command-helpers/context-manager inheritance <task-num> [--format=json]`
 
 **Returns**:
 - Structural map of all parent tasks
@@ -40,30 +46,26 @@ All workflow commands accept a single argument:
   - Read tool parameters (offset, limit)
 - Token-efficient (~50-100 tokens per parent vs 500-1000 for full files)
 
-**Exit codes**:
-- 0: Success
-- 1: Invalid path
-- 2: Task not found
-- 3: No parent tasks (top-level task)
+**Exit codes** — three outcomes, and a caller must keep them apart:
+- 0: Success — the map is on stdout
+- 3: No parent tasks (top-level task) — proceed without parent context
+- 1 or 2: Failure (missing, invalid or unresolvable identifier; no task tree) — stop and
+  report the message. Never treat a failure as "top-level".
 
 **Value**: Enables progressive disclosure - LLM sees document structure and decides what to read in detail
 
 ## Context Section Usage in Commands
 
-Workflow commands should include this context section:
-
-```markdown
-## Context
-- Task resolution: !`.cwf/scripts/command-helpers/hierarchy-resolver $ARGUMENTS 2>/dev/null || echo "Task path required"`
-- Parent context: !`.cwf/scripts/command-helpers/context-inheritance $ARGUMENTS 2>/dev/null || echo "No parent context (top-level task or invalid path)"`
-```
-
-This provides automatic task resolution and parent context loading for every workflow command invocation.
+Workflow commands load context as model-run steps, **after** the task-num screen: see
+[Workflow Preamble](../skills/workflow-preamble.md) Steps 1–2. There is deliberately no
+`!`-prefixed pre-execution template here. A `!` command runs before any screen can
+apply, so it would hand raw arguments to a shell, and its `2>/dev/null || echo` fallback
+reported every failure as "no parent context".
 
 ## Progressive Disclosure Pattern
 
-1. **Step 1**: hierarchy-resolver provides task location and metadata
-2. **Step 2**: context-inheritance provides structural map of parent context
+1. **Step 1**: `context-manager hierarchy` provides task location and metadata
+2. **Step 2**: `context-manager inheritance` provides structural map of parent context
 3. **Step 3**: LLM reviews structural map and decides what parent sections are relevant
 4. **Step 4**: LLM uses Read tool with offset/limit parameters to read only necessary parent sections
 

@@ -56,9 +56,8 @@ ok(defined $cfg && exists $cfg->{'project-name'},
     'documented `project-name` key is present');
 ok(defined $cfg && exists $cfg->{'task-tracking'},
     'documented `task-tracking` key is present');
-like($cfg->{'source-management'}{'branch-naming-convention'} // '',
-    qr/\{description-slug\}/,
-    'branch-naming-convention uses the {description-slug} placeholder');
+ok(defined $cfg && !exists $cfg->{'source-management'},
+    'retired `source-management` block is absent (Task 282)');
 
 # TC-6 (Task 221): the security-review exclude default ships seeded. The template
 # must carry `security.review.max-lines-exclude-paths` as a non-empty array so new

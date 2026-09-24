@@ -113,8 +113,6 @@ sub supported_types {
 # holds no second pattern of its own, so every name it considers is one this
 # sub admitted. One looser reader remains — template_phase_entries below,
 # which derives names without testing that the entry is a symlink at all.
-# (template-copier-v2.0 keeps its own pattern deliberately: it serves the v2.0
-# format, which this definition does not describe.)
 #
 # Returns empty rather than undef: the primary caller feeds it through map,
 # where an explicit `return undef` would inject a spurious element that the

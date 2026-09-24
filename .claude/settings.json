@@ -111,7 +111,6 @@
       "Bash(.cwf/scripts/command-helpers/task-context-inference:*)",
       "Bash(.cwf/scripts/command-helpers/task-stack:*)",
       "Bash(.cwf/scripts/command-helpers/task-workflow:*)",
-      "Bash(.cwf/scripts/command-helpers/template-copier-v2.0:*)",
       "Bash(.cwf/scripts/command-helpers/template-copier-v2.1:*)",
       "Bash(.cwf/scripts/command-helpers/workflow-manager:*)",
       "Bash(.cwf/scripts/command-helpers/best-practice-resolve:*)",

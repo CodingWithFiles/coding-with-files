@@ -11,15 +11,12 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
-BEGIN { use_ok('CWF::Validate::Config', qw(validate validate_config_hash)) }
+BEGIN { use_ok('CWF::Validate::Config', qw(validate validate_config_hash obsolete_keys)) }
 
 # Base valid config — used as a starting point for the new schema-extension tests
 sub base_cfg {
     return {
         'supported-task-types' => ['feature', 'bugfix', 'hotfix', 'chore', 'discovery'],
-        'source-management' => {
-            'branch-naming-convention' => '{task-type}/{task-id}-{description-slug}',
-        },
     };
 }
 
@@ -28,44 +25,38 @@ sub base_cfg {
 #==============================================================================
 
 subtest 'validate_config_hash() - valid config returns no violations' => sub {
-    plan tests => 1;
+    plan tests => 2;
 
-    my $config = {
-        'supported-task-types' => ['feature', 'bugfix', 'hotfix', 'chore', 'discovery'],
-        'source-management' => {
-            'branch-naming-convention' => '{task-type}/{task-id}-{description-slug}',
-        },
-    };
-    my @v = validate_config_hash($config, '/fake/cwf-project.json');
+    my @v = validate_config_hash(base_cfg(), '/fake/cwf-project.json');
     is(scalar @v, 0, 'valid config → no violations');
+    is(scalar(obsolete_keys()), 0, 'nothing reported obsolete');
 };
 
 subtest 'validate_config_hash() - missing supported-task-types' => sub {
     plan tests => 2;
 
-    my $config = { 'source-management' => { 'branch-naming-convention' => 'x' } };
+    my $config = {};
     my @v = validate_config_hash($config, '/fake/cwf-project.json');
     ok(@v > 0, 'returns violation');
     ok((grep { $_->{field} eq 'supported-task-types' } @v), 'violation on supported-task-types');
 };
 
-subtest 'validate_config_hash() - missing source-management' => sub {
-    plan tests => 1;
+subtest 'validate_config_hash() - retired source-management is reported, not a violation (Task 282)' => sub {
+    plan tests => 6;
 
-    my $config = { 'supported-task-types' => ['feature', 'bugfix', 'hotfix', 'chore', 'discovery'] };
+    my $sentinel = 'SENTINEL-value-{task-id}';
+    my $config = { %{ base_cfg() },
+                   'source-management' => { 'branch-naming-convention' => $sentinel } };
     my @v = validate_config_hash($config, '/fake/cwf-project.json');
-    ok((grep { $_->{field} eq 'source-management' } @v), 'violation on source-management');
-};
+    is(scalar @v, 0, 'a present block is not a violation');
+    my @o = obsolete_keys();
+    is(scalar @o, 1, 'one obsolete key reported');
+    is($o[0]{key},  'source-management',       'names the key path');
+    is($o[0]{file}, '/fake/cwf-project.json',  'names the file');
+    unlike(join(' ', map { values %$_ } @o), qr/SENTINEL/, 'the configured value is never kept');
 
-subtest 'validate_config_hash() - empty branch-naming-convention' => sub {
-    plan tests => 1;
-
-    my $config = {
-        'supported-task-types' => ['feature', 'bugfix', 'hotfix', 'chore', 'discovery'],
-        'source-management' => { 'branch-naming-convention' => '' },
-    };
-    my @v = validate_config_hash($config, '/fake/cwf-project.json');
-    ok((grep { $_->{field} =~ /branch-naming/ } @v), 'violation on branch-naming-convention');
+    validate_config_hash(base_cfg(), '/fake/cwf-project.json');
+    is(scalar(obsolete_keys()), 0, 'the report resets on each call');
 };
 
 subtest 'validate_config_hash() - violation has required keys' => sub {
@@ -86,7 +77,6 @@ subtest 'validate_config_hash() - non-array supported-task-types' => sub {
 
     my $config = {
         'supported-task-types' => 'feature',
-        'source-management' => { 'branch-naming-convention' => 'x' },
     };
     my @v = validate_config_hash($config, '/fake/cwf-project.json');
     ok((grep { $_->{field} eq 'supported-task-types' } @v), 'scalar value triggers violation');
@@ -111,7 +101,7 @@ subtest 'validate() - valid config file returns no violations' => sub {
     require File::Path;
     File::Path::make_path("$tmp/implementation-guide");
     open my $fh, '>', "$tmp/implementation-guide/cwf-project.json" or die $!;
-    print $fh '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"],"source-management":{"branch-naming-convention":"x"}}';
+    print $fh '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}';
     close $fh;
 
     my @v = validate($tmp);
@@ -123,7 +113,6 @@ subtest 'validate_config_hash() - unknown task type is a violation' => sub {
 
     my $config = {
         'supported-task-types' => ['feature', 'bugfix', 'hotfix', 'chore', 'discovery', 'docs'],
-        'source-management' => { 'branch-naming-convention' => 'x' },
     };
     my @v = validate_config_hash($config, '/fake/cwf-project.json');
     ok(@v > 0, 'returns violation');
@@ -135,7 +124,6 @@ subtest 'validate_config_hash() - missing canonical type is a violation' => sub 
 
     my $config = {
         'supported-task-types' => ['feature', 'bugfix', 'hotfix', 'chore'],
-        'source-management' => { 'branch-naming-convention' => 'x' },
     };
     my @v = validate_config_hash($config, '/fake/cwf-project.json');
     ok(@v > 0, 'returns violation');

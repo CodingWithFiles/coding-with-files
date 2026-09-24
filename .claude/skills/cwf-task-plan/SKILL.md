@@ -13,7 +13,7 @@ allowed-tools:
 
 **This step**: Complete a-task-plan.md with goals, success criteria, milestones, risks, and decomposition check.
 **Not this step**: Requirements gathering, design, implementation, testing, or deployment.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=a-task-plan --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=a-task-plan --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -39,7 +39,7 @@ allowed-tools:
 **Step 8**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `a-task-plan.md`
 
 **Step 9 (Next Steps)**:
-- **Primary**: Move to requirements → `/cwf-requirements-plan <task-path>`
+- **Primary**: Move to requirements → `/cwf-requirements-plan <task-num>`
 - **Alt**: Create subtasks if decomposition triggered → `/cwf-new-subtask`
 - **Alt**: Request clarification if planning reveals missing context
 - **Alt**: Recommend spike if risks too high

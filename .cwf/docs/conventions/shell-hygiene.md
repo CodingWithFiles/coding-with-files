@@ -57,6 +57,12 @@ that already cover the rest rather than restating them.
     If a command has no way to trim routine output without also hiding warnings,
     keep it verbose — and never reach for a pipe or redirect to do what the flag
     would not.
+- **Single-quote free text.** A value a model composes into a command line from
+  prose — a task description, a commit message — goes in single quotes, with each
+  `'` in it written as `'\''`. Inside double quotes the shell still runs `$(…)`,
+  backticks and `$VAR`, and a `"` ends the string, all before the script sees it.
+  The escaping is still the model's to get right, so prefer a flag that reads the
+  value from a file where the script has one.
 - **NUL-separate git path output.** When a `git` subcommand emits paths for
   downstream parsing, pass `-z` and split on `\0` — filenames may contain
   spaces or newlines. (The full maintainer rationale lives outside the shipped

@@ -21,7 +21,7 @@ allowed-tools:
 
 **This step**: Now you write code. Execute the implementation steps from d-implementation-plan.md and document actual results in f-implementation-exec.md.
 **Not this step**: Planning what to implement (that's d-implementation-plan), testing (that's e-testing-plan + g-testing-exec), or deployment.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=f-implementation-exec --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=f-implementation-exec --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -32,7 +32,7 @@ allowed-tools:
 
 ## Workflow
 
-**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-path=<task-path> --phase=f`. Non-zero exit: STOP and report its message verbatim.
+**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-num=<task-num> --phase=f`. Non-zero exit: STOP and report its message verbatim.
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4 (argument parsing, task resolution, parent context, LLM decision).
 
@@ -202,7 +202,7 @@ Do NOT block on `findings` from either reviewer. Surface them; the user decides 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `f-implementation-exec.md` (and any changed files)
 
 **Step 10 (Next Steps)**:
-- **Primary**: Move to testing → `/cwf-testing-exec <task-path>`
+- **Primary**: Move to testing → `/cwf-testing-exec <task-num>`
 - **Alt**: Document blockers, update status to "Blocked"
 - **Alt**: Return to `/cwf-implementation-plan` to revise plan
 - **Alt**: Return to `/cwf-design-plan` if execution reveals design issues

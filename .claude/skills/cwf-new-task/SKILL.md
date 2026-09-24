@@ -92,8 +92,9 @@ checkout in either failure path.
 
 ### 2. Generate Slug and Directory Path
 - Slug: pass `--description` raw to the script; the script slugifies (lowercase, spaces to hyphens, remove special chars) and rejects overlong descriptions (>50 chars) with `[CWF] ERROR:`. Do not pre-truncate.
-- Top-level: `implementation-guide/<num>-<type>-<slug>/`
-- Subtask: nested inside parent directory (e.g. task 48.1 → `implementation-guide/48-feature-parent/48.1-bugfix-slug/`)
+- The script builds the directory; do not compose it yourself:
+  - Top-level: `implementation-guide/<num>-<type>-<slug>/`
+  - Subtask: nested inside parent directory (e.g. task 48.1 → `implementation-guide/48-feature-parent/48.1-bugfix-slug/`)
 
 ### 3. Copy Template Files
 
@@ -104,18 +105,29 @@ branching off another task's branch is allowed but the user owns that decision.
 
 ```bash
 .cwf/scripts/command-helpers/task-workflow create \
-  --task-type="{type}" --destination="{task-dir}" \
-  --task-num="{num}" --description="{description}"
+  --task-type='{type}' --task-num='{num}' --description='{description}'
 ```
+**Single quotes, always**, writing each `'` in the description as `'\''` — see "Single-quote free text" under
+[Prompt-free, portable command idioms](../../../.cwf/docs/conventions/shell-hygiene.md#prompt-free-portable-command-idioms).
+
 Creates directory automatically, copies templates, substitutes variables (including
 `{{baselineCommit}}` in `a-task-plan.md`, resolved to current HEAD by the helper),
-sets permissions. To pin a specific non-HEAD baseline, pass
+sets permissions, and prints the task's branch on a `Branch:` line. Do not pass
+`--destination`: the script refuses one whose last element is not the
+`<num>-<type>-<slug>` it builds. To pin a specific non-HEAD baseline, pass
 `--baseline-commit=<40-char-sha>` explicitly.
+
+**If the command exits non-zero, or prints no `Branch:` line, STOP**: report its
+stderr and do not create a branch. A refused argument writes nothing, but a failure
+while copying (exit 3) can leave a partial task directory: name it in your report,
+so the owner can remove it.
 
 ### 4. Create Git Branch
 ```bash
-git checkout -b "<type>/<num>-<slug>"
+git checkout -b '<branch>'
 ```
+`<branch>` is the value of the `Branch:` line Step 3 printed — do not compose it
+yourself.
 
 ### 5. Provision the Scratch Directory
 Create this task's per-project scratch parent and leaf so one-off scripts and

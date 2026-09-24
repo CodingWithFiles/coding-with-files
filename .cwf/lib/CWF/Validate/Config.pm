@@ -20,9 +20,23 @@ use JSON::PP;
 use CWF::WorkflowFiles::V21 qw(supported_types);
 use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
 
-our @EXPORT_OK = qw(validate validate_config_hash);
+our @EXPORT_OK = qw(validate validate_config_hash obsolete_keys);
 
 my $CONFIG_PATH = 'implementation-guide/cwf-project.json';
+
+# Top-level keys CwF no longer reads. source-management held only
+# branch-naming-convention, which filled the Branch text field; the branch now
+# has one fixed-shape producer (CWF::TaskPath::format_branch), Task 282.
+my @RETIRED_KEYS = ('source-management');
+
+# Retired keys seen by the last validate_config_hash() call. REPORTED, NEVER
+# BLOCKING, on the CWF::Validate::Workflow::off_set_files model: an adopter's
+# config that still carries a block is not damaged, it is just ignored, and a
+# violation would turn every existing install red on upgrade.
+#
+# Each entry is { file => <path>, key => <key path> } — the value is never kept.
+my @OBSOLETE;
+sub obsolete_keys { return @OBSOLETE }
 
 # validate($git_root) - discover and validate cwf-project.json
 # Returns: list of violation hashrefs
@@ -30,6 +44,10 @@ sub validate {
     my ($git_root) = @_;
 
     my $file = "$git_root/$CONFIG_PATH";
+
+    # Reset here too, so an early return below never reports a previous call's
+    # obsolete keys.
+    @OBSOLETE = ();
 
     # Pre-init state: no config file yet — not an error
     return () unless -f $file;
@@ -55,6 +73,7 @@ sub validate {
 sub validate_config_hash {
     my ($config, $file) = @_;
     my @violations;
+    @OBSOLETE = ();
 
     # Check supported-task-types: must exist, be an arrayref, and match canonical list
     if (!exists $config->{'supported-task-types'}) {
@@ -96,36 +115,10 @@ sub validate_config_hash {
         ) if @missing;
     }
 
-    # Check source-management: must exist and be a hashref
-    if (!exists $config->{'source-management'}) {
-        push @violations, _violation(
-            $file,
-            'source-management',
-            '(missing)',
-            'object with branch-naming-convention key',
-            'Add "source-management": {"branch-naming-convention": "{task-type}/{task-id}-{description-slug}"} to ' . $file,
-        );
-    } elsif (ref $config->{'source-management'} ne 'HASH') {
-        push @violations, _violation(
-            $file,
-            'source-management',
-            ref($config->{'source-management'}) || 'scalar',
-            'object (JSON object)',
-            'Change source-management to a JSON object containing branch-naming-convention',
-        );
-    } else {
-        # Check branch-naming-convention inside source-management
-        my $bnc = $config->{'source-management'}{'branch-naming-convention'};
-        if (!defined $bnc || $bnc eq '') {
-            push @violations, _violation(
-                $file,
-                'source-management.branch-naming-convention',
-                defined $bnc ? '(empty string)' : '(missing)',
-                'non-empty branch name pattern string (e.g. "{task-type}/{task-id}-{description-slug}")',
-                'Set source-management.branch-naming-convention to a pattern like "{task-type}/{task-id}-{description-slug}" in ' . $file,
-            );
-        }
-    }
+    # Retired keys are reported, not violations (see obsolete_keys). Only the
+    # key path is recorded, never its value.
+    push @OBSOLETE, { file => $file, key => $_ }
+        for grep { exists $config->{$_} } @RETIRED_KEYS;
 
     push @violations, _validate_versioning_block($config, $file);
     push @violations, _validate_wf_step_config_block($config, $file);

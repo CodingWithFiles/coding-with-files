@@ -10,11 +10,10 @@
 # tempdir, so the convention and the b-template can both be mutated. The helper
 # resolves both from find_git_root(), so the synthetic repo controls both sides.
 #
-# These tests do NOT live in t/templatecopier.t: that file exercises
-# CWF::TemplateCopier::Core, a hash-recorded module no production script uses.
-# template-copier-v2.1 carries its own discover_templates/substitute_variables/
-# copy_templates and does not `use` the module, so tests written there would
-# exercise code the splice does not live in.
+# They drive the live copier, template-copier-v2.1, which carries its own
+# discover_templates/substitute_variables/copy_templates: that is where the
+# splice lives. (The dead CWF::TemplateCopier::Core copy and its test were
+# removed in Task 282.)
 #
 use strict;
 use warnings;
@@ -115,7 +114,8 @@ sub run_helper {
 sub create_task {
     my ($repo, %opt) = @_;
     my $type = $opt{type} // 'feature';
-    my $dest = "$repo/out-$type";
+    # Element-shaped (Task 282): the copier refuses any other basename.
+    my $dest = "$repo/999-$type-standing-requirements-fixture";
     my ($out, $err, $rc) = run_helper(
         $repo,
         "--task-type=$type",

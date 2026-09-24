@@ -15,7 +15,7 @@ refused.
 
 Parse user arguments:
 
-- `<task-path>` (required): hierarchical task number (e.g. `136`, `48.1`)
+- `<task-num>` (required): hierarchical task number (e.g. `136`, `48.1`)
 - `--force` (optional): permit deletion when the task branch carries
   non-checkpoint commits. **Does NOT override** the most-recent, leaf,
   already-merged, atomic-refusal, or topmost-stack checks.
@@ -23,7 +23,7 @@ Parse user arguments:
 Then call the helper via the Bash tool and display the output verbatim:
 
 ```bash
-.cwf/scripts/command-helpers/task-workflow delete <task-path> [--force]
+.cwf/scripts/command-helpers/task-workflow delete <task-num> [--force]
 ```
 
 ## Refusal cases (all enforced by the helper)
@@ -31,7 +31,7 @@ Then call the helper via the Bash tool and display the output verbatim:
 The helper refuses (exit 1) and prints `[CWF] ERROR: <reason>` on STDERR for
 any of:
 
-- **invalid task path**
+- **invalid or unresolvable task-id**
 - **task not found**
 - **not most-recent** — a higher-numbered sibling exists; deletion would leave
   a renumbering gap

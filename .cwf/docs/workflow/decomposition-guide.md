@@ -64,7 +64,7 @@ Avoid decomposition when:
 
 ## Creating Subtasks
 
-Use `/cwf-new-subtask <parent-path> <num> <type> "description"`:
+Use `/cwf-new-subtask <parent-num> <num> <type> "description"`:
 ```bash
 # Create subtask 1.1 under parent task 1
 /cwf-new-subtask 1 1.1 chore "Database schema setup"

@@ -149,7 +149,7 @@ subtest 'TC-7: merge-base cannot answer (unborn HEAD) -> undef' => sub {
 #==============================================================================
 
 subtest 'TC-8 (AC4): JSON validity via a real parser + additive field' => sub {
-    plan tests => 11;
+    plan tests => 13;
     my $repo = build_repo() or BAIL_OUT('repo build failed');
     git($repo, 'branch', 'feature/1-parent');
     git($repo, 'commit', '--allow-empty', '-q', '-m', 'c1'); # ancestor -> true
@@ -163,9 +163,12 @@ subtest 'TC-8 (AC4): JSON validity via a real parser + additive field' => sub {
        'new field is a JSON boolean (not a string)');
     ok($obj->{parent_branch_is_ancestor}, 'true for ancestor case');
 
-    for my $f (qw(full_path format task_num task_type task_slug parent_path depth)) {
+    for my $f (qw(full_path format task_num task_type task_slug parent_num depth)) {
         ok(exists $obj->{$f}, "pre-existing field '$f' still present");
     }
+    # Task 282 renamed parent_path (which always held a task-num) to parent_num.
+    is($obj->{parent_num}, '1', 'parent_num holds the parent task-num');
+    ok(!exists $obj->{parent_path}, 'the old parent_path key is not emitted');
 };
 
 subtest 'TC-9: markdown line present for parented task, absent for top-level' => sub {

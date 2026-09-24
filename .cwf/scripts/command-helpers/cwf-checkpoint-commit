@@ -17,11 +17,11 @@ use CWF::Common qw(find_git_root resolve_head_sha);
 my $PROG = 'cwf-checkpoint-commit';
 
 unless (@ARGV == 3) {
-    warn "Usage: $PROG <task-path> <phase-letter> <why-message>\n";
+    warn "Usage: $PROG <task-id> <phase-letter> <why-message>\n";
     exit 1;
 }
 
-my ($task_path, $letter, $why) = @ARGV;
+my ($task_id, $letter, $why) = @ARGV;
 
 # \A and \z, not ^ and $: `$` also matches before a trailing newline, so /^[a-j]$/
 # would accept "f\n" from @ARGV, and phase_is_gated would then report it ungated —
@@ -31,10 +31,10 @@ unless ($letter =~ /\A[a-j]\z/) {
     exit 1;
 }
 
-# Resolve the task from any accepted identifier form (task-num, slug, branch, or
-# dir name). The reason is input-free; the resolver's \A…\z + /aa anchoring
+# Resolve the task from any task-id (task-num, slug, branch, or task-path; see
+# .cwf/docs/glossary.md). The reason is input-free; the resolver's \A…\z + /aa anchoring
 # closes the trailing-newline / Unicode-digit hole the old inline regex guarded.
-my ($task, $terr) = resolve_arg(undef, undef, $task_path);
+my ($task, $terr) = resolve_arg(undef, undef, $task_id);
 unless ($task) {
     warn "$PROG: $terr\n";
     exit 1;

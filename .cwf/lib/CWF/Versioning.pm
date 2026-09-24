@@ -183,7 +183,7 @@ sub base_path_checked {
 # e.g. "3.2", "3.2.1"). Top-level numbers ("163") are false. The version
 # helpers use this to skip version actions for subtasks, which merge to a
 # parent branch and release nothing. See versioning-standard.md.
-# Input contract: a task id (already numeric/dotted), not arbitrary user
+# Input contract: a task-num (already numeric/dotted), not arbitrary user
 # text — the anchored pattern classifies shape, it does not sanitise input.
 sub is_subtask_num {
     my ($n) = @_;

@@ -21,7 +21,7 @@ allowed-tools:
 
 **This step**: Complete j-retrospective.md with learnings, metrics analysis, and process improvements.
 **Not this step**: Implementation, testing, or deployment (those are complete). This is reflection only.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=j-retrospective --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=j-retrospective --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -34,7 +34,7 @@ allowed-tools:
 
 **Pre-Step**: Verify git branch. Read `.cwf/docs/skills/retrospective-extras.md#verify-git-branch-before-step-1` — must be on task branch before proceeding.
 
-**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-path=<task-path> --phase=j`. Non-zero exit: STOP and report its message verbatim.
+**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-num=<task-num> --phase=j`. Non-zero exit: STOP and report its message verbatim.
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4. Also read all task workflow files for retrospective context.
 

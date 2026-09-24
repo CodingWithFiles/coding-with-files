@@ -2,7 +2,7 @@
 #
 # migrate-v2.1-file-order - Migrate v2.1 tasks to corrected file order
 #
-# Usage: migrate-v2.1-file-order <task-path>
+# Usage: migrate-v2.1-file-order <task-num>
 #
 # Renames workflow files in existing v2.1 tasks:
 #   e-implementation-exec.md → f-implementation-exec.md
@@ -17,17 +17,17 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(find_git_root);
-use CWF::TaskPath qw(resolve_num list_md_files);
+use CWF::TaskPath qw(resolve_num list_md_files validate);
 use CWF::WorkflowFiles ();
 
 # Validate arguments
-unless (@ARGV == 1 && $ARGV[0] =~ /^\d+(\.\d+)*$/) {
-    die "Usage: $0 <task-path>\n" .
+unless (@ARGV == 1 && validate($ARGV[0])) {
+    die "Usage: $0 <task-num>\n" .
         "Example: $0 25\n" .
-        "Task path must be hierarchical number format (digits and dots only)\n";
+        "Task-num must be hierarchical number format (digits and dots only)\n";
 }
 
-my $task_path = $ARGV[0];
+my $task_num = $ARGV[0];
 
 # Find git root (worktree-safe: main tree, not a linked worktree)
 my $git_root = find_git_root();
@@ -51,18 +51,18 @@ die "ERROR: Not in a git repository\n" unless $git_root && -d $git_root;
 #
 # So there is no subprocess, no output format to parse, and no shell — which is
 # a smaller answer than quoting one.
-my $task = resolve_num($task_path, "$git_root/implementation-guide");
+my $task = resolve_num($task_num, "$git_root/implementation-guide");
 unless ($task) {
-    print STDERR "ERROR: Task $task_path not found under $git_root/implementation-guide\n";
+    print STDERR "ERROR: Task $task_num not found under $git_root/implementation-guide\n";
     exit 1;
 }
 
 my $task_dir = $task->{full_path};
 unless ($task_dir && -d $task_dir) {
-    die "ERROR: Could not determine task directory for $task_path\n";
+    die "ERROR: Could not determine task directory for $task_num\n";
 }
 
-print "Migrating task $task_path in $task_dir\n";
+print "Migrating task $task_num in $task_dir\n";
 
 # Check if task is v2.1 format
 my $is_v21 = 0;
@@ -80,9 +80,9 @@ my $is_v21 = 0;
 # the user. ENOENT is already unreachable behind the -d $task_dir check above.
 my @workflow_files;
 eval { @workflow_files = list_md_files($task_dir); 1 }
-    # Names $task_path (validated digits-and-dots at :24), NOT $task_dir, which
+    # Names $task_num (validated digits-and-dots at :24), NOT $task_dir, which
     # is built from a readdir basename and would reach the terminal unfiltered.
-    or die "ERROR: Cannot read the directory for task $task_path\n";
+    or die "ERROR: Cannot read the directory for task $task_num\n";
 
 for my $file (@workflow_files) {
     my $v = CWF::WorkflowFiles::template_version($file);
@@ -96,15 +96,15 @@ for my $file (@workflow_files) {
 $is_v21 = 1 if -f "$task_dir/e-implementation-exec.md";
 
 unless ($is_v21) {
-    print "Task $task_path is not v2.1 format - skipping migration\n";
+    print "Task $task_num is not v2.1 format - skipping migration\n";
     exit 0;
 }
 
-print "Task $task_path is v2.1 format - proceeding with migration\n";
+print "Task $task_num is v2.1 format - proceeding with migration\n";
 
 # Check if already migrated
 if (-f "$task_dir/f-implementation-exec.md" && -f "$task_dir/e-testing-plan.md") {
-    print "Task $task_path already migrated - files have correct names\n";
+    print "Task $task_num already migrated - files have correct names\n";
     exit 0;
 }
 
@@ -121,7 +121,7 @@ push @missing, "e-implementation-exec.md" unless -f $old_e;
 push @missing, "f-testing-plan.md" unless -f $old_f;
 
 if (@missing) {
-    print "WARNING: Missing files for task $task_path: " . join(", ", @missing) . "\n";
+    print "WARNING: Missing files for task $task_num: " . join(", ", @missing) . "\n";
     print "Partial migration may have occurred. Please check task directory.\n";
     exit 1;
 }
@@ -141,7 +141,7 @@ my @occupied = grep { -e $_->[1] }
                  [ 'f-implementation-exec.md', $new_f ],
                  [ 'temp-migration-f.md',      $temp  ] );
 if (@occupied) {
-    print "ERROR: Task $task_path is partly migrated - "
+    print "ERROR: Task $task_num is partly migrated - "
         . join(", ", map { $_->[0] } @occupied)
         . " already exist(s) while both source files are still present.\n";
     print "Refusing to rename over them. Resolve the directory by hand.\n";
@@ -158,7 +158,7 @@ rename($old_f, $new_e) or die "ERROR: Failed to rename $old_f → $new_e: $!\n";
 print "  Renaming temp-migration-f.md → f-implementation-exec.md\n";
 rename($temp, $new_f) or die "ERROR: Failed to rename $temp → $new_f: $!\n";
 
-print "Migration complete for task $task_path\n";
+print "Migration complete for task $task_num\n";
 print "  e-implementation-exec.md → f-implementation-exec.md\n";
 print "  f-testing-plan.md → e-testing-plan.md\n";
 

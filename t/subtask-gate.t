@@ -574,7 +574,7 @@ subtest 'CLI exit codes' => sub {
         is($rc_missing, 1, 'a missing --phase exits 1');
     };
 
-    subtest 'TC-19: a malformed task path is exit 1, and never reaches a shell' => sub {
+    subtest 'TC-19: a malformed task-id is exit 1, and never reaches a shell' => sub {
         # Shell metacharacters and path traversal are rejected at the screen
         # (exit 1, "invalid identifier") before enumeration. A bare slug like
         # "abc" is now a VALID identifier SHAPE that simply matches nothing —
@@ -596,7 +596,7 @@ subtest 'CLI exit codes' => sub {
         }
     };
 
-    subtest 'TC-24: a Unicode digit is not a task path (regression: \d without /a)' => sub {
+    subtest 'TC-24: a Unicode digit is not a task-num (regression: \d without /a)' => sub {
         # Without /a, \d matches Unicode digits, so this reaches resolve() and
         # reports "task not found" (2) rather than "invalid argument" (1).
         my ($rc) = run_gate("--task-path=\x{0662}\x{0662}\x{0665}", '--phase=f');

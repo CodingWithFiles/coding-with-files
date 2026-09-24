@@ -51,9 +51,6 @@
     },
     "version-tracking" : "v0.2.1"
   },
-  "source-management" : {
-    "branch-naming-convention" : "{task-type}/{task-id}-{description-slug}"
-  },
   "supported-task-types" : [
     "feature",
     "bugfix",
@@ -72,7 +69,7 @@
     "system" : "github-issues"
   },
   "versioning" : {
-    "last_released" : "v1.1.281",
+    "last_released" : "v1.1.282",
     "major_minor" : "v1.1"
   },
   "wf_step_config" : {

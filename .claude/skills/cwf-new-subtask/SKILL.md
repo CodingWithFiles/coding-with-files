@@ -20,13 +20,13 @@ allowed-tools:
 **First**: Run `.cwf/scripts/command-helpers/context-manager location` using the Bash tool to confirm git root.
 
 **Mandatory context** (run these before proceeding):
-- Run `.cwf/scripts/command-helpers/context-manager hierarchy <parent-path>` using the Bash tool to resolve parent task directory and verify it exists.
-- Run `.cwf/scripts/command-helpers/context-manager inheritance <parent-path>` using the Bash tool to load parent context (structural map for scope constraints).
+- Run `.cwf/scripts/command-helpers/context-manager hierarchy <parent-num>` using the Bash tool to resolve parent task directory and verify it exists.
+- Run `.cwf/scripts/command-helpers/context-manager inheritance <parent-num>` using the Bash tool to load parent context (structural map for scope constraints). Exit 0 is the map and exit 3 means the parent is itself top-level; any other exit is a failure — stop and report it.
 
 ## Workflow
 
-**Parse arguments**: `<parent-path> <num> [<type>] "description"`
-- parent-path: Parent task number (e.g., "1", "1.1")
+**Parse arguments**: `<parent-num> <num> [<type>] "description"`
+- parent-num: Parent task-num (e.g., "1", "1.1")
 - num: Subtask number (e.g., "1.1", "1.1.1")
 - type: feature|bugfix|hotfix|chore|discovery (optional — see Type Inference)
 - description: Brief subtask description
@@ -67,31 +67,44 @@ rerun with explicit `<type>`. No directory creation, no branch
 checkout in either failure path.
 
 ### 1. Resolve Parent Directory
-- Use `context-manager hierarchy <parent-path>` output to find parent
+- Use `context-manager hierarchy <parent-num>` output to find parent
 - Verify parent exists, extract metadata
 
 ### 2. Load Parent Context
-- Use `context-manager inheritance <parent-path>` output for structural map
+- Use `context-manager inheritance <parent-num>` output for structural map
 - Review parent goals, requirements, design to inform subtask
 
 ### 3. Validate and Create Subtask
 - Verify `num` follows hierarchical pattern from parent
 - Check subtask doesn't already exist
 - Slug: pass `--description` raw to the script (same handling as `/cwf-new-task` — script slugifies and rejects descriptions whose slug exceeds 50 chars with `[CWF] ERROR:`)
-- Subtask directory is nested inside parent (e.g. task 48.1 → `implementation-guide/48-feature-parent/48.1-bugfix-slug/`)
+- Subtask directory is nested inside parent (e.g. task 48.1 → `implementation-guide/48-feature-parent/48.1-bugfix-slug/`); the script builds it
 - Verify you are on the intended base branch before running — the recorded
   **Baseline Commit** is resolved by `task-workflow create` to whatever `HEAD`
   is at invocation time. To pin a specific non-HEAD baseline, pass
   `--baseline-commit=<40-char-sha>` explicitly; otherwise omit the flag.
-- Copy templates via `task-workflow create` with `--destination` pointing inside parent dir
-- Set `{{parentTask}}` to parent task number
+- Copy templates — **do not pass `--destination`**; the script builds the directory
+  (subtask nesting included) from the task-num, type and slug, and refuses a
+  hand-built one that disagrees:
+  ```bash
+  .cwf/scripts/command-helpers/task-workflow create \
+    --task-type='{type}' --task-num='{num}' --description='{description}'
+  ```
+  **Single quotes, always**, writing each `'` in the description as `'\''` — see "Single-quote free text" under
+  [Prompt-free, portable command idioms](../../../.cwf/docs/conventions/shell-hygiene.md#prompt-free-portable-command-idioms).
+- The script sets `{{parentTask}}` to the parent task number, and prints the task's
+  branch on a `Branch:` line
+- **If the command exits non-zero, or prints no `Branch:` line, STOP**: report its
+  stderr and do not create a branch. A refused argument writes nothing — a missing
+  parent included — but a failure while copying (exit 3) can leave a partial task
+  directory: name it in your report, so the owner can remove it.
 
 ### 4. Create Git Branch
 ```bash
-git checkout -b "<type>/<num>-<slug>"
+git checkout -b '<branch>'
 ```
-`<num>` is the subtask's full decimal (e.g. `48.1`); reuse the slug from the directory Step 3
-created — do not re-derive it. Branches off the current parent-branch `HEAD`, so the parent
+`<branch>` is the value of the `Branch:` line Step 3 printed — do not compose it
+yourself. Branches off the current parent-branch `HEAD`, so the parent
 branch is an ancestor of the subtask branch — the precondition the retrospective's ff-merge
 back into the parent relies on.
 

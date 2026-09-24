@@ -1,9 +1,10 @@
 package CWF::TaskPath;
 #
-# CWF::TaskPath - Task path operations for hierarchical task management
+# CWF::TaskPath - Identify tasks: parse, format and resolve task-nums, task-paths
+# and task-ids (terms as defined in .cwf/docs/glossary.md).
 #
-# Consolidates path normalization, validation, and resolution logic
-# that was previously duplicated in hierarchy-resolver.sh and context-inheritance
+# The module name is narrower than its subject: it also handles task-nums and the
+# other task-id forms, not only task-paths.
 #
 
 use strict;
@@ -22,7 +23,7 @@ our @EXPORT_OK = qw(
     normalize validate find_base_dir get_parent get_depth
     list_task_dirs list_md_files
     resolve_num resolve_branch resolve_path resolve
-    resolve_any resolve_arg enumerate_tasks
+    resolve_any resolve_arg resolve_num_first reason_class parse_id_args enumerate_tasks
     format_dirname parse_dirname task_type_of format_branch parse_branch
     task_exists branch_exists parent_branch_ancestry
     find_parent find_children find_siblings find_ancestors find_descendants
@@ -55,12 +56,12 @@ sub find_base_dir {
     return undef;
 }
 
-# Normalize task path: extract final component from slash-separated path
+# Reduce a slash-separated identifier to its last component.
 # e.g., "1/1.1/1.1.1" -> "1.1.1"
-# e.g., "1.1.1" -> "1.1.1" (already normalized)
+# e.g., "1.1.1" -> "1.1.1" (already reduced)
 #
-# Args: $path - task path with slashes or dots
-# Returns: normalized path (final component)
+# Args: $path - an identifier, possibly slash-separated
+# Returns: its last component
 #
 sub normalize {
     my ($path) = @_;
@@ -72,8 +73,7 @@ sub normalize {
     return $path;
 }
 
-# Validate task path format
-# Must be numbers separated by dots: 1, 1.1, 1.1.1, etc.
+# Validate a task-num: numbers separated by dots, e.g. 1, 1.1, 1.1.1.
 #
 # This is the strict format check for CREATION inputs and for any surface that
 # accepts a raw, externally-supplied number. Anchored \A…\z (not ^…$) so a
@@ -81,7 +81,7 @@ sub normalize {
 # (a Unicode digit must not validate). To resolve an EXISTING task from any of
 # the flexible identifier forms, use resolve_any/resolve_arg instead.
 #
-# Args: $path - task path to validate
+# Args: $path - candidate task-num
 # Returns: 1 if valid, 0 if invalid
 #
 sub validate {
@@ -240,7 +240,7 @@ sub list_md_files {
 #
 # Args: $num - task number (e.g., "1.1", "33")
 #       $base_dir - base directory (optional, defaults to find_base_dir())
-# Returns: hashref with keys: full_path, num, type, slug, format, parent_path, depth
+# Returns: hashref with keys: full_path, num, type, slug, format, parent_num, depth
 #          or undef if not found
 #
 sub resolve_num {
@@ -303,9 +303,9 @@ sub resolve_num {
     # enumerates first — and that the three captures are `.`-bounded, so `$num`,
     # `$type` and `$slug` are newline-free even when the name is not. The full
     # path can carry one, which is why every diagnostic below goes through
-    # _diag_path. Narrowing both anchors here and in parse_dirname is a real
-    # improvement and is on the backlog; it is a behaviour change for existing
-    # trees, so it is not made in passing.
+    # _diag_path. parse_dirname is now \A…\z (Task 282); narrowing this one too
+    # is on the backlog — it is a behaviour change for existing trees, so it is
+    # not made in passing.
     unless ($dir_name =~ /^([0-9.]+)-([a-z]+)-(.+)$/) {
         return undef;
     }
@@ -317,16 +317,16 @@ sub resolve_num {
 
     # Calculate depth and parent
     my $depth = get_depth($task_num);
-    my $parent_path = get_parent($task_num);
+    my $parent_num = get_parent($task_num);
 
     return {
-        full_path   => $full_path,
-        num         => $task_num,
-        type        => $type,
-        slug        => $slug,
-        format      => $format,
-        parent_path => $parent_path,
-        depth       => $depth,
+        full_path  => $full_path,
+        num        => $task_num,
+        type       => $type,
+        slug       => $slug,
+        format     => $format,
+        parent_num => $parent_num,
+        depth      => $depth,
     };
 }
 
@@ -432,18 +432,22 @@ sub enumerate_tasks {
     return @tasks;
 }
 
-# Resolve ANY of the four flexible identifier forms to an existing task by
+# Resolve a task-id — ANY of the four identifier forms — to an existing task by
 # EQUALITY against enumerated tasks — the input is never parsed into
 # num/type/slug and never reaches a shell, a path, or git. Forms accepted:
 #   task-num          e.g. "1", "1.1"
 #   slug              e.g. "alpha"
 #   branch-segment    e.g. "1-alpha"          (the `num-slug` git-branch tail)
-#   dir-basename      e.g. "1-feature-alpha"  (the on-disk directory name)
-# plus a full branch (`feature/1-alpha`) or a filesystem path to the task dir,
-# both reduced to their trailing component first.
+#   dir-basename      e.g. "1-feature-alpha"  (a leaf task-path: one element)
+# plus a full branch (`feature/1-alpha`) or a filesystem path / full task-path
+# (`1-feature-alpha/1.1-chore-gamma`), both reduced to their trailing component
+# first.
 #
 # Matching is exact (`eq`) — no prefix, regex, or case-fold — so a wrong slug
 # ("1-feature-WRONG") or a near-miss ("11" for task 1) simply fails to match.
+#
+# A full task-path's ANCESTOR elements are checked too (_ancestry_ok): naming a
+# chain the tree does not have is a no-match, not a silent resolve on the leaf.
 #
 # Args: $input     - the raw identifier (any form above)
 #       $base_dir  - base directory (optional; for tests/hermetic fixtures)
@@ -451,7 +455,7 @@ sub enumerate_tasks {
 #   (\%task, undef)  on a unique exact match — the enumerated hashref itself
 #   (undef, $reason) otherwise, where $reason is a safe, INPUT-FREE string:
 #     "invalid identifier" | "cannot enumerate tasks (not in a CWF repo?)" |
-#     "no task matches identifier (expected a task-num, slug, branch, or dir name)" |
+#     "no task matches identifier (expected a task-num, slug, branch, or task-path)" |
 #     "ambiguous identifier; candidates: <nums>"
 #
 sub resolve_any {
@@ -505,22 +509,38 @@ sub resolve_any {
         }
     }
 
+    my $no_match = 'no task matches identifier (expected a task-num, slug, branch, or task-path)';
     my @distinct = values %hit;
     if (@distinct == 1) {
+        my $m = $distinct[0];
         # Return the FULL resolve_num record, not the enumerate_tasks one. Top-level
         # entries are pushed with only num/type/slug/full_path, while descendants come
-        # back from find_descendants → resolve already carrying format/depth/parent_path.
+        # back from find_descendants → resolve already carrying format/depth/parent_num.
         # Callers cannot see which kind they were handed, so consumers interpolating
         # those keys emitted undef for top-level tasks only — "Format: v" and an
         # unquoted "depth": in context-manager.d/hierarchy's JSON, which is invalid JSON.
         # Enriching the single match costs one detect_format, where enriching every
         # enumerated entry would cost one per task on every enumeration.
-        my $full = resolve_num($distinct[0]{num}, $base_dir);
-        return ($full || $distinct[0], undef);
+        #
+        # The directory-specific keys come from the MATCHED record, not from
+        # resolve_num's: when two directories share a task-num (a slug or
+        # dir-basename can still single one out), resolve_num picks the first by
+        # name, which may be the other one.
+        my $full = resolve_num($m->{num}, $base_dir);
+        # resolve_num can also refuse a directory parse_dirname accepted (its
+        # type charset is narrower), so the record is completed either way:
+        # consumers read format/depth/parent_num unconditionally.
+        my %rec = $full ? %$full : %$m;
+        @rec{qw(full_path type slug)} = @{$m}{qw(full_path type slug)};
+        $rec{format} = detect_format($m->{full_path})
+            if !$full || $full->{full_path} ne $m->{full_path};
+        $rec{depth}      //= get_depth($m->{num});
+        $rec{parent_num} //= get_parent($m->{num}) unless $full;
+        return (undef, $no_match) unless _ancestry_ok($input, \%rec);
+        return (\%rec, undef);
     }
     if (@distinct == 0) {
-        return (undef,
-            'no task matches identifier (expected a task-num, slug, branch, or dir name)');
+        return (undef, $no_match);
     }
 
     # Ambiguous: name the candidate nums (safe — enumerated, never raw input).
@@ -529,6 +549,78 @@ sub resolve_any {
                grep { !$seen{$_}++ }
                map  { $_->{num} } @distinct;
     return (undef, 'ambiguous identifier; candidates: ' . join(', ', @nums));
+}
+
+# Check the ancestor elements a full task-path names against the resolved task.
+#
+# The run of components immediately before the leaf that parse as task-path
+# elements must each `eq` the on-disk dirname of the matching ancestor, counting
+# back from the leaf. A component that is not an element (`implementation-guide`,
+# an absolute prefix, the legacy numeric `1/1.1`) ends the run, so only what the
+# input actually names as a chain is checked. Empty and `.` components are dropped
+# so `a//b` and `a/./b` check the same as `a/b`; `..` never gets here.
+#
+# Ancestors come from walking dirname() of the matched full_path, not from
+# find_ancestors: that would be another enumeration, and it resolves by task-num,
+# so it could hand back a same-num sibling rather than this task's real parent.
+#
+# Args: $input - the raw identifier; $rec - the resolved record
+# Returns: 1 when every named ancestor matches, 0 otherwise
+#
+sub _ancestry_ok {
+    my ($input, $rec) = @_;
+    my @comps = grep { length $_ && $_ ne '.' } split m{/}, $input;
+    pop @comps;                                   # the leaf, already matched
+    my $dir       = $rec->{full_path};
+    my $ancestors = get_depth($rec->{num}) - 1;
+    while (@comps) {
+        my $comp = pop @comps;
+        # List assignment: in scalar context parse_dirname yields only the slug,
+        # and a slug of "0" is false.
+        last unless my @el = parse_dirname($comp);
+        return 0 if $ancestors-- <= 0;            # more elements than ancestors
+        $dir = dirname($dir);
+        return 0 unless basename($dir) eq $comp;
+    }
+    return 1;
+}
+
+# Classify a resolve_any/resolve_arg reason by its leading word — the
+# REASON-TOKEN CONTRACT below, in one place rather than a regex per caller.
+#
+# Args: $reason - a reason string from resolve_any or resolve_arg
+# Returns: 'missing' | 'invalid' | 'conflicting' | 'unresolved'
+#
+sub reason_class {
+    my ($reason) = @_;
+    return $1 if defined $reason && $reason =~ /\A(missing|invalid|conflicting)\b/;
+    return 'unresolved';
+}
+
+# resolve_arg, with each source resolved number-first: a bare task-num goes by
+# number (resolve_num: the first directory with that number, one directory walk),
+# every other form through resolve_any. Same sources, same "supplied" rule and
+# same must-agree check as resolve_arg — only the per-source resolver differs.
+#
+# Two reasons to prefer it. A number two directories share is not an error to a
+# task LISTING, whose task-num filter shows every directory with it, so the
+# status backends and the version router call this to agree on where a shared
+# number goes. And a bare task-num avoids resolve_any's whole-tree enumeration —
+# measured ~0.6 s on a 280-task tree — which context-inheritance pays in every
+# phase. A slug, branch or task-path must still name exactly one task.
+#
+# Args, Returns: as resolve_arg
+#
+sub resolve_num_first {
+    my ($num_cand, $path_cand, $positional, $base_dir) = @_;
+    return _coalesce(sub {
+        my ($src) = @_;
+        if (validate($src)) {
+            my $t = resolve_num($src, $base_dir);
+            return ($t, undef) if $t;
+        }
+        return resolve_any($src, $base_dir);
+    }, $num_cand, $path_cand, $positional);
 }
 
 # Coalesce the CLI identifier sources a helper may supply — a --task-num value,
@@ -544,45 +636,82 @@ sub resolve_any {
 #       $base_dir   - base directory (optional; for tests)
 # Returns (LIST CONTEXT ONLY): (\%task, undef) | (undef, $reason)
 #
-# REASON-TOKEN CONTRACT: several callers choose their exit code by matching the
-# leading word of $reason — "missing" (missing identifier) and "conflicting"
-# (sources disagree) are arg errors; "invalid" (malformed) is a format error;
-# anything else (no-match / ambiguous / cannot-enumerate) is a resolution miss.
-# Keep those leading words stable, or update the callers that key off them
-# (workflow-manager.d/{gate,control}, context-manager.d/hierarchy).
+# REASON-TOKEN CONTRACT: callers choose their exit code from the leading word of
+# $reason, read through reason_class() — "missing" (missing identifier) and
+# "conflicting" (sources disagree) are arg errors; "invalid" (malformed) is a
+# format error; anything else (no-match / ambiguous / cannot-enumerate) is
+# 'unresolved', a resolution miss. Keep those leading words stable: reason_class
+# is the one reader.
 #
 sub resolve_arg {
     my ($num_cand, $path_cand, $positional, $base_dir) = @_;
+    return _coalesce(sub { resolve_any($_[0], $base_dir) }, $num_cand, $path_cand, $positional);
+}
 
-    my @supplied = grep { defined $_ && length $_ } ($num_cand, $path_cand, $positional);
+# The argv parse shared by the task-id helpers that take one identifier and an
+# output format (context-manager hierarchy, the context-inheritance backends):
+# --task-num= and --task-path= each carry a task-id, the first word not starting
+# with '-' is the positional one, and --format= selects markdown or json. Other
+# options are ignored, as these helpers always have, but a --format value that
+# is neither is refused: silently printing markdown for a mistyped json would
+# hand a JSON consumer the wrong document with exit 0.
+#
+# Args: @argv
+# Returns (LIST CONTEXT ONLY): (\%args, undef) | (undef, $reason), where %args
+#   has format, num_cand, path_cand, positional; $reason starts "invalid"
+#
+sub parse_id_args {
+    my %args = (format => 'markdown');
+    for my $arg (@_) {
+        if    ($arg =~ /\A--format=(.*)\z/s)    { $args{format}    = $1 }
+        elsif ($arg =~ /\A--task-num=(.*)\z/s)  { $args{num_cand}  = $1 }
+        elsif ($arg =~ /\A--task-path=(.*)\z/s) { $args{path_cand} = $1 }
+        elsif ($arg =~ /\A-/)                   { }
+        elsif (!defined $args{positional})      { $args{positional} = $arg }
+    }
+    return (undef, 'invalid --format value (expected markdown or json)')
+        unless $args{format} eq 'markdown' || $args{format} eq 'json';
+    return (\%args, undef);
+}
+
+# The shared body of resolve_arg and resolve_num_first: the "supplied" rule and
+# the must-agree check, with the per-source resolver passed in.
+sub _coalesce {
+    my ($resolve, @cands) = @_;
+
+    my @supplied = grep { defined $_ && length $_ } @cands;
     return (undef, 'missing task identifier') unless @supplied;
 
     my $resolved;
     for my $src (@supplied) {
-        my ($t, $err) = resolve_any($src, $base_dir);
+        my ($t, $err) = $resolve->($src);
         return (undef, $err) unless $t;
+        # Compared by directory, not task-num: where two directories share a
+        # number, a task-path naming one and a bare num resolving to the other
+        # do not agree.
         if (!defined $resolved) {
             $resolved = $t;
-        } elsif ($t->{num} ne $resolved->{num}) {
-            return (undef,
-                "conflicting task identifiers (resolved to $resolved->{num} and $t->{num})");
+        } elsif ($t->{full_path} ne $resolved->{full_path}) {
+            return (undef, $t->{num} eq $resolved->{num}
+                ? "conflicting task identifiers (two directories share task-num $t->{num})"
+                : "conflicting task identifiers (resolved to $resolved->{num} and $t->{num})");
         }
     }
 
     return ($resolved, undef);
 }
 
-# Get parent task path
+# Get the parent's task-num
 # e.g., "1.1.1" -> "1.1", "1.1" -> "1", "1" -> undef
 #
-# Args: $path - task path
-# Returns: parent path or undef if top-level
+# Args: $num - task-num
+# Returns: parent task-num or undef if top-level
 #
 sub get_parent {
-    my ($path) = @_;
-    $path = normalize($path);
+    my ($num) = @_;
+    $num = normalize($num);
 
-    if ($path =~ /^(.+)\.[0-9]+$/) {
+    if ($num =~ /^(.+)\.[0-9]+$/) {
         return $1;
     }
 
@@ -592,14 +721,14 @@ sub get_parent {
 # Get task depth (nesting level)
 # e.g., "1" -> 1, "1.1" -> 2, "1.1.1" -> 3
 #
-# Args: $path - task path
+# Args: $num - task-num
 # Returns: depth as integer
 #
 sub get_depth {
-    my ($path) = @_;
-    $path = normalize($path);
+    my ($num) = @_;
+    $num = normalize($num);
 
-    my @parts = split(/\./, $path);
+    my @parts = split(/\./, $num);
     return scalar(@parts);
 }
 
@@ -671,8 +800,12 @@ sub format_dirname {
     return "$num-$type-$slug";
 }
 
-# Parse directory name into components
+# Parse a task-path element (a directory name) into components
 # e.g., "32-feature-task-tracking" -> (32, "feature", "task-tracking")
+#
+# The returned slug is NOT validated — it is whatever follows the second hyphen.
+# A caller that uses the slug as a value (not just to classify the element) must
+# check it itself.
 #
 # Args: $dirname - directory name string
 # Returns: list ($num, $type, $slug) or empty list if invalid
@@ -681,9 +814,10 @@ sub parse_dirname {
     my ($dirname) = @_;
     return () unless defined $dirname;
 
-    # ^…$ (not \A…\z) is safe by invariant: callers pass an on-disk basename,
-    # never raw external input (resolve_any screens + enumerates first).
-    if ($dirname =~ /^(\d+(?:\.\d+)*)-(\w+)-(.+)$/) {
+    # \A…\z and /aa, so this is safe on raw input too (resolve_any's ancestry
+    # check feeds it caller-supplied components): no trailing newline slips
+    # past `$`, and only ASCII digits and word characters match.
+    if ($dirname =~ /\A(\d+(?:\.\d+)*)-(\w+)-(.+)\z/aa) {
         return ($1, $2, $3);
     }
 
@@ -965,12 +1099,12 @@ sub branch_exists {
 # steers a reader away for a reason that no longer holds, or reads as licence for
 # the spelling that was just banned.
 #
-# Args: $task_path - task path (e.g. "1.1")
+# Args: $task_num - task-num (e.g. "1.1")
 # Returns: 1, 0, or undef
 sub parent_branch_ancestry {
-    my ($task_path) = @_;
+    my ($task_num) = @_;
 
-    my $parent = get_parent($task_path);
+    my $parent = get_parent($task_num);
     return undef unless defined $parent;
 
     my $p = resolve($parent);

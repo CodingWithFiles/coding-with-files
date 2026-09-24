@@ -29,25 +29,27 @@ a reused gap, since the number becomes a release-tag and branch-name component.
 /cwf-new-task "Migrate Bash helpers to Perl"       # number and type both resolved
 ```
 
-### `/cwf-new-subtask <parent-path> <num> [<type>] "description"`
+### `/cwf-new-subtask <parent-num> <num> [<type>] "description"`
 Create a nested subtask inside an existing task, inheriting parent context via
 structural maps. The subtask directory nests under the parent (e.g. task `1.1` →
 `implementation-guide/1-feature-parent/1.1-bugfix-slug/`).
 
-### `/cwf-delete-task <task-path> [--force]`
+### `/cwf-delete-task <task-num> [--force]`
 Delete the most-recently-created task (the reverse of `/cwf-new-task`). Refuses to
 delete a task that is not the most recent, has already been merged, or has subtasks.
 
-### `/cwf-status [task-path]`
+### `/cwf-status [task-num] [--workflow] [--limit=N] [...]`
 Show progress across the implementation-guide hierarchy, aggregating per-phase status
-into completion percentages. With a path, scopes to that task and its subtasks.
+into completion percentages. With a task-num, scopes to that task and its subtasks.
+Arguments are screened: at most one task-num, and flags only from a fixed allowlist
+(see the skill).
 
 ### `/cwf-current-task`
 Manage the current-task stack (`.cwf/task-stack`) for context tracking — push, pop,
 list, or clear. Stack operations use file locking; do not edit `.cwf/task-stack`
 directly.
 
-### `/cwf-extract <task-path> <section-name>`
+### `/cwf-extract <task-num> <section-name>`
 Extract a named section (e.g. `"Goal"`, `"Success Criteria"`, `"Actual Results"`) from a
 task's workflow files without loading the whole document.
 
@@ -58,16 +60,16 @@ phases come first, then their execution counterparts.
 
 | Command | Phase file | Purpose |
 |---------|-----------|---------|
-| `/cwf-task-plan <task-path>` | `a-task-plan.md` | Goals, success criteria, milestones, risks, decomposition |
-| `/cwf-requirements-plan <task-path>` | `b-requirements-plan.md` | Functional/non-functional requirements, acceptance criteria |
-| `/cwf-design-plan <task-path>` | `c-design-plan.md` | Architecture, components, interfaces |
-| `/cwf-implementation-plan <task-path>` | `d-implementation-plan.md` | Files to change, steps, validation criteria |
-| `/cwf-implementation-exec <task-path>` | `f-implementation-exec.md` | Write the code; record actual results |
-| `/cwf-testing-plan <task-path>` | `e-testing-plan.md` | Test strategy, test cases |
-| `/cwf-testing-exec <task-path>` | `g-testing-exec.md` | Run the verifications, record results |
-| `/cwf-rollout <task-path>` | `h-rollout.md` | Deployment, monitoring, rollback plan |
-| `/cwf-maintenance <task-path>` | `i-maintenance.md` | Ongoing support and optimisation |
-| `/cwf-retrospective <task-path>` | `j-retrospective.md` | Variance tracking, lessons learned |
+| `/cwf-task-plan <task-num>` | `a-task-plan.md` | Goals, success criteria, milestones, risks, decomposition |
+| `/cwf-requirements-plan <task-num>` | `b-requirements-plan.md` | Functional/non-functional requirements, acceptance criteria |
+| `/cwf-design-plan <task-num>` | `c-design-plan.md` | Architecture, components, interfaces |
+| `/cwf-implementation-plan <task-num>` | `d-implementation-plan.md` | Files to change, steps, validation criteria |
+| `/cwf-implementation-exec <task-num>` | `f-implementation-exec.md` | Write the code; record actual results |
+| `/cwf-testing-plan <task-num>` | `e-testing-plan.md` | Test strategy, test cases |
+| `/cwf-testing-exec <task-num>` | `g-testing-exec.md` | Run the verifications, record results |
+| `/cwf-rollout <task-num>` | `h-rollout.md` | Deployment, monitoring, rollback plan |
+| `/cwf-maintenance <task-num>` | `i-maintenance.md` | Ongoing support and optimisation |
+| `/cwf-retrospective <task-num>` | `j-retrospective.md` | Variance tracking, lessons learned |
 
 Invoke a phase skill with the task number, e.g. `/cwf-task-plan 1` or
 `/cwf-implementation-exec 1.1`.

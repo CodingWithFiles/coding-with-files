@@ -42,12 +42,14 @@ sub desc_of_length {
     return 'a' x $n;
 }
 
-# Set up parse_parameters args for a given description, with a destination
-# already supplied so construct_destination is *not* called (we want to test
-# the validation in isolation, not exercise config loading).
+# Set up parse_parameters args for a given description. parse_parameters does
+# not look at the destination (settle_destination, run later from main, checks
+# and builds it), so any value serves; an element-shaped one keeps the args a
+# complete, valid invocation.
 sub args_for {
     my ($description, %extra) = @_;
-    my $dest = $extra{destination} // '/tmp/template-copier-slug-validation-test-noop';
+    my $dest = $extra{destination}
+        // '/tmp/template-copier-slug-validation-test-noop/999-feature-' . generate_slug($description);
     return (
         "--task-type=feature",
         "--task-num=999",

@@ -84,6 +84,32 @@ subtest 'detect_version() - an explicit task still routes by its own format' => 
     is($new, 'v2.1', 'and a v2.1 task routes to v2.1');
 };
 
+# Task 282 TC-7: any task-id routes by its task's format; only v2.0/v2.1 are
+# routable, everything else takes the default.
+subtest 'detect_version() - routes any task-id; only v2.0/v2.1 are routable' => sub {
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/2-feature-old/2.1-bugfix-oldchild", "$ig/1-chore-parent/1.1-bugfix-child",
+              "$ig/5-chore-legacy");
+    write_stub("$ig/2-feature-old/$_") for qw(a-plan.md d-implementation.md);
+    write_stub("$ig/2-feature-old/2.1-bugfix-oldchild/a-plan.md");
+    write_stub("$ig/1-chore-parent/$_") for qw(a-task-plan.md f-implementation-exec.md);
+    write_stub("$ig/1-chore-parent/1.1-bugfix-child/f-implementation-exec.md");
+    write_stub("$ig/5-chore-legacy/plan.md");
+    my @cases = (
+        [ '2-feature-old',    'v2.0' ],
+        [ '2.1',              'v2.0' ],
+        [ '2-feature-old/2.1-bugfix-oldchild', 'v2.0' ],
+        [ '1.1-bugfix-child', 'v2.1' ],
+        [ '--workflow',       'v2.1' ],
+        [ '5',                'v2.1', 'v1.0 is not routable' ],
+        [ '99',               'v2.1' ],
+        [ '',                 'v2.1' ],
+    );
+    plan tests => scalar @cases;
+    is(detect_version($_->[0], $ig), $_->[1], "'$_->[0]' -> $_->[1]" . ($_->[2] ? " ($_->[2])" : ''))
+        for @cases;
+};
+
 #==============================================================================
 # What the default actually buys, end to end (Task 265)
 #

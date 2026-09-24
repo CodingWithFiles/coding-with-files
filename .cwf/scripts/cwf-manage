@@ -744,6 +744,13 @@ sub cmd_validate {
               . "outside its task type's phase set (reported, not a violation): $detail");
     }
 
+    # Retired config keys: reported, never blocking (Task 282), for the same
+    # reason. The key path and file only — never the configured value.
+    for my $r (CWF::Validate::Config::obsolete_keys()) {
+        log_msg("validate: CONFIG - $r->{file} sets '$r->{key}', which CwF no longer "
+              . "reads (reported, not a violation); remove the block");
+    }
+
     # Restrictive drift: reported, never blocking. A file BELOW its recorded
     # ceiling satisfies the model — that is what a ceiling means — so this
     # cannot be a violation without inverting it. But a script that has silently

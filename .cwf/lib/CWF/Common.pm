@@ -1481,7 +1481,7 @@ CWF::Common - Common utilities for CWF command helpers
     use CWF::Common qw(check_perl5opt format_error);
 
     check_perl5opt();  # Warns if PERL5OPT not configured
-    die format_error("validation", "Invalid task path", "script <task-path>");
+    die format_error("validation", "Invalid task-num", "script <task-num>");
 
 =head1 DESCRIPTION
 
@@ -1513,7 +1513,7 @@ Args:
 Returns: Formatted error string ready to print or die with
 
 Example:
-  die format_error("validation", "Invalid task path: 999", "context-manager hierarchy <task-path>");
+  die format_error("validation", "Invalid task-num", "context-manager hierarchy <task-num>");
 
 =head2 parse_run_marker($text)
 

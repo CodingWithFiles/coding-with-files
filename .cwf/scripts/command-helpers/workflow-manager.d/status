@@ -2,7 +2,11 @@
 #
 # status-aggregator - Entry point for status aggregation (trampolines to version-specific script)
 #
-# Usage: status-aggregator [task-path] [--workflow] [--no-workflow] [--limit=N] [--sort=modified] [--format=json]
+# Usage: workflow-manager status [<task-id>] [--workflow] [--no-workflow] [--limit=N] [--sort=modified] [--format=json]
+#
+# <task-id> is any accepted identifier (task-num, slug, branch, or task-path;
+# see .cwf/docs/glossary.md). CWF::Options takes values only as --opt=value, so
+# the first argument not starting with '-' is the task-id.
 #
 
 use strict;
@@ -14,5 +18,6 @@ use CWF::Common qw(check_perl5opt);
 use CWF::VersionRouter qw(detect_version route_to_version);
 
 check_perl5opt();
-my $version = detect_version($ARGV[0] || '');
+my ($id) = grep { !/\A-/ } @ARGV;
+my $version = detect_version($id // '');
 route_to_version("status-aggregator", $version, @ARGV);

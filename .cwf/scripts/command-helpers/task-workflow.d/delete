@@ -5,7 +5,11 @@
 # Refuses non-most-recent, already-merged, non-leaf, or tasks whose branch
 # carries non-checkpoint work (unless --force).
 #
-# Usage: delete <task-path> [--force]
+# Usage: delete <task-id> [--force]
+#
+# The task may be named by any task-id (task-num, slug, branch, or task-path; see
+# .cwf/docs/glossary.md), positionally or as --task-num= / --task-path=, which are
+# synonyms.
 #
 # Exit codes:
 #   0 — deleted successfully
@@ -35,7 +39,7 @@ sub die_err     { warn "[CWF] ERROR: $_[0]\n";   exit 1 }
 sub die_partial { warn "[CWF] WARNING: $_[0]\n"; exit 2 }
 
 sub usage {
-    warn "Usage: task-workflow delete <task-path> [--force]\n";
+    warn "Usage: task-workflow delete <task-id> [--force]\n";
     warn "  --force overrides the unmerged-work check only (not FR3/4/5/7/8).\n";
     exit 1;
 }

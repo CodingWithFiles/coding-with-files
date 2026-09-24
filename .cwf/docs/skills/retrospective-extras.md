@@ -17,7 +17,7 @@ Before proceeding, verify you're on the correct task branch:
 Before documenting retrospective:
 
 1. Confirm no subtask is still open:
-   `.cwf/scripts/command-helpers/workflow-manager gate --task-path={task_num} --phase=j`.
+   `.cwf/scripts/command-helpers/workflow-manager gate --task-num={task_num} --phase=j`.
    Non-zero exit: STOP and report its message verbatim. A subtask blocks its parent
    until it is Finished, Skipped, or Cancelled.
 2. Ensure all wf step files reflect reality — every step must be in a terminal status
@@ -82,7 +82,7 @@ by a green commit (the Step-6 sweep runs *before* this and cannot backstop it; t
 `stop-stale-status-detector` hook is the remaining backstop).
 
 ```bash
-.cwf/scripts/command-helpers/workflow-manager gate --task-path={N} --phase=j \
+.cwf/scripts/command-helpers/workflow-manager gate --task-num={N} --phase=j \
   && .cwf/scripts/command-helpers/cwf-set-status \
        implementation-guide/{task-dir}/j-retrospective.md Finished \
   && git add implementation-guide/{task-dir}/ \
@@ -181,16 +181,17 @@ Confirm all checkpoint commits preserved on checkpoints branch.
 
 Derive the merge target from the current task's position in the hierarchy:
 
-1. Run `.cwf/scripts/command-helpers/context-manager hierarchy <task-path> --format=json`. Read `parent_path` and (for the current task's branch name) `task_type`, `task_num`, `task_slug`. The current task branch is `<task_type>/<task_num>-<task_slug>`.
-2. If `parent_path` is empty, the task is top-level. Target is `main`. Suggest:
+1. Run `.cwf/scripts/command-helpers/context-manager hierarchy <task-num> --format=json`. Read `parent_num` and `branch`, the current task branch (built by `CWF::TaskPath::format_branch`; do not compose it).
+2. If `parent_num` is empty, the task is top-level. Target is `main`. Suggest:
    ```bash
    sleep 1 && git checkout main && git merge --ff-only <current-task-branch>
    ```
-3. If `parent_path` is non-empty, the task is a subtask. Run `.cwf/scripts/command-helpers/context-manager hierarchy <parent_path> --format=json`; read the parent's `task_type`, `task_num`, `task_slug`. Parent branch is `<type>/<num>-<slug>`. Suggest:
+3. If `parent_num` is non-empty, the task is a subtask. Run `.cwf/scripts/command-helpers/context-manager hierarchy <parent_num> --format=json`; read the parent's `branch`. Suggest:
    ```bash
    sleep 1 && git checkout <parent-branch> && git merge --ff-only <current-task-branch>
    ```
-4. If the step-3 helper call exits non-zero, print the helper's stderr and the raw `parent_path` value; do **not** emit a `git checkout` line. The user investigates (renamed/missing parent directory) before retrying.
+4. If the step-3 helper call exits non-zero, print the helper's stderr and the raw `parent_num` value; do **not** emit a `git checkout` line. The user investigates (renamed/missing parent directory) before retrying.
+5. If either `branch` is empty, do **not** emit a `git checkout` line. The helper leaves `branch` empty when the directory's slug is not one the copier would have made, so a name that arrived by clone or by hand cannot steer the suggested command. Report that the task directory name needs checking.
 
 The `sleep 1 && git` prefix is required because Claude Code spawns a background `git` process that briefly holds `.git/index.lock`; the prefix lets users paste the suggestion directly into Claude Code's Bash tool without the lock race. Scope: Bash-tool git calls and user-facing suggested git ff merge commands only.
 

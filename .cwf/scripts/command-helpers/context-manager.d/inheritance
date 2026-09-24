@@ -2,7 +2,12 @@
 #
 # context-inheritance - Entry point for context inheritance (trampolines to version-specific script)
 #
-# Usage: context-inheritance <task-path> [--format=json]
+# Usage: context-manager inheritance <task-id> [--format=json]
+#
+# <task-id> is any accepted identifier (task-num, slug, branch, or task-path;
+# see .cwf/docs/glossary.md), positionally or as --task-num= / --task-path=.
+# Options take values only as --opt=value, so the first argument not starting
+# with '-' is the task-id.
 #
 
 use strict;
@@ -14,5 +19,7 @@ use CWF::Common qw(check_perl5opt);
 use CWF::VersionRouter qw(detect_version route_to_version);
 
 check_perl5opt();
-my $version = detect_version($ARGV[0] || '');
+# Routing only: the backend does the real parse and the must-agree check.
+my ($id) = (grep({ !/\A-/ } @ARGV), map { /\A--task-(?:num|path)=(.*)\z/s ? $1 : () } @ARGV);
+my $version = detect_version($id // '');
 route_to_version("context-inheritance", $version, @ARGV);

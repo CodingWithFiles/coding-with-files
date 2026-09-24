@@ -13,7 +13,7 @@ allowed-tools:
 
 **This step**: Complete h-rollout.md with deployment plan, rollback procedures, and rollout results.
 **Not this step**: Implementation, testing (already done), or long-term maintenance (that's i-maintenance.md).
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=h-rollout --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=h-rollout --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -24,7 +24,7 @@ allowed-tools:
 
 ## Workflow
 
-**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-path=<task-path> --phase=h`. Non-zero exit: STOP and report its message verbatim.
+**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-num=<task-num> --phase=h`. Non-zero exit: STOP and report its message verbatim.
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4 (argument parsing, task resolution, parent context, LLM decision).
 
@@ -39,7 +39,7 @@ allowed-tools:
 **Step 7**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `h-rollout.md`
 
 **Step 8 (Next Steps)**:
-- **Primary**: Move to maintenance → `/cwf-maintenance <task-path>`
+- **Primary**: Move to maintenance → `/cwf-maintenance <task-num>`
 - **Alt**: Execute rollback if issues detected
 - **Alt**: Extend monitoring if uncertainty remains
 
