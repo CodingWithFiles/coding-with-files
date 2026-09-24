@@ -20,8 +20,8 @@ allowed-tools:
 
 ## Workflow
 
-**Parse arguments**: `<task-path> <section-name>`
-- task-path: Task number (e.g., "1", "1.1") OR full file path (backward compatible)
+**Parse arguments**: `<task-num> <section-name>`
+- task-num: Task number (e.g., "1", "1.1") OR full file path (backward compatible)
 - section-name: Section to extract (case-insensitive)
 
 **Examples**:
@@ -30,7 +30,7 @@ allowed-tools:
 
 ### 1. Determine Input Type
 - Contains "/" or ends with ".md": treat as file path (backward compatible)
-- Otherwise: resolve via `context-manager hierarchy <task-path>`
+- Otherwise: resolve via `context-manager hierarchy <task-num>`
 
 ### 2. Map Section to File
 - "goal"/"plan" -> a-task-plan.md / a-plan.md / plan.md

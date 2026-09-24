@@ -2,7 +2,7 @@
 #
 # create - Create task workflow files (ALWAYS v2.1 format)
 #
-# Usage: create --task-type=TYPE --destination=PATH --task-num=NUM --description=DESC [--format=json]
+# Usage: create --task-type=TYPE --task-num=NUM --description=DESC [--destination=PATH] [--format=json]
 #
 
 use strict;

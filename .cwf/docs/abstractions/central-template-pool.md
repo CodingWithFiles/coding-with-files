@@ -67,9 +67,7 @@ symlinks and changing a phase's wording costs one edit rather than five.
   **One reader still diverges.** `template_phase_entries` derives names without
   testing that the entry is a symlink at all, so it counts a regular file the
   copier refuses — the residue that makes a refused phase permanent (below).
-  Reconciling it remains a recorded backlog item. (`template-copier-v2.0` keeps
-  its own looser pattern deliberately: it serves the v2.0 format, which this
-  definition does not describe, so it is not a divergence to close.)
+  Reconciling it remains a recorded backlog item.
 
 - **One entry per phase letter is a property of the set, and only two of the
   three readers enforce it.** Task 263 added `duplicate_phase_letters` beside

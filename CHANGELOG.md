@@ -2,10 +2,278 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 282: fix context manager inheritance path arg
+
+### Status: Finished (2026-09-24)
+### Impact: Every helper accepts the task identifiers its documentation names, and the terms say what each value holds.
+- `context-manager inheritance` and `workflow-manager status` accept any task-id: a task-num, slug, branch or task-path.
+  - They refuse an unresolved argument without echoing it.
+  - A full task-path is checked against its ancestors.
+- The glossary defines task-num, task-path, task-id and tracker id. A sweep of every use is committed as `sweep-classification.md`: 333 hits, 0 unmatched.
+- Subtasks get a correct Branch field. `CWF::TaskPath::format_branch` is its one producer, and the copier prints the branch it created.
+
+Estimated 9.5 h; measured **2.4 active hours**, which looks under-counted.
+
+### Breaking changes
+- `context-manager hierarchy --format=json`: the `parent_path` key is now `parent_num`, which is what it always held.
+- `hierarchy` JSON is now pretty-printed with sorted keys; a consumer that matched its spacing must parse it instead.
+- The `source-management` block of `cwf-project.json` is retired. `validate` reports it as obsolete, and new projects no longer get it.
+- Removed: `CWF::TemplateCopier::Core`, `t/templatecopier.t` and `template-copier-v2.0`, none of which had a production caller.
+
+### What shipped
+- **Additive**:
+  - `hierarchy --format=json` gains a `branch` key, empty unless the slug is canonical. The retrospective reads it instead of composing a branch name.
+  - `inheritance` accepts `--task-num=` and `--task-path=`, as `hierarchy` does.
+- **Copier**:
+  - It builds the destination itself and refuses a `--destination` that disagrees.
+  - It refuses line-breaking characters in `--description` and `--destination`, and requires `--baseline-commit` to be a full hex id.
+  - It echoes no rejected value.
+- **`CWF::TaskPath`**:
+  - `resolve_num_first` is the one number-first resolver;
+  - `parse_id_args` is the one argv parser for `hierarchy` and both inheritance backends;
+  - `parse_dirname` is anchored `\A…\z` with `/aa`.
+- **Skills**:
+  - arguments are task-nums, and `cwf-status` screens its arguments before any reaches a command line;
+  - the create skills single-quote free text and stop when the copier fails or prints no `Branch:` line.
+- **Wf-file field**: `**Tracker ID**` / `{{trackerId}}` replaces `**Task ID**`. Existing task files are unchanged.
+- **Tests**:
+  - new: `t/inheritance-task-id.t`, `t/template-copier-branch.t`;
+  - extended: `t/taskpath.t`, `t/versionrouter.t`, `t/validate-config.t`, `t/cwf-project-template.t` and `t/taskpath-parent-branch-ancestry.t`.
+
+  Suite **121 files / 2576 tests**. The one failure predates the task (`t/backlog-roundtrip-live.t`, on BACKLOG). `cwf-manage validate` OK.
+- **Code review**:
+  - f + g was over the cap (2156 production lines against 2000), and was discharged by manual review over four rounds.
+  - Round 4 read round 3's fixes, and the fixes after round 4 are unreviewed.
+
+### Deviations
+- A task-num shared by two top-level tasks still resolves to the first, as at baseline. Refusing it needs a whole-tree scan on every inheritance call (~0.6 s); it is left to the collision-detector BACKLOG entry.
+
+### Follow-ups (BACKLOG)
+- Guard skill-argument composition with a PreToolUse hook.
+- Three copier tests take a tempfile name from a freed File::Temp object.
+- Task-tree root differs across helpers in a linked worktree (added during f, High).
+
+### Retired Backlog Items
+#### context-manager inheritance is documented as taking a path and accepts only a number
+
+##### Problem
+Four documented call sites tell the caller to pass `context-manager inheritance`
+a **task path**; the helper accepts only a **task number** and rejects a path.
+
+```
+$ .cwf/scripts/command-helpers/context-manager inheritance \
+      implementation-guide/265-feature-own-the-phase-set-task-directory-contract
+Error: Invalid task path format: 265-feature-own-the-phase-set-task-directory-contract
+```
+
+The number form works (`inheritance 265` → "No parent tasks found (this is a
+top-level task)").
+
+Sites that say path, and are wrong:
+
+- `.claude/skills/cwf-new-subtask/SKILL.md:24` — `inheritance <parent-path>`
+- `.claude/skills/cwf-new-subtask/SKILL.md:74` — `inheritance <parent-path>`
+- `.cwf/docs/skills/workflow-preamble.md:35` — `inheritance <task-path>`
+- `.cwf/docs/context/tools.md:33` — `context-inheritance <task-path>`
+
+The one site that is right:
+
+- `.cwf/docs/skills/plan-review.md:105` — `inheritance <num> --format=json`
+
+The scripts' own usage lines carry the same contradiction internally:
+`context-inheritance-v2.1:5` says `<task-path>` while `:14` gives `1.1` as the
+worked example.
+
+##### Why it matters
+`workflow-preamble.md` Step 3 is executed at the top of **every** planning and
+exec phase, and `cwf-new-subtask` is a whole skill. An agent following the
+instruction literally gets an error, and the phase's parent-context load
+silently degrades to nothing — the failure mode is a task planned without its
+parent's constraints, which looks identical to a genuinely top-level task.
+
+##### Decision needed
+Either widen the helper to accept a directory path (deriving the number from the
+basename, which is what the error message already parses out), or correct the
+four documented call sites to `<num>`. Widening is the kinder fix — the argument
+is called a path in more places than not, and callers plainly expect it — but it
+is the larger change and it touches an argument shape two format backends share.
+
+##### Provenance
+Found in Task 265 `h-rollout`, while deriving the argument for
+`detect_version`'s second caller (`context-manager.d/inheritance`) — a robustness
+finding from that task's Pass 2 that was carried to `h-` as an input.
+
+The derivation itself came out clean and is recorded in Task 265's `h-rollout.md`:
+the flipped no-task default is safe on this caller, because a path argument never
+reaches a format-sensitive path at all. This entry is the separate defect the
+derivation exposed on the way.
+
+#### CWF::TemplateCopier::Core is dead production code with a live test suite
+
+`.cwf/lib/CWF/TemplateCopier/Core.pm` has no production caller. The only references in the
+tree are from `t/templatecopier.t`, which tests it directly. `template-copier-v2.1` — the
+script that actually creates tasks — does not `use` it (its imports are at `:32-43`); it
+carries its own copies of the discovery and substitution/copy logic.
+
+So the module is dead production code with a live test suite, which is the worst of both:
+the tests pass, the coverage looks real, and nothing the tests exercise runs in production.
+
+##### What Task 261 already removed, and what is left
+Task 261 deleted `Core::discover_templates` — a third copy of a directory-lister, with no
+production caller and no test (`t/templatecopier.t` excluded it explicitly). The rest of the
+module is untouched and still dead: `compute_variables`, `substitute_variables` and
+`copy_templates`, with `t/templatecopier.t` covering the latter two.
+
+The lister count after that deletion, over the same template directories:
+
+- `CWF::WorkflowFiles::template_phase_entries` — what every consumer of the phase set uses
+- `template-copier-v2.1` `discover_templates` — the live task-creation path. Task 262
+  removed its private validity test: it now calls
+  `CWF::Validate::Templates::classify_entry`, which calls `phase_entry_name`, so it agrees
+  with the first entry above and **refuses** what fails rather than skipping it silently.
+- ~~`template-copier-v2.1:292` `get_phase_sequence`~~ — deleted in Task 262 (it and its
+  only caller, `compute_next_action`, were a closed dead cycle)
+- `template-copier-v2.0:163` — still its own looser pattern, deliberately
+- `t/task-type-inference-rubric.t:89` `discover_steps` — deliberately independent, so the
+  rubric's table is checked against the tree by something other than the code under test
+
+**Why the rest was not fixed in Task 261**: deleting dead code is right, and it was not that
+task's goal. `discover_templates` came out because it was a copy of the exact thing that task
+was consolidating; the remainder is a separate decision.
+
+##### Fix
+Establish which direction to collapse it. Either the script is refactored to `use` the module
+(making the module live and the test meaningful), or the module and its test are deleted. The
+first is the larger change and the better end state — the script is ~700 lines with logic that
+has no unit tests at all — but it is a task in its own right, not a deletion.
+
+The `-l`-skip entry beside this one is now **independent**: its byte-identical twin in
+`Core::discover_templates` is gone, so only the live copy in `template-copier-v2.1` remains
+and that entry can be settled on its own. The two are still worth doing together if the
+chosen direction is "refactor the script to use the module", because that decides where the
+skip lives.
+
+<!-- Note: Deleted with t/templatecopier.t and template-copier-v2.0 (D14). -->
+
+#### TemplateCopier's slug extractor cannot parse a subtask number, so every subtask gets a malformed Branch field
+
+`CWF::TemplateCopier::Core::build_template_vars` derives the branch name for
+`{{branchName}}` by extracting the slug from the destination basename
+(`.cwf/lib/CWF/TemplateCopier/Core.pm:63-71`):
+
+```perl
+if ($basename =~ /^\d+-[^-]+-(.+)$/) {
+    $slug = $1;
+} else {
+    # Fallback to description if basename doesn't match pattern
+    $slug = $params->{description};
+}
+```
+
+`^\d+` matches digits only. A subtask basename is `275.1-bugfix-close-the-…`, so the
+match fails at the `.`, the fallback fires, and the **raw description** is interpolated
+into the branch pattern. Task 275.1's `a-task-plan.md` was created with:
+
+```
+- **Branch**: bugfix/275.1-Close the disposition binding and halt fail-open
+```
+
+— spaces and a capital, against the real branch
+`bugfix/275.1-close-the-disposition-binding-and-halt-fail-open`.
+
+**Why it has never been seen**: 275.1 is the first subtask created in this repository.
+Every top-level task matches the regex, so the fallback has never been reached. It is a
+latent defect that only a subtask can trigger.
+
+**Why it matters beyond cosmetics**: the `Branch` field is one of the signals
+`task-context-inference` correlates to resolve the current task. A value that cannot
+match any real ref weakens that correlation silently — and the fallback is chosen in
+preference to failing, so nothing reports it.
+
+**This is the same defect class this task's own review round found twice**: a guard that
+cannot fire in the case it was written for (`security-review-changeset`'s local
+`m{([a-j])[^/]*\z}` phase-letter regex, and `_wf_file_task_num`'s anchoring). The
+pattern here is an unanchored fallback preferred over a refusal.
+
+**Fix**: `^\d+` → `^[0-9]+(?:\.[0-9]+)*` (with `/a`, per the project's regex convention),
+or better, take the slug from the same source that built the destination rather than
+re-deriving it from the basename. Add a test for a dotted number — `t/templatecopier.t`
+if it exists, otherwise the nearest consumer test. Consider whether the description
+fallback should be a **refusal** instead: a branch name that cannot exist is worse than
+a hard error at creation time, which is the argument this project applies to every other
+permissive fallback.
+
+<!-- Note: The live copier builds Branch with CWF::TaskPath::format_branch from the parsed element (D13); the dead extractor went with Core. -->
+
+#### Extend flexible task identifiers to the version-router trampoline helpers
+
+Task 235 added flexible identifier resolution (`CWF::TaskPath::resolve_any`/`resolve_arg`)
+and migrated the direct-resolver helpers (`workflow-manager.d/{gate,control}`,
+`context-manager.d/hierarchy`, `task-workflow.d/delete`, `best-practice-resolve`,
+`plan-mechanical-check`, `cwf-checkpoint-commit`, `task-stack`). The version-router
+trampoline family was **deferred**: `status-aggregator` (+ `workflow-manager.d/status`) and
+`context-inheritance` (+ `context-manager.d/inheritance`), plus their `-v2.0`/`-v2.1` targets.
+
+Why deferred: `CWF::VersionRouter::detect_version` format-detects **only** a bare-num first
+argument (`/^\d+(\.\d+)*$/`); anything else falls through to the v2.0 default. Accepting a
+flexible form there without canonicalising first would route to the wrong version-specific
+script. Doing it correctly means resolving the identifier to its canonical num **before**
+`detect_version` (in each trampoline) and passing that num through — a coordinated change
+across the trampolines and the router that materially widens the changeset.
+
+Scope: canonicalise the identifier at each trampoline (resolve the first positional /
+`--task-num` / `--task-path` via `resolve_arg`, rewrite it to the canonical num in the args
+passed to `detect_version` + `route_to_version`), so the v2.x targets keep receiving a bare
+num and need no change. Add per-helper flexible-form + backward-compat tests. Preserve the
+optional-positional semantics of `status-aggregator` (no positional = aggregate all).
+
+#### Drop --destination from cwf-new-task SKILL example (helper auto-constructs)
+
+The `/cwf-new-task` and `/cwf-new-subtask` SKILL.md examples show `--destination="{task-dir}"` in the `task-workflow create` invocation block. This is misleading in two ways:
+
+1. The placeholder `{task-dir}` reads as the *parent* directory (`implementation-guide/`). A first-time invocation that passes the parent path causes the helper to dump templates loose into the parent, not into a nested task directory. (Encountered at Task 142 task-creation time; one extra rm + re-invocation to recover.)
+
+2. The helper itself auto-constructs the full task-directory path when `--destination` is omitted entirely. `template-copier-v2.1` § parse_parameters around line 110: "Construct destination if not provided. Reuse the slug we just computed rather than slugifying the description a second time."
+
+##### Fix shape
+- Drop `--destination` from the SKILL example block in both `cwf-new-task/SKILL.md` and `cwf-new-subtask/SKILL.md`.
+- Document the auto-construct behaviour in the trailing prose.
+- Optionally: an explicit-path follow-up sentence for the rare case where a caller wants to override (e.g. subtasks nested into an existing parent — `cwf-new-subtask` may still need the flag for that case; verify the auto-construct logic respects the parent path).
+
+##### Scope
+~15 min. Two SKILL.md edits. No code change, no test change, no hash regen. Verify subtask auto-construct still produces the nested `<parent>/<num>-<type>-<slug>/` shape before dropping the flag from the subtask SKILL example.
+
+##### Why Low
+- The current shape works for callers who read carefully or who run the helper enough times to learn the pattern.
+- The recovery is one `rm` away (no destructive side effect beyond loose template files).
+- Lower-priority than the wave of security-review prompt-compliance work currently in the backlog.
+
+##### Out of scope
+- Removing `--destination` from the helper's CLI surface. The flag remains supported for callers who want explicit control; only the SKILL example shape changes.
+
+<!-- Note: Both create skills omit --destination; the copier refuses a destination that disagrees with the one it builds. -->
+
+#### Audit cwf-new-task step 4 for the same unpinned-slug ambiguity as cwf-new-subtask
+
+Task 230 added a branch-creation step to `cwf-new-subtask` and pinned its FR4(e) slug
+invariant inline: "reuse the slug from the directory Step 3 created — do not re-derive it",
+so the branch name carries only the script-sanitised slug. Multiple security reviewers noted
+that the mirror source `.claude/skills/cwf-new-task/SKILL.md` step 4 carries the **same latent
+ambiguity** — its `git checkout -b "<type>/<num>-<slug>"` does not state that `<slug>` must be
+the script-produced slug, so a future edit that re-slugified the raw description could bypass
+sanitisation and interpolate unsanitised text into the branch name. Safe today (the LLM reuses
+the created directory's slug in practice), so this is a documentation/robustness hardening, not
+a live defect. Scope: add the same one-line "reuse the script-produced slug — do not re-derive
+it" pin to `cwf-new-task` step 4, aligning the two creation skills. `.claude/skills/` is not
+hash-tracked, so no `script-hashes.json` refresh. Docs/prose only.
+
+<!-- Note: Both create skills check out the Branch: line the copier prints and never compose the name. -->
+
 ## Task 281: make reviewer reports recoverable
 
 ### Status: Finished (2026-09-23)
 ### Impact: Closes the three gaps between a reviewer's hand-back and its committed evidence.
+
 - A capture with no verdict is never preserved as a report.
 - A `findings` report is placed in the task tree at hand-back, so it no longer waits in reapable scratch for a helper call a session can skip.
 - A report at the capture slot that the capture path did not write is moved aside, logged as a tamper and refused as evidence.

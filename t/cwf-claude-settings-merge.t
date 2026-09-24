@@ -607,7 +607,6 @@ sub write_config {
     make_path("$tmp/implementation-guide");
     my %cfg = (
         'supported-task-types' => [qw(feature bugfix hotfix chore discovery)],
-        'source-management'    => { 'branch-naming-convention' => 'x' },
     );
     $cfg{sandbox} = $sandbox if defined $sandbox;
     open(my $fh, '>:raw', "$tmp/implementation-guide/cwf-project.json") or die $!;

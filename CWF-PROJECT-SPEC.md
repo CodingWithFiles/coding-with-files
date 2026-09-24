@@ -3,7 +3,7 @@
 ## Goal
 
 Define the schema for the `cwf-project.json` configuration file that adapts the CWF
-system to a project's task types, branch conventions, and versioning.
+system to a project's task types and versioning.
 
 This document distinguishes two kinds of keys:
 
@@ -38,13 +38,11 @@ file as "nothing to check", not an error.
   `.cwf/templates/<type>/`), so an unrecognised type has no template set and a missing
   type would silently disable a workflow.
 
-### `source-management` (required)
-- **Type**: Object.
-- **Rule**: Must be present and be a JSON object containing a non-empty
-  `branch-naming-convention` string.
-- **`branch-naming-convention`**: branch-name pattern. Placeholders such as
-  `{task-type}`, `{task-id}`, and `{description-slug}` are substituted when a branch
-  name is suggested. Example: `"{task-type}/{task-id}-{description-slug}"`.
+### Retired: `source-management`
+- No longer read or required. A config that still carries the block is reported by
+  `cwf-manage validate` as obsolete (key and file only), not as a violation; remove it.
+- Branch names have one fixed shape, `<task-type>/<task-num>-<slug>`, produced by
+  `CWF::TaskPath::format_branch`.
 
 ### `versioning` (optional)
 - **Type**: Object. Absent ⇒ no check.
@@ -109,10 +107,7 @@ The smallest config that passes `cwf-manage validate`:
 
 ```json
 {
-  "supported-task-types": ["feature", "bugfix", "hotfix", "chore", "discovery"],
-  "source-management": {
-    "branch-naming-convention": "{task-type}/{task-id}-{description-slug}"
-  }
+  "supported-task-types": ["feature", "bugfix", "hotfix", "chore", "discovery"]
 }
 ```
 
@@ -121,9 +116,6 @@ The smallest config that passes `cwf-manage validate`:
 ```json
 {
   "supported-task-types": ["feature", "bugfix", "hotfix", "chore", "discovery"],
-  "source-management": {
-    "branch-naming-convention": "{task-type}/{task-id}-{description-slug}"
-  },
   "versioning": {
     "major_minor": "v1.1",
     "last_released": "v1.1.232"
@@ -148,16 +140,17 @@ The smallest config that passes `cwf-manage validate`:
 
 ### `/cwf-new-task`
 - Validates the requested task type against `supported-task-types`.
-- Uses `source-management.branch-naming-convention` to suggest the branch name.
+- Checks out the branch the template copier prints (`Branch:`), which is
+  `CWF::TaskPath::format_branch(<task-num>, <task-type>, <slug>)`.
 
 ### `cwf-manage validate`
 - Runs `CWF::Validate::Config` against the validated keys above and reports any
-  violation with a `field`, `actual`, `expected`, and `fix` line.
+  violation with a `field`, `actual`, `expected`, and `fix` line. A retired key is
+  reported on its own line and does not fail the gate.
 
 ## Validation Summary
 
-1. **Required**: `supported-task-types` (exact canonical set) and
-   `source-management.branch-naming-convention` (non-empty string).
+1. **Required**: `supported-task-types` (exact canonical set).
 2. **Optional, validated when present**: `versioning` (`major_minor` `/^v\d+\.\d+$/`,
    `last_released` `/^v\d+\.\d+\.\d+$/`), `wf_step_config` (per-step boolean flags),
    `sandbox` (boolean switches, string deny-list, `planning-write-guard` enum).

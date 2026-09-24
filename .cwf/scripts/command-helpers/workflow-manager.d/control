@@ -1,12 +1,15 @@
 #!/usr/bin/env perl
 #
-# workflow-control - Determine workflow continuation based on current step status
+# workflow-manager control - Determine workflow continuation based on current step status
 #
-# Usage: workflow-control --current-step <step-name> --task-path <task-path>
+# Usage: workflow-manager control --current-step=<step-name> --task-num=<task-id>
+#
+# --task-num and --task-path are synonyms; either takes any task-id (task-num,
+# slug, branch, or task-path; see .cwf/docs/glossary.md).
 #
 # Examples:
-#   workflow-control --current-step c-design-plan --task-path 28
-#   workflow-control --current-step b-requirements-plan --task-path 1.2
+#   workflow-manager control --current-step=c-design-plan --task-num=28
+#   workflow-manager control --current-step=b-requirements-plan --task-path=1-feature-x/1.2-bugfix-y
 #
 # Exit codes:
 #   0 - Success
@@ -29,7 +32,7 @@ use CWF::Common qw(check_perl5opt);
 check_perl5opt();
 
 use CWF::Options qw(parse);
-use CWF::TaskPath qw(resolve_arg);
+use CWF::TaskPath qw(resolve_arg reason_class);
 use CWF::TaskState qw(status_get);
 
 # Parse arguments
@@ -37,8 +40,8 @@ my $spec = {
     description => "Determine workflow continuation based on current step status",
     options => [
         { long => 'current-step', type => 'value', desc => 'Current workflow step name (e.g., c-design-plan)' },
-        { long => 'task-path', type => 'value', desc => 'Task identifier: task-num, slug, branch, or dir name (e.g., 28, 1.2, 28-feature-foo)' },
-        { long => 'task-num',  type => 'value', desc => 'Synonym for --task-path (accepts the same forms); if both given they must agree' },
+        { long => 'task-path', type => 'value', desc => 'Task-id: task-num, slug, branch, or task-path (e.g., 28, 1.2, 28-feature-foo)' },
+        { long => 'task-num',  type => 'value', desc => 'Synonym for --task-path (takes any task-id); if both given they must agree' },
     ],
 };
 
@@ -47,7 +50,7 @@ my $opts = parse($spec, @ARGV);
 # current-step is always required; the task identifier may come from either flag.
 unless ($opts->{'current-step'}) {
     print STDERR "Error: Missing required argument --current-step\n";
-    print STDERR "Usage: workflow-control --current-step <step-name> --task-path <task-id>\n";
+    print STDERR "Usage: workflow-manager control --current-step=<step-name> --task-num=<task-id>\n";
     exit 1;
 }
 
@@ -59,7 +62,7 @@ my $current_step = $opts->{'current-step'};
 my ($task_info, $err) = resolve_arg($opts->{'task-num'}, $opts->{'task-path'}, undef);
 unless ($task_info) {
     print STDERR "Error: $err\n";
-    exit($err =~ /missing|invalid|conflicting/ ? 1 : 2);
+    exit(reason_class($err) eq 'unresolved' ? 2 : 1);
 }
 
 my $task_dir = $task_info->{full_path};

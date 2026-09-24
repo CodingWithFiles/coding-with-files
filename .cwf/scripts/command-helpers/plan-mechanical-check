@@ -226,10 +226,10 @@ deletions that still have live references. Designed to be run by the plan-review
 skill - invoke exactly as shown, with no surrounding boilerplate.
 
 Options:
-  --task-num=ID     REQUIRED (or --task-path=ID). Task identifier in any form:
-                    task-num (1, 1.2), slug, branch, or dir name.
-  --task-path=ID    Synonym for --task-num (same forms); if both are given they
-                    must resolve to the same task.
+  --task-num=ID     REQUIRED (or --task-path=ID). Any task-id (glossary):
+                    task-num (1, 1.2), slug, branch, or task-path.
+  --task-path=ID    Synonym for --task-num (takes any task-id); if both are
+                    given they must resolve to the same task.
   --plan-type=TYPE  REQUIRED. One of: requirements, design, implementation
                     (selects the b-/c-/d- plan file to scan).
   --help            Show this message.

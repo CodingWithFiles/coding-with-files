@@ -1,9 +1,6 @@
 {
   "project-name": "Example Project",
   "description": "Project configuration template for the CWF system",
-  "source-management": {
-    "branch-naming-convention": "{task-type}/{task-id}-{description-slug}"
-  },
   "supported-task-types": [
     "feature",
     "bugfix",

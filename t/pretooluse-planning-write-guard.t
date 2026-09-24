@@ -56,7 +56,6 @@ sub mkrepo {
         $sandbox{'planning-write-guard'} = $o{knob} if exists $o{knob} && defined $o{knob};
         my %cfg = (
             'supported-task-types' => [qw(feature bugfix hotfix chore discovery)],
-            'source-management'    => { 'branch-naming-convention' => 'x' },
             sandbox                => \%sandbox,
         );
         open(my $cf, '>:raw', "$tmp/implementation-guide/cwf-project.json") or die $!;

@@ -107,27 +107,27 @@ See **[INSTALL.md](INSTALL.md)** for complete instructions, post-install setup, 
 
 - `/cwf-init` - Initialise CWF system with project configuration
 - `/cwf-new-task <num> [<type>] "description"` - Create hierarchical implementation guide (type is inferred from the description when omitted)
-- `/cwf-new-subtask <parent-path> <num> [<type>] "description"` - Create subtask with context inheritance (type inferred when omitted)
-- `/cwf-delete-task <task-path> [--force]` - Delete the most-recent task (reverse of `/cwf-new-task`); refuses non-most-recent, already-merged, or non-leaf tasks
-- `/cwf-status [task-path]` - Show progress across implementation guide hierarchy
+- `/cwf-new-subtask <parent-num> <num> [<type>] "description"` - Create subtask with context inheritance (type inferred when omitted)
+- `/cwf-delete-task <task-num> [--force]` - Delete the most-recent task (reverse of `/cwf-new-task`); refuses non-most-recent, already-merged, or non-leaf tasks
+- `/cwf-status [task-num]` - Show progress across implementation guide hierarchy
 - `/cwf-current-task` - Manage the current task stack for context tracking
-- `/cwf-extract <task-path> <section-name>` - Extract section from implementation guide
+- `/cwf-extract <task-num> <section-name>` - Extract section from implementation guide
 
 ### Workflow Commands
 
 Execute structured workflow phases for any task. Where a stage benefits from it —
 implementation and testing — planning and execution are split into separate steps:
 
-- `/cwf-task-plan <task-path>` - Planning phase (goals, milestones, risks)
-- `/cwf-requirements-plan <task-path>` - Requirements phase (FR/NFR, acceptance criteria)
-- `/cwf-design-plan <task-path>` - Design phase (architecture, components, interfaces)
-- `/cwf-implementation-plan <task-path>` - Implementation plan (files to change, steps)
-- `/cwf-implementation-exec <task-path>` - Implementation execution (write the code)
-- `/cwf-testing-plan <task-path>` - Testing plan (test strategy, test cases)
-- `/cwf-testing-exec <task-path>` - Testing execution (run tests, record results)
-- `/cwf-rollout <task-path>` - Rollout phase (deployment, monitoring, rollback plan)
-- `/cwf-maintenance <task-path>` - Maintenance phase (support, optimisation)
-- `/cwf-retrospective <task-path>` - Retrospective phase (variance, learnings)
+- `/cwf-task-plan <task-num>` - Planning phase (goals, milestones, risks)
+- `/cwf-requirements-plan <task-num>` - Requirements phase (FR/NFR, acceptance criteria)
+- `/cwf-design-plan <task-num>` - Design phase (architecture, components, interfaces)
+- `/cwf-implementation-plan <task-num>` - Implementation plan (files to change, steps)
+- `/cwf-implementation-exec <task-num>` - Implementation execution (write the code)
+- `/cwf-testing-plan <task-num>` - Testing plan (test strategy, test cases)
+- `/cwf-testing-exec <task-num>` - Testing execution (run tests, record results)
+- `/cwf-rollout <task-num>` - Rollout phase (deployment, monitoring, rollback plan)
+- `/cwf-maintenance <task-num>` - Maintenance phase (support, optimisation)
+- `/cwf-retrospective <task-num>` - Retrospective phase (variance, learnings)
 
 ### Utility Commands
 
@@ -208,9 +208,6 @@ Minimal `cwf-project.json` in the validated schema (see `CWF-PROJECT-SPEC.md` fo
 ```json
 {
   "supported-task-types": ["feature", "bugfix", "hotfix", "chore", "discovery"],
-  "source-management": {
-    "branch-naming-convention": "{task-type}/{task-id}-{task-description}"
-  },
   "versioning": {
     "major_minor": "v1.1",
     "last_released": "v1.1.232"

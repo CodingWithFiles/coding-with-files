@@ -19,7 +19,7 @@ allowed-tools:
 
 **This step**: Now you run tests. Execute test cases from e-testing-plan.md and document results in g-testing-exec.md.
 **Not this step**: Planning tests (that's e-testing-plan), fixing bugs (that's f-implementation-exec), or deployment.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=g-testing-exec --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=g-testing-exec --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -30,7 +30,7 @@ allowed-tools:
 
 ## Workflow
 
-**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-path=<task-path> --phase=g`. Non-zero exit: STOP and report its message verbatim.
+**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-num=<task-num> --phase=g`. Non-zero exit: STOP and report its message verbatim.
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4 (argument parsing, task resolution, parent context, LLM decision).
 
@@ -177,7 +177,7 @@ Do NOT block on `findings` from either reviewer. Surface them; the user decides 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Move to rollout → `/cwf-rollout <task-path>`
+- **Primary**: Move to rollout → `/cwf-rollout <task-num>`
 - **Alt**: Return to `/cwf-implementation-exec` to fix bugs
 - **Alt**: Return to `/cwf-testing-plan` to add tests
 - **Alt**: Return to `/cwf-design-plan` if tests reveal design flaws

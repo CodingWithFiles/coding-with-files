@@ -13,7 +13,7 @@ allowed-tools:
 
 **This step**: Complete i-maintenance.md with monitoring plan, support procedures, and ongoing maintenance results.
 **Not this step**: Implementation, testing, or initial deployment (complete). Final reflection in j-retrospective.md.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=i-maintenance --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=i-maintenance --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -24,7 +24,7 @@ allowed-tools:
 
 ## Workflow
 
-**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-path=<task-path> --phase=i`. Non-zero exit: STOP and report its message verbatim.
+**Pre-Step**: Subtask gate. Run `.cwf/scripts/command-helpers/workflow-manager gate --task-num=<task-num> --phase=i`. Non-zero exit: STOP and report its message verbatim.
 
 **Steps 1-4 (Preamble)**: Read `.cwf/docs/skills/workflow-preamble.md` and follow Steps 1-4 (argument parsing, task resolution, parent context, LLM decision).
 
@@ -39,7 +39,7 @@ allowed-tools:
 **Step 7**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `i-maintenance.md`
 
 **Step 8 (Next Steps)**:
-- **Primary**: Task complete, ready for retrospective → `/cwf-retrospective <task-path>`
+- **Primary**: Task complete, ready for retrospective → `/cwf-retrospective <task-num>`
 - **Alt**: Create follow-up tasks for identified improvements
 
 ## Success Criteria

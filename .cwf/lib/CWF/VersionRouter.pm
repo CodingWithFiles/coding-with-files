@@ -11,20 +11,27 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use FindBin;
-use CWF::TaskPath qw(resolve);
+use CWF::TaskPath qw(resolve_num_first);
 
 our @EXPORT_OK = qw(detect_version route_to_version get_script_dir);
 
 # Detect version from task argument
-# Args: $task_arg (task path like "41" or "1.2.3", or empty)
+# Args: $task_arg (any task-id, e.g. "41", "1.2.3", "41-feature-x", or empty)
+#       $base_dir (optional; for tests)
 # Returns: "v2.0" or "v2.1"
 sub detect_version {
-    my $task_arg = shift || '';
+    my ($task_arg, $base_dir) = @_;
+    $task_arg //= '';
 
-    # If specific task provided, detect its format
-    if ($task_arg && $task_arg =~ /^\d+(\.\d+)*$/) {
-        my $result = CWF::TaskPath::resolve($task_arg);
-        return "v$result->{format}" if $result;
+    # A specific task: route by its format. Only the two formats with a backend
+    # are routable; anything else (v1.0, or no match) takes the default, and the
+    # backend then refuses an unresolved task-id itself. A die from the resolver
+    # (an unreadable base) is not trapped: the backend would hit the same one.
+    # resolve_num_first, as the status backends resolve it, so a task-num two
+    # directories share is routed to the backend that then lists it.
+    if (length $task_arg) {
+        my ($t) = resolve_num_first(undef, undef, $task_arg, $base_dir);
+        return "v$t->{format}" if $t && ($t->{format} // '') =~ /\A2\.[01]\z/;
     }
 
     # NO TASK SPECIFIED: v2.1.
@@ -81,7 +88,8 @@ CWF::VersionRouter - Version detection and routing for CWF command helpers
 
     use CWF::VersionRouter qw(detect_version route_to_version);
 
-    my $version = detect_version($ARGV[0]);  # "v2.0" or "v2.1"
+    my ($id) = grep { !/\A-/ } @ARGV;
+    my $version = detect_version($id // '');  # "v2.0" or "v2.1"
     route_to_version("status-aggregator", $version, @ARGV);
 
 =head1 DESCRIPTION
@@ -93,12 +101,12 @@ Eliminates 108 lines of duplication across inheritance, status, and create modul
 
 =head2 detect_version($task_arg)
 
-Detects task format version from task path argument.
+Detects task format version from a task-id argument.
 
-Args: $task_arg (task path like "41" or "1.2.3", or empty)
+Args: $task_arg (any task-id, e.g. "41", "1.2.3" or "41-feature-x", or empty)
 Returns: "v2.0" or "v2.1"
 
-If a specific task is provided, resolves the task path to determine its format.
+If a specific task is provided, resolves the task-id to determine its format.
 If no task is provided or resolution fails, defaults to "v2.1" (Task 265): a
 whole-tree sweep spans both formats, so the format question can only be answered
 per directory, and only the v2.1 helpers ask it. See the reasoning at

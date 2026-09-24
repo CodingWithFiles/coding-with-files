@@ -10,18 +10,23 @@
 #
 # Parameters:
 #   --task-type=TYPE     Task type (feature, bugfix, hotfix, chore, discovery)
-#   --destination=PATH   Full path to task directory (optional, auto-constructed if omitted)
-#   --task-num=NUM       Task number (e.g., "17", "1.2.3")
-#   --description=DESC   Task description/slug
+#   --destination=PATH   Full path to task directory (optional, auto-constructed if omitted).
+#                        Its last element must be <task-num>-<task-type>-<slug>, the slug
+#                        being the one --description makes; anything else is refused.
+#   --task-num=NUM       Task-num (e.g., "17", "1.2.3")
+#   --description=DESC   Task description (slugified)
 #   --baseline-commit=SHA Optional; defaults to HEAD (resolved internally). 40-char git SHA
 #                        recorded in a-task-plan.md as the anchor for security-review
 #                        changeset construction. Explicit values pass through verbatim.
 #   --format=FORMAT      Output format: markdown (default) or json
 #   --help               Show this help message
 #
+# Prints the task's branch name first (`Branch:`; `branch` in JSON), which is the
+# one the caller should check out.
+#
 # Examples:
-#   template-copier-v2.1 --task-type=feature --destination=/tmp/test --task-num=17 --description="test task"
-#   template-copier-v2.1 --task-type=bugfix --destination=/tmp/test --task-num=1.2 --description="test" --format=json
+#   template-copier-v2.1 --task-type=feature --task-num=17 --description="test task"
+#   template-copier-v2.1 --task-type=bugfix --destination=/tmp/x/1.2-bugfix-test --task-num=1.2 --description="test" --format=json
 #
 # Exit codes:
 #   0 - Success (files copied and substituted)
@@ -46,7 +51,8 @@ use File::Basename qw(basename dirname);
 use File::Spec;
 use File::Path qw(make_path);
 use Cwd qw(abs_path);
-use CWF::TaskPath qw(validate get_parent resolve_num);
+use JSON::PP ();
+use CWF::TaskPath qw(validate get_parent resolve_any format_branch format_dirname);
 use CWF::WorkflowFiles qw(load_config phase_entry_name phase_stem_of duplicate_phase_letters);
 use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section);
 # classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
@@ -71,29 +77,37 @@ sub warn_msg {
 
 use constant SLUG_MAX_LEN => 50;
 
+# A value that reaches an output line or a wf file must not carry a line break:
+# it could forge a line, or a field. \p{Cc} covers C1 as well as C0, since ARGV
+# is decoded under -CA; Zl/Zp (U+2028/9) are line breaks to a Unicode reader.
+my $LINE_BREAKING = qr/[\p{Cc}\p{Zl}\p{Zp}]/;
+
 # Parse command-line parameters
 sub parse_parameters {
     my @args = @_;
     my %params = (format => 'markdown');  # Default format
 
+    # \A…\z with /s: a value carrying a newline is taken whole, so the checks
+    # downstream see it, rather than failing to match and landing below.
     for my $arg (@args) {
         if ($arg eq '--help') {
             print_usage();
             exit 0;
-        } elsif ($arg =~ /^--task-type=(.+)$/) {
+        } elsif ($arg =~ /\A--task-type=(.+)\z/s) {
             $params{task_type} = $1;
-        } elsif ($arg =~ /^--destination=(.+)$/) {
+        } elsif ($arg =~ /\A--destination=(.+)\z/s) {
             $params{destination} = $1;
-        } elsif ($arg =~ /^--task-num=(.+)$/) {
+        } elsif ($arg =~ /\A--task-num=(.+)\z/s) {
             $params{task_num} = $1;
-        } elsif ($arg =~ /^--description=(.+)$/) {
+        } elsif ($arg =~ /\A--description=(.+)\z/s) {
             $params{description} = $1;
-        } elsif ($arg =~ /^--baseline-commit=(.+)$/) {
+        } elsif ($arg =~ /\A--baseline-commit=(.+)\z/s) {
             $params{baseline_commit} = $1;
-        } elsif ($arg =~ /^--format=(.+)$/) {
+        } elsif ($arg =~ /\A--format=(.+)\z/s) {
             $params{format} = $1;
         } else {
-            print STDERR "Error: Unknown argument: $arg\n";
+            # Not echoed: the argument is caller text and may carry a newline.
+            print STDERR "Error: Unknown argument\n";
             print STDERR "Use --help for usage information\n";
             exit 1;
         }
@@ -116,6 +130,22 @@ sub parse_parameters {
         }
     }
 
+    # The task-num reaches a path (construct_destination) and every generated
+    # file, so it must be a task-num and nothing else — `../x` would otherwise
+    # escape the task tree. The value is not echoed: it failed validation.
+    die_msg("--task-num must be a task-num (digits and dots, e.g. 7 or 7.1)")
+        unless validate($params{task_num});
+
+    # The description reaches every generated file raw ({{description}}), and
+    # the baseline reaches a.md's Baseline Commit field: a line break in either
+    # would add lines — fields — to the wf files. Neither is echoed here; the
+    # description is echoed below only once this check has passed.
+    die_msg("--description must not contain control characters")
+        if $params{description} =~ $LINE_BREAKING;
+    die_msg("--baseline-commit must be a full hex commit id")
+        if exists $params{baseline_commit}
+        && $params{baseline_commit} !~ /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/;
+
     # Validate slug length before any filesystem work, so rejection is atomic.
     my $slug = generate_slug($params{description});
     my $slug_len = length($slug);
@@ -128,15 +158,13 @@ sub parse_parameters {
               . "Use a briefer task description (try fewer or shorter words).");
     }
 
-    # Construct destination if not provided. Reuse the slug we just computed
-    # rather than slugifying the description a second time.
-    unless (exists $params{destination}) {
-        $params{destination} = construct_destination(\%params, $slug);
-    }
+    # Kept for settle_destination and the Branch field, so the description is
+    # slugified once.
+    $params{slug} = $slug;
 
     # Validate format parameter
     unless ($params{format} eq 'markdown' || $params{format} eq 'json') {
-        print STDERR "Error: Invalid format '$params{format}'\n";
+        print STDERR "Error: Invalid format\n";
         print STDERR "Supported formats: markdown, json\n";
         exit 1;
     }
@@ -149,13 +177,14 @@ sub print_usage {
     print <<'USAGE';
 template-copier-v2.1 - Copy and populate template files for CIG tasks (v2.1 format)
 
-Usage: template-copier-v2.1 --task-type=TYPE --destination=PATH --task-num=NUM --description=DESC [--baseline-commit=SHA] [--format=json]
+Usage: template-copier-v2.1 --task-type=TYPE --task-num=NUM --description=DESC [--destination=PATH] [--baseline-commit=SHA] [--format=json]
 
 Parameters:
   --task-type=TYPE     Task type (feature, bugfix, hotfix, chore, discovery)
-  --destination=PATH   Full path to task directory
-  --task-num=NUM       Task number (e.g., "17", "1.2.3")
-  --description=DESC   Task description/slug
+  --destination=PATH   Full path to task directory (optional; built if omitted).
+                       Its last element must be <task-num>-<task-type>-<slug>.
+  --task-num=NUM       Task-num (e.g., "17", "1.2.3")
+  --description=DESC   Task description (slugified)
   --baseline-commit=SHA Optional; defaults to HEAD (resolved internally). 40-char git SHA
                        recorded in a-task-plan.md as the anchor for security-review
                        changeset construction. Explicit values pass through verbatim.
@@ -163,8 +192,8 @@ Parameters:
   --help               Show this help message
 
 Examples:
-  template-copier-v2.1 --task-type=feature --destination=/tmp/test --task-num=17 --description="test task"
-  template-copier-v2.1 --task-type=bugfix --destination=/tmp/test --task-num=1.2 --description="test" --format=json
+  template-copier-v2.1 --task-type=feature --task-num=17 --description="test task"
+  template-copier-v2.1 --task-type=bugfix --destination=/tmp/x/1.2-bugfix-test --task-num=1.2 --description="test" --format=json
 
 Exit codes:
   0 - Success
@@ -202,10 +231,47 @@ sub find_templates_directory {
 # generate_slug() lifted to CWF::Common for shared use with backlog-manager;
 # imported via `use CWF::Common qw(generate_slug)` above.
 
-# Construct destination path from config pattern if not provided
-# Subtasks (dotted numbers) are nested inside their parent directory
+# Settle the destination: build it when it was not given, and refuse a given one
+# whose last element is not the task-path element this task's own num, type and
+# slug make — the one thing the Branch field, the directory and {{description}}
+# all derive from. A mismatch is refused rather than reconciled: there is no
+# right answer to which of the two was meant.
+#
+# Runs after validate_task_type and before anything is written, so the refusal
+# is atomic and the expected element — built only from the validated task-num,
+# the validated type and generate_slug output — is safe to name. The received
+# basename is never echoed.
+sub settle_destination {
+    my ($params) = @_;
+    my $want = format_dirname($params->{task_num}, $params->{task_type}, $params->{slug});
+    unless (exists $params->{destination}) {
+        $params->{destination} = construct_destination($params, $want);
+        return;
+    }
+    # The path reaches stdout; no real task path needs a line break.
+    die_msg("--destination must not contain control characters")
+        if $params->{destination} =~ $LINE_BREAKING;
+    die_msg("--destination must end in the task-path element '$want' (built from "
+          . "--task-num, --task-type and --description); omit --destination to have it built")
+        unless basename($params->{destination}) eq $want;
+    return;
+}
+
+# Construct the destination path for task-path element $task_dir.
+#
+# Anchored at find_git_root, never the working directory: a relative base nests
+# the task wherever the caller happens to be. find_git_root is the MAIN tree even
+# from a linked worktree, which is where every task reader (find_base_dir) looks;
+# a task written anywhere else is one no later helper finds. Whether task files
+# belong in the linked worktree instead is an open BACKLOG question ("Task-tree
+# root differs across helpers in a linked worktree"), to be answered for all
+# helpers at once. Outside git the relative base is the only option left.
+#
+# Subtasks (dotted numbers) are nested inside their parent directory, and a
+# subtask whose parent does not resolve is refused — falling through to the
+# top level would create it in the wrong place with no signal.
 sub construct_destination {
-    my ($params, $slug) = @_;
+    my ($params, $task_dir) = @_;
 
     my $config = load_config();
     unless ($config) {
@@ -214,18 +280,20 @@ sub construct_destination {
     }
 
     my $base_path = $config->{directory_structure}{base_path} || 'implementation-guide';
-    $slug //= generate_slug($params->{description});
-    my $task_dir = "$params->{task_num}-$params->{task_type}-$slug";
+    my $root = find_git_root();
+    $base_path = "$root/$base_path" if defined $root;
 
-    # If subtask (has dots), nest inside parent directory
     if ($params->{task_num} =~ /\./) {
         my $parent_num = get_parent($params->{task_num});
-        if ($parent_num) {
-            my $parent = resolve_num($parent_num);
-            if ($parent) {
-                return "$parent->{full_path}/$task_dir";
-            }
-        }
+        # resolve_any, not resolve_num: two TOP-LEVEL directories sharing the
+        # parent's task-num are refused as ambiguous rather than settled by name
+        # order. A nested duplicate still resolves by name order, because
+        # enumerate_tasks walks children by number; refusing it at creation is
+        # the BACKLOG collision detector's job.
+        my ($parent, $perr) = resolve_any($parent_num, $base_path);
+        die_msg("cannot place task $params->{task_num}: its parent task $parent_num "
+              . "does not resolve to one directory ($perr)") unless $parent;
+        return "$parent->{full_path}/$task_dir";
     }
 
     return "$base_path/$task_dir";
@@ -261,7 +329,8 @@ sub validate_task_type {
         exit 1;
     }
     unless (grep { $_ eq $type } @supported_types) {
-        print STDERR "Error: Invalid task type '$type'\n";
+        # Not echoed: the value failed validation and may carry a line break.
+        print STDERR "Error: Invalid task type\n";
         print STDERR "Supported types: " . join(", ", @supported_types) . "\n";
         exit 1;
     }
@@ -453,33 +522,16 @@ sub compute_variables {
 
     # Simple variables
     $vars{description} = $params->{description};
-    $vars{taskId} = "internal-" . $params->{task_num};
+    $vars{trackerId} = "internal-" . $params->{task_num};
     $vars{taskUrl} = "N/A (internal task)";
 
     # Parent task computation
     my $parent = get_parent($params->{task_num});
     $vars{parentTask} = $parent ? $parent : "N/A";
 
-    # Branch name from config pattern
-    my $config = load_config();
-    my $pattern = $config->{'source-management'}{'branch-naming-convention'} // '';
-
-    # Extract slug from destination basename
-    my $basename = basename($params->{destination});
-    my $slug;
-    if ($basename =~ /^\d+-[^-]+-(.+)$/) {
-        $slug = $1;
-    } else {
-        # Fallback to description if basename doesn't match pattern
-        $slug = $params->{description};
-    }
-
-    # Substitute variables in branch pattern (config uses single-brace placeholders)
-    my $branch = $pattern;
-    $branch =~ s/\{task-type\}/$params->{task_type}/g;
-    $branch =~ s/\{task-id\}/$params->{task_num}/g;
-    $branch =~ s/\{description-slug\}/$slug/g;
-    $vars{branchName} = $branch;
+    # The one branch producer: the same shape task-workflow delete and
+    # parent_branch_ancestry read back, from the slug parse_parameters checked.
+    $vars{branchName} = format_branch($params->{task_num}, $params->{task_type}, $params->{slug});
 
     # Add new template variables
     $vars{taskNum} = $params->{task_num};
@@ -741,33 +793,29 @@ sub copy_templates {
 
 # Output results in requested format
 sub output_results {
-    my ($params, $created, $overwritten) = @_;
+    my ($params, $created, $overwritten, $branch) = @_;
 
     my $total = @$created + @$overwritten;
 
     if ($params->{format} eq 'json') {
-        # JSON output
-        print "{\n";
-        print qq(  "destination": "$params->{destination}",\n);
-        print qq(  "task_type": "$params->{task_type}",\n);
-        print qq(  "task_num": "$params->{task_num}",\n);
-        print qq(  "files_created": [);
-        print join(", ", map { qq("$_") } @$created);
-        print "],\n";
-        print qq(  "files_overwritten": [);
-        print join(", ", map { qq("$_") } @$overwritten);
-        print "],\n";
-        print qq(  "warnings": );
-        if (@$overwritten) {
-            print "[\"Overwritten " . scalar(@$overwritten) . " existing file(s)\"]";
-        } else {
-            print "[]";
-        }
-        print ",\n";
-        print qq(  "total_files": $total\n);
-        print "}\n";
+        # Encoded, not interpolated: destination is caller-supplied text. No
+        # ->utf8, since -CDSLA already puts a UTF-8 layer on STDOUT.
+        print JSON::PP->new->pretty->indent_length(2)->canonical->encode({
+            destination       => $params->{destination},
+            task_type         => $params->{task_type},
+            task_num          => $params->{task_num},
+            branch            => $branch,
+            files_created     => [@$created],
+            files_overwritten => [@$overwritten],
+            warnings          => @$overwritten
+                ? ["Overwritten " . scalar(@$overwritten) . " existing file(s)"] : [],
+            total_files       => $total + 0,
+        });
     } else {
         # Markdown output
+        # Branch first: callers act on it, and it is built only from validated
+        # parts, so no line printed before it can impersonate it.
+        print "Branch: $branch\n";
         print "Template files copied to: $params->{destination}\n";
 
         if (@$created) {
@@ -798,6 +846,7 @@ sub main {
     my %params = parse_parameters(@ARGV);
     my $templates_dir = find_templates_directory();
     my $config = validate_task_type($params{task_type});
+    settle_destination(\%params);
     my @templates = discover_templates($templates_dir, $params{task_type});
     # The floor. Before this, a type directory whose entries were every one of
     # them refused produced a silent success and an empty task directory.
@@ -821,7 +870,7 @@ sub main {
     # standing-requirements failure must abort with no task on disk.
     my $standing = standing_requirements_preflight(\@templates, $templates_dir);
     my ($created, $overwritten) = copy_templates(\@templates, $params{destination}, \%variables, $standing);
-    output_results(\%params, $created, $overwritten);
+    output_results(\%params, $created, $overwritten, $variables{branchName});
     return;
 }
 

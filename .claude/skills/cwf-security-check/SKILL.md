@@ -30,7 +30,7 @@ allowed-tools:
 ```
 
 This checks:
-- **Config**: `cwf-project.json` has required fields (`supported-task-types`, `source-management`)
+- **Config**: `cwf-project.json` has the required `supported-task-types` field (a retired `source-management` block is reported, not a violation)
 - **Workflow**: Every `.md` file under `implementation-guide/` has a `## Status` section with a valid status value
 - **Consistency**: Task number in dirname matches `**Task**:` field; active task branch matches current git branch
 - **Security**: Each file in `.cwf/security/script-hashes.json` exists, has correct permissions (if recorded), and SHA256 matches

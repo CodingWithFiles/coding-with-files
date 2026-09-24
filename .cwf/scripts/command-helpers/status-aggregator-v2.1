@@ -2,7 +2,10 @@
 #
 # status-aggregator-v2.1 - Calculate task progress from status markers (v2.1 format)
 #
-# Usage: status-aggregator-v2.1 [task-path] [--format=json]
+# Usage: status-aggregator-v2.1 [<task-id>] [--format=json]
+#
+# <task-id> is any accepted identifier: task-num, slug, branch, or task-path
+# (see .cwf/docs/glossary.md). Without one, every task is listed.
 #
 # v2.1 changes:
 #   - Uses 10-phase workflow (a-j) with explicit execution phases
@@ -18,7 +21,7 @@ use File::Basename;
 use JSON::PP ();
 use List::Util qw(max);
 
-use CWF::TaskPath qw(normalize validate resolve find_base_dir
+use CWF::TaskPath qw(resolve_num_first reason_class find_base_dir
                      list_task_dirs list_md_files);
 use CWF::TaskLayout ();
 use CWF::TaskState qw(state_done status_percent status_get);
@@ -37,7 +40,7 @@ my $spec = {
         { long => 'limit', type => 'value', desc => 'Limit output to N top-level tasks (applies to tasks only, not subtasks or workflow files)' },
         { long => 'format', type => 'value', desc => 'Output format (markdown|json, default: markdown)' },
     ],
-    positional => { name => 'task-path', optional => 1, desc => 'Task number to filter (e.g., "1", "1.1")' }
+    positional => { name => 'task-id', optional => 1, desc => 'Task to filter: task-num, slug, branch, or task-path (e.g., "1", "1.1", "1-feature-x")' }
 };
 
 my $opts = CWF::Options::parse($spec, @ARGV);
@@ -53,7 +56,7 @@ if ($opts->{_positional} && !$depth_explicitly_set) {
     $opts->{depth} = -1;
 }
 
-my $task_path = $opts->{_positional} // "";
+my $task_id = $opts->{_positional} // "";
 my $format = $opts->{format};
 
 # Validate --depth option
@@ -415,19 +418,19 @@ unless ($base_dir) {
     exit 1;
 }
 
-# If specific task path provided, validate it
-if ($task_path) {
-    $task_path = normalize($task_path);
-    unless (validate($task_path)) {
-        print STDERR "Error: Invalid task path format: $task_path\n";
-        exit 1;
-    }
-
-    my $result = resolve($task_path, $base_dir);
+# If a specific task-id was provided, resolve it to its task-num. Without one
+# this is a whole-tree sweep. The reason is input-free: the raw argument is
+# never echoed.
+my $task_num = "";
+if (length $task_id) {
+    # A bare task-num goes by number (the filter below lists every directory
+    # with it); see resolve_num_first.
+    my ($result, $err) = resolve_num_first(undef, undef, $task_id, $base_dir);
     unless ($result) {
-        print STDERR "Error: Task not found: $task_path\n";
-        exit 2;
+        print STDERR "Error: $err\n";
+        exit(reason_class($err) eq 'unresolved' ? 2 : 1);
     }
+    $task_num = $result->{num};
 
     # FIX 2: For nested tasks (depth > 1), search within parent directory
     # This enables direct nested queries like "status-aggregator-v2.1 1.4"
@@ -438,7 +441,7 @@ if ($task_path) {
 }
 
 # Build tree
-my @tree = build_tree($base_dir, "", $task_path, $opts->{depth}, 0);
+my @tree = build_tree($base_dir, "", $task_num, $opts->{depth}, 0);
 
 # Enrich with workflow file details if --workflow flag set (and NOT suppressed by --no-workflow)
 if ($opts->{workflow} && !$opts->{'no-workflow'}) {

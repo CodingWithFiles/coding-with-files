@@ -13,7 +13,7 @@ allowed-tools:
 
 **This step**: Complete e-testing-plan.md with test strategy, test cases, and validation criteria.
 **Not this step**: Running tests (that's g-testing-exec), deployment, or maintenance.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=e-testing-plan --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=e-testing-plan --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -39,7 +39,7 @@ allowed-tools:
 **Step 8**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `e-testing-plan.md`
 
 **Step 9 (Next Steps)**:
-- **Primary**: Move to implementation execution → `/cwf-implementation-exec <task-path>`
+- **Primary**: Move to implementation execution → `/cwf-implementation-exec <task-num>`
 - **Alt**: Return to implementation if tests reveal defects
 - **Alt**: Extend testing if coverage insufficient
 

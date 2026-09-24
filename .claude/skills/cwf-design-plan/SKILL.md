@@ -20,7 +20,7 @@ allowed-tools:
 
 **This step**: Complete c-design-plan.md with architecture decisions, component design, and interface specifications.
 **Not this step**: Implementation, testing, or deployment.
-**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=c-design-plan --task-path=<path>` to determine next action.
+**If blocked or finished**: Call `.cwf/scripts/command-helpers/workflow-manager control --current-step=c-design-plan --task-num=<task-num>` to determine next action.
 
 ## Context
 
@@ -48,7 +48,7 @@ allowed-tools:
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `c-design-plan.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Move to implementation → `/cwf-implementation-plan <task-path>`
+- **Primary**: Move to implementation → `/cwf-implementation-plan <task-num>`
 - **Alt**: Return to requirements if design reveals gaps
 - **Alt**: Create spike/prototype if uncertainty is high
 

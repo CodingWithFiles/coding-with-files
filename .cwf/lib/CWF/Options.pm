@@ -15,7 +15,7 @@ package CWF::Options;
 #           { short => 'w', long => 'workflow', type => 'flag', desc => 'Enable workflow mode' },
 #           { long => 'format', type => 'value', desc => 'Output format (markdown|json)' },
 #       ],
-#       positional => { name => 'task-path', optional => 1, desc => 'Task number' }
+#       positional => { name => 'task-num', optional => 1, desc => 'Task number' }
 #   };
 #
 #   my $opts = CWF::Options::parse($spec, @ARGV);

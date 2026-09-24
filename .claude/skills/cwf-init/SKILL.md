@@ -49,7 +49,7 @@ chmod "$PERMS" .cwf/scripts/cwf-manage
 ### 2. Generate Project Configuration
 - Create `implementation-guide/cwf-project.json` from template
 - Set `project-name` from the git remote or directory name
-- Fill the `task-tracking` block (GitHub issues by default) and the `source-management.branch-naming-convention`
+- Fill the `task-tracking` block (GitHub issues by default)
 
 ### 3. Create Navigation
 - Generate `implementation-guide/README.md` with navigation index

@@ -105,7 +105,9 @@ sub run_helper {
 sub create_task {
     my ($repo, %opt) = @_;
     my $type = $opt{type} // 'feature';
-    my $dest = "$repo/out-$type";
+    # Element-shaped (Task 282): the copier refuses any other basename, which
+    # would fail these cases before the refusal each one targets.
+    my $dest = "$repo/999-$type-symlink-refusal-fixture";
     my (undef, $err, $rc) = run_helper(
         $repo,
         "--task-type=$type",
@@ -283,7 +285,7 @@ STUB
     close $fh or die "close stub: $!";
 
     my $copied = "$repo/.cwf/scripts/command-helpers/template-copier-v2.1";
-    my $dest   = "$repo/out-feature";
+    my $dest   = "$repo/999-feature-classify-throw-fixture";
     my $err_f  = File::Temp->new(UNLINK => 1)->filename;
     my $orig   = cwd();
     chdir $repo or die "chdir $repo: $!";

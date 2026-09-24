@@ -176,12 +176,12 @@ their paths (verbatim) for the planning/exec reviewer subagents. Designed to be
 run by an agent — invoke exactly as shown, with no surrounding boilerplate.
 
 Options:
-  --task-num=ID    REQUIRED (or --task-path=ID). Task identifier in any form:
-                   a task-num (1, 1.2), slug, branch (feature/1-slug), or dir
-                   name (1-feature-slug). Resolves to the canonical num that
+  --task-num=ID    REQUIRED (or --task-path=ID). Any task-id (glossary): a
+                   task-num (1, 1.2), slug, branch (feature/1-slug), or
+                   task-path (1-feature-slug). Resolves to the canonical num that
                    selects per-task tags and names the per-task scratch dir.
-  --task-path=ID   Synonym for --task-num (same forms); if both are given they
-                   must resolve to the same task.
+  --task-path=ID   Synonym for --task-num (takes any task-id); if both are given
+                   they must resolve to the same task.
   --phase=PHASE    REQUIRED. One of: plan, implementation-exec, testing-exec.
                    Becomes a component of the output filename so a planning run
                    and the two exec runs for one task never clobber each other.

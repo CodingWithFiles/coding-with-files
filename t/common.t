@@ -55,17 +55,17 @@ subtest 'check_perl5opt() - warns when PERL5OPT is undef' => sub {
 subtest 'format_error() - message only' => sub {
     plan tests => 2;
 
-    my $out = format_error('validation', 'Invalid task path');
-    like($out, qr/Invalid task path/, 'contains the error message');
+    my $out = format_error('validation', 'Invalid task-num');
+    like($out, qr/Invalid task-num/, 'contains the error message');
     unlike($out, qr/Usage:/, 'no Usage line when usage omitted');
 };
 
 subtest 'format_error() - message with usage' => sub {
     plan tests => 2;
 
-    my $out = format_error('validation', 'Missing argument', 'script <task-path>');
+    my $out = format_error('validation', 'Missing argument', 'script <task-num>');
     like($out, qr/Missing argument/, 'contains the error message');
-    like($out, qr/Usage:.*script <task-path>/s, 'contains the usage string');
+    like($out, qr/Usage:.*script <task-num>/s, 'contains the usage string');
 };
 
 subtest 'format_error() - type parameter is not in output' => sub {

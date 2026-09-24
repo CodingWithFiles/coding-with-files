@@ -24,7 +24,8 @@ BEGIN {
         format_dirname parse_dirname format_branch parse_branch
         find_base_dir resolve_num task_exists branch_exists
         find_parent find_children find_descendants find_ancestors
-        resolve_any resolve_arg enumerate_tasks next_task_num
+        resolve_any resolve_arg reason_class enumerate_tasks next_task_num
+        resolve_num_first parse_id_args
     ))
 }
 
@@ -43,7 +44,7 @@ subtest 'normalize() - strips path prefix' => sub {
     is(normalize('a/b/c/99'),      '99',   'strips deep prefix');
 };
 
-subtest 'validate() - valid task paths' => sub {
+subtest 'validate() - valid task-nums' => sub {
     plan tests => 5;
 
     ok(validate('1'),       'single number valid');
@@ -53,7 +54,7 @@ subtest 'validate() - valid task paths' => sub {
     ok(validate('10.2.30'), 'multi-digit valid');
 };
 
-subtest 'validate() - invalid task paths' => sub {
+subtest 'validate() - invalid task-nums' => sub {
     plan tests => 5;
 
     ok(!validate(''),            'empty string invalid');
@@ -108,10 +109,15 @@ subtest 'format_dirname() - undef args return undef' => sub {
 };
 
 subtest 'parse_dirname() - invalid format returns empty list' => sub {
-    plan tests => 1;
+    plan tests => 4;
 
     my @result = parse_dirname('no-match-here');
     is(scalar @result, 0, 'invalid dirname → empty list');
+
+    # Task 282: \A…\z and /aa, so it is safe on raw input.
+    is(scalar(() = parse_dirname("1-feature-x\n")), 0, 'trailing newline refused');
+    is(scalar(() = parse_dirname("\x{0661}-chore-parent")), 0, 'non-ASCII digit refused');
+    is(scalar(() = parse_dirname('7.1-bugfix-fix-a-thing')), 3, 'dotted task-num parses');
 };
 
 subtest 'format_branch() / parse_branch() - round trip' => sub {
@@ -299,12 +305,12 @@ subtest 'resolve_any() - four forms resolve to task 1 (TC-1)' => sub {
 };
 
 subtest 'resolve_any() - returns the COMPLETE record for a top-level task' => sub {
-    plan tests => 6;
+    plan tests => 7;
     my $ig = make_fixture_base();
 
     # Regression: enumerate_tasks pushes top-level entries with only
     # num/type/slug/full_path, while descendants arrive via find_descendants ->
-    # resolve carrying format/depth/parent_path. Consumers cannot tell the two
+    # resolve carrying format/depth/parent_num. Consumers cannot tell the two
     # apart, so context-manager.d/hierarchy emitted "Format: v" and an unquoted
     # "depth": (invalid JSON) for top-level tasks only.
     my ($top) = resolve_any('2', $ig);
@@ -318,7 +324,8 @@ subtest 'resolve_any() - returns the COMPLETE record for a top-level task' => su
     my ($sub) = resolve_any('1.1', $ig);
     ok(defined $sub, 'descendant resolves');
     is($sub->{depth},       2,   'descendant record carries depth');
-    is($sub->{parent_path}, '1', 'descendant record carries parent_path');
+    is($sub->{parent_num}, '1', 'descendant record carries parent_num');
+    ok(!exists $sub->{parent_path}, 'the old parent_path key is gone');
 };
 
 subtest 'next_task_num() - monotonic max+1, never a reused gap' => sub {
@@ -480,6 +487,107 @@ subtest 'resolve_any() - basename reduction precedes the screen (TC-11)' => sub 
     is($t ? $t->{num} : undef, '1', 'long absolute path resolves via its basename');
 };
 
+subtest 'resolve_any() - a full task-path is checked against its ancestors (Task 282 TC-8)' => sub {
+    my $ig = make_fixture_base();
+    my @ok = (
+        '1-feature-alpha/1.1-chore-gamma',
+        "$ig/1-feature-alpha/1.1-chore-gamma",
+        'implementation-guide/1-feature-alpha/1.1-chore-gamma',
+        '1/1.1',                                  # legacy numeric form
+        'a/./1-feature-alpha/1.1-chore-gamma',
+        '9-chore-z/junk/1.1-chore-gamma',         # a non-element ends the run
+        "\x{0661}-chore-z/1.1-chore-gamma",       # non-ASCII digit: not an element
+        '1-feature-alpha/gamma',                  # leaf by slug, ancestor checked
+    );
+    my @bad = (
+        '9-chore-wrong/1.1-chore-gamma',
+        '9-chore-wrong//1.1-chore-gamma',
+        '1-feature-alpha/1-feature-alpha/1.1-chore-gamma',   # overlength
+        '2-bugfix-beta/1.1-chore-gamma',
+        '9-chore-wrong/1-feature-alpha',          # top-level has no ancestors
+    );
+    plan tests => @ok + 2 * @bad;
+    for my $in (@ok) {
+        my ($t, $e) = resolve_any($in, $ig);
+        is($t ? $t->{num} : $e, $in =~ /alpha\z/ ? '1' : '1.1', "resolves: $in");
+    }
+    for my $in (@bad) {
+        my ($t, $e) = resolve_any($in, $ig);
+        is($t, undef, "refused: $in");
+        like($e, qr/\Ano task matches identifier/, "no-match reason: $in");
+    }
+};
+
+subtest 'resolve_any() - an ancestor element whose slug is "0" is still checked' => sub {
+    plan tests => 3;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/1-feature-0/1.1-chore-g", "$ig/2-feature-0");
+    my ($t) = resolve_any('1-feature-0/1.1-chore-g', $ig);
+    is($t && $t->{num}, '1.1', 'the right "0" ancestor resolves');
+    my ($w, $e) = resolve_any('2-feature-0/1.1-chore-g', $ig);
+    is($w, undef, 'a wrong "0" ancestor is refused');
+    like($e, qr/\Ano task matches identifier/, 'with the no-match reason');
+};
+
+subtest 'resolve_num_first() - sources agree by directory, not by task-num' => sub {
+    plan tests => 3;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/4-feature-alpha", "$ig/4-bugfix-beta");
+    # A bare num takes the first directory by name: 4-bugfix-beta.
+    my ($two) = resolve_num_first('4', undef, '4', $ig);
+    is($two && File::Basename::basename($two->{full_path}), '4-bugfix-beta',
+       'two bare nums agree on the first directory');
+    my (undef, $e) = resolve_num_first('4', '4-feature-alpha', undef, $ig);
+    like($e, qr/\Aconflicting .*share task-num 4/, 'a num and a path to different same-num directories conflict');
+    my ($same) = resolve_num_first(undef, '4-bugfix-beta', '4', $ig);
+    is($same && File::Basename::basename($same->{full_path}), '4-bugfix-beta', 'a path and a num to the same directory agree');
+};
+
+subtest 'parse_id_args()' => sub {
+    plan tests => 9;
+    my ($args) = parse_id_args('--format=json', '-x', '1.1', '2', '--task-num=3', '--task-path=a/b', '--other');
+    is($args->{format}, 'json', 'format');
+    is($args->{positional}, '1.1', 'first non-option word is the positional; single-dash words skipped');
+    is($args->{num_cand}, '3', '--task-num=');
+    is($args->{path_cand}, 'a/b', '--task-path=');
+    my ($d) = parse_id_args('5');
+    is($d->{format}, 'markdown', 'markdown by default');
+    my ($m) = parse_id_args('--format=markdown', '5');
+    is($m->{format}, 'markdown', '--format=markdown accepted');
+    my ($bad, $e) = parse_id_args('--format=jsno', '5');
+    is($bad, undef, 'a mistyped --format is refused');
+    like($e, qr/\Ainvalid --format value/, 'as invalid');
+    unlike($e, qr/jsno/, 'without echoing the value');
+};
+
+subtest 'resolve_any() - a duplicate task-num keeps the matched directory (Task 282 TC-9)' => sub {
+    plan tests => 6;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/4-feature-alpha", "$ig/4-bugfix-beta");
+    for my $case (['alpha', '4-feature-alpha', 'feature'], ['4-bugfix-beta', '4-bugfix-beta', 'bugfix']) {
+        my ($in, $dir, $type) = @$case;
+        my ($t, $e) = resolve_any($in, $ig);
+        is($t ? File::Basename::basename($t->{full_path}) : $e, $dir, "$in: full_path");
+        is($t && $t->{type}, $type, "$in: type");
+        is($t && $t->{slug}, (split /-/, $dir, 3)[2], "$in: slug");
+    }
+};
+
+subtest 'reason_class() (Task 282 TC-10)' => sub {
+    my %want = (
+        'missing task identifier'                           => 'missing',
+        'invalid identifier: contains whitespace'           => 'invalid',
+        'conflicting task identifiers (resolved to 1 and 2)' => 'conflicting',
+        'no task matches identifier (expected x)'           => 'unresolved',
+        'ambiguous identifier; candidates: 3, 4'            => 'unresolved',
+        'cannot enumerate tasks (not in a CWF repo?)'       => 'unresolved',
+        'something invalid later'                           => 'unresolved',
+    );
+    plan tests => scalar(keys %want) + 1;
+    is(reason_class($_), $want{$_}, "'$_' -> $want{$_}") for sort keys %want;
+    is(reason_class(undef), 'unresolved', 'undef -> unresolved');
+};
+
 subtest 'resolve_arg() - single source from each slot (TC-12)' => sub {
     plan tests => 3;
     my $ig = make_fixture_base();
@@ -517,7 +625,7 @@ subtest 'resolve_arg()/resolve_any() - list-context-only contract (TC-14)' => su
     # In scalar context a (undef,$reason) return yields the truthy reason, so
     # callers MUST use my ($t,$e) = ... . Document that with an assertion.
     my $scalar = resolve_any('99', $ig);
-    is($scalar, 'no task matches identifier (expected a task-num, slug, branch, or dir name)',
+    is($scalar, 'no task matches identifier (expected a task-num, slug, branch, or task-path)',
         'scalar context returns the reason string (not a task) — list context required');
     my $scalar2 = resolve_arg(undef, undef, undef, $ig);
     is($scalar2, 'missing task identifier', 'resolve_arg scalar context returns the reason');

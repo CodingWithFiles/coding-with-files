@@ -3,11 +3,14 @@
 # workflow-gate - Refuse a parent task's exec and later phases while any child
 #                 subtask is non-terminal
 #
-# Usage: workflow-manager gate --task-path <task-path> --phase <letter>
+# Usage: workflow-manager gate --task-num=<task-id> --phase=<letter>
+#
+# --task-num and --task-path are synonyms; either takes any task-id (task-num,
+# slug, branch, or task-path; see .cwf/docs/glossary.md).
 #
 # Examples:
-#   workflow-manager gate --task-path=225 --phase=f
-#   workflow-manager gate --task-path=1.2 --phase=j
+#   workflow-manager gate --task-num=225 --phase=f
+#   workflow-manager gate --task-path=1-feature-x/1.2-bugfix-y --phase=j
 #
 # Exit codes:
 #   0 - Permitted (phase is ungated, or every child subtask is terminal)
@@ -28,14 +31,14 @@ use CWF::Common qw(check_perl5opt);
 check_perl5opt();
 
 use CWF::Options qw(parse);
-use CWF::TaskPath qw(resolve_arg);
+use CWF::TaskPath qw(resolve_arg reason_class);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
 
 my $spec = {
     description => "Refuse a task's exec and later phases while a subtask is non-terminal",
     options => [
-        { long => 'task-path', type => 'value', desc => 'Task identifier: task-num, slug, branch, or dir name (e.g., 28, 1.2, 28-feature-foo)' },
-        { long => 'task-num',  type => 'value', desc => 'Synonym for --task-path (accepts the same forms); if both given they must agree' },
+        { long => 'task-path', type => 'value', desc => 'Task-id: task-num, slug, branch, or task-path (e.g., 28, 1.2, 28-feature-foo)' },
+        { long => 'task-num',  type => 'value', desc => 'Synonym for --task-path (takes any task-id); if both given they must agree' },
         { long => 'phase', type => 'value', desc => 'Workflow phase letter (a-j)' },
     ],
 };
@@ -44,7 +47,7 @@ my $opts = parse($spec, @ARGV);
 
 unless (defined $opts->{'phase'}) {
     print STDERR "Error: Missing required argument --phase\n";
-    print STDERR "Usage: workflow-manager gate --task-path=<task-id> --phase=<letter>\n";
+    print STDERR "Usage: workflow-manager gate --task-num=<task-id> --phase=<letter>\n";
     exit 1;
 }
 
@@ -58,7 +61,7 @@ my $phase = $opts->{'phase'};
 my ($task, $err) = resolve_arg($opts->{'task-num'}, $opts->{'task-path'}, undef);
 unless ($task) {
     print STDERR "Error: $err\n";
-    exit($err =~ /missing|invalid|conflicting/ ? 1 : 2);
+    exit(reason_class($err) eq 'unresolved' ? 2 : 1);
 }
 my $task_num = $task->{num};   # canonical num downstream (never the raw arg)
 

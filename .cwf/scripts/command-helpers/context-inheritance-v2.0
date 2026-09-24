@@ -2,17 +2,20 @@
 #
 # context-inheritance - Extract parent task context with headers, line ranges, and status
 #
-# Usage: context-inheritance <task-path> [--format=json]
+# Usage: context-inheritance-v2.0 <task-id> [--format=json]
+#
+# <task-id> is any accepted identifier: task-num, slug, branch, or task-path
+# (see .cwf/docs/glossary.md).
 #
 # Examples:
-#   context-inheritance 1.1.1
-#   context-inheritance 1/1.1/1.1.1
-#   context-inheritance 1.1 --format=json
+#   context-inheritance-v2.0 1.1.1
+#   context-inheritance-v2.0 1-feature-x/1.1-bugfix-y
+#   context-inheritance-v2.0 1.1 --format=json
 #
 # Exit codes:
 #   0 - Success
-#   1 - Invalid path
-#   2 - Task not found
+#   1 - Missing, invalid or conflicting identifier; no implementation-guide
+#   2 - Task not found, or not uniquely resolvable
 #   3 - No parent tasks (top-level task)
 
 use strict;
@@ -23,30 +26,23 @@ use FindBin;
 use JSON::PP ();
 use lib "$FindBin::Bin/../../lib";
 
-use CWF::TaskPath qw(normalize validate resolve get_parent get_depth find_base_dir);
+use CWF::TaskPath qw(parse_id_args resolve resolve_num_first reason_class get_depth find_base_dir);
 use CWF::WorkflowFiles qw(list workflow_file_mappings);
 use CWF::TaskState qw(status_get);
 use CWF::ContextInheritance::Core ();
 
-# Parse arguments
-if (@ARGV < 1) {
-    print STDERR "Error: Missing required argument <task-path>\n";
-    print STDERR "Usage: context-inheritance <task-path> [--format=json]\n";
+# Parsed as context-manager hierarchy parses: the first non-option argument is
+# the task-id, and --task-num= / --task-path= are synonyms for it.
+my ($args, $perr) = parse_id_args(@ARGV);
+unless ($args) {
+    print STDERR "Error: $perr\n";
     exit 1;
 }
+my ($format, $num_cand, $path_cand, $task_id) = @$args{qw(format num_cand path_cand positional)};
 
-my $task_path = $ARGV[0];
-my $format = "markdown";
-
-if (@ARGV > 1 && $ARGV[1] eq "--format=json") {
-    $format = "json";
-}
-
-# Normalize and validate task path
-$task_path = normalize($task_path);
-
-unless (validate($task_path)) {
-    print STDERR "Error: Invalid task path format: $task_path\n";
+unless (defined $task_id || defined $num_cand || defined $path_cand) {
+    print STDERR "Error: Missing required argument <task-id>\n";
+    print STDERR "Usage: context-inheritance-v2.0 <task-id> [--format=json]\n";
     exit 1;
 }
 
@@ -57,15 +53,18 @@ unless ($base_dir) {
     exit 1;
 }
 
-# Resolve task to verify it exists
-my $task_info = resolve($task_path, $base_dir);
+# Resolve the task-id. The reason is input-free: the raw argument is never echoed.
+# Number-first, so a bare task-num costs a directory walk, not a whole-tree
+# enumeration (see resolve_num_first); sources must still agree.
+my ($task_info, $err) = resolve_num_first($num_cand, $path_cand, $task_id, $base_dir);
 unless ($task_info) {
-    print STDERR "Error: Task not found: $task_path\n";
-    exit 2;
+    print STDERR "Error: $err\n";
+    exit(reason_class($err) eq 'unresolved' ? 2 : 1);
 }
+my $task_num = $task_info->{num};
 
 # Check if this is a top-level task
-my $depth = get_depth($task_path);
+my $depth = get_depth($task_num);
 if ($depth <= 1) {
     print STDERR "Error: No parent tasks found (this is a top-level task)\n";
     exit 3;
@@ -73,7 +72,7 @@ if ($depth <= 1) {
 
 # Build list of parent tasks
 my @parent_tasks;
-my @path_parts = split(/\./, $task_path);
+my @path_parts = split(/\./, $task_num);
 
 for my $d (1 .. $#path_parts) {
     my $parent_num = join(".", @path_parts[0 .. $d-1]);

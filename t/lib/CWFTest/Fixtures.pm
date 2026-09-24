@@ -372,9 +372,6 @@ sub create_config {
 {
   "project-name": "Test Project",
   "supported-task-types": ["feature", "bugfix", "hotfix", "chore", "discovery"],
-  "source-management": {
-    "branch-naming-convention": "{task-type}/{task-id}-{description-slug}"
-  },
   "task-tracking": { "system": "internal" },
   "workflow": {
     "status-values": {

@@ -8,16 +8,18 @@ Shared instructions for all CWF workflow commands. Follow these steps before exe
 
 ## Argument Parsing
 
-- If task arguments provided: Extract the FIRST space-separated word as the task path
+- If task arguments provided: Extract the FIRST space-separated word as the task-num
 - If NO task arguments: Use task_num from "Current task/workflow" context above
 - Any additional words after the first provide user context about their intent
 - Use the extra words to understand what the user wants, but do NOT pass them to script calls
-- Example: "11 update the design" → task path is "11", extra text explains what to do
+- Example: "11 update the design" → task-num is "11", extra text explains what to do
 - If neither arguments nor inference available: Error "Cannot determine task. Specify task number or ensure context is inferrable."
 
-## Task Path Validation
+## Task-num Validation
 
-Task paths MUST match hierarchical number format: digits separated by dots.
+A skill argument is a **task-num** (see [task-num](../glossary.md#task-num)); helpers accept
+any task-id, but the skill boundary admits only this kind. It MUST match hierarchical
+number format: digits separated by dots.
 - **Valid**: "11", "1.2", "12.2.3", "1.1.1.1"
 - **Invalid**: "some text", "`date`", "11; rm -rf", "text.text"
 - If first word does NOT match valid format: inform user and do NOT invoke scripts
@@ -25,16 +27,21 @@ Task paths MUST match hierarchical number format: digits separated by dots.
 
 ## Step 1: Resolve Task Directory
 
-- Call `.cwf/scripts/command-helpers/context-manager hierarchy <task-path>` using Bash tool
+- Call `.cwf/scripts/command-helpers/context-manager hierarchy <task-num>` using Bash tool
 - If task not found: provide clear error with available tasks
 - Extract task number, type, and slug from resolution
 
 ## Step 2: Load Parent Context
 
 If subtask (not top-level):
-- Call `.cwf/scripts/command-helpers/context-manager inheritance <task-path>` using Bash tool
+- Call `.cwf/scripts/command-helpers/context-manager inheritance <task-num>` using Bash tool
 - Parent context includes: file paths, status markers, section headers, line ranges
 - Provides ~50-100 tokens per parent (vs 500-1000 for full files)
+- Read the exit status; there are three outcomes, and only one of them is "no parent":
+  - **0**: the structural map is on stdout.
+  - **3**: top-level task, no parent context. Proceed.
+  - **Anything else**: a failure. Stop the phase and report the helper's message. Do
+    not proceed as though the task were top-level.
 
 ## Step 3: Present Context Summary
 
