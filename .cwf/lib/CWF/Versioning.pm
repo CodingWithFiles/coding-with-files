@@ -19,6 +19,7 @@ our @EXPORT_OK = qw(
     config_path
     is_subtask_num
     base_path_checked
+    main_branch
 );
 
 our $VERSION = '1.0.0';
@@ -64,6 +65,25 @@ sub read_config {
         unless $mm =~ /^v\d+\.\d+$/;
 
     return $cfg;
+}
+
+# The trunk's branch name: versioning.main_branch, default 'main'. One home for
+# the default so tag_at and task-workflow delete cannot drift apart (Task 284).
+# Takes an already-read config (a hashref, possibly empty). Dies on a malformed
+# shape rather than guessing, since a guessed trunk can be the wrong branch.
+# The name is UNTRUSTED config text: a caller must never pass it to git bare (a
+# value of "--output=…" would be an option). Validate it with
+# `git check-ref-format --branch` and use it only as refs/heads/<name>, or compare
+# it as a string, as tag_at does.
+sub main_branch {
+    my ($cfg) = @_;
+    my $v = $cfg->{versioning};
+    return 'main' unless defined $v;
+    die "versioning is not an object\n" unless ref $v eq 'HASH';
+    my $name = $v->{main_branch};
+    return 'main' unless defined $name;
+    die "versioning.main_branch is not a string\n" if ref $name;
+    return $name;
 }
 
 # Look up wf_step_config.<step>.<key>, returning $default if absent.
@@ -272,7 +292,7 @@ sub tag_at {
     return { status => 'skipped', message => "skipped: tag_version=false" }
         unless $on;
 
-    my $main = $cfg->{versioning}{main_branch} // 'main';
+    my $main = main_branch($cfg);
     my $head = `git rev-parse --abbrev-ref HEAD 2>/dev/null`;
     chomp $head;
     return {

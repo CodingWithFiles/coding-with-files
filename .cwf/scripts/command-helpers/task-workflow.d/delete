@@ -23,16 +23,33 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
 use Cwd qw(abs_path);
+use Encode ();
 use File::Basename qw(basename);
 use File::Path qw(remove_tree);
-use CWF::Common  qw(capture_git check_perl5opt run_quiet);
+use CWF::Common  qw(capture_git check_perl5opt path_contained run_quiet);
+use CWF::ArtefactHelpers ();
 use CWF::TaskPath qw(
     resolve_arg resolve_num find_base_dir find_siblings find_children
     format_dirname parse_dirname format_branch branch_exists version_compare
 );
 use CWF::TaskStack ();
+use CWF::Versioning ();
 
 check_perl5opt();
+
+# GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR move where git looks for the
+# repository and its worktree, and a git that is wrong about that is wrong
+# consistently: Check 8's one permissive answer ("no commits") is what git says
+# of a path it never recorded (Task 284 review reproduced a merged task deleted
+# that way). Refused before any git call, and so before anything is changed.
+{
+    my @redirect = grep { exists $ENV{$_} } qw(GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR);
+    if (@redirect) {
+        warn "[CWF] ERROR: cannot delete with @redirect set: it redirects where git looks "
+           . "for the repository; unset it — refusing to delete\n";
+        exit 1;
+    }
+}
 
 my $PROG = 'task-workflow delete';
 
@@ -158,14 +175,54 @@ for my $b ($task_branch, $checkpoints_branch) {
     }
 }
 
+# The cause of a failed capture_git, from its three return values.
+sub git_failed {
+    my ($what, $code, $detail) = @_;
+    return "could not run git ($detail)" if $code == -1;
+    return 'git did not exit normally' . (defined $detail ? " (signal $detail)" : '')
+        if $code == -2;
+    return "git $what exited $code";
+}
+
+# Config-derived text, made safe to echo: the refusal is read by an agent, and a
+# value that failed validation is exactly the one that may carry control bytes.
+sub printable {
+    my ($s) = @_;
+    $s =~ s/([^\x20-\x7e])/sprintf('\\x{%x}', ord $1)/ge;
+    return $s;
+}
+
+# The project config as a hashref: {} only when the file does not exist (ENOENT;
+# a dangling link or an unreadable file is present, and refuses). Not
+# CWF::Versioning::read_config, which also demands versioning.major_minor — a key
+# the spec makes optional and delete never uses; not
+# CWF::WorkflowFiles::load_config, which skips an unparseable file and tries other
+# candidates, turning a broken config into a fallback trunk rather than a
+# refusal. Guessing the trunk could name a branch the project does not merge to.
+sub project_config {
+    my ($path) = @_;
+    return {} if !lstat($path) && $!{ENOENT};
+    my $cfg = eval { CWF::ArtefactHelpers::read_json_file($path) };
+    die_err(printable($@ =~ s/\A\[CWF\] ERROR: //r =~ s/\s+\z//r) . ' — refusing to delete') if $@;
+    die_err(printable($path) . " is not a JSON object — refusing to delete") unless ref $cfg eq 'HASH';
+    return $cfg;
+}
+
+# The top of this worktree, realpath'd, for Check 7.
+my $top_rp;
+{
+    my ($top, $code, $detail) = capture_git({}, 'rev-parse', '--show-toplevel');
+    die_err("cannot locate the repository top (" . git_failed('rev-parse', $code, $detail)
+          . ") — refusing to delete") if $code != 0;
+    chomp $top;
+    $top_rp = abs_path($top)
+        // die_err("cannot resolve the repository top $top — refusing to delete");
+}
+
 # ---------------------------------------------------------------------------
 # Check 7: worktree (other worktrees only; our own is handled by cleanup A)
 # ---------------------------------------------------------------------------
 {
-    my $self_wt = `git rev-parse --show-toplevel 2>/dev/null`;
-    chomp $self_wt;
-    my $self_rp = abs_path($self_wt);
-
     open(my $fh, '-|', 'git', 'worktree', 'list', '--porcelain')
         or die_err("git worktree list failed: $!");
     my $current_wt;
@@ -179,32 +236,112 @@ for my $b ($task_branch, $checkpoints_branch) {
     for my $b ($task_branch, $checkpoints_branch) {
         my $wt = $on_branch{$b} or next;
         my $wt_rp = abs_path($wt);
-        next if defined $self_rp && defined $wt_rp && $wt_rp eq $self_rp;
+        next if defined $wt_rp && $wt_rp eq $top_rp;
         die_err("task branch '$b' is checked out in worktree $wt; remove the worktree before deleting");
     }
 }
 
 # ---------------------------------------------------------------------------
 # Check 8: already-merged (FR5)
+#
+# Merged means a commit on the trunk touches the task directory. Not branch
+# ancestry: a branch with no commits sits on the trunk's tip and is trivially its
+# ancestor (Task 284). History, not the recorded baseline, so editing
+# a-task-plan.md cannot unlock a merged task; and it needs no branch, so it runs
+# without one.
+#
+# The only permissive answer is "no commits", and git gives it for any pathspec
+# it never recorded, so before it is believed git must show that it can see the
+# task tree on the trunk at the computed path (the positive control). A path
+# mis-mapped by any cause — core.worktree, a submodule, a symlinked tree, a layout
+# not foreseen here — then fails that check and refuses, instead of reading as
+# "not merged". /cwf-init commits the task tree, so an initialised project always
+# passes it. The query names its repository and worktree explicitly and ignores
+# replace refs; the trunk is spelled refs/heads/<name>, because a tag of the same
+# name is resolved before the branch.
 # ---------------------------------------------------------------------------
+{
+    my $trunk  = 'the trunk';
+    my $cannot = sub { die_err("cannot determine whether task $num is merged to $trunk ($_[0]) — refusing to delete") };
 
-# branch_exists answers undef when git could not be read at all. Both safety
-# checks below refuse rather than proceed on that: "cannot tell" must not be
-# spent as "the branch is not there", which is how a merged task gets deleted.
+    # The repository, and the tree the task tree lives in: the parent of a
+    # `.git` common dir (the main tree, also from a linked worktree), otherwise
+    # git's own top (a submodule or separate git dir).
+    my ($common, $cc, $cd) = capture_git({}, 'rev-parse', '--path-format=absolute', '--git-common-dir');
+    $cannot->(git_failed('rev-parse', $cc, $cd)) if $cc != 0;
+    chomp $common;
+    my $common_rp = abs_path($common) // $cannot->('cannot resolve ' . printable($common));
+    my $main_rp = $common_rp =~ m{\A(.+)/\.git\z} ? $1 : $top_rp;
+    my @git = ("--git-dir=$common_rp", "--work-tree=$main_rp", '--no-replace-objects',
+               '--literal-pathspecs');
+
+    # Where the task tree is. Below it nothing may be a symlink: git records a
+    # link at its own path, so asking about its resolved target answers "nothing"
+    # for a merged task (Task 284 review reproduced that deletion).
+    my $inside = path_contained($full_path, $main_rp) && path_contained($base_dir, $main_rp);
+    $cannot->('task directory is not inside the repository') if !$inside;
+    my ($rdir, $rbase) = (abs_path($full_path), abs_path($base_dir));   # both resolve: contained
+    my $under = index($full_path, "$base_dir/") == 0 ? substr($full_path, length($base_dir) + 1) : undef;
+    my $no_link_below = defined $under && $rdir eq "$rbase/$under";
+    $cannot->('the task directory, or a directory above it in the task tree, is a symlink')
+        if !$no_link_below;
+    my $rel      = substr($rdir, length($main_rp) + 1);
+    my $tree_rel = $rbase eq $main_rp ? '' : substr($rbase, length($main_rp) + 1);
+
+    # The trunk, from the config of the task tree actually in use (not a guessed
+    # location, which could be absent and so default the trunk).
+    my $cfg = project_config("$rbase/cwf-project.json");
+    $trunk = eval { CWF::Versioning::main_branch($cfg) }
+        // die_err("cannot read the trunk name from the project config ("
+                 . printable($@ =~ s/\s+\z//r) . ") — refusing to delete");
+    my $trunk_ref = "refs/heads/$trunk";   # the raw name reaches git only as this
+    $trunk = printable($trunk);            # and only escaped in any message
+    my (undef, $fc, $fd) = capture_git({ stderr => 'discard' }, 'check-ref-format', '--branch',
+                                       substr($trunk_ref, length 'refs/heads/'));
+    die_err("cannot check the trunk name (" . git_failed('check-ref-format', $fc, $fd)
+          . ") — refusing to delete") if $fc < 0;
+    die_err("versioning.main_branch '$trunk' is not a valid branch name — refusing to delete")
+        if $fc != 0;
+    my (undef, $sc, $sd) = capture_git({ chdir => $main_rp }, @git, 'show-ref', '--verify',
+                                       '--quiet', $trunk_ref);
+    die_err("there is no branch '$trunk' to check the task against; the trunk is "
+          . "versioning.main_branch in cwf-project.json (default main) — refusing to delete")
+        if $sc == 1;
+    $cannot->(git_failed('show-ref', $sc, $sd)) if $sc != 0;
+
+    # 0: the name resolves; 1 (--quiet): it does not (absent, or unreadable);
+    # anything else: git failed.
+    my $object_at = sub {
+        my (undef, $c, $d) = capture_git({ chdir => $main_rp }, @git, 'rev-parse', '--verify',
+                                         '--quiet', $_[0]);
+        $cannot->(git_failed('rev-parse', $c, $d)) if $c != 0 && $c != 1;
+        return $c == 0;
+    };
+
+    my $tree_seen = $object_at->("$trunk_ref:$tree_rel");
+    $cannot->("git does not see the task tree '" . printable($tree_rel) . "' on $trunk; commit it there, "
+            . "or the repository layout is one CwF cannot map") if !$tree_seen;
+
+    my ($out, $code, $detail) = capture_git({ chdir => $main_rp }, @git,
+        'rev-list', '--reverse', $trunk_ref, '--', $rel);
+    $cannot->(git_failed('rev-list', $code, $detail)) if $code != 0;
+    # A second, independent reading of "no commits": the trunk's tip tree, which
+    # does not go through the path-limited walk or its commit-graph filters.
+    $cannot->("the history walk and $trunk\'s tree disagree about the task directory")
+        if !length $out && $object_at->("$trunk_ref:$rel");
+    if (length $out) {
+        my ($first) = $out =~ /\A([0-9a-f]{64}|[0-9a-f]{40})\n/
+            or $cannot->('git rev-list printed no object name');
+        die_err("task already merged to $trunk (commit $first); archaeological main is immutable — see .cwf/docs/glossary.md#archaeological-main");
+    }
+}
+
+# branch_exists answers undef when git could not be read at all. Check 9 refuses
+# rather than proceed on that: "cannot tell" must not be spent as "the branch is
+# not there", which is how unmerged work gets deleted.
 my $task_branch_present = branch_exists($task_branch);
 die_err("cannot determine whether branch '$task_branch' exists (git could not be read) — refusing to delete")
     unless defined $task_branch_present;
-
-if ($task_branch_present) {
-    my $rc = run_quiet('git', 'merge-base', '--is-ancestor', $task_branch, 'main');
-    if ($rc == 0) {
-        my ($sha, $code) = capture_git({ stderr => 'discard' }, 'rev-parse', $task_branch);
-        die_err("task is merged to main but its commit could not be resolved; archaeological main is immutable — refusing to delete")
-            if $code != 0;
-        chomp $sha;
-        die_err("task already merged to main (squash commit $sha); archaeological main is immutable — see .cwf/docs/glossary.md#archaeological-main");
-    }
-}
 
 # ---------------------------------------------------------------------------
 # Check 9: unmerged work (FR6)
@@ -233,12 +370,14 @@ if ($task_branch_present) {
         die_err("baseline commit $baseline_sha not reachable in this repo — refusing to delete");
     }
 
-    open(my $lfh, '-|', 'git', 'log', '-z', '--format=%H%x00%s', "$baseline_sha..$task_branch")
-        or die_err("git log failed: $!");
-    local $/ = undef;
-    my $blob = <$lfh>;
-    close $lfh;
-    $blob = '' unless defined $blob;
+    # refs/heads/: a tag named after the branch would otherwise empty the range.
+    my ($blob, $code, $detail) = capture_git({}, 'log', '-z', '--format=%H%x00%s',
+                                             "$baseline_sha..refs/heads/$task_branch");
+    die_err("cannot list the task branch's commits since its baseline ("
+          . git_failed('log', $code, $detail) . ") — refusing to delete") if $code != 0;
+    # capture_git is :raw (the old pipe decoded via PERL5OPT). Lenient: the
+    # subjects are only echoed in the refusal, so a bad byte becomes U+FFFD.
+    $blob = Encode::decode('UTF-8', $blob);
 
     my @parts = split /\0/, $blob, -1;
     pop @parts while @parts && $parts[-1] eq '';

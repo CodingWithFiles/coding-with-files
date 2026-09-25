@@ -11346,44 +11346,6 @@ re-run. Note also that `ledger-absent` is the guaranteed state of the first roun
 the hook is registered or its settings change, so the first one costs a discharge — which
 is arguably exactly when it should be noticed.
 
-## Task: cwf-delete-task cannot delete a task that has no commits yet
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 278 creation/rollback 2026-09-20 (observed)
-
-Observed 2026-09-20 attempting `/cwf-delete-task 278` on a task created minutes
-earlier with no commits on its branch.
-
-`task-workflow.d/delete` Check 8 (FR5, already-merged) asks
-`git merge-base --is-ancestor <task_branch> main`. For a branch created by
-`/cwf-new-task` and not yet committed to, the branch tip **is** main's tip, so
-the ancestry test is trivially true and the helper reports
-
-```
-[CWF] ERROR: task already merged to main (squash commit <main tip>);
-archaeological main is immutable
-```
-
-naming the *previous* task's squash commit as though it were this task's. The
-refusal is unconditional — `--force` does not override Check 8 by design — so a
-freshly created task **cannot be deleted by the skill at all**. That is the
-single most likely reason to invoke `/cwf-delete-task`: a task created against
-the wrong number, type or description, or one abandoned on discovering the work
-was already done.
-
-The fix must distinguish "the branch's commits are on main" from "the branch has
-no commits". `git rev-list --count main..<task_branch>` is zero in the second
-case, which is the discriminator; ancestry alone cannot see the difference.
-Whatever shape it takes, the existing protection must survive: a task whose
-squash commit really is on main must still be refused, and "cannot tell" must
-still refuse rather than proceed (the surrounding checks are careful about this
-and the replacement must be too).
-
-Workaround until fixed, for a zero-commit task only: `git branch -d` the task
-branch (which refuses if it carries unmerged commits, so it is self-guarding)
-and `rm -rf` the still-untracked task directory.
-
 ## Task: Two helpers are pinned to template version 2.0 and wrong for every v2.1 task
 
 ### Task-Type: bugfix
@@ -12004,3 +11966,43 @@ Task 283 hit this four times (f and g, two passes each). Its own changes were gl
 Scope: after a subtask merges into its parent, the parent's next exec-phase changeset should exclude code its subtasks already reviewed. One way: advance the parent's anchor to the merge point of each finished subtask. The subtask's own review record is the evidence of that review. The closure and waiver records must stay as they are: this changes what is measured, not how a halt is discharged.
 
 Rationale: waivers are becoming routine for every parent task, which hides the one change that actually needs review.
+
+## Task: task-context-inference --verbose warns on uninitialised task fields when inconclusive
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Post-Task-283 investigation of 275.2 appearing as a current-task candidate
+
+`task-context-inference --verbose` prints three `Use of uninitialized value in sprintf` warnings from `_format_verbose_breakdown` (`.cwf/lib/CWF/TaskContextInference.pm:584-585`). The breakdown reads the singular `task_num`, `task_slug` and `workflow_step` fields, which are set only on the conclusive path. Seen on `no_signals` (empty stack on `main`); the `uncorrelated` path also sets only the plural fields and is expected to hit the same thing. The rendered line becomes `Task:  ()`. Fix: render the plural fields when inconclusive, or omit those lines. Add a test covering `--verbose` on each inconclusive confidence.
+
+## Task: cwf-delete-task force-deletes a surviving checkpoints branch when the task branch is gone
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 284 design review (robustness), 2026-09-25
+
+In `.cwf/scripts/command-helpers/task-workflow.d/delete`, Check 9 (unmerged work) runs only when the task branch exists, but cleanup step C runs `git branch -D` on the checkpoints branch whenever it exists. With the task branch deleted by hand and the checkpoints branch surviving, an unmerged task is deleted and its checkpoints branch force-removed without the unmerged-work check and without `--force`. Not reachable through the delete itself: step C removes the checkpoints branch before step D removes the task branch, so an interrupted delete leaves the opposite state. Fix: when the task branch is absent and the checkpoints branch present, apply the unmerged-work check to the checkpoints branch (or refuse).
+
+## Task: Two config keys name the trunk branch: versioning.main_branch and trunk
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 284 exec review (improvements, misalignment), 2026-09-25
+
+The trunk branch is named by two different `cwf-project.json` keys. `CWF::Versioning::main_branch` (used by `tag_at` and, since Task 284, `.cwf/scripts/command-helpers/task-workflow.d/delete`) reads `versioning.main_branch`, default `main`. `.cwf/scripts/command-helpers/security-review-changeset` reads a top-level `trunk` key, then `origin/HEAD`, then `main`. A project that sets one and not the other gets tagging and deletion against one branch and changeset review against another. Decide which key names the trunk, move `security-review-changeset` onto the `CWF::Versioning` accessor (or the reverse), and have `cwf-manage validate` flag the retired key.
+
+## Task: cwf-delete-task Check 7 mistakes a separate git dir for a worktree holding the task branch
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 284 testing, 2026-09-25
+
+In a repository created with `git init --separate-git-dir`, `git worktree list --porcelain` reports the git dir itself as the main worktree. Check 7 of `.cwf/scripts/command-helpers/task-workflow.d/delete` compares each worktree holding the task branch against `git rev-parse --show-toplevel`, so with the task branch checked out in the main tree it refuses: "task branch ... is checked out in worktree <git dir>; remove the worktree before deleting". Workaround: check out another branch first. Predates Task 284 (Check 7 was not changed there). Reproduced by t/task-workflow-delete-merged.t TC-22 without its `checkout main`.
+
+## Task: Exec-phase edits made after the last review round pass the checkpoint unreviewed
+
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 284 retrospective (j-retrospective.md)
+
+When an exec phase applies fixes after its final changeset review round and then closes, `cwf-checkpoint-commit` records the next Review Anchor at the new checkpoint, so the following phase's changeset starts past those edits and no reviewer ever sees them. Task 284 closed implementation exec after round 4 with hardening edits applied; testing exec's changeset held only its own wf file, and an owner-requested supplementary review of the committed code then found a real fail-open (a merged task with a symlinked directory was deleted). Options: have the checkpoint refuse (or warn) when code changed after the last recorded round's changeset, or anchor the next phase at the last reviewed state rather than the checkpoint. Record which, and make the check mechanical.
