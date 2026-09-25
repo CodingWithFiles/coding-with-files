@@ -22,7 +22,9 @@ because there is only one of them.
   `find_siblings`, `find_ancestors` are all string operations on the number.
 - Directory names `<num>-<type>-<slug>` and branch names `<type>/<num>-<slug>`,
   which is what lets a branch name resolve back to a task.
-- `.cwf/task-stack`, which stores dirnames and relies on the number to place them.
+- `.cwf/task-stack`, which stores dirnames, the top task's task-path from the
+  top-level task down, and checks each line against that path
+  (`.cwf/docs/context/state-tracking.md` § "The Task Stack").
 
 ## Where it leaks
 

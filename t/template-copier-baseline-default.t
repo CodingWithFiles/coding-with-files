@@ -20,6 +20,8 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Spec;
 use FindBin;
+use lib "$FindBin::Bin/lib";
+use File::Path ();
 use Cwd qw(cwd);
 use POSIX ();
 
@@ -54,9 +56,19 @@ sub run_helper {
     return ($stdout // '', $stderr // '', $rc);
 }
 
-my $live_repo = `git rev-parse --show-toplevel 2>/dev/null`;
-chomp $live_repo;
-plan skip_all => 'not inside a git repo' unless length $live_repo;
+# A throwaway repo, not this checkout: creation now checks the task stack of the
+# repo it runs in (Task 283.2), and this checkout's is whatever work is in hand.
+my $live_repo = do {
+    require CWFTest::Fixtures;
+    my $r = CWFTest::Fixtures::create_git_repo(tempdir(CLEANUP => 1));
+    plan skip_all => 'git unavailable' unless $r;
+    system('cp', '-a', "$FindBin::Bin/../.cwf", "$r/.cwf") == 0 or die "cp .cwf: $?";
+    unlink "$r/.cwf/task-stack", "$r/.cwf/task-stack.lock";
+    File::Path::make_path("$r/implementation-guide");
+    system('cp', "$FindBin::Bin/../implementation-guide/cwf-project.json",
+           "$r/implementation-guide/cwf-project.json") == 0 or die "cp config: $?";
+    $r;
+};
 
 my $head_sha = `git -C '$live_repo' rev-parse HEAD 2>/dev/null`;
 chomp $head_sha;

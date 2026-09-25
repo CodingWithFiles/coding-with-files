@@ -13,6 +13,7 @@ use CWF::TaskLayout ();
 use CWF::WorkflowFiles qw(phase_stem_of);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
 use CWF::Common qw(find_git_root resolve_head_sha);
+use CWF::TaskStack qw(end_guard);
 
 my $PROG = 'cwf-checkpoint-commit';
 
@@ -83,11 +84,12 @@ if (defined $refusal) {
     exit 4;
 }
 
-eval { status_set($wf_file, 'Finished') };
-if ($@) {
-    warn "$PROG: status update failed: $@";
-    exit 1;
-}
+# end_guard pops the task when this write ends it, and refuses the write when the
+# task is not the top of the task stack (FR4 of Task 283). It wraps the write
+# alone: the stack's lock is released before any git command below, so no git
+# hook can wait on it.
+eval { end_guard($wf_file, 'Finished', sub { status_set($wf_file, 'Finished') }); 1 }
+    or do { warn "$PROG: status update failed: $@"; exit 1 };
 
 system('git', 'add', $wf_file) == 0
     or do { warn "$PROG: git add failed\n"; exit 1 };

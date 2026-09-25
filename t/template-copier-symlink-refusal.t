@@ -60,6 +60,8 @@ sub run_quiet {
 sub make_repo {
     my $dir = tempdir(CLEANUP => 1);
     system('cp', '-a', "$REPO/.cwf", "$dir/.cwf") == 0 or die "cp .cwf: $?";
+    # Not this checkout's task stack: creation checks it (Task 283.2).
+    unlink "$dir/.cwf/task-stack", "$dir/.cwf/task-stack.lock";
     make_path("$dir/implementation-guide");
     system('cp', "$REPO/implementation-guide/cwf-project.json",
            "$dir/implementation-guide/cwf-project.json") == 0

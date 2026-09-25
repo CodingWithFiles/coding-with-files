@@ -21,7 +21,9 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Digest::SHA qw(sha256_hex);
+use Errno ();
 use JSON::PP;
+use CWF::GitHooks ();
 
 our @EXPORT_OK = qw(validate validate_install_manifest verified_paths
                     under_permissive_files);
@@ -66,6 +68,10 @@ my @ALLOWED_DEST_PREFIXES = (
     '.gitignore',
     '.gitattributes',
 );
+
+# .githooks/ is a dest only where CWF::GitHooks::githooks_dest_allowed says so,
+# the rule cwf-apply-artefacts applies too.
+my $GITHOOKS_DEST = CWF::GitHooks::HOOKS_DIR() . '/';
 
 # validate($git_root)
 # Returns: list of violation hashrefs
@@ -186,12 +192,151 @@ sub validate {
         }
     }
 
+    push @violations, _githooks_violations($git_root, $data);
     return @violations;
 }
 
-# The set of repo-relative paths this module ACTUALLY hash-checks, given a
-# decoded manifest. Callers that need to know "was this artefact verified?"
-# must ask here rather than walking the JSON themselves.
+# The .githooks/ copies of CwF's stub and parts, checked against the recorded
+# hashes of their templates. The copies themselves are never recorded: a
+# project whose hooks step was skipped would then report them missing.
+#
+# Two passes. First every copy the manifest expects, by
+# CWF::GitHooks::cwf_hook_copies, the one status the session warning also reads
+# (Task 283.2, FR13): a missing copy is reported, so "git runs nothing of CwF's
+# here" is never a clean result. Then what is present that the expected set
+# cannot name — a marked stub for a hook with no part, a 1N-cwf-* part with no
+# recorded template — as 283.1 checked it. A project's own files are never
+# checked. Nothing is opened through a link: cwf_hook_copies looks at the
+# directories first, and the second pass does not enter a linked or unusable one.
+#
+# A differing copy is surfaced, never smoothed: the advice is to find out why
+# before restoring it.
+#
+# Runs only when the effective core.hooksPath is .githooks: copies git does not
+# run are not an integrity signal.
+my $REVIEW_FIRST = 'review the difference first; restore with cwf-manage update only once '
+                 . 'you know why it differs';
+
+sub _githooks_violations {
+    my ($git_root, $data) = @_;
+    return () unless CWF::GitHooks::hooks_path_is_githooks($git_root);
+
+    my $want = verified_paths($data);
+    my @violations;
+    my %covered;
+    for my $c (@{ CWF::GitHooks::cwf_hook_copies($git_root, $want) }) {
+        my $path = "$git_root/$c->{dest}";
+        $covered{ $c->{dest} } = 1;
+        $covered{ CWF::GitHooks::HOOKS_DIR() . "/$c->{hook}.d/" } = 1;
+        next if $c->{status} eq 'ok';
+        push @violations, _copy_violation($path, $c, $want);
+    }
+
+    my $gh = "$git_root/" . CWF::GitHooks::HOOKS_DIR();
+    lstat $gh;
+    return @violations unless -d _ && !-l _;
+    my ($names) = CWF::GitHooks::dir_entries($gh);
+    return @violations unless $names;   # reported per copy above
+    my $stub_sha = $want->{ CWF::GitHooks::STUB_TEMPLATE() } // '(no recorded template)';
+
+    for my $name (@$names) {
+        my $rel  = CWF::GitHooks::HOOKS_DIR() . "/$name";
+        my $path = "$gh/$name";
+        # A dispatched hook's .d only, as for the stub below: git runs nothing
+        # else, so nothing else is an integrity signal.
+        if ($name =~ /\A(.+)\.d\z/) {
+            my $hook = $1;
+            next unless (CWF::GitHooks::hook_kind($hook) // '') eq 'dispatched';
+            lstat $path;
+            next unless -d _;
+            if (-l _) {
+                next if $covered{"$rel/"};
+                push @violations, _violation($path, 'githooks', 'symlink or not a regular file',
+                    'a regular file in a real directory',
+                    "CwF never writes this; remove it and re-run cwf-manage update");
+                next;
+            }
+            my ($pnames, $pwhy) = CWF::GitHooks::dir_entries($path);
+            unless ($pnames) {
+                push @violations, _unreadable($path, $pwhy) unless $covered{"$rel/"};
+                next;
+            }
+            for my $part (grep { CWF::GitHooks::is_cwf_part_name($_) } @$pnames) {
+                next if $covered{"$rel/$part"};
+                my $pp   = "$path/$part";
+                my $tmpl = CWF::GitHooks::template_path($hook, $part);
+                my ($act, $why) = CWF::GitHooks::copy_sha256($pp);
+                unless (defined $act) {
+                    push @violations, _violation($pp, 'githooks', 'symlink or not a regular file',
+                        'a regular file in a real directory',
+                        "CwF never writes this; remove it and re-run cwf-manage update");
+                    next;
+                }
+                my $exp = $want->{$tmpl} // '(no recorded template)';
+                push @violations, _violation($pp, 'sha256', $act, $exp,
+                    "CwF hook part differs from $tmpl, or CwF no longer ships it; $REVIEW_FIRST")
+                    if $act ne $exp;
+            }
+            next;
+        }
+        # A hook name only: git runs nothing else, and a killed write leaves a
+        # marked `.<hook>.XXXXXX` temp file behind.
+        next if $covered{$rel};
+        next unless defined CWF::GitHooks::hook_kind($name)
+                 && CWF::GitHooks::has_stub_marker($path);
+        my ($act) = CWF::GitHooks::copy_sha256($path);
+        unless (defined $act) {
+            push @violations, _violation($path, 'githooks', 'symlink', 'a regular file',
+                "CwF never writes a symlinked hook stub; remove it and re-run cwf-manage update");
+            next;
+        }
+        push @violations, _violation($path, 'sha256', $act, $stub_sha,
+            "Hook stub differs from " . CWF::GitHooks::STUB_TEMPLATE() . "; $REVIEW_FIRST")
+            if $act ne $stub_sha;
+    }
+    return @violations;
+}
+
+# The violation for one expected copy that is not ok (see cwf_hook_copies).
+sub _copy_violation {
+    my ($path, $c, $want) = @_;
+    my $what = $c->{kind} eq 'stub' ? 'CwF\'s hook stub' : 'CwF\'s hook part';
+    if ($c->{status} eq 'missing') {
+        return _violation($path, 'existence', '(missing)', 'file to exist',
+            "$what is missing, so git does not run it: run cwf-manage update, or switch to "
+          . "a branch that includes CwF's hooks");
+    }
+    if ($c->{status} eq 'conflict') {
+        return _violation($path, 'githooks',
+            'conflict: ' . ($c->{why} // 'a file of the project\'s own holds the place of CwF\'s stub'),
+            "CwF's hook stub",
+            "CwF's hook does not run here; see " . CWF::GitHooks::HOOKS_DOC());
+    }
+    my $why = $c->{why};
+    return _unreadable($path, $why) if defined $why && $why =~ /\A(?:unreadable|cannot be examined)/;
+    return _violation($path, 'githooks', 'symlink or not a regular file',
+        'a regular file in a real directory',
+        "CwF never writes this ($why); remove it and re-run cwf-manage update")
+        if defined $why && $why ne 'no recorded template';
+    my ($act) = CWF::GitHooks::copy_sha256($path);
+    my $tmpl = $c->{kind} eq 'stub' ? CWF::GitHooks::STUB_TEMPLATE()
+                                    : CWF::GitHooks::template_path($c->{hook}, _basename($c->{dest}));
+    return _violation($path, 'sha256', $act // '', $want->{$tmpl} // '(no recorded template)',
+        "$what differs from $tmpl; $REVIEW_FIRST");
+}
+
+sub _basename { my ($p) = @_; $p =~ s{\A.*/}{}; return $p }
+
+sub _unreadable {
+    my ($path, $why) = @_;
+    return _violation($path, 'file', "(unreadable: $why)", 'readable', "Check permissions on $path");
+}
+
+# The repo-relative paths this module ACTUALLY hash-checks, given a decoded
+# manifest, each mapped to its recorded sha256. Callers that need to know "was
+# this artefact verified?" must ask here rather than walking the JSON
+# themselves; the git hook dispatcher, its install and _githooks_violations
+# also read the digest as the expected hash of a template.
 #
 # Why it exists: a caller walking the manifest to a different depth than the
 # iteration below will disagree with it, and the disagreement is exploitable in
@@ -223,7 +368,7 @@ sub verified_paths {
             # compares against '' and reports a mismatch, so it is checked but
             # never passing. Treating it as verified would be the fail-open.
             next unless defined $entry->{sha256} && length $entry->{sha256};
-            $paths{ $entry->{path} } = 1;
+            $paths{ $entry->{path} } = $entry->{sha256};
         }
     }
     return \%paths;
@@ -323,9 +468,10 @@ sub validate_install_manifest {
     for my $a (@$artefacts) {
         next unless ref $a eq 'HASH';
         my $id = $a->{id} // '(no-id)';
+        my $githooks_ok = CWF::GitHooks::githooks_dest_allowed($a);
         for my $field (qw(source dest)) {
             next unless defined $a->{$field};
-            eval { _check_path_allowlist($a->{$field}, $field); 1 }
+            eval { _check_path_allowlist($a->{$field}, $field, $githooks_ok); 1 }
                 or push @violations, _violation(
                     $manifest_path, "artefact:$id:$field", $a->{$field}, "allowlisted prefix",
                     $@,
@@ -349,7 +495,7 @@ sub validate_install_manifest {
 }
 
 sub _check_path_allowlist {
-    my ($path, $field) = @_;
+    my ($path, $field, $githooks_ok) = @_;
     die "[CWF] ERROR: refusing absolute path: $path\n" if $path =~ m{^/};
     die "[CWF] ERROR: refusing path with '..': $path\n"
         if $path =~ m{(?:^|/)\.\.(?:/|$)};
@@ -357,6 +503,7 @@ sub _check_path_allowlist {
     my @prefixes = $field eq 'source' ? @ALLOWED_SOURCE_PREFIXES
                  : $field eq 'dest'   ? @ALLOWED_DEST_PREFIXES
                  :                       (@ALLOWED_SOURCE_PREFIXES, @ALLOWED_DEST_PREFIXES);
+    push @prefixes, $GITHOOKS_DEST if $field eq 'dest' && $githooks_ok;
 
     for my $p (@prefixes) {
         return 1 if index($path, $p) == 0 || $path eq $p;

@@ -44,6 +44,15 @@ use CWF::ArtefactHelpers qw(
     compute_file_sha256
     read_file_raw
 );
+use CWF::Common ();
+use CWF::GitHooks qw(
+    hook_kind dispatched_hooks is_cwf_part_name has_stub_marker
+    load_template_hashes template_refusal hooks_path_is_githooks
+    githooks_dest_allowed dir_entries config_env hooks_state hook_blocked within
+    dispatch_line calls_cwf_parts expected_hook_parts
+    HOOKS_DIR REPO_DEFAULT_PART MOVED_SUFFIX HOOKS_DOC
+);
+use Cwd ();
 
 my $PROG = 'cwf-apply-artefacts';
 
@@ -69,6 +78,12 @@ my @ALLOWED_DEST_PREFIXES = (
     '.gitignore',
     '.gitattributes',
 );
+
+# git runs whatever lands in .githooks/, so it is a dest only for an entry that
+# CWF::GitHooks::githooks_dest_allowed accepts (the rule CWF::Validate::Security
+# applies too) AND that this inventory hands to the hooks-dispatch strategy —
+# the writer, so no other strategy can ever write there.
+my $GITHOOKS_DEST = HOOKS_DIR . '/';
 
 # Files whose diffs may contain secrets — option D suppresses the diff and
 # tells the user to inspect manually. Re-prompts after.
@@ -107,6 +122,8 @@ my @INVENTORY = (
       baseline_source => 'install-manifest' },
     { id => 'claude-rules-symlinks', strategy => 'regenerate-symlinks',
       baseline_source => 'derived' },
+    { id => 'git-hooks',             strategy => 'hooks-dispatch',
+      baseline_source => 'install-manifest' },
 );
 
 my %STRATEGY = (
@@ -115,6 +132,7 @@ my %STRATEGY = (
     'tree-replace'         => \&apply_tree_replace,
     'embedded-block'       => \&apply_embedded_block,
     'regenerate-symlinks'  => \&apply_regenerate_symlinks,
+    'hooks-dispatch'       => \&apply_hooks_dispatch,
 );
 
 # --- Logging -----------------------------------------------------------------
@@ -136,18 +154,18 @@ my %STRATEGY = (
 # only one that returns.
 sub list_cwf_rule_files {
     my ($dir) = @_;
-    opendir(my $dh, $dir) or do {
-        return if $!{ENOENT};
-        # Control bytes stripped before the path reaches the terminal, matching
-        # the policy this changeset established in CWF::TaskPath::_diag_path.
-        # $dir is a git-root-derived constant here, not a readdir entry, but a
-        # new sink written after the policy should not diverge from it.
-        (my $safe = $dir) =~ s/[\x00-\x1f\x7f]/?/g;
-        die "[CWF] ERROR: cannot read $safe: $!\n";
-    };
-    my @names = readdir($dh);
-    closedir($dh);
-    return sort map { "$dir/$_" } grep { /\Acwf-.*\.md\z/ } @names;
+    return grep { basename($_) =~ /\Acwf-.*\.md\z/ } list_dir_paths($dir);
+}
+
+# The entries of $dir as sorted paths; empty when $dir is absent; any other
+# failure DIES (CWF::GitHooks::dir_entries holds the rule). Control bytes are
+# stripped before the path reaches the terminal, matching
+# CWF::TaskPath::_diag_path.
+sub list_dir_paths {
+    my ($dir) = @_;
+    my ($names, $why) = dir_entries($dir);
+    die '[CWF] ERROR: ' . _safe($why) . "\n" unless $names;
+    return map { "$dir/$_" } @$names;
 }
 
 sub log_info  { print STDERR "[CWF] INFO: @_\n"; return; }
@@ -252,6 +270,9 @@ sub load_manifests {
             next unless defined $a->{$f};
             eval {
                 my @prefixes = $f eq 'source' ? @ALLOWED_SOURCE_PREFIXES : @ALLOWED_DEST_PREFIXES;
+                push @prefixes, $GITHOOKS_DEST
+                    if $f eq 'dest' && githooks_dest_allowed($a)
+                    && inventory_strategy($a->{id}) eq 'hooks-dispatch';
                 # The bare-filename entries ("CLAUDE.md", ".gitignore",
                 # ".gitattributes") are matched as PREFIXES, not exactly —
                 # validate_write_path_allowlist tests `index($path,$p) == 0 ||
@@ -278,6 +299,15 @@ sub load_manifests {
         }
     }
     return ($src, $inst, $EXIT_OK);
+}
+
+# The strategy @INVENTORY hands an id to, or '' for an id it does not know.
+sub inventory_strategy {
+    my ($id) = @_;
+    for my $row (@INVENTORY) {
+        return $row->{strategy} if $row->{id} eq ($id // '');
+    }
+    return '';
 }
 
 sub find_entry {
@@ -877,6 +907,462 @@ sub apply_regenerate_symlinks {
     }
 
     log_info("$id: $created new symlink(s), $kept kept, $removed broken removed");
+    return $EXIT_OK;
+}
+
+# --- Strategy: hooks-dispatch (.githooks/) -----------------------------------
+#
+# Points core.hooksPath at .githooks/, where one stub per hook execs
+# cwf-git-hook-dispatch, which runs the parts in .githooks/<hook>.d/. The
+# project's existing hooks move to slot 50 (50-repo-default).
+#
+# Every check comes before any write, so a skip found late changes nothing.
+# A skip is a warning and exit 0: the rest of the install carries on. A write or
+# config failure is $EXIT_PATH, like the other strategies. The phases:
+#   resolve   CWF::GitHooks::hooks_state: env overrides, where the hooks live
+#             now, manager-owned or outside; .githooks/ shape
+#   collect   source templates gated on their hashes; which hooks move; every
+#             skip case
+#   write     directories, stubs, CwF parts, moved hooks; stale CwF parts pruned
+#   configure cwf.previousHooksPath once, core.hooksPath, then re-read it
+#   remove    the moved originals, only once the re-read confirmed the path
+#
+# Two modes. First install (the path is not yet .githooks): a hook that cannot
+# move stops the whole step, which is safe because the path is never switched.
+# Re-install (the path is already .githooks, set by an earlier run or by hand):
+# git runs nothing left in <common>/hooks, so each stranded hook is moved, or
+# reported per hook, and the rest of the step runs (Task 283.2, FR12): one
+# unmovable file must not block every later update of CwF's own parts.
+
+my $HOOKS_DIR         = HOOKS_DIR;
+my $REPO_DEFAULT_PART = REPO_DEFAULT_PART;
+my $MOVED_SUFFIX      = MOVED_SUFFIX;
+
+sub apply_hooks_dispatch {
+    my ($opts, $entry) = @_;
+    my $id = $entry->{id} // '(no-id)';
+    # A read that fails (an unreadable hooks directory, template or hook) dies
+    # rather than returning empty: read as empty, it would switch git away from
+    # hooks never moved, or prune parts CwF still ships. Caught here so it ends
+    # in the typed exit code, not Perl's.
+    my $rc = eval {
+        my $p = _hooks_resolve($opts, $entry) or return $EXIT_OK;
+        for my $phase (\&_hooks_collect, \&_hooks_write, \&_hooks_configure, \&_hooks_remove) {
+            my $prc = $phase->($p);
+            return $prc if $prc != $EXIT_OK || $p->{done};
+        }
+        log_info("$p->{id}: already up to date") unless $p->{changed};
+        return $EXIT_OK;
+    };
+    return $rc if defined $rc;
+    (my $err = $@) =~ s/\A\[CWF\] ERROR: //;
+    chomp $err;
+    log_error("$id: " . _safe($err) . '; nothing further changed');
+    return $EXIT_PATH;
+}
+
+# Control bytes in a directory entry or link target never reach the terminal.
+# The same substitution as CWF::TaskPath::_diag_path.
+sub _safe { (my $s = $_[0] // '') =~ s/[\x00-\x1f\x7f]/?/g; return $s }
+
+sub _hooks_git {
+    my ($p, @args) = @_;
+    my ($out, $code) = CWF::Common::capture_git(
+        { chdir => $p->{root}, stderr => 'discard' }, @args);
+    $out =~ s/\n\z// if defined $out;
+    return ($out, $code);
+}
+
+sub _hooks_skip {
+    my ($p, $why) = @_;
+    log_warn("$p->{id}: hooks step skipped, nothing changed: $why");
+    $p->{done} = 1;
+    return $EXIT_OK;
+}
+
+sub _hooks_resolve {
+    my ($opts, $entry) = @_;
+    my %p = (id => $entry->{id} // '(no-id)', root => $opts->{git_root},
+             src_root => $opts->{source_root}, dry => $opts->{dry_run},
+             changed => 0);
+    ($p{source} = $entry->{source} // '') =~ s{/+\z}{};
+    my $p = \%p;
+
+    # capture_git scrubs the GIT_CONFIG_* overrides, so hooks_state reads
+    # core.hooksPath with and without them: if the two differ, the environment
+    # decides which hooks git runs and the step is skipped. Where they agree (the
+    # usual case: Claude Code sets safe.directory and a proxy this way in every
+    # session), it goes ahead, and phase 5's re-read carries them, so it confirms
+    # the path git will use. For config reads only; see the invariant at
+    # CWF::GitHooks::effective_hooks_path. Never passed to _hooks_git.
+    $p{env} = config_env();
+    my $st = hooks_state($p{root}, $p{env});
+    if ($st->{state} eq 'unknown' && $st->{cause} eq 'git') {
+        _hooks_skip($p, 'not inside a git work tree, or core.hooksPath cannot be read');
+        return undef;
+    }
+    if ($st->{state} eq 'off' && $st->{cause} eq 'env_override') {
+        _hooks_skip($p, 'core.hooksPath is overridden from the environment ('
+            . join(', ', sort keys %{ $p{env} }) . '); unset it and re-run cwf-manage update');
+        return undef;
+    }
+    @p{qw(raw top common hooks_dir manager stranded)} = @$st{qw(raw top common hooks_dir manager stranded)};
+    $p{already}    = $st->{githooks};
+    # Re-install only: <common>/hooks could not be listed, so its hooks cannot
+    # be moved. First install lists it again in collect, which refuses.
+    $p{unlistable} = $st->{githooks} && $st->{state} eq 'unknown';
+    $p{gh}         = "$p{root}/$HOOKS_DIR";
+
+    # A symlinked .githooks/ or .d would carry every write below outside the
+    # repository.
+    if (lstat $p{gh}) {
+        if (-l _ || !-d _) {
+            _hooks_skip($p, "$HOOKS_DIR is a symlink or not a directory");
+            return undef;
+        }
+        for my $h (dispatched_hooks()) {
+            next unless lstat "$p{gh}/$h.d";
+            if (-l _ || !-d _) {
+                _hooks_skip($p, "$HOOKS_DIR/$h.d is a symlink or not a directory");
+                return undef;
+            }
+        }
+    }
+    return $p;
+}
+
+# The template set: the stub, and every CwF part the source's script-hashes.json
+# records (CWF::GitHooks::expected_hook_parts, the one definition validate and
+# the session warning also use). Each must match its recorded hash. A CwF part
+# in the template directory that the manifest does not record still refuses the
+# step: a consistency check, not a second definition.
+sub _hooks_templates {
+    my ($p) = @_;
+    my $dir = "$p->{src_root}/$p->{source}";
+    my ($hashes, $why) = load_template_hashes($p->{src_root});
+    my %parts = %{ expected_hook_parts($hashes) };
+    my @files = ('hook-stub', map { my $h = $_; map { "$h.d/$_" } @{ $parts{$h} } } sort keys %parts);
+    my %expected = map { $_ => 1 } @files;
+    # A template .d that cannot be read dies (list_dir_paths): read as empty,
+    # its installed parts would be pruned as retired.
+    for my $path (list_dir_paths($dir)) {
+        my $d = basename($path);
+        next unless $d =~ /\A(.+)\.d\z/ && (hook_kind($1) // '') eq 'dispatched';
+        next if -l $path || !-d _;
+        push @files, grep { !$expected{$_} }
+                     map { "$d/" . basename($_) }
+                     grep { is_cwf_part_name(basename($_)) } list_dir_paths($path);
+    }
+    for my $rel (@files) {
+        my $key = "$p->{source}/$rel";
+        my $refusal = $hashes ? template_refusal($hashes, $key, "$dir/$rel") : $why;
+        next unless defined $refusal;
+        log_error("$p->{id}: template $key: $refusal; refusing the hooks step");
+        return undef;
+    }
+    return { stub => "$dir/hook-stub", parts => \%parts, dir => $dir };
+}
+
+sub _hooks_collect {
+    my ($p) = @_;
+    my $hd = $p->{hooks_dir};
+    return _hooks_skip($p, 'core.hooksPath (' . _safe($p->{raw} // '') . ') names a directory '
+        . 'whose parent does not exist; fix or unset it and re-run') unless defined $hd;
+
+    $p->{tmpl} = _hooks_templates($p) or return $EXIT_PATH;
+
+    my (@moves, @left);
+    if ($p->{already}) {
+        # Re-install: the candidates are hooks_state's stranded list, taken from
+        # <common>/hooks and never from the configured path, so .githooks/'s own
+        # stubs are never among them.
+        my $dir = "$p->{common}/hooks";
+        log_warn("$p->{id}: cannot list " . _safe($dir) . '; any hooks of yours there are '
+            . 'not running and were not moved; make it readable and re-run cwf-manage update')
+            if $p->{unlistable};
+        for my $h (@{ $p->{stranded} }) {
+            my $path = "$dir/$h->{name}";
+            if (defined(my $why = _hooks_move_refusal($p, $path, $h->{name}))) {
+                log_warn("$p->{id}: hook " . _safe($h->{name}) . ' in ' . _safe($dir)
+                    . " is not running and was not moved: $why");
+                next;
+            }
+            push @moves, _hooks_move($p, $path, $h->{name});
+        }
+    } elsif (!$p->{manager}) {
+        for my $path (list_dir_paths($hd)) {
+            my $name = basename($path);
+            my $kind = hook_kind($name);
+            if ($kind && -l $path) {
+                my $t = Cwd::realpath($path);
+                return _hooks_skip($p, "hook $name is a dangling symlink; repair or remove it")
+                    unless defined $t && -e $t;
+                return _hooks_skip($p, "hook $name links to " . _safe($t)
+                    . ', which is not a regular file') unless -f $t;
+            }
+            unless ($kind && -f $path && -x _) { push @left, $name; next }
+            my $why = _hooks_move_refusal($p, $path, $name);
+            return _hooks_skip($p, $why) if defined $why;
+            push @moves, _hooks_move($p, $path, $name);
+        }
+    }
+    $p->{moves} = \@moves;
+
+    # Stubs: every hook with a template .d, every hook moved, every existing
+    # .githooks/<hook>.d. None where another tool owns the hooks.
+    my %stub;
+    unless ($p->{manager}) {
+        $stub{$_} = 1 for keys %{ $p->{tmpl}{parts} }, map { $_->{name} } @moves;
+        $stub{$_} = 1 for _hooks_existing_d($p);
+    }
+    # A hook file of the project's own where a stub goes: on first install the
+    # step stops (the path is not switched yet). On re-install git already runs
+    # that file, so only its stub is left out and the rest of the step runs;
+    # CwF's parts for it are still written, to run once the file calls them.
+    for my $h (sort keys %stub) {
+        my $s = "$p->{gh}/$h";
+        next unless lstat $s;
+        next unless -l _ || !has_stub_marker($s);
+        return _hooks_skip($p, "$HOOKS_DIR/$h exists and is not CwF's stub; move it to "
+            . "$HOOKS_DIR/$h.d/$REPO_DEFAULT_PART and re-run") unless $p->{already};
+        delete $stub{$h};
+        next if calls_cwf_parts($s, $h);
+        log_warn("$p->{id}: $HOOKS_DIR/$h is not CwF's stub, so CwF's $h parts do not run; "
+            . "left as it is. To run them, add this line to it: " . dispatch_line($h));
+    }
+    $p->{stubs} = [ sort keys %stub ];
+
+    log_info("$p->{id}: left in place in " . _safe($hd) . ': ' . join(', ', map { _safe($_) } @left))
+        if @left;
+    log_warn("$p->{id}: hook $_->{name} mentions \$0; after the move it runs as "
+        . "$HOOKS_DIR/$_->{name}.d/$REPO_DEFAULT_PART") for grep { $_->{dollar0} } @moves;
+    return $EXIT_OK;
+}
+
+# Why the hook at $path cannot move to slot 50, or undef. One function for both
+# modes, so they cannot drift: the stat-only test first (CWF::GitHooks::
+# hook_blocked, shared with the session warning), then what needs the files.
+sub _hooks_move_refusal {
+    my ($p, $path, $name) = @_;
+    my $dir = dirname($path);
+    if (my $blocked = hook_blocked($dir, $name)) {
+        return "hook $name cannot be dispatched from $HOOKS_DIR (see " . HOOKS_DOC . ')'
+            if $blocked eq 'excluded';
+        # The original is kept under this name (see _hooks_remove); an earlier
+        # one there is never overwritten.
+        return "$name$MOVED_SUFFIX already exists in " . _safe($dir) . '; restore or remove it and re-run';
+    }
+    my $rd = "$p->{gh}/$name.d/$REPO_DEFAULT_PART";
+    if (lstat $rd) {
+        # -f before the read: a FIFO here would block it.
+        return "$HOOKS_DIR/$name.d/$REPO_DEFAULT_PART exists and differs from hook $name; "
+            . 'reconcile the two and re-run'
+            if -l _ || !-f _ || read_file_raw($rd) ne read_file_raw($path);
+    }
+    my $stub = "$p->{gh}/$name";
+    return "$HOOKS_DIR/$name exists and is not CwF's stub; move it to "
+        . "$HOOKS_DIR/$name.d/$REPO_DEFAULT_PART and re-run"
+        if lstat $stub && (-l _ || !has_stub_marker($stub));
+    return undef;
+}
+
+sub _hooks_move {
+    my ($p, $path, $name) = @_;
+    my $content = read_file_raw($path);
+    return { name => $name, path => $path, content => $content,
+             target  => (-l $path ? Cwd::realpath($path) : undef),
+             tracked => _hooks_tracked($p, $path),
+             dollar0 => $content =~ /\$\{?0\b/ ? 1 : 0 };
+}
+
+# Dispatched hook names with a .d under .githooks/ (resolve refused symlinks).
+sub _hooks_existing_d {
+    my ($p) = @_;
+    my @hooks;
+    for my $path (list_dir_paths($p->{gh})) {
+        next unless basename($path) =~ /\A(.+)\.d\z/;
+        push @hooks, $1 if (hook_kind($1) // '') eq 'dispatched' && -d $path;
+    }
+    return @hooks;
+}
+
+# A tracked original is kept: other clones still point at it.
+sub _hooks_tracked {
+    my ($p, $path) = @_;
+    return 0 unless within($path, $p->{top}) && !within($path, $p->{common});
+    my $rel = File::Spec->abs2rel($path, $p->{top});
+    my ($out, $code) = _hooks_git($p, '--literal-pathspecs', 'ls-files', '-z', '--', $rel);
+    return $code == 0 && length $out ? 1 : 0;
+}
+
+sub _hooks_write {
+    my ($p) = @_;
+    my $gh = $p->{gh};
+    my @writes;      # [path, content, mode, what]
+    my %dirs;
+    for my $h (@{ $p->{stubs} }) {
+        push @writes, [ "$gh/$h", read_file_raw($p->{tmpl}{stub}), 0500, "stub for $h" ];
+    }
+    for my $h (sort keys %{ $p->{tmpl}{parts} }) {
+        $dirs{"$gh/$h.d"} = 1;
+        push @writes, [ "$gh/$h.d/$_", read_file_raw("$p->{tmpl}{dir}/$h.d/$_"), 0500,
+                        "CwF part $h.d/$_" ] for @{ $p->{tmpl}{parts}{$h} };
+    }
+    for my $m (@{ $p->{moves} }) {
+        $dirs{"$gh/$m->{name}.d"} = 1;
+        push @writes, [ "$gh/$m->{name}.d/$REPO_DEFAULT_PART", $m->{content}, 0700,
+            "hook $m->{name} moved to $HOOKS_DIR/$m->{name}.d/$REPO_DEFAULT_PART"
+            . ($m->{target} ? ' (from symlink target ' . _safe($m->{target}) . ')' : '') ];
+    }
+    # Installed CwF parts with no template any more: retired, so removed.
+    my @stale;
+    for my $h (_hooks_existing_d($p)) {
+        my %shipped = map { $_ => 1 } @{ $p->{tmpl}{parts}{$h} // [] };
+        for my $path (list_dir_paths("$gh/$h.d")) {
+            my $n = basename($path);
+            push @stale, "$h.d/$n" if is_cwf_part_name($n) && !$shipped{$n};
+        }
+    }
+
+    my $verb = $p->{dry} ? 'would write' : 'wrote';
+    for my $d ($gh, sort keys %dirs) {
+        next if -d $d;
+        $p->{changed} = 1;
+        if ($p->{dry}) { log_info("$p->{id}: would create " . _safe($d)); next }
+        # Created here at 0700, not left to atomic_write_text's make_path,
+        # which follows the umask.
+        mkdir $d, 0700 or do { log_error("$p->{id}: cannot create $d: $!"); return $EXIT_PATH };
+        chmod 0700, $d;
+    }
+    for my $w (@writes) {
+        my ($path, $content, $mode, $what) = @$w;
+        my @st = lstat $path;
+        next if @st && -f _ && ($st[2] & 07777) == $mode && compute_file_sha256($path) eq _sha($content);
+        $p->{changed} = 1;
+        unless ($p->{dry}) {
+            # Literal modes: t/artefacthelpers.t pins that no caller passes one
+            # through a variable. A moved hook is the project's, and stays
+            # writable by its owner; CwF's stub and parts are not.
+            eval {
+                if ($mode == 0700) { atomic_write_text($path, $content, mode => 0700) }
+                else               { atomic_write_text($path, $content, mode => 0500) }
+                1;
+            } or do {
+                log_error("$p->{id}: cannot write $path: $@");
+                return $EXIT_PATH;
+            };
+        }
+        log_info("$p->{id}: $verb $what");
+    }
+    for my $rel (@stale) {
+        $p->{changed} = 1;
+        log_info("$p->{id}: " . ($p->{dry} ? 'would remove' : 'removed')
+            . " retired CwF part $HOOKS_DIR/" . _safe($rel));
+        next if $p->{dry};
+        unlink "$gh/$rel" or do { log_error("$p->{id}: cannot remove $gh/$rel: $!"); return $EXIT_PATH };
+    }
+
+    if ($p->{manager}) {
+        my @hooks = sort keys %{ $p->{tmpl}{parts} };
+        log_warn("$p->{id}: hooks are run by $p->{manager}, so CwF left them and git's "
+            . 'config as they are.' . (@hooks ? ' To run CwF\'s hook parts, add this line to '
+            . 'its hook of the same name:' : ''));
+        log_warn("$p->{id}:   " . dispatch_line($_)) for @hooks;
+        $p->{done} = 1;
+    }
+    return $EXIT_OK;
+}
+
+sub _hooks_configure {
+    my ($p) = @_;
+    return $EXIT_OK if $p->{already};
+    $p->{changed} = 1;
+    if ($p->{dry}) {
+        log_info("$p->{id}: would set core.hooksPath=$HOOKS_DIR");
+        return $EXIT_OK;
+    }
+    if (defined $p->{raw}) {
+        my (undef, $have) = _hooks_git($p, 'config', '--get', 'cwf.previousHooksPath');
+        if ($have == 1) {
+            my (undef, $c) = _hooks_git($p, 'config', '--local', 'cwf.previousHooksPath', $p->{raw});
+            if ($c != 0) { log_error("$p->{id}: cannot record cwf.previousHooksPath (git exit $c)"); return $EXIT_PATH }
+            log_info("$p->{id}: recorded the previous core.hooksPath in cwf.previousHooksPath");
+        }
+    }
+    my (undef, $c) = _hooks_git($p, 'config', '--local', 'core.hooksPath', $HOOKS_DIR);
+    if ($c != 0) { log_error("$p->{id}: cannot set core.hooksPath (git exit $c)"); return $EXIT_PATH }
+    log_info("$p->{id}: set core.hooksPath=$HOOKS_DIR");
+
+    # A worktree-scope value lives in a file and wins over the one just written;
+    # an environment override would too, so the re-read carries it.
+    unless (hooks_path_is_githooks($p->{root}, $p->{env})) {
+        log_warn("$p->{id}: core.hooksPath is overridden (by a worktree-scope value?), so "
+            . "git is not using $HOOKS_DIR; your hooks were left in place");
+        $p->{done} = 1;
+    }
+    return $EXIT_OK;
+}
+
+sub _hooks_remove {
+    my ($p) = @_;
+    # The one dry-run guard for the renames, in both modes.
+    if ($p->{dry}) {
+        log_info("$p->{id}: would rename hook $_->{name} to $_->{name}$MOVED_SUFFIX in "
+            . _safe(dirname($_->{path}))) for @{ $p->{moves} };
+        return $EXIT_OK;
+    }
+    for my $m (@{ $p->{moves} }) {
+        my $shown = _safe(File::Spec->abs2rel($m->{path}, $p->{top}));
+        if ($m->{tracked}) {
+            log_warn("$p->{id}: kept tracked hook $shown; git no longer runs it, delete it in a commit");
+            next;
+        }
+        # Renamed, not deleted: until .githooks/ is committed, the moved copy
+        # lives only in the work tree, where `git clean -fdx` or a removed
+        # worktree takes it. Under a name that is not a hook, git never runs it.
+        next if rename $m->{path}, "$m->{path}$MOVED_SUFFIX";
+        # Re-install: the copy is in place and git already runs it from there,
+        # so one refused rename reports and the rest go on; a rerun finishes it.
+        # First install: the path was just switched on this move, so stop.
+        unless ($p->{already}) {
+            log_error("$p->{id}: cannot rename $m->{path}: $!");
+            return $EXIT_PATH;
+        }
+        log_warn("$p->{id}: cannot rename $shown ($!): both copies now exist, and git runs only "
+            . "the one in $HOOKS_DIR/; re-run cwf-manage update to finish");
+        $m->{kept} = 1;
+    }
+    for my $m (grep { !$_->{tracked} && !$_->{kept} } @{ $p->{moves} }) {
+        my $shown = _safe(File::Spec->abs2rel($m->{path}, $p->{top}));
+        log_info("$p->{id}: kept the original as $shown$MOVED_SUFFIX; git no longer runs it");
+    }
+
+    # Each moved hook came from a private directory. Said per hook, whether or
+    # not the rest of .githooks/ is tracked: `git add .githooks` would publish it.
+    # core.hooksPath is shared by every worktree but .githooks/ is read per work
+    # tree, so until the copy is committed only this checkout runs it.
+    for my $m (@{ $p->{moves} }) {
+        my $rel = "$HOOKS_DIR/$m->{name}.d/$REPO_DEFAULT_PART";
+        log_warn("$p->{id}: $rel came from your private hooks directory; review it before "
+            . 'committing it'
+            . (_hooks_tracked($p, "$p->{gh}/$m->{name}.d/$REPO_DEFAULT_PART") ? ''
+               : '; other worktrees and clones will not run it until it is committed'));
+    }
+
+    # core.hooksPath is shared by every worktree of this repository, but
+    # .githooks/ is read per work tree. Until it is committed, other worktrees
+    # and clones run none of it, and `git clean` or `git stash -u` can remove it,
+    # after which git runs no hooks and says nothing.
+    my @files = grep { -f } list_dir_paths($p->{gh}),
+                            map { list_dir_paths("$p->{gh}/$_.d") } _hooks_existing_d($p);
+    if ($p->{changed} && @files) {
+        my ($out, $code) = _hooks_git($p, '--literal-pathspecs', 'ls-files', '-z', '--', $HOOKS_DIR);
+        if ($code == 0 && !length $out) {
+            log_warn("$p->{id}: $HOOKS_DIR/ is not committed: other worktrees and clones run "
+                . 'none of these hooks until it is, and `git clean` or `git stash -u` would '
+                . 'silently turn every hook off');
+        }
+    }
     return $EXIT_OK;
 }
 

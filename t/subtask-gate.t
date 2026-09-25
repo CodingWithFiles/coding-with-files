@@ -634,4 +634,43 @@ subtest 'TC-21: the dispatcher registers the subcommand' => sub {
     is($rc, 0, 'and runs');
 };
 
+#==============================================================================
+# task_is_terminal (Task 283.2, TC-H)
+#==============================================================================
+
+subtest 'TC-H1: task_is_terminal agrees with nonterminal_children, and takes an override' => sub {
+    require CWF::TaskPath;
+    my ($root, $base) = new_base();
+    my %almost = %{ all_at('chore', 'Finished') };
+    my $last = $FILES{chore}[-1];
+    $almost{$last} = 'In Progress';
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'In Progress'));
+    my $dir    = mk_task($parent, '1.1', 'chore', 'child', \%almost);
+    my $task   = CWF::TaskPath::resolve('1.1', $base);
+
+    ok(!CWF::SubtaskGate::task_is_terminal($task), 'one phase In Progress: not terminal');
+    is(scalar nonterminal_children('1', $base), 1, '...and the gate agrees');
+    ok(CWF::SubtaskGate::task_is_terminal($task, { $last => 'Finished' }),
+       'the override answers "would this write end it?"');
+    ok(!CWF::SubtaskGate::task_is_terminal($task, { $last => 'Blocked' }),
+       'a non-terminal override does not end it');
+    is(CWF::TaskState::status_get("$dir/$last"), 'In Progress', 'the override writes nothing');
+
+    ok(CWF::SubtaskGate::task_is_terminal($task, { $last => 'Cancelled' }),
+       'Cancelled ends it too');
+};
+
+subtest 'TC-H1b: the legacy b- carve-out holds under an override' => sub {
+    require CWF::TaskPath;
+    my ($root, $base) = new_base();
+    my %legacy = %{ all_at('bugfix', 'Finished') };
+    delete $legacy{'b-requirements-plan.md'};
+    my $last = $FILES{bugfix}[-1];
+    $legacy{$last} = 'In Progress';
+    mk_task($base, '1', 'bugfix', 'legacy', \%legacy);
+    my $task = CWF::TaskPath::resolve('1', $base);
+    ok(CWF::SubtaskGate::task_is_terminal($task, { $last => 'Finished' }),
+       'a legacy task with no b- file ends when its last phase does');
+};
+
 done_testing();

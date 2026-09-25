@@ -129,6 +129,18 @@ git checkout -b '<branch>'
 `<branch>` is the value of the `Branch:` line Step 3 printed — do not compose it
 yourself.
 
+Judge the checkout by the branch, not its exit status: CwF's post-checkout part can
+fail after git has switched (it then names `task-stack sync`). Then put the task on
+the task stack, which does nothing when the part already did:
+```bash
+git symbolic-ref --short HEAD
+.cwf/scripts/command-helpers/task-stack sync
+```
+If `symbolic-ref` does not print `<branch>`, STOP and report the checkout's output.
+Step 3 exits 4 when the task stack refuses the new task (a top-level task needs an
+empty stack): report its message; see `.cwf/docs/context/state-tracking.md` § "The
+Task Stack".
+
 ### 5. Provision the Scratch Directory
 Create this task's per-project scratch parent and leaf so one-off scripts and
 captured output have a home from the first phase. The `CWF PATHS` block injected

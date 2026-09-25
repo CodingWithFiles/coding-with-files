@@ -27,9 +27,10 @@ use File::Basename qw(basename);
 use File::Path qw(remove_tree);
 use CWF::Common  qw(capture_git check_perl5opt run_quiet);
 use CWF::TaskPath qw(
-    resolve_arg find_base_dir find_siblings find_children
-    format_dirname format_branch branch_exists version_compare
+    resolve_arg resolve_num find_base_dir find_siblings find_children
+    format_dirname parse_dirname format_branch branch_exists version_compare
 );
+use CWF::TaskStack ();
 
 check_perl5opt();
 
@@ -70,7 +71,28 @@ my $base_dir = find_base_dir()
     or die_err("cannot locate implementation-guide/ from current directory");
 
 my ($task, $rerr) = resolve_arg($num_cand, $path_cand, $positional, $base_dir);
+finish_removed_task() unless $task;
 die_err($rerr) unless $task;
+
+# A rerun after step E removed the directory: the task no longer resolves, but it
+# is still on top of the task stack, because the pop is the last step. Only the
+# pop is left to do (steps C and D ran before E). The stack line is matched, and
+# its number checked absent, before anything is done with it.
+sub finish_removed_task {
+    my ($ident) = grep { defined && length } $positional, $path_cand, $num_cand;
+    # An unreadable stack names no removed task: the resolve error stands.
+    my $frame = eval { CWF::TaskStack::read_stack() } or return;
+    pop @$frame if @$frame && $frame->[-1] eq CWF::TaskStack::DETACHED;
+    return unless @$frame && defined $ident;
+    my $top = $frame->[-1];
+    my ($n) = parse_dirname($top);
+    return unless defined $n && ($top eq basename($ident) || $n eq $ident)
+               && !resolve_num($n, $base_dir);
+    my $changed = eval { CWF::TaskStack::delete_pop($top) };
+    die_partial(($@ =~ s/\n\z//r) . '; rerun to complete cleanup') unless defined $changed;
+    print "[CWF] deleted task $n (stack entry)\n";
+    exit 0;
+}
 
 my $num = $task->{num};   # canonical num for all downstream use
 
@@ -240,36 +262,20 @@ if ($task_branch_present) {
 }
 
 # ---------------------------------------------------------------------------
-# Check 10: topmost-stack (FR8)
+# Check 10: the task is the top of the task stack (FR5 of Task 283)
 # ---------------------------------------------------------------------------
-my $pop_stack  = 0;
-my $stack_file = '.cwf/task-stack';
-if (-f $stack_file) {
-    open(my $fh, '<', $stack_file)
-        or die_err("cannot read $stack_file: $!");
-    my @lines;
-    while (my $l = <$fh>) { chomp $l; push @lines, $l }
-    close $fh;
-    if (@lines) {
-        my @matches = grep { $lines[$_] eq $dirname } 0..$#lines;
-        if (@matches) {
-            my $last_idx = $#lines;
-            unless (@matches == 1 && $matches[0] == $last_idx) {
-                die_err("task $num is on $stack_file but not topmost; topmost is $lines[$last_idx]");
-            }
-            $pop_stack = 1;
-        }
-    }
-}
+eval { CWF::TaskStack::delete_check($dirname, $num); 1 }
+    or die_err($@ =~ s/\n\z//r);
 
 # ---------------------------------------------------------------------------
-# All checks passed. Cleanup sequence A-E.
+# All checks passed. Cleanup sequence A-F.
 # Each step is idempotent: re-running after partial state completes cleanup.
 # ---------------------------------------------------------------------------
 
 my @removed;
 
-# A: switch off task branch (detached HEAD on baseline)
+# A: switch off task branch (detached HEAD on baseline). CWF_STACK_OP keeps the
+# post-checkout part from moving the stack: the pop is delete's, at step F.
 {
     my $head = `git rev-parse --abbrev-ref HEAD 2>/dev/null`;
     chomp $head;
@@ -277,21 +283,12 @@ my @removed;
         unless (defined $baseline_sha) {
             die_partial("cannot detach HEAD: baseline SHA not available");
         }
+        local $ENV{CWF_STACK_OP} = 1;
         my $rc = run_quiet('git', 'checkout', '--detach', $baseline_sha);
         if ($rc != 0) {
             die_partial("failed to detach HEAD from $task_branch; rerun to complete cleanup");
         }
     }
-}
-
-# B: pop stack
-if ($pop_stack) {
-    my $helper = "$FindBin::Bin/../task-stack";
-    my $rc = run_quiet($helper, 'pop');
-    if ($rc != 0) {
-        die_partial("task-stack pop failed; rerun to complete cleanup");
-    }
-    push @removed, "stack entry";
 }
 
 # C: delete checkpoints branch
@@ -338,6 +335,14 @@ if (-d $full_path) {
         die_partial("failed to remove task directory: " . join('; ', @msgs) . "; rerun to complete cleanup");
     }
     push @removed, "directory";
+}
+
+# F: pop the stack, last, so an interrupted delete still names its task on top;
+# DETACHED goes on when step A left HEAD detached.
+{
+    my $changed = eval { CWF::TaskStack::delete_pop($dirname) };
+    die_partial(($@ =~ s/\n\z//r) . '; rerun to complete cleanup') unless defined $changed;
+    push @removed, "stack entry" if $changed;
 }
 
 my $summary = @removed ? join(', ', @removed) : 'nothing (already clean)';

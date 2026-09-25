@@ -35,14 +35,16 @@ CWF maps onto this closely enough to be useful:
 | caller's outs / callee's ins | the structural map a subtask receives of its parent |
 | locals | the subtask's own wf files |
 | `save` | `/cwf-new-subtask` — the parent's context is set aside and a new window opens |
-| `restore` | **absent** |
+| `restore` | **half present**: the status write that ends a subtask pops it off the task stack, returning control to the parent (the return address, Task 283); the return *value* is still absent |
 | overflow trap | `/compact` and `/clear` — spilling context that no longer fits |
 
 ## What the metaphor predicts
 
 That last row is the whole reason to write this down. The metaphor has a
-`restore`, and CWF does not — so the metaphor predicts a missing piece before
-any code is inspected:
+`restore`, and CWF had only half of one — the control-flow half now lives in the
+task stack (`.cwf/docs/context/state-tracking.md` § "The Task Stack"), whose frames
+are the call chain — so the metaphor predicts a missing piece before any code is
+inspected:
 
 > When a subtask finishes, the parent should receive a **return value**: a
 > declared, structured summary of what the child produced, in the same
@@ -72,7 +74,9 @@ State the boundary, or a metaphor starts being used as an argument:
   the parent afterwards and the child's view is stale; a SPARC callee's `ins`
   cannot go stale, because they are the caller's `outs`.
 - **Returns are not guaranteed.** A procedure returns exactly once. A subtask can
-  be abandoned, superseded, or left Blocked, and the parent proceeds anyway.
+  be abandoned, superseded, or left Blocked; the parent cannot end over it, since
+  the task stack pops only its top and the subtask gate holds the parent's exec
+  phases, so an abandoned subtask is returned from by ending it (Cancelled).
 - **Recursion is bounded by patience, not by a trap.** The overflow trap fires
   deterministically; `/compact` fires when a human or the harness decides.
 

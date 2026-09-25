@@ -220,4 +220,36 @@ subtest 'no STDERR leak into the decision (stdout is clean JSON)' => sub {
            'no TCI warning / git stderr text on stdout');
 };
 
+# ----- Task 283.2: a corrupt task stack denies, and its repair allows --------
+subtest 'a corrupt task stack denies a crown write; the repaired stack allows it' => sub {
+    plan tests => 2;
+    my ($tmp, $hook) = mkrepo(knob => 'enforce');
+    require lib;
+    lib->import("$REPO/.cwf/lib");
+    require CWF::WorkflowFiles::V21;
+    my $dir = "$tmp/implementation-guide/9-feature-guarded";
+    make_path($dir);
+    for my $f (@{ CWF::WorkflowFiles::V21::get_workflow_files('feature') }) {
+        my $status = $f =~ /\A[a-e]-/ ? 'Finished' : $f =~ /\Af-/ ? 'In Progress' : 'Backlog';
+        open(my $fh, '>:raw', "$dir/$f") or die $!;
+        print $fh "# x\n\n## Status\n**Status**: $status\n";
+        close $fh;
+    }
+    system('git', '-C', $tmp, 'checkout', '-q', '-b', 'feature/9-guarded') == 0 or die;
+    my $write_stack = sub {
+        open(my $fh, '>:raw', "$tmp/.cwf/task-stack") or die $!;
+        print $fh $_[0];
+        close $fh;
+    };
+    my $decision = sub {
+        my (undef, $out) = run_guard($tmp, $hook, payload('Edit', "$tmp/.cwf/scripts/x"));
+        my $d = eval { JSON::PP->new->decode($out) } // {};
+        return $d->{hookSpecificOutput}{permissionDecision} // 'allow';
+    };
+    $write_stack->("9-feature-guarded\n\n");
+    is($decision->(), 'deny', 'corrupt stack: the crown write is denied');
+    $write_stack->("9-feature-guarded\n");
+    is($decision->(), 'allow', 'repaired: allowed again in the exec phase');
+};
+
 done_testing();

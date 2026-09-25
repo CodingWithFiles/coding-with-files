@@ -43,6 +43,52 @@ sub _write_status {
 }
 
 #==============================================================================
+# The state signal reads the task stack's verdict (Task 283.2, A6, FR7)
+#==============================================================================
+
+subtest 'A6: a corrupt stack gives confidence: error naming the line; a valid one is conclusive' => sub {
+    require CWFTest::Fixtures;
+    CWFTest::Fixtures->import(qw(create_git_repo create_task_chain isolate_git write_file run_cmd));
+    local %ENV = %ENV;
+    isolate_git(File::Temp::tempdir(CLEANUP => 1));
+    my $repo = create_git_repo(File::Temp::tempdir(CLEANUP => 1)) or plan skip_all => 'no git';
+    my $ig = "$repo/implementation-guide";
+    # Ended, so recency and progress point only at the chain under test.
+    create_task_chain($ig, ['259-chore-record-clustering-findings-as-backlog-entries', 'Finished']);
+    create_task_chain($ig, '275-bugfix-parent',
+                      ['275.1-bugfix-close-the-disposition-binding-and-halt-fail-open', 'Finished']);
+    create_task_chain("$ig/275-bugfix-parent",
+                      '275.2-bugfix-one-section-extent-function-and-the-223-residue');
+    # This repository's stack as it was at planning (283's task-stack.at-planning).
+    write_file("$repo/.cwf/task-stack", join '', map { "$_\n" }
+        '259-chore-record-clustering-findings-as-backlog-entries',
+        '275.1-bugfix-close-the-disposition-binding-and-halt-fail-open',
+        '275.2-bugfix-one-section-extent-function-and-the-223-residue');
+    run_cmd({ cwd => $repo }, 'git', 'checkout', '-q', '-b',
+            'bugfix/275.2-one-section-extent-function-and-the-223-residue');
+    my $saved = Cwd::getcwd();
+    chdir $repo or die;
+    my $ctx = CWF::TaskContextInference::infer_task_context();
+    is($ctx->{confidence}, 'error', 'corrupt: confidence error');
+    like($ctx->{output}, qr/\Acurrent: inconclusive\nconfidence: error\n/, '...no current task');
+    like($ctx->{output}, qr/line 1 .*task-stack sync/, '...naming the first offending line and the repair');
+
+    write_file("$repo/.cwf/task-stack", "275-bugfix-parent\n"
+        . "275.2-bugfix-one-section-extent-function-and-the-223-residue\n");
+    $ctx = CWF::TaskContextInference::infer_task_context();
+    is($ctx->{confidence}, 'correlated', 'valid, top = the branch\'s task: correlated');
+    is($ctx->{task_num}, '275.2', '...on it');
+
+    # D12: DETACHED on top with HEAD detached names no task.
+    run_cmd({ cwd => $repo }, 'git', 'checkout', '-q', '--detach');
+    write_file("$repo/.cwf/task-stack", "275-bugfix-parent\n"
+        . "275.2-bugfix-one-section-extent-function-and-the-223-residue\nDETACHED\n");
+    ok(CWF::TaskContextInference::_get_state_file_signal()->{null},
+       'DETACHED on top, HEAD detached: the state signal is null');
+    chdir $saved;
+};
+
+#==============================================================================
 # correlate_signals() - pure function
 #==============================================================================
 

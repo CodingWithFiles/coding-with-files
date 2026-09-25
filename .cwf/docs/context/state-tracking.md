@@ -38,6 +38,74 @@ candidates: 0
 reasons: none
 ```
 
+### Error - Corrupt Task Stack (Exit 2)
+The task stack breaks its rule (see [The Task Stack](#the-task-stack)): no task is
+inferred from it.
+```
+current: inconclusive
+confidence: error
+error: task stack: the task stack is corrupt at line 1 (an extra line below the chain). Repair it: ...
+```
+
+## The Task Stack
+
+The one full statement of the stack's rule. Every other description points here;
+the code is `CWF::TaskStack` (`.cwf/lib/CWF/TaskStack.pm`), the one implementation.
+
+**The file.** `.cwf/task-stack`, at the top of each worktree (each worktree has its
+own), uncommitted (gitignored), with its lock `.cwf/task-stack.lock`. One task per
+line, named by its dirname exactly (`{task-num}-{task-type}-{task-slug}`, the
+task-path element), never by its number. The first line is the bottom, the last the
+top. One other line is allowed, `DETACHED`, and only as the last: it says HEAD is
+detached, over the frame beneath it. A missing file, an empty one and one holding
+only a newline are all the empty stack.
+
+**The rule.** Setting aside a `DETACHED` top, the stack is **valid** when it is empty,
+or when its lines equal the top task's task-path, top-level task first, and the top
+has not **ended**. Ended is the subtask gate's terminality (`CWF::SubtaskGate`: every
+expected workflow file present, readable and Finished, Skipped or Cancelled), so a
+finished subtask that no longer blocks its parent has also left the stack. Every
+other stack is **corrupt**: a top that names no task, an ended top, a missing
+ancestor, an extra or duplicate line, a blank line, whitespace or a CRLF ending, or
+`DETACHED` below the top. A valid stack is **out of step** when it differs from what
+HEAD implies: on a task branch, that task's task-path cut after its deepest task that
+has not ended; on any other branch, empty; on a detached HEAD, the stack with
+`DETACHED` on top.
+
+**What changes the stack.** It records intent, so only deliberate acts move it:
+
+| Act | Effect |
+|-----|--------|
+| Creating a task (`/cwf-new-task`, `/cwf-new-subtask`) | Refused unless a top-level task meets an empty stack, or a subtask its parent on top; then the branch checkout puts it on top |
+| Switching branch (`git checkout`, `git switch`, `git worktree add`) | The post-checkout part (`.githooks/post-checkout.d/10-cwf-task-stack`) makes the stack what HEAD implies; a detached HEAD pushes `DETACHED` |
+| Ending a task (the status write that makes it ended, through `cwf-set-status` or `cwf-checkpoint-commit`) | Pops it; refused unless it is the top |
+| Deleting a task (`/cwf-delete-task`) | Refused unless it is the top; pops it as the last step, leaving `DETACHED` over the parent, as HEAD is left detached |
+| `task-stack sync` | What the post-checkout part does, for when it did not run |
+
+Nothing else moves it: a rebase, bisect or file checkout, and delete's own detach,
+change it only by the `DETACHED` frame. When a rebase ends or is aborted, git fires
+no hook, so `DETACHED` stays over the branch's own frame; the next checking operation
+sees HEAD attached to that frame's branch (a **clean return**) and drops the sentinel.
+
+**What each operation does with it.** Creating, ending, deleting, `task-stack push`,
+`peek` and `size`, and inference check the rule first: a corrupt stack is refused
+with the line number and what is wrong, never skipped or reordered; an out-of-step
+stack gets a warning and the operation goes on. Inference on a corrupt stack gives
+`confidence: error` (above), and the planning write guard, which needs a conclusive
+answer, then refuses crown-jewel writes until the stack is repaired. `pop`, `clear`
+and `list` do not check: they are how a stack is inspected and repaired. A line that
+names no task is shown by its number, never its content.
+
+**Repairing it.** Switch to your task's branch (the checkout replaces a corrupt stack
+and says what it replaced), or run `task-stack sync` there. Or rebuild it by hand:
+`task-stack clear`, then `task-stack push <task>` for the top-level task and each
+subtask down to yours. Never edit the file directly.
+
+**Limits.** The post-checkout part runs only where git runs CwF's hooks (`INSTALL.md`,
+"4. Git hooks"); where a hook manager owns the hooks, or on a commit from before CwF's
+hooks were installed, run `task-stack sync` after switching. A session is told at its
+start when CwF's hooks are not running.
+
 ## Signal Overview
 
 ### Task Inference Signals
@@ -46,7 +114,7 @@ reasons: none
 |--------|---------|--------|---------|
 | **branch** | Current git branch name | 100 | `bugfix/37-fix-output` → task 37 |
 | **worktree** | Working directory path | 95 | `~/cwf-task-37/` → task 37 |
-| **state** | Explicit state file | 85 | `.cwf/current-task` = "37" |
+| **state** | The task stack's top ([The Task Stack](#the-task-stack)) | 85 | `.cwf/task-stack` top `37-bugfix-fix-output` → task 37 |
 | **recency** | Recently modified files | 0-90 | Task 37 modified 5min ago = 85pts |
 | **progress** | Work potential (cliff function) | 0-60 | 75% complete = 45pts (strong finish) |
 
@@ -82,6 +150,7 @@ reasons: none
 | 0 | Conclusive | correlated | Singular fields (task_num, task_slug, workflow_step) |
 | 1 | Inconclusive | uncorrelated | Plural fields (task_nums, task_slugs, workflow_steps, reasons) |
 | 3 | Inconclusive | no_signals | "unknown" values |
+| 2 | Error | error | `error:` line naming what is wrong (a corrupt task stack) |
 
 ## Signal Details
 
@@ -119,7 +188,7 @@ File modification times with exponential decay:
 
 ### Common Fields (all scenarios)
 - `current`: "conclusive" | "inconclusive" - Can inference determine single task?
-- `confidence`: "correlated" | "uncorrelated" | "no_signals" - Internal correlation status
+- `confidence`: "correlated" | "uncorrelated" | "no_signals" | "error" - Internal correlation status
 - `candidates`: integer - Number of candidate tasks (0, 1, or N)
 
 ### Conclusive Fields (current=conclusive)
@@ -157,7 +226,7 @@ if ($output =~ /^current:/m) {
 
 ## Implementation
 
-**Module**: `.cwf/lib/TaskContextInference.pm`
+**Module**: `.cwf/lib/CWF/TaskContextInference.pm`
 - `infer_task_context()` - Main entry point, returns context hash
 - `get_all_signals()` - Collects all task inference signals
 - `correlate_signals()` - Determines correlation status
@@ -168,7 +237,7 @@ if ($output =~ /^current:/m) {
 - Sets exit code based on confidence (0/1/3)
 - Outputs formatted result to stdout
 
-**Skills**: `/current-task-wf` - Invokes task context inference
+**Skills**: `/cwf-current-task` - the task stack and task context inference
 
 ## References
 

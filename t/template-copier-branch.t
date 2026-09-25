@@ -31,6 +31,8 @@ sub make_repo {
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) or return;
     system('cp', '-a', "$LIVE/.cwf", "$repo/.cwf") == 0 or die "cp .cwf: $?";
     system('chmod', '-R', 'u+w', "$repo/.cwf") == 0 or die "chmod: $?";
+    # Not this checkout's task stack: creation checks it (Task 283.2).
+    unlink "$repo/.cwf/task-stack", "$repo/.cwf/task-stack.lock";
     make_path("$repo/implementation-guide/7-chore-parent");
     open my $fh, '>', "$repo/implementation-guide/7-chore-parent/a-task-plan.md" or die $!;
     print $fh "# parent\n";
@@ -99,6 +101,11 @@ subtest 'TC-12/TC-13: Branch from format_branch at any depth; tracker field rena
         my ($num, $type, $desc, $rel, $branch) = @$c;
         is($branch, format_branch($num, $type, (split /-/, (split m{/}, $rel)[-1], 3)[2]),
            "$num: expected value is format_branch's");
+        # A subtask is created onto its parent (Task 283.2); a top-level task
+        # onto an empty stack.
+        open my $sfh, '>', "$repo/.cwf/task-stack" or die $!;
+        print $sfh $num =~ /\./ ? "7-chore-parent\n" : '';
+        close $sfh;
         my ($out, $err, $rc) = run_in($repo, 'task-workflow', 'create',
             "--task-type=$type", "--task-num=$num", "--description=$desc");
         is($rc, 0, "$num: create succeeds") or diag $err;
@@ -113,6 +120,7 @@ subtest 'TC-12/TC-13: Branch from format_branch at any depth; tracker field rena
         ok(@md >= 5, "$num: wf files generated");
         is("@bad", '', "$num: every file has Tracker ID and no Task ID or {{");
     }
+    unlink "$repo/.cwf/task-stack";
     my ($out) = run_in($repo, 'template-copier-v2.1', '--task-type=chore', '--task-num=9',
         '--description=json case', '--format=json');
     my $jd = eval { JSON::PP->new->decode($out) } || {};

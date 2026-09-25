@@ -519,13 +519,29 @@ subtest 'TC-M4b: unsupported cwf-hook-event warns, never silently downgrades' =>
     my $tmp = build_fixture(manifest => $manifest);
     overwrite_file($tmp, '.cwf/scripts/hooks/futuristic',
         "#!/usr/bin/env perl\n"
-      . "# cwf-hook-event: SessionStart\n");    # plausible, and not in the set
+      . "# cwf-hook-event: Notification\n");    # plausible, and not in the set
     my ($exit, undef, $err) = run_helper($tmp);
     is($exit, 0, 'exit 0 — the fallback is not fatal');
-    like($err, qr/unsupported cwf-hook-event 'SessionStart'/,
+    like($err, qr/unsupported cwf-hook-event 'Notification'/,
          'the unsupported event is named on stderr');
     like($err, qr/falling back to 'Stop'/,
          'the warning states what it fell back to');
+};
+
+# ----- TC-M1 (Task 283.2): SessionStart is a registerable event --------------
+# TC-M4b used SessionStart as its unsupported example until this task added it.
+subtest 'TC-M1: SessionStart directive registers under hooks.SessionStart' => sub {
+    plan tests => 4;
+    my $manifest = { 'ss-check' => mk_entry('.cwf/scripts/hooks/ss-check') };
+    my $tmp = build_fixture(manifest => $manifest);
+    overwrite_file($tmp, '.cwf/scripts/hooks/ss-check',
+        "#!/usr/bin/env perl\n# cwf-hook-event: SessionStart\n");
+    my ($exit, undef, $err) = run_helper($tmp);
+    is($exit, 0, 'exit 0');
+    unlike($err, qr/unsupported cwf-hook-event/, 'no fallback warning');
+    my $ss = $tmp && read_settings($tmp)->{hooks}{SessionStart};
+    is(scalar(@{ $ss || [] }), 1, 'one SessionStart group');
+    ok(!exists $ss->[0]{matcher}, 'no matcher: every source runs it');
 };
 
 # ----- TC-M7: SubagentStart is a registerable event (Task 273) --------------
@@ -1520,6 +1536,27 @@ subtest 'TC-ROUTE-SCOPE: the disposition helper is granted only its --halt route
        'the route-scoped grant is emitted');
     ok(!$allow{"Bash($path:*)"},
        'and the wildcard that would also grant --waive/--defer/--clear is NOT');
+};
+
+# ----- TC-NO-GRANT: the git hook dispatcher gets no agent grant (Task 283.1) --
+#
+# git runs it through a .githooks stub; no agent needs to. A grant would let an
+# agent run any hook's parts, project-authored ones included, unprompted.
+subtest 'TC-NO-GRANT: the git hook dispatcher is not granted' => sub {
+    plan tests => 3;
+
+    my $path = '.cwf/scripts/command-helpers/cwf-git-hook-dispatch';
+    my $tmp  = build_fixture(manifest => {
+        'cwf-git-hook-dispatch' => mk_entry($path),
+        'a-helper' => mk_entry('.cwf/scripts/command-helpers/a-helper'),
+    });
+    my ($exit) = run_helper($tmp);
+    is($exit, 0, 'merge succeeds');
+
+    my @allow = @{ read_settings($tmp)->{permissions}{allow} };
+    ok(!(grep { index($_, $path) >= 0 } @allow), 'no grant names the dispatcher');
+    ok((grep { $_ eq 'Bash(.cwf/scripts/command-helpers/a-helper:*)' } @allow),
+       'another helper is still granted');
 };
 
 done_testing();

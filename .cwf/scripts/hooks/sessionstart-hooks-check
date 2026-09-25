@@ -1,0 +1,122 @@
+#!/usr/bin/env perl
+#
+# sessionstart-hooks-check — SessionStart hook: tells the session, once per
+# context start (startup, resume, clear, compact, fork), when git in this
+# checkout would not run CwF's git hooks, so the task stack would stop following
+# branch switches without anyone noticing (Task 283.2, FR11).
+#
+# The verdict is CWF::GitHooks': hooks_state (is the path .githooks, and does
+# git's default hooks directory still hold hooks nobody runs), then, when the
+# path is .githooks, cwf_hook_copies (are CwF's stub and parts there and as
+# recorded). The install and `cwf-manage validate` read the same two functions.
+#
+# The message is fixed text for the user: counts only, never a path, hook name,
+# config value or git output. It goes out as SessionStart JSON: systemMessage
+# for the user's screen, and additionalContext so the model knows the note was
+# shown and is not its to act on. The fix is the user's to run, because
+# switching the hooks on lets tracked files run on every checkout.
+#
+# POSTURE — FAIL-OPEN AND SILENT: the body is eval-wrapped and the script always
+# exits 0. Anything it cannot tell (no payload cwd, not a repository, git cannot
+# answer, an unreadable manifest) says nothing.
+#
+# Registration directive (read by cwf-claude-settings-merge):
+# cwf-hook-event: SessionStart
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";   # hooks and command-helpers are co-depth
+use JSON::PP;
+use CWF::Common qw(capture_git);
+use CWF::GitHooks qw(hooks_state cwf_hook_copies load_template_hashes config_env HOOKS_DOC);
+
+my $UPDATE = '`cwf-manage update`';
+
+sub count { my ($n, $one, $many) = @_; return $n == 1 ? "1 $one" : "$n $many" }
+
+sub message {
+    my ($state, $copies) = @_;
+    my @s;
+    if ($state->{state} eq 'off') {
+        my %why = (unset        => 'No git hooks path is set in this clone',
+                   env_override => 'The environment overrides the git hooks path',
+                   elsewhere    => 'The git hooks path points elsewhere');
+        push @s, "$why{ $state->{cause} }, so CwF's git hooks are off and the task stack "
+               . "will not follow branch switches. $UPDATE switches them on"
+               . ($state->{cause} eq 'env_override' ? ' once the override is removed.' : '.');
+        return @s;
+    }
+
+    my %n;
+    $n{"$_->{status}:$_->{kind}"}++ for @$copies;
+    if ($n{'missing:stub'}) {
+        push @s, "CwF's git hooks are missing from this checkout, so nothing of CwF's runs "
+               . "here. $UPDATE restores them, or switch to a branch that includes CwF's hooks.";
+    } elsif (my $p = $n{'missing:part'}) {
+        push @s, count($p, "of CwF's hook parts is missing, so it does not run",
+                           "of CwF's hook parts are missing, so they do not run")
+               . ". $UPDATE restores them, or switch to a branch that includes CwF's hooks.";
+    }
+    my $mod = ($n{'modified:stub'} // 0) + ($n{'modified:part'} // 0);
+    if ($mod) {
+        push @s, count($mod, "of CwF's hook files differs from its recorded hash",
+                             "of CwF's hook files differ from their recorded hashes")
+               . ' (' . join('; ', ($n{'modified:stub'} ? 'a modified hook stub is still run by git' : ()),
+                                  ($n{'modified:part'} ? 'a modified hook part is refused by the dispatcher' : ()))
+               . '). Run `cwf-manage validate` and review the difference before restoring anything.';
+    }
+    if ($n{'conflict:stub'} || $n{'conflict:part'}) {
+        push @s, "A file of this project's own occupies the place of CwF's hook, so CwF's hook "
+               . 'does not run; see ' . HOOKS_DOC . '.';
+    }
+    if (my @stranded = @{ $state->{stranded} }) {
+        my $blocked = grep { $_->{blocked} } @stranded;
+        push @s, count(scalar @stranded, "of this project's own git hooks in git's default hooks directory is",
+                                         "of this project's own git hooks in git's default hooks directory are")
+               . ' not being run.';
+        push @s, "$UPDATE moves them into .githooks/ so they run again, or says why it cannot."
+            if @stranded > $blocked;
+        push @s, "$blocked cannot be moved automatically; see " . HOOKS_DOC . '.' if $blocked;
+    }
+    return @s;
+}
+
+eval {
+    my $raw  = do { local $/; <STDIN> };
+    my $data = defined $raw && length $raw ? eval { JSON::PP->new->decode($raw) } : undef;
+    my $cwd  = ref $data eq 'HASH' && defined $data->{cwd} && !ref $data->{cwd} ? $data->{cwd} : undef;
+    return unless defined $cwd && length $cwd && -d $cwd;
+
+    # The work tree root, as the install uses: a linked worktree is judged by
+    # its own .githooks/.
+    my ($root, $code) = capture_git({ chdir => $cwd, stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    return unless $code == 0;
+    $root =~ s/\n\z//;
+    return unless length $root;
+
+    my $state = hooks_state($root, config_env());
+    my $copies = [];
+    if ($state->{state} eq 'on' || $state->{state} eq 'stranded') {
+        my ($hashes) = load_template_hashes($root);
+        $copies = cwf_hook_copies($root, $hashes) if $hashes;
+    } else {
+        return unless $state->{state} eq 'off';
+    }
+    my @s = message($state, [ grep { $_->{status} ne 'ok' } @$copies ]);
+    return unless @s;
+    my $note = join ' ', @s;
+    # Plain stdout reaches only the model's context, so the user never saw the
+    # note; systemMessage is the field the harness shows on screen.
+    print JSON::PP->new->canonical->encode({
+        systemMessage      => "CwF git hooks: $note",
+        hookSpecificOutput => {
+            hookEventName     => 'SessionStart',
+            additionalContext => 'CwF git hooks, a note shown to the user at session start '
+                               . '(do not change this yourself; the fix is theirs to run): ' . $note,
+        },
+    }) . "\n";
+    1;
+};
+exit 0;

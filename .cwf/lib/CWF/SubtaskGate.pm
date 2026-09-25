@@ -10,6 +10,7 @@ use CWF::TaskLayout ();
 
 our @EXPORT_OK = qw(
     nonterminal_children
+    task_is_terminal
     phase_is_gated
     format_blocked
 );
@@ -168,6 +169,23 @@ sub nonterminal_children {
     return @blocked;
 }
 
+=head2 task_is_terminal($task, \%override)
+
+True when the task C<$task> (a C<CWF::TaskPath> record) is terminal by the rule
+above: its phase set determinable and nothing blocking. C<\%override>, optional,
+maps a workflow file's basename to a status read in place of the file's own, so a
+caller can ask whether a status write B<would> end the task without making it.
+C<CWF::TaskStack> uses both forms; "ended" and "does not block its parent" are
+one judgement.
+
+=cut
+
+sub task_is_terminal {
+    my ($task, $override) = @_;
+    my ($undeterminable, @blocking) = _blocking_phases($task, $override);
+    return !$undeterminable && !@blocking ? 1 : 0;
+}
+
 =head2 format_blocked($num, $letter, \@blocked)
 
 Renders the refusal message shown to the operator. Call sites print it verbatim,
@@ -244,8 +262,13 @@ sub format_blocked {
 # the phase-set contract was written for: before Task 264 an undeterminable set
 # arrived here as an empty arrayref, produced no blocking phases, and opened the
 # gate. An answer nobody could compute read as an answer of "nothing left to do".
+#
+# \%override (optional) maps a present file's basename to the status to judge in
+# place of status_get's: task_is_terminal's hypothetical write. An overridden file
+# must still be present and regular, as the write it stands for requires.
 sub _blocking_phases {
-    my ($child) = @_;
+    my ($child, $override) = @_;
+    $override //= {};
 
     my $task_dir = $child->{full_path};
     my $cmp = CWF::TaskLayout::compare($task_dir, $child->{type});
@@ -292,7 +315,7 @@ sub _blocking_phases {
 
     for my $file_name (@{ $cmp->{present} }) {
         next if $skip{$file_name};
-        my $status = status_get("$task_dir/$file_name");
+        my $status = $override->{$file_name} // status_get("$task_dir/$file_name");
         push @blocking, [ $file_name, $status ] unless status_is_terminal($status);
     }
 

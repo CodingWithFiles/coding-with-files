@@ -34,6 +34,9 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [closure gate](#closure-gate)
 - [off-record evidence marker](#off-record-evidence-marker)
 - [hook](#hook)
+- [hook part](#hook-part)
+- [hook slot](#hook-slot)
+- [hook stub](#hook-stub)
 - [checkpoints branch](#checkpoints-branch)
 - [rule](#rule)
 - [rules injection](#rules-injection)
@@ -189,6 +192,34 @@ A Claude Code automation that runs a shell command in response to an agent event
 key. CWF uses a PreToolUse hook on the `UserPromptSubmit` matcher to re-inject critical
 rules on every user message, ensuring they survive context compaction.
 **See**: [rules injection](#rules-injection), [rule](#rule)
+**Not**: a git hook — see [hook stub](#hook-stub), [hook part](#hook-part)
+
+---
+
+## hook stub
+
+The file git runs as `.githooks/<hook>` once `core.hooksPath` is `.githooks`: a few
+lines that hand the hook's arguments to `cwf-git-hook-dispatch <hook>`. It holds no
+logic of its own, so CwF and a project can each add behaviour to one hook without
+editing a shared file. A `.githooks/<hook>` of the project's own is not a stub; CwF's
+parts for that hook run only once it calls the dispatcher itself.
+**See**: [hook part](#hook-part), INSTALL.md §4
+
+## hook part
+
+One executable in `.githooks/<hook>.d/`, named `NN-name`, that the dispatcher runs for
+that hook. Every part runs, in name order, with the hook's arguments and input,
+whatever an earlier one returned; the hook fails if any part fails. A CwF part runs
+only if it matches the recorded hash of its template. A project's parts are not
+checked.
+**See**: [hook slot](#hook-slot), [hook stub](#hook-stub)
+
+## hook slot
+
+The two-digit `NN` prefix of a [hook part](#hook-part)'s name, which fixes its place
+in the run order. Slots `10`–`19`, named `1N-cwf-*`, are CwF's. Slot `50`
+(`50-repo-default`) holds a project hook the install moved out of `.git/hooks/`. Any
+other slot is free for the project's own parts.
 
 ---
 

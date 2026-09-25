@@ -45,9 +45,11 @@ Arguments are screened: at most one task-num, and flags only from a fixed allowl
 (see the skill).
 
 ### `/cwf-current-task`
-Manage the current-task stack (`.cwf/task-stack`) for context tracking — push, pop,
-list, or clear. Stack operations use file locking; do not edit `.cwf/task-stack`
-directly.
+Manage the task stack (`.cwf/task-stack`: task dirnames, bottom first, with an
+optional `DETACHED` top) — list, push, pop, peek, size, clear, or sync it to the
+checked-out branch. Creating, ending and deleting a task, and switching branch, keep it
+in step; its rule is stated in `.cwf/docs/context/state-tracking.md` § "The Task
+Stack". Stack operations use file locking; do not edit `.cwf/task-stack` directly.
 
 ### `/cwf-extract <task-num> <section-name>`
 Extract a named section (e.g. `"Goal"`, `"Success Criteria"`, `"Actual Results"`) from a
