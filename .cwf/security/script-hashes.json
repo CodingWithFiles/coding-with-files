@@ -339,7 +339,7 @@
     },
     "CWF::Versioning" : {
       "path" : ".cwf/lib/CWF/Versioning.pm",
-      "sha256" : "49e1130ee1397ecf13959bab2a4ce426a996ca83fb9202da9e0487d4015e7798"
+      "sha256" : "a982c5b93a494b65ddcde09acf1f35a485bde79f76ad0c83b0441cfea3888944"
     },
     "CWF::WorkflowFiles" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles.pm",
@@ -608,7 +608,7 @@
     "task-workflow.d/delete" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow.d/delete",
       "permissions" : "0500",
-      "sha256" : "099da0edd945711d529d38d6f4c7b16bfbd02d79054f092001cdd4120bcec099"
+      "sha256" : "301561144ee287735b901e44af0c72626a772fc50c424790e22f7417a2cb20f4"
     },
     "tool-check-seed" : {
       "path" : ".cwf/scripts/command-helpers/tool-check-seed",

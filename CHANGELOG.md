@@ -2,6 +2,64 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 284: delete-task refuses a task with no commits
+
+### Status: Finished (2026-09-25)
+### Impact: `/cwf-delete-task` can delete a task created a moment ago. Before, a task with no commits was refused as "already merged", naming the previous task's squash commit, and `--force` did not help.
+
+- The already-merged check (Check 8) now asks whether any commit on the trunk touches the task directory, instead of whether the task branch is an ancestor of main (which a branch with no commits trivially is). It no longer reads the editable Baseline Commit, and it runs even when the task branch is gone.
+- Before an empty answer is believed, git must see the task tree on the trunk at the computed path (a positive control), so a mis-mapped path refuses rather than reading as "not merged".
+- `GIT_DIR`, `GIT_WORK_TREE` and `GIT_COMMON_DIR` refuse; the query names its repository and worktree explicitly and ignores replace refs; a symlink below the task tree refuses; refs are spelled `refs/heads/<name>` so a same-named tag cannot shadow a branch.
+- The trunk is `versioning.main_branch` (default `main`) from the task tree's `cwf-project.json`, through a new `CWF::Versioning::main_branch` accessor that `tag_at` now shares. A malformed config refuses.
+- The unmerged-work check (Check 9) and the repository-top read now refuse when git fails, instead of reading empty output as "nothing to lose".
+
+Estimated 2.3 h; measured **1.8 active hours** across seven changeset review rounds, which found six fail-opens in the new check before commit.
+
+### What shipped
+- **Changed**: `.cwf/scripts/command-helpers/task-workflow.d/delete`, `.cwf/lib/CWF/Versioning.pm`, `.cwf/security/script-hashes.json`.
+- **Tests**: new `t/task-workflow-delete-merged.t` (25 cases); `t/task-workflow-delete-stack.t` fixture commits the task tree to main, as `/cwf-init` does. Full suite **132 files / 2723 tests** PASS. `cwf-manage validate` OK.
+
+### Deviations
+- A project whose task tree was never committed to the trunk can no longer delete a task (the positive control's accepted cost; `/cwf-init` commits it).
+- The post-round-4 implementation edits passed the checkpoint unreviewed; an owner-requested supplementary review covered them and found one more fail-open (symlinked task directory), fixed in testing exec. See BACKLOG.
+
+### Retired Backlog Items
+#### cwf-delete-task cannot delete a task that has no commits yet
+
+Observed 2026-09-20 attempting `/cwf-delete-task 278` on a task created minutes
+earlier with no commits on its branch.
+
+`task-workflow.d/delete` Check 8 (FR5, already-merged) asks
+`git merge-base --is-ancestor <task_branch> main`. For a branch created by
+`/cwf-new-task` and not yet committed to, the branch tip **is** main's tip, so
+the ancestry test is trivially true and the helper reports
+
+```
+[CWF] ERROR: task already merged to main (squash commit <main tip>);
+archaeological main is immutable
+```
+
+naming the *previous* task's squash commit as though it were this task's. The
+refusal is unconditional — `--force` does not override Check 8 by design — so a
+freshly created task **cannot be deleted by the skill at all**. That is the
+single most likely reason to invoke `/cwf-delete-task`: a task created against
+the wrong number, type or description, or one abandoned on discovering the work
+was already done.
+
+The fix must distinguish "the branch's commits are on main" from "the branch has
+no commits". `git rev-list --count main..<task_branch>` is zero in the second
+case, which is the discriminator; ancestry alone cannot see the difference.
+Whatever shape it takes, the existing protection must survive: a task whose
+squash commit really is on main must still be refused, and "cannot tell" must
+still refuse rather than proceed (the surrounding checks are careful about this
+and the replacement must be too).
+
+Workaround until fixed, for a zero-commit task only: `git branch -d` the task
+branch (which refuses if it carries unmerged commits, so it is self-guarding)
+and `rm -rf` the still-untracked task directory.
+
+<!-- Note: Fixed by deciding mergedness from trunk history of the task directory, not branch ancestry; the backlog-proposed main..branch discriminator was rejected (it admits fast-forwarded merged tasks). -->
+
 ## Task 283: finished task never leaves the task stack
 
 ### Status: Finished (2026-09-25)

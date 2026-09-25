@@ -30,6 +30,8 @@ sub fixture {
     git($repo, 'branch', '-M', 'main');
     write_file("$repo/.gitignore", ".cwf/task-stack\n.cwf/task-stack.lock\nhook.log\n");
     make_path("$repo/.cwf");
+    # The task tree is on main, as /cwf-init commits it (delete checks it, Task 284).
+    write_file("$repo/implementation-guide/cwf-project.json", "{}\n");
     git($repo, 'add', '-A');
     git($repo, 'commit', '-q', '-m', 'ignore');
     my $base = git($repo, 'rev-parse', 'HEAD');
