@@ -25,6 +25,17 @@
         "matcher" : "SubagentHandback"
       }
     ],
+    "SessionStart" : [
+      {
+        "hooks" : [
+          {
+            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/sessionstart-hooks-check",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ]
+      }
+    ],
     "Stop" : [
       {
         "hooks" : [
@@ -128,7 +139,9 @@
       "Bash(.cwf/scripts/command-helpers/plan-round-resolve:*)",
       "Bash(.cwf/scripts/hooks/subagentstart-changeset-review-ledger)",
       "Bash(.cwf/scripts/command-helpers/cwf-record-code-review-disposition --halt:*)",
-      "Bash(.cwf/scripts/hooks/pretooluse-changeset-review-capture)"
+      "Bash(.cwf/scripts/hooks/pretooluse-changeset-review-capture)",
+      "Bash(.cwf/scripts/command-helpers/cwf-active-hours:*)",
+      "Bash(.cwf/scripts/hooks/sessionstart-hooks-check)"
     ]
   },
   "worktree" : {

@@ -12,14 +12,15 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
-BEGIN { use_ok('CWF::Validate::Security', qw(validate)) }
+use File::Path qw(remove_tree);
+use CWFTest::Fixtures qw(create_git_repo permissions_enforced mode_guard isolate_git
+                         write_file run_cmd repo_root);
+use CWFTest::GitHooks qw(write_hashes);
+use JSON::PP ();
 
-sub write_file {
-    my ($path, $content) = @_;
-    open my $fh, '>', $path or die "Cannot write $path: $!";
-    print $fh $content;
-    close $fh;
-}
+my $REPO_ROOT = repo_root();
+
+BEGIN { use_ok('CWF::Validate::Security', qw(validate)) }
 
 sub file_sha256 {
     my ($path) = @_;
@@ -225,6 +226,197 @@ subtest 'TC-A9: the accumulator is reset per validate() call' => sub {
     is(scalar CWF::Validate::Security::under_permissive_files(), 0,
        'a second call does not inherit the first call\'s drift');
 };
+
+#==============================================================================
+# Git hook dispatcher: verified_paths, the .githooks/ dest exception, and the
+# validate check of the .githooks/ copies (Task 283.1, TC-V1..V9)
+#==============================================================================
+
+{
+    local %ENV = %ENV;
+    isolate_git(tempdir(CLEANUP => 1));
+
+    subtest 'TC-V1: verified_paths maps each verified path to its sha256' => sub {
+        my $data = { s => {
+            a => { path => 'x/a', sha256 => 'f' x 64 },
+            b => { path => 'x/b', sha256 => '' },
+        } };
+        my $v = CWF::Validate::Security::verified_paths($data);
+        is($v->{'x/a'}, 'f' x 64, 'recorded entry maps to its sha256');
+        ok(!exists $v->{'x/b'}, 'empty digest is absent');
+        ok($v->{'x/a'} ? 1 : 0, 'truthiness lookup still answers 1');
+    };
+
+    # Run both mirrors over a one-entry manifest; returns (security.pm refused?,
+    # cwf-apply-artefacts refused?).
+    my $allowlist = sub {
+        my ($entry) = @_;
+        my $src = tempdir(CLEANUP => 1);
+        write_file("$src/.cwf/install-manifest.json", JSON::PP::encode_json(
+            { schema_version => 1, artefacts => [ $entry ] }));
+        my @v = grep { $_->{field} =~ /\Aartefact:/ }
+                CWF::Validate::Security::validate_install_manifest($src);
+        my $git = tempdir(CLEANUP => 1);
+        my ($exit) = run_cmd({}, "$REPO_ROOT/.cwf/scripts/command-helpers/cwf-apply-artefacts",
+                             $git, $src, '--dry-run');
+        return (scalar @v, $exit == 3 ? 1 : 0);
+    };
+
+    subtest 'TC-V2: the git-hooks entry may write .githooks/' => sub {
+        my ($sec, $apply) = $allowlist->({ id => 'git-hooks', kind => 'hooks-dispatch',
+            source => '.cwf/templates/install/githooks/', dest => '.githooks/' });
+        is($sec, 0, 'Security.pm accepts it');
+        is($apply, 0, 'cwf-apply-artefacts accepts it');
+    };
+
+    subtest 'TC-V3: any other entry may not' => sub {
+        for my $e ({ id => 'cwf-rules-bundle', kind => 'hooks-dispatch', dest => '.githooks/' },
+                   { id => 'claude-md-preamble', kind => 'tree', dest => '.githooks/' },
+                   { id => 'git-hooks', kind => 'tree', dest => '.githooks/' }) {
+            my ($sec, $apply) = $allowlist->($e);
+            is($sec, 1, "Security.pm refuses $e->{id}/$e->{kind}");
+            is($apply, 1, "cwf-apply-artefacts refuses $e->{id}/$e->{kind}");
+        }
+    };
+
+    my $STUB = "#!/bin/sh\n# cwf-git-hook-stub\nexec .cwf/scripts/command-helpers/cwf-git-hook-dispatch \"\${0##*/}\" \"\$@\"\n";
+    my $PART = "#!/bin/sh\necho cwf\n";
+
+    # A repo using .githooks, with the stub template, one CwF part template, and
+    # their copies in place.
+    my $hooks_repo = sub {
+        my $repo = create_git_repo(tempdir(CLEANUP => 1)) or BAIL_OUT('no git repo');
+        write_file("$repo/.cwf/templates/install/githooks/hook-stub", $STUB, 0400);
+        write_file("$repo/.cwf/templates/install/githooks/post-checkout.d/10-cwf-x", $PART, 0400);
+        write_hashes($repo);
+        write_file("$repo/.githooks/post-checkout", $STUB, 0500);
+        write_file("$repo/.githooks/post-checkout.d/10-cwf-x", $PART, 0500);
+        run_cmd({ cwd => $repo }, 'git', 'config', 'core.hooksPath', '.githooks');
+        return $repo;
+    };
+    my $gh = sub { grep { index($_->{file}, '/.githooks') >= 0 } validate($_[0]) };
+
+    subtest 'TC-V4: matching copies → no violation' => sub {
+        my $repo = $hooks_repo->();
+        my @v = validate($repo);
+        is(scalar @v, 0, 'clean') or diag explain \@v;
+    };
+
+    subtest 'TC-V5: edited stub or CwF part → violation' => sub {
+        my $repo = $hooks_repo->();
+        write_file("$repo/.githooks/post-checkout", "$STUB# edited\n", 0500);
+        my @v = $gh->($repo);
+        is(scalar @v, 1, 'one violation');
+        is($v[0]{field}, 'sha256', 'edited stub is a sha256 violation');
+
+        $repo = $hooks_repo->();
+        write_file("$repo/.githooks/post-checkout.d/10-cwf-x", "$PART# edited\n", 0500);
+        @v = $gh->($repo);
+        is(scalar @v, 1, 'edited CwF part is a violation');
+        like($v[0]{file}, qr{post-checkout\.d/10-cwf-x\z}, 'names the part');
+    };
+
+    subtest 'TC-V6: a project\'s own files are not checked' => sub {
+        my $repo = $hooks_repo->();
+        write_file("$repo/.githooks/pre-commit", "#!/bin/sh\nexit 0\n", 0700);
+        write_file("$repo/.githooks/README", "notes\n", 0600);
+        write_file("$repo/.githooks/.post-checkout.Ab12Cd", $STUB . 'partial', 0600);
+        write_file("$repo/.githooks/post-checkout.d/50-project", "#!/bin/sh\n", 0700);
+        write_file("$repo/.githooks/not-a-hook.d/10-cwf-x", "#!/bin/sh\n", 0700);
+        my @v = $gh->($repo);
+        is(scalar @v, 0, 'no violation') or diag explain \@v;
+    };
+
+    subtest 'TC-V7: symlinked stub or symlinked .d → violation' => sub {
+        my $repo = $hooks_repo->();
+        write_file("$repo/elsewhere", $STUB, 0500);
+        unlink "$repo/.githooks/post-checkout";
+        symlink("$repo/elsewhere", "$repo/.githooks/post-checkout") or die $!;
+        my @v = $gh->($repo);
+        is(scalar @v, 1, 'marked symlink stub is a violation');
+
+        $repo = $hooks_repo->();
+        rename("$repo/.githooks/post-checkout.d", "$repo/real.d") or die $!;
+        symlink("$repo/real.d", "$repo/.githooks/post-checkout.d") or die $!;
+        @v = $gh->($repo);
+        is(scalar @v, 1, 'CwF part through a symlinked .d is a violation');
+    };
+
+    # Task 283.2 (FR13) changed this on purpose: with the path .githooks, no
+    # .githooks/ means git runs nothing of CwF's, and validate says so.
+    subtest 'TC-V8/O6: no .githooks/ → a missing violation per copy' => sub {
+        my $repo = $hooks_repo->();
+        remove_tree("$repo/.githooks");
+        my @v = validate($repo);
+        is(scalar @v, 2, 'one per expected copy') or diag explain \@v;
+        is_deeply([ map { $_->{field} } @v ], [qw(existence existence)], 'existence violations');
+        like($v[0]{fix}, qr/cwf-manage update/, 'naming cwf-manage update');
+        like($v[1]{file}, qr{\.githooks/post-checkout\.d/10-cwf-x\z}, 'naming the copy');
+    };
+
+    subtest 'O6: the stub present, the part absent → one missing violation' => sub {
+        my $repo = $hooks_repo->();
+        unlink "$repo/.githooks/post-checkout.d/10-cwf-x";
+        my @v = $gh->($repo);
+        is(scalar @v, 1, 'one violation') or diag explain \@v;
+        is($v[0]{field}, 'existence', 'missing');
+    };
+
+    subtest 'O6: a modified part → sha256, reviewed before restoring' => sub {
+        my $repo = $hooks_repo->();
+        write_file("$repo/.githooks/post-checkout.d/10-cwf-x", "$PART# edited\n", 0500);
+        my @v = $gh->($repo);
+        is($v[0]{field}, 'sha256', 'sha256');
+        like($v[0]{fix}, qr/review the difference first; restore with cwf-manage update only once you know why it differs/,
+             'review-first advice');
+    };
+
+    subtest 'O6: a project\'s unmarked file at the stub path → one conflict, not sha256' => sub {
+        my $repo = $hooks_repo->();
+        write_file("$repo/.githooks/post-checkout", "#!/bin/sh\necho mine\n", 0700);
+        my @v = $gh->($repo);
+        is(scalar @v, 1, 'one violation') or diag explain \@v;
+        is($v[0]{field}, 'githooks', 'a githooks violation');
+        like($v[0]{actual} . $v[0]{fix}, qr/conflict.*INSTALL\.md/s, 'a conflict, pointing to INSTALL.md');
+
+        write_file("$repo/.githooks/post-checkout", "#!/bin/sh\n"
+            . CWF::GitHooks::dispatch_line('post-checkout') . "\n", 0700);
+        is(scalar($gh->($repo)), 0, 'the same file calling the dispatcher: clean');
+    };
+
+    subtest 'O7 guard: what the expected set cannot name is still checked' => sub {
+        my $repo = $hooks_repo->();
+        write_file("$repo/.githooks/pre-commit", $STUB . "# old\n", 0500);
+        write_file("$repo/.githooks/post-checkout.d/11-cwf-unrecorded", $PART, 0500);
+        my @v = $gh->($repo);
+        is(scalar @v, 2, 'a marked stub for a hook with no part, and an unrecorded CwF part')
+            or diag explain \@v;
+        is_deeply([ sort map { $_->{field} } @v ], [qw(sha256 sha256)], 'as sha256 violations, as before');
+    };
+
+    subtest 'TC-V9: the check runs only when core.hooksPath is .githooks' => sub {
+        my $repo = $hooks_repo->();
+        write_file("$repo/.githooks/post-checkout", "$STUB# edited\n", 0500);
+        run_cmd({ cwd => $repo }, 'git', 'config', '--unset', 'core.hooksPath');
+        my @v = $gh->($repo);
+        is(scalar @v, 0, 'unset: not checked');
+        run_cmd({ cwd => $repo }, 'git', 'config', 'core.hooksPath', '.git/hooks');
+        is(scalar(@v = $gh->($repo)), 0, 'elsewhere: not checked');
+        run_cmd({ cwd => $repo }, 'git', 'config', 'core.hooksPath', "$repo/.githooks/");
+        is(scalar(@v = $gh->($repo)), 1, 'absolute path to .githooks: checked');
+    };
+
+    subtest 'TC-V10: an unreadable .d is a violation, not a clean result' => sub {
+        my $repo = $hooks_repo->();
+        my $d = "$repo/.githooks/post-checkout.d";
+        plan skip_all => 'chmod 0000 does not deny this process' unless permissions_enforced($d);
+        my $guard = mode_guard($d);
+        chmod 0000, $d;
+        my @v = $gh->($repo);
+        is(scalar @v, 1, 'one violation');
+        like($v[0]{actual}, qr/unreadable/, 'names it unreadable');
+    };
+}
 
 # The owner-only manifest invariant that D1 and the drift report both rest on
 # lives in t/validate-security-coverage.t — the file whose stated job is

@@ -1,0 +1,5 @@
+#!/bin/sh
+# cwf-git-hook-stub
+d=.cwf/scripts/command-helpers/cwf-git-hook-dispatch
+[ -x "$d" ] || { echo "[CWF] ERROR: git hook ${0##*/}: $d is missing from this checkout; see INSTALL.md, \"4. Git hooks\"" >&2; exit 1; }
+exec "$d" "${0##*/}" "$@"

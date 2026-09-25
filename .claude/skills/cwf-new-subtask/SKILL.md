@@ -108,6 +108,18 @@ yourself. Branches off the current parent-branch `HEAD`, so the parent
 branch is an ancestor of the subtask branch — the precondition the retrospective's ff-merge
 back into the parent relies on.
 
+Judge the checkout by the branch, not its exit status: CwF's post-checkout part can
+fail after git has switched (it then names `task-stack sync`). Then put the subtask
+on the task stack, which does nothing when the part already did:
+```bash
+git symbolic-ref --short HEAD
+.cwf/scripts/command-helpers/task-stack sync
+```
+If `symbolic-ref` does not print `<branch>`, STOP and report the checkout's output.
+Step 3 exits 4 when the task stack refuses the subtask (its parent must be the
+stack's top): report its message; see `.cwf/docs/context/state-tracking.md` § "The
+Task Stack".
+
 ### 5. Provision the Scratch Directory
 Create this subtask's scratch leaf. It reuses the **same per-project parent**
 as every other task in this repo, with its own `task-<subnum>/` leaf. The

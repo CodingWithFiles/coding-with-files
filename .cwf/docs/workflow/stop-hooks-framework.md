@@ -232,7 +232,9 @@ header-comment lines:
 
 The merge helper validates both values before they reach a settings key —
 `event` must be exactly one of `Stop`, `SubagentStart`, `SubagentStop`,
-`PreToolUse`, `PostToolUse` or `UserPromptSubmit`; `matcher` must match
+`PreToolUse`, `PostToolUse`, `UserPromptSubmit` or `SessionStart` (the last used by
+`sessionstart-hooks-check`, Task 283.2, with no matcher so every source runs it);
+`matcher` must match
 `^[A-Za-z0-9_-]+(?:\|[A-Za-z0-9_-]+)*$`, i.e. one token or a `|`-alternation
 of them. An invalid or absent directive falls back to the
 Stop / no-matcher default, so an unvalidated parsed string is never written

@@ -1,8 +1,9 @@
 # Personal Claude Code settings (machine-specific, not for sharing)
 .claude/settings.local.json
 
-# CWF task stack (user-specific workspace state)
+# CWF task stack (user-specific workspace state) and its lock
 .cwf/task-stack
+.cwf/task-stack.lock
 
 # CWF update lock (transient, runtime-only)
 .cwf/.update.lock

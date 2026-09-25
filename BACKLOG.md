@@ -2,6 +2,34 @@
 
 Future tasks and improvements for the Coding with Files system.
 
+## Task: Task 283.2 review findings left open
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Follow-up from Task 283.2
+### Identified in: Task 283.2 retrospective (j-retrospective.md)
+
+The f review round (`implementation-guide/283-…/283.2-bugfix-task-stack-rule/changeset-reviews/implementation-exec/687e5cf6d861-1790344905/`)
+raised more than the six findings fixed in f Step 10. These were left as reported:
+
+- **Robustness**:
+  - The checkout part's exit 1 breaks `git checkout … && git merge` chains; `retrospective-extras.md` Step 12 still suggests one.
+  - A `-checkpoints` branch triggers the "looks like a task branch" warning.
+  - Refusals should offer the non-destructive repair first.
+  - `end_guard`'s refusal describes lines rather than the frame.
+- **Security**: scrub the inference `error:` line: keep the first line only, and replace control characters.
+- **Best-practice**: check `with_lock`'s `mkdir`.
+- **Duplication**:
+  - Duplicated frame and list-equality code; one helper would do.
+  - `read_regular` should return a not-regular reason code instead of callers matching its text (three lenses raised this).
+  - Keep the template key and sha on copy records, so `validate` does not read each file twice.
+  - Duplicated test helpers belong in `CWFTest`.
+- **Misalignment**:
+  - `§ "Heading"` citations should become markdown links.
+  - Use "terminal", not "ended", or add glossary entries for the stack's states.
+  - The `git worktree add` row in `state-tracking.md` should point to the worktree convention.
+- **Testing**: add a failing run for the green-only cases listed in the retrospective's Quality Metrics.
+
 ## Task: Task 257's test plan closes falsified by its own execution
 
 ### Task-Type: hotfix
@@ -10358,58 +10386,6 @@ long the entry has been in that state.
 
 Identified across Task 275's requirements rounds 1-3 and its design round.
 
-## Task: a finished task never leaves the task stack, and one stale entry makes task inference permanently inconclusive
-
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 275.1 session 2026-09-15 (measured in-session)
-
-`.cwf/task-stack` has **readers but almost no writers**. Grepping every reference:
-
-| Writer | When |
-|---|---|
-| `.cwf/scripts/command-helpers/task-workflow.d/delete:288` | pops on task **deletion** |
-| `/cwf-current-task` (`task-stack push/pop/clear`) | manual, on request |
-
-That is the complete list. **Nothing pushes when a task is created** — `/cwf-new-task`'s
-SKILL.md provisions scratch and prints next steps, with no stack operation — and
-**nothing pops when a retrospective finishes**.
-
-**Measured consequence.** Task 259 (a `chore`, 100%, retrospective Finished) was still
-the sole stack entry while tasks 260-275 came and went. `task-context-inference` reported:
-
-```
-current: inconclusive
-confidence: uncorrelated
-task_nums: 259,275
-reasons: branch,state,recency,progress
-```
-
-259 was a candidate *only* because of the stale entry. This is not a small degradation:
-`.cwf/docs/context/state-tracking.md:49` weights the `state` signal at **85** (third of
-five, behind branch 100 and worktree 95), and `:66` makes correlation **unanimous** —
-"All non-null task signals agree on top task → conclusive". So one uncleaned entry forces
-`inconclusive` for every subsequent task until a human pops it by hand.
-
-**The fix is probably reader-side, not discipline-side.** Auto-pushing every new task
-would turn a LIFO suspend/resume stack into a history, which is a different tool — the
-stack's manual nature is arguably deliberate (it is gitignored user-workspace state, and
-its skill insists on going through the helper). What is not defensible is that the
-*reader* treats an entry as evidence of current context without checking whether that
-task is finished. Two candidate fixes, the first preferred:
-
-1. `task-context-inference` discounts (or drops) a stack entry whose phases are all in a
-   terminal state. Robust, because it does not depend on anyone remembering.
-2. `/cwf-retrospective` pops the task it just closed. Cheap, but it is discipline, and
-   discipline is what already failed here.
-
-**Also, and separately: the documentation names a file that does not exist.**
-`state-tracking.md:49` gives the `state` signal's example as `.cwf/current-task = "37"`.
-The file is `.cwf/task-stack` and it holds **dirnames**
-(`259-chore-record-clustering-findings-as-backlog-entries`), not bare numbers. The single
-place documenting this signal has both the path and the format wrong, which is why the
-drift went unnoticed.
-
 ## Task: CWF::ContextInheritance::Core has no production caller and is a candidate for deletion, not convergence
 
 ### Task-Type: chore
@@ -12013,3 +11989,18 @@ noted these three pre-existing ones, which were out of that changeset.
 
 Fix: keep the object alive for the duration of the call (`my $out = File::Temp->new(...)`,
 then pass `$out->filename`), or use a file inside the test's own `tempdir`.
+
+## Task: A parent task's review anchor re-measures its subtasks' code
+
+### Task-Type: bugfix
+### Priority: Medium
+### Status: Follow-up from Task 283
+### Identified in: Task 283 retrospective (j-retrospective.md)
+
+A parent task's f and g review anchor stays at the commit before its first subtask, and a waiver does not move it forward. So once the subtasks merge into the parent, any change the parent makes in f or g is measured together with all of the subtask code. The changeset goes over the review cap, no reviewer runs, and the only practical route is a waiver.
+
+Task 283 hit this four times (f and g, two passes each). Its own changes were glossary text, then an 11-line hook change, but each changeset measured 2985–2996 production lines, almost all of it subtask code already reviewed in 283.1's and 283.2's own rounds. The Pass 2 hook change was reviewed only by the owner, by hand.
+
+Scope: after a subtask merges into its parent, the parent's next exec-phase changeset should exclude code its subtasks already reviewed. One way: advance the parent's anchor to the merge point of each finished subtask. The subtask's own review record is the evidence of that review. The closure and waiver records must stay as they are: this changes what is measured, not how a halt is discharged.
+
+Rationale: waivers are becoming routine for every parent task, which hides the one change that actually needs review.

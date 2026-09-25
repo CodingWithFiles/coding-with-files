@@ -9,15 +9,22 @@ allowed-tools:
 ## Your task
 
 This skill manages the task stack in `.cwf/task-stack` which tracks the current working context.
+Its rule (format, order, `DETACHED`, what changes it) is stated once, in
+`.cwf/docs/context/state-tracking.md` § "The Task Stack"; read it before repairing a stack.
 
 Parse user arguments and delegate to the task-stack script:
 
-- **No args**: Show current stack → call `task-stack list`
-- **push <num>**: Push task onto stack → call `task-stack push <num>`
-- **pop**: Pop task from stack → call `task-stack pop`
+- **No args**: Show current stack and what is wrong with it → call `task-stack list`
+- **push <task>**: Push a task where creation would put it (a top-level task onto an
+  empty stack, a subtask onto its parent) → call `task-stack push <task>`
+- **pop**: Pop the top line, whatever it is (a repair) → call `task-stack pop`
 - **peek**: Show current task → call `task-stack peek`
-- **clear**: Clear entire stack → call `task-stack clear`
+- **clear**: Clear entire stack (a repair) → call `task-stack clear`
 - **size**: Show stack size → call `task-stack size`
+- **sync**: Make the stack what the checked-out branch implies → call `task-stack sync`
+
+`push`, `peek` and `size` refuse a corrupt stack, naming the line; `pop`, `clear`,
+`list` and `sync` are how it is repaired.
 
 Use the Bash tool to call:
 ```bash
@@ -31,13 +38,13 @@ Display the output to the user.
 **Show current stack:**
 ```
 User: /cwf-current-task
-→ Displays last 5 tasks from stack
+→ Displays the stack, bottom first, and reports what is wrong with it
 ```
 
 **Push a task:**
 ```
 User: /cwf-current-task push 34
-→ Pushes task 34 onto stack
+→ Pushes 34-feature-add-task-stack-script onto an empty stack
 ```
 
 **Pop a task:**
@@ -54,8 +61,10 @@ User: /cwf-current-task clear
 
 ## Notes
 
-- The stack file `.cwf/task-stack` is automatically created on first push
-- Stack is stored in dirname format (e.g., `34-feature-add-task-stack-script`)
-- Task 32 inference system reads this stack for context-aware task detection
+- Stack is stored in dirname format (e.g., `34-feature-add-task-stack-script`), bottom
+  first; the top-level task, then each subtask down to the current one
+- Creating, ending and deleting a task, and switching branch, keep it in step; see
+  `.cwf/docs/context/state-tracking.md` § "The Task Stack"
+- Task context inference reads the top; a corrupt stack gives `confidence: error`
 - DO NOT directly edit `.cwf/task-stack` - always use this skill
 - File is gitignored (user-specific workspace state)

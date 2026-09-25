@@ -30,6 +30,8 @@ mentions are *references*.
 | Helper script | `.cwf/scripts/command-helpers/<name>`         |
 | Top-level CLI | `.cwf/scripts/<name>` (e.g. `cwf-manage`)     |
 | Template      | `.cwf/templates/pool/<file>.template`         |
+| Install template | `.cwf/templates/install/<file>` (copied into a project by `cwf-apply-artefacts`) |
+| CwF git hook part | `.cwf/templates/install/githooks/<hook>.d/1N-cwf-<name>` (installed as a copy at `.githooks/<hook>.d/`) |
 | Rule          | `.claude/rules/<name>.md`                     |
 | Workflow doc  | `.cwf/docs/workflow/<name>.md`                |
 | Convention    | `.cwf/docs/conventions/<name>.md` (shipped) or `docs/conventions/<name>.md` (CWF-development only) |

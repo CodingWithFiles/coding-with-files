@@ -9,6 +9,7 @@
       "dest": ".gitignore",
       "lines": [
         ".cwf/task-stack",
+        ".cwf/task-stack.lock",
         ".cwf/.update.lock",
         ".cwf/sandbox-violations.log",
         ".cwf/changeset-review-capture.log",
@@ -40,6 +41,12 @@
       "marker_end": "<!-- CWF-PREAMBLE-END -->",
       "source": ".cwf/templates/install/claude-md-preamble.md",
       "sha256": "c72927c7a3b14d50bcc15f0acb790bc0b2208930e80b8d14af019350460b436a"
+    },
+    {
+      "id": "git-hooks",
+      "kind": "hooks-dispatch",
+      "source": ".cwf/templates/install/githooks/",
+      "dest": ".githooks/"
     }
   ]
 }

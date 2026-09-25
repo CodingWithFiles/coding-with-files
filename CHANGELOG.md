@@ -2,10 +2,132 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 283: finished task never leaves the task stack
+
+### Status: Finished (2026-09-25)
+### Impact: A finished task now leaves the task stack, and the stack follows every branch switch. Delivered as 283.1 (git hook dispatcher) and 283.2 (task stack rule); see their entries below.
+
+- The session-start note about CwF's git hooks is now shown on the user's screen (`systemMessage`), and the model is told it was shown (`additionalContext`). Before this, plain `SessionStart` stdout reached only the model, so the user never saw the note.
+- Glossary entries for hook stub, hook part and hook slot, so "hook" no longer means only a Claude Code hook.
+
+Estimated 4.5 h for the parent; measured **4.7 active hours**, 2.9 of them unattributed (mostly the subtask branches).
+
+### What shipped
+- **Changed**: `sessionstart-hooks-check` (JSON output), `.cwf/docs/glossary.md`, `INSTALL.md` §4.
+- **Tests**: `t/sessionstart-hooks-check.t` gains L7 (the JSON shape). Full suite **131 files / 2697 tests**; only the known `t/backlog-roundtrip-live.t` fails. `cwf-manage validate` OK.
+- **Merge gate (FR11)**: passed in fresh sessions, in untrusted clones with no hooks path: the note was received once, and after Pass 2 it was also shown on screen.
+
+### Deviations
+- The parent's f and g reviews were over the cap and were waived by the owner (the subtask code had its own rounds; the owner reviewed the Pass 2 hook change by hand). The cause is the parent's review anchor, not the size of its own change; see BACKLOG.
+
+### Retired Backlog Items
+#### a finished task never leaves the task stack, and one stale entry makes task inference permanently inconclusive
+
+`.cwf/task-stack` has **readers but almost no writers**. Grepping every reference:
+
+| Writer | When |
+|---|---|
+| `.cwf/scripts/command-helpers/task-workflow.d/delete:288` | pops on task **deletion** |
+| `/cwf-current-task` (`task-stack push/pop/clear`) | manual, on request |
+
+That is the complete list. **Nothing pushes when a task is created** — `/cwf-new-task`'s
+SKILL.md provisions scratch and prints next steps, with no stack operation — and
+**nothing pops when a retrospective finishes**.
+
+**Measured consequence.** Task 259 (a `chore`, 100%, retrospective Finished) was still
+the sole stack entry while tasks 260-275 came and went. `task-context-inference` reported:
+
+```
+current: inconclusive
+confidence: uncorrelated
+task_nums: 259,275
+reasons: branch,state,recency,progress
+```
+
+259 was a candidate *only* because of the stale entry. This is not a small degradation:
+`.cwf/docs/context/state-tracking.md:49` weights the `state` signal at **85** (third of
+five, behind branch 100 and worktree 95), and `:66` makes correlation **unanimous** —
+"All non-null task signals agree on top task → conclusive". So one uncleaned entry forces
+`inconclusive` for every subsequent task until a human pops it by hand.
+
+**The fix is probably reader-side, not discipline-side.** Auto-pushing every new task
+would turn a LIFO suspend/resume stack into a history, which is a different tool — the
+stack's manual nature is arguably deliberate (it is gitignored user-workspace state, and
+its skill insists on going through the helper). What is not defensible is that the
+*reader* treats an entry as evidence of current context without checking whether that
+task is finished. Two candidate fixes, the first preferred:
+
+1. `task-context-inference` discounts (or drops) a stack entry whose phases are all in a
+   terminal state. Robust, because it does not depend on anyone remembering.
+2. `/cwf-retrospective` pops the task it just closed. Cheap, but it is discipline, and
+   discipline is what already failed here.
+
+**Also, and separately: the documentation names a file that does not exist.**
+`state-tracking.md:49` gives the `state` signal's example as `.cwf/current-task = "37"`.
+The file is `.cwf/task-stack` and it holds **dirnames**
+(`259-chore-record-clustering-findings-as-backlog-entries`), not bare numbers. The single
+place documenting this signal has both the path and the format wrong, which is why the
+drift went unnoticed.
+
+## Task 283.2: task stack rule
+
+### Status: Finished (2026-09-25)
+### Impact: The task stack is always exact. A finished task leaves it, a branch switch sets it, and a corrupt stack is reported, never skipped.
+
+- `CWF::TaskStack` is the one reader and writer of `.cwf/task-stack`. It owns the format, the rule (the lines are the top task's task-path, and the top has not ended), a lock and atomic writes. The stack and the task tree it resolves against are per worktree.
+- Creating a task needs its parent on top. Ending a task needs it on top, and pops it once the end is on disk. Delete pops last, so a rerun completes. `task-stack sync` follows HEAD.
+- A post-checkout part (`10-cwf-task-stack`) keeps the stack in step on every branch switch, and replaces a corrupt stack with a warning. Inference reports a corrupt stack as `confidence: error`.
+- A SessionStart hook tells the user when CwF's git hooks would not run in this checkout. `cwf-manage validate` reports missing or modified CwF hook copies. On re-install, the install moves hooks stranded in `.git/hooks`, and a `.githooks/<hook>` of the project's own no longer blocks the step.
+
+Estimated 4.6 h; measured **1.9 active hours**.
+
+### What shipped
+- **New**: `CWF::TaskStack`, `sessionstart-hooks-check`, and the `post-checkout.d/10-cwf-task-stack` template.
+- **Changed**: `task-stack` (adds `sync`), `template-copier-v2.1`, `cwf-set-status`, `cwf-checkpoint-commit`, delete, `cwf-apply-artefacts`, `CWF::GitHooks`, `CWF::SubtaskGate`, `CWF::TaskContextInference` and `CWF::Validate::Security`.
+- **Docs**: the "Task Stack" section in `state-tracking.md`, `INSTALL.md` §4, `COMMANDS.md`, and the creation and delete skills.
+- **Tests**: 8 new files and 10 extended. Suite **131 files / 2697 tests**; the one failure predates the task (`t/backlog-roundtrip-live.t`). `cwf-manage validate` OK. This repo's corrupt stack was repaired by the part's first run.
+
+### Deviations
+- The stack is anchored at the worktree top, not the cwd (D9).
+- The f changeset went over the review cap. Five reviewers ran on it manually, and six findings were fixed. The rest are in BACKLOG.
+- Several tests are green but have no failing run yet. This was accepted pending the end-to-end test before release (see the retrospective).
+- FR11's merge gate is open for 283: it needs a fresh-session check.
+
+## Task 283.1: git hook dispatcher
+
+### Status: Finished (2026-09-25)
+### Impact: CwF can ship git hooks. A project can keep its own hooks beside CwF's, and `validate` checks the ones CwF installs.
+
+- `cwf-git-hook-dispatch` runs every executable `NN-name` part in `.githooks/<hook>.d/` in bytewise order. Each part gets the hook's arguments and the whole of its stdin. A CwF part (`1N-cwf-*`) runs only if it matches its template's recorded hash, checked just before it runs.
+- The `git-hooks` install row (`hooks-dispatch`) writes a committed stub per hook and sets `core.hooksPath=.githooks`. It saves the old value in `cwf.previousHooksPath`, and moves each existing hook into `50-repo-default`, keeping the original as `<hook>.cwf-moved`.
+- `cwf-manage validate` reports an edited or symlinked stub or CwF part, and an unreadable `.githooks` directory.
+
+Estimated 3 h; measured **1.4 active hours**.
+
+### What shipped
+- **New**: `.cwf/lib/CWF/GitHooks.pm` (the shared hook facts), `cwf-git-hook-dispatch`, and the `hook-stub` template.
+- **Skipped, with a message naming why**:
+  - server-side and push-time hooks, plus `reference-transaction` and `pre-auto-gc`;
+  - an environment override that changes `core.hooksPath`;
+  - an unresolvable or symlinked hooks path.
+- **Hook managers** (husky, pre-commit, a path outside the repo): the path is left alone, and the install warns that the manager must call the dispatcher itself.
+- **Docs**: `INSTALL.md` § "4. Git hooks" covers the trust limits, committing `.githooks/`, fresh clones and removal. There are also two `design-alignment.md` rows.
+- **Tests**:
+  - new: `t/cwf-git-hook-dispatch.t`, `t/cwf-apply-artefacts-hooks.t`;
+  - extended: `t/validate-security.t`, `t/cwf-claude-settings-merge.t`.
+
+  Suite **123 files / 2618 tests**. The one failure predates the task (`t/backlog-roundtrip-live.t`). `cwf-manage validate` OK.
+
+### Deviations
+- A3 is narrowed: a harness-set `GIT_CONFIG_*` no longer skips the step unless it changes `core.hooksPath`. Found by running E5 in an agent session.
+- The dispatcher gets no agent Bash grant.
+- Four owner decisions are open and recorded in the retrospective, not in BACKLOG: an absolute-path stub, a sandbox write-deny on `.githooks`, a glossary entry, and a session-start activation warning. FR2's manager-owned change awaits confirmation.
+
 ## Task 282: fix context manager inheritance path arg
 
 ### Status: Finished (2026-09-24)
 ### Impact: Every helper accepts the task identifiers its documentation names, and the terms say what each value holds.
+
 - `context-manager inheritance` and `workflow-manager status` accept any task-id: a task-num, slug, branch or task-path.
   - They refuse an unresolved argument without echoing it.
   - A full task-path is checked against its ancestors.

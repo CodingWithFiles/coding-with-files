@@ -22,10 +22,89 @@ use lib File::Spec->catdir(
 use CWF::WorkflowFiles::V21;
 use CWF::Common ();
 
-our @EXPORT_OK = qw(create_task_dir create_git_repo create_config
+our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_config
                     create_templates_tree create_fence_fixtures
                     whitespace_class_bases mode_guard permissions_enforced
-                    sealed_disposition);
+                    sealed_disposition
+                    isolate_git write_file read_file file_mode run_cmd repo_root);
+
+# The CwF checkout the tests run from.
+sub repo_root {
+    return File::Spec->rel2abs(
+        File::Spec->catdir(File::Basename::dirname(__FILE__), '..', '..', '..'));
+}
+
+# Point git at a throwaway HOME and away from the system file, and drop every
+# GIT_* variable. Call inside `local %ENV = %ENV;`. Without it a developer's own
+# ~/.gitconfig (a global core.hooksPath, say) changes what a test sees, and a
+# global-scope case would write to the developer's real file. HOME rather than
+# GIT_CONFIG_GLOBAL, because CWF::Common::capture_git scrubs GIT_CONFIG_GLOBAL.
+sub isolate_git {
+    my ($home) = @_;
+    make_path("$home/.config");
+    delete $ENV{$_} for grep { /\AGIT_/ } keys %ENV;
+    $ENV{HOME}                = $home;
+    $ENV{XDG_CONFIG_HOME}     = "$home/.config";
+    $ENV{GIT_CONFIG_NOSYSTEM} = 1;
+    return;
+}
+
+# Write $content raw, creating parents; replaces an existing (possibly
+# read-only) file; sets $mode when given.
+sub write_file {
+    my ($path, $content, $mode) = @_;
+    make_path(File::Basename::dirname($path));
+    unlink $path;
+    open my $fh, '>:raw', $path or die "write_file($path): $!";
+    print {$fh} $content or die "write_file($path): $!";
+    close $fh or die "close($path): $!";
+    if (defined $mode) { chmod $mode, $path or die "chmod($path): $!" }
+    return $path;
+}
+
+sub read_file {
+    my ($path) = @_;
+    open my $fh, '<:raw', $path or return undef;
+    local $/;
+    my $blob = <$fh>;
+    close $fh;
+    return $blob;
+}
+
+sub file_mode { my @st = lstat $_[0]; return @st ? $st[2] & 07777 : undef }
+
+# run_cmd(\%opt, @cmd) -> ($exit, $stdout, $stderr), no shell. $exit is -1 for
+# a child killed by a signal. %opt: stdin => bytes (default: /dev/null),
+# cwd => dir.
+sub run_cmd {
+    my ($opt, @cmd) = @_;
+    require File::Temp;
+    my ($ifh, $in)  = File::Temp::tempfile(UNLINK => 1);
+    my ($ofh, $out) = File::Temp::tempfile(UNLINK => 1);
+    my ($efh, $err) = File::Temp::tempfile(UNLINK => 1);
+    binmode $ifh, ':raw';
+    if (defined $opt->{stdin}) { print {$ifh} $opt->{stdin} or die "run_cmd stdin: $!" }
+    # Checked: a failed flush would hand the child a truncated stdin, and the
+    # failure would look like the code under test.
+    close $ifh or die "run_cmd stdin: $!";
+    close $ofh or die "run_cmd stdout: $!";
+    close $efh or die "run_cmd stderr: $!";
+
+    my $pid = fork;
+    die "fork: $!" unless defined $pid;
+    if ($pid == 0) {
+        if (defined $opt->{cwd}) { chdir $opt->{cwd} or POSIX::_exit(126) }
+        open STDIN,  '<', (defined $opt->{stdin} ? $in : '/dev/null') or POSIX::_exit(126);
+        open STDOUT, '>', $out or POSIX::_exit(126);
+        open STDERR, '>', $err or POSIX::_exit(126);
+        { no warnings 'exec'; exec { $cmd[0] } @cmd; }
+        POSIX::_exit(127);
+    }
+    waitpid($pid, 0);
+    my $st   = $?;
+    my $exit = POSIX::WIFEXITED($st) ? POSIX::WEXITSTATUS($st) : -1;
+    return ($exit, read_file($out) // '', read_file($err) // '');
+}
 
 # sealed_disposition($wf_path, $kind, %opt)
 #
@@ -176,6 +255,34 @@ sub create_task_dir {
     }
 
     return $task_dir;
+}
+
+# create_task_chain($base_dir, @elements)
+#
+# Builds nested v2.1 task directories, one per task-path element, each inside
+# the one before: ('1-feature-a', '1.1-chore-b') gives $base/1-feature-a/1.1-chore-b.
+# An element may be [ $dirname, $status ] to write every file at $status; the
+# default is 'In Progress', so no task in the chain has ended.
+#
+# Returns: the directories, top-level first
+#
+sub create_task_chain {
+    my ($base, @elements) = @_;
+    my ($dir, @dirs) = ($base);
+    for my $el (@elements) {
+        my ($name, $status) = ref $el ? @$el : ($el, 'In Progress');
+        my ($num, $type) = $name =~ /\A([0-9.]+)-([a-z]+)-/ or die "create_task_chain: bad element $name";
+        $dir = "$dir/$name";
+        make_path($dir);
+        for my $file (@{ CWF::WorkflowFiles::V21::get_workflow_files($type) }) {
+            open my $fh, '>', "$dir/$file" or die "Cannot create $dir/$file: $!";
+            print $fh "# Test Workflow File\n**Task**: $num ($type)\n\n## Status\n"
+                    . "**Status**: $status\n";
+            close $fh;
+        }
+        push @dirs, $dir;
+    }
+    return @dirs;
 }
 
 # create_templates_tree($base_dir, $type, %opts)

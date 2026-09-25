@@ -1,0 +1,131 @@
+#!/usr/bin/env perl
+#
+# cwf-git-hook-dispatch — run every part in .githooks/<hook>.d/ for one git hook.
+#
+# Usage:
+#   cwf-git-hook-dispatch <hook> [args...]
+#
+# Called by the stub git runs as .githooks/<hook>, or directly from a hook
+# manager's own hook. Parts are the executables in .githooks/<hook>.d/ named
+# NN-name, run in bytewise order, each with the hook's arguments and the whole
+# of the hook's stdin. Every part runs, whatever an earlier one returned.
+#
+# A CwF part (1N-cwf-*) runs only if it matches the recorded hash of its
+# template, checked immediately before it runs, so an earlier project part
+# cannot swap it after the check. Project parts are not verified.
+#
+# The root is this script's own location; no argument or environment variable
+# selects which .githooks/ or which manifest is read.
+#
+# Exit codes:
+#   0   every part succeeded, or there were none
+#   1   one or more parts failed or were refused
+#   2   not a dispatched hook name
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use POSIX ();
+use CWF::GitHooks qw(hook_kind is_part_name is_cwf_part_name dir_entries
+                     load_template_hashes cwf_part_refusal HOOKS_DIR);
+
+my $PROG      = 'cwf-git-hook-dispatch';
+my $ROOT      = "$FindBin::Bin/../../..";
+my $HOOKS_DIR = HOOKS_DIR;
+
+sub main {
+    my $hook = shift @ARGV;
+    # The name is not echoed: it came from $0 or a caller, and is not yet known
+    # to be printable.
+    unless ((hook_kind($hook) // '') eq 'dispatched') {
+        print STDERR "[CWF] ERROR: $PROG: not a dispatched git hook name\n";
+        return 2;
+    }
+
+    my $dir = "$ROOT/$HOOKS_DIR/$hook.d";
+    my ($names) = dir_entries($dir);
+    unless ($names) {
+        print STDERR "[CWF] ERROR: $PROG: $hook: cannot read $HOOKS_DIR/$hook.d\n";
+        return 1;
+    }
+    my @parts = grep { is_part_name($_) } @$names;
+    return 0 unless @parts;
+
+    # Read once, before any part runs. A terminal is treated as empty input, so
+    # a run by hand does not wait for input no hook would send.
+    my $input = '';
+    unless (-t STDIN) {
+        binmode STDIN, ':raw';
+        local $/;
+        $input = <STDIN> // '';
+    }
+
+    my ($hashes, $manifest_problem);
+    my @failed;
+    for my $name (@parts) {
+        my $path = "$dir/$name";
+        my @st = lstat $path;
+        unless (@st && -f _) { push @failed, "$name: not a regular file"; next }
+        unless (-x _)        { push @failed, "$name: not executable";     next }
+
+        if (is_cwf_part_name($name)) {
+            # Read once, at the first CwF part: a hook with none never needs it.
+            if (!$hashes && !$manifest_problem) {
+                ($hashes, $manifest_problem) = load_template_hashes($ROOT);
+            }
+            my $why = $manifest_problem // cwf_part_refusal($hashes, $hook, $name, $path);
+            if (defined $why) { push @failed, "$name: refused: $why"; next }
+        }
+
+        my $status = run_part($path, $input, @ARGV);
+        push @failed, "$name: $status" if defined $status;
+    }
+
+    print STDERR "[CWF] ERROR: $PROG: $hook: $_\n" for @failed;
+    return @failed ? 1 : 0;
+}
+
+# Run one part with $input on its stdin. Returns undef on success, else a short
+# description of how it failed.
+sub run_part {
+    my ($path, $input, @args) = @_;
+    pipe(my $r, my $w) or return "cannot run (pipe: $!)";
+    my $pid = fork;
+    return "cannot run (fork: $!)" unless defined $pid;
+    if ($pid == 0) {
+        close $w;
+        open(STDIN, '<&', $r) or POSIX::_exit(127);
+        close $r;
+        {
+            no warnings 'exec';
+            # A hook with no #! line: git runs it with /bin/sh (measured, git
+            # 2.43), and so does this — Perl's exec is execvp, which retries an
+            # ENOEXEC file with /bin/sh as POSIX requires. TC-D11 pins it.
+            # $path always contains a `/`, so execvp does no PATH search; a
+            # bare name here would be looked up on PATH.
+            exec { $path } $path, @args;
+            # _exit, not exit: an END block inherited from the parent must not
+            # run in the child.
+            POSIX::_exit(127);
+        }
+    }
+    close $r;
+    {
+        # Scoped to this write: a part that exits without reading its input is
+        # not a failure, and SIG_IGN set here would otherwise be inherited
+        # across exec by every later part.
+        local $SIG{PIPE} = 'IGNORE';
+        binmode $w, ':raw';
+        print {$w} $input;
+        close $w;
+    }
+    waitpid($pid, 0) == $pid or return "cannot wait: $!";
+    my $st = $?;
+    return undef if $st == 0;
+    return 'signal ' . POSIX::WTERMSIG($st) if POSIX::WIFSIGNALED($st);
+    return 'exit ' . POSIX::WEXITSTATUS($st);
+}
+
+exit main();

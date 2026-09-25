@@ -11,7 +11,8 @@
 #   # cwf-hook-event: SubagentStop
 #   # cwf-hook-matcher: cwf-security-reviewer-changeset
 # Directive values are validated (event in
-# {Stop,SubagentStart,SubagentStop,PreToolUse,PostToolUse,UserPromptSubmit}; matcher
+# {Stop,SubagentStart,SubagentStop,PreToolUse,PostToolUse,UserPromptSubmit,
+# SessionStart}; matcher
 # is a single [A-Za-z0-9_-]+ tool-name token or a `|`-alternation of them, e.g.
 # Edit|Write) before they reach a settings key; anything else falls back to the
 # Stop / no-matcher default AND emits a warning — see read_hook_directives for why
@@ -51,7 +52,7 @@ sub usage {
     return "Usage: $PROG [--dry-run]\n"
          . "  Walks .cwf/security/script-hashes.json and merges Bash allowlist\n"
          . "  + hook entries (Stop / SubagentStart / SubagentStop / PreToolUse /\n"
-         . "  PostToolUse / UserPromptSubmit,\n"
+         . "  PostToolUse / UserPromptSubmit / SessionStart,\n"
          . "  per hook header directives) into .claude/settings.json, registers the\n"
          . "  fixed rules-inject UserPromptSubmit hook (migrating away the legacy dead\n"
          . "  PreToolUse entry), and ensures env.PERL5OPT is set. Idempotent.\n";
@@ -99,6 +100,14 @@ my @ALLOWED_MANIFEST_PATH_PREFIXES = ('.cwf/scripts/');
 # just halted and stopped for the owner to choose a route.
 my %ROUTE_SCOPED_GRANT = (
     '.cwf/scripts/command-helpers/cwf-record-code-review-disposition' => '--halt',
+);
+
+# Helpers no agent runs, so none gets a grant. The git hook dispatcher is run
+# by git through a .githooks stub, or by a hook manager's own hook; a grant would
+# let an agent run any hook's parts, project-authored ones included, with any
+# arguments and no prompt.
+my %NO_AGENT_GRANT = map { $_ => 1 } (
+    '.cwf/scripts/command-helpers/cwf-git-hook-dispatch',
 );
 
 # Task 179 — CWF-managed Claude Code sandboxing.
@@ -154,7 +163,7 @@ sub read_hook_directives {
         last if $n > 1 && $line !~ /^\s*#/ && $line !~ /^\s*$/;
         if ($line =~ /^#\s*cwf-hook-event:\s*(\S+)/) {
             my $v = $1;
-            if ($v =~ /\A(?:Stop|SubagentStart|SubagentStop|PreToolUse|PostToolUse|UserPromptSubmit)\z/) {
+            if ($v =~ /\A(?:Stop|SubagentStart|SubagentStop|PreToolUse|PostToolUse|UserPromptSubmit|SessionStart)\z/) {
                 $event = $v;
             }
             else {
@@ -221,6 +230,7 @@ sub partition_manifest {
             push @allow, "Bash($path:*)";
         }
         elsif ($path =~ m{^\.cwf/scripts/command-helpers/([^/]+)$}) {
+            next if $NO_AGENT_GRANT{$path};
             # ROUTE-SCOPED GRANT where a helper's routes are not equally
             # authorised. See %ROUTE_SCOPED_GRANT.
             my $scope = $ROUTE_SCOPED_GRANT{$path};

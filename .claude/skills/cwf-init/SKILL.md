@@ -68,7 +68,7 @@ chmod "$PERMS" .cwf/scripts/cwf-manage
 - This step is now a no-op at the LLM level — the apply helper handles it. Continue to step 5.
 
 ### 5. Configure .gitignore and .gitattributes
-- The `.gitignore` entries (`.cwf/task-stack`, `.cwf/.update.lock`) are owned by the `gitignore-entries` artefact and applied by step 6b-apply below. No manual action needed at this step.
+- The `.gitignore` entries (`.cwf/task-stack`, its lock `.cwf/task-stack.lock`, `.cwf/.update.lock`) are owned by the `gitignore-entries` artefact and applied by step 6b-apply below. No manual action needed at this step. The task stack's rule is stated in `.cwf/docs/context/state-tracking.md` § "The Task Stack".
 - The `.gitattributes` entry (`<base-path>/** text=auto eol=lf`) is owned by the `gitattributes-entries` artefact and applied by the same step. `<base-path>` is derived at apply time from `directory-structure.base-path`, and a rejected or absent value writes **no entry at all**. No repo-root `*` rule is inserted, and an existing one is never modified. No manual action needed at this step.
 
 ### 6. Register Skill Permissions
@@ -92,10 +92,12 @@ GIT_ROOT="$(cd "$(dirname "$(git rev-parse --path-format=absolute --git-common-d
 ```
 
 This installs (or refreshes) every non-script artefact CWF ships:
-- `.gitignore` entries (`.cwf/task-stack`, `.cwf/.update.lock`)
+- `.gitignore` entries (`.cwf/task-stack`, `.cwf/task-stack.lock`, `.cwf/.update.lock`)
 - `.cwf-rules/cwf-*.md` (rule bundle)
 - CLAUDE.md preamble (wrapped in sentinels per step 4)
 - `.claude/rules/cwf-*.md` symlinks → `.cwf-rules/`
+- git hooks: `core.hooksPath=.githooks` and the dispatcher stubs, with existing hooks
+  moved to slot 50 (see INSTALL.md, "4. Git hooks"; a skip is a warning, not a failure)
 
 **Hard ordering**: this step MUST run before step 6d. Step 6d registers the
 rules-inject `UserPromptSubmit` hook whose command

@@ -302,6 +302,96 @@ Latin-1 — producing mojibake (e.g. `→` becomes `â†'`). The `A` flag is wh
 fixes `@ARGV` decoding; it can only be set via `PERL5OPT`, not via the
 script shebang.
 
+### 4. Git hooks
+
+`/cwf-init` and `cwf-manage update` point git at `.githooks/` (the `git-hooks`
+artefact), so CwF and your project can each run hooks without replacing the other's.
+
+- **How it runs.** `.githooks/<hook>` is a three-line stub that runs
+  `.cwf/scripts/command-helpers/cwf-git-hook-dispatch <hook>`. The dispatcher runs every
+  executable in `.githooks/<hook>.d/` named `NN-name`, in order, each with the hook's
+  arguments and input. Every part runs. If any fails, the hook fails and each failure is
+  named. Slots `10`–`19` named `1N-cwf-*` are CwF's: each runs only if it matches the
+  recorded hash of its template under `.cwf/templates/install/githooks/`. Your own parts
+  are not checked. `cwf-manage validate` checks CwF's copies in `.githooks/`: each one
+  its manifest records must be there and match, so a missing copy is reported (run
+  `cwf-manage update`), and a differing one is reported for you to review before
+  restoring it.
+- **What CwF's part does.** `post-checkout.d/10-cwf-task-stack` keeps the task stack
+  in step when you switch branch (`.cwf/docs/context/state-tracking.md`, "The Task
+  Stack"). If it fails, git keeps the checkout and the part names `task-stack sync` as
+  the repair. Between commits of a branch that predate CwF's hooks it does not run, so
+  run `task-stack sync` after switching there.
+- **Told at session start.** Each time an agent session starts (or resumes, clears,
+  compacts or forks), you are shown a note if git here would not run CwF's hooks: no
+  hooks path, an override, CwF's copies missing, differing or displaced, or hooks of
+  yours left in `.git/hooks/` that git no longer runs. The agent is told the note was
+  shown to you, and does not act on it. Nothing is said where a hook manager owns the
+  hooks, or where the check cannot tell.
+- **What the hash check does not do.** The stub, the dispatcher, the parts and the
+  recorded hashes are all read from the work tree git runs the hook in. So a branch you
+  check out, merge or rebase onto runs *its* versions of them, in `post-checkout`,
+  `post-merge` and `post-rewrite`, with no prompt. A branch that changes a part, its
+  template and the recorded hash together passes. The check catches a copy that has
+  drifted within one tree, not a hostile tree. Review changes to `.githooks/` and
+  `.cwf/` before checking out or merging a ref you do not trust, as you would for any
+  repository that keeps its hooks in git. A session that can write the work tree can
+  also add a part, and that part runs on your next git command.
+- **Commit `.githooks/`.** `core.hooksPath` is shared by every worktree of the
+  repository, but `.githooks/` is read from each work tree. Until it is committed, other
+  worktrees and clones run none of it, and `git clean` or `git stash -u` can remove it,
+  after which git runs no hooks at all and says nothing. The install warns while it is
+  uncommitted. Review each `50-repo-default` before committing it, because it came from
+  your private `.git/hooks/`; the install names each one.
+- **Your existing hooks.** Each executable hook is moved to `.githooks/<hook>.d/50-repo-default`
+  and still runs. Once git is confirmed to be using `.githooks/`, the original is renamed
+  `<hook>.cwf-moved`, which git never runs, so a copy survives if `.githooks/` is lost.
+  A hook tracked in git is kept, and git no longer runs it, so delete it in a commit.
+  Samples, disabled (non-executable) hooks and non-hook files are left where they are.
+  A moved hook that uses `$0` now sees `50-repo-default` as its name (you get a warning).
+  Once `core.hooksPath` is already `.githooks` (set by an earlier install or by hand),
+  each run of `cwf-manage update` still moves any hook left in `.git/hooks/`, because git
+  no longer runs it there. A hook it cannot move (one of the kinds below, a differing
+  `50-repo-default`, a `.githooks/<hook>` of your own, an earlier `.cwf-moved`) is named
+  in a warning and left, and the rest of the step still runs. A `.githooks/<hook>` of
+  your own is left as it is, and CwF's parts for that hook run only once it calls them
+  with the line under "Hook managers" below; until then the update warns.
+- **When the step is skipped.** On a first install (the path is not yet `.githooks`),
+  nothing changes, and the warning says why. This happens when:
+  - a hook is a dangling link, or links to something other than a file;
+  - a `.githooks/<hook>` that is not CwF's stub is already there;
+  - a `50-repo-default` already there differs from the hook it would replace;
+  - a `<hook>.cwf-moved` from an earlier install is still there;
+  - `core.hooksPath` names a directory whose parent does not exist;
+  - `.githooks/` or a `.d` is a symlink;
+  - a `GIT_CONFIG*` override in the environment changes `core.hooksPath` (overrides of
+    other keys, such as the `safe.directory` one Claude Code sets, do not stop it);
+  - you have a `proc-receive`, `fsmonitor-watchman`, `pre-receive`, `update`,
+    `post-receive`, `post-update`, `push-to-checkout`, `reference-transaction` or
+    `pre-auto-gc` hook. The first two speak a protocol one part must own. The others
+    run, at least when this repository receives a push, with the git directory as their
+    working directory, where a relative `.githooks` is not found.
+- **Hook managers.** If husky, the pre-commit framework, or a hooks directory outside the
+  repository owns your hooks, CwF leaves them and your git config as they are. It still
+  writes its parts to `.githooks/`. To run them, add this line to the manager's hook of
+  the same name:
+  `.cwf/scripts/command-helpers/cwf-git-hook-dispatch <hook> "$@"`
+- **Adding a hook of your own.** Put it in `.githooks/<hook>.d/` with a two-digit
+  slot, other than `10`–`19`. If `<hook>` has no stub yet, re-run
+  `cwf-manage update`, which writes one.
+- **Fresh clones.** `core.hooksPath` is per clone. Until a clone sets it, git runs
+  none of `.githooks/`. To activate a clone, run `cwf-manage update`. Setting the path
+  with `git config` alone would leave any hooks of yours in that clone's `.git/hooks/`
+  silently unrun; the update moves them, and reports each one.
+- **Removing it.**
+  1. Restore your previous path: `git config core.hooksPath "$(git config cwf.previousHooksPath)"`,
+     or run `git config --unset core.hooksPath` if the previous path was never set.
+  2. Move each `50-repo-default` back to `.git/hooks/<hook>`, or rename each
+     `<hook>.cwf-moved` back to `<hook>`.
+  3. Delete `.githooks/`.
+  4. Run `git config --unset cwf.previousHooksPath`. A later install records only an
+     unset key.
+
 ## Verification
 
 After installation, verify everything is in place:

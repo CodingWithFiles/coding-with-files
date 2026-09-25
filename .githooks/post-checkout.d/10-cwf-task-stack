@@ -1,0 +1,27 @@
+#!/usr/bin/env perl
+#
+# CwF's post-checkout part: keeps the task stack in step with a branch switch.
+# The logic is CWF::TaskStack::sync_head, next to this part in .cwf/lib; the rule
+# is stated in .cwf/docs/context/state-tracking.md.
+#
+use strict;
+use warnings;
+use utf8;
+
+# A CwF operation moving HEAD itself (delete's detach) owns the stack: stand
+# aside before loading anything, so nothing here can fail it.
+BEGIN { exit 0 if $ENV{CWF_STACK_OP} }
+
+use FindBin;
+use lib "$FindBin::Bin/../../.cwf/lib";
+
+# git keeps the checkout whatever this exits with, so a failure says what was
+# not done and how to do it.
+unless (eval { require CWF::TaskStack; CWF::TaskStack::sync_head(@ARGV); 1 }) {
+    my ($why) = split /\n/, ($@ || 'unknown error');
+    $why =~ s/[\x00-\x1f\x7f]/?/g;
+    print STDERR "[CWF] ERROR: the task stack was not updated for this checkout ($why); "
+               . "run `task-stack sync` to update it\n";
+    exit 1;
+}
+exit 0;

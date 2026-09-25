@@ -44,8 +44,9 @@ any of:
   archaeological main is immutable; `--force` does not override this
 - **unmerged work on the task branch** — commits whose subjects do not match
   `Task <num>: Complete <phase> phase`; `--force` overrides this case **only**
-- **on the task stack but not topmost** — the topmost stack entry must
-  match (or the target must be absent from the stack)
+- **not the top of the task stack** — the task must be the stack's top
+  (absent is refused too); a corrupt stack is refused, naming the line. See
+  `.cwf/docs/context/state-tracking.md` § "The Task Stack"
 - **baseline commit missing/malformed/unreachable** in `a-task-plan.md` —
   required as the FR6 anchor
 
@@ -59,7 +60,9 @@ any of:
 
 Exit 2 is recoverable: the cleanup sequence is idempotent. Re-running the same
 `delete` invocation completes any leftover work (e.g. directory still present
-after a failed `remove_tree`).
+after a failed `remove_tree`). The stack is popped last, so a delete interrupted
+after the directory went still names its task on top; rerun it with the task's
+dirname (`<num>-<type>-<slug>`) or number to finish.
 
 ## Examples
 
@@ -67,7 +70,8 @@ after a failed `remove_tree`).
 ```
 User: /cwf-delete-task 136
 → Removes implementation-guide/136-*/, the feature branch,
-  the checkpoints branch if present, and the stack entry if topmost.
+  the checkpoints branch if present, then pops it from the stack, leaving
+  DETACHED over the parent's frame, since HEAD is left detached.
 ```
 
 **Attempt to delete a not-most-recent task:**
@@ -91,5 +95,5 @@ User: /cwf-delete-task 136 --force
   full refusal-check pipeline.
 - See `.cwf/docs/glossary.md#archaeological-main` for why merged tasks cannot
   be deleted.
-- Stack manipulation routes exclusively through the `task-stack` helper
-  (flock-protected); this skill never edits `.cwf/task-stack` directly.
+- Stack checks and the pop go through `CWF::TaskStack` (flock-protected); this
+  skill never edits `.cwf/task-stack` directly.

@@ -9,6 +9,7 @@ use File::Find;
 use File::Basename;
 use CWF::TaskState qw(state_achievable);
 use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth enumerate_tasks);
+use CWF::TaskStack ();
 
 our $VERSION = '1.0';
 our @EXPORT_OK = qw(
@@ -44,6 +45,15 @@ sub infer_task_context {
 
     my $result = eval {
         my @signals = get_all_signals();
+        # A signal that could not be read is not an absent one (FR7 of Task 283).
+        if (my ($bad) = grep { defined $_->{error} } @signals) {
+            return {
+                confidence => 'error',
+                current    => 'inconclusive',
+                signals    => \@signals,
+                output     => "current: inconclusive\nconfidence: error\nerror: $bad->{error}\n",
+            };
+        }
         my $correlation = correlate_signals(\@signals);
 
         if ($correlation->{confidence} eq 'no_signals') {
@@ -336,51 +346,30 @@ sub _get_worktree_signal {
     return { name => 'worktree', weight => WEIGHT_WORKTREE, null => 1 };
 }
 
+# The task stack's top, by CWF::TaskStack's verdict (D12 of Task 283): valid or
+# out of step -> the frame's top task alone; clean return -> the frame beneath
+# DETACHED; empty, or DETACHED on top with HEAD detached -> null. A corrupt or
+# unreadable stack is an error, which infer_task_context reports as
+# `confidence: error`: no task is inferred from a stack that breaks the rule.
 sub _get_state_file_signal {
-    my $state_file = '.cwf/task-stack';
-
-    return { name => 'state', weight => WEIGHT_STATE, null => 1 }
-        unless -f $state_file;
-
-    open my $fh, '<', $state_file or do {
-        warn "Cannot read $state_file: $!\n";
-        return { name => 'state', weight => WEIGHT_STATE, null => 1 };
+    my %null = (name => 'state', weight => WEIGHT_STATE, null => 1);
+    my $v = eval { CWF::TaskStack::check() };
+    unless ($v) {
+        (my $why = $@) =~ s/\s+\z//;
+        return { %null, error => $why };
+    }
+    return { %null, error => "task stack: $v->{message}" } if $v->{verdict} eq 'corrupt';
+    return \%null unless $v->{top};
+    return \%null if $v->{lines}[-1] eq CWF::TaskStack::DETACHED
+                  && ($v->{head}{head} // '') eq 'detached';
+    my $task = $v->{top}{num};
+    return {
+        name       => 'state',
+        weight     => WEIGHT_STATE,
+        candidates => [ { task => $task, score => WEIGHT_STATE } ],
+        top        => $task,
+        null       => 0,
     };
-
-    my @lines = <$fh>;
-    close $fh;
-
-    return { name => 'state', weight => WEIGHT_STATE, null => 1 }
-        unless @lines;
-
-    # Take last 5 entries (most recent)
-    my @recent = @lines[($#lines > 4 ? $#lines - 4 : 0) .. $#lines];
-    chomp @recent;
-
-    # Parse dirnames to extract task numbers
-    my @candidates;
-    my $top_task;
-
-    for my $dirname (reverse @recent) {
-        # Extract task number from dirname (e.g., "34-feature-add-task-stack-script" → 34)
-        if ($dirname =~ /^(\d+(?:\.\d+)*)-/) {
-            my $task = $1;
-            push @candidates, { task => $task, score => WEIGHT_STATE };
-            $top_task = $task unless defined $top_task;  # First (most recent) is top
-        }
-    }
-
-    if (@candidates) {
-        return {
-            name => 'state',
-            weight => WEIGHT_STATE,
-            candidates => \@candidates,
-            top => $top_task,
-            null => 0,
-        };
-    }
-
-    return { name => 'state', weight => WEIGHT_STATE, null => 1 };
 }
 
 sub _get_recency_signal {

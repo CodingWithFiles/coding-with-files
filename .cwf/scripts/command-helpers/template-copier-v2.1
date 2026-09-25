@@ -36,6 +36,9 @@
 #       directory is not a usable phase set: two entries claiming the same
 #       workflow phase letter. No task directory is created in any case.
 #   3 - Permission error (can't read templates or write to destination)
+#   4 - Refused by the task stack rule (CWF::TaskStack::create_allowed): a
+#       top-level task needs an empty stack, a subtask its parent on top. No
+#       task directory is created.
 #
 # Warnings:
 #   [CWF] WARNING: an entry in .cwf/templates/<type>/ that is not a valid phase
@@ -58,6 +61,7 @@ use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root s
 # classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
 # CWF::Validate::Templates exports one of its own.
 use CWF::Validate::Templates qw(classify_entry);
+use CWF::TaskStack ();
 
 # The anchor section replaced at creation. The heading text is the convention's
 # own, so it is never duplicated: the whole section, heading included, is
@@ -864,6 +868,11 @@ sub main {
                    . "(each refusal is named above). Run 'cwf-manage validate' to check "
                    . "the template symlinks.\n";
         exit 2;
+    }
+    # The stack rule refuses here, before anything is created (FR2 of Task 283).
+    unless (eval { CWF::TaskStack::create_allowed($params{task_num}); 1 }) {
+        print STDERR "[CWF] ERROR: $@";
+        exit 4;
     }
     my %variables = compute_variables(\%params);
     # Before copy_templates, which creates the destination directory: every
