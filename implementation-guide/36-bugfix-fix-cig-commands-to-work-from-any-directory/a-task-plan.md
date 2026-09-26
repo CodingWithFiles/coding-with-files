@@ -1,4 +1,5 @@
 # Fix CIG Commands to Work from Any Directory - Plan
+**Task**: 36 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-36

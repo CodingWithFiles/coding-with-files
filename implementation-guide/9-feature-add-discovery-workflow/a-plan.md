@@ -1,4 +1,5 @@
 # Add discovery workflow - Plan
+**Task**: 9 (feature)
 
 ## Task Reference
 - **Task ID**: internal-9

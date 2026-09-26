@@ -1,4 +1,5 @@
 # Migrate Old Tasks to v2.0 - Plan
+**Task**: 5 (chore)
 
 ## Task Reference
 - **Task ID**: internal-5

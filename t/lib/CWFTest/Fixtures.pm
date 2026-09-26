@@ -25,7 +25,8 @@ use CWF::Common ();
 our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_config
                     create_templates_tree create_fence_fixtures
                     whitespace_class_bases mode_guard permissions_enforced
-                    sealed_disposition add_phase_set_record
+                    sealed_disposition add_phase_set_record commit_all
+                    provision_manifest_paths
                     isolate_git write_file read_file file_mode run_cmd repo_root);
 
 # The CwF checkout the tests run from.
@@ -425,6 +426,59 @@ sub create_git_repo {
     return undef unless _git_or_undef($repo, 'commit', '-q', '-m', 'Initial commit');
 
     return $repo;
+}
+
+# provision_manifest_paths($dst)
+#
+# A fixture that copies .cwf/ wholesale still lacks the manifest-tracked paths
+# OUTSIDE .cwf/ (today .claude/agents/*.md), and cwf-manage validate resolves
+# every manifest path against the fixture root. Copies each such path from this
+# checkout with cp -p (byte-identical, perms preserved, so existence, sha256 and
+# the permission ceiling all hold). Manifest paths are repo-relative and
+# integrity-tracked; an absolute or `..` path is refused anyway.
+sub provision_manifest_paths {
+    my ($dst) = @_;
+    require JSON::PP;
+    my $root = repo_root();
+    my $data = JSON::PP->new->decode(read_file("$root/.cwf/security/script-hashes.json"));
+    for my $section (sort keys %$data) {
+        next unless ref $data->{$section} eq 'HASH';
+        for my $name (sort keys %{ $data->{$section} }) {
+            my $entry = $data->{$section}{$name};
+            next unless ref $entry eq 'HASH' && defined $entry->{path};
+            my $rel = $entry->{path};
+            next if $rel =~ m{\A\.cwf/};
+            die "refusing unsafe manifest path: $rel\n"
+                if $rel =~ m{(?:\A/|(?:\A|/)\.\.(?:/|\z))};
+            make_path(File::Basename::dirname("$dst/$rel"));
+            system('cp', '-p', "$root/$rel", "$dst/$rel") == 0
+                or die "cp -p $rel into fixture failed\n";
+        }
+    }
+    return;
+}
+
+# commit_all($repo, $msg, $epoch)
+#
+# Stages everything (deletions included) and commits, with the author and
+# committer dates fixed at $epoch (default a constant), so a test can build a
+# history whose date order is not its parent order. Call under isolate_git.
+# Dies on failure: a history fixture that silently lacks a commit tests nothing.
+#
+# Returns: the new commit's sha
+#
+sub commit_all {
+    my ($repo, $msg, $epoch) = @_;
+    $epoch //= 1_700_000_000;
+    local $ENV{GIT_AUTHOR_DATE}    = "\@$epoch +0000";
+    local $ENV{GIT_COMMITTER_DATE} = "\@$epoch +0000";
+    _git_or_undef($repo, 'add', '-A')
+        or die "commit_all: git add failed in $repo\n";
+    _git_or_undef($repo, 'commit', '-q', '--allow-empty', '-m', $msg)
+        or die "commit_all: git commit failed in $repo\n";
+    my ($sha) = CWF::Common::capture_git({ chdir => $repo }, 'rev-parse', 'HEAD');
+    chomp $sha;
+    return $sha;
 }
 
 # The character class this task's enumeration must survive. Each member is a

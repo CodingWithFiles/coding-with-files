@@ -1,4 +1,5 @@
 # refactor template generation system - Plan
+**Task**: 44 (feature)
 
 ## Task Reference
 - **Task ID**: internal-44

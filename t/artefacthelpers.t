@@ -354,7 +354,7 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
         # BOTH quote styles: `_resolve_mode` compares with `eq`, so "preserve"
         # and 'preserve' are the same request at runtime and must be the same
         # request to this detector. A stylistic difference must not be enough to
-        # add a sixth site while the count stays at five.
+        # add another site while the count stays where it is.
         push @sites, $rel
             while $src =~ /atomic_write_(?:text|json)\s*\([^;]*?mode\s*=>\s*['"]preserve['"]/gs;
 
@@ -366,8 +366,9 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
             while $src =~ /atomic_write_(?:text|json)\s*\([^;]*?mode\s*=>\s*\$/gs;
     }
 
-    is(scalar @sites, 5, "exactly 5 'preserve' call sites")
+    is(scalar @sites, 6, "exactly 6 'preserve' call sites")
         or diag("sites: @sites");
+    like("@sites", qr{CWF/PhaseSetHistory\.pm},    'the phase-set approvals writer (Task 286)');
     like("@sites", qr{cwf-apply-artefacts},        'the line-additive/container writers');
     like("@sites", qr{cwf-claude-settings-merge},  'the settings merge');
     like("@sites", qr{CWF/Backlog\.pm},            'the backlog/changelog writer');

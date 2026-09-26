@@ -37,6 +37,15 @@ our $TEMPLATE_VERSION_RE = qr/^- \*\*Template Version\*\*:\s*([0-9.]+)/a;
 our $PHASE_SET_KEY_RE   = qr/^- \*\*Phase Set\*\*:\s*([a-j]-[a-z-]+\.md(?:,\s*[a-j]-[a-z-]+\.md)*)\s*\z/aa;
 our $PHASE_SET_LOOSE_RE = qr/^- \*\*Phase Set\*\*:/aai;
 
+# The task's RECORDED TYPE (Task 286): the `**Task**: <num> (<type>)` header the
+# template copier writes on line 2 of every phase file. The plan file's copy is
+# the second half of the record, so a task keeps the type it was created as even
+# if its directory is renamed. Same discipline as the Phase Set pair: \z and /aa,
+# so no Unicode digit or space matches, and a loose hit the strict form rejects is
+# MALFORMED, never absent. Shared with CWF::TaskState::task_type_header_set.
+our $TASK_HEADER_RE       = qr/\A\*\*Task\*\*: ([0-9]+(?:\.[0-9]+)*) \(([a-z]+)\)\s*\z/aa;
+our $TASK_HEADER_LOOSE_RE = qr/^\*\*Task\*\*:/aai;
+
 # A plan file is a few KiB; the bound is what keeps a planted multi-GiB file from
 # being slurped by every status call that resolves its directory.
 my $PHASE_SET_READ_MAX = 1_048_576;
@@ -47,7 +56,7 @@ my $PHASE_SET_READ_MAX = 1_048_576;
 # nobody.
 our @EXPORT_OK = qw(list get_template_version template_version status_to_percent load_config workflow_file_mappings
                     template_phase_entries phase_entry_name phase_stem_of phase_letter_of
-                    duplicate_phase_letters config_file_present
+                    duplicate_phase_letters config_file_present is_supported_type
                     task_reference_locate recorded_phase_set);
 
 # Workflow file mappings for v1.0 and v2.0 formats
@@ -118,6 +127,16 @@ sub supported_types {
     return sort @SUPPORTED_TYPES;
 }
 
+# Whether $type is a supported task type. THE one membership test (Task 286):
+# it decides whether a recorded type is trusted and whether a type may become a
+# path component, so it is written once, beside the list it tests.
+my %SUPPORTED = map { $_ => 1 } @SUPPORTED_TYPES;
+
+sub is_supported_type {
+    my ($type) = @_;
+    return defined $type && $SUPPORTED{$type} ? 1 : 0;
+}
+
 # The definition of what a workflow phase entry is named.
 #
 # Both the producer (template_phase_entries, which filters with it) and the
@@ -133,6 +152,8 @@ sub supported_types {
 # holds no second pattern of its own, so every name it considers is one this
 # sub admitted. One looser reader remains — template_phase_entries below,
 # which derives names without testing that the entry is a symlink at all.
+# pool_linked_names_from_dir (Task 286) is the strict reader: it maps only the
+# entries classify_entry accepts and whose pool target exists.
 #
 # Returns empty rather than undef: the primary caller feeds it through map,
 # where an explicit `return undef` would inject a spurious element that the
@@ -471,6 +492,57 @@ sub phase_set_from_dir {
                   : { determined => 0, files => undef };
 }
 
+# The names a type directory links to the pool (Task 286): the per-type half of
+# the version vocabulary a recorded phase set is checked against (the owner's
+# rule: "the symlinks in the template phase dir that link to the pool dir").
+#
+# STRICTER than template_phase_entries, deliberately. An entry counts only if
+# CWF::Validate::Templates::classify_entry accepts it (a symlink whose target is
+# exactly ../pool/<name>) AND that target exists as a regular file. classify_entry
+# alone accepts a dangling link; a dangling link links to nothing.
+#
+# A readable directory with ZERO pool links is undetermined, not empty: an
+# install that copied files instead of links must not read as "no phases". A
+# classify_entry die means the directory could not be read, so the whole type is
+# undetermined rather than one name silently dropped.
+#
+# Not exported, as phase_set_from_dir; CWF::WorkflowFiles::V21::pool_linked_names
+# binds the real templates directory.
+#
+# Args: $templates_dir, $type
+# Returns: { determined => 1, files => [ sorted names ] } | { determined => 0, files => undef }
+#
+sub pool_linked_names_from_dir {
+    my ($templates_dir, $type) = @_;
+    my $undetermined = { determined => 0, files => undef };
+
+    # $type becomes a path component: only a supported type may.
+    return $undetermined unless defined $templates_dir && is_supported_type($type);
+
+    my $dir = "$templates_dir/$type";
+    opendir(my $dh, $dir) or return $undetermined;
+    my @entries = sort grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+    closedir $dh;
+
+    # Outside the eval: a load failure is a defect, not an unreadable directory.
+    # A require, not a use: CWF::Validate::Templates uses this module.
+    require CWF::Validate::Templates;
+
+    my @names;
+    for my $entry (@entries) {
+        my $name = phase_entry_name($entry);
+        next unless defined $name;
+        my $v;
+        eval { $v = CWF::Validate::Templates::classify_entry($dir, $type, $entry); 1 }
+            or return $undetermined;
+        next if $v;
+        next unless -f "$dir/$entry";            # follows the link: the pool file
+        push @names, $name;
+    }
+
+    return @names ? { determined => 1, files => [ sort @names ] } : $undetermined;
+}
+
 # Get workflow file mappings
 #
 # Returns: arrayref of hashrefs with 'old' and 'new' keys
@@ -611,7 +683,17 @@ sub task_reference_locate {
 #
 # Args: $plan_path - a-task-plan.md (v2.1) or a-plan.md (v2.0)
 # Returns: { state => 'recorded' | 'absent' | 'no-section' | 'malformed',
-#            names => [ ... ] | undef, template_version => $v | undef }
+#            names => [ ... ] | undef, template_version => $v | undef,
+#            type_state => 'recorded' | 'absent' | 'malformed' | 'unreadable',
+#            type => $t | undef, type_num => $n | undef }
+#
+# type_state is the RECORDED TYPE header (Task 286), read from the same bytes and
+# INDEPENDENT of `state`: a doc with a recorded phase set and no header is
+# state => recorded, type_state => absent. Every return path defines it. The
+# header region is every unfenced line before the first `##` heading; one line
+# matching $TASK_HEADER_RE is recorded, none is absent, anything else malformed.
+# Whether the number matches the directory is the caller's question
+# (CWF::TaskLayout::_recorded_type): this reader has only the file.
 #
 # NEVER THROWS, and never answers `recorded` for a file it could not read: the
 # caller is CWF::TaskLayout::resolve, which every status, gate and review path
@@ -627,23 +709,33 @@ sub task_reference_locate {
 sub recorded_phase_set {
     my ($plan_path) = @_;
 
-    my %none = (names => undef, template_version => undef);
+    # 'unreadable' until the bytes are decoded: a file that cannot be read says
+    # nothing about its header, and must not be reported as a bad header.
+    my %none = (names => undef, template_version => undef,
+                type_state => 'unreadable', type => undef, type_num => undef);
 
     my ($octets, $why) = read_regular($plan_path, max => $PHASE_SET_READ_MAX);
-    return { state => 'absent', %none } if !defined $octets && $why eq 'absent';
+    return { state => 'absent', %none, type_state => 'absent' }
+        if !defined $octets && $why eq 'absent';
     return { state => 'malformed', %none } unless defined $octets;
 
     my $text = eval { decode('UTF-8', $octets, FB_CROAK | LEAVE_SRC) };
     return { state => 'malformed', %none } unless defined $text;
 
     my @lines = split /^/, $text;
+
+    # The header first, so the section's early returns below still carry it.
+    my %header = (type_state => 'malformed', type => undef, type_num => undef);
+    eval { %header = %{ _task_header(\@lines) }; 1 };
+    %none = (%none, %header);
+
     my $loc = eval { task_reference_locate(\@lines, $PHASE_SET_LOOSE_RE) };
     return { state => 'malformed', %none } unless $loc && !defined $loc->{cut};
     return { state => 'no-section', %none } unless defined $loc->{insert};
 
     my (undef, $version) = find_field_line_lines(\@lines, $TASK_REFERENCE_RE,
                                                  $TEMPLATE_VERSION_RE);
-    my %out = (names => undef, template_version => $version);
+    my %out = (%header, names => undef, template_version => $version);
 
     return { state => 'absent', %out } unless defined $loc->{in_idx};
 
@@ -659,6 +751,23 @@ sub recorded_phase_set {
     return { state => 'malformed', %out } unless $line =~ $PHASE_SET_KEY_RE;
 
     return { state => 'recorded', %out, names => [ split /,\s*/a, $1 ] };
+}
+
+# The recorded-type header of a plan file's lines (see recorded_phase_set).
+# Returns { type_state, type, type_num }.
+sub _task_header {
+    my ($lines) = @_;
+    my ($fence) = fence_map($lines);
+    my ($first) = grep { $_->{level} >= 2 } @{ headings($lines, $fence) };
+    my $stop = defined $first ? $first->{idx} - 1 : $#$lines;
+
+    my @hits = grep { !$fence->[$_] && $lines->[$_] =~ $TASK_HEADER_LOOSE_RE } 0 .. $stop;
+    return { type_state => 'absent', type => undef, type_num => undef } unless @hits;
+
+    chomp(my $line = $lines->[ $hits[0] ]);
+    return { type_state => 'malformed', type => undef, type_num => undef }
+        unless @hits == 1 && $line =~ $TASK_HEADER_RE;
+    return { type_state => 'recorded', type => $2, type_num => $1 };
 }
 
 # Convert status to percentage

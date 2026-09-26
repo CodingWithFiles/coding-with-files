@@ -1,4 +1,5 @@
 # Fix format detector for v2.1 format - Plan
+**Task**: 30 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-30

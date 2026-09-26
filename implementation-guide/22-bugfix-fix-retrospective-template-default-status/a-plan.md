@@ -1,4 +1,5 @@
 # fix-retrospective-template-default-status - Plan
+**Task**: 22 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-22

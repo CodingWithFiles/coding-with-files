@@ -21,7 +21,11 @@ package CWF::TaskLayout;
 # This module adds the directory half and inherits that contract unchanged:
 # every function returns a hashref, none throws, and `determined` is the first
 # field a caller reads. Since Task 285 a task's RECORDED phase set, when
-# well-formed, precedes that per-type set (resolve, below).
+# well-formed, precedes that per-type set (resolve, below). Since Task 286 the
+# record is self-contained — the recorded type header and the phase set, checked
+# against the version's vocabulary and never against the type's current
+# templates — and no git is read here: the history check is
+# CWF::PhaseSetHistory's, run by `cwf-manage validate`.
 #
 # NOT CWF::TaskPath::detect_format, and the collision is named rather than
 # resolved. detect_format answers "which format is this directory, per its
@@ -46,7 +50,8 @@ use CWF::WorkflowFiles::V21 ();
 use CWF::TaskPath ();
 
 our @EXPORT_OK = qw(resolve compare index_of next_phase phases_before
-                    phase_names_union clamp_name record_candidate plan_file_of);
+                    phase_names_union clamp_name clamp_task_path record_candidate
+                    plan_file_of version_vocabulary);
 
 # The types Task 260 gave b-requirements-plan.md retroactively (see resolve).
 my %B_CARVE_OUT_TYPES = map { $_ => 1 } qw(bugfix chore hotfix);
@@ -86,6 +91,17 @@ sub clamp_name {
     return undef if length($name) > 255;             # POSIX NAME_MAX
     return undef unless $name =~ /\A[A-Za-z0-9._-]+\z/;
     return $name;
+}
+
+# clamp_name for a task-path (`275-feature-x/275.1-bugfix-y`), one segment at a
+# time: clamp_name refuses `/`, so clamping the whole path would withhold every
+# subtask. Same contract — the path, or undef, never a repaired rendering.
+sub clamp_task_path {
+    my ($path) = @_;
+    return undef unless defined $path && length $path;
+    my @segments = split m{/}, $path, -1;
+    return undef if grep { !defined clamp_name($_) } @segments;
+    return $path;
 }
 
 # Every workflow file name any supported type gets, in either format version.
@@ -152,8 +168,23 @@ sub resolve {
 
     return _undeterminable() unless defined $task_dir && length $task_dir;
 
-    my $type = defined $task_type && length $task_type
-             ? $task_type
+    # The plan file is picked by DIRECTORY ENTRY (lstat), not by -f: the record
+    # is membership-bearing, so compare()'s "PRESENCE IS lstat" rule binds. A
+    # non-regular a-task-plan.md is still the carrier — its record reads
+    # malformed (the reader opens no-follow) — and never falls through to an
+    # a-plan.md record beside it.
+    my $carrier = plan_file_of($task_dir);
+    my $rec = defined $carrier
+            ? CWF::WorkflowFiles::recorded_phase_set("$task_dir/$carrier") : undef;
+
+    # THE RECORDED TYPE FIRST (Task 286): a usable header wins over the caller's
+    # type and the directory name, so a task keeps the type it was created as.
+    # An unusable one sets aside only itself; the phase-set record still stands.
+    # No carp: cwf-manage validate reports unusable headers on a line of their
+    # own, and an unreadable plan file already carps as a malformed record below.
+    my $rt = _recorded_type($task_dir, $rec);
+    my $type = $rt->{type_state} eq 'recorded'   ? $rt->{type}
+             : defined $task_type && length $task_type ? $task_type
              : CWF::TaskPath::task_type_of($task_dir);
 
     # No default to 'feature'. A directory name that does not parse has no type,
@@ -172,15 +203,7 @@ sub resolve {
     # change to the type's templates no longer changes what an existing task is
     # expected to hold. Every consumer comes through here, which is why no
     # consumer reads the record itself.
-    #
-    # The plan file is picked by DIRECTORY ENTRY (lstat), not by -f: the record
-    # is membership-bearing, so compare()'s "PRESENCE IS lstat" rule binds. A
-    # non-regular a-task-plan.md is still the carrier — its record reads
-    # malformed (the reader opens no-follow) — and never falls through to an
-    # a-plan.md record beside it.
-    my $carrier = plan_file_of($task_dir);
     if (defined $carrier) {
-        my $rec = CWF::WorkflowFiles::recorded_phase_set("$task_dir/$carrier");
         if ($rec->{state} eq 'recorded' && _record_well_formed($type, $carrier, $rec)) {
             return {
                 determined => 1,
@@ -190,10 +213,8 @@ sub resolve {
             };
         }
         if ($rec->{state} eq 'recorded' || $rec->{state} eq 'malformed') {
-            my ($num) = CWF::TaskPath::parse_dirname(File::Basename::basename($task_dir));
             _carp_once("record:$task_dir",
-                       '[CWF] TaskLayout: '
-                     . (defined $num ? "task $num: " : '')
+                       '[CWF] TaskLayout: ' . _task_label($task_dir)
                      . "recorded phase set is malformed; using the task type's templates");
         }
     }
@@ -261,7 +282,10 @@ sub resolve {
 #       base => the enumeration base (default CWF::TaskPath::find_base_dir)
 #       cmp  => a compare() result the caller already holds for $task_dir
 #
-# Returns { state, reason, names, lacks }:
+# Returns { state, reason, names, lacks, type_state }:
+#   type_state - the recorded-type header as resolve judges it (_recorded_type):
+#                recorded | absent | malformed; undef on every skip, which is
+#                never written. Independent of state otherwise (Task 286).
 #   recorded   - the plan file carries a record resolve accepts
 #   malformed  - it carries one resolve rejects; never overwritten
 #   skip       - reason: task-dir-symlink | plan-not-regular | no-task-reference
@@ -307,7 +331,8 @@ sub _record_candidate {
 
     my $cmp = $opt{cmp} // compare($task_dir, $type);
     return _skip('undeterminable') unless $cmp->{determined};
-    $type //= $cmp->{layout}{type};
+    # The layout's type, not the caller's: resolve lets a recorded type win.
+    $type = $cmp->{layout}{type};
     my $version = $cmp->{layout}{version};
 
     my $carrier = plan_file_of($task_dir);
@@ -315,7 +340,19 @@ sub _record_candidate {
     my @st = lstat("$task_dir/$carrier");
     return _skip('plan-not-regular') unless @st && -f _;
 
+    # From here every answer carries type_state (Task 286), which is independent
+    # of `state`: a recorded phase set with no header stays `recorded`.
     my $rec = CWF::WorkflowFiles::recorded_phase_set("$task_dir/$carrier");
+    my $type_state = _recorded_type($task_dir, $rec)->{type_state};
+    my $r = _record_candidate_state($task_dir, $type, $version, $carrier, $rec, $cmp);
+    # A skip is never written, so it carries no header state either.
+    $r->{type_state} = $type_state unless $r->{state} eq 'skip';
+    return $r;
+}
+
+sub _record_candidate_state {
+    my ($task_dir, $type, $version, $carrier, $rec, $cmp) = @_;
+
     if ($rec->{state} eq 'recorded') {
         return _record_well_formed($type, $carrier, $rec)
              ? { state => 'recorded', reason => undef, names => $rec->{names}, lacks => [] }
@@ -554,17 +591,83 @@ sub _type_set {
                              : CWF::WorkflowFiles::V20::phase_set($type);
 }
 
+# Every phase name a format version has: the vocabulary a recorded phase set is
+# checked against (Task 286). v2.1: the union over types of the names each type
+# directory links to the pool (CWF::WorkflowFiles::V21::pool_linked_names — the
+# owner's rule). v2.0: the union of the frozen V20 literal.
+#
+# Undetermined only when NO type is: one unreadable type directory must not stop
+# every other type's records from resolving. Sorted by name, which for phase
+# names is letter order; a letter two names share across types still ranks both
+# (CWF::Validate::Templates reports that clash).
+#
+# Returns: { determined => 1, files => [ sorted names ] } | { determined => 0, files => undef }
+sub version_vocabulary {
+    my ($version) = @_;
+    my %seen;
+    my $any = 0;
+    for my $type (CWF::WorkflowFiles::supported_types()) {
+        my $set = !defined $version  ? undef
+                : $version eq '2.1'  ? CWF::WorkflowFiles::V21::pool_linked_names($type)
+                : $version eq '2.0'  ? CWF::WorkflowFiles::V20::phase_set($type)
+                :                      undef;
+        next unless $set && $set->{determined};
+        $any = 1;
+        $seen{$_}++ for @{ $set->{files} };
+    }
+    return $any ? { determined => 1, files => [ sort keys %seen ] }
+                : { determined => 0, files => undef };
+}
+
+# THE one decision on a task's recorded-type header (Task 286), shared by resolve
+# and record_candidate so the status path and validate's count cannot disagree.
+#
+# Usable ('recorded') only when the reader found exactly one well-formed header,
+# its number is `eq` the directory's (a STRING comparison: 275.1 is not 275.10,
+# 01 is not 1) and its type is supported. Anything else found is 'malformed', and
+# sets aside only the header: resolve then uses the caller's or the directory's
+# type, and the phase-set record still stands. Falling back to the current
+# templates over a damaged header would reintroduce the dependency this record
+# removes.
+#
+# Args: $task_dir, $rec (a recorded_phase_set answer, or undef when there is no
+#       plan file)
+# Returns: { type_state => recorded | absent | malformed | unreadable, type => $t | undef }
+#   unreadable: the plan file itself could not be read (the reader's state), so
+#   nothing is known about its header; the malformed-record carp covers it.
+sub _recorded_type {
+    my ($task_dir, $rec) = @_;
+    my $state = $rec ? $rec->{type_state} // 'malformed' : 'absent';
+    return { type_state => $state, type => undef } unless $state eq 'recorded';
+
+    my ($num) = CWF::TaskPath::parse_dirname(File::Basename::basename($task_dir));
+    return { type_state => 'malformed', type => undef }
+        unless defined $num && defined $rec->{type_num} && $rec->{type_num} eq $num
+            && CWF::WorkflowFiles::is_supported_type($rec->{type});
+    return { type_state => 'recorded', type => $rec->{type} };
+}
+
+# "task N: " for a diagnostic, from the parse_dirname-validated number, or ''.
+sub _task_label {
+    my ($task_dir) = @_;
+    my ($num) = CWF::TaskPath::parse_dirname(File::Basename::basename($task_dir));
+    return defined $num ? "task $num: " : '';
+}
+
 # Whether a record (the reader's answer, or a candidate of the same shape) may
 # stand as a task's phase set. resolve and record_candidate share it, so the
 # migration can never write a record resolve would then reject.
 #
-# Every name must be in the type's CURRENT template set for the carrier's
-# version: a record may narrow what a task is measured against, never widen it
-# with an off-set phase or empty it. In set order (which also rules out a
-# duplicate), naming the carrier itself, and with the carrier's
+# SELF-CONTAINED (Task 286): it never reads the type's CURRENT template set, so a
+# later change to a type's templates cannot turn an existing task's record
+# malformed. Every name must be in the carrier version's VOCABULARY (every phase
+# name the version has), in vocabulary order (which also rules out a duplicate),
+# naming the carrier itself, for a supported type, and with the carrier's
 # **Template Version** equal to the record's version — the header
 # CWF::TaskPath::detect_format routes by, so a record is never read under one
-# version and routed under another.
+# version and routed under another. Whether the record matches the type's
+# templates when the task was created is the history check's question
+# (CWF::PhaseSetHistory, run by cwf-manage validate), not this one's.
 sub _record_well_formed {
     my ($type, $carrier, $rec) = @_;
 
@@ -575,8 +678,9 @@ sub _record_well_formed {
     my $names = $rec->{names};
     return 0 unless ref $names eq 'ARRAY' && @$names;
     return 0 unless grep { $_ eq $carrier } @$names;
+    return 0 unless CWF::WorkflowFiles::is_supported_type($type);
 
-    my $set = _type_set($version, $type);
+    my $set = version_vocabulary($version);
     return 0 unless $set->{determined};
 
     my %rank;

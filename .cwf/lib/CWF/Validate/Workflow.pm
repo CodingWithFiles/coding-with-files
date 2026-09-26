@@ -17,7 +17,7 @@ use Exporter 'import';
 use CWF::TaskState qw(status_get status_is_valid);
 use CWF::TaskLayout ();
 
-our @EXPORT_OK = qw(validate off_set_files unrecorded_count);
+our @EXPORT_OK = qw(validate off_set_files unrecorded_count malformed_type_headers);
 
 # Off-set phase files seen by the last validate() call: files SHAPED like a
 # workflow phase file that are not in their task type's phase set. A leftover
@@ -41,8 +41,21 @@ sub off_set_files { return @OFF_SET }
 # unrecorded task is an upgrade not yet run, not damage. TOP-LEVEL tasks only —
 # this pass walks top-level directories — so the migration's own report, which
 # walks subtasks too, is the authoritative count.
+#
+# Since Task 286 the record has two halves, and a task missing EITHER — its
+# phase set, or its recorded-type header — is counted once, on the same line:
+# the migration backfills both.
 my $UNRECORDED = 0;
 sub unrecorded_count { return $UNRECORDED }
+
+# Tasks whose recorded-type header is present but unusable (malformed, a number
+# not matching the directory, an unsupported type), seen by the last validate()
+# call (Task 286). Reported, never blocking: the status path sets such a header
+# aside and uses the directory's type, and a real type forgery is the history
+# check's `type-changed` violation. Its own line, because the migration will
+# not overwrite it — a human has to look.
+my $MALFORMED_HEADERS = 0;
+sub malformed_type_headers { return $MALFORMED_HEADERS }
 
 # validate($git_root) - scan all workflow files and check status values
 # Returns: list of violation hashrefs
@@ -51,6 +64,7 @@ sub validate {
     my @violations;
     @OFF_SET = ();
     $UNRECORDED = 0;
+    $MALFORMED_HEADERS = 0;
 
     my $ig_dir = "$git_root/implementation-guide";
     return () unless -d $ig_dir;
@@ -104,7 +118,9 @@ sub _collect_off_set {
     # pass already holds.
     my $rc = CWF::TaskLayout::record_candidate($task_path, undef,
                                                cmp => $cmp, base => $ig_dir);
-    $UNRECORDED++ if $rc->{state} eq 'candidate';
+    my $type_state = $rc->{type_state} // '';
+    $UNRECORDED++ if $rc->{state} eq 'candidate' || $type_state eq 'absent';
+    $MALFORMED_HEADERS++ if $type_state eq 'malformed';
 
     return unless $cmp->{determined} && @{ $cmp->{off_set} };
 

@@ -1,4 +1,5 @@
 # Enhance workflow scope and control instructions - Plan
+**Task**: 28 (feature)
 
 ## Task Reference
 - **Task ID**: internal-28

@@ -312,6 +312,30 @@ subtest 'TC-V14: a collision where one entry is INVALID is still a collision' =>
     is(scalar @type, 1, 'and the invalid entry is reported on its own terms too');
 };
 
+subtest 'TC-7: a letter naming different phases in different types → phase-letter' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    my $t = "$root/.cwf/templates";
+    make_path("$t/pool", "$t/feature", "$t/chore", "$t/bugfix");
+    for my $n (qw(a-task-plan.md.template h-rollout.md.template h-handover.md.template)) {
+        write_file("$t/pool/$n", "pool\n");
+    }
+    for my $link (['feature', 'a-task-plan.md.template'], ['feature', 'h-rollout.md.template'],
+                  ['bugfix',  'a-task-plan.md.template'], ['bugfix',  'h-rollout.md.template'],
+                  ['chore',   'a-task-plan.md.template'], ['chore',   'h-handover.md.template']) {
+        symlink("../pool/$link->[1]", "$t/$link->[0]/$link->[1]") or die "symlink: $!";
+    }
+    my @v = grep { $_->{field} eq 'phase-letter' } validate($root);
+    is(scalar @v, 1, 'one cross-type violation');
+    is($v[0]{file}, '.cwf/templates/', 'reported against the templates directory');
+    is($v[0]{actual}, 'h-handover.md (chore); h-rollout.md (bugfix, feature)',
+       'names each phase and the types that link it');
+
+    unlink "$t/chore/h-handover.md.template" or die $!;
+    symlink('../pool/h-rollout.md.template', "$t/chore/h-rollout.md.template") or die $!;
+    is(scalar(grep { $_->{field} eq 'phase-letter' } validate($root)), 0,
+       'the same name in several types is not a clash');
+};
+
 subtest 'TC-V15: the real repository has no phase-letter collision' => sub {
     # Read-only, against the actual tree: the property AC4.2 asserts and the
     # one a wrong input set would break loudly.

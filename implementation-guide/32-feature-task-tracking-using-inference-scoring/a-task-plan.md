@@ -1,4 +1,5 @@
 # task-tracking-using-inference-scoring - Plan
+**Task**: 32 (feature)
 
 ## Task Reference
 - **Task ID**: internal-32

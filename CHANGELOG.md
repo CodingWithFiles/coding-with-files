@@ -2,6 +2,45 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 286: recorded phase sets self-contained
+
+### Status: Finished (2026-09-26)
+### Impact: A recorded phase set is checked against its own format version's vocabulary, never against today's templates. Git history, read only by `cwf-manage validate`, now confirms each task was created with the set it records.
+
+- Two parallel methods; neither reads current templates. The cheap one is the plan-doc record: the phase set plus a `**Task**: <num> (<type>)` header, both written only by code. The exhaustive one is the new `CWF::PhaseSetHistory`, which replays `git log` to find each task's creation commit and compares the templates at that commit.
+- `record-phase-sets` backfills the type header; this repo's 46 legacy plan docs got one line each.
+- `cwf-manage validate --verbose` shows widened sets and the history summary. A narrowed set is a violation. New human-only, TTY-guarded `cwf-manage approve-phase-set <task-path>` writes `implementation-guide/phase-set-approvals.json`, read from HEAD only.
+- Every git call is hardened against replace refs, grafts, `GIT_GRAFT_FILE` and `GIT_SHALLOW_FILE`. Shallow and partial clones are reported, not violations.
+- This repo: 284 agree, 1 approved (Task 260, by the owner), 0 differ, 5 unverifiable.
+
+Estimated 9 h; measured **1.9 active hours** across three planning rounds. The exec review found three defects of substance, all fixed before the checkpoint.
+
+### What shipped
+- **Changed**: `CWF::{WorkflowFiles,WorkflowFiles::V21,TaskLayout,TaskState,Validate::Templates,Validate::Workflow}`, `cwf-manage`, `record-phase-sets`, the glossary, `central-template-pool.md`; new `CWF::PhaseSetHistory`.
+- **Tests**: new `t/phase-set-history.t`, `t/cwf-manage-phase-set-history.t`, `t/phase-set-status-no-git.t`; eleven test files extended. Full suite **137 files / 2821 tests** PASS. `cwf-manage validate` OK.
+
+### Deviations
+- As in Tasks 284 and 285, the fixes made after the exec review round passed the checkpoint without a second review.
+- Residual for the owner: a hand-made `.git/shallow` in a full clone makes the history check reported-only.
+
+### Retired Backlog Items
+#### Make recorded phase sets self-contained: drop the current-template membership rule, add a git-history check
+
+Task 285 made each task record its phase set at creation, but its well-formed rule (b- FR11, c- D2, `CWF::TaskLayout::_record_well_formed`) also requires every recorded name to be in the type's CURRENT template set. That ties a historical record to today's templates: removing a phase from a type later would make every record naming it malformed, fall back to the templates, and never be rewritten (c- D-D). The clause buys almost nothing. It refuses only WIDENING a record (e.g. `h-rollout.md` in a bugfix), which makes a task harder to finish (fail-closed), while narrowing, the dangerous direction, is allowed by design (b- D3).
+
+Intended model (owner): each task is self-contained and correct in two senses.
+1. **Self-referentially correct (quick check, no git, on every `resolve`)**: names phase-shaped, unique, in letter order, include the carrier plan file, `Template Version` equals the record's version, and each name a real phase name for that version (the union across types), never the type's current set. It survives any later template change.
+2. **Correct for its time in history (historical check, git, in `cwf-manage validate` or a dedicated check; never the status path, NFR1)**: the record equals `.cwf/templates/<type>/` (`.cig/templates/` before Task 59) at the task's reference commit. That is the Baseline Commit when present, else the parent of the commit that first added the task directory (`git log --diff-filter=A --reverse`). A difference is valid only when explicitly approved.
+
+Measured in Task 285 (scratch `crosscheck.pl`, `firstadd.pl`): every one of the 289 tasks has a reference commit. 160 of 161 baselined tasks agree (Task 260's `b-` differs). 120 of 128 first-add tasks agree. The other 8 have two distinct causes, so approvals need two kinds:
+- **Operator override**: the four early v2.0 tasks (1-bugfix-cig-command-permissions, 1-chore-documentation-updates-project-status, 1-feature-cig-commands-implementation, 2-feature-script-based-command-helpers), recorded as-is by owner decision; and Task 260's `b-`. Needs a recorded marker, written only by an operator-facing tool, that the historical check honours.
+- **Sanctioned migration rename**: tasks 26–29, created under the old v2.1 letter order and renamed by `migrate-v2.1-file-order`. The migration's mapping (`e-implementation-exec.md` → `f-…`, `f-testing-plan.md` → `e-…`) must be known to the check, not overridden per task.
+
+Scope (a bugfix with requirements and design phases):
+- Replace the current-set membership clause with the version's phase-name union; update b-/c- wording, the glossary's `recorded phase set` entry, `central-template-pool.md`, and the tests (`t/tasklayout.t` TC-20b's off-set case).
+- The historical check, its reference-commit rule, the override marker (format and writer) and the rename mapping; how it reports (a violation versus reported) and how it treats a task with no reference commit.
+- Settle c- D-D as moot, and decide whether `record-phase-sets` should use the historical set when the disk and history disagree.
+
 ## Task 285: status drops missing phase files, reports 100%
 
 ### Status: Finished (2026-09-26)

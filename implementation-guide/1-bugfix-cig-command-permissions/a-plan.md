@@ -1,4 +1,5 @@
 # CIG Command Permissions Issue - Bugfix Plan
+**Task**: 1 (bugfix)
 
 ## Task Reference
 - **Task ID**: CIG-BUGFIX-001

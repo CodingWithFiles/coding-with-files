@@ -117,6 +117,24 @@ sub phase_set {
     return CWF::WorkflowFiles::phase_set_from_dir($TEMPLATES_DIR, $task_type);
 }
 
+=head2 pool_linked_names($task_type)
+
+The names C<.cwf/templates/E<lt>typeE<gt>/> links to the pool, for the version
+vocabulary (Task 286). The rule and its stricter-than-C<phase_set> reasons are
+above C<pool_linked_names_from_dir> in F<.cwf/lib/CWF/WorkflowFiles.pm>.
+
+Returns:
+  { determined => 1, files => [ sorted names ] }
+  { determined => 0, files => undef }
+
+=cut
+
+sub pool_linked_names {
+    my ($task_type) = @_;
+
+    return CWF::WorkflowFiles::pool_linked_names_from_dir($TEMPLATES_DIR, $task_type);
+}
+
 =head2 supported_types()
 
 Return the canonical list of supported task types.

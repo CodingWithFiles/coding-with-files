@@ -1,4 +1,5 @@
 # Refactor command-helper scripts to clean architecture - Plan
+**Task**: 41 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-41

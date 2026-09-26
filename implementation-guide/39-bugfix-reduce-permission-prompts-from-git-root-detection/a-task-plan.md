@@ -1,4 +1,5 @@
 # reduce permission prompts from git root detection - Plan
+**Task**: 39 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-39

@@ -1,4 +1,5 @@
 # Separate Planning from Execution Phases with Explicit Execution Commands - Plan
+**Task**: 25 (feature)
 
 ## Task Reference
 - **Task ID**: internal-25

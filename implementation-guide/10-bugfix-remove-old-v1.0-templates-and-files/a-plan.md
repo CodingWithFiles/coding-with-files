@@ -1,4 +1,5 @@
 # Remove old v1.0 templates and files - Plan
+**Task**: 10 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-10

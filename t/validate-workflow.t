@@ -224,8 +224,8 @@ sub unrecorded_task {
     my $dir = "$ig/$num-$type-t$num";
     make_path($dir);
     for my $f (@{ CWF::WorkflowFiles::V21::get_workflow_files($type) }) {
-        write_md("$dir/$f", "# x\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
-                          . "## Status\n**Status**: Finished\n");
+        write_md("$dir/$f", "# x\n**Task**: $num ($type)\n\n## Task Reference\n"
+                          . "- **Template Version**: 2.1\n\n## Status\n**Status**: Finished\n");
     }
     return $dir;
 }
@@ -279,8 +279,43 @@ subtest 'unrecorded_count() - bad directories do not stop validate' => sub {
         skip 'modes do not bind root', 1 if $> == 0;
         chmod 0000, "$u/a-task-plan.md";
         is(count_for($tmp), 1, 'an unparseable name and an unreadable plan file: validate returns');
+        is(CWF::Validate::Workflow::malformed_type_headers(), 0,
+           'an unreadable plan file is not reported as a bad type header');
         chmod 0600, "$u/a-task-plan.md";
     }
+};
+
+# Task 286: the record's second half, the recorded-type header.
+sub set_plan_header {
+    my ($dir, $header) = @_;
+    my $plan = "$dir/a-task-plan.md";
+    open my $in, '<', $plan or die $!;
+    my $text = do { local $/; <$in> };
+    close $in;
+    my $new = defined $header ? "$header\n" : '';
+    $text =~ s/^\*\*Task\*\*:.*\n/$new/m or die "no header in $plan";
+    write_md($plan, $text);
+}
+
+subtest 'TC-H4/H7: a missing header is counted once; an unusable one has its own line' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    my @set = @{ CWF::WorkflowFiles::V21::get_workflow_files('bugfix') };
+    my $a = unrecorded_task($ig, 1, 'bugfix');
+    add_phase_set_record($a, '2.1', @set);
+    set_plan_header($a, undef);
+    is(count_for($tmp), 1, 'a recorded phase set with no header -> counted');
+    is(CWF::Validate::Workflow::malformed_type_headers(), 0, 'and not as unusable');
+
+    my $b = unrecorded_task($ig, 2, 'bugfix');
+    set_plan_header($b, undef);
+    is(count_for($tmp), 2, 'no phase set and no header -> counted ONCE, not twice');
+
+    my $c = unrecorded_task($ig, 3, 'bugfix');
+    add_phase_set_record($c, '2.1', @set);
+    set_plan_header($c, '**Task**: 4 (bugfix)');
+    is(count_for($tmp), 2, 'a wrong-number header is not counted as unrecorded');
+    is(CWF::Validate::Workflow::malformed_type_headers(), 1, 'but is reported as unusable');
 };
 
 done_testing();

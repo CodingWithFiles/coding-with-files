@@ -1,4 +1,5 @@
 # Status-aggregator.pl glob pattern fix - Plan
+**Task**: 12 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-12

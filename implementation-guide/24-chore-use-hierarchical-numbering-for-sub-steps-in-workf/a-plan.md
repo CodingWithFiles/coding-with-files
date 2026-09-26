@@ -1,4 +1,5 @@
 # Use Hierarchical Numbering for Sub-steps in Workflow Templates - Plan
+**Task**: 24 (chore)
 
 ## Task Reference
 - **Task ID**: internal-24
