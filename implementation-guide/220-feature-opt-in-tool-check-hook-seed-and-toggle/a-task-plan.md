@@ -8,6 +8,7 @@
 - **Branch**: feature/220-opt-in-tool-check-hook-seed-and-toggle
 - **Baseline Commit**: ed728818b8bb4e5795d65c02c921b182eb109aa3
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Make the shipped-inert Bash tool-check hook opt-in usable — a global runtime

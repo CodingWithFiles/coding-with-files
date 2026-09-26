@@ -2216,7 +2216,11 @@ subtest 'TC-223-5: an over-cap breach writes no second artefact at all' => sub {
     git_in($repo, 'add', '.');
     git_in($repo, 'commit', '-q', '-m', 'big code + docs');
 
-    my ($out, $err, $rc) = run_helper($repo, '--max-lines=10');
+    # design-plan, not the default implementation-exec: the fixture is a chore,
+    # which has no c- phase, so this step resolves no phase letter. (Before Task
+    # 285 the default step did not resolve either — a directory without f- read
+    # as v2.0 — but a-task-plan.md now keeps it v2.1, where f- is a real phase.)
+    my ($out, $err, $rc) = run_helper($repo, '--max-lines=10', '--wf-step=design-plan');
     is($rc, 2, 'exit 2 — code over cap (docs still discounted)');
     like($err, qr{cap exceeded: \d+ production lines > 10}, 'stderr carries the breach');
     like($out, qr{^security-review-changeset: wrote \d+ lines to }m,
@@ -2226,16 +2230,16 @@ subtest 'TC-223-5: an over-cap breach writes no second artefact at all' => sub {
     is(scalar(() = $out =~ /wrote \d+ (?:doc )?lines to/g), 1,
        'exactly one confirmation line, which is the contract on every exit');
 
-    my ($scratch) = $out =~ m{(.*)/security-review-changeset-implementation-exec\.out};
-    ok(!-e "$scratch/security-review-changeset-implementation-exec-docs.out",
+    my ($scratch) = $out =~ m{(.*)/security-review-changeset-design-plan\.out};
+    ok(defined $scratch && !-e "$scratch/security-review-changeset-design-plan-docs.out",
        'and no doc-scoped artefact on disk');
 
     # The primary artefact still carries everything, including the code — it is
     # what the owner reads to choose a route.
     like(changeset_of($out), qr{\.cwf/scripts/big}, 'the primary still carries the code');
 
-    # NO PHASE LETTER, NO RECORD — this fixture has no f- file, so the wf step
-    # does not resolve and the window cannot name a phase. The breach still
+    # NO PHASE LETTER, NO RECORD — a chore has no design-plan phase, so the wf
+    # step does not resolve and the window cannot name a phase. The breach still
     # exits 2 and still halts; only the record is withheld, because a window
     # carrying a scrubbed `unknown` is a token the route helper refuses whole.
     # `--halt` takes no window on this branch, which is what keeps the bar
@@ -2919,6 +2923,44 @@ subtest 'TC13: a too-new anchor that IS an ancestor is still rejected' => sub {
          'the too-new anchor is named and rejected');
     like(changeset_of($out), qr{\.cwf/scripts/early},
          'and the earlier work stays in the window — the rejection WIDENED');
+};
+
+# Task 285 (e- TC-24a). A recorded phase set can be narrower than the type's
+# templates. Built from the resolved set, the too-new guard for step e would list
+# e- alone; an anchor touching f- (outside the record) and d- (a checkpoint)
+# would pass and narrow the window. The guard lists every union name at or after
+# e, so it is refused.
+subtest 'TC-24a: the too-new guard ignores a narrowed record' => sub {
+    my ($repo, $task_dir) = anchor_repo();
+    my $p = "$task_dir/a-task-plan.md";
+    open my $fh, '<:encoding(UTF-8)', $p or die $!;
+    my $t = do { local $/; <$fh> };
+    close $fh;
+    $t =~ s/(- \*\*Template Version\*\*: 2\.1\n)/$1- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md\n/
+        or die 'fixture';
+    put($p, $t);
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/early", 5);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'early work');
+
+    put("$task_dir/d-implementation-plan.md", "# d\n\nsealed\n");
+    put("$task_dir/f-implementation-exec.md", "# f\n\nlater phase\n");
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'touches d- and a later f-');
+    my $too_new = git_out($repo, 'rev-parse', 'HEAD');
+
+    write_script("$repo/.cwf/scripts/late", 5);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'late work');
+
+    set_anchor($task_dir, 'e-testing-plan.md', $too_new);
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-plan');
+    is($rc, 0, 'exit 0');
+    like(block_of($out), qr/^# anchor \S+ step [23] .*anchor-too-new/m,
+         'the anchor touching an off-record later phase is refused as too new');
+    like(changeset_of($out), qr{\.cwf/scripts/early}, 'and the window widened');
 };
 
 subtest 'AC5: a cut-short Task Reference is an error, never the baseline fallback' => sub {

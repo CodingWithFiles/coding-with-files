@@ -8,6 +8,7 @@
 - **Branch**: feature/247-ship-cwf-markdown-reader-as-a-cwf-helper-script
 - **Baseline Commit**: dc16f555809ce74cc47e3c5509b96f56da9b7a4a
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Ship cwf-markdown-reader as a CwF helper script

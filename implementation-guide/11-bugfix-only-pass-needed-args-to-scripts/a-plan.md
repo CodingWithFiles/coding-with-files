@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/11-only-pass-needed-args-to-scripts
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Ensure CIG command Context sections pass only required arguments to helper scripts, separating script invocation from LLM context.

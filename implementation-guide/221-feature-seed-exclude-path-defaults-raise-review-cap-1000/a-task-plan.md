@@ -8,6 +8,7 @@
 - **Branch**: feature/221-seed-exclude-path-defaults-raise-review-cap-1000
 - **Baseline Commit**: aa0573dd0946c8c4b459c6875dfef21dbda8a63f
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Give new CWF projects a sensible default `security.review` config (excluding

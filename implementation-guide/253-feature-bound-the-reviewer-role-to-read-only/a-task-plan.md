@@ -8,6 +8,7 @@
 - **Branch**: feature/253-bound-the-reviewer-role-to-read-only
 - **Baseline Commit**: 682d71177065c3c9d1eb59cf528d2e2c067aa007
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Bound the reviewer role to read-only.

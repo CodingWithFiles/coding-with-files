@@ -8,6 +8,7 @@
 - **Branch**: chore/250-document-fork-prompt-cache-measurements
 - **Baseline Commit**: 3d7e403434e3cb416283337db04212b6c7c9f43e
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Record, in CwF's own documentation, the measured prompt-cache behaviour of forked

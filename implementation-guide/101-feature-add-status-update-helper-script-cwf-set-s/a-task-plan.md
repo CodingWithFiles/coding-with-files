@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/101-add-status-update-helper-script-cwf-set-s
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Create a helper script that validates and updates the `**Status**:` field in workflow files, replacing the manual regex replacement agents currently perform on every checkpoint commit across all ~10 workflow skills.

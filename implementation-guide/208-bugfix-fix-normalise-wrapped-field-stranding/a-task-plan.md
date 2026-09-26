@@ -8,6 +8,7 @@
 - **Branch**: bugfix/208-fix-normalise-wrapped-field-stranding
 - **Baseline Commit**: c12b6c97d0ab6d47cfb6f44b91bc0ecd1639e87b
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `backlog-manager normalise` preserve hard-wrapped legacy `**Field**:` metadata values intact, and close the AC5d guard gap that let the corruption pass silently.

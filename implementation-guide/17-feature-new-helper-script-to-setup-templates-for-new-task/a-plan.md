@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/17-new-helper-script-to-setup-templates-for-new-task
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, f-rollout.md, g-maintenance.md, h-retrospective.md
 
 ## Goal
 Create a reusable helper script that copies template files from the pool to new task directories, reducing code duplication in `/cig-new-task` command.

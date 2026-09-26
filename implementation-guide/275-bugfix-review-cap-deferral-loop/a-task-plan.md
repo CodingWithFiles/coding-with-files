@@ -8,6 +8,7 @@
 - **Branch**: bugfix/275-review-cap-deferral-loop
 - **Baseline Commit**: 202acf42f31460c6a713e51fc5fe4cd86547b2d4
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Break the review-cap deferral loop, so that a cap breach at one exec phase does not force

@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/41-refactor-command-helper-scripts-to-clean-architecture
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Implement Task 39's original 2-layer architecture pattern by extracting duplicated code to shared libraries and clarifying layer responsibilities

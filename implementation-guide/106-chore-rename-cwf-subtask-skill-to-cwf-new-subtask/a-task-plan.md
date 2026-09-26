@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/106-rename-cwf-subtask-skill-to-cwf-new-subtask
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Rename `/cwf-subtask` to `/cwf-new-subtask` so the skill name mirrors `/cwf-new-task` and the agent doesn't confuse it with a task-info or task-navigation command.

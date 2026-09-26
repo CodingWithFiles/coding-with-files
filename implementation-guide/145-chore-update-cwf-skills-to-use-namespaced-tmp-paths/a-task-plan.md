@@ -8,6 +8,7 @@
 - **Branch**: chore/145-update-cwf-skills-to-use-namespaced-tmp-paths
 - **Baseline Commit**: e435162c06856f5e84b774905584035adad72768
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Codify a project-namespaced `/tmp/` scratch-path convention so concurrent agents working in different repositories do not collide on shared task numbers (e.g. two repos both reaching task 145).

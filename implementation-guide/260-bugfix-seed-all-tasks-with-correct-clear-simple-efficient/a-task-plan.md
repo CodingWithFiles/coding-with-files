@@ -8,6 +8,7 @@
 - **Branch**: bugfix/260-seed-all-tasks-with-correct-clear-simple-efficient
 - **Baseline Commit**: c34cc2078b08a9740fcc138ac0d108897e0351f4
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make correctness, clarity, simplicity and efficiency — in that order — the first four

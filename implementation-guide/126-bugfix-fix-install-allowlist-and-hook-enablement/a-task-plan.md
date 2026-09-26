@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/126-fix-install-allowlist-and-hook-enablement
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `/cwf-init` produce a `.claude/settings.json` that lets a fresh install run the CWF workflow end-to-end without per-invocation permission prompts and with the CWF Stop hooks active.

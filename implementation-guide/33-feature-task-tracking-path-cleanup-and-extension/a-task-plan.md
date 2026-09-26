@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/33-task-tracking-path-cleanup-and-extension
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Extend CIG::TaskPath with orthogonal resolution functions (resolve_num, resolve_branch, resolve_path), lifecycle-aware validation, format converters, and worktree-aware base directory defaults.

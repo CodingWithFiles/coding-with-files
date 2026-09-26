@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/29-fix-order-of-workflow-steps
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix v2.1 workflow file naming to place test planning (e-testing-plan.md) before implementation execution (f-implementation-exec.md) and update all "Next Step" references accordingly.

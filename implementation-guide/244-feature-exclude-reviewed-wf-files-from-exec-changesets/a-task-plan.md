@@ -8,6 +8,7 @@
 - **Branch**: feature/244-exclude-reviewed-wf-files-from-exec-changesets
 - **Baseline Commit**: cd403cbef4cc4e33854282d165cd433f94271ddc
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Stop exec-phase changeset reviewers paying repeatedly for earlier-phase workflow prose

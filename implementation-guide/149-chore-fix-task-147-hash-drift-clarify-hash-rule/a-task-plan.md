@@ -8,6 +8,7 @@
 - **Branch**: chore/149-fix-task-147-hash-drift-clarify-hash-rule
 - **Baseline Commit**: 95c32d8f092dc7435347fd9750a08d3728df2c08
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Refresh the two Task 147 hash entries (`CWF::Backlog.pm`, `backlog-manager`) and tighten the workflow-skill instructions so the in-task hash-update rule is no longer ambiguous about deferral.

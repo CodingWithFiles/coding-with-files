@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/95-fix-bare-workflow-manager-path-in-wf-step-skills
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Replace the bare `workflow-manager control` reference in all 10 wf step skill SKILL.md files with the full repo-relative path `.cwf/scripts/command-helpers/workflow-manager control` so that models following the skills can locate the script without guessing.

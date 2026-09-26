@@ -8,6 +8,7 @@
 - **Branch**: feature/180-phase-scoped-planning-write-pretooluse-guard
 - **Baseline Commit**: 9117bca9257f9a041eec37f2fa3b52d366afb28c
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Deliver R1 from the CWF sandboxing feature (Task 179, c-design D7 / b-AC4d): when

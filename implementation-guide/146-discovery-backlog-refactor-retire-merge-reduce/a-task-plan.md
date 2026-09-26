@@ -8,6 +8,7 @@
 - **Branch**: discovery/146-backlog-refactor-retire-merge-reduce
 - **Baseline Commit**: ed94f608f4764f4846f520bf0e3a6f2aa040ebbe
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Review every BACKLOG.md entry against three axes -- still-applicable, mergeable, scope-reducible -- and produce a per-item recommendation list for user approval before any mutation.

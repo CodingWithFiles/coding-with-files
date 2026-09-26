@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/10-remove-old-v1.0-templates-and-files
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Remove 18 legacy v1.0 template files that are superseded by v2.0 symlink-based templates.

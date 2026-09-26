@@ -8,6 +8,7 @@
 - **Branch**: feature/283.1-git-hook-dispatcher
 - **Baseline Commit**: 9fec34a086046a0c58863c46540b3106dc028a6b
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 git hook dispatcher

@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/16-investigate-skills-configuration-and-integration
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Investigate Claude Code skills configuration system and determine optimal integration approach with existing CIG commands.

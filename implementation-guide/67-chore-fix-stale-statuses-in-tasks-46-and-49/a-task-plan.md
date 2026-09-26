@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/67-fix-stale-statuses-in-tasks-46-and-49
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Update stale workflow file statuses in tasks 46 and 49 so that status-aggregator reports both at 100% and task-context-inference no longer treats them as active.

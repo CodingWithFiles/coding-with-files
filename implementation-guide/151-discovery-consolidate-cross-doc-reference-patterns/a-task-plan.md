@@ -8,6 +8,7 @@
 - **Branch**: discovery/151-consolidate-cross-doc-reference-patterns
 - **Baseline Commit**: eecb9133b0f716932e57f3ae07cfec0d5822082e
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Audit cross-document reference patterns across CWF templates, skills, helpers, and docs, then document a single canonical style guide with worked-example rules for each context.

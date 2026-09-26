@@ -8,6 +8,7 @@
 - **Branch**: feature/155-converge-cwf-manage-update-onto-install-bash
 - **Baseline Commit**: 084837ad3a48741bcf5f85679a95a89514f1d30f
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Replace the duplicated subtree/copy/symlink laydown logic in `scripts/install.bash` and `cwf-manage`'s update path with a single shared install-lifecycle implementation, so install and update cannot drift and a cross-version update runs the *target* version's laydown.

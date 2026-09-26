@@ -8,6 +8,7 @@
 - **Branch**: chore/232-sync-docs-and-readme-with-current-cwf-state
 - **Baseline Commit**: e5e87b4b22e6197ff70a99b41c0da4e8a99b7962
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Bring the user- and maintainer-facing documentation back into agreement with the CWF

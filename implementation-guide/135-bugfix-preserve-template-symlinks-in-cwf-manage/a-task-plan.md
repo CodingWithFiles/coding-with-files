@@ -8,6 +8,7 @@
 - **Branch**: bugfix/135-preserve-template-symlinks-in-cwf-manage
 - **Baseline Commit**: e9bce4fcc6c856cf4010e39dcae6cf726f7b3950
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix `cwf-manage update` so it preserves the `.cwf/templates/<type>/*.template` symlinks (pointing into `pool/`) instead of dereferencing them to regular-file copies, and extend `cwf-manage validate` so the resulting symlink-vs-regular-file mismatch is caught rather than passing silently.

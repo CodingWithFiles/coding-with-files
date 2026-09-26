@@ -8,6 +8,7 @@
 - **Branch**: feature/266-own-markdown-fence-and-section-scanning
 - **Baseline Commit**: 6a981088bcf65626857f7167e8e45c72b4723cb8
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Give CwF **one** correct markdown fence-and-section walk, and make every scanner that

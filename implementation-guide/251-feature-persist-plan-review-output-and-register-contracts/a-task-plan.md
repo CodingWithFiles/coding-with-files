@@ -8,6 +8,7 @@
 - **Branch**: feature/251-persist-plan-review-output-and-register-contracts
 - **Baseline Commit**: b2c5320f91a700314344be216d2478a00e3199bb
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Make review evidence complete and classifiable: bring the four review-contract docs

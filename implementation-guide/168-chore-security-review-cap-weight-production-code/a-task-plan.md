@@ -8,6 +8,7 @@
 - **Branch**: chore/168-security-review-cap-weight-production-code
 - **Baseline Commit**: bcf37b4ec0bb36592f0dbd62721e4d6c977098e7
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the exec-phase 500-line security-review cap measure production/security-relevant

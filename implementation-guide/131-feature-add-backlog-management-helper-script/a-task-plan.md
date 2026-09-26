@@ -8,6 +8,7 @@
 - **Branch**: feature/131-add-backlog-management-helper-script
 - **Baseline Commit**: 1734366a8dbaa7a425627126dd1134d1166ec5a4
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Replace manual BACKLOG.md / CHANGELOG.md editing with a single Perl helper — `.cwf/scripts/command-helpers/backlog-manager` — and codify a strict separation of concerns: **BACKLOG holds active work only; CHANGELOG holds history**. `retire` moves an entry across the boundary; nothing is ever marked-in-place.

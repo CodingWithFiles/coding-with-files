@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/94-fix-stale-repo-url-in-install-bash
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Replace the hardcoded `mattkeenan/coding-with-files` GitHub URL in `scripts/install.bash` with the current `CodingWithFiles/coding-with-files` URL so that installs from the default source work correctly.

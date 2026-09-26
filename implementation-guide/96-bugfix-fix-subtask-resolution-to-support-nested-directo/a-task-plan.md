@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/96-fix-subtask-resolution-nested-hierarchy
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make CWF's task resolution, creation, and status scripts support nested subtask directories (e.g. `implementation-guide/48-feature-parent/48.1-bugfix-child/`) so that hierarchical task nesting — a founding design goal — actually works end-to-end.

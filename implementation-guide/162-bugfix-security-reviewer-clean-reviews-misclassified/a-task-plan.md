@@ -8,6 +8,7 @@
 - **Branch**: bugfix/162-security-reviewer-clean-reviews-misclassified
 - **Baseline Commit**: 638131db81939636edffd4ecf929a37ba8784c42
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the exec-phase security-review gate classify substantively-clean changeset reviews correctly (`no findings`) instead of defaulting to `error`, by replacing the fragile line-1-sentinel contract with a deterministic, parseable verdict container that tolerates the reasoning model's natural reason-first output order.

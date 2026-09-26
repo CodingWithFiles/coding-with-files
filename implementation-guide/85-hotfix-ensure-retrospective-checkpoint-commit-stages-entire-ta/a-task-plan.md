@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/85-ensure-retrospective-checkpoint-commit-stages-entire-ta
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Add an explicit `git add <task-dir>/` step to the retrospective checkpoint commit

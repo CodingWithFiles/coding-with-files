@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/119-reject-overlong-task-slugs
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Replace the silent 50-char truncation in CWF's slug generation with a hard error that aborts task creation and tells the user to use a shorter description, so branch names and `implementation-guide/` directory names always match the task description verbatim instead of mid-word stubs like `…silent-truncati`.

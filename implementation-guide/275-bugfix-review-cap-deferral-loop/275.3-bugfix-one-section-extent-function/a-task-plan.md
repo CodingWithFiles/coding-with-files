@@ -8,6 +8,7 @@
 - **Branch**: bugfix/275.3-one-section-extent-function
 - **Baseline Commit**: f0d513aab6897ef4e5fdf31d7fe98ffb41c3c02f
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 <!-- The Branch field as generated read `bugfix/275.3-One section-extent function`, the raw
      description rather than the slug. This is the TemplateCopier subtask-slug defect already

@@ -8,6 +8,7 @@
 - **Branch**: feature/185-replace-git-subtree-with-read-tree-laydown
 - **Baseline Commit**: 432fd5e39854f477946c97eaaf49187fa66cedc9
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Stop CWF installs from forcing merge commits into consumer repositories by laying CWF

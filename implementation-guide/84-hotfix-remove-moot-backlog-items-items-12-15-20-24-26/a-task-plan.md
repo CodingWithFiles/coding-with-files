@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/84-remove-moot-backlog-items-items-12-15-20-24-26
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Replace 8 moot/completed backlog items with HTML comments in BACKLOG.md, and correct the scope of one mis-specified item, to keep the backlog accurate and actionable.

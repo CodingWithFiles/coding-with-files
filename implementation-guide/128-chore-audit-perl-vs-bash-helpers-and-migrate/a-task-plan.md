@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/128-audit-perl-vs-bash-helpers-and-migrate
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Decide per-helper whether each of the five POSIX-shell command-helpers should migrate to Perl, then carry out the approved migrations so the language split under `.cwf/scripts/command-helpers/` is deliberate rather than incidental.

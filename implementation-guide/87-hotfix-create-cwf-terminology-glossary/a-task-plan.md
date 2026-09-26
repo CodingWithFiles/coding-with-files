@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/87-create-cwf-terminology-glossary
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Create `.cwf/docs/glossary.md` — a machine-searchable canonical term reference that

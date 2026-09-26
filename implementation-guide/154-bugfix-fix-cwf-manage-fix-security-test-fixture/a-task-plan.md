@@ -8,6 +8,7 @@
 - **Branch**: bugfix/154-fix-cwf-manage-fix-security-test-fixture
 - **Baseline Commit**: d06ff854f077c620b394f3ae77eb107e3fbfcad8
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `t/cwf-manage-fix-security.t`'s `build_fixture` provision every path the hash manifest tracks (not just `.cwf/`), so the clean-install/repair/idempotency cases stop reporting the manifest's `.claude/agents/*` entries as missing files.

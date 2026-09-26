@@ -8,6 +8,7 @@
 - **Branch**: chore/187-specify-low-effort-level-for-exec-wf-step-skills
 - **Baseline Commit**: 2e2e21a3593004edd95ef19aa8c59320309a3489
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add `effort: low` to the frontmatter of the two exec-phase skills so the mechanical

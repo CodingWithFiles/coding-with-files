@@ -8,6 +8,7 @@
 - **Branch**: discovery/150-session-hygiene-guidance-from-past-deviations
 - **Baseline Commit**: ec00bc80c7a94ebd413d21197ebe55eb17661415
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Mine this project's history (retrospectives, memory files, LMM session corpus) for **session-management** deviations — suboptimal `/clear` timing, lossy compactions, context-window pressure incidents, long-session degradation — then produce installed CWF guidance documenting when to `/clear`, when to `/compact` with preservation hints, and how to maintain effective context across the CWF workflow phases.

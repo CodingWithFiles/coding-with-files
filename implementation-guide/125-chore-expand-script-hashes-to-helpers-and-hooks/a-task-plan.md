@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/125-expand-script-hashes-to-helpers-and-hooks
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Close the SHA256 integrity gap surfaced by Task 124 by registering every executable Perl script under `.cwf/scripts/command-helpers/` (including `*.d/` subcommand directories) and `.cwf/scripts/hooks/` in `.cwf/security/script-hashes.json`, so `cwf-manage validate` detects tampering on the full execution surface.

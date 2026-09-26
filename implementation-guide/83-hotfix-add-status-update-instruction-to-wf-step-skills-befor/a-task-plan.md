@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/83-add-status-update-instruction-to-wf-step-skills-befor
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Add a "set Status: Finished" instruction to `checkpoint-commit.md` so all workflow step skills consistently update the current file's status before staging and committing.

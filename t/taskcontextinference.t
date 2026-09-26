@@ -465,8 +465,12 @@ subtest 'TC-9: recency excludes a completed task even when newest-touched' => su
 
     _write_status('implementation-guide/40-feature-active/f-implementation-exec.md',
                   'In Progress');   # state_done = 25 (live)
-    _write_status('implementation-guide/41-feature-done/f-implementation-exec.md',
-                  'Finished');      # state_done = 100 (complete)
+    # EVERY phase of the done task is Finished. Since Task 285 an absent phase
+    # counts as 0%, so a lone Finished f- no longer reads 100 — which is the
+    # completion the gate keys on.
+    require CWF::WorkflowFiles::V21;
+    _write_status("implementation-guide/41-feature-done/$_", 'Finished')
+        for @{ CWF::WorkflowFiles::V21::get_workflow_files('feature') };   # state_done = 100
 
     # Make the COMPLETED task the newest dir — the exact condition (merges,
     # commits, hash refreshes touch finished dirs) that produced the false top.

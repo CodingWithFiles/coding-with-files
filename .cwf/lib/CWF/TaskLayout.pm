@@ -20,16 +20,18 @@ package CWF::TaskLayout;
 # [] are stated once, above phase_set_from_dir in .cwf/lib/CWF/WorkflowFiles.pm.
 # This module adds the directory half and inherits that contract unchanged:
 # every function returns a hashref, none throws, and `determined` is the first
-# field a caller reads.
+# field a caller reads. Since Task 285 a task's RECORDED phase set, when
+# well-formed, precedes that per-type set (resolve, below).
 #
 # NOT CWF::TaskPath::detect_format, and the collision is named rather than
 # resolved. detect_format answers "which format is this directory, per its
 # header, for migration and reporting"; this module answers "which phase set
 # does this directory expect, for aggregation". Their rules genuinely differ —
-# detect_format also accepts e-testing-plan.md — and making them agree would
-# change migration's answer to suit aggregation. The existing note at
-# .cwf/lib/CWF/TaskState.pm's phase_set POD recorded the same decision; this
-# block is its new home.
+# each accepts a second v2.1 name beside f-implementation-exec.md, and not the
+# same one (detect_format e-testing-plan.md, resolve a-task-plan.md) — and
+# making them agree would change migration's answer to suit aggregation. The
+# existing note at .cwf/lib/CWF/TaskState.pm's phase_set POD recorded the same
+# decision; this block is its new home.
 #
 
 use strict;
@@ -44,7 +46,13 @@ use CWF::WorkflowFiles::V21 ();
 use CWF::TaskPath ();
 
 our @EXPORT_OK = qw(resolve compare index_of next_phase phases_before
-                    phase_names_union clamp_name);
+                    phase_names_union clamp_name record_candidate plan_file_of);
+
+# The types Task 260 gave b-requirements-plan.md retroactively (see resolve).
+my %B_CARVE_OUT_TYPES = map { $_ => 1 } qw(bugfix chore hotfix);
+
+# The plan file that carries a record, and the format version it implies.
+my %CARRIER_VERSION = ('a-task-plan.md' => '2.1', 'a-plan.md' => '2.0');
 
 # Directories already warned about, keyed by path. Same shape and the same
 # reason as CWF::WorkflowFiles' %_warned_dirs: a whole-tree sweep touches every
@@ -159,9 +167,43 @@ sub resolve {
         return _undeterminable();
     }
 
-    # Same detection CWF::TaskState::phase_set carried, moved rather than
-    # rewritten: v2.1 is the presence of f-implementation-exec.md, which is the
-    # one name the letter reassignment gave to v2.1 alone.
+    # THE RECORD FIRST (Task 285). A task records at creation the phases it was
+    # given; when that record is well-formed it IS the phase set, so a later
+    # change to the type's templates no longer changes what an existing task is
+    # expected to hold. Every consumer comes through here, which is why no
+    # consumer reads the record itself.
+    #
+    # The plan file is picked by DIRECTORY ENTRY (lstat), not by -f: the record
+    # is membership-bearing, so compare()'s "PRESENCE IS lstat" rule binds. A
+    # non-regular a-task-plan.md is still the carrier — its record reads
+    # malformed (the reader opens no-follow) — and never falls through to an
+    # a-plan.md record beside it.
+    my $carrier = plan_file_of($task_dir);
+    if (defined $carrier) {
+        my $rec = CWF::WorkflowFiles::recorded_phase_set("$task_dir/$carrier");
+        if ($rec->{state} eq 'recorded' && _record_well_formed($type, $carrier, $rec)) {
+            return {
+                determined => 1,
+                files      => [ @{ $rec->{names} } ],
+                type       => $type,
+                version    => $CARRIER_VERSION{$carrier},
+            };
+        }
+        if ($rec->{state} eq 'recorded' || $rec->{state} eq 'malformed') {
+            my ($num) = CWF::TaskPath::parse_dirname(File::Basename::basename($task_dir));
+            _carp_once("record:$task_dir",
+                       '[CWF] TaskLayout: '
+                     . (defined $num ? "task $num: " : '')
+                     . "recorded phase set is malformed; using the task type's templates");
+        }
+    }
+
+    # No usable record: the type's templates.
+    #
+    # v2.1 is the presence of f-implementation-exec.md — the one name the letter
+    # reassignment gave to v2.1 alone — OR of a-task-plan.md, which is v2.1-only
+    # and written at creation. Without the second name a v2.1 task that lost f-
+    # resolved v2.0, and its v2.1 files read as off-set rather than f- as missing.
     #
     # `-f` HERE, and compare()'s "PRESENCE IS lstat, NEVER -f" rule below does
     # NOT bind on this line. The rule is about MEMBERSHIP — is this expected file
@@ -174,19 +216,152 @@ sub resolve {
     # Stated because the two lines are thirty apart and the rule below is
     # absolute in its own scope: copy this `-f` into a membership or gate check
     # and it stops being safe.
-    my $version = -f "$task_dir/f-implementation-exec.md" ? '2.1' : '2.0';
+    my $version = (-f "$task_dir/f-implementation-exec.md"
+                || -f "$task_dir/a-task-plan.md") ? '2.1' : '2.0';
 
-    my $set = $version eq '2.1' ? CWF::WorkflowFiles::V21::phase_set($type)
-                                : CWF::WorkflowFiles::V20::phase_set($type);
+    my $set = _type_set($version, $type);
 
     return _undeterminable() unless $set->{determined};
 
+    my @files = @{ $set->{files} };
+
+    # Legacy-directory carve-out (Task 260), for UNRECORDED tasks only — moved
+    # here from CWF::SubtaskGate in Task 285 so every consumer gets one answer.
+    # Task 260 added b-requirements-plan.md to bugfix/chore/hotfix, and the
+    # default set is keyed by type ALONE, so the change was retroactive: a task
+    # created before it was never given the phase and must not be measured or
+    # blocked on it. A recorded task needs no carve-out: its record says what it
+    # was given.
+    #
+    # Narrow deliberately: only a directory holding NO b- entry at all
+    # qualifies. lstat, not -e: -e stats THROUGH a link and cannot see a dangling
+    # one, which would fire the carve-out on exactly the entry compare()
+    # classifies malformed. A b- on disk in any form means the directory does not
+    # predate the change, and compare() goes on classifying it.
+    if ($version eq '2.1' && $B_CARVE_OUT_TYPES{$type}) {
+        my @st = lstat("$task_dir/b-requirements-plan.md");
+        @files = grep { $_ ne 'b-requirements-plan.md' } @files unless @st;
+    }
+
     return {
         determined => 1,
-        files      => $set->{files},
+        files      => \@files,
         type       => $type,
         version    => $version,
     };
+}
+
+# Whether a task could be given a recorded phase set, and what it would be
+# (Task 285). The ONE decision the record-phase-sets migration and
+# CWF::Validate::Workflow's count share, so a task the migration skips is never
+# counted. An UNEXPLAINED candidate stays counted after a plain --write, by
+# design: it is cleared by restoring the lost phase or naming the task.
+#
+# Args: $task_dir, $task_type (optional, as resolve; defaults to cmp's)
+#       base => the enumeration base (default CWF::TaskPath::find_base_dir)
+#       cmp  => a compare() result the caller already holds for $task_dir
+#
+# Returns { state, reason, names, lacks }:
+#   recorded   - the plan file carries a record resolve accepts
+#   malformed  - it carries one resolve rejects; never overwritten
+#   skip       - reason: task-dir-symlink | plan-not-regular | no-task-reference
+#                | undeterminable | not-well-formed
+#   candidate  - names: the resolved set's regular files, in phase order;
+#                lacks: the type's full set for that version minus names;
+#                explained: 1 when nothing it lacks is in its resolved set
+#
+# NEVER THROWS. validate calls it on every task directory, and an advisory line
+# must not become an outage: any failure is skip/undeterminable.
+#
+# The symlink walk covers EVERY component from base down to the task directory,
+# the base itself included: a real subtask under a symlinked parent would
+# otherwise have its plan file written outside the project.
+sub record_candidate {
+    my ($task_dir, $type, %opt) = @_;
+    my $r = eval { _record_candidate($task_dir, $type, %opt) };
+    return $r // _skip('undeterminable');
+}
+
+sub _record_candidate {
+    my ($task_dir, $type, %opt) = @_;
+
+    my $base = $opt{base} // CWF::TaskPath::find_base_dir();
+    return _skip('undeterminable') unless defined $base && defined $task_dir;
+
+    my $rel;
+    if ($task_dir eq $base) {
+        $rel = '';
+    }
+    elsif (index($task_dir, "$base/") == 0) {
+        $rel = substr($task_dir, length($base) + 1);
+    }
+    else {
+        return _skip('undeterminable');
+    }
+
+    my $path = $base;
+    for my $part ('', grep { length } split m{/}, $rel) {
+        $path .= "/$part" if length $part;
+        return _skip('task-dir-symlink') if -l $path;
+    }
+
+    my $cmp = $opt{cmp} // compare($task_dir, $type);
+    return _skip('undeterminable') unless $cmp->{determined};
+    $type //= $cmp->{layout}{type};
+    my $version = $cmp->{layout}{version};
+
+    my $carrier = plan_file_of($task_dir);
+    return _skip('plan-not-regular') unless defined $carrier;
+    my @st = lstat("$task_dir/$carrier");
+    return _skip('plan-not-regular') unless @st && -f _;
+
+    my $rec = CWF::WorkflowFiles::recorded_phase_set("$task_dir/$carrier");
+    if ($rec->{state} eq 'recorded') {
+        return _record_well_formed($type, $carrier, $rec)
+             ? { state => 'recorded', reason => undef, names => $rec->{names}, lacks => [] }
+             : { state => 'malformed', reason => undef, names => undef, lacks => undef };
+    }
+    return { state => 'malformed', reason => undef, names => undef, lacks => undef }
+        if $rec->{state} eq 'malformed';
+    return _skip('no-task-reference') if $rec->{state} eq 'no-section';
+
+    # absent: the candidate is what the directory holds of its resolved set.
+    my %present = map { $_ => 1 } @{ $cmp->{present} };
+    my @names = grep { $present{$_} } @{ $cmp->{layout}{files} };
+
+    my $candidate = { names => \@names, template_version => $rec->{template_version} };
+    return _skip('not-well-formed') unless _record_well_formed($type, $carrier, $candidate);
+
+    my $full = _type_set($version, $type);
+    return _skip('undeterminable') unless $full->{determined};
+    my @lacks = grep { !$present{$_} } @{ $full->{files} };
+
+    # EXPLAINED when every name it lacks was never in its resolved set — i.e.
+    # resolve's Task-260 carve-out took it out. Anything else it lacks is a
+    # MISSING phase, and recording the directory as it is would stop that phase
+    # blocking: the migration writes that only when the user names the task.
+    # Decided here, from the resolved set, and never by name — a feature task
+    # that lost its b- is as unexplained as one that lost its j-.
+    my %in_set = map { $_ => 1 } @{ $cmp->{layout}{files} };
+    return {
+        state     => 'candidate',
+        reason    => undef,
+        names     => \@names,
+        lacks     => \@lacks,
+        explained => (grep { $in_set{$_} } @lacks) ? 0 : 1,
+    };
+}
+
+# The plan file that would carry a task's record: a-task-plan.md if it has any
+# directory entry, else a-plan.md if that does, else undef. By lstat, so a
+# symlinked a-task-plan.md is still the carrier (and reads malformed) rather
+# than letting an a-plan.md beside it answer. Shared by resolve, record_candidate
+# and the record-phase-sets migration, so the order is written once.
+sub plan_file_of {
+    my ($dir) = @_;
+    my ($carrier) = grep { my @st = lstat("$dir/$_"); @st }
+                    sort { $CARRIER_VERSION{$b} cmp $CARRIER_VERSION{$a} } keys %CARRIER_VERSION;
+    return $carrier;
 }
 
 # What the directory actually holds, against what resolve says it should.
@@ -366,9 +541,58 @@ sub _undeterminable {
     return { determined => 0, files => undef, type => undef, version => undef };
 }
 
+sub _skip {
+    my ($reason) = @_;
+    return { state => 'skip', reason => $reason, names => undef, lacks => undef };
+}
+
+# A type's template phase set for a format version: the one version-to-backend
+# choice, for resolve and the record rules alike.
+sub _type_set {
+    my ($version, $type) = @_;
+    return $version eq '2.1' ? CWF::WorkflowFiles::V21::phase_set($type)
+                             : CWF::WorkflowFiles::V20::phase_set($type);
+}
+
+# Whether a record (the reader's answer, or a candidate of the same shape) may
+# stand as a task's phase set. resolve and record_candidate share it, so the
+# migration can never write a record resolve would then reject.
+#
+# Every name must be in the type's CURRENT template set for the carrier's
+# version: a record may narrow what a task is measured against, never widen it
+# with an off-set phase or empty it. In set order (which also rules out a
+# duplicate), naming the carrier itself, and with the carrier's
+# **Template Version** equal to the record's version — the header
+# CWF::TaskPath::detect_format routes by, so a record is never read under one
+# version and routed under another.
+sub _record_well_formed {
+    my ($type, $carrier, $rec) = @_;
+
+    my $version = $CARRIER_VERSION{$carrier};
+    return 0 unless defined $version;
+    return 0 unless defined $rec->{template_version} && $rec->{template_version} eq $version;
+
+    my $names = $rec->{names};
+    return 0 unless ref $names eq 'ARRAY' && @$names;
+    return 0 unless grep { $_ eq $carrier } @$names;
+
+    my $set = _type_set($version, $type);
+    return 0 unless $set->{determined};
+
+    my %rank;
+    @rank{ @{ $set->{files} } } = 0 .. $#{ $set->{files} };
+    my $prev = -1;
+    for my $name (@$names) {
+        return 0 unless defined $rank{$name} && $rank{$name} > $prev;
+        $prev = $rank{$name};
+    }
+    return 1;
+}
+
 # carp, not warn: a bare report from inside a library tells nobody which caller
-# provoked it. The message is a fixed literal and the key carries everything
-# filesystem-derived, so no path, errno or entry name reaches stderr from here.
+# provoked it. The text may carry a parse_dirname-validated task number
+# (digits and dots) and nothing else filesystem-derived; the key carries the
+# rest, so no path, errno, entry name or record text reaches stderr from here.
 sub _carp_once {
     my ($key, $message) = @_;
     carp $message unless $_warned_dirs{$key}++;

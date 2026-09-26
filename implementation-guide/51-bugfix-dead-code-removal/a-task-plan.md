@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/51-dead-code-removal
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Remove 4 confirmed dead functions (~160 lines) from CIG Perl library modules to improve maintainability and reduce confusion.

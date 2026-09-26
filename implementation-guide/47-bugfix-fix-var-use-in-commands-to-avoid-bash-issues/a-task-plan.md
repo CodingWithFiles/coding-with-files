@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/47-fix-var-use-in-commands-to-avoid-bash-issues
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Standardize placeholder syntax to `{placeholder}` style across all 17 CIG command files by replacing `$VARIABLE` and `<placeholder>` patterns to prevent LLM from creating unnecessary bash wrappers that trigger permission prompts.

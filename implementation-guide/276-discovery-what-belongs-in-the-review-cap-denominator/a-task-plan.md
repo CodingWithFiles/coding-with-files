@@ -8,6 +8,7 @@
 - **Branch**: discovery/276-what-belongs-in-the-review-cap-denominator
 - **Baseline Commit**: 8feebd5ab81c0f6986a55a7526bad2c2c67164ac
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 What belongs in the review cap denominator

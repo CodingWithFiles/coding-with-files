@@ -29,6 +29,7 @@ mentions are *references*.
 | Skill         | `.claude/skills/<name>/SKILL.md`              |
 | Helper script | `.cwf/scripts/command-helpers/<name>`         |
 | Top-level CLI | `.cwf/scripts/<name>` (e.g. `cwf-manage`)     |
+| Migration     | `.cwf/scripts/migrations/<name>` — named for what it does, exempt from §2's `cwf-` prefix (e.g. `record-phase-sets`) |
 | Template      | `.cwf/templates/pool/<file>.template`         |
 | Install template | `.cwf/templates/install/<file>` (copied into a project by `cwf-apply-artefacts`) |
 | CwF git hook part | `.cwf/templates/install/githooks/<hook>.d/1N-cwf-<name>` (installed as a copy at `.githooks/<hook>.d/`) |

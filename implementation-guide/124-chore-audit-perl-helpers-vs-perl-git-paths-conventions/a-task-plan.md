@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/124-audit-perl-helpers-vs-perl-git-paths-conventions
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Bring all Perl helpers and hooks under `.cwf/` into compliance with `docs/conventions/perl-git-paths.md`, and add a regression-prevention check so future drift is caught at commit time.

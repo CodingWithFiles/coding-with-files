@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/18-add-workflow-option-to-status-aggregator
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, f-rollout.md, g-maintenance.md, h-retrospective.md
 
 ## Goal
 Add `--workflow` option to status-aggregator.pl that displays individual workflow file statuses, highlights current step, and suggests next action.

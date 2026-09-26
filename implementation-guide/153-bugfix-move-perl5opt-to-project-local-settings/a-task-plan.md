@@ -8,6 +8,7 @@
 - **Branch**: bugfix/153-move-perl5opt-to-project-local-settings
 - **Baseline Commit**: b5b8739e3ea5ae7605417c893b9eb32f23cc5c3d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `PERL5OPT=-CDSLA` a project-scoped setting (in the repo's `.claude/settings.json`) installed automatically by CWF, instead of a per-user instruction to hand-edit the global `~/.claude/settings.json`.

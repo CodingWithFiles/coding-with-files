@@ -8,6 +8,7 @@
 - **Branch**: hotfix/217-anti-fragile-concept-in-robustness-reviewer
 - **Baseline Commit**: 95c5ddfda845e7fbcdb6a9b8ca205a87ade04654
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Name the anti-fragile concept in the robustness reviewer's instructions so it

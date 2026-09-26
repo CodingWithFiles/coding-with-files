@@ -8,6 +8,7 @@
 - **Branch**: bugfix/167-install-manifest-baselines-disagree-with-subtree
 - **Baseline Commit**: 4c084418a05b3a95f6f176a1a30d5913719bbd52
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Sync `.cwf/install-manifest.json` baseline SHAs with the content actually shipped by the `.cwf` subtree so non-interactive `cwf-manage update` runs no longer abort on phantom drift conflicts.

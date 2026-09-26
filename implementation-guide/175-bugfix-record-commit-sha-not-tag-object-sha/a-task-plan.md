@@ -8,6 +8,7 @@
 - **Branch**: bugfix/175-record-commit-sha-not-tag-object-sha
 - **Baseline Commit**: 7e376bc274bfa52a706fd3de7b5b774611345dd1
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Record the resolved ref's **commit** SHA in `.cwf/version`, not the annotated-tag object SHA, so an install/update against a tag records a SHA that matches `git log`.

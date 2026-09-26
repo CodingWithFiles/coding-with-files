@@ -8,6 +8,7 @@
 - **Branch**: feature/274-make-the-exec-skills-own-report-preservation
 - **Baseline Commit**: 6e4fa827de9e62aa5168148163e2591b1030f4c9
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Make the exec skills own report preservation, and give the run-directory

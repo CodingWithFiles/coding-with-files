@@ -8,6 +8,7 @@
 - **Branch**: bugfix/174-review-all-changed-files-not-just-cwf-internal
 - **Baseline Commit**: c8868565322645ba0be4a15a9102f8f3be8764ac
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the exec-phase security review cover **every** file in the task's git diff, removing the CWF-internal/shebang classifier that silently excludes consumer application code.

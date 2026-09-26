@@ -8,6 +8,7 @@
 - **Branch**: bugfix/267-gate-phase-closure-on-all-absent-review-round
 - **Baseline Commit**: 05b5b7af1bd5b9211caf446e36e235fa39999235
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make a review round in which **every launched reviewer is `capture-absent`** consequential

@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/109-add-gotchas-to-cwf-retrospective-skill
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add gotchas to cwf-retrospective skill - single sentence objective

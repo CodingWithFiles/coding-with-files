@@ -8,6 +8,7 @@
 - **Branch**: feature/202-report-whether-parent-branch-is-direct-ancestor
 - **Baseline Commit**: 2933eba88cc0936d612bb0024537e63bde3861d1
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Extend `context-manager hierarchy` to report whether a task's parent branch is

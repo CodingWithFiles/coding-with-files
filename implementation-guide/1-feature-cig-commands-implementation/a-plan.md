@@ -7,6 +7,7 @@
 - **Branch**: feature/CIG-001-cig-commands-implementation
 - **Template Version**: 2.0
 - **Migration**: v1.0 (git:migration-backup-20251213-233514) → v2.0
+- **Phase Set**: a-plan.md, d-implementation.md
 
 ## Goal
 Implement all CIG slash commands (`/cig-init`, `/cig-new-task`, `/cig-status`, etc.) as executable tools for Claude Code integration.

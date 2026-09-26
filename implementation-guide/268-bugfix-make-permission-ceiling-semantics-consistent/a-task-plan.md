@@ -11,6 +11,7 @@
   ceiling semantics consistent across validate, fix-security, the suite and git checkout"*
   (Very High; `BACKLOG.md:5484-5728`)
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the recorded-permissions model self-consistent — one semantic, held the same way by

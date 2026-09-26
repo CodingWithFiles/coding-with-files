@@ -8,6 +8,7 @@
 - **Branch**: chore/198-specify-low-effort-level-for-retrospective-skill
 - **Baseline Commit**: edbb2e081342643ce2f4b9e792ed52da43b55132
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add `effort: low` to the `cwf-retrospective` SKILL.md frontmatter so the retrospective

@@ -8,6 +8,7 @@
 - **Branch**: chore/212-backlog-audit-and-dedup
 - **Baseline Commit**: 124c706c37d103fe612b92acd3d52764d80bf47d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Audit all 91 active BACKLOG items, retiring or resizing those already implemented or

@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/63-fix-template-copier-undef-warnings
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Eliminate undef warnings in template-copier-v2.1 when template variables (`$branch`, `$value`) are unavailable at copy time, and add a sparse-checkout bootstrap sequence to README/INSTALL.md so agents can install CWF from just a git URL.

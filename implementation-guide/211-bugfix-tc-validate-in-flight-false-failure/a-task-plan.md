@@ -8,6 +8,7 @@
 - **Branch**: bugfix/211-tc-validate-in-flight-false-failure
 - **Baseline Commit**: a4f3a65277ec61753d6f5d251bda86f700ec0686
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Stop the TC-VALIDATE subtest in `t/security-review-changeset.t` from falsely

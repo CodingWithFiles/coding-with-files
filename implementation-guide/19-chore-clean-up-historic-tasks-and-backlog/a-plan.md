@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/19-clean-up-historic-tasks-and-backlog
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Document and commit housekeeping changes: BACKLOG.md consolidation and Task 10 status correction.

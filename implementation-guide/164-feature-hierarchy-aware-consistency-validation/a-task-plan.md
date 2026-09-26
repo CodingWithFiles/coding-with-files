@@ -8,6 +8,7 @@
 - **Branch**: feature/164-hierarchy-aware-consistency-validation
 - **Baseline Commit**: 4e3f341214279f85aed04fb42a2b4cba45b8a71d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Make `CWF::Validate::Consistency` aware of the task hierarchy so it stops emitting

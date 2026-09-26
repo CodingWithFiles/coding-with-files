@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/113-build-uncommitted-changes-warning-stop-hook
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Build a Stop event hook shell script that detects uncommitted changes (staged or unstaged) to wf files in `implementation-guide/` and emits a one-line warning as a system reminder.

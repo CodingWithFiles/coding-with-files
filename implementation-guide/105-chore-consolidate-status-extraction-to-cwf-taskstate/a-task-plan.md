@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/105-consolidate-status-extraction-to-cwf-taskstate
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Consolidate 4 independent implementations of section-scoped, code-block-aware markdown field extraction into a single general-purpose function in `CWF::MarkdownParser`, then layer `TaskState` on top for status-specific operations, and fix the hardcoded status list bug in `Validate::Workflow`.

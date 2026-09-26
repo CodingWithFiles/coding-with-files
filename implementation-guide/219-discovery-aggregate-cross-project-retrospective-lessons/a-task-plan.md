@@ -8,6 +8,7 @@
 - **Branch**: discovery/219-aggregate-cross-project-retrospective-lessons
 - **Baseline Commit**: 5a642514e2eabfbeb66848d21793ac7cdc8c3daa
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Mine the lessons-learnt signal across every CwF-using project (plus session

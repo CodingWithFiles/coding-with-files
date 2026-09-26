@@ -8,6 +8,7 @@
 - **Branch**: feature/228-unresolved-decisions-gate-a-task-plan
 - **Baseline Commit**: b8b0723d05abfd11ae4f90bbe223628e7a0f21c5
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Add an "unresolved decisions" gate to the task-plan phase and stop mechanism-named

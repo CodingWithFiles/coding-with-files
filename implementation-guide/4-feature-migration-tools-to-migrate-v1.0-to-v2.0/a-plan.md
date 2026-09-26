@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/4-migration-tools
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, f-rollout.md, g-maintenance.md, h-retrospective.md
 
 ## Goal
 Build migration tools and process to safely migrate existing v1.0 tasks to v2.0 hierarchical structure

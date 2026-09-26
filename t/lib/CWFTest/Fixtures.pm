@@ -25,7 +25,7 @@ use CWF::Common ();
 our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_config
                     create_templates_tree create_fence_fixtures
                     whitespace_class_bases mode_guard permissions_enforced
-                    sealed_disposition
+                    sealed_disposition add_phase_set_record
                     isolate_git write_file read_file file_mode run_cmd repo_root);
 
 # The CwF checkout the tests run from.
@@ -255,6 +255,28 @@ sub create_task_dir {
     }
 
     return $task_dir;
+}
+
+# add_phase_set_record($task_dir, $version, @names)
+#
+# Records @names as the task's phase set in its plan file (a-task-plan.md, else
+# a-plan.md), with `- **Template Version**: $version` beside it — the bytes the
+# record-phase-sets migration writes, through the same writers. The version is
+# an argument so the version-disagreement case is one call; create_task_dir
+# writes no Template Version, and without one every record reads malformed.
+#
+# Returns: the plan file's path
+#
+sub add_phase_set_record {
+    my ($dir, $version, @names) = @_;
+    require CWF::TaskState;
+    my ($plan) = grep { -f } map { "$dir/$_" } qw(a-task-plan.md a-plan.md);
+    die "add_phase_set_record: no plan file in $dir" unless defined $plan;
+    CWF::TaskState::_task_reference_set($plan, 'Template Version',
+        qr/^- \*\*Template Version\*\*:\s*([0-9.]+)\s*$/,
+        qr/^- \*\*Template Version\*\*:/, $version);
+    CWF::TaskState::phase_set_record_set($plan, \@names);
+    return $plan;
 }
 
 # create_task_chain($base_dir, @elements)

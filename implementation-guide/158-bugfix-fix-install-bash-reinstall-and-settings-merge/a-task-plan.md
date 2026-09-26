@@ -8,6 +8,7 @@
 - **Branch**: bugfix/158-fix-install-bash-reinstall-and-settings-merge
 - **Baseline Commit**: 920c96421a1ec0989641c3d05be7aab088e0d7bb
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix two `scripts/install.bash` defects that break a copy→subtree reinstall and

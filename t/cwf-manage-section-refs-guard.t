@@ -206,4 +206,43 @@ subtest 'TC-5: an unparseable manifest is not permission to execute' => sub {
     like($out, qr/SECTION_REFS SKIPPED/, 'the skip is stated');
 };
 
+#==============================================================================
+# TC-30b (Task 285): the FR15 line, verbatim, and not a violation. Hosted here
+# because this is the file with a temp-repo `cwf-manage validate` harness.
+#==============================================================================
+subtest 'TC-30b: validate reports tasks with no recorded phase set' => sub {
+    my ($root) = fixture(undef);
+    _write("$root/.cwf/security/script-hashes.json", manifest_with(sha_of("$root/$READER")));
+    my @chore = qw(a-task-plan.md b-requirements-plan.md d-implementation-plan.md
+                   e-testing-plan.md f-implementation-exec.md g-testing-exec.md
+                   j-retrospective.md);
+    for my $n (1, 2) {
+        for my $f (@chore) {
+            _write("$root/implementation-guide/$n-chore-t$n/$f",
+                   "# x\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
+                 . "## Status\n**Status**: Finished\n");
+        }
+    }
+    system('git', '-C', $root, 'add', '-A') == 0 or die 'git add failed';
+
+    my ($out, $status) = run_validate($root);
+    my $line = '[CWF] validate: WORKFLOW - 2 task(s) have no recorded phase set '
+             . '(reported, not a violation); run .cwf/scripts/migrations/record-phase-sets '
+             . "if you wish to backfill each task's recorded phase set";
+    my @hits = grep { $_ eq $line } split /\n/, $out;
+    is(scalar @hits, 1, 'the owner\'s line, verbatim, once');
+
+    for my $n (1, 2) {
+        my $p = "$root/implementation-guide/$n-chore-t$n/a-task-plan.md";
+        _write($p, "# x\n\n## Task Reference\n- **Template Version**: 2.1\n"
+                 . '- **Phase Set**: ' . join(', ', @chore) . "\n\n"
+                 . "## Status\n**Status**: Finished\n");
+    }
+    my ($out2, $status2) = run_validate($root);
+    unlike($out2, qr/no recorded phase set/, 'all recorded: no line');
+    is($status2, $status, 'the exit status does not depend on it (not a violation)');
+    is(($out2 =~ /validate: OK/ ? 1 : 0), ($out =~ /validate: OK/ ? 1 : 0),
+       'nor does the OK verdict');
+};
+
 done_testing();

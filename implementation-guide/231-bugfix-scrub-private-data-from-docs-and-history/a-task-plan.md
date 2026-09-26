@@ -8,6 +8,7 @@
 - **Branch**: bugfix/231-scrub-private-data-from-docs-and-history
 - **Baseline Commit**: 7f24cfa69c236290f6c8545f0538c871a84be12d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Remove private data from the CWF repository — both the working tree and git

@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/92-fix-commercial-license-gpl-to-agpl
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Correct COMMERCIAL-LICENSE.md to reference AGPL-3.0 throughout, replacing the incorrect GPL-2.0 references that were carried over from the predecessor project (CIG), which was briefly released under GPL-2.0; CWF has never been released under GPL-2.0.

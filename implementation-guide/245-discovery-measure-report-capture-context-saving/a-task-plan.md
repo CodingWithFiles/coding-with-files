@@ -8,6 +8,7 @@
 - **Branch**: discovery/245-measure-report-capture-context-saving
 - **Baseline Commit**: 9ae7a3e01d235f146246095a7c34f39c82a97e8a
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Settle whether Task 243's reviewer report-capture path actually saves parent context, and

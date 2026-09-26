@@ -8,6 +8,7 @@
 - **Branch**: feature/241-multi-check-pretooluse-hook-plugin-architecture
 - **Baseline Commit**: 59158e5dfa54999c557096369733a57658aefff4
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Generalise `pretooluse-bash-tool-check` from a single-purpose Bash-command denylist into

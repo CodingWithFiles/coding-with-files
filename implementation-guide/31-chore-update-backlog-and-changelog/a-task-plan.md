@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/31-update-backlog-and-changelog
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Document BACKLOG cleanup work by removing already-complete tasks and adding them to CHANGELOG with proper verification notes.

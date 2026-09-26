@@ -8,6 +8,7 @@
 - **Branch**: {{branchName}}
 - **Baseline Commit**: {{baselineCommit}}
 - **Template Version**: 2.1
+- **Phase Set**: {{phaseSet}}
 
 ## Goal
 {{description}}

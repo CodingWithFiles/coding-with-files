@@ -8,6 +8,7 @@
 - **Branch**: bugfix/275.1-close-the-disposition-binding-and-halt-fail-open
 - **Baseline Commit**: 867a6d0dee553b1a6dcbf0069eb1518d1c55795d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Close the two fail-opens Task 275's own review round found in the over-cap disposition

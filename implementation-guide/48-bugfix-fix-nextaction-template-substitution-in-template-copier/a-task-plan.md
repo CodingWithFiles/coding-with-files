@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/48-fix-nextaction-template-substitution-in-template-copier
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix template-copier-v2.1 to derive command names from template symlink filenames instead of using hardcoded %PHASE_COMMANDS mapping, establishing directory structure as single source of truth for workflow routing.

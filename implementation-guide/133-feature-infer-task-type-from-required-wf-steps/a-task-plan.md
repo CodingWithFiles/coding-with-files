@@ -8,6 +8,7 @@
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
 - **Baseline Commit**: 4f474945dbc7b6bf92ea40d56b4b4244212db011
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 When `<type>` is omitted from `/cwf-new-task` or `/cwf-new-subtask`, infer which wf steps the task needs from its description, then pick the supported task type whose canonical step set most closely matches.

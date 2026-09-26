@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/88-refactor-workflow-docs-for-efficiency
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Eliminate duplicated content and off-piste file-edit instructions from CWF workflow docs, replacing them with canonical references (progressive disclosure), to reduce token consumption and enforce skill-based methodology.

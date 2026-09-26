@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/104-build-stale-status-detector-stop-hook
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Build a Stop event hook shell script that detects wf files modified during the session whose `**Status**:` field is still "Backlog", and emits a one-line warning per stale file as a system reminder.

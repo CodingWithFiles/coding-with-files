@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/127-upgrade-installs-cwf-init-artefacts
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Make `cwf-manage update` re-apply every artefact `/cwf-init` and `install.bash` produce outside `.cwf/` and `.cwf-skills/`, prompting for resolution (Debian dpkg-style) when an existing artefact has diverged from what the previous CWF version shipped.

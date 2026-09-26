@@ -8,6 +8,7 @@
 - **Branch**: chore/186-reviewer-agents-prefer-tools-over-bash
 - **Baseline Commit**: 6659c1cca72ef033d92546fcd9d42a0f4d817dd9
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the five CWF review/security subagents genuinely prefer specialised

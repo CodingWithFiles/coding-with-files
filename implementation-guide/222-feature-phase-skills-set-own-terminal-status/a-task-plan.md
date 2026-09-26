@@ -8,6 +8,7 @@
 - **Branch**: feature/222-phase-skills-set-own-terminal-status
 - **Baseline Commit**: 0999aa18f7263d78f3069c910143b6e6668b5d3c
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Stop non-terminal and non-canonical `Status` values leaking onto committed CWF

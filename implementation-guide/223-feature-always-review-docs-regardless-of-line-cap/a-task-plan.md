@@ -8,6 +8,7 @@
 - **Branch**: feature/223-always-review-docs-regardless-of-line-cap
 - **Baseline Commit**: 3f7bbed50b55d4c05431210fe9804f85d19446e2
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Guarantee the exec-phase changeset review always assesses the task's docs —

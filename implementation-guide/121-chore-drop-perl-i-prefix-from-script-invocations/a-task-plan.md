@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/121-drop-perl-i-prefix-from-script-invocations
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Eliminate `perl -I.cwf/lib <script>` from active CWF source, skills, docs, and tests, relying on Unix-idiomatic shebang semantics (`#!/usr/bin/perl -CDSL` + `FindBin`/`use lib`) for every post-install invocation. The single bootstrap exception — `/cwf-init` step 1a, where exec bits may be missing on a freshly-copied `.cwf/` — uses idiomatic `chmod u+x` then direct invocation, not `perl -I`.

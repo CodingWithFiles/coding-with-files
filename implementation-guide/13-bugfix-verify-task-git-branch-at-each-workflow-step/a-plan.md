@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/13-verify-task-git-branch-at-each-workflow-step
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Ensure each CIG workflow step command verifies the user is on the correct git branch for the task before proceeding with workflow operations.

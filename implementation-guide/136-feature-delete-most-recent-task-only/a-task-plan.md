@@ -8,6 +8,7 @@
 - **Branch**: feature/136-delete-most-recent-task-only
 - **Baseline Commit**: 599d54590440ac46da7385a47f3956fb328b0eed
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Provide a safe, single-shot way to undo a freshly-created task — reversing `/cwf-new-task` — restricted to the most-recent task so no renumbering, gap-filling, or task re-stacking is ever required.

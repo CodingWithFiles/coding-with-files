@@ -8,6 +8,7 @@
 - **Branch**: bugfix/184-changelog-header-brand-name
 - **Baseline Commit**: faf92479fac564f241ce10afb8ec00c986ad37f1
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Replace the stale "Code Implementation Guide (CIG)" name in the `CHANGELOG.md` intro header with the current "Coding with Files (CwF)" name — both in this repo and, on upgrade, for existing CwF installs — and align changelog tooling so the canonical brand is asserted, not silently re-introduced.

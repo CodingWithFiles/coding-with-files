@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/44-refactor-template-generation-system
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Enhance CIG templates to leverage Task 32's inference system, improve task-type visibility, fix broken cross-references, and add git workflow automation (checkpoint commits, auto-branch creation, squash-on-retrospective)

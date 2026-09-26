@@ -13,8 +13,10 @@ use Exporter 'import';
 use Carp qw(carp croak);
 use File::Basename;
 use JSON::PP;
-use CWF::Common qw(find_git_root);
-use CWF::MarkdownParser qw(find_field_line);
+use CWF::Common qw(find_git_root read_regular);
+use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
+                           headings section_bounds);
+use Encode qw(decode FB_CROAK LEAVE_SRC);
 
 # THE `## Task Reference` section heading, for every reader of its fields
 # (Task 275.3). Case-insensitive, and anchored at both ends: three readers
@@ -22,13 +24,31 @@ use CWF::MarkdownParser qw(find_field_line);
 # about the same heading. Referenced fully qualified, as the module's house style.
 our $TASK_REFERENCE_RE = qr/^## Task Reference\s*$/aai;
 
+# The **Template Version** field, named once for template_version and
+# recorded_phase_set, which must agree on which version a plan file declares.
+our $TEMPLATE_VERSION_RE = qr/^- \*\*Template Version\*\*:\s*([0-9.]+)/a;
+
+# The task's recorded phase set (Task 285): the names creation copied, in phase
+# order. Strict and loose forms, as the other Task Reference keys have: a loose
+# hit the strict form rejects is MALFORMED, never absent, so a damaged line can
+# neither be read as "no record" nor be written a second time beside itself.
+# Both are shared with CWF::TaskState::phase_set_record_set, the one writer after
+# creation, so "absent to the reader" means "nothing for the writer to replace".
+our $PHASE_SET_KEY_RE   = qr/^- \*\*Phase Set\*\*:\s*([a-j]-[a-z-]+\.md(?:,\s*[a-j]-[a-z-]+\.md)*)\s*\z/aa;
+our $PHASE_SET_LOOSE_RE = qr/^- \*\*Phase Set\*\*:/aai;
+
+# A plan file is a few KiB; the bound is what keeps a planted multi-GiB file from
+# being slurped by every status call that resolves its directory.
+my $PHASE_SET_READ_MAX = 1_048_576;
+
 # phase_set_from_dir is deliberately NOT exported. Every caller is fully
 # qualified, and the house pattern for this module is `use CWF::WorkflowFiles ()`
 # — "imports nothing, deliberately". An export with no importer is surface for
 # nobody.
 our @EXPORT_OK = qw(list get_template_version template_version status_to_percent load_config workflow_file_mappings
                     template_phase_entries phase_entry_name phase_stem_of phase_letter_of
-                    duplicate_phase_letters config_file_present);
+                    duplicate_phase_letters config_file_present
+                    task_reference_locate recorded_phase_set);
 
 # Workflow file mappings for v1.0 and v2.0 formats
 our @WORKFLOW_MAPPINGS = (
@@ -511,8 +531,134 @@ sub get_template_version {
 sub template_version {
     my ($file_path) = @_;
     my (undef, $v) = find_field_line($file_path, $TASK_REFERENCE_RE,
-                                     qr/^- \*\*Template Version\*\*:\s*([0-9.]+)/);
+                                     $TEMPLATE_VERSION_RE);
     return $v;
+}
+
+# THE Task Reference locator, for the three writers and the readers in
+# CWF::TaskState and for recorded_phase_set below. Moved here from TaskState in
+# Task 285 so the reader could use it without CWF::TaskLayout (its caller) using
+# TaskState, which already uses TaskLayout. One fence map and one extent
+# (section_bounds, so the same-or-higher-level rule) answer every question they
+# ask of the section:
+#
+#   in_idx, out_idx  first unfenced $loose_re hit inside / outside the section
+#   insert           index for a first-time insert: past the section's last
+#                    `- **` line, else past its heading; undef with no section
+#   cut              undef, or '<cut-short Task Reference>' (Task 275.3, b- FR5)
+#
+# cut is the state in which the keys are still in the file but the section no
+# longer reaches them, so "absent" would be a lie that writes a second key:
+#   1. a hit lies after the extent's end and before the next `##` (level 2)
+#      heading or EOF — a `# x` inserted inside the section ended it early;
+#   2. the file ends inside a fence that opened inside the section;
+#   2'. no section is found, the file ends inside a fence, and a line at or
+#      after the opener matches the section heading — the fence masks it.
+# Gated on fence_map's $unclosed and $open_idx, never on a run of 1s to EOF:
+# closers count as inside, so a closed fence on the last line forms that run too.
+#
+# Every other markdown scanner in reach is fence-aware. A scanner that is not
+# reads documentation as data — and CwF wf files routinely quote the very
+# contracts they implement.
+sub task_reference_locate {
+    my ($lines, $loose_re) = @_;
+
+    my $CUT = '<cut-short Task Reference>';
+    my ($fence, $unclosed, $open_idx) = fence_map($lines);
+    my ($start, $end) = section_bounds($lines, $TASK_REFERENCE_RE, $fence);
+    my %loc = (in_idx => undef, out_idx => undef, insert => undef, cut => undef);
+
+    unless (defined $start) {
+        if ($unclosed) {
+            for my $i ($open_idx .. $#$lines) {
+                chomp(my $t = $lines->[$i]);
+                if ($t =~ $TASK_REFERENCE_RE) { $loc{cut} = $CUT; last }
+            }
+        }
+    }
+    else {
+        $loc{insert} = $start + 1;
+        for my $i ($start + 1 .. $end) {
+            next if $fence->[$i];
+            $loc{insert} = $i + 1 if $lines->[$i] =~ /^- \*\*/;
+        }
+
+        $loc{cut} = $CUT if $unclosed && $open_idx <= $end;
+
+        unless (defined $loc{cut}) {
+            my ($next2) = grep { $_->{level} == 2 } @{ headings($lines, $fence, from => $end + 1) };
+            my $stop = defined $next2 ? $next2->{idx} - 1 : $#$lines;
+            for my $i ($end + 1 .. $stop) {
+                next if $fence->[$i];
+                chomp(my $t = $lines->[$i]);
+                if ($t =~ $loose_re) { $loc{cut} = $CUT; last }
+            }
+        }
+    }
+
+    for my $i (0 .. $#$lines) {
+        next if $fence->[$i];
+        chomp(my $t = $lines->[$i]);
+        next unless $t =~ $loose_re;
+        if (defined $start && $i > $start && $i <= $end) { $loc{in_idx}  //= $i }
+        else                                             { $loc{out_idx} //= $i }
+    }
+
+    return \%loc;
+}
+
+# The phase set recorded in a plan file's `## Task Reference` (Task 285).
+#
+# Args: $plan_path - a-task-plan.md (v2.1) or a-plan.md (v2.0)
+# Returns: { state => 'recorded' | 'absent' | 'no-section' | 'malformed',
+#            names => [ ... ] | undef, template_version => $v | undef }
+#
+# NEVER THROWS, and never answers `recorded` for a file it could not read: the
+# caller is CWF::TaskLayout::resolve, which every status, gate and review path
+# goes through, and a record decides which phases block. So:
+#   - one no-follow, non-blocking open with fstat on the handle (read_regular):
+#     a symlinked plan file's target is never read, and a FIFO cannot hang it;
+#   - absent file -> absent; anything else unreadable -> malformed;
+#   - a cut-short section, a loose hit the strict form rejects, or two lines ->
+#     malformed; no section at all -> no-section (read, but nothing to write
+#     into), which resolve treats as absent.
+# An out-of-section hit is ignored, as baseline_get and template_version ignore
+# theirs: the record is the in-section line.
+sub recorded_phase_set {
+    my ($plan_path) = @_;
+
+    my %none = (names => undef, template_version => undef);
+
+    my ($octets, $why) = read_regular($plan_path, max => $PHASE_SET_READ_MAX);
+    return { state => 'absent', %none } if !defined $octets && $why eq 'absent';
+    return { state => 'malformed', %none } unless defined $octets;
+
+    my $text = eval { decode('UTF-8', $octets, FB_CROAK | LEAVE_SRC) };
+    return { state => 'malformed', %none } unless defined $text;
+
+    my @lines = split /^/, $text;
+    my $loc = eval { task_reference_locate(\@lines, $PHASE_SET_LOOSE_RE) };
+    return { state => 'malformed', %none } unless $loc && !defined $loc->{cut};
+    return { state => 'no-section', %none } unless defined $loc->{insert};
+
+    my (undef, $version) = find_field_line_lines(\@lines, $TASK_REFERENCE_RE,
+                                                 $TEMPLATE_VERSION_RE);
+    my %out = (names => undef, template_version => $version);
+
+    return { state => 'absent', %out } unless defined $loc->{in_idx};
+
+    # A second in-section line: first-wins and last-wins readers would disagree,
+    # so neither is the record.
+    my ($fence) = fence_map(\@lines);
+    my ($start, $end) = section_bounds(\@lines, $TASK_REFERENCE_RE, $fence);
+    my $hits = grep { !$fence->[$_] && $lines[$_] =~ $PHASE_SET_LOOSE_RE }
+               ($start + 1 .. $end);
+    return { state => 'malformed', %out } if $hits > 1;
+
+    chomp(my $line = $lines[ $loc->{in_idx} ]);
+    return { state => 'malformed', %out } unless $line =~ $PHASE_SET_KEY_RE;
+
+    return { state => 'recorded', %out, names => [ split /,\s*/a, $1 ] };
 }
 
 # Convert status to percentage

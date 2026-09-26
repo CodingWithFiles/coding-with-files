@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/114-add-retrospective-version-bump-and-tag-settings-w
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Make retrospective version-bump and tag steps deterministic and configurable per project, so external CwF users can opt in or out of each, while encoding CwF's own policy (bump yes, tag no) in project settings.

@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/61-cwf-install-script
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Create a zero-interaction install script (`install.bash`) that agents and humans can use to install, update, and manage CWF in their repos via `curl | bash`, with env-var-based configuration.

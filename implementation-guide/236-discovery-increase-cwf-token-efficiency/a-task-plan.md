@@ -8,6 +8,7 @@
 - **Branch**: discovery/236-increase-cwf-token-efficiency
 - **Baseline Commit**: 5aa12e93f2a4d2ce6fbd138615e52cee669ba1f8
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Increase CwF token efficiency.

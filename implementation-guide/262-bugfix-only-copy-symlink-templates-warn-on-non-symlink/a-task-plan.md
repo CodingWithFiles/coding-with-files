@@ -8,6 +8,7 @@
 - **Branch**: bugfix/262-only-copy-symlink-templates-warn-on-non-symlink
 - **Baseline Commit**: 07f4d48c812cec9381250845879b851d63b148e1
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make task creation refuse to treat a non-symlink entry in `.cwf/templates/<type>/` as a

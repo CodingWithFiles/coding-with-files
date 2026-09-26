@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/58-add-cancelled-status-to-workflow-system
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add "Cancelled" as a terminal status value for tasks that are abandoned or superseded, so tasks like Task 11 (made moot by Task 57) can be properly marked rather than left in limbo.

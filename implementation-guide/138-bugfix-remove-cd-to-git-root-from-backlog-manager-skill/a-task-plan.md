@@ -8,6 +8,7 @@
 - **Branch**: bugfix/138-remove-cd-to-git-root-from-backlog-manager-skill
 - **Baseline Commit**: 7500aefb5dac24b40ef9f01da3307afcfe12757e
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Remove the `cd "$(git rev-parse --show-toplevel)" && ` prefix from every example and instruction in `.claude/skills/cwf-backlog-manager/SKILL.md` because relative addressing (`.cwf/scripts/command-helpers/backlog-manager`) already enforces "run from git root" via kernel path resolution, making the cd dead weight and the cited threat model moot.

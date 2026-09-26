@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/40-complete-helper-script-migration-to-trampoline-architecture
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Complete the migration of all remaining CIG helper scripts to the trampoline/module architecture established in Task 39, consolidating permission patterns from 7+ to 3 semantic trampolines (context-manager, workflow-manager, task-workflow) for consistent, extensible helper script management.

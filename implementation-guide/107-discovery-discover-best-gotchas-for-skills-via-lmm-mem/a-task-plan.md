@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/107-discover-best-gotchas-for-skills-via-lmm-mem
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Query LMM conversation memory to identify the most common and impactful failure modes per CWF skill, then produce ranked backlog items for adding gotchas sections to skill definitions.

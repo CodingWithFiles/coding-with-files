@@ -8,6 +8,7 @@
 - **Branch**: feature/143-adopt-claude-agents-format-with-shared-rules
 - **Baseline Commit**: 2b0d524856700d83870355905e45f8552c4775d0
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Move CWF's plan-review, exec-review, and security-review subagents from inline-prompt-with-`subagent_type="Explore"` invocations to first-class `.claude/agents/{name}.md` definitions, with a single shared-rules surface that codifies the tool-use guardrails (e.g. "no `find … -exec grep …`; use Grep/ripgrep") so each new rule is added once and inherited by every agent.

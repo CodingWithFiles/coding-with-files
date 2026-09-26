@@ -8,6 +8,7 @@
 - **Branch**: bugfix/242-simplicity-reviewer-questions-the-premise
 - **Baseline Commit**: 2fd5c166cb0adc5bcda599b2c9254fce8eb230b5
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `cwf-plan-reviewer-improvements` answer the half of its mandate it currently never

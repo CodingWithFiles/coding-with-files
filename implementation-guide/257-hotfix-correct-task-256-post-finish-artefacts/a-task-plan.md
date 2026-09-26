@@ -8,6 +8,7 @@
 - **Branch**: hotfix/257-correct-task-256-post-finish-artefacts
 - **Baseline Commit**: 4655d42749ff52940bcd8bb6ae8ca4c65798f345
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Correct Task 256 post-finish artefacts.

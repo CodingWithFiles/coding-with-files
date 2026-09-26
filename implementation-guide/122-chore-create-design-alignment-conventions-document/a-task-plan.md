@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/122-create-design-alignment-conventions-document
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add `docs/conventions/design-alignment.md` documenting the audit, naming, reference-update, deprecation, and cross-doc-reference conventions that keep CWF skill/command/script names consistent across the codebase.

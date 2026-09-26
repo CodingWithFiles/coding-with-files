@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/123-add-security-review-subagent-to-plan-exec-skills
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Bake a security-review subagent into both the plan-review map/reduce (currently improvements/misalignment/robustness) and the implementation-exec / testing-exec phases, so security concerns get flagged at design time *and* against the actual code, not as a post-hoc afterthought.

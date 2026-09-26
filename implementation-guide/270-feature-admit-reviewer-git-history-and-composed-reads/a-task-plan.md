@@ -8,6 +8,7 @@
 - **Branch**: feature/270-admit-reviewer-git-history-and-composed-reads
 - **Baseline Commit**: 513614be5d9f3499601c34fbd8d1a5e476ad61fd
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Close the two measured gaps between what CwF's own instructions tell a bounded

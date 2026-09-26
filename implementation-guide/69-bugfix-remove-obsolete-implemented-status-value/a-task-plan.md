@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/69-remove-obsolete-implemented-status-value
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Remove the `Implemented` status value, which became obsolete when v2.1 split implementation and testing into separate workflow files (`f-implementation-exec.md` and `g-testing-exec.md`), making the intermediate "code done, not yet tested" state meaningless.

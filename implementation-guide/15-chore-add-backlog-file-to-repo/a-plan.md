@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/15-add-backlog-file-to-repo
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Add BACKLOG.md file from stash to repository to track future work items and ideas.

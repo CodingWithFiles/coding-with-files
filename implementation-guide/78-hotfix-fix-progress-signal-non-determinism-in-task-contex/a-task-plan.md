@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/78-fix-progress-signal-non-determinism-in-task-contex
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Filter zero-score candidates from the progress signal in `CWF::TaskContextInheritance`

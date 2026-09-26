@@ -8,6 +8,7 @@
 - **Branch**: discovery/177-assess-harness-worktree-tools-vs-cwf-code
 - **Baseline Commit**: 60300d3ba77e805119b7a89795b1194a449b07a5
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Verify the harness worktree-tool semantics that the "Adopt guarded

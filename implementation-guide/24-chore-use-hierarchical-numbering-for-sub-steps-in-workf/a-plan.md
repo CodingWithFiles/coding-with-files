@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/24-use-hierarchical-numbering-for-sub-steps-in-workf
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Eliminate numbering ambiguity in CIG workflow command files by: (1) converting sub-step numbering from restarting-at-1 pattern to hierarchical notation (e.g., 9.1, 9.2, 9.3), and (2) standardizing main step format from markdown headers to numbered lists across all files.

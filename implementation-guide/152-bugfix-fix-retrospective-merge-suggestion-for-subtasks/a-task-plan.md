@@ -8,6 +8,7 @@
 - **Branch**: bugfix/152-fix-retrospective-merge-suggestion-for-subtasks
 - **Baseline Commit**: f1a2a84a905e80d3ea1ffff4975daa81168a09c9
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the `/cwf-retrospective` Step 12 merge suggestion target the correct parent (parent task branch for subtasks, trunk for top-level tasks) and apply the `sleep 1 && git` prefix to the suggested command so users can paste it directly into Claude Code's Bash tool.
