@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/79-update-branding-and-documentation-for-skills-architectur
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Remove all stale "commands" terminology from user-facing documentation and replace

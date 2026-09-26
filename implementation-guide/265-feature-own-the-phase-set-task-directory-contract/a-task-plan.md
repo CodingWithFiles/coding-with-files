@@ -8,6 +8,7 @@
 - **Branch**: feature/265-own-the-phase-set-task-directory-contract
 - **Baseline Commit**: 01a7eaf826a7715fab017dadf606f15f252055db
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Own the phase-set/task-directory contract in one module with a step iterator, and carry

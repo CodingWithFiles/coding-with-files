@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/97-research-claude-code-best-practices-for-cwf-qual
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Analyse Claude Code best practices documentation and identify actionable improvements for CWF's quality, context management, and agent process adherence.

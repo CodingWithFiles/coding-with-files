@@ -8,6 +8,7 @@
 - **Branch**: bugfix/195-cwf-init-dead-userpromptsubmit-hook-matcher
 - **Baseline Commit**: 3a2c7766ebc4c6954f8e28b3011fa4d00b72df95
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `/cwf-init` register the rules-inject re-injection hook as a working top-level

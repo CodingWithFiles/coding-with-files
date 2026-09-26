@@ -8,6 +8,7 @@
 - **Branch**: chore/197-reconcile-or-retire-stale-cwfutils-spec-docs
 - **Baseline Commit**: 38599830c5990310c0e101820b445b457b70056d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Stop the four inert `.cwf/utils/*.md` docs from shipping a pre-Task-189 design to end users, by retiring or reconciling them against the current source of truth (`CWF-PROJECT-SPEC.md` and the live skills/helpers).

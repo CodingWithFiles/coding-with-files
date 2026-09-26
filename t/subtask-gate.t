@@ -177,8 +177,9 @@ subtest 'TC-9: each non-terminal status blocks' => sub {
 };
 
 subtest 'TC-10: an unparseable status blocks (regression: fail-open)' => sub {
-    # _get_all_statuses discards Unknown before aggregating, so state_done
-    # returns 100 here. Without an explicit check the gate would fail open.
+    # Until Task 285 _get_all_statuses discarded Unknown before aggregating, so
+    # state_done returned 100 here; it now counts the phase as 0% (FR10). The
+    # gate's own check does not depend on that: it names the phase as Unknown.
     my ($root, $base) = new_base();
     my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
 
@@ -193,11 +194,11 @@ subtest 'TC-10: an unparseable status blocks (regression: fail-open)' => sub {
 };
 
 subtest 'TC-11: a partial file set blocks (regression: the D2 bug)' => sub {
-    # _get_all_statuses skips absent files, so a child holding only Finished
-    # files aggregates to 100% however few of them there are, and no Unknown
-    # ever fires — nothing was there to parse. f-implementation-exec.md must be
-    # present or the task reads as v2.0, whose filenames all differ; see TC-11b.
-    # This test fails against a state_done == 100 -only implementation.
+    # Until Task 285 _get_all_statuses skipped absent files, so a child holding
+    # only Finished files aggregated to 100% however few of them there were. It
+    # now counts each absent phase as 0%, so the score and the gate agree; the
+    # gate still names the phases, which the score cannot. No b- file, so the
+    # Task-260 carve-out leaves it out of this unrecorded chore's set.
     my ($root, $base) = new_base();
     my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
     my $child  = mk_task($parent, '1.1', 'chore', 'child', {
@@ -205,7 +206,7 @@ subtest 'TC-11: a partial file set blocks (regression: the D2 bug)' => sub {
         'f-implementation-exec.md' => 'Finished',
     });
 
-    is(state_done($child), 100, 'state_done alone reports the partial child complete');
+    is(state_done($child), 25, 'state_done counts the absent phases, agreeing with the gate');
 
     my @blocked = nonterminal_children('1', $base);
     is(scalar @blocked, 1, 'yet the gate blocks it');
@@ -291,23 +292,24 @@ subtest 'TC-27b: a DANGLING b- symlink is on disk, so the carve-out does not fir
               'named as the malformed phase it is');
 };
 
-subtest 'TC-11b: a child stripped of its v2.1 marker blocks as a v2.0 task' => sub {
-    # Deleting f-implementation-exec.md flips _get_all_statuses to the v2.0 file
-    # names (a-plan.md, ...), none of which exist, so state_done reports 0. The
-    # gate blocks it too, naming the v2.0 set. Blocked either way — recorded so
-    # the two detection paths are not confused for one another.
+subtest 'TC-11b: a child without f-implementation-exec.md still blocks as v2.1' => sub {
+    # Until Task 285 deleting f-implementation-exec.md flipped the task to the
+    # v2.0 file names, none of which existed. a-task-plan.md is v2.1-only, so it
+    # now keeps the directory v2.1 (FR7): the v2.1 chore set, minus the Task-260
+    # carve-out's b- (unrecorded, no b- entry), with f- among the missing.
     my ($root, $base) = new_base();
     my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
     my $child  = mk_task($parent, '1.1', 'chore', 'child',
                          { 'a-task-plan.md' => 'Finished' });
 
-    is(state_done($child), 0, 'state_done sees no v2.0 files at all');
+    is(state_done($child), 25, 'state_done counts the five missing phases as 0%');
 
     my @blocked = nonterminal_children('1', $base);
     is(scalar @blocked, 1, 'the gate blocks it');
     is_deeply([sort map { $_->[0] } @{ $blocked[0]{blocking_phases} }],
-              [qw(a-plan.md d-implementation.md e-testing.md h-retrospective.md)],
-              'and names the v2.0 file set it was measured against');
+              [qw(d-implementation-plan.md e-testing-plan.md f-implementation-exec.md
+                  g-testing-exec.md j-retrospective.md)],
+              'and names the v2.1 phases it lacks, f- included');
 };
 
 subtest 'TC-12: only the non-terminal sibling is reported' => sub {
@@ -319,6 +321,29 @@ subtest 'TC-12: only the non-terminal sibling is reported' => sub {
     my @blocked = nonterminal_children('1', $base);
     is(scalar @blocked, 1, 'one child blocks');
     is($blocked[0]{num}, '1.2', 'and it is the open one');
+};
+
+# Task 285: a RECORDED phase set gets no carve-out. The record says the child
+# was given b-, so its absence is a gap, not a legacy shape (e- TC-22).
+subtest 'TC-22 (Task 285): a recorded child including b-, b- deleted, blocks' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+
+    my %files = %{ all_at('chore', 'Finished') };
+    delete $files{'b-requirements-plan.md'};
+    my $child = mk_task($parent, '1.1', 'chore', 'child', \%files);
+    open my $fh, '>', "$child/a-task-plan.md" or die $!;
+    print {$fh} "# child\n\n## Task Reference\n- **Template Version**: 2.1\n"
+              . "- **Phase Set**: " . join(', ', @{ $FILES{chore} }) . "\n\n"
+              . "## Status\n**Status**: Finished\n"
+        or die $!;
+    close $fh or die $!;
+
+    my @blocked = nonterminal_children('1', $base);
+    is(scalar @blocked, 1, 'the gate fires');
+    is_deeply($blocked[0]{blocking_phases}, [['b-requirements-plan.md', 'missing']],
+              'naming the recorded b- as missing');
+    is(state_done($child), 25, 'and the score agrees');
 };
 
 #==============================================================================

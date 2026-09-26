@@ -8,6 +8,7 @@
 - **Branch**: feature/159-fix-outstanding-cwf-manage-issues
 - **Baseline Commit**: 206a666517d655c065ef4394aed0ab5198315333
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Resolve the four outstanding `cwf-manage` backlog items in one pass over the script: fix the `cwf_version`/`cwf_ref` semver-resolution bug, add a `fix-security --dry-run` preview, converge the copy update method onto `install.bash`, and replace backtick `git` calls with `IPC::Open3`.

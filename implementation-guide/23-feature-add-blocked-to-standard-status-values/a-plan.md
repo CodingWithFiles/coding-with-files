@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/23-add-blocked-to-standard-status-values
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, f-rollout.md, g-maintenance.md, h-retrospective.md
 
 ## Goal
 Add "Blocked" as a standard status value to the CIG workflow system to better represent tasks stopped due to dependencies or external blockers.

@@ -17,7 +17,7 @@ use Exporter 'import';
 use CWF::TaskState qw(status_get status_is_valid);
 use CWF::TaskLayout ();
 
-our @EXPORT_OK = qw(validate off_set_files);
+our @EXPORT_OK = qw(validate off_set_files unrecorded_count);
 
 # Off-set phase files seen by the last validate() call: files SHAPED like a
 # workflow phase file that are not in their task type's phase set. A leftover
@@ -36,12 +36,21 @@ our @EXPORT_OK = qw(validate off_set_files);
 my @OFF_SET;
 sub off_set_files { return @OFF_SET }
 
+# Tasks the record-phase-sets migration would record, seen by the last
+# validate() call (Task 285). Reported, never blocking, like @OFF_SET: an
+# unrecorded task is an upgrade not yet run, not damage. TOP-LEVEL tasks only —
+# this pass walks top-level directories — so the migration's own report, which
+# walks subtasks too, is the authoritative count.
+my $UNRECORDED = 0;
+sub unrecorded_count { return $UNRECORDED }
+
 # validate($git_root) - scan all workflow files and check status values
 # Returns: list of violation hashrefs
 sub validate {
     my ($git_root) = @_;
     my @violations;
     @OFF_SET = ();
+    $UNRECORDED = 0;
 
     my $ig_dir = "$git_root/implementation-guide";
     return () unless -d $ig_dir;
@@ -61,7 +70,7 @@ sub validate {
             push @violations, _check_file($file);
         }
 
-        _collect_off_set($task_path, $task_dir);
+        _collect_off_set($task_path, $task_dir, $ig_dir);
     }
 
     return @violations;
@@ -78,7 +87,7 @@ sub validate {
 # consolidation's clothes. It takes the owner's off_set report as an ADDITION to
 # what it already does, not as a replacement for it.
 sub _collect_off_set {
-    my ($task_path, $task_dir) = @_;
+    my ($task_path, $task_dir, $ig_dir) = @_;
 
     my $cmp = do {
         # An undeterminable directory produces no off-set report, and that is
@@ -88,6 +97,15 @@ sub _collect_off_set {
         # reach the operator rather than being trapped.
         CWF::TaskLayout::compare($task_path);
     };
+
+    # BEFORE the off-set return below: almost every task has no off-set file, so
+    # counting after it would count almost nothing. The same decision the
+    # migration makes (record_candidate never throws), with the compare this
+    # pass already holds.
+    my $rc = CWF::TaskLayout::record_candidate($task_path, undef,
+                                               cmp => $cmp, base => $ig_dir);
+    $UNRECORDED++ if $rc->{state} eq 'candidate';
+
     return unless $cmp->{determined} && @{ $cmp->{off_set} };
 
     # CLAMPED. These names come from readdir and end up in operator- and

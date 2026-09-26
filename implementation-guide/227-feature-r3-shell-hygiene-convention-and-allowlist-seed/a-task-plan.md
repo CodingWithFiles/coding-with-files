@@ -8,6 +8,7 @@
 - **Branch**: feature/227-r3-shell-hygiene-convention-and-allowlist-seed
 - **Baseline Commit**: b392395bc49a4e032cab63aa5d237a525066bcf3
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Deliver the two remaining R3 deliverables so a **new** CwF-using project inherits the

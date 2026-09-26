@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/14-retrospective-suggest-updating-workflow-and-commit
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Update cig-retrospective workflow command to suggest updating completed workflow document statuses and amending checkpoint commit before proceeding to final commit.

@@ -8,6 +8,7 @@
 - **Branch**: chore/176-split-workflow-steps-into-per-anchor-docs
 - **Baseline Commit**: c7fc73b13dbfb9a454a58d2c4eb9b8fded26733d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Split the monolithic `.cwf/docs/workflow/workflow-steps.md` into per-anchor

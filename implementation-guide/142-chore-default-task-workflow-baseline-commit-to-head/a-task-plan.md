@@ -8,6 +8,7 @@
 - **Branch**: chore/142-default-task-workflow-baseline-commit-to-head
 - **Baseline Commit**: e622e83c15f371eedca53e1c99b2f70757a9c4b1
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Eliminate the per-invocation permission prompt caused by `$(git rev-parse HEAD)` in the `/cwf-new-task` and `/cwf-new-subtask` SKILL examples by making `--baseline-commit` resolve HEAD without requiring shell substitution.

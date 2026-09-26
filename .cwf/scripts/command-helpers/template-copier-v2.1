@@ -520,9 +520,15 @@ sub discover_templates {
 
 # Compute template variables
 sub compute_variables {
-    my ($params) = @_;
+    my ($params, $templates) = @_;
 
     my %vars;
+
+    # The task's recorded phase set (Task 285): exactly the templates this run
+    # copies, after refusals, in phase order. Written once here and read back by
+    # CWF::TaskLayout::resolve, so a later change to the type's templates does
+    # not change what this task is expected to hold.
+    $vars{phaseSet} = join ', ', map { $_->{wf_file} } @$templates;
 
     # Simple variables
     $vars{description} = $params->{description};
@@ -874,7 +880,7 @@ sub main {
         print STDERR "[CWF] ERROR: $@";
         exit 4;
     }
-    my %variables = compute_variables(\%params);
+    my %variables = compute_variables(\%params, \@templates);
     # Before copy_templates, which creates the destination directory: every
     # standing-requirements failure must abort with no task on disk.
     my $standing = standing_requirements_preflight(\@templates, $templates_dir);

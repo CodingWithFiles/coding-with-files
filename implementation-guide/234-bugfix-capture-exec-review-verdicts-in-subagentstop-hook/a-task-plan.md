@@ -8,6 +8,7 @@
 - **Branch**: bugfix/234-capture-exec-review-verdicts-in-subagentstop-hook
 - **Baseline Commit**: e43d29160d919338cb8d11fa8aa9944ee5ff9a8b
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the exec-phase changeset-review step obtain each reviewer's verdict without the

@@ -1023,18 +1023,24 @@ sub resolve_anchor_recorded {
     return ($sha, 1);
 }
 
-# This task's wf files lettered at or after $wf_step_file, repo-relative.
-# Derived from the same ordered phase set the rest of this helper
-# uses, so there is no second ordering to drift out of step.
+# Every wf file name lettered at or after $wf_step_file, repo-relative.
+#
+# From the union of phase names, NOT this task's resolved set (Task 285). A
+# task's recorded phase set can be narrower than its type's templates, and a
+# name missing from this list is an anchor this guard stops rejecting: a later
+# phase's checkpoint would pass as the anchor and narrow the review window past
+# unreviewed content. Extra names only widen the guard — more anchors refused, a
+# wider window — which is this helper's fail-wide direction. earlier_wf_files
+# keeps the resolved set: a narrower set there makes an anchor harder to accept,
+# not easier.
 sub later_or_current_wf_files {
     my ($wf_step_file) = @_;
     return () unless defined $wf_step_file && $wf_step_file =~ m{\A(.*)/([^/]+)\z};
     my ($dir, $name) = ($1, $2);
-    my $layout = phase_layout($task_dir, $task_info->{type}) or return ();
-    my $at = CWF::TaskLayout::index_of($layout, $name);
-    return () unless exists $at->{index};
-    my $files = $layout->{files};
-    return map { "$dir/$_" } @{$files}[ $at->{index} .. $#$files ];
+    my $union = CWF::TaskLayout::phase_names_union();
+    return () unless grep { $_ eq $name } @$union;
+    my $letter = phase_letter_of($name);
+    return map { "$dir/$_" } grep { phase_letter_of($_) ge $letter } @$union;
 }
 
 # The complement: this task's wf files lettered strictly earlier. A valid anchor

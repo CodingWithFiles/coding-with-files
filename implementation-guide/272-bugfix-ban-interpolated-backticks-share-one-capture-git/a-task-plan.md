@@ -8,6 +8,7 @@
 - **Branch**: bugfix/272-ban-interpolated-backticks-share-one-capture-git
 - **Baseline Commit**: 4de80891672dca14d5e1108f276f998900a64c5e
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Ban interpolated backticks, share one capture_git

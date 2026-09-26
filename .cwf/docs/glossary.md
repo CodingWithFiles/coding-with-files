@@ -48,6 +48,8 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [slug](#slug)
 - [phase set](#phase-set)
 - [layout](#layout)
+- [recorded phase set](#recorded-phase-set)
+- [missing phase](#missing-phase)
 - [off-set](#off-set)
 - [phase stem](#phase-stem)
 - [recorded permissions](#recorded-permissions)
@@ -967,11 +969,14 @@ rather than a degraded fallback. See
 
 ## phase set
 
-The ordered set of lettered [wf](#wf) step files a task of a given type is
-expected to hold — `a-task-plan.md`, `b-requirements-plan.md`, and so on. It is a
-function of **task type alone**, derived from the symlinks in
-`.cwf/templates/<type>/` and nowhere else, so two tasks of the same type have the
-same phase set whatever either directory currently contains.
+The ordered set of lettered [wf](#wf) step files a task is expected to hold —
+`a-task-plan.md`, `b-requirements-plan.md`, and so on. A task's
+[recorded phase set](#recorded-phase-set), when well-formed, **takes
+precedence**. Otherwise it is the type's **default**: a function of task type
+alone, derived from the symlinks in `.cwf/templates/<type>/` and nowhere else —
+except that an unrecorded v2.1 `bugfix`/`chore`/`hotfix` directory holding no
+`b-requirements-plan.md` entry at all is not expected to hold one (the Task 260
+carve-out: that phase was added to those types after such tasks were created).
 
 It is read through `phase_set` (the two version backends), never through
 `get_workflow_files`, which returns a bare list and so cannot distinguish an
@@ -1000,7 +1005,8 @@ pair *(task directory, phase set)*: `resolve` gives the set a directory expects,
 `compare` says which of those files are actually there, and a stem-keyed
 iterator answers where a phase sits in the order.
 
-**See**: [layout](#layout), [off-set](#off-set), [phase stem](#phase-stem), and
+**See**: [layout](#layout), [recorded phase set](#recorded-phase-set),
+[missing phase](#missing-phase), [off-set](#off-set), [phase stem](#phase-stem), and
 `.cwf/docs/abstractions/central-template-pool.md` for the contract and its
 condition space.
 
@@ -1011,17 +1017,47 @@ directory* — the set, plus the task type it was derived from and the workflow
 file format version the directory is in. The phase set is a function of type
 alone; a layout is what you get when you ask that question about a directory.
 
-`CWF::TaskLayout::resolve` produces one. It is undeterminable under exactly the
-conditions the phase set is, plus one of its own: a directory name that carries
-no task type. There is deliberately no default to `feature` — measuring a task
-against somebody else's phase set is the confident wrong answer this whole
-cluster exists to remove.
+`CWF::TaskLayout::resolve` produces one, and is the only reader of a
+[recorded phase set](#recorded-phase-set): a well-formed record is the layout's
+set, and anything else falls back to the type's default. It is undeterminable
+under exactly the conditions the phase set is, plus one of its own: a directory
+name that carries no task type. There is deliberately no default to `feature` —
+measuring a task against somebody else's phase set is the confident wrong answer
+this whole cluster exists to remove.
+
+## recorded phase set
+
+The phases a task was given, written into its plan file's `## Task Reference`
+as `- **Phase Set**: a-task-plan.md, b-requirements-plan.md, …` — at creation by
+the copier (exactly the templates it copied), or for an older task by the
+`.cwf/scripts/migrations/record-phase-sets` migration (the phase files the task
+directory held). It is what keeps a later change to a type's templates from
+changing what an existing task is expected to hold.
+
+`CWF::TaskLayout::resolve` uses it only when it is **well-formed**: non-empty;
+every name in the type's current template set for the plan file's version; in
+that set's order, with no duplicate; naming the plan file itself; and the plan
+file's `**Template Version**` equal to that version. A record that fails any of
+these is *malformed*: `resolve` warns once, naming the task number, and uses the
+type's default. The migration never overwrites a record, well-formed or not.
+
+## missing phase
+
+A phase in a task's [phase set](#phase-set) whose file the directory does not
+hold as a regular file — `absent` (no entry) or `not-a-regular-file` (a symlink,
+a directory, a FIFO). A missing phase counts as **0%** in the task's score, as
+does a present phase with no parseable `**Status**:`, so a task missing its
+retrospective can no longer read 100%. The per-phase view lists it with status
+`Missing`, and its file is never read. `status-aggregator-v2.1` names the zeroes
+once per task on stderr:
+`Warning: task <num>: phase file(s) counted as 0%: <name> (<reason>)[, …]`, with
+`<reason>` one of `absent`, `not-a-regular-file` or `no parseable status`.
 
 ## off-set
 
 A file in a task directory that is *shaped like* a workflow phase file — a
 letter `a`–`j`, a hyphen, a lowercase phase phrase, `.md` — but is not in that
-task type's [phase set](#phase-set). A leftover `c-design-plan.md` in a `chore`
+task's resolved [phase set](#phase-set), recorded or default. A leftover `c-design-plan.md` in a `chore`
 directory is the worked example: `chore` has no `c-` phase, so the file is real,
 readable, and expected by nothing.
 

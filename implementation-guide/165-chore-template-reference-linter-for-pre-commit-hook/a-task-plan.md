@@ -8,6 +8,7 @@
 - **Branch**: chore/165-template-reference-linter-for-pre-commit-hook
 - **Baseline Commit**: 29d59fd85f5e6516aa327162f857ceaf5be8f5f6
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Provide an automated checker that flags template-filename references which no longer match a current template-pool name, so template renames cannot silently leave orphaned references across the codebase.

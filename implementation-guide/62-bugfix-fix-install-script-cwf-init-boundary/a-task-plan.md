@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/62-fix-install-script-cwf-init-boundary
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix the overlapping responsibilities between `scripts/install.bash` and `/cwf-init`, add PERL5OPT detection, and ensure `/cwf-init` commits its output.

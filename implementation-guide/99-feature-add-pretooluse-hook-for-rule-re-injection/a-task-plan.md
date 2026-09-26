@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/99-add-pretooluse-hook-for-rule-re-injection
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Add a Claude Code PreToolUse hook on UserPromptSubmit that re-injects critical CWF rules on every user message, ensuring they survive context compaction.

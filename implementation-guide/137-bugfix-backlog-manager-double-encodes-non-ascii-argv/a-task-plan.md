@@ -8,6 +8,7 @@
 - **Branch**: bugfix/137-backlog-manager-double-encodes-non-ascii-argv
 - **Baseline Commit**: 8555ddae33237d17643af7a8b1d0edd17a2e8cb3
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Ensure Perl helpers that consume user strings via `@ARGV` decode them as UTF-8 before writing to file, so non-ASCII metadata (`→`, `§`, `—`, etc.) round-trips correctly instead of being double-encoded into mojibake.

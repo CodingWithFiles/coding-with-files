@@ -24,6 +24,17 @@ The abstraction is *selection, not specialisation*. A task type answers "which
 files?" and never "what is in them", so adding a type costs a directory of
 symlinks and changing a phase's wording costs one edit rather than five.
 
+Since Task 285 the selection is the **default** phase set and what creation
+**records**: the copier writes the names it copied into the new task's
+`- **Phase Set**:` line, and `CWF::TaskLayout::resolve` prefers a well-formed
+record to the type's current selection. The record is not a second encoding of
+the selection, which is what `%WORKFLOW_FILES` was (below): it is a historical
+fact about one task, written once from the selection, and never consulted to
+derive any other task's set. It exists so that changing a type's selection
+changes what *new* tasks receive and nothing else — the change Task 260 made
+retroactively, by adding `b-` to three types, and which `resolve` still answers
+for unrecorded tasks with its carve-out.
+
 ## Where it is realised
 
 - `.cwf/templates/pool/*.template` — the single copies.
@@ -32,7 +43,12 @@ symlinks and changing a phase's wording costs one edit rather than five.
   and what every consumer of the phase set now goes through: status,
   enumeration, the subtask gate, the checkpoint anchor. `resolve` answers what a
   directory's type expects, `compare` answers which of those files are really
-  there. Since Task 265 a consumer asks the owner, not the backend.
+  there. Since Task 265 a consumer asks the owner, not the backend; since Task
+  285 `resolve` answers from the task's recorded phase set when it holds a
+  well-formed one, and no consumer reads the record itself.
+- `.cwf/scripts/migrations/record-phase-sets` — writes the record for tasks
+  created before Task 285, through the same decision `cwf-manage validate`
+  counts with.
 - `CWF::WorkflowFiles::template_phase_entries` — the layer **below** the owner:
   the reader that turns a type's symlink directory into a phase set. It is what
   `TaskLayout::resolve` calls, not what consumers call. It is not the only reader
@@ -139,11 +155,16 @@ symlinks and changing a phase's wording costs one edit rather than five.
   is BACKLOG's *Remove the v2.0 workflow-file format and its aggregator*, and
   the test characterises the defect rather than asserting it away.
 
-- **A refusal is transient; what it costs the task is permanent.** The warning is
-  printed once, at creation. The refused phase is still counted by
-  `template_phase_entries`, so `CWF::TaskLayout` and
-  `status-aggregator-v2.1` report that task as missing a phase file for the rest
-  of its life, with no record of why. `copy_templates` also computes
+- **A refusal is transient; what it cost the task used to be permanent.** The
+  warning is printed once, at creation. The refused phase is still counted by
+  `template_phase_entries`, so until Task 285 `CWF::TaskLayout` and
+  `status-aggregator-v2.1` reported that task as missing a phase file for the
+  rest of its life, with no record of why. **Closed for recorded tasks**: the
+  copier records the set it actually copied, after refusals, so the refused
+  phase is not in the task's phase set and is never missing. It stays open for
+  a task created before the record existed, whose refusal the migration cannot
+  tell from a lost file — it lists that task as an unexplained candidate rather
+  than recording it. `copy_templates` also computes
   `nextAction` from the already-filtered queue, so refusing `c-` makes the b-file
   point straight at `/cwf-implementation-plan`, closing over the gap silently.
   Half of this predates Task 262 — a non-symlink was skipped without a word and

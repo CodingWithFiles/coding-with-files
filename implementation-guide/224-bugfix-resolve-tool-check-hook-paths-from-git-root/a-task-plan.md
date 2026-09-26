@@ -8,6 +8,7 @@
 - **Branch**: bugfix/224-resolve-tool-check-hook-paths-from-git-root
 - **Baseline Commit**: a029f3ffd23ae4c012655724c99752c33f89b8fa
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the `${CLAUDE_PROJECT_DIR}/`-prefixed hook-command form an *enforced invariant*

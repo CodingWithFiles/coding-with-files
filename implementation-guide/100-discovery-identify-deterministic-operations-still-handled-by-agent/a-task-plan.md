@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/100-identify-deterministic-ops-handled-by-agent
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Audit CWF skills and workflows to identify deterministic operations currently performed by the agent that should be extracted into helper scripts, enforcing the architectural principle: "deterministic operations in code, probabilistic/stochastic operations in models."

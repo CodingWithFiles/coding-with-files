@@ -7,11 +7,12 @@ use Exporter 'import';
 use Carp qw(carp croak);
 use File::Basename;
 use File::Spec;
-use CWF::WorkflowFiles qw(load_config config_file_present phase_letter_of);
+use CWF::WorkflowFiles qw(load_config config_file_present phase_letter_of
+                          task_reference_locate);
 use Digest::SHA qw(sha256_hex);
 use CWF::TaskLayout ();
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
-                           headings heading_extent section_bounds);
+                           headings heading_extent);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use Encode qw(decode encode FB_CROAK LEAVE_SRC);
 
@@ -28,6 +29,7 @@ our @EXPORT_OK = qw(
     baseline_get
     reviewers_launched_get
     reviewers_launched_set
+    phase_set_record_set
     plan_review_header_get
     plan_review_states_get
     review_complete
@@ -277,6 +279,11 @@ sub state_done {
     # table has no row for it; it folds into row 3 by that table's own
     # rationale, which is "nothing to measure against".
     return undef unless @percentages;
+
+    # A phase the set expects but the directory does not hold, or holds with no
+    # parseable status, is not started — not absent from the calculation. Added
+    # AFTER the rows above, which is what makes them win (Task 285).
+    push @percentages, (0) x $agg->{zeroes};
 
     # MIN bottleneck formula
     my $max_pct = _max(@percentages);
@@ -672,7 +679,7 @@ sub anchor_get {
     my ($file_path) = @_;
     my @lines = _read_lines($file_path);
     my ($sha, $why);
-    my $loc = _task_reference_locate(\@lines, $ANCHOR_LOOSE_RE);
+    my $loc = task_reference_locate(\@lines, $ANCHOR_LOOSE_RE);
     if (defined $loc->{cut}) {
         $why = $loc->{cut};
     }
@@ -710,7 +717,7 @@ sub baseline_get {
     my ($file_path) = @_;
     my @lines = _read_lines($file_path);
     my ($sha, $why);
-    my $loc = _task_reference_locate(\@lines, $BASELINE_LOOSE_RE);
+    my $loc = task_reference_locate(\@lines, $BASELINE_LOOSE_RE);
     if (defined $loc->{cut}) {
         $why = $loc->{cut};
     }
@@ -783,7 +790,7 @@ sub reviewers_launched_get {
     # here was the defect: it had no ``` toggle, so a wf file quoting this field
     # in a fenced example — the shape the contract doc prints for agents to copy
     # — read as an out-of-section roster and stalled the phase forever.
-    my $loc = _task_reference_locate($lines, $ROSTER_LOOSE_RE);
+    my $loc = task_reference_locate($lines, $ROSTER_LOOSE_RE);
     return ([], $loc->{cut}) if defined $loc->{cut};
     my ($in_idx, $out_idx) = @$loc{qw(in_idx out_idx)};
 
@@ -931,6 +938,44 @@ sub reviewers_launched_set {
 
     return _task_reference_set($file_path, 'Reviewers launched', $ROSTER_KEY_RE,
                                $ROSTER_LOOSE_RE, join(',', @canon));
+}
+
+=head2 phase_set_record_set($plan_path, \@names)
+
+Records C<\@names> as the task's C<**Phase Set**> in C<$plan_path>'s
+C<## Task Reference> section (Task 285), using the same single-key replacement
+rule as C<anchor_set>. The one writer after creation: creation itself writes the
+line through the template (C<template-copier-v2.1>'s C<phaseSet>); this serves the
+C<record-phase-sets> migration and the test fixture.
+
+The joined value is checked against C<$CWF::WorkflowFiles::PHASE_SET_KEY_RE>
+before the line is formed, so this writer can produce only a line the reader
+accepts, and a name carrying a newline cannot write a second line.
+
+Dies on an empty list, on an invalid name, on a cut-short section, and on a file
+with no C<## Task Reference> section. Returns 1 when written, 0 when unchanged.
+
+=cut
+
+sub phase_set_record_set {
+    my ($plan_path, $names) = @_;
+
+    croak 'phase_set_record_set: phase list must be a non-empty arrayref'
+        unless ref $names eq 'ARRAY' && @$names;
+
+    # Each NAME is checked on its own, \A...\z: the key regex's `,\s*`
+    # separator would let a leading newline through, splitting the line.
+    for my $name (@$names) {
+        croak 'phase_set_record_set: invalid phase name'
+            unless defined $name && $name =~ /\A[a-j]-[a-z-]+\.md\z/aa;
+    }
+    my $value = join ', ', @$names;
+    croak 'phase_set_record_set: invalid phase name'
+        unless "- **Phase Set**: $value" =~ $CWF::WorkflowFiles::PHASE_SET_KEY_RE;
+
+    return _task_reference_set($plan_path, 'Phase Set',
+                               $CWF::WorkflowFiles::PHASE_SET_KEY_RE,
+                               $CWF::WorkflowFiles::PHASE_SET_LOOSE_RE, $value);
 }
 
 =head2 review_complete($file_path, $repo_root, $phase_letter)
@@ -1374,7 +1419,7 @@ marker (C<$why> undef) as absent and a malformed one as present. A comment sayin
 sub off_record_evidence_get {
     my ($lines) = @_;
 
-    my $loc = _task_reference_locate($lines, $MARKER_LOOSE_RE);
+    my $loc = task_reference_locate($lines, $MARKER_LOOSE_RE);
     return _marker(undef, $loc->{cut}) if defined $loc->{cut};
     my ($in_idx, $out_idx) = @$loc{qw(in_idx out_idx)};
 
@@ -2921,7 +2966,7 @@ sub _task_reference_set {
     # Before any branch that writes, including the normalising no-op: a
     # cut-short section still holds its keys, so every write from here would
     # add a second one outside the reader's view.
-    my $loc = _task_reference_locate($lines, $loose_re);
+    my $loc = task_reference_locate($lines, $loose_re);
     _refuse(io => "$file_path: $loc->{cut}; remove the heading inserted inside"
                 . " ## Task Reference, or close the fence, then re-run")
         if defined $loc->{cut};
@@ -2986,75 +3031,6 @@ sub _task_reference_set {
 
     _write_normalised($file_path, $lines);
     return 1;
-}
-
-# THE Task Reference locator, for the three writers and the three readers. One
-# fence map and one extent (section_bounds, so the same-or-higher-level rule)
-# answer every question they ask of the section:
-#
-#   in_idx, out_idx  first unfenced $loose_re hit inside / outside the section
-#   insert           index for a first-time insert: past the section's last
-#                    `- **` line, else past its heading; undef with no section
-#   cut              undef, or '<cut-short Task Reference>' (Task 275.3, b- FR5)
-#
-# cut is the state in which the keys are still in the file but the section no
-# longer reaches them, so "absent" would be a lie that writes a second key:
-#   1. a hit lies after the extent's end and before the next `##` (level 2)
-#      heading or EOF — a `# x` inserted inside the section ended it early;
-#   2. the file ends inside a fence that opened inside the section;
-#   2'. no section is found, the file ends inside a fence, and a line at or
-#      after the opener matches the section heading — the fence masks it.
-# Gated on fence_map's $unclosed and $open_idx, never on a run of 1s to EOF:
-# closers count as inside, so a closed fence on the last line forms that run too.
-#
-# Every other markdown scanner in reach is fence-aware. A scanner that is not
-# reads documentation as data — and CwF wf files routinely quote the very
-# contracts they implement.
-sub _task_reference_locate {
-    my ($lines, $loose_re) = @_;
-
-    my $CUT = '<cut-short Task Reference>';
-    my ($fence, $unclosed, $open_idx) = fence_map($lines);
-    my ($start, $end) = section_bounds($lines, $REF_SECTION_RE, $fence);
-    my %loc = (in_idx => undef, out_idx => undef, insert => undef, cut => undef);
-
-    unless (defined $start) {
-        if ($unclosed) {
-            for my $i ($open_idx .. $#$lines) {
-                chomp(my $t = $lines->[$i]);
-                if ($t =~ $REF_SECTION_RE) { $loc{cut} = $CUT; last }
-            }
-        }
-    }
-    else {
-        $loc{insert} = $start + 1;
-        for my $i ($start + 1 .. $end) {
-            next if $fence->[$i];
-            $loc{insert} = $i + 1 if $lines->[$i] =~ /^- \*\*/;
-        }
-
-        $loc{cut} = $CUT if $unclosed && $open_idx <= $end;
-
-        unless (defined $loc{cut}) {
-            my ($next2) = grep { $_->{level} == 2 } @{ headings($lines, $fence, from => $end + 1) };
-            my $stop = defined $next2 ? $next2->{idx} - 1 : $#$lines;
-            for my $i ($end + 1 .. $stop) {
-                next if $fence->[$i];
-                chomp(my $t = $lines->[$i]);
-                if ($t =~ $loose_re) { $loc{cut} = $CUT; last }
-            }
-        }
-    }
-
-    for my $i (0 .. $#$lines) {
-        next if $fence->[$i];
-        chomp(my $t = $lines->[$i]);
-        next unless $t =~ $loose_re;
-        if (defined $start && $i > $start && $i <= $end) { $loc{in_idx}  //= $i }
-        else                                             { $loc{out_idx} //= $i }
-    }
-
-    return \%loc;
 }
 
 # Returns ($from, $to, $level1_in_block) — the line range of the LAST
@@ -3235,7 +3211,8 @@ sub _find_status_line_lines {
 #
 #   { determined => 0|1,   # the phase set could be resolved at all
 #     files_seen => N,     # expected files actually on disk
-#     statuses   => [...] } # parsed, 'Unknown' dropped
+#     statuses   => [...], # parsed, 'Unknown' dropped
+#     zeroes     => N }    # determined only: missing + unparseable phases
 #
 # `files_seen` IS THE POINT, and without it the caller cannot answer correctly.
 # `determined` is two-way but state_done's table has three rows, and two of them
@@ -3250,7 +3227,7 @@ sub _find_status_line_lines {
 sub _get_all_statuses {
     my ($task_dir) = @_;
 
-    return { determined => 0, files_seen => 0, statuses => [] }
+    return { determined => 0, files_seen => 0, statuses => [], zeroes => 0 }
         unless -d $task_dir;
 
     # The type sniff, the version detection and the backend choice were all
@@ -3260,7 +3237,7 @@ sub _get_all_statuses {
     # against the feature set.
     my $cmp = CWF::TaskLayout::compare($task_dir);
 
-    return { determined => 0, files_seen => 0, statuses => [] }
+    return { determined => 0, files_seen => 0, statuses => [], zeroes => 0 }
         unless $cmp->{determined};
 
     # `present`, not a -f loop of this function's own. There must be ONE owner
@@ -3276,9 +3253,11 @@ sub _get_all_statuses {
     # so a planted link could inject a Finished status into the completion
     # metric: the same fail-open shape that -f opened in CWF::SubtaskGate.
     my @statuses;
+    my $unparsed = 0;
     for my $file_name (@{ $cmp->{present} }) {
         my $status = status_get("$task_dir/$file_name");
-        push @statuses, $status if $status ne "Unknown";
+        if ($status eq "Unknown") { $unparsed++; next }
+        push @statuses, $status;
     }
 
     # files_seen counts what is ON DISK, which is not the same set as what is
@@ -3295,10 +3274,14 @@ sub _get_all_statuses {
     my $on_disk = @{ $cmp->{present} }
                 + grep { $_->{reason} ne 'absent' } @{ $cmp->{missing} };
 
+    # zeroes (Task 285): the phases the set expects that count as not started —
+    # missing (absent or not a regular file) or present with no parseable
+    # status. Dropping them is how a task missing its retrospective read 100%.
     return {
         determined => 1,
         files_seen => $on_disk,
         statuses   => \@statuses,
+        zeroes     => scalar(@{ $cmp->{missing} }) + $unparsed,
     };
 }
 

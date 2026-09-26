@@ -8,6 +8,7 @@
 - **Branch**: feature/205-best-practice-reviewer
 - **Baseline Commit**: 55c0b22563f0ba01fc007e31f9c0815df9ea24f0
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Add a tag-aware "best-practice" reviewer that checks planning- and exec-phase work

@@ -8,6 +8,7 @@
 - **Branch**: bugfix/277-namespace-reviewer-captures-per-run
 - **Baseline Commit**: 556c81f8281c3b23954e1f57ada8d0e76db29fad
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Stop the review run boundary destroying reviewer reports: re-running

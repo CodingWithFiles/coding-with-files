@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/6-cig-commands-need-reference-to-script-dir
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Add explicit helper scripts directory reference to all CIG command files to prevent LLM path hallucination

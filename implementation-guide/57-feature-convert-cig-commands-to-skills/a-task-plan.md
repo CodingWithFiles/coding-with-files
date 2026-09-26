@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/57-convert-cig-commands-to-skills
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Convert 17 CIG commands from `.claude/commands/cig-*.md` to `.claude/skills/cig-*/SKILL.md` format, replacing prompt-time context injection (`!{bash}`, `!/path`) with runtime tool call instructions, to adopt the skills system while maintaining full functionality.

@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/53-add-slug-generation-to-template-copier
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Eliminate inline bash slug generation and verbose destination parameters by moving slug generation into template-copier and making destination optional.

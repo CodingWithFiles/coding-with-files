@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/93-readme-problem-and-benefits-section
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add a "Why CWF?" section near the top of README.md that clearly articulates the problem CWF solves and the concrete benefits of using it, so that a developer encountering the project for the first time immediately understands its value proposition.

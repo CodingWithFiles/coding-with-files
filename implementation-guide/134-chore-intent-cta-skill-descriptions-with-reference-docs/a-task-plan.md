@@ -8,6 +8,7 @@
 - **Branch**: chore/134-intent-cta-skill-descriptions-with-reference-docs
 - **Baseline Commit**: 98c20b6ead6bd8f27ca2704c97d41d2ae8b9c679
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Reshape the `cwf-backlog-manager` skill frontmatter `description` into an

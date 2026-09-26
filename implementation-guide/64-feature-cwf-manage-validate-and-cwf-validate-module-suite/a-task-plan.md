@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/64-cwf-manage-validate-and-cwf-validate-module-suite
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Add a `cwf-manage validate` subcommand backed by a `CWF::Validate` module suite that validates all deterministic fields across config and workflow files, provides actionable error messages, and integrates as a post-skill guard into the workflow preamble.

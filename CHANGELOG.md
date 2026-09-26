@@ -2,6 +2,183 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 285: status drops missing phase files, reports 100%
+
+### Status: Finished (2026-09-26)
+### Impact: A task missing a phase file can no longer read 100%. Each task is measured against the phase set it was created with, which is recorded in its plan file, not against its type's current templates.
+
+- A phase that is absent, not a regular file, or has no parseable `**Status**:` counts as 0%. The rows where no score is possible (fresh task, undeterminable set, nothing measurable) still win over this. `--workflow` lists every phase in the set, with missing ones shown as `Missing (0%, <reason>)` and never read. The aggregator warns once per task, naming the task number and the phases.
+- Creation writes `- **Phase Set**: …` into `a-task-plan.md`: exactly the templates copied, after any refusals. `CWF::TaskLayout::resolve` prefers a well-formed record. With no record, v2.1 is detected by `f-implementation-exec.md` or `a-task-plan.md`, so a task that lost `f-` still resolves v2.1. The Task 260 `b-` carve-out moved from `SubtaskGate` into `resolve`, for unrecorded tasks only.
+- New installed migration `.cwf/scripts/migrations/record-phase-sets`. It backfills existing tasks, is report-only by default, and never overwrites a record. It checks every path component for symlinks and writes through `CWF::DirWalk::in_dir`. A task lacking more than the carve-out's `b-` is written only when named with `--include` (a task number or directory name). This repo's first run recorded 289 tasks, the four early v2.0 tasks by owner decision. Every task's score is unchanged from baseline.
+- `cwf-manage validate` reports tasks with no recorded phase set (not a violation).
+- The review guard that refuses a later phase's commit as the review anchor ("anchor-too-new") now uses every phase name, so a narrowed record cannot narrow the review window.
+
+Estimated 6 h; measured **2.0 active hours** across three planning rounds (two owner-directed scope widenings). The exec changeset review found three defects, all fixed before the checkpoint.
+
+### What shipped
+- **Changed**: `CWF::{WorkflowFiles,TaskLayout,TaskState,SubtaskGate,Validate::Workflow}`, `status-aggregator-v2.1`, `template-copier-v2.1`, `security-review-changeset`, `cwf-manage`, the pool `a-task-plan.md.template`, the glossary, `central-template-pool.md`, `design-alignment.md`; new `.cwf/scripts/migrations/record-phase-sets`.
+- **Tests**: new `t/status-missing-phase.t` and `t/record-phase-sets.t`; ten test files extended. Full suite **134 files / 2775 tests** PASS. `cwf-manage validate` OK.
+
+### Deviations
+- The fixes made after the exec review round passed the checkpoint unreviewed, as in Task 284. They are tested, and the owner has been told.
+- The well-formed rule's "every name in the type's current templates" clause ties records to today's templates. It is reversed by the next task (BACKLOG, Very High).
+
+### Retired Backlog Items
+#### Task status silently drops phases from both numerator and denominator
+
+Task status is computed over an intersection, and both halves of the intersection can drop a
+phase without saying so.
+
+`CWF::TaskState::_get_all_statuses` (`TaskState.pm:917-937`) takes `expected_files($task_dir,
+$task_type)` and then does `next unless -f $file_path`. So a phase contributes a status only if
+it is **both** enumerated **and** on disk. `state_done` (`:109-125`) reduces whatever survives
+with a MIN-bottleneck formula.
+
+The consequence is that a dropped phase does not drag the percentage down — it leaves the
+calculation entirely. It is absent from the numerator *and* from the denominator, so a task
+missing a phase reads 100% rather than reading short. Nothing warns in either direction:
+
+- **Enumerated but not on disk** — the file was never created, or was deleted, or is misnamed.
+  Silently skipped.
+- **On disk but not enumerated** — the per-type symlink set and whatever the enumerator returns
+  have diverged. This is the Task 260 failure: a phase file written by the copier that no
+  consumer counts.
+
+##### What to do
+When calculating task status, reconcile the per-type template symlinks
+(`.cwf/templates/<type>/`) against the steps actually being counted, and report the difference:
+
+- **Missing** — a phase the symlinks say this type has, which is not being counted: **warn**,
+  naming the task and the phase. This is the case that currently inflates the percentage.
+- **Extra** — a phase file present or counted that the symlinks do not list: **warn, then
+  otherwise ignore it**. Do not fold it into the calculation and do not fail on it; an extra is
+  usually a leftover from a task whose type changed, and it is not evidence the status is wrong.
+
+##### Relationship to Task 261 — this item supersedes its D6
+Task 261 designed a consumer-side recovery policy (`c-design-plan.md` D6, FR6a) in which
+`get_workflow_files` **threw** and each caller was classified as sweep-catches or
+propagate-and-abort. That was **deliberately not implemented**: 261 ships the minimal form —
+the enumerator warns and returns an empty list, and no caller is modified. This item is where
+the proper treatment lands, and it is scheduled **after 261**, not alongside it.
+
+D6's analysis is recorded here rather than left in a design that no longer proposes it,
+because it was verified against the tree and re-deriving it is the expensive part. Every line
+below was checked at source during 261's implementation review.
+
+##### Consumer classification
+
+| Caller | Shape | Intended posture |
+|---|---|---|
+| `status-aggregator-v2.1` (`cwf-status`) | the only true sweep — the per-task loop in `build_tree` | report per task, continue |
+| `cwf-checkpoint-commit` line 258 | single task | propagate |
+| `security-review-changeset` lines 785, 897, 911, 1022, 1082 | single task | propagate, abort |
+| `CWF::SubtaskGate` lines 133, 184 | loops children, but it is a **gate** | fail closed for the whole parent |
+| `context-inheritance-v2.1` line 183 | single task | propagate |
+
+##### Facts that cost effort to establish
+
+- **The recovery unit is the loop body, not the `get_workflow_files` call.**
+  `status-aggregator-v2.1:94` sits inside `list_v21`, which `calculate_progress` reaches only
+  *after* `CWF::TaskState::state_done($dir)` at `:115` — which itself reaches `expected_files`.
+  A guard around line 94 would never run.
+- **There is a second path, outside `build_tree` entirely.** The `--workflow` enrichment loop at
+  `:326-330` calls `get_workflow_status` → `list_v21` → `get_workflow_files` *after* `build_tree`
+  has returned. This is the path `workflow-manager status <n> --workflow` uses — i.e. the
+  retrospective status sweep. A plain `cwf-status` run does not exercise it, so it must be
+  tested separately.
+- **`eval` needs its guards**: capture into a lexical immediately, `if (my $err = $@)`, never
+  `if ($@)`. `$@` is global and can be clobbered by a destructor or nested `eval` during
+  unwinding, and a false-but-defined error false-negatives. `Try::Tiny` is non-core and native
+  `try`/`catch` needs 5.34, so raw `eval` is the mechanism; the guards are what make it safe.
+  Keep the `eval` **narrow** — loop control inside an `eval BLOCK` warns (`Exiting eval via
+  next`).
+- **A failed task must stay in the data, not just on `STDERR`.** A machine reader of
+  `cwf-status` that simply gets a tree one task shorter sees no failure at all. The record needs
+  `num`, `type`, `slug` (all in scope at `:260`) and a distinguishable `progress` — later passes
+  read those unconditionally: `:341` sorts on timestamps, `:359-363` read `num`/`type`/`slug`
+  and bucket `--limit`.
+- **Do not drop the failed task's subtree.** The recursion at `:286` sits inside the per-task
+  body; skipping it loses every subtask under the failed task. A subtask's type is parsed from
+  its own dirname (`:258`) and is usually unrelated to the parent's, so those children are
+  recoverable and should still be walked.
+
+##### The one fail-open site 261 knowingly leaves open
+
+**`CWF::SubtaskGate`** receives `[]`, the `for my $file_name (@$expected)` loop body never
+runs, `@blocking` is empty, and per the function's own header comment "Empty list means the
+child is terminal" (`SubtaskGate.pm:184-217`). A gate that could not evaluate a child passes
+it. Before 261 this was impossible — `get_workflow_files` ended `|| $WORKFLOW_FILES{feature}`
+and could not return empty. A warning is emitted, so it is not silent; but nobody reads a
+warning as a gate result. This site wants the gate half, not the warn half, and it is the
+argument for doing this item rather than deferring it indefinitely.
+
+**Correction, established by 261's implementation review — `security-review-changeset` is
+NOT a second fail-open site.** Earlier drafts of this entry, and of 261's `b-` and `c-`
+plans, claimed it "builds a changeset covering no files, which a reviewer reads as nothing
+changed". All five of its `expected_files` callsites were checked and none does that; the
+file list that becomes the changeset is not derived from `expected_files` at all. On an empty
+phase set the helper **over-supplies**, which is the safe direction:
+
+- `resolve_wf_step_file` (`:785-786`) returns `undef`, so `resolve_anchor_recorded` pushes
+  `no-wf-step-file` and rejects step 1 — the anchor falls back to the task baseline or
+  `merge-base` and the window **widens**.
+- `derived_stub_rules` (`:1022-1023`) returns `()`, so the derived exclusion class is empty
+  and **more** files are supplied. Its own comment at `:1010-1012` says that direction is
+  deliberate.
+- `later_or_current_wf_files` (`:897-898`) and `earlier_wf_files` (`:911-912`) return `()`
+  and are only reachable through a `$wf_step_file` that `resolve_wf_step_file` already
+  declined to produce.
+- `collect_prior_verdicts` (`:1082-1083`) returns `()`, costing disclosure context, not
+  coverage — its header calls it "purely ADDITIVE".
+
+This matters for whoever picks this item up: the correct action at
+`security-review-changeset` is to change **nothing**. "Fixing" it by aborting would move it
+away from the fail-wide posture it deliberately holds. `SubtaskGate` carries the whole case.
+
+##### Warning volume
+
+With no result cache in the enumerator (261's owner decision), a single broken shared directory
+warns on **every call** — several times per task across a 260-task sweep, which is how a real
+signal gets learned as noise. A warned-set keyed `"$dir\0$type"`, firing once per process, is a
+few lines and caches nothing that is returned.
+
+##### Design questions this needs answering, not assuming
+- Where the check belongs. `_get_all_statuses` is the chokepoint, but it is called per task
+  inside whole-tree sweeps.
+- Whether the warning travels as data or only on `STDERR` (see the machine-reader point above).
+- Whether `state_achievable` and the completeness percent need the same treatment, or only
+  `state_done`.
+- Whether this subsumes or duplicates the `Validate::Templates` entry-name-shape category Task
+  261 adds. That checks the *templates tree*; this checks a *task* against it. Related, not the
+  same, but they must not grow two different answers to "what counts as a phase".
+
+**Identified in**: Task 261 plan review, from the observation that completeness sums to 100%
+precisely because a missing phase leaves the denominator too.
+
+<!-- Note: Missing phases now count 0% and are listed; extra phases stay reported by validate (b- D1). -->
+
+#### workflow-manager status scores a deleted mandatory phase file as absent, not 0%
+
+`workflow-manager status <num> --workflow` computes progress over the phase files that
+exist, so a mandatory phase file that has been **deleted** drops out of the calculation
+instead of counting as 0%.
+
+**Observed**: Task 279's `j-retrospective.md` was removed with `rm -f` on 2026-09-21. For
+the next day and a half `status 279 --workflow` listed `a-`…`g-` as Finished and reported
+**100%**. While the file existed it had listed `- j-retrospective.md Backlog (0%)`, so the
+helper already knows the phase belongs in the set. It fails only when the file is absent.
+
+**Why it matters**: every task must have a retrospective, and the retrospective gate
+(Step 6) relies on this helper reporting 100% only when every phase is terminal. A deleted
+phase file is the one state that makes the gate read green while a phase is missing. The
+owner caught it; nothing deterministic did.
+
+**Fix direction**: derive the expected phase set from the task type's template symlinks
+(`.cwf/templates/<type>/`) and report each expected-but-absent file as `missing` (0%),
+never omitted. `cwf-checkpoint-commit` and the closure gate should read the same set.
+
+<!-- Note: Each expected-but-absent phase is listed Missing (0%); the gate and score read the same compare() result. -->
+
 ## Task 284: delete-task refuses a task with no commits
 
 ### Status: Finished (2026-09-25)

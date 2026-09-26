@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/56-refactor-cig-commands-for-progressive-disclosure
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Refactor 17 CIG commands from inline instruction monoliths (80-237 lines each, 1,914 total) to thin dispatchers (~30-40 lines each) that reference shared `.cig/docs/` files, enabling future skill conversion without context pollution.

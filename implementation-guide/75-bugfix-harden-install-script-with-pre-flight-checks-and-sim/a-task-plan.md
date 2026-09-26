@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/75-harden-install-script-preflight-checks
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add an initial-commit pre-flight check to `install.bash` and replace the 4-line

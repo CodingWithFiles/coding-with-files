@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/12-status-aggregator-glob-pattern-doesnt-match-sub
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Fix status-aggregator.pl glob pattern to correctly match subtasks with hierarchical numbering (e.g., 1.1, 1.2.3).

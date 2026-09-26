@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/7-fix-task-3-workflow-docs
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Update task 3 workflow documentation to reflect actual implementation completion and create missing retrospective

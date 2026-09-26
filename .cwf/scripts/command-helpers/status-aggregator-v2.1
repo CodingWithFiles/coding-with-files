@@ -107,7 +107,14 @@ my %_warned_types;
 # 264 both arrived as an empty list and the caller's loop simply did not run,
 # reporting 0% for a task nobody could assess.
 #
-# `present` rather than a -f loop of its own (Task 265): the owner classifies on
+# EVERY name of the phase set, in phase order (Task 285): a present file as
+# { path, name, missing => undef }, a missing one as { path, name,
+# missing => 'absent' | 'not-a-regular-file' }. Listing only the present files
+# was how a task missing its retrospective showed no sign of it. A missing
+# entry's path is NEVER opened — a symlinked phase file's target is exactly what
+# must not reach a reader — so every consumer below checks `missing` first.
+#
+# compare() rather than a -f loop of its own (Task 265): the owner classifies on
 # lstat, so a symlinked phase file is malformed rather than counted.
 sub list_v21 {
     my ($task_dir) = @_;
@@ -115,8 +122,9 @@ sub list_v21 {
     my $cmp = CWF::TaskLayout::compare($task_dir);
     return undef unless $cmp->{determined};
 
-    return [ map { { path => "$task_dir/$_", name => $_ } }
-                 @{ $cmp->{present} } ];
+    my %reason = map { $_->{name} => $_->{reason} } @{ $cmp->{missing} };
+    return [ map { { path => "$task_dir/$_", name => $_, missing => $reason{$_} } }
+                 @{ $cmp->{layout}{files} } ];
 }
 
 # Calculate progress for a task directory
@@ -125,7 +133,7 @@ sub list_v21 {
 # would answer 0 there, which is indistinguishable from a fresh task and is a
 # confident number over a denominator nobody knows.
 sub calculate_progress {
-    my ($dir) = @_;
+    my ($dir, $num) = @_;
 
     my $files = list_v21($dir);
     unless (defined $files) {
@@ -177,17 +185,36 @@ sub calculate_progress {
             unless $_warned_types{"\0unparseable\0$dir"}++;
     }
 
-    # Warn on unknown statuses (for backward compatibility)
-    if (@$files) {
-        for my $file (@$files) {
-            my $status = CWF::TaskState::status_get($file->{path});
-            my $pct = CWF::TaskState::status_percent($status);
-
-            if (defined($pct) && $pct == 0 && $status ne "Unknown" && $status !~ /^(Backlog|To-Do|Cancelled|Skipped)$/i) {
-                my $filename = "$dir/" . $file->{name};
-                print STDERR "Warning: Unknown status \"$status\" in $filename\n";
-            }
+    # Warn on unknown statuses (for backward compatibility), and collect the
+    # phases state_done counted as 0% from the same walk — no second read.
+    my (@zeroed, $present);
+    for my $file (@$files) {
+        if ($file->{missing}) {
+            push @zeroed, "$file->{name} ($file->{missing})";
+            next;
         }
+        $present++;
+        my $status = CWF::TaskState::status_get($file->{path});
+        my $pct = CWF::TaskState::status_percent($status);
+
+        if ($status eq "Unknown") {
+            push @zeroed, "$file->{name} (no parseable status)";
+        }
+        elsif (defined($pct) && $pct == 0 && $status !~ /^(Backlog|To-Do|Cancelled|Skipped)$/i) {
+            my $filename = "$dir/" . $file->{name};
+            print STDERR "Warning: Unknown status \"$status\" in $filename\n";
+        }
+    }
+
+    # Exactly when state_done appended zeros (Task 285): a score, at least one
+    # phase on disk, at least one missing or unparseable. A fresh task and the
+    # undeterminable rows above print nothing here. Names the TASK NUMBER (the
+    # build_tree [0-9.]+ capture) and phase-set names, never the directory,
+    # whose slug is unfiltered.
+    if (defined $progress && $present && @zeroed && defined $num) {
+        print STDERR "Warning: task $num: phase file(s) counted as 0%: "
+                   . join(', ', @zeroed) . "\n"
+            unless $_warned_types{"\0zeroed\0$dir"}++;
     }
 
     return $progress;
@@ -293,6 +320,21 @@ sub get_workflow_status {
     my @workflow_files;
 
     for my $file (@$files) {
+        # A missing phase is a constant, and its path is never read (FR4):
+        # 'Missing' is set by code, never parsed, and lies outside the
+        # configured status values.
+        if ($file->{missing}) {
+            push @workflow_files, {
+                name        => $file->{name},
+                path        => $file->{path},
+                status      => 'Missing',
+                percent     => 0,
+                code_review => undef,
+                missing     => $file->{missing},
+            };
+            next;
+        }
+
         my $status = CWF::TaskState::status_get($file->{path});
         my $percent = CWF::TaskState::status_percent($status);
 
@@ -311,6 +353,7 @@ sub get_workflow_status {
             status => $status,
             percent => $percent,
             code_review => CWF::TaskState::code_review_disposition_get($file->{path}),
+            missing => undef,
         };
     }
 
@@ -366,7 +409,7 @@ sub build_tree {
         my ($num, $type, $slug) = ($1, $2, $3);
 
         # Calculate progress
-        my $progress = calculate_progress($dir);
+        my $progress = calculate_progress($dir, $num);
 
         # Determine status indicator (single-width ASCII)
         my $indicator;
@@ -528,6 +571,7 @@ if ($format eq "json") {
                 status      => $_->{status},
                 percent     => defined $_->{percent} ? $_->{percent} + 0 : undef,
                 code_review => code_review_json($_->{code_review}),
+                missing     => $_->{missing},
             } } @{ $t->{workflow_files} } ];
         }
         push @tasks, \%record;
@@ -549,7 +593,9 @@ if ($format eq "json") {
                 my $indicator = defined($wf->{percent}) && $wf->{percent} >= 100 ? "*" :
                                defined($wf->{percent}) && $wf->{percent} > 0 ? "+" : "-";
                 my $padding = " " x ($max_name_len + 2 - length($wf->{name}));
-                my $suffix = $wf->{status} eq "Skipped" ? "(N/A)" : sprintf("(%d%%)", $wf->{percent});
+                my $suffix = $wf->{missing}              ? "(0%, $wf->{missing})"
+                           : $wf->{status} eq "Skipped" ? "(N/A)"
+                           : sprintf("(%d%%)", $wf->{percent});
                 printf "  %s %s%s%s\t%s\n",
                     $indicator, $wf->{name}, $padding, $wf->{status}, $suffix;
 

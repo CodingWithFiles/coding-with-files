@@ -8,6 +8,7 @@
 - **Branch**: bugfix/209-skip-non-regular-files-in-untracked-sweep
 - **Baseline Commit**: 6ce125181bee21dff546a94f54a0154b59d80845
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Stop the changeset security reviewer aborting when the untracked-file sweep

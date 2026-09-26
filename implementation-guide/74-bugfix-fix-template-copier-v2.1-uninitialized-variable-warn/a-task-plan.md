@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/74-fix-template-copier-v2.1-uninitialized-variable-warn
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix `template-copier-v2.1` so that the `Branch` field in generated template files is

@@ -8,6 +8,7 @@
 - **Branch**: bugfix/173-audit-show-toplevel-sites-for-worktree-safety
 - **Baseline Commit**: 378890462dca636329c9c22a06d71258c0a99d79
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make CWF's "go to repo root" resolution worktree-safe so the `cd "$(git rev-parse --show-toplevel)"` idiom can no longer silently anchor work inside a disposable linked worktree (data-loss mechanism reproduced in Task 172).

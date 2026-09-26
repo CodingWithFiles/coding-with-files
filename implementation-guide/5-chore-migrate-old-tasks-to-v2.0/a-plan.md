@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/5-migrate-old-tasks-to-v2.0
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Update tasks 1-3 from v1.0 format to v2.0 format so status aggregation tools show correct completion status

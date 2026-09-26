@@ -8,6 +8,7 @@
 - **Branch**: chore/144-tighten-security-subagent-sentinel-line-output
 - **Baseline Commit**: c4c51b76b1c1d33806e1a9b6cf598f5c50c173f6
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Reduce the false-positive `findings` rate caused by the security-review

@@ -8,6 +8,7 @@
 - **Branch**: chore/207-simplify-best-practice-review-to-pointers
 - **Baseline Commit**: d98fbb916ee69850d3ca4ae1458f3e89a54927eb
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Reduce the best-practice review (task 205) to its essence: a config entry is a

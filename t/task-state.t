@@ -1606,4 +1606,137 @@ subtest 'TC-29: a windowless halt names its phase' => sub {
     is($d->{why}, '<no window>', '...and still reports the absent window');
 };
 
+# ---------------------------------------------------------------------------
+# Task 285: a missing or unparseable phase counts as 0% (e-testing-plan.md TCs)
+# ---------------------------------------------------------------------------
+{
+    use CWFTest::Fixtures qw(create_task_dir add_phase_set_record write_file);
+    require CWF::WorkflowFiles::V21;
+
+    my $set_of = sub { @{ CWF::WorkflowFiles::V21::get_workflow_files($_[0]) } };
+    my $task = sub {
+        my ($type) = @_;
+        my $root = tempdir(CLEANUP => 1);
+        return create_task_dir($root, $type, ('Finished') x 10);
+    };
+    my $done = sub { scalar CWF::TaskState::state_done($_[0]) };
+
+    subtest 'T285 TC-1: an absent phase holds the score at 25' => sub {
+        my $d = $task->('bugfix');
+        unlink "$d/j-retrospective.md" or die $!;
+        is($done->($d), 25, 'unrecorded');
+        my $r = $task->('bugfix');
+        add_phase_set_record($r, '2.1', $set_of->('bugfix'));
+        unlink "$r/j-retrospective.md" or die $!;
+        is($done->($r), 25, 'recorded');
+    };
+
+    subtest 'T285 TC-2: a symlinked phase counts as missing' => sub {
+        my $d = $task->('bugfix');
+        my $tgt = "$d/../finished.md";
+        write_file($tgt, "## Status\n**Status**: Finished\n");
+        unlink "$d/j-retrospective.md" or die $!;
+        symlink($tgt, "$d/j-retrospective.md") or die $!;
+        is($done->($d), 25, '25, not 100');
+    };
+
+    subtest 'T285 TC-3: the FR2 rows win' => sub {
+        for my $type (qw(feature bugfix)) {
+            my $root = tempdir(CLEANUP => 1);
+            make_path("$root/1-$type-empty");
+            is($done->("$root/1-$type-empty"), 0, "$type a: no files -> 0");
+
+            my $odd = "$root/not-a-task";
+            make_path($odd);
+            local $SIG{__WARN__} = sub {};
+            is($done->($odd), undef, "$type b: no parseable type -> undef");
+
+            my $links = "$root/2-$type-links";
+            make_path($links);
+            write_file("$root/t.md", "## Status\n**Status**: Finished\n");
+            symlink("$root/t.md", "$links/$_") or die $! for $set_of->($type);
+            is($done->($links), undef, "$type c: every name a symlink -> undef");
+
+            my $u = $task->($type);
+            for my $f ($set_of->($type)) {
+                write_file("$u/$f", "# x\n\n## Status\n");
+            }
+            unlink "$u/j-retrospective.md" or die $!;
+            is($done->($u), undef, "$type d: every status unparseable + one absent -> undef");
+
+            my $m = $task->($type);
+            my @cycle = qw(Finished Skipped Cancelled);
+            my $i = 0;
+            for my $f ($set_of->($type)) {
+                my $s = $cycle[ $i++ % 3 ];
+                write_file("$m/$f", "# x\n\n## Status\n**Status**: $s\n");
+            }
+            is($done->($m), 100, "$type e: every phase terminal -> 100");
+        }
+    };
+
+    subtest 'T285 TC-8: off-set files stay out' => sub {
+        for my $recorded (0, 1) {
+            my $d = $task->('bugfix');
+            add_phase_set_record($d, '2.1', $set_of->('bugfix')) if $recorded;
+            write_file("$d/h-rollout.md", "# x\n\n## Status\n**Status**: Backlog\n");
+            is($done->($d), 100, ($recorded ? 'recorded' : 'unrecorded') . ': 100');
+        }
+    };
+
+    subtest 'T285 TC-10: an unparseable present phase counts' => sub {
+        my $d = $task->('bugfix');
+        write_file("$d/c-design-plan.md", "# x\n\n## Status\n");
+        is($done->($d), 25, 'a Status-less c- holds the score at 25');
+    };
+
+    subtest 'T285 TC-11: the unrecorded carve-out, and where it stops' => sub {
+        for my $type (qw(bugfix chore hotfix)) {
+            my $d = $task->($type);
+            unlink "$d/b-requirements-plan.md" or die $!;
+            is($done->($d), 100, "a: $type with no b- entry -> 100");
+        }
+        my $f = $task->('feature');
+        unlink "$f/b-requirements-plan.md" or die $!;
+        is($done->($f), 25, 'b: feature with no b- -> 25');
+
+        my $l = $task->('bugfix');
+        unlink "$l/b-requirements-plan.md" or die $!;
+        symlink("$l/nowhere.md", "$l/b-requirements-plan.md") or die $!;
+        is($done->($l), 25, 'c: a dangling b- symlink -> 25');
+
+        my $b = $task->('bugfix');
+        write_file("$b/b-requirements-plan.md", "# x\n\n## Status\n**Status**: Backlog\n");
+        is($done->($b), 25, 'd: a Backlog b- -> 25');
+    };
+
+    subtest 'T285 TC-14: state_achievable follows the new score' => sub {
+        my $d = $task->('bugfix');
+        unlink "$d/j-retrospective.md" or die $!;
+        is(scalar CWF::TaskState::state_achievable($d), int(25 * 0.3), 'the dormant value for 25');
+    };
+
+    subtest 'T285: phase_set_record_set refuses a name that would split the line' => sub {
+        my $d = $task->('bugfix');
+        my $p = "$d/a-task-plan.md";
+        my $before = CWFTest::Fixtures::read_file($p);
+        ok(!eval { CWF::TaskState::phase_set_record_set($p, ['a-task-plan.md', "\nb-requirements-plan.md"]); 1 },
+           'a leading newline is refused');
+        is(CWFTest::Fixtures::read_file($p), $before, 'and nothing is written');
+    };
+
+    subtest 'T285 TC-20a/TC-22: a record decides whether b- is expected' => sub {
+        my @no_b = grep { $_ ne 'b-requirements-plan.md' } $set_of->('bugfix');
+        my $a = $task->('bugfix');
+        add_phase_set_record($a, '2.1', @no_b);
+        unlink "$a/b-requirements-plan.md" or die $!;
+        is($done->($a), 100, 'TC-20a: a record omitting b- -> 100');
+
+        my $r = $task->('bugfix');
+        add_phase_set_record($r, '2.1', $set_of->('bugfix'));
+        unlink "$r/b-requirements-plan.md" or die $!;
+        is($done->($r), 25, 'TC-22: a record including b-, b- deleted -> 25 (no carve-out)');
+    };
+}
+
 done_testing();

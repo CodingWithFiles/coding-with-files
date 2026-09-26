@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/34-add-task-stack-script
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Implement task stack management system with `.cig/task-stack` file handler, user-facing skill, security hooks, and integration with Task 32 inference to enable context-aware task switching.

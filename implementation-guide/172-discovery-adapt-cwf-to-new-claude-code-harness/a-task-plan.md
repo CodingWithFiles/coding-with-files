@@ -8,6 +8,7 @@
 - **Branch**: discovery/172-adapt-cwf-to-new-claude-code-harness
 - **Baseline Commit**: 814cdac7fec36bfb879c2638e5f69695db93848c
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Assess how recent Claude Code harness changes — a new client plus the Opus 4.8

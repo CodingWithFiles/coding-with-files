@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/21-retrospective-structure-and-flow-improvments
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, f-rollout.md, g-maintenance.md, h-retrospective.md
 
 ## Goal
 Improve retrospective workflow step structure and completeness by renumbering steps sequentially, adding BACKLOG.md synchronization, and providing commit message guidance.

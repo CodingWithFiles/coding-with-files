@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/25-separate-planning-from-execution-phases-with-expli
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, f-rollout.md, g-maintenance.md, h-retrospective.md
 
 ## Goal
 Expand CIG from 8-phase to 10-phase workflow by adding explicit execution commands (cig-implementation-exec, cig-testing-exec) that separate planning from execution, and formalize blocker-driven workflow reversion to support iterative development.

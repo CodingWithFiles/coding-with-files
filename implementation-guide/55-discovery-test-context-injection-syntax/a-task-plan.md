@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/55-test-context-injection-syntax
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Verify whether CIG's context injection syntax (`!{bash}` blocks and `` ! ` `` backtick syntax) works in SKILL.md format, unblocking the decision on command-to-skill conversion.

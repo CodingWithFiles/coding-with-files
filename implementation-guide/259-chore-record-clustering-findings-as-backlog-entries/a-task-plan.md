@@ -8,6 +8,7 @@
 - **Branch**: chore/259-record-clustering-findings-as-backlog-entries
 - **Baseline Commit**: aa8b71651b4995983ea5fbfd8e8786dc5b333344
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Record every refactoring target Task 258's clustering identified as a backlog entry —

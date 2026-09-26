@@ -8,6 +8,7 @@
 - **Branch**: chore/169-sync-readme-command-reference
 - **Baseline Commit**: d4f38c94639b24d205373f0bee16be017e107d07
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Bring `README.md`'s command/skill reference back into agreement with what the

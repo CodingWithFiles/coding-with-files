@@ -8,6 +8,7 @@
 - **Branch**: bugfix/166-task-inference-not-subtask-aware
 - **Baseline Commit**: 3daa48d404ec33cc5a910323097245e6d6530e46
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `task-context-inference` resolve an active subtask (decimal-numbered, e.g. `28.2`) conclusively, so skills invoked without an explicit task argument do not stall on subtask work.

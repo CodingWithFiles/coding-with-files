@@ -8,6 +8,7 @@
 - **Branch**: chore/214-classify-auto-discover-outputs
 - **Baseline Commit**: d417e3281c71520c1a781776daf1fb0e41d69f09
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add an additive directory/auto-discovery mode to `security-review-classify` so the exec skills classify all reviewer outputs in one invocation, eliminating the per-file shell loop whose `$var` redirect defeats the allowlist and triggers a blocking permission prompt.

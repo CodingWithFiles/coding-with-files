@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/54-assess-current-2026-w6-skills-and-plugin-stds
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Research and document the current state of Claude Code skills and plugin architecture (Feb 2026 Week 6) to inform CIG migration strategy from commands to hybrid plugin model.

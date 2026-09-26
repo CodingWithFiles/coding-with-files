@@ -8,6 +8,7 @@
 - **Branch**: feature/183-permission-drift-repair-and-agent-guidance
 - **Baseline Commit**: 76db99eae154f7c75626efa830426b3eb456cb8c
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Make permission drift against recorded ceilings something CWF repairs promptly — clear the

@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/46-add-checkpoint-commit-instruction-to-end-of-all-wf-steps
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Add checkpoint commit instructions to all 7 workflow step commands so agents create commits after completing each phase

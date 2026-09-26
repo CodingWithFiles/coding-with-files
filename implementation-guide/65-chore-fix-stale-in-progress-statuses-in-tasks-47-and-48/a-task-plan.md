@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/65-fix-stale-in-progress-statuses-in-tasks-47-and-48
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Update 10 workflow files across tasks 47 and 48 whose `**Status**` fields were never updated during their retrospectives, causing task-context-inference to incorrectly treat them as active tasks.

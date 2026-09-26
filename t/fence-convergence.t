@@ -200,7 +200,7 @@ subtest 'TC-48: the INSERT path does not weld onto an unterminated last line' =>
     # _task_reference_set. The splice was one of the two that lacked it: when
     # the insert point is end-of-array and the file's last line has no
     # terminator, _write_normalised's `join ''` fuses them into ONE physical
-    # line. The damage is not cosmetic -- _task_reference_locate is
+    # line. The damage is not cosmetic -- task_reference_locate is
     # `^`-anchored, so neither key is ever findable again and the next
     # anchor_set appends a duplicate.
     #

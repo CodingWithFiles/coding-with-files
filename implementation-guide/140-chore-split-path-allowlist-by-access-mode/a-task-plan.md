@@ -8,6 +8,7 @@
 - **Branch**: chore/140-split-path-allowlist-by-access-mode
 - **Baseline Commit**: d7c1370d16d141a8e2950b2c5e5d4d2229dae111
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Replace the single `validate_path_allowlist` with three access-mode-specific helpers (write, read, temp) so each call site enforces rules that match its actual threat model.

@@ -8,6 +8,7 @@
 - **Branch**: feature/203-nest-tmp-scratch-dirs-under-per-project-parent
 - **Baseline Commit**: 56bc4dbba36ccb891dbec4f676d9ef1fec99a158
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Change the per-task scratch convention from sibling top-level `/tmp` dirs to a

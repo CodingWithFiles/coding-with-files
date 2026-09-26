@@ -8,6 +8,7 @@
 - **Branch**: chore/148-document-dead-code-audit-methodology
 - **Baseline Commit**: 3b428a0a499ce08e0dc9d3215abe627afabc0bed
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Document a dead-code analysis methodology that simultaneously serves CWF-dev internal cleanup (Perl/POSIX recipes), ships language-agnostic heuristics to CWF consumers, and wires into CWF's plan-review (shift-left, via `cwf-plan-reviewer-misalignment`) and maintenance (shift-right, via `i-maintenance`) surfaces.

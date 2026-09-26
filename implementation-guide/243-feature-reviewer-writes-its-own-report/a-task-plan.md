@@ -8,6 +8,7 @@
 - **Branch**: feature/243-reviewer-writes-its-own-report
 - **Baseline Commit**: e4827ea550f5bf51dfdb39afa00f17993c80237c
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Keep the entirety of each reviewer's report out of parent context by inverting the

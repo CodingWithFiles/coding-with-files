@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/90-fix-stale-cig-references-in-wf-step-templates-and-t
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Fix two stale CIG→CWF rebrand misses that cause every new task to be generated with

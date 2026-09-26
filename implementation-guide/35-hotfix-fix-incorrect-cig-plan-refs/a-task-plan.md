@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/35-fix-incorrect-cig-plan-refs
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Fix 2 incorrect `/cig-plan` references in command files to reference `/cig-task-plan` instead.

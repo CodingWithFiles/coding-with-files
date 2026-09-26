@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/59-rebrand-cig-to-cwf-coding-with-files
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Rebrand from "Code Implementation Guide" (CIG) to "Coding with Files" (CWF / "swiff") across the entire codebase — renaming directories, files, Perl namespaces, skill names, script names, config keys, and documentation prose — while preserving historical task workflow documents unchanged.

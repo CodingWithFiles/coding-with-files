@@ -8,6 +8,7 @@
 - **Branch**: feature/190-backlog-validate-minimum-structural-contract
 - **Baseline Commit**: db2bf5e12b965658d967dd2ee86145896c5374f6
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Make `backlog-manager validate` assert a minimum structural contract so a clean

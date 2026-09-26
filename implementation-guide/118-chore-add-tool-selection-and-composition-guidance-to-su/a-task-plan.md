@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/118-add-tool-selection-and-composition-guidance-to-su
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add tool selection and composition guidance to CWF subagent prompts so subagents prefer built-in tools (Read/Grep/Glob) over shell substitutes (`sed -n 'X,Yp'`, `cat | grep`, etc.) and use skills where applicable.

@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/98-add-path-scoped-rules-for-wf-file-protection
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Add `.claude/rules/` with path-scoped rule files that auto-load when the agent operates on wf step files, instructing it to use the corresponding CWF skill instead of editing directly.

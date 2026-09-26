@@ -210,4 +210,77 @@ subtest 'off_set_files() - an unprintable name is counted, never echoed' => sub 
        'and passes a good name unchanged');
 };
 
+#==============================================================================
+# unrecorded_count() - Task 285, e- TC-30a
+#==============================================================================
+
+use CWFTest::Fixtures qw(add_phase_set_record);
+require CWF::WorkflowFiles::V21;
+
+# A task every phase of which is present, with a Template Version header and no
+# Phase Set line: exactly what the migration would record.
+sub unrecorded_task {
+    my ($ig, $num, $type) = @_;
+    my $dir = "$ig/$num-$type-t$num";
+    make_path($dir);
+    for my $f (@{ CWF::WorkflowFiles::V21::get_workflow_files($type) }) {
+        write_md("$dir/$f", "# x\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
+                          . "## Status\n**Status**: Finished\n");
+    }
+    return $dir;
+}
+
+sub count_for {
+    my ($tmp) = @_;
+    local $SIG{__WARN__} = sub {};
+    validate($tmp);
+    return CWF::Validate::Workflow::unrecorded_count();
+}
+
+subtest 'unrecorded_count() - counts what the migration would record' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    unrecorded_task($ig, 1, 'bugfix');
+    unrecorded_task($ig, 2, 'chore');
+    my $r = unrecorded_task($ig, 3, 'bugfix');
+    add_phase_set_record($r, '2.1', @{ CWF::WorkflowFiles::V21::get_workflow_files('bugfix') });
+    is(count_for($tmp), 2, '2 unrecorded + 1 recorded -> 2 (none has an off-set file)');
+
+    add_phase_set_record("$ig/1-bugfix-t1", '2.1',
+                         @{ CWF::WorkflowFiles::V21::get_workflow_files('bugfix') });
+    add_phase_set_record("$ig/2-chore-t2", '2.1',
+                         @{ CWF::WorkflowFiles::V21::get_workflow_files('chore') });
+    is(count_for($tmp), 0, 'all recorded -> 0');
+};
+
+subtest 'unrecorded_count() - symlinks are never counted' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    my $d = unrecorded_task($ig, 1, 'bugfix');
+    rename "$d/a-task-plan.md", "$tmp/plan.md" or die $!;
+    symlink("$tmp/plan.md", "$d/a-task-plan.md") or die $!;
+    is(count_for($tmp), 0, 'a symlinked plan file -> 0');
+
+    my $tmp2 = tempdir(CLEANUP => 1);
+    my $real = unrecorded_task("$tmp2/elsewhere", 1, 'bugfix');
+    make_path("$tmp2/implementation-guide");
+    symlink($real, "$tmp2/implementation-guide/1-bugfix-t1") or die $!;
+    is(count_for($tmp2), 0, 'a task reached through a symlinked directory -> 0');
+};
+
+subtest 'unrecorded_count() - bad directories do not stop validate' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    unrecorded_task($ig, 1, 'bugfix');
+    make_path("$ig/9-not_a_type-x");
+    write_md("$ig/9-not_a_type-x/a-task-plan.md", "# x\n");
+    my $u = unrecorded_task($ig, 2, 'bugfix');
+  SKIP: {
+        skip 'modes do not bind root', 1 if $> == 0;
+        chmod 0000, "$u/a-task-plan.md";
+        is(count_for($tmp), 1, 'an unparseable name and an unreadable plan file: validate returns');
+        chmod 0600, "$u/a-task-plan.md";
+    }
+};
+
 done_testing();

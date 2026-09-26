@@ -8,6 +8,7 @@
 - **Branch**: bugfix/216-path-prefix-retrospective-extras-helper-calls
 - **Baseline Commit**: d8af278c8b8245c829678c80a7b8f394e851af66
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Give every helper invocation in `.cwf/docs/skills/retrospective-extras.md` the full `.cwf/scripts/command-helpers/` path prefix so the retrospective agent runs them directly instead of guessing then searching.

@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/28-enhance-workflow-scope-and-control-instructions
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Consolidate verbose workflow instructions into concise "Scope & Boundaries" sections and create workflow-control helper script to centralize continuation logic for both user-driven and LLM-driven workflow modes.

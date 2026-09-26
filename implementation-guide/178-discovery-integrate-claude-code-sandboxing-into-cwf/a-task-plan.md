@@ -8,6 +8,7 @@
 - **Branch**: discovery/178-integrate-claude-code-sandboxing-into-cwf
 - **Baseline Commit**: cfb810363612abd5a0d36912c98d112ec092d17c
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Determine how CWF can drive Claude Code's built-in sandbox/permission boundary to

@@ -8,6 +8,7 @@
 - **Branch**: feature/179-integrate-claude-code-sandboxing-into-cwf
 - **Baseline Commit**: ead4feb0ef4a3e55792096a3762b8ad5af517587
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Build CWF-managed Claude Code sandboxing as a master opt-in toggle (default OFF) in

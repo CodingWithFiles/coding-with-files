@@ -8,6 +8,7 @@
 - **Branch**: bugfix/191-update-lock-fails-own-clean-tree-check
 - **Baseline Commit**: 383bfc8dbdced0687b60e69655d151ed661b5d7a
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `cwf-manage update` resilient to its own ephemeral `.cwf/.update.lock` so an

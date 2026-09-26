@@ -357,7 +357,10 @@ subtest 'next_phase() - the successor is the next of the SET, not the next lette
     plan tests => 2;
 
     my $root = tempdir(CLEANUP => 1);
-    my $dir  = make_task_dir($root, '911-chore-gaps', 'f-implementation-exec.md');
+    # b- is created: without it an unrecorded chore falls under resolve()'s
+    # Task-260 carve-out (Task 285) and b- is not in its set at all.
+    my $dir  = make_task_dir($root, '911-chore-gaps', 'f-implementation-exec.md',
+                             'b-requirements-plan.md');
     my $l    = CWF::TaskLayout::resolve($dir);
 
     # chore has no c-. Walking the alphabet would answer 'c-design-plan.md'.
@@ -410,6 +413,280 @@ subtest 'phase_names_union() - covers both format eras' => sub {
     for my $must (qw(a-task-plan.md f-implementation-exec.md e-testing.md)) {
         ok((grep { $_ eq $must } @$u), "union carries $must");
     }
+};
+
+# ---------------------------------------------------------------------------
+# Task 285: the recorded phase set, the FR7 discriminator, the carve-out
+# ---------------------------------------------------------------------------
+
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(create_task_dir add_phase_set_record write_file);
+require CWF::TaskState;
+
+sub set_of { @{ CWF::WorkflowFiles::V21::get_workflow_files($_[0]) } }
+
+# The default fixture: an UNRECORDED task, every phase of its type present and
+# Finished. Each case applies one change to it.
+sub finished_task {
+    my ($type) = @_;
+    my $root = tempdir(CLEANUP => 1);
+    return create_task_dir($root, $type, ('Finished') x 10);
+}
+
+my $REF = "# T\n\n## Task Reference\n- **Tracker ID**: internal-1\n"
+        . "- **Template Version**: 2.1\n";
+
+sub plan_with {
+    my ($body) = @_;
+    my $root = tempdir(CLEANUP => 1);
+    my $dir  = "$root/1-bugfix-thing";
+    make_path($dir);
+    write_file("$dir/a-task-plan.md", $body);
+    return "$dir/a-task-plan.md";
+}
+
+subtest 'TC-19: recorded_phase_set states' => sub {
+    my $rps = \&CWF::WorkflowFiles::recorded_phase_set;
+    my $good = "- **Phase Set**: a-task-plan.md, b-requirements-plan.md\n";
+
+    is($rps->(plan_with($REF . "\n## Status\n"))->{state}, 'absent', 'a: no line -> absent');
+
+    my $r = $rps->(plan_with($REF . $good . "\n## Status\n"));
+    is($r->{state}, 'recorded', 'b: a well-formed line -> recorded');
+    is_deeply($r->{names}, ['a-task-plan.md', 'b-requirements-plan.md'], 'b: names in order');
+    is($r->{template_version}, '2.1', 'b: template version read');
+
+    is($rps->(plan_with($REF . "- **Phase Set**: none\n"))->{state}, 'malformed',
+       'c: a loose hit failing the strict shape -> malformed');
+    is($rps->(plan_with($REF . "- **phase set**: a-task-plan.md\n"))->{state}, 'malformed',
+       'c: a case-variant key -> malformed');
+    is($rps->(plan_with($REF . $good . $good))->{state}, 'malformed', 'd: two lines -> malformed');
+    is($rps->(plan_with($REF . "# Cut\n" . $good))->{state}, 'malformed',
+       'e: a heading inside the section cuts it short -> malformed');
+    is($rps->(plan_with($REF . "```\n" . $good))->{state}, 'malformed',
+       'e: an unclosed fence -> malformed');
+    is($rps->(plan_with($REF . $good . "\n## Notes\n" . $good))->{state}, 'recorded',
+       'f: an out-of-section quote is ignored');
+
+  SKIP: {
+        skip 'modes do not bind root', 1 if $> == 0;
+        my $p = plan_with($REF . $good);
+        chmod 0000, $p;
+        my $s = eval { $rps->($p)->{state} };
+        chmod 0600, $p;
+        is($s, 'malformed', 'g: an unreadable file -> malformed, no die');
+    }
+
+    {
+        my $p = plan_with($REF);
+        unlink $p;
+        require POSIX;
+        POSIX::mkfifo($p, 0600) or die "mkfifo: $!";
+        my $s;
+        my $ok = eval {
+            local $SIG{ALRM} = sub { die "timeout\n" };
+            alarm 2;
+            $s = $rps->($p)->{state};
+            alarm 0;
+            1;
+        };
+        alarm 0;
+        ok($ok && $s eq 'malformed', 'h: a FIFO -> malformed within 2 s');
+    }
+
+    {
+        my $p   = plan_with($REF);
+        my $tgt = "$p.target";
+        write_file($tgt, $REF . $good);
+        unlink $p;
+        symlink($tgt, $p) or die "symlink: $!";
+        is($rps->($p)->{state}, 'malformed', 'i: a symlinked plan file -> malformed');
+    }
+
+    is($rps->(plan_with($REF . $good . ('x' x 1_048_577)))->{state}, 'malformed',
+       'j: over the size bound -> malformed');
+    is($rps->(plan_with($REF . "- **Phase Set**: a-task-plan.md,\x{a0}b-requirements-plan.md\n"))->{state},
+       'malformed', 'k: NBSP between names -> malformed');
+    is($rps->(plan_with("# T\n\n## Goal\n"))->{state}, 'no-section', 'no Task Reference -> no-section');
+};
+
+subtest 'TC-9: losing f- does not switch to the v2.0 set' => sub {
+    for my $recorded (0, 1) {
+        my $dir = finished_task('bugfix');
+        add_phase_set_record($dir, '2.1', set_of('bugfix')) if $recorded;
+        unlink "$dir/f-implementation-exec.md" or die $!;
+        my $c = CWF::TaskLayout::compare($dir);
+        my $tag = $recorded ? 'recorded' : 'unrecorded';
+        is($c->{layout}{version}, '2.1', "$tag: resolves v2.1");
+        is_deeply($c->{missing}, [ { name => 'f-implementation-exec.md', reason => 'absent' } ],
+                  "$tag: f- is the one missing phase");
+        is_deeply($c->{off_set}, [], "$tag: nothing is off-set");
+        is(scalar CWF::TaskState::state_done($dir), 25, "$tag: score 25");
+    }
+};
+
+subtest 'TC-11a: the unrecorded carve-out drops a b- that has no entry' => sub {
+    for my $type (qw(bugfix chore hotfix)) {
+        my $dir = finished_task($type);
+        unlink "$dir/b-requirements-plan.md" or die $!;
+        my $l = CWF::TaskLayout::resolve($dir);
+        ok(!(grep { $_ eq 'b-requirements-plan.md' } @{ $l->{files} }), "$type: b- not in files");
+        is(scalar CWF::TaskState::state_done($dir), 100, "$type: 100");
+    }
+    my $dir = finished_task('feature');
+    unlink "$dir/b-requirements-plan.md" or die $!;
+    ok((grep { $_ eq 'b-requirements-plan.md' } @{ CWF::TaskLayout::resolve($dir)->{files} }),
+       'TC-11b: feature keeps b-');
+};
+
+subtest 'TC-20: resolve and the well-formed rule' => sub {
+    # a. a record omitting b-, b- deleted.
+    my @no_b = grep { $_ ne 'b-requirements-plan.md' } set_of('bugfix');
+    my $dir = finished_task('bugfix');
+    add_phase_set_record($dir, '2.1', @no_b);
+    unlink "$dir/b-requirements-plan.md" or die $!;
+    is_deeply(CWF::TaskLayout::resolve($dir)->{files}, \@no_b, 'a: files is the record');
+
+    # b. every malformed class falls back to the default, with one carp, and
+    # never reads 100 by vacuity: j- is deleted and each bad record omits it.
+    my @set = set_of('bugfix');
+    my @no_j = grep { $_ ne 'j-retrospective.md' } @set;
+    my %bad = (
+        'duplicate name'       => [ @no_j, 'g-testing-exec.md' ],
+        'out of order'         => [ reverse @no_j ],
+        'off-set name'         => [ @no_j, 'h-rollout.md' ],
+        'carrier omitted'      => [ grep { $_ ne 'a-task-plan.md' } @no_j ],
+    );
+    for my $class (sort keys %bad) {
+        my $d = finished_task('bugfix');
+        add_phase_set_record($d, '2.1', 'a-task-plan.md');   # sets the version
+        my $plan = "$d/a-task-plan.md";
+        my $text = CWFTest::Fixtures::read_file($plan);
+        my $line = join ', ', @{ $bad{$class} };
+        $text =~ s/^- \*\*Phase Set\*\*:.*$/- **Phase Set**: $line/m;
+        write_file($plan, $text);
+        unlink "$d/j-retrospective.md" or die $!;
+        my @w = warnings_from(sub {
+            is_deeply(CWF::TaskLayout::resolve($d)->{files}, \@set, "b: $class -> the default");
+            CWF::TaskLayout::resolve($d);
+        });
+        is(scalar(grep { /recorded phase set is malformed/ } @w), 1, "b: $class -> one carp");
+        is(scalar CWF::TaskState::state_done($d), 25, "b: $class -> 25, not 100");
+    }
+    {
+        my $d = finished_task('bugfix');
+        add_phase_set_record($d, '2.1', 'a-task-plan.md');
+        my $plan = "$d/a-task-plan.md";
+        my $text = CWFTest::Fixtures::read_file($plan);
+        $text =~ s/^- \*\*Phase Set\*\*:.*$/- **Phase Set**:/m;
+        write_file($plan, $text);
+        my @w = warnings_from(sub { CWF::TaskLayout::resolve($d) });
+        is(scalar(grep { /malformed/ } @w), 1, 'b: an empty value -> malformed');
+    }
+    {
+        my $d = finished_task('bugfix');
+        add_phase_set_record($d, '2.0', @no_j);
+        unlink "$d/j-retrospective.md" or die $!;
+        my @w = warnings_from(sub {
+            is_deeply(CWF::TaskLayout::resolve($d)->{files}, \@set,
+                      'b: version disagreement -> the default');
+        });
+        is(scalar(grep { /malformed/ } @w), 1, 'b: version disagreement -> one carp');
+    }
+
+    # c. a record naming a phase the directory lacks.
+    my $c = finished_task('bugfix');
+    add_phase_set_record($c, '2.1', @set);
+    unlink "$c/g-testing-exec.md" or die $!;
+    is(scalar CWF::TaskState::state_done($c), 25, 'c: a recorded phase that is absent counts');
+
+    # d. a v2.0 record.
+    my $root = tempdir(CLEANUP => 1);
+    my $v20 = "$root/2-feature-old";
+    make_path($v20);
+    my @v20set = @{ CWF::WorkflowFiles::V20::phase_set('feature')->{files} };
+    for my $f (@v20set) {
+        write_file("$v20/$f", "# x\n\n## Task Reference\n- **Tracker ID**: internal-2\n\n"
+                            . "## Status\n**Status**: Finished\n");
+    }
+    add_phase_set_record($v20, '2.0', @v20set[0 .. 2]);
+    my $l = CWF::TaskLayout::resolve($v20);
+    is($l->{version}, '2.0', 'd: a v2.0 record resolves v2.0');
+    is_deeply($l->{files}, [ @v20set[0 .. 2] ], 'd: files is the record');
+};
+
+subtest 'TC-21: the plan file is chosen by directory entry' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    my $dir  = "$root/3-feature-mixed";
+    make_path($dir);
+    my @v20set = @{ CWF::WorkflowFiles::V20::phase_set('feature')->{files} };
+    write_file("$dir/a-plan.md", "# x\n\n## Task Reference\n- **Tracker ID**: internal-3\n");
+    add_phase_set_record($dir, '2.0', 'a-plan.md');
+    write_file("$root/elsewhere.md", "# x\n");
+    symlink("$root/elsewhere.md", "$dir/a-task-plan.md") or die $!;
+    my $l;
+    warnings_from(sub { $l = CWF::TaskLayout::resolve($dir) });
+    isnt(scalar @{ $l->{files} }, 1, 'the a-plan.md record is not used');
+    is($l->{version}, '2.1', 'the symlinked a-task-plan.md still selects v2.1 by -f');
+};
+
+subtest 'TC-23: the malformed-record warning' => sub {
+    my $d = finished_task('bugfix');
+    add_phase_set_record($d, '2.1', 'a-task-plan.md');
+    my $plan = "$d/a-task-plan.md";
+    my $text = CWFTest::Fixtures::read_file($plan);
+    $text =~ s/^- \*\*Phase Set\*\*:.*$/- **Phase Set**: MARKER-ZX81/m;
+    write_file($plan, $text);
+    my @w = warnings_from(sub { CWF::TaskLayout::resolve($d) for 1 .. 3 });
+    is(scalar @w, 1, 'c: once per directory across repeated calls');
+    like($w[0], qr/\[CWF\] TaskLayout: task 1: recorded phase set is malformed/, 'a: names the task number');
+    unlike($w[0], qr/MARKER-ZX81/, 'a: never quotes the record');
+    unlike($w[0], qr/\AWarning: Unknown status/, 'c: not the unknown-status prefix');
+
+    my $root = tempdir(CLEANUP => 1);
+    my $odd  = "$root/odd-name-SLUGZ";
+    make_path($odd);
+    write_file("$odd/a-task-plan.md", "$REF- **Phase Set**: MARKER\n");
+    my @w2 = warnings_from(sub { CWF::TaskLayout::resolve($odd, 'bugfix') });
+    like($w2[0], qr/TaskLayout: recorded phase set is malformed/, 'b: no task part');
+    unlike($w2[0], qr/SLUGZ|odd-name|task \S+:/, 'b: and no part of the name');
+};
+
+subtest 'record_candidate() states' => sub {
+    my $rc = \&CWF::TaskLayout::record_candidate;
+
+    my $d = finished_task('bugfix');
+    my $base = File::Basename::dirname($d);
+    add_phase_set_record($d, '2.1', set_of('bugfix'));
+    is($rc->($d, undef, base => $base)->{state}, 'recorded', 'a well-formed record -> recorded');
+
+    my $u = finished_task('bugfix');
+    my $ubase = File::Basename::dirname($u);
+    CWF::TaskState::_task_reference_set("$u/a-task-plan.md", 'Template Version',
+        qr/^- \*\*Template Version\*\*:\s*([0-9.]+)\s*$/, qr/^- \*\*Template Version\*\*:/, '2.1');
+    unlink "$u/b-requirements-plan.md";
+    my $r = $rc->($u, undef, base => $ubase);
+    is($r->{state}, 'candidate', 'no record -> candidate');
+    is_deeply($r->{names}, [ grep { $_ ne 'b-requirements-plan.md' } set_of('bugfix') ],
+              'names: the regular files of the resolved set, in phase order');
+    is_deeply($r->{lacks}, ['b-requirements-plan.md'], 'lacks: against the full type set');
+    is($r->{explained}, 1, 'explained: the carve-out took b- out of its set');
+
+    my $lost = finished_task('bugfix');
+    CWF::TaskState::_task_reference_set("$lost/a-task-plan.md", 'Template Version',
+        qr/^- \*\*Template Version\*\*:\s*([0-9.]+)\s*$/, qr/^- \*\*Template Version\*\*:/, '2.1');
+    unlink "$lost/j-retrospective.md";
+    is($rc->($lost, undef, base => File::Basename::dirname($lost))->{explained}, 0,
+       'unexplained: j- is in its set and missing');
+
+    my $n = finished_task('bugfix');
+    is($rc->($n, undef, base => File::Basename::dirname($n))->{reason}, 'not-well-formed',
+       'no Template Version -> skip not-well-formed');
+
+    is($rc->("/nonexistent/1-bugfix-x", undef, base => '/elsewhere')->{reason}, 'undeterminable',
+       'outside the base -> undeterminable');
+    my $die = $rc->($u, undef, base => $ubase, cmp => 'not a hash');
+    is($die->{state}, 'skip', 'an internal failure is a skip, never a throw');
 };
 
 done_testing();

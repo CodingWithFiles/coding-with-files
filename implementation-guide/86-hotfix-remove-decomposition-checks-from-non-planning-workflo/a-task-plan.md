@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/86-remove-decomposition-checks-from-non-planning-workflo
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Remove "Step 7: Check decomposition signals" from `cwf-rollout` and `cwf-maintenance`

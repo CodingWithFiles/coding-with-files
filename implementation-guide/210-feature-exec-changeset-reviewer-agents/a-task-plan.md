@@ -8,6 +8,7 @@
 - **Branch**: feature/210-exec-changeset-reviewer-agents
 - **Baseline Commit**: 21b486631637917f530a367f48b0bd66bddfc9fa
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Add three exec-changeset reviewer agents — reuse, reliability, alignment — that

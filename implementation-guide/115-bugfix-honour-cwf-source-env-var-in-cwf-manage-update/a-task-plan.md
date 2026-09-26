@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/115-honour-cwf-source-env-var-in-cwf-manage-update
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `cwf-manage` honour the `CWF_SOURCE` environment variable so users can redirect update/list-releases at a non-default repo (e.g. `file:///` for local development) without editing `.cwf/version`.

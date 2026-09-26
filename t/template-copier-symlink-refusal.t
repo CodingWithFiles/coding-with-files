@@ -9,7 +9,9 @@
 # phase set in silence — and a type directory whose entries were ALL bad
 # produced a silent success with an empty task directory. These tests pin the
 # refusal, the single warning line it emits, and the floor that turns a
-# fully-refused set into exit 2 with nothing created.
+# fully-refused set into exit 2 with nothing created. Since Task 285 it also
+# covers what creation records: the task's Phase Set line is exactly the
+# templates copied, after refusals (TC-25).
 #
 # The harness (make_repo/run_helper/create_task) is the per-file-private shape
 # used by t/template-copier-standing-requirements.t:40-129, including its
@@ -35,7 +37,7 @@ plan skip_all => 'helper not executable' unless -x $HELPER;
 # List form, not a single string: the string form invokes a shell.
 plan skip_all => 'no git' unless run_quiet('git', '--version');
 
-plan tests => 76;
+plan tests => 88;
 
 # TC-6 asserts the copier's TRANSLATION of a module die into its own exit 2 —
 # not that a real readlink failure can be produced, which would need root or a
@@ -168,6 +170,15 @@ sub plant_entry {
     return $path;
 }
 
+# The phase files a created task holds, in phase order.
+sub phase_files {
+    my ($dir) = @_;
+    opendir(my $dh, $dir) or die "opendir $dir: $!";
+    my @f = sort grep { /\A[a-j]-[a-z-]+\.md\z/ } readdir $dh;
+    closedir $dh;
+    return @f;
+}
+
 sub warn_lines {
     my ($err) = @_;
     return grep { /^\[CWF\] WARNING:/ } split /\n/, $err;
@@ -196,6 +207,11 @@ my $TYPE = 'feature';
     # The fix string is omitted from the copier's line by construction, so no
     # copy-pasteable command can carry an untrusted name into this sink.
     unlike($err, qr/ln -sfn/, 'TC-1 no ln -sfn command text on stderr');
+
+    # TC-25a (Task 285): the record is what was copied, after refusals.
+    my ($set) = (slurp("$dest/a-task-plan.md") // '') =~ /^- \*\*Phase Set\*\*: (.*)$/m;
+    unlike($set // '', qr/c-design-plan\.md/, 'TC-25a the recorded phase set omits the refused c-');
+    is($set, join(', ', phase_files($dest)), 'TC-25a and equals the directory\'s phase files');
 }
 
 # ---------------------------------------------------------------------------
@@ -573,4 +589,22 @@ STUB
     my $a = slurp("$dest/a-task-plan.md") // '';
     like($a, qr/^\*\*Next Action\*\*: \/cwf-requirements-plan$/m,
          'TC-18 nextAction names the skill, with no .md suffix');
+}
+
+# ---------------------------------------------------------------------------
+# TC-25b (Task 285) Creation records the phase set for every supported type,
+# and resolve() returns that record as the task's phase set.
+# ---------------------------------------------------------------------------
+{
+    use lib "$FindBin::Bin/../.cwf/lib";
+    require CWF::TaskLayout;
+    require CWF::WorkflowFiles;
+    for my $type (CWF::WorkflowFiles::supported_types()) {
+        my $repo = make_repo();
+        my ($dest, undef, $rc) = create_task($repo, type => $type);
+        my ($set) = (slurp("$dest/a-task-plan.md") // '') =~ /^- \*\*Phase Set\*\*: (.*)$/m;
+        is($set, join(', ', phase_files($dest)), "TC-25b $type: the record equals its phase files");
+        is_deeply(CWF::TaskLayout::resolve($dest)->{files}, [ phase_files($dest) ],
+                  "TC-25b $type: resolve returns the record");
+    }
 }

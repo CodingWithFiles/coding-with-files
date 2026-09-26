@@ -8,6 +8,7 @@
 - **Branch**: feature/181-adopt-guarded-worktree-process
 - **Baseline Commit**: c1c90854faec9ea75481a9adc3244e7ab8412b52
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Define and document a robust, guarded CWF worktree process built on the harness's

@@ -8,6 +8,7 @@
 - **Branch**: bugfix/283-finished-task-never-leaves-the-task-stack
 - **Baseline Commit**: 4aaa83d9cf1060e59af61870b7cf513f4371fcf7
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix the BACKLOG entry "a finished task never leaves the task stack, and one stale entry

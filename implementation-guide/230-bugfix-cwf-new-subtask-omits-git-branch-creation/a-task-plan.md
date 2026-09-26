@@ -8,6 +8,7 @@
 - **Branch**: bugfix/230-cwf-new-subtask-omits-git-branch-creation
 - **Baseline Commit**: 35e775ae20ce4cd8b84eb1c2c3294b7b3a28b7f6
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `cwf-new-subtask` create the per-subtask git branch, matching `cwf-new-task`.

@@ -8,6 +8,7 @@
 - **Branch**: bugfix/225-gate-exec-phases-on-terminal-subtask-status
 - **Baseline Commit**: 089b4c35d775ea1db8afe7a3646eccdb6a9c509f
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 A parent task must never proceed to an exec or later workflow step (`f`, `g`, `h`,

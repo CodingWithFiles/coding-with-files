@@ -8,6 +8,7 @@
 - **Branch**: bugfix/273-give-the-run-marker-identity-and-a-lifetime
 - **Baseline Commit**: 153e418ebd8eb13d77639b47cb2f3528ca73469d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Give the changeset-review run marker a run identity and a lifetime bound, so a

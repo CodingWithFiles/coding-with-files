@@ -8,6 +8,7 @@
 - **Branch**: discovery/199-align-scratch-tmp-paths-with-tmpclaude-sandbox
 - **Baseline Commit**: 2c9ccbef7313803a714788329860e4fc7dda6759
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Re-root CWF's per-task scratch convention and every workflow `/tmp` write site

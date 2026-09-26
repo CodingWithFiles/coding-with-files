@@ -211,7 +211,7 @@ MD
     # invisible, the `## ` line ended the section, and the splice landed at 4 —
     # in the middle of the document. THIS is the behaviour change the case
     # exists to pin.
-    my $loc = CWF::TaskState::_task_reference_locate(
+    my $loc = CWF::WorkflowFiles::task_reference_locate(
         \@lines, qr/^\s*-\s*\*\*Task ID\*\*:/);
     is($loc->{insert}, 10, 'the insert point is past the tilde block, after the last field line');
     is($loc->{in_idx}, 3, 'the in-section index is the real field line');

@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/20-fix-d-implementation-template-to-reference-e-testing
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Remove duplicate "Test Coverage" and "Validation Criteria" sections from d-implementation.md template to establish e-testing.md as single source of truth for testing.

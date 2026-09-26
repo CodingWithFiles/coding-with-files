@@ -8,6 +8,7 @@
 - **Branch**: bugfix/141-security-review-changeset-blind-to-uncommitted
 - **Baseline Commit**: 42237e951edb802e1d1a127f3bc6f6daa85fbf3a
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make `security-review-changeset` produce a non-empty diff when invoked before the exec-phase checkpoint commit, so the exec-phase security review actually runs against the phase's changes instead of silently classifying as `no findings: empty changeset`.

@@ -8,6 +8,7 @@
 - **Branch**: chore/160-remove-sed-extraction-guidance-from-cwf-docs
 - **Baseline Commit**: e6c752eb4ae5f0fc50acc8a45648746f24a5463d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Replace the `sed`-based section-extraction guidance in `COMMANDS.md` and `DESIGN.md` with grep-for-line-number + read-with-offset/limit guidance, aligning the docs with the project's no-sed-for-line-range-reads convention.

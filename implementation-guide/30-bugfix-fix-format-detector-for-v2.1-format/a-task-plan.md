@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/30-fix-format-detector-for-v2.1-format
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix format detection logic to correctly identify v2.1 (10-phase) tasks instead of misreporting them as v1.0.

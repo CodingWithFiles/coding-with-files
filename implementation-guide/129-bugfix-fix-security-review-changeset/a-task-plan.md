@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/129-fix-security-review-changeset
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Make the exec-phase security-review subagent's changeset construction (a) classify files by content rather than extension, (b) avoid hardcoding this repo's language stack so CWF consumers are also covered, and (c) use a per-task baseline anchor that does not over-include earlier unmerged work or assume `main` is the trunk.

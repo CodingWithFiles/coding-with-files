@@ -8,6 +8,7 @@
 - **Branch**: bugfix/163-subtask-retrospective-must-not-version-bump-or-tag
 - **Baseline Commit**: f03eb65fb232d1ec02e9857fc0e0adf82179c827
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 A subtask's retrospective phase must skip the version-bump and version-tag steps, because both are keyed to an integer top-level task number and only top-level tasks land on trunk.

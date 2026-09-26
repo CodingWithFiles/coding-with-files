@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/111-add-measure-twice-cut-once-gotchas-to-plan-skills
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Add a project-neutral "measure twice, cut once" gotcha to cwf-design-plan and

@@ -8,6 +8,7 @@
 - **Branch**: chore/188-retire-vestigial-cwf-projectjson-version-field
 - **Baseline Commit**: d89612c48adb7eb588d711f7d5422697133e6ba8
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Remove the vestigial top-level `version` field from `cwf-project.json` (and its shipped template) so `.cwf/version` is the single, unambiguous record of the installed CWF version — resolving the version-drift backlog item by deletion rather than by a drift check.

@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/68-remove-v1-0-category-subdirectories-from-cwf-init
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Remove the obsolete v1.0 instruction to create `feature/`, `bugfix/`, `hotfix/`, `chore/` subdirectories inside `implementation-guide/` during `/cwf-init`, and update README.md Project Structure to reflect the current v2.1 layout.

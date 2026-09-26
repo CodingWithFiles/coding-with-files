@@ -60,22 +60,23 @@ A child is terminal only if all three conditions hold:
 
 =back
 
-Conditions 1 and 2 are not redundant with 3. C<CWF::TaskState::_get_all_statuses>
-skips files that do not exist and discards C<Unknown> statuses before aggregating,
-so a child holding nothing but a Finished C<a-task-plan.md> would otherwise
-aggregate to 100% and read as terminal.
+Conditions 1 and 2 are not redundant with 3: they name what blocks. Since Task
+285 C<CWF::TaskState::state_done> also counts an absent or unparseable phase as
+0%, so the score and the gate agree, but the gate does not read the score.
 
 =head2 The legacy-directory carve-out
 
 Task 260 added C<b-requirements-plan.md> to the C<bugfix>, C<chore> and
-C<hotfix> expected sets. Because that set is keyed by task type alone, the
+C<hotfix> expected sets. Because the default set is keyed by task type alone, the
 change is B<retroactive>: it altered what every already-existing directory of
-those types is expected to hold. Completeness therefore ignores a missing
-C<b-requirements-plan.md> in a C<bugfix>/C<chore>/C<hotfix> child that holds
-B<no> C<b-> file at all — a task that predates the change is not punished for a
-phase it was never given. A partially written C<b-> still blocks, which is what
-condition 1 exists for. C<feature> and C<discovery> are unaffected: they always
-had the phase, so an absent C<b-> there is a genuine gap.
+those types is expected to hold. The rule that answers this now lives in
+C<CWF::TaskLayout::resolve> (Task 285), and applies to B<unrecorded> tasks only:
+an unrecorded v2.1 C<bugfix>/C<chore>/C<hotfix> directory that holds B<no>
+C<b-> entry at all does not have C<b-> in its phase set, so it is never
+missing. A partially written C<b-> still blocks, which is what condition 1
+exists for. C<feature> and C<discovery> are unaffected: they always had the
+phase, so an absent C<b-> there is a genuine gap. A task that B<records> its
+phase set gets no carve-out: its record says whether it was given C<b->.
 
 Note the asymmetry this shares with the requirements check in
 C<plan-mechanical-check>: neither can distinguish a pre-change directory from
@@ -278,43 +279,21 @@ sub _blocking_phases {
     # be reported as a clean bill of health.
     return (1, [ '(phase set)', 'undeterminable' ]) unless $cmp->{determined};
 
-    # Legacy-directory carve-out (Task 260). The phase set is keyed by task
-    # type ALONE, so adding b-requirements-plan.md to bugfix/chore/hotfix is
-    # RETROACTIVE: it changed what every already-existing v2.1 directory of
-    # those types is expected to hold. A task that predates the change must not
-    # be punished for a phase it was never given, and this consumer is the one
-    # that fails CLOSED with no override — it would permanently block parents of
-    # already-finished legacy subtasks.
-    #
-    # Narrow deliberately: only a directory holding NO b- file at all qualifies.
-    # A partially written b- still blocks, which is exactly what terminality
-    # condition 1 exists for. lstat, not compare()'s classification and not -e:
-    # a b- that is on disk in ANY form (including a symlink, which compare
-    # calls malformed) means the directory does not predate the change, so the
-    # carve-out does not apply and the malformed entry goes on blocking. -e
-    # stats THROUGH the link and so cannot see a dangling one — it would fire
-    # the carve-out on exactly the entry compare classified malformed, which is
-    # the case the lstat rule thirty lines above exists for.
-    my %skip;
-    if (grep { $_ eq $child->{type} } qw(bugfix chore hotfix)) {
-        my $b = "$task_dir/b-requirements-plan.md";
-        $skip{'b-requirements-plan.md'} = 1 unless lstat($b);
-    }
-
+    # No carve-out here: the Task 260 legacy-directory rule lives in
+    # CWF::TaskLayout::resolve since Task 285, so compare()'s `missing` already
+    # leaves out a b- the task was never given. See the POD section above.
     my @blocking;
 
     # Missing carries its reason so the operator is not told that a file they
     # can see in `ls` is absent. Both reasons block identically — the split is
     # diagnostic, not dispositional.
     for my $miss (@{ $cmp->{missing} }) {
-        next if $skip{ $miss->{name} };
         push @blocking, [ $miss->{name}, $miss->{reason} eq 'absent'
                                        ? 'missing'
                                        : 'not a regular file' ];
     }
 
     for my $file_name (@{ $cmp->{present} }) {
-        next if $skip{$file_name};
         my $status = $override->{$file_name} // status_get("$task_dir/$file_name");
         push @blocking, [ $file_name, $status ] unless status_is_terminal($status);
     }

@@ -8,6 +8,7 @@
 - **Branch**: feature/252-define-what-belongs-in-a-reviewer-changeset
 - **Baseline Commit**: 96045afa7878cbd0c37c1be01e854be0da00f84b
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Define what belongs in a reviewer changeset, and implement the definition.

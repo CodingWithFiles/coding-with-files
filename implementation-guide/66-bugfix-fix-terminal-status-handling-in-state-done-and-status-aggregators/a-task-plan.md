@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/66-fix-terminal-status-handling-in-state-done-and-status-aggregators
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Define a canonical list of terminal states in `CWF::TaskState` and fix `state_done` (and v2.0 equivalents) so that tasks whose workflow files are all in terminal states score 100% rather than 0%.

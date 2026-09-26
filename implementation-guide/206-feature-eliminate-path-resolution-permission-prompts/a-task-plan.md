@@ -8,6 +8,7 @@
 - **Branch**: feature/206-eliminate-path-resolution-permission-prompts
 - **Baseline Commit**: 86b603e1668f72fe3a29065c5c59b94741f72a3e
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Anchor CWF skills and docs to the project root (and derive the scratch dir) through a single allowlistable mechanism so routine path resolution triggers zero permission prompts.

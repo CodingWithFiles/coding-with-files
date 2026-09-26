@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/22-fix-retrospective-template-default-status
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, c-design.md, d-implementation.md, e-testing.md, h-retrospective.md
 
 ## Goal
 Fix h-retrospective.md template to use "Backlog" default status instead of "Finished", preventing false 100% completion reports.

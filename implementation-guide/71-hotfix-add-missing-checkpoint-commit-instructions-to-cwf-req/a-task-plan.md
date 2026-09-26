@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/71-fix-checkpoint-steps
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Add the missing Step 8 checkpoint commit instruction to `cwf-requirements-plan/SKILL.md` and `cwf-maintenance/SKILL.md` so agents commit their workflow files at the end of each phase.

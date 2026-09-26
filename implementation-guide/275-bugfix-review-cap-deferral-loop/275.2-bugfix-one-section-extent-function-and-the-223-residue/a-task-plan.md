@@ -8,6 +8,7 @@
 - **Branch**: bugfix/275.2-one-section-extent-function-and-the-223-residue
 - **Baseline Commit**: be71192510a14c3a1659469b39ced09ea70e1157
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 <!-- Two notes on this block, both deliberate:
      1. The Branch field as generated read `bugfix/275.2-One section-extent function and

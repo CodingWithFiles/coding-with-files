@@ -8,6 +8,7 @@
 - **Branch**: bugfix/254-fix-the-review-anchor-tracked-file-guard
 - **Baseline Commit**: b1599c979b8852c78febe6228279f64f3f61ca75
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Fix the Review Anchor tracked-file guard

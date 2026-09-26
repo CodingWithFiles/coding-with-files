@@ -8,6 +8,7 @@
 - **Branch**: feature/218-configurable-changeset-review-max-lines-cap
 - **Baseline Commit**: d623dc1b4eaa14198db9b50e933cb3e9ff21e75d
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Let a project set the changeset-review production-line cap in `cwf-project.json`

@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/37-fix-inconclusive-inference-output-format
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 Standardize task context inference to always output structured, parseable format for both conclusive and inconclusive scenarios.

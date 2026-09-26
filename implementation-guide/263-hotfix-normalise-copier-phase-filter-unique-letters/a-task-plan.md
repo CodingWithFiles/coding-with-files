@@ -8,6 +8,7 @@
 - **Branch**: hotfix/263-normalise-copier-phase-filter-unique-letters
 - **Baseline Commit**: f3bec1591b1cc07a543c17e3d7e022269fc04686
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal
 Normalise copier phase filter, unique letters

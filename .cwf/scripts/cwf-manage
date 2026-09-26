@@ -744,6 +744,14 @@ sub cmd_validate {
               . "outside its task type's phase set (reported, not a violation): $detail");
     }
 
+    # Tasks with no recorded phase set (Task 285): reported, never blocking, for
+    # the same reason. Counts what the migration would record, top-level only.
+    if (my $n = CWF::Validate::Workflow::unrecorded_count()) {
+        log_msg("validate: WORKFLOW - $n task(s) have no recorded phase set "
+              . "(reported, not a violation); run .cwf/scripts/migrations/record-phase-sets "
+              . "if you wish to backfill each task's recorded phase set");
+    }
+
     # Retired config keys: reported, never blocking (Task 282), for the same
     # reason. The key path and file only — never the configured value.
     for my $r (CWF::Validate::Config::obsolete_keys()) {

@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/32-task-tracking-using-inference-scoring
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Implement a signal-based inference system that automatically determines the current task and workflow step by correlating multiple environmental signals, exposed through a library helper script and two skills (/current-task-wf and /current-task-wf-verbose), eliminating the need for explicit state management or repetitive task number entry.

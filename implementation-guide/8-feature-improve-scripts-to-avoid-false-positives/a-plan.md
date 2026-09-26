@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/8-improve-scripts-to-avoid-false-positives
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, f-rollout.md, g-maintenance.md, h-retrospective.md
 
 ## Goal
 Migrate all CIG helper scripts to Perl with a shared library to eliminate false positives and code duplication.

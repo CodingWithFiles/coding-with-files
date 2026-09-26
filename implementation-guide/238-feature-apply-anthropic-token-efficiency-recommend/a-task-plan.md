@@ -8,6 +8,7 @@
 - **Branch**: feature/238-apply-anthropic-token-efficiency-recommendations
 - **Baseline Commit**: ce093130b72085d9ba51f5729357a28f224bc4bf
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Study Anthropic's published token-efficiency recommendations for Claude Code and check

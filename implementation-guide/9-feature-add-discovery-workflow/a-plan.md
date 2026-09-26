@@ -6,6 +6,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/9-add-discovery-workflow
 - **Template Version**: 2.0
+- **Phase Set**: a-plan.md, b-requirements.md, c-design.md, d-implementation.md, e-testing.md, f-rollout.md, g-maintenance.md, h-retrospective.md
 
 ## Goal
 Add "discovery" as a new supported task type for analysis, research, and exploratory tasks that don't require deployment phases.

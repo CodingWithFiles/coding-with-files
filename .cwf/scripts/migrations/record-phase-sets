@@ -1,0 +1,246 @@
+#!/usr/bin/env perl
+#
+# record-phase-sets - backfill each task's recorded phase set (Task 285)
+#
+# Since Task 285 a task records, at creation, the phases it was given, and
+# CWF::TaskLayout::resolve measures it against that record rather than against
+# its type's CURRENT templates. Tasks created before the upgrade have no record;
+# this migration writes one for each, from what the task directory holds.
+#
+# Report-only unless --write. It holds no enumeration, parser, predicate or
+# writer of its own: CWF::TaskPath::enumerate_tasks walks the tree,
+# CWF::TaskLayout::record_candidate decides (the same call `cwf-manage validate`
+# counts with, so a --write clears validate's line except for the unexplained
+# candidates it deliberately leaves), and
+# CWF::TaskState::phase_set_record_set writes. It never overwrites a record and
+# runs no git.
+#
+use strict;
+use warnings;
+use utf8;
+use File::Basename ();
+use File::Spec;
+use Getopt::Long qw(GetOptions);
+use Pod::Usage qw(pod2usage);
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::Common qw(find_git_root);
+use CWF::TaskPath qw(enumerate_tasks find_base_dir);
+use CWF::TaskLayout ();
+use CWF::TaskState ();
+use CWF::DirWalk ();
+
+use constant { EX_OK => 0, EX_USAGE => 1, EX_WRITE => 2 };
+
+my $RUN = '.cwf/scripts/migrations/record-phase-sets';
+
+my %opt;
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+GetOptions(\%opt, 'write', 'include=s', 'base-dir=s', 'help', 'usage')
+    or pod2usage(-exitval => EX_USAGE, -verbose => 0);
+pod2usage(-exitval => EX_OK, -verbose => 0) if $opt{usage};
+pod2usage(-exitval => EX_OK, -verbose => 1) if $opt{help};
+pod2usage(-exitval => EX_USAGE, -verbose => 0) if @ARGV;
+
+# A task number, or a task directory name for when two tasks share a number
+# (early trees have several task 1s). Each is matched exactly, never echoed.
+my %include;
+if (defined $opt{include}) {
+    for my $id (split /,/, $opt{include}, -1) {
+        my @parsed = CWF::TaskPath::parse_dirname($id);
+        unless (CWF::TaskPath::validate($id) || @parsed) {
+            print STDERR "record-phase-sets: --include takes task numbers or task "
+                       . "directory names, comma-separated\n";
+            exit EX_USAGE;
+        }
+        $include{$id} = 1;
+    }
+}
+
+# The base is resolved ONCE and passed to both the walk and every decision, so
+# a default run checks the same path components for symlinks as a test run.
+my $base = defined $opt{'base-dir'} ? File::Spec->rel2abs($opt{'base-dir'}) : find_base_dir();
+unless (defined $base && -d $base) {
+    print STDERR "record-phase-sets: no implementation-guide directory found\n";
+    exit EX_USAGE;
+}
+
+# The write is made inside CWF::DirWalk::in_dir, from an anchor the adversary
+# cannot move: the git root on a default run, the given base on a test run.
+my ($anchor, $prefix) = ($base, '');
+unless (defined $opt{'base-dir'}) {
+    my $root = find_git_root();
+    ($anchor, $prefix) = ($root, 'implementation-guide')
+        if defined $root && $base eq "$root/implementation-guide";
+}
+
+my (@unexplained, @explained, @skipped, @malformed, @recorded);
+for my $task (enumerate_tasks($base)) {
+    my $rc = CWF::TaskLayout::record_candidate($task->{full_path}, undef, base => $base);
+    my $item = { num => $task->{num}, dir => $task->{full_path}, rc => $rc };
+    if    ($rc->{state} eq 'recorded')  { push @recorded,  $item }
+    elsif ($rc->{state} eq 'malformed') { push @malformed, $item }
+    elsif ($rc->{state} eq 'skip')      { push @skipped,   $item }
+    elsif ($rc->{explained})            { push @explained, $item }
+    else                                { push @unexplained, $item }
+}
+
+# Unexplained: the directory lacks a phase other than the Task-260 b-. Recording
+# it as it is would make that phase no longer expected, which can flip the task
+# from blocking to terminal in the subtask gate, so it is written only when named.
+my %matched;
+my @named = grep {
+    my @ids = grep { $include{$_} } ($_->{num}, File::Basename::basename($_->{dir}));
+    $matched{$_} = 1 for @ids;
+    @ids;
+} @unexplained;
+my @to_write = (@explained, @named);
+
+# A mistyped id, or one naming a task that is not an unexplained candidate,
+# must not pass in silence. Counted, never echoed.
+if (my $unmatched = grep { !$matched{$_} } keys %include) {
+    print STDERR "record-phase-sets: $unmatched --include id(s) matched no unexplained candidate\n";
+}
+my %written;
+my $status = EX_OK;
+if ($opt{write}) {
+    for my $item (@to_write) {
+        my $r = _write($item);
+        if ($r eq 'written') { $written{ $item->{num} } = 1; next }
+        if ($r eq 'refused') {
+            # The walk found a symlink after the decision was made: skip it.
+            $item->{rc} = { state => 'skip', reason => 'task-dir-symlink' };
+            push @skipped, $item;
+            next;
+        }
+        print STDERR "record-phase-sets: task $item->{num}: $r; stopped\n";
+        $status = EX_WRITE;
+        last;
+    }
+}
+
+print "record-phase-sets: " . ($opt{write} ? 'write' : 'report only') . "\n";
+if (@unexplained) {
+    print "unexplained candidates (written only with --include):\n";
+    for my $i (@unexplained) {
+        printf "  task %s: candidate unexplained; lacks %s; %s %s\n", $i->{num},
+               join(', ', @{ $i->{rc}{lacks} }),
+               ($written{ $i->{num} } ? 'recorded' : 'would record'),
+               join(', ', @{ $i->{rc}{names} });
+    }
+}
+if (@explained) {
+    print "explained candidates:\n";
+    for my $i (@explained) {
+        printf "  task %s: candidate%s; %s %s\n", $i->{num},
+               (@{ $i->{rc}{lacks} } ? ' (lacks ' . join(', ', @{ $i->{rc}{lacks} }) . ', Task 260)' : ''),
+               ($written{ $i->{num} } ? 'recorded' : 'would record'),
+               join(', ', @{ $i->{rc}{names} });
+    }
+}
+if (@skipped) {
+    print "skipped:\n";
+    printf "  task %s: skip %s\n", $_->{num}, $_->{rc}{reason} for @skipped;
+}
+printf "malformed (never overwritten): %d task(s): %s\n", scalar @malformed,
+       join(', ', map { $_->{num} } @malformed) if @malformed;
+printf "recorded: %d task(s)\n", scalar @recorded;
+
+unless ($opt{write}) {
+    print "run: $RUN --write\n" if @explained || @unexplained;
+    print "  add --include=<num|task-dir>[,...] to record an unexplained candidate as it is\n"
+        if @unexplained;
+}
+
+exit $status;
+
+# Write one task's record inside the walked directory, then read it back.
+# Returns 'written', 'refused' (the walk met a symlink, or a component swapped
+# under it), or a failure cause — any other walk failure stops the run, and so
+# does a failure to restore the cwd, whether or not the write had happened.
+sub _write {
+    my ($item) = @_;
+    my $rel = substr($item->{dir}, length($base) + 1);
+    $rel = length $prefix ? "$prefix/$rel" : $rel;
+    my $names = $item->{rc}{names};
+
+    my ($ok, @r) = CWF::DirWalk::in_dir($anchor, $rel, sub {
+        my $carrier = CWF::TaskLayout::plan_file_of('.');
+        return 'no plan file' unless defined $carrier;
+        # Regular, checked again here: the decision was made before the walk.
+        my @st = lstat $carrier;
+        return 'plan file is not a regular file' unless @st && -f _;
+        eval { CWF::TaskState::phase_set_record_set($carrier, $names); 1 }
+            or return 'write failed';
+        # The type comes from the enumerated directory: '.' carries no name.
+        my $type = CWF::TaskPath::task_type_of($item->{dir});
+        my $back = CWF::TaskLayout::record_candidate('.', $type, base => '.');
+        return 'read-back disagrees with what was written'
+            unless $back->{state} eq 'recorded'
+                && join(',', @{ $back->{names} }) eq join(',', @$names);
+        return 'written';
+    });
+    return $r[0] if $ok;
+    my ($why, $ran) = @r;
+    return 'cwd restore failed after the write' if $ran;
+    return 'refused' if $why =~ /is not a directory \(or is a symlink\)|was replaced while it was entered/;
+    return 'walk failed';
+}
+
+__END__
+
+=head1 NAME
+
+record-phase-sets - backfill each task's recorded phase set
+
+=head1 SYNOPSIS
+
+  .cwf/scripts/migrations/record-phase-sets                   # report only
+  .cwf/scripts/migrations/record-phase-sets --write
+  .cwf/scripts/migrations/record-phase-sets --write --include=12,40.1
+  .cwf/scripts/migrations/record-phase-sets --write --include=1-chore-early-task
+
+=head1 DESCRIPTION
+
+Every task created since Task 285 records the phases it was given as a
+C<- **Phase Set**:> line in its plan file's C<## Task Reference>, and is measured
+against that record. This migration writes the record for tasks created before
+it, from the phase files each task directory holds. It walks subtasks too.
+
+Without C<--write> it changes nothing and reports what it would do. It never
+overwrites an existing record, well-formed or not, and never follows a symlink
+into or out of a task directory.
+
+A task whose directory lacks a phase other than the C<b-requirements-plan.md>
+that Task 260 added retroactively is an B<unexplained> candidate: it is listed
+first, with what it lacks, and written only when named in C<--include>.
+Restoring the lost phase file is the other remedy.
+
+=head1 OPTIONS
+
+=over 4
+
+=item B<--write>
+
+Write the records. Stops at the first task whose write or read-back fails,
+naming it; tasks already written stay written, and a re-run resumes.
+
+=item B<--include>=I<id>[,I<id>...]
+
+Also write these unexplained candidates, as their directories are. Each I<id> is
+a task number, which selects every task carrying it, or a task directory name
+(C<12-bugfix-some-slug>), which selects that one task when numbers repeat.
+
+=item B<--base-dir>=I<dir>
+
+The implementation-guide directory to walk (default: the repository's).
+
+=item B<--help>, B<--usage>
+
+=back
+
+=head1 EXIT STATUS
+
+0 success; 1 usage; 2 a write or read-back failed.
+
+=cut

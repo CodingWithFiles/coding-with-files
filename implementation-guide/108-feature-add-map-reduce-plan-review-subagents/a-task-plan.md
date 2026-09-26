@@ -7,6 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/108-add-map-reduce-plan-review-subagents
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal
 Add a map/reduce review step to the three planning workflow skills (requirements, design, implementation) that runs 3 focused subagents in parallel after the plan file is written but before the checkpoint commit, then synthesises their findings to improve the plan before committing.

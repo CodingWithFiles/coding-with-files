@@ -8,6 +8,7 @@
 - **Branch**: bugfix/156-suggest-fresh-install-on-cwf-manage-update-failure
 - **Baseline Commit**: 3b5826ac2d5c06e043f5427563ab42ea790b8475
 - **Template Version**: 2.1
+- **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal
 When `cwf-manage update` fails, its error output should suggest the user/agent
