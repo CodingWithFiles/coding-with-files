@@ -35,6 +35,19 @@ changes what *new* tasks receive and nothing else — the change Task 260 made
 retroactively, by adding `b-` to three types, and which `resolve` still answers
 for unrecorded tasks with its carve-out.
 
+Since Task 286 that promise holds in both directions. Until then a record was
+well-formed only if every name was in the type's *current* selection, so
+removing a phase from a type turned every existing record naming it malformed,
+and those tasks fell back to the new selection: the retroactive change again,
+by the other route. **That leak is closed.** A record is now checked against the
+format version's vocabulary (every name any type links to the pool), plus the
+task's own recorded type, and never against a type's current selection. Whether
+a record matches what its type gave *at creation* is a separate, exhaustive
+check: `cwf-manage validate` replays git history (`CWF::PhaseSetHistory`) and
+compares each record with the type's templates at the commit before the task
+was created. A difference is a violation until the owner approves it. See
+[recorded phase set](../glossary.md#recorded-phase-set).
+
 ## Where it is realised
 
 - `.cwf/templates/pool/*.template` — the single copies.
@@ -48,7 +61,12 @@ for unrecorded tasks with its carve-out.
   well-formed one, and no consumer reads the record itself.
 - `.cwf/scripts/migrations/record-phase-sets` — writes the record for tasks
   created before Task 285, through the same decision `cwf-manage validate`
-  counts with.
+  counts with, and (Task 286) the recorded-type header for tasks created before
+  the copier wrote one.
+- `CWF::PhaseSetHistory` — the history check `cwf-manage validate` runs: each
+  record against its type's selection at the task's creation, read from git.
+- `CWF::TaskLayout::version_vocabulary` — every name any type links to the pool,
+  per format version: what a record is checked against on the status path.
 - `CWF::WorkflowFiles::template_phase_entries` — the layer **below** the owner:
   the reader that turns a type's symlink directory into a phase set. It is what
   `TaskLayout::resolve` calls, not what consumers call. It is not the only reader
@@ -84,6 +102,18 @@ for unrecorded tasks with its carve-out.
   testing that the entry is a symlink at all, so it counts a regular file the
   copier refuses — the residue that makes a refused phase permanent (below).
   Reconciling it remains a recorded backlog item.
+
+  **Task 286 added two readers, one on each side of that line.**
+  `CWF::WorkflowFiles::pool_linked_names_from_dir`, behind
+  `CWF::TaskLayout::version_vocabulary`, is the strictest: it counts only an
+  entry `classify_entry` accepts whose pool target exists, so a regular file in
+  a type directory is in that type's phase set but **not** in the version
+  vocabulary. `CWF::PhaseSetHistory::_historical_set` reads a type directory as
+  committed (`git ls-tree`) through `phase_entry_name` alone, as loosely as
+  `template_phase_entries`: history holds names, and a mode test there would
+  re-judge the past by today's rule. So the three agree on a clean tree and
+  disagree on exactly the entry the copier refuses; the vocabulary's strictness
+  is the owner's rule ("the ones that link to the pool").
 
 - **One entry per phase letter is a property of the set, and only two of the
   three readers enforce it.** Task 263 added `duplicate_phase_letters` beside

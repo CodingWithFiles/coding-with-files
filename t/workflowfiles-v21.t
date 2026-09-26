@@ -586,4 +586,50 @@ subtest 'phase_set_from_dir() - same result in list and scalar context' => sub {
     is_deeply($l2, $s2, 'undeterminable case is context-identical');
 };
 
+# ---------------------------------------------------------------------------
+# Task 286: the pool-linked names (the version vocabulary's per-type half)
+# ---------------------------------------------------------------------------
+
+subtest 'TC-4: pool_linked_names_from_dir() keeps only live pool links' => sub {
+    my $pl = \&CWF::WorkflowFiles::pool_linked_names_from_dir;
+    my $root = tempdir(CLEANUP => 1);
+    my $dir  = create_templates_tree($root, 'feature',
+        entries       => [ 'a-task-plan.md.template', 'b-requirements-plan.md.template' ],
+        regular_files => [ 'c-design-plan.md.template' ]);
+    my $type_dir = "$dir/feature";
+
+    # A wrong target (an existing pool file under another name) and a dangling
+    # link spelled exactly as classify_entry wants.
+    symlink('../pool/a-task-plan.md.template', "$type_dir/d-implementation-plan.md.template")
+        or die "symlink: $!";
+    symlink('../pool/e-testing-plan.md.template', "$type_dir/e-testing-plan.md.template")
+        or die "symlink: $!";
+
+    is_deeply($pl->($dir, 'feature'),
+              { determined => 1, files => [ 'a-task-plan.md', 'b-requirements-plan.md' ] },
+              'valid links kept; regular file, wrong target and dangling link dropped');
+
+    my $none = create_templates_tree(tempdir(CLEANUP => 1), 'chore',
+        regular_files => [ 'a-task-plan.md.template' ]);
+    is($pl->($none, 'chore')->{determined}, 0, 'zero pool links -> undetermined, not empty');
+
+    is($pl->($dir, 'pool')->{determined}, 0, 'an unsupported type is never listed');
+    is($pl->($dir, 'bugfix')->{determined}, 0, 'a missing type directory -> undetermined');
+
+    require CWF::Validate::Templates;
+    {
+        no warnings 'redefine';
+        local *CWF::Validate::Templates::classify_entry = sub { die "boom\n" };
+        is($pl->($dir, 'feature')->{determined}, 0,
+           'a classify_entry die -> undetermined, not a dropped name');
+    }
+
+    is_deeply(CWF::WorkflowFiles::V21::pool_linked_names('feature'),
+              CWF::WorkflowFiles::pool_linked_names_from_dir(
+                  "$FindBin::Bin/../.cwf/templates", 'feature'),
+              'the V21 wrapper answers as the core over the real directory');
+    ok(CWF::WorkflowFiles::V21::pool_linked_names('feature')->{determined},
+       'and the real feature directory is determined');
+};
+
 done_testing();

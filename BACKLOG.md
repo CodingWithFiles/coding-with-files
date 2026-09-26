@@ -11896,27 +11896,6 @@ Scope:
 - Check the install manifest and any doc naming it (`git grep StatusAggregator`), excluding `implementation-guide/` history.
 - `prove -r t/` and `cwf-manage validate` green.
 
-## Task: Make recorded phase sets self-contained: drop the current-template membership rule, add a git-history check
-
-### Task-Type: bugfix
-### Priority: Very High
-### Identified in: Task 285 (c- D-D; owner review after exec)
-
-Task 285 made each task record its phase set at creation, but its well-formed rule (b- FR11, c- D2, `CWF::TaskLayout::_record_well_formed`) also requires every recorded name to be in the type's CURRENT template set. That ties a historical record to today's templates: removing a phase from a type later would make every record naming it malformed, fall back to the templates, and never be rewritten (c- D-D). The clause buys almost nothing. It refuses only WIDENING a record (e.g. `h-rollout.md` in a bugfix), which makes a task harder to finish (fail-closed), while narrowing, the dangerous direction, is allowed by design (b- D3).
-
-Intended model (owner): each task is self-contained and correct in two senses.
-1. **Self-referentially correct (quick check, no git, on every `resolve`)**: names phase-shaped, unique, in letter order, include the carrier plan file, `Template Version` equals the record's version, and each name a real phase name for that version (the union across types), never the type's current set. It survives any later template change.
-2. **Correct for its time in history (historical check, git, in `cwf-manage validate` or a dedicated check; never the status path, NFR1)**: the record equals `.cwf/templates/<type>/` (`.cig/templates/` before Task 59) at the task's reference commit. That is the Baseline Commit when present, else the parent of the commit that first added the task directory (`git log --diff-filter=A --reverse`). A difference is valid only when explicitly approved.
-
-Measured in Task 285 (scratch `crosscheck.pl`, `firstadd.pl`): every one of the 289 tasks has a reference commit. 160 of 161 baselined tasks agree (Task 260's `b-` differs). 120 of 128 first-add tasks agree. The other 8 have two distinct causes, so approvals need two kinds:
-- **Operator override**: the four early v2.0 tasks (1-bugfix-cig-command-permissions, 1-chore-documentation-updates-project-status, 1-feature-cig-commands-implementation, 2-feature-script-based-command-helpers), recorded as-is by owner decision; and Task 260's `b-`. Needs a recorded marker, written only by an operator-facing tool, that the historical check honours.
-- **Sanctioned migration rename**: tasks 26–29, created under the old v2.1 letter order and renamed by `migrate-v2.1-file-order`. The migration's mapping (`e-implementation-exec.md` → `f-…`, `f-testing-plan.md` → `e-…`) must be known to the check, not overridden per task.
-
-Scope (a bugfix with requirements and design phases):
-- Replace the current-set membership clause with the version's phase-name union; update b-/c- wording, the glossary's `recorded phase set` entry, `central-template-pool.md`, and the tests (`t/tasklayout.t` TC-20b's off-set case).
-- The historical check, its reference-commit rule, the override marker (format and writer) and the rename mapping; how it reports (a violation versus reported) and how it treats a task with no reference commit.
-- Settle c- D-D as moot, and decide whether `record-phase-sets` should use the historical set when the disk and history disagree.
-
 ## Task: Fixes made after an exec changeset review reach the checkpoint unreviewed
 
 ### Task-Type: bugfix
@@ -11932,3 +11911,32 @@ A skill instruction to "re-run the review" is prose an agent skips. Make it stru
 - Option B: review fixes land as their own commit, and the checkpoint records the anchor at the REVIEWED commit, not the checkpoint, so the next phase's window includes the fixes.
 
 Scope: pick the mechanism, implement it in the checkpoint/anchor path, add tests, and update the exec skills' Step 8/9 wording.
+
+## Task: Consistency validator task-number check never fires (header is outside Task Reference)
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 286 (c- design review round 3, misalignment)
+
+`CWF::Validate::Consistency::_extract_fields` (`.cwf/lib/CWF/Validate/Consistency.pm:199`) reads `**Task**:` and compares its number with the task directory (lines 66-70, a `CONSISTENCY` violation), but only inside `## Task Reference`. Every pool template writes the header at line 2 (`**Task**: {{taskNum}} ({{taskType}})`), above that section. Measured in Task 286: one `**Task**:` line in the whole tree sits in-section; 244 `a-*.md` files carry the line-2 header. The check is effectively dead.
+
+Task 286 adds a separate, record-scoped header reader (`CWF::WorkflowFiles::recorded_phase_set`, carrier plan file only) and left Consistency unchanged, because wiring it to the line-2 header makes ~244 phase docs of every kind checkable for the first time.
+
+Scope: decide whether Consistency should read the line-2 header (reusing the Task 286 header regex/reader) across all phase docs, or drop its in-section `**Task**` check. Run it against this repository first to see what fires.
+
+## Task: Add cwf-manage update-phase-baseline to acknowledge known validate warnings
+
+### Task-Type: feature
+### Priority: Very High
+### Identified in: Task 286
+
+Add `.cwf/scripts/cwf-manage update-phase-baseline` to acknowledge known "past sins": reported (non-violation) `cwf-manage validate` warnings the owner already knows about, so a default run stops repeating them.
+
+Owner's requirements (Task 286 handover):
+- The baseline names tasks by their FULL task-path (e.g. `1-bugfix-cig-command-permissions`), never by task number: several early tasks share a number (the three task 1s).
+- A warning covered by the baseline is NOT printed by a plain `cwf-manage validate`.
+- `cwf-manage validate --verbose` ALWAYS prints every warning, baselined or not.
+
+Warnings in scope today (this repository): the off-set phase-file lines (tasks 1, 1, 5, 7, 24) and the phase-set history `no-templates` line (tasks 1, 1, 1, 2, 3).
+
+To settle in planning: which reported lines can be baselined, and whether each baselined entry names the warning kind as well as the task; how the baseline is stored and read (e.g. like `phase-set-approvals.json`: committed copy at HEAD only); whether the command is human-only like `approve-phase-set`; whether a baseline entry that no longer matches any warning is reported stale; and that violations (the exit status) are never affected.

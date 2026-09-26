@@ -49,6 +49,10 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [phase set](#phase-set)
 - [layout](#layout)
 - [recorded phase set](#recorded-phase-set)
+- [version vocabulary](#version-vocabulary)
+- [reference commit](#reference-commit)
+- [historical set](#historical-set)
+- [phase-set approval](#phase-set-approval)
 - [missing phase](#missing-phase)
 - [off-set](#off-set)
 - [phase stem](#phase-stem)
@@ -1019,11 +1023,12 @@ alone; a layout is what you get when you ask that question about a directory.
 
 `CWF::TaskLayout::resolve` produces one, and is the only reader of a
 [recorded phase set](#recorded-phase-set): a well-formed record is the layout's
-set, and anything else falls back to the type's default. It is undeterminable
-under exactly the conditions the phase set is, plus one of its own: a directory
-name that carries no task type. There is deliberately no default to `feature` —
-measuring a task against somebody else's phase set is the confident wrong answer
-this whole cluster exists to remove.
+set, and anything else falls back to the type's default. The task type is the
+record's **recorded type** when that is usable, and only otherwise the caller's
+type or the directory name's. It is undeterminable under exactly the conditions
+the phase set is, plus one of its own: no task type at all. There is
+deliberately no default to `feature` — measuring a task against somebody else's
+phase set is the confident wrong answer this whole cluster exists to remove.
 
 ## recorded phase set
 
@@ -1034,12 +1039,94 @@ the copier (exactly the templates it copied), or for an older task by the
 directory held). It is what keeps a later change to a type's templates from
 changing what an existing task is expected to hold.
 
-`CWF::TaskLayout::resolve` uses it only when it is **well-formed**: non-empty;
-every name in the type's current template set for the plan file's version; in
-that set's order, with no duplicate; naming the plan file itself; and the plan
-file's `**Template Version**` equal to that version. A record that fails any of
-these is *malformed*: `resolve` warns once, naming the task number, and uses the
-type's default. The migration never overwrites a record, well-formed or not.
+The record has **two parts**, both written only by code (the copier, the
+migration), never by hand: the `- **Phase Set**:` line, and the **recorded
+type** — the `**Task**: <num> (<type>)` header directly under the plan file's
+title. The recorded type is *usable* when there is exactly one such line before
+the first `##`, its number equals the directory's (compared as a string, so
+`275.1` is not `275.10`) and its type is supported. An unusable header sets aside
+only itself: the directory's type is used and the Phase Set line still stands.
+`cwf-manage validate` reports unusable headers on a line of their own, and counts
+a task missing either part on its one "no recorded phase set" line.
+
+`CWF::TaskLayout::resolve` uses the Phase Set line only when it is
+**well-formed**: non-empty; every name in the plan file's
+[version vocabulary](#version-vocabulary); in that vocabulary's order, with no
+duplicate; naming the plan file itself; for a supported type; and the plan
+file's `**Template Version**` equal to that version. It never reads the type's
+*current* templates, so a later change to them cannot turn an existing record
+malformed. A record that fails any of these is *malformed*: `resolve` warns
+once, naming the task number, and uses the type's default. The migration never
+overwrites a record, well-formed or not.
+
+This is the **cheap** of two parallel methods: read on every status call, with
+no git, and forgeable by anyone who edits the plan file. The **exhaustive** one
+is the history check `cwf-manage validate` runs (`CWF::PhaseSetHistory`): it
+compares the record, and the recorded type, with the type's
+[historical set](#historical-set) at the task's
+[reference commit](#reference-commit). A narrowed record, a changed type, a
+changed plan-file name, a set outside its version's vocabulary, or no
+identifiable type at creation is a violation; a widened record is reported
+under `--verbose` only. The only way to accept a difference is a
+[phase-set approval](#phase-set-approval).
+
+**See**: [layout](#layout), [version vocabulary](#version-vocabulary),
+[reference commit](#reference-commit), [historical set](#historical-set),
+[phase-set approval](#phase-set-approval)
+
+## version vocabulary
+
+Every phase name a workflow file format version has, which a
+[recorded phase set](#recorded-phase-set) is checked against. For v2.1 it is
+the union, over every supported type, of the names that type's
+`.cwf/templates/<type>/` directory links to the pool — a symlink whose target is
+exactly `../pool/<name>` and exists. For v2.0 it is the union of the frozen v2.0
+lists. It is undeterminable only when no type is.
+
+**Residual**: a phase removed from *every* type leaves the vocabulary, and a
+record still naming it then reads malformed. That is a format change, not a
+template change.
+
+**See**: `CWF::TaskLayout::version_vocabulary`
+
+## reference commit
+
+The commit a task's [recorded phase set](#recorded-phase-set) is judged
+against: the **first parent** of the commit that first created the task's plan
+file, found by one pass over the history of the task tree. Renames inside the
+tree (same file name, or v1.0 `plan.md` → `a-plan.md`) keep the origin; a
+delete then re-add of the same task number keeps the **earliest** origin, so a
+delete cannot reset what a task is measured against. Nothing in the task's own
+files decides it, the Baseline Commit included.
+
+**See**: [historical set](#historical-set)
+
+## historical set
+
+A task type's phase set **as its templates stood at a task's
+[reference commit](#reference-commit)**: `.cwf/templates/<type>/` at that
+commit, else `.cig/templates/<type>/`, with the v2.1 file-order rename applied.
+The type is the one the plan file's first committed path names. No templates
+there means the task cannot be checked (`no-templates`, reported).
+
+**See**: [recorded phase set](#recorded-phase-set)
+
+## phase-set approval
+
+The owner's acceptance of a task whose [recorded phase set](#recorded-phase-set)
+differs from its [historical set](#historical-set): an entry in
+`implementation-guide/phase-set-approvals.json` naming the task-path and the
+record's names (and, for a type change, the type it was created as). Written by
+`cwf-manage approve-phase-set <task-path>`, which a person runs in their own
+terminal — never an agent. It applies **only once committed**, and only while
+the record still carries exactly those names; it is read from `HEAD`, never the
+working tree.
+
+This is detection, not prevention: the control is that an approval is in a
+reviewable commit and that every applied approval is listed on every validate
+run. The terminal check is friction.
+
+**See**: [recorded phase set](#recorded-phase-set)
 
 ## missing phase
 

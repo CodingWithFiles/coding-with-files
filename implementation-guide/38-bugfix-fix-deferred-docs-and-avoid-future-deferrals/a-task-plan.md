@@ -1,4 +1,5 @@
 # fix-deferred-docs-and-avoid-future-deferrals - Plan
+**Task**: 38 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-38

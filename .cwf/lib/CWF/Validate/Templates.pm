@@ -77,6 +77,42 @@ sub validate {
                 "Phase letter '$letter' is claimed more than once in .cwf/templates/$safe_type/. Remove or rename all but one of the listed entries.");
         }
     }
+    push @violations, _cross_type_letters($git_root);
+    return @violations;
+}
+
+# ACROSS type directories (Task 286): two different pool-linked names sharing a
+# letter. A recorded phase set is checked against the version's vocabulary — the
+# union of every type's pool-linked names (CWF::TaskLayout::version_vocabulary) —
+# so a letter meaning two phases in two types would let a record carry both. The
+# per-directory check above cannot see it. Read through the vocabulary's own
+# reader, so the two cannot disagree about which names count. A clash inside
+# one directory is left to the per-directory check.
+sub _cross_type_letters {
+    my ($git_root) = @_;
+    my %types_of;                                   # letter -> name -> [types]
+    for my $type (supported_types()) {
+        my $set = CWF::WorkflowFiles::pool_linked_names_from_dir("$git_root/.cwf/templates", $type);
+        next unless $set->{determined};
+        for my $name (@{ $set->{files} }) {
+            push @{ $types_of{ CWF::WorkflowFiles::phase_letter_of($name) }{$name} }, $type;
+        }
+    }
+
+    my @violations;
+    for my $letter (sort keys %types_of) {
+        my $names = $types_of{$letter};
+        next unless keys %$names > 1;
+        my %types = map { $_ => 1 } map { @$_ } values %$names;
+        next unless keys %types > 1;
+        # Names matched phase_entry_name and types come from supported_types(),
+        # so neither can carry a separator or control byte into the report.
+        my $actual = join '; ', map { "$_ (" . join(', ', @{ $names->{$_} }) . ')' }
+                                sort keys %$names;
+        push @violations, _v('.cwf/templates/', 'phase-letter', $actual,
+            'one phase name per letter across all task types',
+            "Phase letter '$letter' names different phases in different task types. Rename the templates so each letter means one phase.");
+    }
     return @violations;
 }
 
@@ -101,6 +137,11 @@ sub validate {
 #   - so does the `-e` below, on a target the repo author chose. The exposure is
 #     existence-only — no open, no read — and it is what selects between the two
 #     'fix' strings, so it cannot simply be dropped.
+#
+# A THIRD caller since Task 286: CWF::WorkflowFiles::pool_linked_names_from_dir,
+# which derives the version vocabulary from the entries this accepts. It adds an
+# existence test of its own on top, because this accepts a correctly spelled
+# dangling link, and a dangling link links to nothing.
 sub classify_entry {
     my ($dir, $type, $name) = @_;
     my $path = "$dir/$name";

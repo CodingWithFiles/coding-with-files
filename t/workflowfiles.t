@@ -118,4 +118,53 @@ subtest 'list() - empty directory returns empty list' => sub {
     is(scalar @$files, 0, 'empty dir returns empty list');
 };
 
+# Task 286: the recorded-type header, read in the same pass as the phase set.
+subtest 'TC-H1: recorded_phase_set() type_state on every path' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    my $n = 0;
+    my $rps = sub {
+        my ($text) = @_;
+        my $p = "$root/plan-" . ++$n . '.md';
+        open my $fh, '>:raw', $p or die "$p: $!";
+        print {$fh} $text;
+        close $fh;
+        return CWF::WorkflowFiles::recorded_phase_set($p);
+    };
+    my $ref = "## Task Reference\n- **Template Version**: 2.1\n";
+
+    my $r = $rps->("# T\n**Task**: 12 (bugfix)\n\n$ref");
+    is($r->{type_state}, 'recorded', 'recorded');
+    is($r->{type}, 'bugfix', 'type');
+    is($r->{type_num}, '12', 'number, as written');
+
+    is($rps->("# T\n\n$ref")->{type_state}, 'absent', 'no line -> absent');
+    is($rps->("# T\n**Task**: 12 bugfix\n$ref")->{type_state}, 'malformed', 'unparseable -> malformed');
+    is($rps->("# T\n**Task**: 12 (bugfix)\n**Task**: 12 (bugfix)\n$ref")->{type_state},
+       'malformed', 'a second line -> malformed');
+    is($rps->("# T\n**Task**: 1\xd9\xa3 (bugfix)\n$ref")->{type_state}, 'malformed',   # U+0663
+       'a non-ASCII digit -> malformed');
+    is($rps->("# T\n**Task**: 12 (bugfix)\n\n## Goal\n")->{type_state}, 'recorded',
+       'no Task Reference section -> still recorded');
+    is($rps->("# T\n```\n**Task**: 12 (bugfix)\n```\n$ref")->{type_state}, 'absent',
+       'a fenced line only -> absent');
+    is($rps->("# T\n$ref\n**Task**: 12 (bugfix)\n")->{type_state}, 'absent',
+       'a line after the first ## is not the header');
+    is(CWF::WorkflowFiles::recorded_phase_set("$root/none.md")->{type_state}, 'absent',
+       'a missing file -> absent');
+    is($rps->("# T\n**Task**: 12 (bugfix)\n\xff\xfe$ref")->{type_state}, 'unreadable',
+       'undecodable bytes -> unreadable, not a bad header');
+  SKIP: {
+        skip 'modes do not bind root', 1 if $> == 0;
+        my $p = "$root/locked.md";
+        open my $fh, '>', $p or die $!;
+        print {$fh} "# T\n**Task**: 12 (bugfix)\n";
+        close $fh;
+        chmod 0000, $p;
+        my $s = CWF::WorkflowFiles::recorded_phase_set($p)->{type_state};
+        chmod 0600, $p;
+        is($s, 'unreadable', 'an unreadable file -> unreadable, not a bad header');
+    }
+    ok(exists $rps->("# T\n$ref```\n")->{type_state}, 'defined on the cut-short return too');
+};
+
 done_testing();

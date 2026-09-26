@@ -1,4 +1,5 @@
 # task-tracking-path-cleanup-and-extension - Plan
+**Task**: 33 (feature)
 
 ## Task Reference
 - **Task ID**: internal-33

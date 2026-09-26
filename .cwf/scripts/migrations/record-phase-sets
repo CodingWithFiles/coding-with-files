@@ -15,11 +15,18 @@
 # CWF::TaskState::phase_set_record_set writes. It never overwrites a record and
 # runs no git.
 #
+# Since Task 286 it also backfills the record's second half, the recorded-type
+# header `**Task**: <num> (<type>)`, in a separate pass that selects on
+# record_candidate's type_state alone and writes through
+# CWF::TaskState::task_type_header_set, so a doc whose phase set is recorded gets
+# its header and nothing else. The type and number come from the directory name.
+#
 use strict;
 use warnings;
 use utf8;
 use File::Basename ();
 use File::Spec;
+use Scalar::Util ();
 use Getopt::Long qw(GetOptions);
 use Pod::Usage qw(pod2usage);
 use FindBin;
@@ -28,6 +35,7 @@ use CWF::Common qw(find_git_root);
 use CWF::TaskPath qw(enumerate_tasks find_base_dir);
 use CWF::TaskLayout ();
 use CWF::TaskState ();
+use CWF::WorkflowFiles ();
 use CWF::DirWalk ();
 
 use constant { EX_OK => 0, EX_USAGE => 1, EX_WRITE => 2 };
@@ -75,6 +83,7 @@ unless (defined $opt{'base-dir'}) {
 }
 
 my (@unexplained, @explained, @skipped, @malformed, @recorded);
+my (@header_missing, @header_malformed, @header_untyped, @header_no_title);
 for my $task (enumerate_tasks($base)) {
     my $rc = CWF::TaskLayout::record_candidate($task->{full_path}, undef, base => $base);
     my $item = { num => $task->{num}, dir => $task->{full_path}, rc => $rc };
@@ -83,6 +92,19 @@ for my $task (enumerate_tasks($base)) {
     elsif ($rc->{state} eq 'skip')      { push @skipped,   $item }
     elsif ($rc->{explained})            { push @explained, $item }
     else                                { push @unexplained, $item }
+
+    # The recorded-type header (Task 286): a SEPARATE selection, on type_state
+    # alone, so a doc whose phase set is already recorded gets its header and
+    # nothing else. The type is the directory name's; nothing is read from git.
+    my $ts = $rc->{type_state} // '';
+    if ($ts eq 'absent') {
+        my $type = CWF::TaskPath::task_type_of($task->{full_path});
+        if (CWF::WorkflowFiles::is_supported_type($type)) {
+            push @header_missing, { %$item, type => $type };
+        }
+        else { push @header_untyped, $item }
+    }
+    elsif ($ts eq 'malformed') { push @header_malformed, $item }
 }
 
 # Unexplained: the directory lacks a phase other than the Task-260 b-. Recording
@@ -101,11 +123,20 @@ my @to_write = (@explained, @named);
 if (my $unmatched = grep { !$matched{$_} } keys %include) {
     print STDERR "record-phase-sets: $unmatched --include id(s) matched no unexplained candidate\n";
 }
-my %written;
+my (%written, %header_written);
 my $status = EX_OK;
 if ($opt{write}) {
     for my $item (@to_write) {
-        my $r = _write($item);
+        my $names = $item->{rc}{names};
+        # The type comes from the enumerated directory: '.' carries no name.
+        my $type = CWF::TaskPath::task_type_of($item->{dir});
+        my $r = _write($item,
+            sub { CWF::TaskState::phase_set_record_set($_[0], $names) },
+            sub {
+                my $back = CWF::TaskLayout::record_candidate('.', $type, base => '.');
+                $back->{state} eq 'recorded'
+                    && join(',', @{ $back->{names} }) eq join(',', @$names);
+            });
         if ($r eq 'written') { $written{ $item->{num} } = 1; next }
         if ($r eq 'refused') {
             # The walk found a symlink after the decision was made: skip it.
@@ -114,6 +145,27 @@ if ($opt{write}) {
             next;
         }
         print STDERR "record-phase-sets: task $item->{num}: $r; stopped\n";
+        $status = EX_WRITE;
+        last;
+    }
+    for my $item ($status == EX_OK ? @header_missing : ()) {
+        my ($num, $type) = ($item->{num}, $item->{type});
+        my $r = _write($item,
+            sub { CWF::TaskState::task_type_header_set($_[0], $num, $type) },
+            sub {
+                # Read back directly: '.' has no directory number for
+                # CWF::TaskLayout to check the header against.
+                my $back = CWF::WorkflowFiles::recorded_phase_set($_[0]);
+                $back->{type_state} eq 'recorded'
+                    && $back->{type} eq $type && $back->{type_num} eq $num;
+            });
+        if ($r eq 'written') { $header_written{ $item->{dir} } = 1; next }
+        if ($r eq 'no-title') { push @header_no_title, $item; next }
+        if ($r eq 'refused') {
+            push @skipped, { %$item, rc => { state => 'skip', reason => 'task-dir-symlink' } };
+            next;
+        }
+        print STDERR "record-phase-sets: task $num: type header: $r; stopped\n";
         $status = EX_WRITE;
         last;
     }
@@ -145,24 +197,42 @@ if (@skipped) {
 printf "malformed (never overwritten): %d task(s): %s\n", scalar @malformed,
        join(', ', map { $_->{num} } @malformed) if @malformed;
 printf "recorded: %d task(s)\n", scalar @recorded;
+if (@header_missing) {
+    my @done = grep { $header_written{ $_->{dir} } } @header_missing;
+    printf "type header %s: %d task(s): %s\n",
+           ($opt{write} ? 'written' : 'missing, would write'),
+           scalar($opt{write} ? @done : @header_missing),
+           join(', ', map { $_->{num} } ($opt{write} ? @done : @header_missing));
+}
+printf "type-header-malformed (never overwritten): %d task(s): %s\n",
+       scalar @header_malformed, join(', ', map { $_->{num} } @header_malformed)
+    if @header_malformed;
+printf "type header missing, directory type unsupported (not written): %d task(s): %s\n",
+       scalar @header_untyped, join(', ', map { $_->{num} } @header_untyped)
+    if @header_untyped;
+printf "type header not written, no-title (no H1 before the first ##): %d task(s): %s\n",
+       scalar @header_no_title, join(', ', map { $_->{num} } @header_no_title)
+    if @header_no_title;
 
 unless ($opt{write}) {
-    print "run: $RUN --write\n" if @explained || @unexplained;
+    print "run: $RUN --write\n" if @explained || @unexplained || @header_missing;
     print "  add --include=<num|task-dir>[,...] to record an unexplained candidate as it is\n"
         if @unexplained;
 }
 
 exit $status;
 
-# Write one task's record inside the walked directory, then read it back.
+# Write one task's plan file inside the walked directory, then read it back.
+# $do_write->($carrier) writes; $read_back_ok->($carrier) is true when the file
+# now says what was written. ONE copy of the walk, the regular-file recheck and
+# the failure mapping for both passes (the phase set, the type header).
 # Returns 'written', 'refused' (the walk met a symlink, or a component swapped
 # under it), or a failure cause — any other walk failure stops the run, and so
 # does a failure to restore the cwd, whether or not the write had happened.
 sub _write {
-    my ($item) = @_;
+    my ($item, $do_write, $read_back_ok) = @_;
     my $rel = substr($item->{dir}, length($base) + 1);
     $rel = length $prefix ? "$prefix/$rel" : $rel;
-    my $names = $item->{rc}{names};
 
     my ($ok, @r) = CWF::DirWalk::in_dir($anchor, $rel, sub {
         my $carrier = CWF::TaskLayout::plan_file_of('.');
@@ -170,14 +240,16 @@ sub _write {
         # Regular, checked again here: the decision was made before the walk.
         my @st = lstat $carrier;
         return 'plan file is not a regular file' unless @st && -f _;
-        eval { CWF::TaskState::phase_set_record_set($carrier, $names); 1 }
-            or return 'write failed';
-        # The type comes from the enumerated directory: '.' carries no name.
-        my $type = CWF::TaskPath::task_type_of($item->{dir});
-        my $back = CWF::TaskLayout::record_candidate('.', $type, base => '.');
+        # no-title is the header writer's one per-task refusal, recognised by
+        # the Refusal's KIND, never its text: reported and skipped, never a
+        # reason to stop.
+        eval { $do_write->($carrier); 1 } or do {
+            my $err = $@;
+            return (Scalar::Util::blessed($err) && $err->isa('CWF::TaskState::Refusal')
+                    && $err->kind eq 'no-title') ? 'no-title' : 'write failed';
+        };
         return 'read-back disagrees with what was written'
-            unless $back->{state} eq 'recorded'
-                && join(',', @{ $back->{names} }) eq join(',', @$names);
+            unless $read_back_ok->($carrier);
         return 'written';
     });
     return $r[0] if $ok;
@@ -216,13 +288,20 @@ that Task 260 added retroactively is an B<unexplained> candidate: it is listed
 first, with what it lacks, and written only when named in C<--include>.
 Restoring the lost phase file is the other remedy.
 
+It also writes the recorded-type header C<**Task**: E<lt>numE<gt> (E<lt>typeE<gt>)>
+after the plan file's title, for every task whose plan file has no C<**Task**:>
+line before its first C<##> (Task 286). The number and type come from the
+directory name. A plan file with a malformed or mismatched header is reported as
+C<type-header-malformed> and never written; one with no title is reported
+(C<no-title>) and skipped.
+
 =head1 OPTIONS
 
 =over 4
 
 =item B<--write>
 
-Write the records. Stops at the first task whose write or read-back fails,
+Write the records, then the type headers. Stops at the first task whose write or read-back fails,
 naming it; tasks already written stay written, and a re-run resumes.
 
 =item B<--include>=I<id>[,I<id>...]

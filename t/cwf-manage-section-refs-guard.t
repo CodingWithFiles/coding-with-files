@@ -234,7 +234,8 @@ subtest 'TC-30b: validate reports tasks with no recorded phase set' => sub {
 
     for my $n (1, 2) {
         my $p = "$root/implementation-guide/$n-chore-t$n/a-task-plan.md";
-        _write($p, "# x\n\n## Task Reference\n- **Template Version**: 2.1\n"
+        # Both halves of the record (Task 286): the type header and the Phase Set.
+        _write($p, "# x\n**Task**: $n (chore)\n\n## Task Reference\n- **Template Version**: 2.1\n"
                  . '- **Phase Set**: ' . join(', ', @chore) . "\n\n"
                  . "## Status\n**Status**: Finished\n");
     }

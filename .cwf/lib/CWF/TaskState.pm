@@ -30,6 +30,7 @@ our @EXPORT_OK = qw(
     reviewers_launched_get
     reviewers_launched_set
     phase_set_record_set
+    task_type_header_set
     plan_review_header_get
     plan_review_states_get
     review_complete
@@ -976,6 +977,65 @@ sub phase_set_record_set {
     return _task_reference_set($plan_path, 'Phase Set',
                                $CWF::WorkflowFiles::PHASE_SET_KEY_RE,
                                $CWF::WorkflowFiles::PHASE_SET_LOOSE_RE, $value);
+}
+
+=head2 task_type_header_set($plan_path, $num, $type)
+
+Writes the recorded-type header C<**Task**: $num ($type)> into a plan file that
+has none (Task 286), directly after its first H1 line, followed by a blank line
+unless the next line already is one. The template copier writes this header at
+creation; this is the one writer after it, for the C<record-phase-sets> backfill.
+
+Writes only when C<CWF::WorkflowFiles::recorded_phase_set> reports C<type_state>
+C<absent>: any C<**Task**:> line before the first C<##>, well-formed or not, means
+the file is never touched. All or nothing, through C<atomic_write_text> with
+C<< mode => 'preserve' >>. The line is checked against
+C<$CWF::WorkflowFiles::TASK_HEADER_RE> before it is written, so only a header the
+reader accepts can be written. C<$num> is written as given: its one caller takes
+it from the directory name, and the caller's read-back and C<CWF::TaskLayout>'s
+number check both catch a wrong one.
+
+Dies with C<[CWF] ERROR:> on an unsupported type, an invalid number, a header
+already present, a file it cannot read, and a file with no H1 before its first
+C<##> (C<no-title>). Returns 1 when written.
+
+=cut
+
+sub task_type_header_set {
+    my ($plan_path, $num, $type) = @_;
+
+    croak '[CWF] ERROR: task_type_header_set: unsupported task type'
+        unless CWF::WorkflowFiles::is_supported_type($type);
+    my $header = defined $num ? "**Task**: $num ($type)" : '';
+    croak '[CWF] ERROR: task_type_header_set: invalid task number'
+        unless $header =~ $CWF::WorkflowFiles::TASK_HEADER_RE;
+
+    my $rec = CWF::WorkflowFiles::recorded_phase_set($plan_path);
+    croak '[CWF] ERROR: task_type_header_set: plan file has a **Task**: header already, '
+        . 'or cannot be read'
+        unless $rec->{type_state} eq 'absent';
+
+    my ($lines) = _read_normalised_for_write($plan_path);
+    my ($fence) = fence_map($lines);
+    my $h1;
+    for my $h (@{ headings($lines, $fence) }) {
+        last if $h->{level} >= 2;                    # the header region ends here
+        if ($h->{level} == 1) { $h1 = $h; last }
+    }
+    # A Refusal of kind 'no-title', so a caller can skip the task by KIND rather
+    # than by matching this text.
+    _refuse('no-title', '[CWF] ERROR: task_type_header_set: no-title (no H1 before the first ##)')
+        unless defined $h1;
+
+    my $at = $h1->{idx};
+    $lines->[$at] .= "\n" unless $lines->[$at] =~ /\n\z/;
+    my $next = $lines->[ $at + 1 ];
+    my @insert = ("$header\n");
+    push @insert, "\n" unless defined $next && $next =~ /\A[ \t]*\n\z/;
+    splice @$lines, $at + 1, 0, @insert;
+
+    _write_normalised($plan_path, $lines);
+    return 1;
 }
 
 =head2 review_complete($file_path, $repo_root, $phase_letter)

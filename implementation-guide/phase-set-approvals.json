@@ -1,0 +1,17 @@
+{
+  "approvals" : [
+    {
+      "phase_set" : [
+        "a-task-plan.md",
+        "b-requirements-plan.md",
+        "c-design-plan.md",
+        "d-implementation-plan.md",
+        "e-testing-plan.md",
+        "f-implementation-exec.md",
+        "g-testing-exec.md",
+        "j-retrospective.md"
+      ],
+      "task" : "260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient"
+    }
+  ]
+}

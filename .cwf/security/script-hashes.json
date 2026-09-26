@@ -121,7 +121,7 @@
     "alignment-abstraction-central-template-pool" : {
       "path" : ".cwf/docs/abstractions/central-template-pool.md",
       "permissions" : "0400",
-      "sha256" : "0d9fba10869de00aad0938b0c57131b783a55bc94fd1be148a08ff90db311344"
+      "sha256" : "5a2a74ceceb23a3583145c5e17c01d06b2737e3c22995d2893618ec3da8dde99"
     },
     "alignment-abstraction-decimal-hierarchical-numbering" : {
       "path" : ".cwf/docs/abstractions/decimal-hierarchical-numbering.md",
@@ -181,7 +181,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "c60514ae43d43451dafc7628a3a4e85c6ede6377e1f660c4da8c4e5b8a817659"
+      "sha256" : "b88febaae43067a5ad387218db99a3501cee392be8036f8867703c7f09da2fc9"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -241,6 +241,10 @@
       "path" : ".cwf/lib/CWF/Options.pm",
       "sha256" : "2feaa45d20a4426cace8e3b9725a405856663f3c69bf476526127612804d89d2"
     },
+    "CWF::PhaseSetHistory" : {
+      "path" : ".cwf/lib/CWF/PhaseSetHistory.pm",
+      "sha256" : "681f5aaea53a898e5061c0485221a5f8e14171d25fdaca0605f2799e491c8c48"
+    },
     "CWF::PlanningGuard" : {
       "path" : ".cwf/lib/CWF/PlanningGuard.pm",
       "sha256" : "5d463a6a1021c8fffd572f885dab8dfd83154dc1b3a103d24cf9d59377bd2e16"
@@ -271,7 +275,7 @@
     },
     "CWF::TaskLayout" : {
       "path" : ".cwf/lib/CWF/TaskLayout.pm",
-      "sha256" : "c1dd5ca718105b852250fa6b2fb2a6063d588c5857182ef6d47d26226d66be37"
+      "sha256" : "ab7c35fae735ba256ec3ca84a51bd76250e8e6a840d21c541eb01a8f70649e1c"
     },
     "CWF::TaskPath" : {
       "path" : ".cwf/lib/CWF/TaskPath.pm",
@@ -279,7 +283,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "a1c8c1e5bf2173dc3796f3aab57fb633f9842f2355c4e55d4ef428173179f77a"
+      "sha256" : "8772cfdeb737c75c5328a8709f9d1cc3a99f791e46f323fe0d7cbbe2c0881c5d"
     },
     "CWF::ToolCheck" : {
       "path" : ".cwf/lib/CWF/ToolCheck.pm",
@@ -327,11 +331,11 @@
     },
     "CWF::Validate::Templates" : {
       "path" : ".cwf/lib/CWF/Validate/Templates.pm",
-      "sha256" : "d902886afdd0d6e12a253d9136db01ba3a25cd9a490890155c3f9cb822d56187"
+      "sha256" : "1a2c6e54b57a6963f6542fa1c023520b57c42939575052fb64a9b7118bdbc524"
     },
     "CWF::Validate::Workflow" : {
       "path" : ".cwf/lib/CWF/Validate/Workflow.pm",
-      "sha256" : "6ed39a95b193b3e6baf51d2f6d9ad1a620e07c78b0912c50a96382734eccea6e"
+      "sha256" : "3169a5dc7c88ccbda9c0a1c16272ff7476b04725956dec0d79c391abb7ab296b"
     },
     "CWF::VersionRouter" : {
       "path" : ".cwf/lib/CWF/VersionRouter.pm",
@@ -343,7 +347,7 @@
     },
     "CWF::WorkflowFiles" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles.pm",
-      "sha256" : "32aa6bfe56a53bc6b63d63fc7d7010c3a92ad5de8329ff91a17f50939fa50462"
+      "sha256" : "b3181046be748cab2aa1fc245c49fd1acfeafa673ee0656b0540086128e84ee6"
     },
     "CWF::WorkflowFiles::V20" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles/V20.pm",
@@ -351,7 +355,7 @@
     },
     "CWF::WorkflowFiles::V21" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles/V21.pm",
-      "sha256" : "93dadb4fa39cca9c41db157c264a415e588fc4ecfaf3ae575d23d8b8e0edaacf"
+      "sha256" : "76512c64b498d0a9662fb142e8977050bb19f0ae564b6e6ec774163311d5cbcd"
     }
   },
   "scripts" : {
@@ -488,7 +492,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "a98e2befa0cd0bdfa2caa8ea36117fa8f2b180ef060bb32128309eebe174778b"
+      "sha256" : "b79fe2903024e6e66ccf2100097f445dca974e5f11bd324b3e72ed124f8e75ce"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
@@ -523,7 +527,7 @@
     "record-phase-sets" : {
       "path" : ".cwf/scripts/migrations/record-phase-sets",
       "permissions" : "0500",
-      "sha256" : "437ea5225c4da374075aee28609a419cf73d72e1f88bd76b583399700f107968"
+      "sha256" : "446884f455ca2e00c27c9aa1043236cafa1b858c64ac6f61f6d9d2f486e7fcb3"
     },
     "rollback-migration.sh" : {
       "path" : ".cwf/scripts/rollback-migration.sh",

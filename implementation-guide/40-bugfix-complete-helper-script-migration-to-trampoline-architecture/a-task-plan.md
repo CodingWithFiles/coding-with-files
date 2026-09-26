@@ -1,4 +1,5 @@
 # complete helper script migration to trampoline architecture - Plan
+**Task**: 40 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-40

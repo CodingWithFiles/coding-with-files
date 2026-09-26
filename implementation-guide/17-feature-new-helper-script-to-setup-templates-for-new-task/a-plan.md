@@ -1,4 +1,5 @@
 # new-helper-script-to-setup-templates-for-new-task - Plan
+**Task**: 17 (feature)
 
 ## Task Reference
 - **Task ID**: internal-17

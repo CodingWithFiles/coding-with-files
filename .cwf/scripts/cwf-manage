@@ -30,6 +30,7 @@ use CWF::Validate::Config           ();
 use CWF::Validate::Workflow         ();
 use CWF::Validate::Consistency      ();
 use CWF::TaskPath                   ();   # $UNREADABLE_PREFIX, for the trap below
+use CWF::TaskLayout                 ();   # clamp_name / clamp_task_path, for the phase-set lines
 use CWF::Validate::Security         ();
 use CWF::Validate::PerlConventions  ();
 use CWF::Validate::Templates        ();
@@ -617,6 +618,12 @@ sub gmtime_iso {
 sub cmd_validate {
     my ($git_root) = @_;
 
+    # --verbose adds lines, never a violation: the exit status is the same
+    # either way. Parsed as fix-security parses --dry-run.
+    my $verbose = grep { $_ eq '--verbose' } @ARGV;
+    my @rest = grep { $_ ne '--verbose' } @ARGV;
+    die_msg("validate: unknown argument '$rest[0]'") if @rest;
+
     # Security runs FIRST and into its own variable, because the next decision
     # depends on its result. SectionRefs is the only validator that EXECUTES a
     # tracked artefact (cwf-markdown-reader) to do its work. In a plain list
@@ -683,10 +690,40 @@ sub cmd_validate {
         };
     }
 
+    # THE PHASE-SET HISTORY CHECK (Task 286): each task's recorded phase set and
+    # type against its type's templates when the task was created. TRAPPED, and
+    # before @all_violations is assembled, for the same reason Consistency is:
+    # nothing it does may cost the @security report above. The module is loaded
+    # here, not at compile time, so even a module that will not compile becomes
+    # an internal-error violation rather than an outage. Its report lines are
+    # built inside the same eval, so a malformed result prints none of them.
+    my (@phase_set, @phase_set_lines, @phase_set_stderr);
+    unless (eval {
+        require CWF::PhaseSetHistory;
+        my $h = CWF::PhaseSetHistory::check($git_root);
+        @phase_set = CWF::PhaseSetHistory::violations($h);
+        _phase_set_lines($h, $verbose, \@phase_set_lines, \@phase_set_stderr);
+        1;
+    }) {
+        my $first = _error_line($@);
+        @phase_set_lines  = ();
+        @phase_set_stderr = ("validate: phase-set history check failed: $first");
+        @phase_set = ({
+            category => 'WORKFLOW',
+            file     => 'implementation-guide/',
+            field    => '**Phase Set**',
+            actual   => 'internal-error',
+            expected => 'the history check to run',
+            fix      => 'The phase-set history check failed (internal-error; detail on stderr), '
+                      . 'so no task was checked against history. Fix the cause, then re-run validate.',
+        });
+    }
+
     my @all_violations = (
         CWF::Validate::Config::validate($git_root),
         CWF::Validate::Workflow::validate($git_root),
         @consistency,
+        @phase_set,
         @security,
         CWF::Validate::PerlConventions::validate($git_root),
         CWF::Validate::Templates::validate($git_root),
@@ -744,13 +781,25 @@ sub cmd_validate {
               . "outside its task type's phase set (reported, not a violation): $detail");
     }
 
-    # Tasks with no recorded phase set (Task 285): reported, never blocking, for
-    # the same reason. Counts what the migration would record, top-level only.
+    # Tasks with no recorded phase set (Task 285) or no recorded-type header
+    # (Task 286): reported, never blocking, for the same reason. Counts what the
+    # migration would record, top-level only. The wording is the owner's (Task
+    # 285 FR15) and is kept verbatim; the migration backfills both halves.
     if (my $n = CWF::Validate::Workflow::unrecorded_count()) {
         log_msg("validate: WORKFLOW - $n task(s) have no recorded phase set "
               . "(reported, not a violation); run .cwf/scripts/migrations/record-phase-sets "
               . "if you wish to backfill each task's recorded phase set");
     }
+    if (my $n = CWF::Validate::Workflow::malformed_type_headers()) {
+        log_msg("validate: WORKFLOW - $n task(s) with an unusable type header "
+              . "(reported, not a violation; the directory's type is used): the plan "
+              . "file's **Task**: line is malformed, names another task number, or an "
+              . "unsupported type");
+    }
+
+    # The phase-set history lines (Task 286), after the Task-285 lines.
+    log_msg($_) for @phase_set_lines;
+    print STDERR "[CWF] $_\n" for @phase_set_stderr;
 
     # Retired config keys: reported, never blocking (Task 282), for the same
     # reason. The key path and file only — never the configured value.
@@ -804,6 +853,162 @@ sub cmd_validate {
 
     printf "[CWF] %d violation(s) found.\n", scalar @all_violations;
     exit 1;
+}
+
+# The REPORTED rows of a CWF::PhaseSetHistory result (Task 286, c- D7), as log
+# lines; the violation rows are violations() and are not repeated. Every value
+# printed is a parse_dirname number, a clamped task-path or name, or a fixed
+# token. The approvals file's own text is never printed: an approval is named
+# only by the task-path it resolved to, and one that resolved to nothing is
+# counted.
+my %PS_REPORTED_REPO = map { $_ => 1 }
+    qw(git-unavailable not-a-work-tree no-commits shallow partial-clone no-task-base);
+my @PS_UNVERIFIABLE_REPORTED = qw(not-committed root-commit no-templates);
+
+# The first line of an error, control bytes replaced, for a one-line report.
+# Local rather than CWF::PhaseSetHistory's: this also reports that module
+# failing to load.
+sub _error_line {
+    my ($err) = @_;
+    my ($first) = ($err // 'unknown') =~ /\A([^\n]*)/;
+    $first =~ s/[\x00-\x1f\x7f]/?/g;
+    return $first;
+}
+
+sub _phase_set_lines {
+    my ($h, $verbose, $lines, $stderr) = @_;
+    my $pfx = 'validate: WORKFLOW - ';
+    my $num = sub { my $n = $_[0]; defined $n && $n =~ /\A[0-9]+(?:\.[0-9]+)*\z/a ? $n : '?' };
+    my $path = sub { CWF::TaskLayout::clamp_task_path($_[0]) // '(unprintable task path)' };
+
+    for my $r (@{ $h->{repo_wide} }) {
+        if ($PS_REPORTED_REPO{ $r->{token} }) {
+            push @$lines, "${pfx}phase-set history not checked ($r->{token}) (reported, not a violation)";
+        }
+        elsif ($r->{token} eq 'internal-error') {
+            push @$stderr, 'validate: phase-set history check failed: ' . _error_line($r->{detail});
+        }
+    }
+
+    my @tasks = @{ $h->{tasks} };
+    for my $tok (@PS_UNVERIFIABLE_REPORTED) {
+        my @n = map { $num->($_->{num}) } grep { ($_->{token} // '') eq $tok
+                                                 && ($_->{class} // '') eq 'unverifiable' } @tasks;
+        push @$lines, sprintf '%s%d task(s) cannot be checked against history (%s): %s',
+                              $pfx, scalar @n, $tok, join(', ', @n) if @n;
+    }
+
+    my @approved = grep { ($_->{class} // '') eq 'approved' } @tasks;
+    push @$lines, sprintf '%s%d task(s) differ from history by owner approval: %s',
+                          $pfx, scalar @approved, join(', ', map { $num->($_->{num}) } @approved)
+        if @approved;
+
+    my $ap = $h->{approvals} // {};
+    my $store = CWF::TaskLayout::clamp_task_path($ap->{path} // '') // 'the approvals file';
+    my $hidden = 0;
+    for my $s (@{ $ap->{stale} // [] }) {
+        unless (defined $s->{task}) { $hidden++; next }
+        push @$lines, sprintf '%sphase-set approval for %s is stale (%s); remove it from %s',
+                              $pfx, $path->($s->{task}), $s->{why}, $store;
+    }
+    push @$lines, sprintf '%s%d phase-set approval(s) name no task (withheld); remove them from %s',
+                          $pfx, $hidden, $store
+        if $hidden;
+    push @$lines, "${pfx}phase-set approvals file could not be read; no approvals applied ($store)"
+        if ($ap->{state} // '') eq 'unreadable';
+    push @$lines, "${pfx}phase-set approvals file has uncommitted changes; only the committed "
+                . "copy is applied ($store)"
+        if $ap->{uncommitted};
+
+    return unless $verbose;
+    for my $t (grep { ($_->{class} // '') eq 'differs' && !defined $_->{token}
+                      && !@{ $_->{history_only} } && @{ $_->{record_only} } } @tasks) {
+        push @$lines, sprintf '%stask %s records phase(s) its type did not have when it was '
+                            . 'created (widened; reported, not a violation): %s',
+                              $pfx, $path->($t->{task}),
+                              join(', ', map { CWF::TaskLayout::clamp_name($_) // '(withheld)' }
+                                         @{ $t->{record_only} });
+    }
+    my $c = $h->{counts} // {};
+    push @$lines, sprintf '%sphase-set history: %s', $pfx,
+        join(', ', map { sprintf '%d %s', $c->{$_} // 0, $_ }
+                   qw(agrees approved differs unverifiable failed));
+    return;
+}
+
+# approve-phase-set <task-path> (Task 286, c- D6). HUMAN-ONLY: the owner runs it
+# in their own terminal and commits the file, and only the committed copy is
+# applied. The terminal test is FRICTION, not a control — script(1) can supply
+# a pty — and it is the same inline test cwf-apply-artefacts uses. The control
+# is that an approval counts only once committed, so it is in a reviewable
+# changeset, and every applied approval is listed on every validate run.
+sub cmd_approve_phase_set {
+    my ($git_root) = @_;
+    unless (@ARGV == 1) {
+        print STDERR "[CWF] ERROR: usage: cwf-manage approve-phase-set <task-path>\n";
+        exit 2;
+    }
+    unless (-t STDIN && -t STDOUT) {
+        print STDERR "[CWF] ERROR: approve-phase-set must be run by a person, in a terminal. "
+                   . "It records an owner's approval of a task's phase set; an agent never runs it.\n";
+        exit 1;
+    }
+    exit _approve_phase_set($git_root, $ARGV[0], \*STDOUT);
+}
+
+# The testable body: check, display, write. Returns the exit status.
+sub _approve_phase_set {
+    my ($git_root, $task_path, $out) = @_;
+    require CWF::PhaseSetHistory;
+    require CWF::TaskPath;
+    my $refuse = sub { print STDERR "[CWF] ERROR: approve-phase-set: $_[0]\n"; return 1 };
+
+    my $h = CWF::PhaseSetHistory::check($git_root);
+    return $refuse->("the history check could not run ($h->{repo_wide}[0]{token})")
+        if @{ $h->{repo_wide} };
+
+    # Exact match against the checked task-paths; the argument is never echoed.
+    my ($row) = grep { $_->{task} eq ($task_path // '') } @{ $h->{tasks} };
+    return $refuse->('no task has that task-path (give the path under implementation-guide/, '
+                   . 'e.g. 260-bugfix-slug or 275-feature-x/275.1-bugfix-y)') unless $row;
+    my $shown = CWF::TaskLayout::clamp_task_path($row->{task}) // '(unprintable task path)';
+    return $refuse->("$shown does not differ from history; nothing to approve")
+        unless CWF::PhaseSetHistory::approvable($row);
+    return $refuse->("$shown has no recorded phase set to approve") unless $row->{record};
+
+    my $list = sub { join(', ', map { CWF::TaskLayout::clamp_name($_) // '(withheld)' } @{ $_[0] }) || '(none)' };
+    my $tok = $row->{token} // '';
+    print {$out} "Task:          $shown\n";
+    if ($tok eq 'type-changed') {
+        printf {$out} "Type:          created as %s, now %s\n",
+            CWF::TaskLayout::clamp_name($row->{from_type}) // '(withheld)',
+            CWF::TaskLayout::clamp_name($row->{to_type}) // '(withheld)';
+    }
+    elsif ($tok) {
+        print {$out} "Difference:    $tok\n";
+    }
+    else {
+        my @dir = ((@{ $row->{history_only} } ? 'narrowed' : ()),
+                   (@{ $row->{record_only} }  ? 'widened'  : ()));
+        print {$out} 'Direction:     ' . join(' and ', @dir) . "\n";
+        print {$out} 'History only:  ' . $list->($row->{history_only}) . "\n";
+        print {$out} 'Record only:   ' . $list->($row->{record_only}) . "\n";
+    }
+    print {$out} 'Approving:     ' . $list->($row->{record}) . "\n";
+
+    my $base = CWF::TaskPath::find_base_dir();
+    my $ok = eval {
+        CWF::PhaseSetHistory::write_approval($base, $row->{task}, $row->{record},
+                                             $tok eq 'type-changed' ? $row->{from_type} : undef);
+        1;
+    };
+    unless ($ok) {
+        (my $first = _error_line($@)) =~ s/\A\[CWF\] ERROR: //;
+        return $refuse->($first);
+    }
+    my $store = CWF::TaskLayout::clamp_task_path($h->{approvals}{path} // '') // 'the approvals file';
+    print {$out} "Written to $store. It applies only once committed.\n";
+    return 0;
 }
 
 # Recovery hints for unfixable violations, keyed by validator field.
@@ -1075,7 +1280,11 @@ Commands:
   rollback <ref>   Revert to a previous version
   check-merges     Report merge commits on this branch and the subset that
                    originate from old CWF subtree installs (read-only, advisory)
-  validate         Validate config and workflow files; exit non-zero on violations
+  validate [--verbose]  Validate config and workflow files; exit non-zero on
+                   violations. --verbose adds report lines, never a violation.
+  approve-phase-set <task-path>  Owner only, in a terminal: approve a task's
+                   recorded phase set where it differs from history; commit
+                   implementation-guide/phase-set-approvals.json to apply it.
   fix-security [--dry-run]  Repair fixable integrity violations (perms when
                    sha256 matches); exit non-zero on tampering or missing files.
                    --dry-run previews the changes without modifying any files.
@@ -1116,6 +1325,7 @@ sub main {
         'check-merges'  => sub { cmd_check_merges($git_root) },
         'validate'      => sub { cmd_validate($git_root) },
         'fix-security'  => sub { cmd_fix_security($git_root) },
+        'approve-phase-set' => sub { cmd_approve_phase_set($git_root) },
         'help'          => sub { cmd_help() },
     );
 

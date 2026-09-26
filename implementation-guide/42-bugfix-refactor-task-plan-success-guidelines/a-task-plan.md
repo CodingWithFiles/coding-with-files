@@ -1,4 +1,5 @@
 # Refactor task plan success guidelines - Plan
+**Task**: 42 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-42

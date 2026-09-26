@@ -1,4 +1,5 @@
 # Update BACKLOG and CHANGELOG - Plan
+**Task**: 31 (chore)
 
 ## Task Reference
 - **Task ID**: internal-31

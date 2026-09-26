@@ -1,4 +1,5 @@
 # Update cig-status to Use --workflow Flag - Plan
+**Task**: 26 (feature)
 
 ## Task Reference
 - **Task ID**: internal-26

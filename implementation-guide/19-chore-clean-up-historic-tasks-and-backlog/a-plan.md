@@ -1,4 +1,5 @@
 # clean-up-historic-tasks-and-backlog - Plan
+**Task**: 19 (chore)
 
 ## Task Reference
 - **Task ID**: internal-19

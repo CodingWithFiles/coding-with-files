@@ -1,4 +1,5 @@
 # CIG Commands Need Reference to Script Dir - Plan
+**Task**: 6 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-6

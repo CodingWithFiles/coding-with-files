@@ -1,4 +1,5 @@
 # Hierarchical Workflow System with Dynamic Step Transitions - Plan
+**Task**: 3 (feature)
 
 ## Task Reference
 - **Task ID**: internal-3

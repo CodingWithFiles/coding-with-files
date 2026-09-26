@@ -1,4 +1,5 @@
 # Fix Task 3 Workflow Docs - Plan
+**Task**: 7 (bugfix)
 
 ## Task Reference
 - **Task ID**: internal-7

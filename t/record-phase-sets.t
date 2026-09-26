@@ -27,13 +27,13 @@ sub set_of { @{ CWF::WorkflowFiles::V21::get_workflow_files($_[0]) } }
 # Version and no record. @drop names phases to leave out.
 sub mk_task {
     my ($parent, $name, @drop) = @_;
-    my ($type) = $name =~ /\A[0-9.]+-([a-z]+)-/ or die "bad name $name";
+    my ($num, $type) = $name =~ /\A([0-9.]+)-([a-z]+)-/ or die "bad name $name";
     my %drop = map { $_ => 1 } @drop;
     my $dir = "$parent/$name";
     make_path($dir);
     for my $f (grep { !$drop{$_} } set_of($type)) {
-        write_file("$dir/$f", "# $f\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
-                            . "## Status\n**Status**: Finished\n");
+        write_file("$dir/$f", "# $f\n**Task**: $num ($type)\n\n## Task Reference\n"
+                            . "- **Template Version**: 2.1\n\n## Status\n**Status**: Finished\n");
     }
     return $dir;
 }
@@ -264,6 +264,108 @@ subtest 'TC-29j: options' => sub {
     my ($hx, $hout) = run_cmd({}, $MIG, '--help');
     is($hx, 0, '--help exits 0');
     like($hout, qr/record-phase-sets --write/, '--help prints the POD usage');
+};
+
+# ---------------------------------------------------------------------------
+# Task 286: the recorded-type header backfill
+# ---------------------------------------------------------------------------
+
+# Remove (or, given text, replace) the plan file's **Task**: header.
+sub set_header {
+    my ($dir, $header) = @_;
+    my $plan = "$dir/a-task-plan.md";
+    my $text = read_file($plan);
+    my $new  = defined $header ? "$header\n" : '';
+    $text =~ s/^\*\*Task\*\*:.*\n/$new/m or die "no header in $plan";
+    write_file($plan, $text);
+    return $plan;
+}
+
+sub phase_set_line {
+    my ($dir) = @_;
+    my ($line) = read_file("$dir/a-task-plan.md") =~ /^(- \*\*Phase Set\*\*:.*\n)/m;
+    return $line;
+}
+
+subtest 'TC-H5: the header backfill' => sub {
+    my $base = tempdir(CLEANUP => 1);
+    my $legacy = mk_task($base, '1-bugfix-legacy', 'g-testing-exec.md');   # a phase lost
+    add_phase_set_record($legacy, '2.1', set_of('bugfix'));
+    set_header($legacy, undef);
+    my $ps = phase_set_line($legacy);
+    my $fresh = mk_task($base, '2-chore-fresh');
+    set_header($fresh, undef);
+    my $bad = mk_task($base, '3-bugfix-bad');
+    add_phase_set_record($bad, '2.1', set_of('bugfix'));
+    set_header($bad, '**Task**: 4 (bugfix)');
+    my $bad_before = read_file("$bad/a-task-plan.md");
+    my $notitle = mk_task($base, '5-bugfix-notitle');
+    add_phase_set_record($notitle, '2.1', set_of('bugfix'));
+    my $t = read_file("$notitle/a-task-plan.md");
+    $t =~ s/\A# .*\n\*\*Task\*\*:.*\n//;
+    write_file("$notitle/a-task-plan.md", $t);
+
+    my $before = snapshot($base);
+    my ($x, $out) = mig($base);
+    is($x, 0, 'report-only exits 0');
+    is_deeply(snapshot($base), $before, 'report-only writes nothing');
+    like($out, qr/^type header missing, would write: 3 task\(s\): 1, 2, 5$/m, 'lists the missing headers');
+    like($out, qr/^type-header-malformed \(never overwritten\): 1 task\(s\): 3$/m,
+         'a wrong-number header is reported');
+
+    ($x, $out, my $err) = mig($base, '--write');
+    is($x, 0, '--write exits 0') or diag $err;
+    my $r = record_of($legacy);
+    is($r->{type_state}, 'recorded', 'legacy: header written');
+    is("$r->{type_num} $r->{type}", '1 bugfix', 'legacy: from the directory name');
+    is(phase_set_line($legacy), $ps, 'legacy: the Phase Set line is byte-identical');
+    like(read_file("$legacy/a-task-plan.md"), qr/\A# a-task-plan\.md\n\*\*Task\*\*: 1 \(bugfix\)\n\n## Task Reference/,
+         'legacy: directly after the title, one blank line before the next section');
+    is(record_of($fresh)->{type_state}, 'recorded', 'fresh: header written by the header pass');
+    is(record_of($fresh)->{state}, 'recorded', 'fresh: and its phase set by the phase-set pass');
+    is(read_file("$bad/a-task-plan.md"), $bad_before, 'the wrong-number doc is never written');
+    like($out, qr/^type header not written, no-title \(no H1 before the first ##\): 1 task\(s\): 5$/m,
+         'no-title is reported, not written');
+    like($out, qr/^type header written: 2 task\(s\): 1, 2$/m, 'the written ones are listed');
+
+    my $after = snapshot($base);
+    ($x, $out) = mig($base, '--write');
+    is($x, 0, 'a second --write exits 0');
+    is_deeply(snapshot($base), $after, 'and writes nothing (idempotent)');
+    unlike($out, qr/^type header missing/m, 'nothing is missing any more');
+};
+
+subtest 'TC-H6: task_type_header_set() directly' => sub {
+    require CWF::TaskState;
+    my $set = \&CWF::TaskState::task_type_header_set;
+    my $root = tempdir(CLEANUP => 1);
+    my $p = "$root/plan.md";
+
+    write_file($p, "# T\n## Task Reference\n");
+    my $before = read_file($p);
+    ok(!eval { $set->($p, 1, 'spike'); 1 }, 'an unsupported type is refused');
+    ok(!eval { $set->($p, "1\n**Task**: 2", 'bugfix'); 1 }, 'a number with a newline is refused');
+    is(read_file($p), $before, 'and the bytes are unchanged');
+
+    $set->($p, 7, 'bugfix');
+    is(read_file($p), "# T\n**Task**: 7 (bugfix)\n\n## Task Reference\n",
+       'a missing blank line is added');
+    ok(!eval { $set->($p, 7, 'bugfix'); 1 }, 'a header already there is refused');
+
+    write_file($p, "# T\n\n## Task Reference\n");
+    $set->($p, 7, 'bugfix');
+    is(read_file($p), "# T\n**Task**: 7 (bugfix)\n\n## Task Reference\n",
+       'a blank next line is not doubled');
+
+    write_file($p, "# T\n```\n**Task**: 9 (chore)\n```\n\n## Task Reference\n");
+    $set->($p, 7, 'bugfix');
+    like(read_file($p), qr/\A# T\n\*\*Task\*\*: 7 \(bugfix\)\n/, 'a fenced **Task**: line is not a header');
+
+    write_file($p, "## Task Reference\n");
+    ok(!eval { $set->($p, 7, 'bugfix'); 1 }, 'no H1 -> refused');
+    like($@, qr/no-title/, 'as no-title');
+    ok(ref $@ && $@->isa('CWF::TaskState::Refusal') && $@->kind eq 'no-title',
+       'a Refusal of kind no-title, so a caller skips by kind, not by text');
 };
 
 done_testing();

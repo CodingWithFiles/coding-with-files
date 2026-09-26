@@ -1,4 +1,5 @@
 # add-task-stack-script - Plan
+**Task**: 34 (feature)
 
 ## Task Reference
 - **Task ID**: internal-34

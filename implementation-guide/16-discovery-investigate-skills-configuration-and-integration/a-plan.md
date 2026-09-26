@@ -1,4 +1,5 @@
 # investigate skills configuration and integration - Plan
+**Task**: 16 (discovery)
 
 ## Task Reference
 - **Task ID**: internal-16

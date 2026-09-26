@@ -554,7 +554,6 @@ subtest 'TC-20: resolve and the well-formed rule' => sub {
     my %bad = (
         'duplicate name'       => [ @no_j, 'g-testing-exec.md' ],
         'out of order'         => [ reverse @no_j ],
-        'off-set name'         => [ @no_j, 'h-rollout.md' ],
         'carrier omitted'      => [ grep { $_ ne 'a-task-plan.md' } @no_j ],
     );
     for my $class (sort keys %bad) {
@@ -592,6 +591,20 @@ subtest 'TC-20: resolve and the well-formed rule' => sub {
                       'b: version disagreement -> the default');
         });
         is(scalar(grep { /malformed/ } @w), 1, 'b: version disagreement -> one carp');
+    }
+
+    # b'. TC-1 (Task 286): a name outside the type's CURRENT set but inside the
+    # version's vocabulary is admitted, without a carp. That the record matches
+    # the templates of its day is the history check's question, not this rule's.
+    {
+        my $d = finished_task('bugfix');
+        my @rec = (@no_j, 'h-rollout.md');
+        add_phase_set_record($d, '2.1', @rec);
+        my @w = warnings_from(sub {
+            is_deeply(CWF::TaskLayout::resolve($d)->{files}, \@rec,
+                      'b\': an off-type vocabulary name is admitted');
+        });
+        is(scalar @w, 0, 'b\': and no carp');
     }
 
     # c. a record naming a phase the directory lacks.
@@ -687,6 +700,136 @@ subtest 'record_candidate() states' => sub {
        'outside the base -> undeterminable');
     my $die = $rc->($u, undef, base => $ubase, cmp => 'not a hash');
     is($die->{state}, 'skip', 'an internal failure is a skip, never a throw');
+};
+
+# ---------------------------------------------------------------------------
+# Task 286: the vocabulary rule and the recorded type header
+# ---------------------------------------------------------------------------
+
+# Replace (or, with undef, delete) the plan file's `**Task**:` header line.
+sub set_header {
+    my ($dir, $header) = @_;
+    my $plan = "$dir/a-task-plan.md";
+    my $text = CWFTest::Fixtures::read_file($plan);
+    my $new  = defined $header ? "$header\n" : '';
+    $text =~ s/^\*\*Task\*\*:.*\n/$new/m or die "no header in $plan";
+    write_file($plan, $text);
+    return $plan;
+}
+
+subtest 'TC-3: an unsupported type falls back, with a carp' => sub {
+    my $d = finished_task('bugfix');
+    add_phase_set_record($d, '2.1', set_of('bugfix'));
+    set_header($d, undef);
+    my $l;
+    my @w = warnings_from(sub { $l = CWF::TaskLayout::resolve($d, 'Feature') });
+    is($l->{determined}, 0, 'the record is not used for an unsupported type');
+    ok((grep { /recorded phase set is malformed/ } @w), 'and the fallback carps');
+};
+
+subtest 'TC-5: one undetermined type does not stop the others' => sub {
+    my $d = finished_task('bugfix');
+    my @no_b = grep { $_ ne 'b-requirements-plan.md' } set_of('bugfix');
+    add_phase_set_record($d, '2.1', @no_b);
+    my $real = \&CWF::WorkflowFiles::V21::pool_linked_names;
+    no warnings 'redefine';
+    local *CWF::WorkflowFiles::V21::pool_linked_names = sub {
+        $_[0] eq 'hotfix' ? { determined => 0, files => undef } : $real->(@_);
+    };
+    is_deeply(CWF::TaskLayout::resolve($d)->{files}, \@no_b, 'the bugfix record still resolves');
+    ok(CWF::TaskLayout::version_vocabulary('2.1')->{determined}, 'the vocabulary is determined');
+};
+
+subtest 'TC-6: a name held only as a regular file is outside the vocabulary' => sub {
+    my $tree = tempdir(CLEANUP => 1);
+    my $t;
+    for my $type (CWF::WorkflowFiles::supported_types()) {
+        $t = CWFTest::Fixtures::create_templates_tree($tree, $type,
+            entries       => [ map { "$_.template" } set_of($type) ],
+            regular_files => [ 'h-rollout.md.template' ]);
+    }
+    # Every type's h-rollout.md is a regular file, so no type links it.
+    unlink map { "$t/$_/h-rollout.md.template" } qw(feature hotfix);
+    for my $type (qw(feature hotfix)) {
+        write_file("$t/$type/h-rollout.md.template", "# regular\n");
+    }
+    no warnings 'redefine';
+    local *CWF::WorkflowFiles::V21::pool_linked_names = sub {
+        CWF::WorkflowFiles::pool_linked_names_from_dir($t, $_[0]);
+    };
+    ok(!(grep { $_ eq 'h-rollout.md' } @{ CWF::TaskLayout::version_vocabulary('2.1')->{files} }),
+       'h-rollout.md is not in the vocabulary');
+    my $d = finished_task('bugfix');
+    add_phase_set_record($d, '2.1', set_of('bugfix'), 'h-rollout.md');
+    my @w = warnings_from(sub { CWF::TaskLayout::resolve($d) });
+    ok((grep { /recorded phase set is malformed/ } @w), 'so a record naming it is malformed');
+};
+
+subtest 'TC-H2: a recorded type wins over a caller-supplied type' => sub {
+    my $d = finished_task('bugfix');
+    my $l = CWF::TaskLayout::resolve($d, 'feature');
+    is($l->{type}, 'bugfix', 'the header type is used and returned');
+    is($l->{determined}, 1, 'determined');
+    is_deeply($l->{files}, [ set_of('bugfix') ], "and the bugfix set comes back");
+};
+
+subtest 'TC-H3: an unusable header sets aside only itself' => sub {
+    my @no_b = grep { $_ ne 'b-requirements-plan.md' } set_of('bugfix');
+    my %cases = (
+        'wrong number'     => '**Task**: 2 (bugfix)',
+        'unsupported type' => '**Task**: 1 (spike)',
+        'unparseable'      => '**Task**: one (bugfix)',
+    );
+    for my $case (sort keys %cases) {
+        my $d = finished_task('bugfix');
+        add_phase_set_record($d, '2.1', @no_b);
+        set_header($d, $cases{$case});
+        my ($l, $r);
+        my @w = warnings_from(sub {
+            $l = CWF::TaskLayout::resolve($d, 'bugfix');
+            $r = CWF::TaskLayout::record_candidate($d, undef, base => File::Basename::dirname($d));
+        });
+        is($l->{type}, 'bugfix', "$case: the directory's type");
+        is_deeply($l->{files}, \@no_b, "$case: the phase-set record still applies");
+        is(scalar @w, 0, "$case: no fallback carp");
+        is($r->{state}, 'recorded', "$case: record_candidate state recorded");
+        is($r->{type_state}, 'malformed', "$case: type_state malformed");
+    }
+
+    # 275.1 is not 275.10: the number is compared as a string.
+    my $root = tempdir(CLEANUP => 1);
+    my ($dir) = CWFTest::Fixtures::create_task_chain($root, [ '275.1-bugfix-x', 'Finished' ]);
+    my $plan = "$dir/a-task-plan.md";
+    my $text = CWFTest::Fixtures::read_file($plan);
+    $text =~ s/^\*\*Task\*\*: 275\.1 /**Task**: 275.10 /m or die 'no header';
+    write_file($plan, $text);
+    my $rec = CWF::WorkflowFiles::recorded_phase_set($plan);
+    is($rec->{type_state}, 'recorded', '275.10: the reader accepts the line');
+    is(CWF::TaskLayout::_recorded_type($dir, $rec)->{type_state}, 'malformed',
+       '275.10 in 275.1-…: unusable');
+    $text =~ s/275\.10 /275.1 /;
+    write_file($plan, $text);
+    is(CWF::TaskLayout::_recorded_type($dir, CWF::WorkflowFiles::recorded_phase_set($plan))->{type_state},
+       'recorded', '275.1 in 275.1-…: usable');
+};
+
+subtest 'TC-H4: no header -> recorded phase set, type_state absent' => sub {
+    my $d = finished_task('bugfix');
+    add_phase_set_record($d, '2.1', set_of('bugfix'));
+    set_header($d, undef);
+    my $r = CWF::TaskLayout::record_candidate($d, undef, base => File::Basename::dirname($d));
+    is($r->{state}, 'recorded', 'state recorded');
+    is($r->{type_state}, 'absent', 'type_state absent');
+    is(CWF::TaskLayout::resolve($d)->{type}, 'bugfix', 'the directory type is used');
+};
+
+subtest 'TC-H8: clamp_task_path() clamps per segment' => sub {
+    is(CWF::TaskLayout::clamp_task_path('275-feature-x/275.1-bugfix-y'),
+       '275-feature-x/275.1-bugfix-y', 'a subtask path is kept');
+    is(CWF::TaskLayout::clamp_task_path("275-feature-x/275.1-bug\nfix"), undef,
+       'a bad segment withholds the whole path');
+    is(CWF::TaskLayout::clamp_task_path('275-feature-x//y'), undef, 'an empty segment is refused');
+    is(CWF::TaskLayout::clamp_task_path(undef), undef, 'undef is refused');
 };
 
 done_testing();
