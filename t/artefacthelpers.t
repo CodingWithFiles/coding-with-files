@@ -366,9 +366,10 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
             while $src =~ /atomic_write_(?:text|json)\s*\([^;]*?mode\s*=>\s*\$/gs;
     }
 
-    is(scalar @sites, 6, "exactly 6 'preserve' call sites")
+    is(scalar @sites, 7, "exactly 7 'preserve' call sites")
         or diag("sites: @sites");
     like("@sites", qr{CWF/PhaseSetHistory\.pm},    'the phase-set approvals writer (Task 286)');
+    like("@sites", qr{CWF/PhaseBaseline\.pm},      'the phase baseline writer (Task 287)');
     like("@sites", qr{cwf-apply-artefacts},        'the line-additive/container writers');
     like("@sites", qr{cwf-claude-settings-merge},  'the settings merge');
     like("@sites", qr{CWF/Backlog\.pm},            'the backlog/changelog writer');

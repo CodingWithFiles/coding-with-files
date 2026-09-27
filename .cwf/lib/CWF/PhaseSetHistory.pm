@@ -28,7 +28,8 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use JSON::PP ();
-use CWF::Common qw(capture_git path_contained read_regular);
+use CWF::Common qw(pinned_git path_contained);
+use CWF::CommittedStore ();
 use CWF::ArtefactHelpers qw(atomic_write_json);
 use CWF::TaskPath ();
 use CWF::TaskLayout ();
@@ -62,21 +63,9 @@ my $NAME_RE = qr/\A[a-j]-[a-z-]+\.md\z/aa;
 
 # --- git ------------------------------------------------------------------
 
-# Returns ($out, $code). $code is git's exit status, or negative / 127 when git
-# could not be run (capture_git's contract).
-#
-# Three ways to change the history git reports without a commit, all closed
-# here: `git replace` (--no-replace-objects), a grafts file on disk or named by
-# GIT_GRAFT_FILE (pointed at /dev/null, which also neutralises
-# .git/info/grafts), and GIT_SHALLOW_FILE (removed, so only the repository's own
-# .git/shallow can make it shallow, which _probe_repo reports).
-sub _git {
-    my ($git_root, @args) = @_;
-    delete local $ENV{GIT_SHALLOW_FILE};
-    return capture_git({ chdir => $git_root, stderr => 'discard',
-                         env => { GIT_GRAFT_FILE => '/dev/null' } },
-                       '--no-replace-objects', '--literal-pathspecs', @args);
-}
+# CWF::Common::pinned_git (its comment says what it closes). Kept as a named sub
+# so the tests can override it to inject git failures.
+sub _git { return pinned_git(@_) }
 
 # --- the check ------------------------------------------------------------
 
@@ -420,38 +409,11 @@ sub _historical_set {
 # load_approvals($git_root, $base_rel) ->
 #   { state => ok | none | unreadable, entries => [ ... ], uncommitted => 0|1 }
 #
-# THE COMMITTED COPY AT HEAD, ONLY. An approval is applied once it is in a
-# commit, so it is in a reviewable changeset. A working-tree copy that differs
-# (or exists with none committed, or is a symlink or directory) is flagged
-# uncommitted and never applied. Any shape problem fails closed: unreadable,
-# nothing applied.
+# The committed copy at HEAD only: CWF::CommittedStore::load's rules.
 sub load_approvals {
     my ($git_root, $base_rel) = @_;
-    my $rel = "$base_rel/$APPROVALS_FILE";
-    my $res = { state => 'none', entries => [], uncommitted => 0 };
-
-    my ($ls, $lc) = _git($git_root, 'ls-tree', '-z', 'HEAD', '--', $rel);
-    return { %$res, state => 'unreadable' } if $lc != 0;
-
-    my $blob;
-    if (length $ls) {
-        my ($mode, $kind, $sha) = $ls =~ /\A([0-7]{6}) (\w+) ([0-9a-f]{40,64})\t/a;
-        return { %$res, state => 'unreadable' }
-            unless defined $mode && $mode eq '100644' && $kind eq 'blob';
-        my ($b, $bc) = _git($git_root, 'cat-file', 'blob', $sha);
-        return { %$res, state => 'unreadable' } if $bc != 0;
-        $blob = $b;
-    }
-
-    my ($work, $why) = read_regular("$git_root/$rel", max => 1_048_576);
-    $res->{uncommitted} = 1
-        if defined $blob ? (!defined $work || $work ne $blob)
-                         : (defined $work || $why ne 'absent');
-
-    return $res unless defined $blob;
-    my $entries = _parse_approvals($blob);
-    return { %$res, state => 'unreadable' } unless $entries;
-    return { %$res, state => 'ok', entries => $entries };
+    my $r = CWF::CommittedStore::load($git_root, "$base_rel/$APPROVALS_FILE", \&_parse_approvals);
+    return { state => $r->{state}, entries => $r->{entries}, uncommitted => $r->{uncommitted} };
 }
 
 # The store's shape, shared by the reader and the writer. Returns the entry list,
@@ -523,15 +485,7 @@ sub approvable {
 sub write_approval {
     my ($base, $task_path, $names, $from_type) = @_;
     my $path = "$base/$APPROVALS_FILE";
-    my ($octets, $why) = read_regular($path, max => 1_048_576);
-    my $entries = [];
-    if (defined $octets) {
-        $entries = _parse_approvals($octets)
-            or die "[CWF] ERROR: $APPROVALS_FILE does not parse; fix or remove it first\n";
-    }
-    elsif ($why ne 'absent') {
-        die "[CWF] ERROR: $APPROVALS_FILE cannot be read ($why)\n";
-    }
+    my $entries = CWF::CommittedStore::load_worktree($path, \&_parse_approvals);
     my @keep = grep { $_->{task} ne $task_path } @$entries;
     push @keep, { task => $task_path, phase_set => [ @$names ],
                   (defined $from_type ? (from_type => $from_type) : ()) };

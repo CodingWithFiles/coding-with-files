@@ -141,7 +141,7 @@
     "alignment-convention-hash-updates" : {
       "path" : ".cwf/docs/conventions/hash-updates.md",
       "permissions" : "0400",
-      "sha256" : "27c2860a46d792f561229d4924179ec4dd6dbf11a6b527f1ec4c21c552454137"
+      "sha256" : "424c7da4f4614004fc3ad400e7694845777830a9505f2a3f229efdc58780e975"
     },
     "alignment-convention-session-hygiene" : {
       "path" : ".cwf/docs/conventions/session-hygiene.md",
@@ -181,7 +181,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "b88febaae43067a5ad387218db99a3501cee392be8036f8867703c7f09da2fc9"
+      "sha256" : "0078495955d7bf75b0afdacd45d493c581f3840fe458d0102cc524dd6dd3faaf"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -219,7 +219,11 @@
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
-      "sha256" : "924921d2da4c164593b16bd87c92f1cad438369712dbbf10c3159d30f72ae6a7"
+      "sha256" : "d013cf3a4afe8262605fca1c6be34d4902aa693adee5b92f7d6f837f3565c293"
+    },
+    "CWF::CommittedStore" : {
+      "path" : ".cwf/lib/CWF/CommittedStore.pm",
+      "sha256" : "7a48ab3f339828c994ae0850148f440c869922333d35feedd5d5f39fa95402d5"
     },
     "CWF::GitHooks" : {
       "path" : ".cwf/lib/CWF/GitHooks.pm",
@@ -241,9 +245,13 @@
       "path" : ".cwf/lib/CWF/Options.pm",
       "sha256" : "2feaa45d20a4426cace8e3b9725a405856663f3c69bf476526127612804d89d2"
     },
+    "CWF::PhaseBaseline" : {
+      "path" : ".cwf/lib/CWF/PhaseBaseline.pm",
+      "sha256" : "59ad084d99fc2e9ab5633f49edcf6cdbe72554cf97aff5911bc437718a918f02"
+    },
     "CWF::PhaseSetHistory" : {
       "path" : ".cwf/lib/CWF/PhaseSetHistory.pm",
-      "sha256" : "681f5aaea53a898e5061c0485221a5f8e14171d25fdaca0605f2799e491c8c48"
+      "sha256" : "99c02ccd0df5323724b72876a6e2914bfbe0e12436e4b2158801b16ec716af4e"
     },
     "CWF::PlanningGuard" : {
       "path" : ".cwf/lib/CWF/PlanningGuard.pm",
@@ -335,7 +343,7 @@
     },
     "CWF::Validate::Workflow" : {
       "path" : ".cwf/lib/CWF/Validate/Workflow.pm",
-      "sha256" : "3169a5dc7c88ccbda9c0a1c16272ff7476b04725956dec0d79c391abb7ab296b"
+      "sha256" : "664f9beadff02a9481b5854d681fbfc565c3701d6e8457e81c6dc22f3ee46b54"
     },
     "CWF::VersionRouter" : {
       "path" : ".cwf/lib/CWF/VersionRouter.pm",
@@ -344,6 +352,10 @@
     "CWF::Versioning" : {
       "path" : ".cwf/lib/CWF/Versioning.pm",
       "sha256" : "a982c5b93a494b65ddcde09acf1f35a485bde79f76ad0c83b0441cfea3888944"
+    },
+    "CWF::WarningBaseline" : {
+      "path" : ".cwf/lib/CWF/WarningBaseline.pm",
+      "sha256" : "88695ef449892d0a70bd940da3832760b2a017e50ffb765ad1632059d6ed365e"
     },
     "CWF::WorkflowFiles" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles.pm",
@@ -492,7 +504,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "b79fe2903024e6e66ccf2100097f445dca974e5f11bd324b3e72ed124f8e75ce"
+      "sha256" : "8951f10c92513db1c56d87892b00b08dcd2deb574be00e43265879658ba10774"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",

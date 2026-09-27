@@ -690,24 +690,21 @@ sub cmd_validate {
         };
     }
 
+    # Hoisted out of @all_violations, and back into it at the same position: the
+    # phase baseline below needs its off-set rows and scan.
+    my @workflow = CWF::Validate::Workflow::validate($git_root);
+
     # THE PHASE-SET HISTORY CHECK (Task 286): each task's recorded phase set and
     # type against its type's templates when the task was created. TRAPPED, and
     # before @all_violations is assembled, for the same reason Consistency is:
     # nothing it does may cost the @security report above. The module is loaded
     # here, not at compile time, so even a module that will not compile becomes
-    # an internal-error violation rather than an outage. Its report lines are
-    # built inside the same eval, so a malformed result prints none of them.
-    my (@phase_set, @phase_set_lines, @phase_set_stderr);
-    unless (eval {
-        require CWF::PhaseSetHistory;
-        my $h = CWF::PhaseSetHistory::check($git_root);
-        @phase_set = CWF::PhaseSetHistory::violations($h);
-        _phase_set_lines($h, $verbose, \@phase_set_lines, \@phase_set_stderr);
-        1;
-    }) {
-        my $first = _error_line($@);
+    # an internal-error violation rather than an outage. $h stays undef when
+    # this failed.
+    my (@phase_set, @phase_set_lines, @phase_set_stderr, $h);
+    my $internal_error = sub {
         @phase_set_lines  = ();
-        @phase_set_stderr = ("validate: phase-set history check failed: $first");
+        @phase_set_stderr = ('validate: phase-set history check failed: ' . _error_line($_[0]));
         @phase_set = ({
             category => 'WORKFLOW',
             file     => 'implementation-guide/',
@@ -717,11 +714,63 @@ sub cmd_validate {
             fix      => 'The phase-set history check failed (internal-error; detail on stderr), '
                       . 'so no task was checked against history. Fix the cause, then re-run validate.',
         });
+    };
+    unless (eval {
+        require CWF::PhaseSetHistory;
+        my $r = CWF::PhaseSetHistory::check($git_root);
+        @phase_set = CWF::PhaseSetHistory::violations($r);
+        $h = $r;
+        1;
+    }) {
+        $internal_error->($@);
+    }
+
+    # THE PHASE BASELINE (Task 287): the owner's committed acknowledgement of
+    # known off-set and history warnings. ONE eval, after the history one, holds
+    # everything the baseline does here: report(), every coverage decision, and
+    # its own report lines. Nothing is filtered until all three have succeeded,
+    # so a fault anywhere leaves every warning printing as it did before the
+    # baseline existed, with the "not applied" line saying so. It never touches
+    # a violation or the exit status. cwf-manage calls no baseline function but
+    # report(): the decisions are its covered_list, which --verbose never applies.
+    my (%covered, @pb_lines);
+    unless (eval {
+        require CWF::PhaseBaseline;
+        my $pb = CWF::PhaseBaseline::report($git_root, base_rel => 'implementation-guide',
+            off_set => [ CWF::Validate::Workflow::off_set_files() ],
+            scan    => CWF::Validate::Workflow::off_set_scan(),
+            history => $h);
+        my %c = $verbose ? ()
+              : map { _cov_key($_->{kind}, $_->{task}, $_->{item}) => 1 } @{ $pb->{covered_list} };
+        my @lines = _phase_baseline_lines($pb, $verbose);
+        %covered  = %c;
+        @pb_lines = @lines;
+        1;
+    }) {
+        my $first = _error_line($@);
+        %covered  = ();
+        @pb_lines = ('validate: WORKFLOW - phase baseline not applied (internal-error); every warning is shown');
+        print STDERR "[CWF] validate: phase baseline failed: $first\n";
+    }
+    # A row with no task is never covered: _cov_key maps undef to '', and this
+    # must not rely on no decision ever carrying an empty task.
+    my $is_covered = sub {
+        my ($kind, $task, $item) = @_;
+        return defined $task && $covered{ _cov_key($kind, $task, $item) } ? 1 : 0;
+    };
+
+    # The history report lines, trapped as the check is: a die here is still
+    # an internal-error violation, and still before @all_violations.
+    if ($h && !eval {
+        _phase_set_lines($h, $verbose, \@phase_set_lines, \@phase_set_stderr, $is_covered);
+        1;
+    }) {
+        $internal_error->($@);
     }
 
     my @all_violations = (
         CWF::Validate::Config::validate($git_root),
-        CWF::Validate::Workflow::validate($git_root),
+        @workflow,
         @consistency,
         @phase_set,
         @security,
@@ -772,10 +821,17 @@ sub cmd_validate {
     # counting them would make this gate permanently red over artefacts nobody
     # should touch. Same split, and the same reasoning, as the SECTION_REFS
     # coverage notes above.
+    #
+    # A baselined name is dropped; the line prints while any name or a withheld
+    # count remains. A row whose directory was withheld has no path and is never
+    # filtered.
     for my $r (CWF::Validate::Workflow::off_set_files()) {
-        my $detail = join ', ', @{ $r->{names} };
+        my @names = grep { !(defined $r->{path} && $is_covered->('off-set', $r->{path}, $_)) }
+                    @{ $r->{names} };
+        next unless @names || $r->{hidden};
+        my $detail = join ', ', @names;
         $detail .= sprintf '%s%d name(s) withheld as unprintable',
-                           (@{ $r->{names} } ? '; ' : ''), $r->{hidden}
+                           (@names ? '; ' : ''), $r->{hidden}
             if $r->{hidden};
         log_msg("validate: WORKFLOW - $r->{task} holds phase-shaped file(s) "
               . "outside its task type's phase set (reported, not a violation): $detail");
@@ -800,6 +856,9 @@ sub cmd_validate {
     # The phase-set history lines (Task 286), after the Task-285 lines.
     log_msg($_) for @phase_set_lines;
     print STDERR "[CWF] $_\n" for @phase_set_stderr;
+
+    # The phase baseline lines (Task 287), after the history lines.
+    log_msg($_) for @pb_lines;
 
     # Retired config keys: reported, never blocking (Task 282), for the same
     # reason. The key path and file only — never the configured value.
@@ -875,8 +934,10 @@ sub _error_line {
     return $first;
 }
 
+# $is_covered is cmd_validate's lookup into the phase baseline's decisions; it
+# covers nothing when no baseline applies (none, failed, or --verbose).
 sub _phase_set_lines {
-    my ($h, $verbose, $lines, $stderr) = @_;
+    my ($h, $verbose, $lines, $stderr, $is_covered) = @_;
     my $pfx = 'validate: WORKFLOW - ';
     my $num = sub { my $n = $_[0]; defined $n && $n =~ /\A[0-9]+(?:\.[0-9]+)*\z/a ? $n : '?' };
     my $path = sub { CWF::TaskLayout::clamp_task_path($_[0]) // '(unprintable task path)' };
@@ -893,7 +954,8 @@ sub _phase_set_lines {
     my @tasks = @{ $h->{tasks} };
     for my $tok (@PS_UNVERIFIABLE_REPORTED) {
         my @n = map { $num->($_->{num}) } grep { ($_->{token} // '') eq $tok
-                                                 && ($_->{class} // '') eq 'unverifiable' } @tasks;
+                                                 && ($_->{class} // '') eq 'unverifiable'
+                                                 && !$is_covered->($tok, $_->{task}) } @tasks;
         push @$lines, sprintf '%s%d task(s) cannot be checked against history (%s): %s',
                               $pfx, scalar @n, $tok, join(', ', @n) if @n;
     }
@@ -934,6 +996,94 @@ sub _phase_set_lines {
         join(', ', map { sprintf '%d %s', $c->{$_} // 0, $_ }
                    qw(agrees approved differs unverifiable failed));
     return;
+}
+
+# The phase baseline's own lines (Task 287, c- D5, D6), from
+# CWF::PhaseBaseline::report's data. Every value printed is a count, a fixed
+# token, or a live record's clamped task-path and name; a stale entry is named
+# only by the clamped task-path it resolved to, and its item never. The plain
+# count line is the trace every waiver leaves on every run. Called inside
+# cmd_validate's baseline eval, whose fallback line replaces these on a die.
+sub _phase_baseline_lines {
+    my ($pb, $verbose) = @_;
+    my $pfx = 'validate: WORKFLOW - ';
+    my @lines;
+    my $store = CWF::TaskLayout::clamp_task_path($pb->{store}{path} // '') // 'the phase baseline file';
+    my $remedy = 'run cwf-manage update-phase-baseline';
+
+    if (my @c = @{ $pb->{covered_list} }) {
+        if ($verbose) {
+            push @lines, sprintf '%s%d warning(s) baselined in %s: %s', $pfx, scalar @c, $store,
+                join ', ', map { join '', $_->{kind}, ' ',
+                                 CWF::TaskLayout::clamp_task_path($_->{task}) // '(unprintable task path)',
+                                 defined $_->{item}
+                                   ? ' (' . (CWF::TaskLayout::clamp_name($_->{item}) // '(withheld)') . ')' : '' } @c;
+        }
+        else {
+            push @lines, sprintf '%s%d warning(s) baselined (reported, not a violation); --verbose lists them',
+                                 $pfx, scalar @c;
+        }
+    }
+    push @lines, sprintf '%sphase baseline entry for %s (%s) is stale; %s', $pfx, $_->{task}, $_->{kind}, $remedy
+        for @{ $pb->{stale}{named} };
+    push @lines, sprintf '%s%d phase baseline entr%s name no task (withheld); %s', $pfx,
+                         $pb->{stale}{withheld}, ($pb->{stale}{withheld} == 1 ? 'y' : 'ies'), $remedy
+        if $pb->{stale}{withheld};
+    push @lines, sprintf '%sphase baseline file could not be read (%s); no entries applied; '
+                       . 'fix or remove it, then commit (%s)', $pfx, $pb->{store}{why} // 'unreadable', $store
+        if ($pb->{store}{state} // '') eq 'unreadable';
+    push @lines, "${pfx}phase baseline file has uncommitted changes; only the committed copy is "
+               . "applied; commit or discard them ($store)"
+        if $pb->{store}{uncommitted};
+    return @lines;
+}
+
+# The key of cmd_validate's precomputed coverage decisions: private to it, and
+# built only from values the validators produced.
+sub _cov_key {
+    my ($kind, $task, $item) = @_;
+    return join "\0", map { $_ // '' } $kind, $task, $item;
+}
+
+# The one line a human-only command reports for a caught die. Library dies
+# usually carry [CWF] ERROR: (CWF::ArtefactHelpers, CWF::CommittedStore) but not
+# always, so it is removed when present and the caller adds it exactly once.
+sub _error_reason {
+    my ($err) = @_;
+    (my $line = _error_line($err)) =~ s/\A\[CWF\] ERROR: //;
+    return $line;
+}
+
+# update-phase-baseline (Task 287, c- D8). HUMAN-ONLY, as approve-phase-set is:
+# the owner runs it in their own terminal and commits the file. The terminal
+# test is FRICTION, not a control — script(1) can supply a pty. The controls are
+# that the baseline counts only once committed, so it is in a reviewable
+# changeset, and that a plain validate run counts what it covers every time.
+sub cmd_update_phase_baseline {
+    my ($git_root) = @_;
+    if (@ARGV) {
+        print STDERR "[CWF] ERROR: usage: cwf-manage update-phase-baseline\n";
+        exit 2;
+    }
+    unless (-t STDIN && -t STDOUT) {
+        print STDERR "[CWF] ERROR: update-phase-baseline must be run by a person, in a terminal. "
+                   . "It records an owner's acknowledgement of validate's warnings; an agent never runs it.\n";
+        exit 1;
+    }
+    exit _update_phase_baseline($git_root, \*STDOUT);
+}
+
+# The testable body, as _approve_phase_set is: CWF::PhaseBaseline::update dies
+# on a refusal or a failure, and this reports it. Returns the exit status.
+sub _update_phase_baseline {
+    my ($git_root, $out) = @_;
+    return 0 if eval {
+        require CWF::PhaseBaseline;
+        CWF::PhaseBaseline::update($git_root, $out);
+        1;
+    };
+    print STDERR '[CWF] ERROR: update-phase-baseline: ' . _error_reason($@) . "\n";
+    return 1;
 }
 
 # approve-phase-set <task-path> (Task 286, c- D6). HUMAN-ONLY: the owner runs it
@@ -1002,10 +1152,7 @@ sub _approve_phase_set {
                                              $tok eq 'type-changed' ? $row->{from_type} : undef);
         1;
     };
-    unless ($ok) {
-        (my $first = _error_line($@)) =~ s/\A\[CWF\] ERROR: //;
-        return $refuse->($first);
-    }
+    return $refuse->(_error_reason($@)) unless $ok;
     my $store = CWF::TaskLayout::clamp_task_path($h->{approvals}{path} // '') // 'the approvals file';
     print {$out} "Written to $store. It applies only once committed.\n";
     return 0;
@@ -1281,10 +1428,14 @@ Commands:
   check-merges     Report merge commits on this branch and the subset that
                    originate from old CWF subtree installs (read-only, advisory)
   validate [--verbose]  Validate config and workflow files; exit non-zero on
-                   violations. --verbose adds report lines, never a violation.
+                   violations. --verbose adds report lines, never a violation,
+                   and shows the warnings the phase baseline covers.
   approve-phase-set <task-path>  Owner only, in a terminal: approve a task's
                    recorded phase set where it differs from history; commit
                    implementation-guide/phase-set-approvals.json to apply it.
+  update-phase-baseline  Owner only, in a terminal: make the phase baseline
+                   match validate's current off-set and history warnings;
+                   commit implementation-guide/phase-baseline.json to apply it.
   fix-security [--dry-run]  Repair fixable integrity violations (perms when
                    sha256 matches); exit non-zero on tampering or missing files.
                    --dry-run previews the changes without modifying any files.
@@ -1326,6 +1477,7 @@ sub main {
         'validate'      => sub { cmd_validate($git_root) },
         'fix-security'  => sub { cmd_fix_security($git_root) },
         'approve-phase-set' => sub { cmd_approve_phase_set($git_root) },
+        'update-phase-baseline' => sub { cmd_update_phase_baseline($git_root) },
         'help'          => sub { cmd_help() },
     );
 

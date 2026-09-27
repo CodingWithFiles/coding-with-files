@@ -74,6 +74,8 @@ Without all four, the carve-out does not apply. "Dedicated hash-fix task" is not
 
 Any tool, flag, or mode whose effect is to silence `cwf-manage validate` output without first surfacing it to a human is forbidden. Concrete anti-patterns this covers: a `recompute-hashes` helper; an auto-update hook; a `validate --fix` mode; a `validate --ignore=<path>` flag; a `validate --baseline=HEAD` flag. New surface that smooths a tampering signal into a no-op falls under the same prohibition even when not enumerated here.
 
+`cwf-manage update-phase-baseline` (Task 287) is not one of these. What it covers is fixed in code: never-blocking report lines about a task's history (off-set files, and the `no-templates` and `root-commit` history lines), never a violation, a security or integrity line, or an approvals line. A person runs it in a terminal and sees every entry it writes. The file applies only once committed, so every waiver is in a reviewable diff. Waived warnings stay visible: a plain `validate` run prints a count of them, and `--verbose` prints them in full. See the glossary's [phase baseline](../glossary.md#phase-baseline).
+
 ## Historical example
 
 Task 147 (commit `246e6c4`) added two `CWF::Backlog` public helpers, one private helper, and 4 lines in `cmd_retire`, but did not refresh the two hash entries. Task 148 discovered the drift mid-flow but, correctly, did not absorb it — the side-quest fix was rebased out before squash and the drift left visible to `cwf-manage validate` as the explicit signal. Task 149 refreshes the hashes properly, with this convention doc as its co-deliverable.

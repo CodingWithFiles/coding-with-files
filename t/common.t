@@ -905,4 +905,13 @@ subtest 'read_regular and append_diagnostic: FIFO, symlink, oversize, short' => 
     ok(!-e "$tmp/norecord", 'and the refused record append created nothing');
 };
 
+# The removal itself is t/phase-set-history.t TC-18 ("GIT_SHALLOW_FILE is ignored").
+subtest 'pinned_git() - the caller keeps its GIT_SHALLOW_FILE' => sub {
+    my $dir = File::Temp::tempdir(CLEANUP => 1);
+    local $ENV{GIT_SHALLOW_FILE} = "$dir/shallow";
+    my (undef, $code) = CWF::Common::pinned_git($dir, '--version');
+    is($code, 0, 'git ran');
+    is($ENV{GIT_SHALLOW_FILE}, "$dir/shallow", 'GIT_SHALLOW_FILE restored afterwards');
+};
+
 done_testing();

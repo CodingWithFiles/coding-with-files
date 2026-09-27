@@ -11924,19 +11924,30 @@ Task 286 adds a separate, record-scoped header reader (`CWF::WorkflowFiles::reco
 
 Scope: decide whether Consistency should read the line-2 header (reusing the Task 286 header regex/reader) across all phase docs, or drop its in-section `**Task**` check. Run it against this repository first to see what fires.
 
-## Task: Add cwf-manage update-phase-baseline to acknowledge known validate warnings
+## Task: Give CwF one reporting path for errors and warnings
 
 ### Task-Type: feature
-### Priority: Very High
-### Identified in: Task 286
+### Priority: Medium
+### Identified in: Task 287
 
-Add `.cwf/scripts/cwf-manage update-phase-baseline` to acknowledge known "past sins": reported (non-violation) `cwf-manage validate` warnings the owner already knows about, so a default run stops repeating them.
+CwF has no shared error/warning path. Each script rolls its own (`cwf-manage` `log_msg`/`die_msg`, `template-copier` `die_msg`/`warn_msg`, `cwf-apply-artefacts` `log_info`/`log_warn`/`log_error`, `TaskStack` `_warn`, bare `warn` elsewhere), with inconsistent prefixes (`[CWF] WARNING:`, `[CWF] WARN:`, `<prog>: warning:`). A few hooks keep their own log files in their own formats.
 
-Owner's requirements (Task 286 handover):
-- The baseline names tasks by their FULL task-path (e.g. `1-bugfix-cig-command-permissions`), never by task number: several early tasks share a number (the three task 1s).
-- A warning covered by the baseline is NOT printed by a plain `cwf-manage validate`.
-- `cwf-manage validate --verbose` ALWAYS prints every warning, baselined or not.
+Owner's ask (Task 287 discussion): could every error/warning go to a log file, or be shipped to an external service such as Sentry or Slack?
 
-Warnings in scope today (this repository): the off-set phase-file lines (tasks 1, 1, 5, 7, 24) and the phase-set history `no-templates` line (tasks 1, 1, 1, 2, 3).
+Shape discussed, to settle in planning:
+- One shared module (e.g. `CWF::Report`) taking structured records; call sites migrate to it. Mechanical but repo-wide, and most sites are hash-tracked.
+- A local sink: one JSON line per record to a log file (core `JSON::PP`, no network).
+- External shipping stays outside CwF: a user-configured forwarder tails the log. Credentials, data egress (paths, task names) and HTTPS from core macOS Perl all argue against CwF doing it; strictly opt-in if ever.
+- A `$SIG{__WARN__}`/`__DIE__` shortcut catches bare `warn`/`die` only and misses direct prints, including every `validate` report line (stdout via `log_msg`).
 
-To settle in planning: which reported lines can be baselined, and whether each baselined entry names the warning kind as well as the task; how the baseline is stored and read (e.g. like `phase-set-approvals.json`: committed copy at HEAD only); whether the command is human-only like `approve-phase-set`; whether a baseline entry that no longer matches any warning is reported stale; and that violations (the exit status) are never affected.
+Seed: Task 287's warning record (`{kind, task, detail}`) and its baseline module are built to move into this system unchanged.
+
+## Task: Consolidate the duplicated task-tree test fixture builders
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 287 f- Pass 2 review (N7)
+
+The test fixture builders that make a task tree in a temporary git repository (`templates`, `task`, `store`, `world`/`fixture`) now exist in four copies: `t/phase-set-history.t` and `t/cwf-manage-phase-set-history.t` (Task 286), and `t/phase-baseline.t` and `t/cwf-manage-phase-baseline.t` (Task 287). That is past the Rule of Three.
+
+Move the shared shape into `t/lib/CWFTest/Fixtures.pm` (which already holds `create_git_repo`, `create_templates_tree`, `commit_all`), keeping per-file variations as arguments. Test-only; no production change.
