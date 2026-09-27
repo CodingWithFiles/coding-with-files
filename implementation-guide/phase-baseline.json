@@ -1,0 +1,59 @@
+{
+  "baseline" : [
+    {
+      "kind" : "no-templates",
+      "task" : "1-bugfix-cig-command-permissions"
+    },
+    {
+      "item" : "f-rollout.md",
+      "kind" : "off-set",
+      "task" : "1-bugfix-cig-command-permissions"
+    },
+    {
+      "kind" : "no-templates",
+      "task" : "1-chore-documentation-updates-project-status"
+    },
+    {
+      "item" : "g-maintenance.md",
+      "kind" : "off-set",
+      "task" : "1-chore-documentation-updates-project-status"
+    },
+    {
+      "kind" : "no-templates",
+      "task" : "1-feature-cig-commands-implementation"
+    },
+    {
+      "kind" : "no-templates",
+      "task" : "2-feature-script-based-command-helpers"
+    },
+    {
+      "item" : "f-rollout.md",
+      "kind" : "off-set",
+      "task" : "24-chore-use-hierarchical-numbering-for-sub-steps-in-workf"
+    },
+    {
+      "item" : "g-maintenance.md",
+      "kind" : "off-set",
+      "task" : "24-chore-use-hierarchical-numbering-for-sub-steps-in-workf"
+    },
+    {
+      "kind" : "no-templates",
+      "task" : "3-feature-hierarchical-workflow-system-with-dynamic-step-transitions"
+    },
+    {
+      "item" : "f-rollout.md",
+      "kind" : "off-set",
+      "task" : "5-chore-migrate-old-tasks-to-v2.0"
+    },
+    {
+      "item" : "f-rollout.md",
+      "kind" : "off-set",
+      "task" : "7-bugfix-fix-task-3-workflow-docs"
+    },
+    {
+      "item" : "g-maintenance.md",
+      "kind" : "off-set",
+      "task" : "7-bugfix-fix-task-3-workflow-docs"
+    }
+  ]
+}

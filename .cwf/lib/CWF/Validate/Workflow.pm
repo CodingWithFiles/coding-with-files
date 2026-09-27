@@ -17,7 +17,7 @@ use Exporter 'import';
 use CWF::TaskState qw(status_get status_is_valid);
 use CWF::TaskLayout ();
 
-our @EXPORT_OK = qw(validate off_set_files unrecorded_count malformed_type_headers);
+our @EXPORT_OK = qw(validate off_set_files off_set_scan unrecorded_count malformed_type_headers);
 
 # Off-set phase files seen by the last validate() call: files SHAPED like a
 # workflow phase file that are not in their task type's phase set. A leftover
@@ -32,9 +32,21 @@ our @EXPORT_OK = qw(validate off_set_files unrecorded_count malformed_type_heade
 # `cwf-manage validate` permanently red over artefacts nobody should touch —
 # which is how a gate stops being read.
 #
-# Each entry is { task => <dirname>, names => [...], hidden => N }.
+# Each entry is { task => <clamped dirname>, path => <dirname, or undef when
+# withheld>, names => [...], hidden => N }.
 my @OFF_SET;
 sub off_set_files { return @OFF_SET }
+
+# How complete the last off-set report was (Task 287), for a caller that must
+# tell "no off-set file" from "not looked at": listed is 0 when the task tree
+# could not be listed; dirs is every task directory listed; unchecked is each
+# one whose own listing failed or whose type's set could not be determined.
+my %SCAN;
+sub off_set_scan {
+    return { listed    => $SCAN{listed} // 0,
+             dirs      => { %{ $SCAN{dirs} // {} } },
+             unchecked => { %{ $SCAN{unchecked} // {} } } };
+}
 
 # Tasks the record-phase-sets migration would record, seen by the last
 # validate() call (Task 285). Reported, never blocking, like @OFF_SET: an
@@ -63,6 +75,7 @@ sub validate {
     my ($git_root) = @_;
     my @violations;
     @OFF_SET = ();
+    %SCAN = (listed => 0, dirs => {}, unchecked => {});
     $UNRECORDED = 0;
     $MALFORMED_HEADERS = 0;
 
@@ -72,10 +85,12 @@ sub validate {
     opendir my $dh, $ig_dir or return ();
     my @task_dirs = grep { /^\d/ && -d "$ig_dir/$_" } readdir $dh;
     closedir $dh;
+    $SCAN{listed} = 1;
 
     for my $task_dir (sort @task_dirs) {
         my $task_path = "$ig_dir/$task_dir";
-        opendir my $tdh, $task_path or next;
+        $SCAN{dirs}{$task_dir} = 1;
+        opendir my $tdh, $task_path or do { $SCAN{unchecked}{$task_dir} = 1; next };
         my @md_files = grep { _is_workflow_file($_) && -f "$task_path/$_" } readdir $tdh;
         closedir $tdh;
 
@@ -122,6 +137,7 @@ sub _collect_off_set {
     $UNRECORDED++ if $rc->{state} eq 'candidate' || $type_state eq 'absent';
     $MALFORMED_HEADERS++ if $type_state eq 'malformed';
 
+    $SCAN{unchecked}{$task_dir} = 1 unless $cmp->{determined};
     return unless $cmp->{determined} && @{ $cmp->{off_set} };
 
     # CLAMPED. These names come from readdir and end up in operator- and
@@ -138,9 +154,11 @@ sub _collect_off_set {
 
     # The TASK DIRECTORY name is clamped too. It is the one identifier this
     # report needs, and it carries an unfiltered slug.
-    my $task = CWF::TaskLayout::clamp_name($task_dir) // '(unprintable task directory)';
+    my $clamped = CWF::TaskLayout::clamp_name($task_dir);
+    my $task = $clamped // '(unprintable task directory)';
 
-    push @OFF_SET, { task => $task, names => \@safe, hidden => $hidden };
+    push @OFF_SET, { task => $task, path => (defined $clamped ? $task_dir : undef),
+                     names => \@safe, hidden => $hidden };
     return;
 }
 

@@ -211,6 +211,64 @@ subtest 'off_set_files() - an unprintable name is counted, never echoed' => sub 
 };
 
 #==============================================================================
+# off_set_scan() and the row's path - Task 287, e- TC-17
+#==============================================================================
+
+use CWFTest::Fixtures qw(mode_guard permissions_enforced);
+
+sub v21_task {
+    my ($dir, @extra) = @_;
+    make_path($dir);
+    write_md("$dir/$_", "# $_\n\n## Status\n**Status**: Backlog\n")
+        for qw(a-task-plan.md f-implementation-exec.md), @extra;
+}
+
+subtest 'off_set_scan() - listed, dirs, unchecked; the row path' => sub {
+    local $SIG{__WARN__} = sub {};                 # compare carps on the undetermined dir
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig = "$tmp/implementation-guide";
+    v21_task("$ig/40-chore-plain", 'c-design-plan.md');
+    v21_task("$ig/41-chore-a b", 'c-design-plan.md');
+    v21_task("$ig/42-nosuchtype-x");
+
+    validate($tmp);
+    my $s = CWF::Validate::Workflow::off_set_scan();
+    is($s->{listed}, 1, 'listed');
+    is_deeply([ sort keys %{ $s->{dirs} } ], [ '40-chore-plain', '41-chore-a b', '42-nosuchtype-x' ],
+              'dirs: every task directory listed');
+    is_deeply($s->{unchecked}, { '42-nosuchtype-x' => 1 }, 'an undetermined compare is unchecked');
+
+    my %row = map { ($_->{path} // 'UNDEF') => $_ } CWF::Validate::Workflow::off_set_files();
+    is($row{'40-chore-plain'}{task}, '40-chore-plain', 'a printable directory: path is its name');
+    is($row{UNDEF}{task}, '(unprintable task directory)', 'a withheld directory: path is undef');
+
+    $s->{dirs}{injected} = 1;
+    ok(!CWF::Validate::Workflow::off_set_scan()->{dirs}{injected}, 'the accessor returns a copy');
+
+  SKIP: {
+        skip 'directory modes are not enforced here', 1 unless permissions_enforced("$ig/40-chore-plain");
+        my $guard = mode_guard("$ig/40-chore-plain");
+        chmod 0000, "$ig/40-chore-plain";
+        validate($tmp);
+        ok(CWF::Validate::Workflow::off_set_scan()->{unchecked}{'40-chore-plain'},
+           'a directory that cannot be listed is unchecked');
+    }
+
+    my $empty = tempdir(CLEANUP => 1);
+    validate($empty);
+    is_deeply(CWF::Validate::Workflow::off_set_scan(), { listed => 0, dirs => {}, unchecked => {} },
+              'reset between runs; no task tree: not listed');
+
+  SKIP: {
+        skip 'directory modes are not enforced here', 1 unless permissions_enforced($ig);
+        my $guard = mode_guard($ig);
+        chmod 0000, $ig;
+        validate($tmp);
+        is(CWF::Validate::Workflow::off_set_scan()->{listed}, 0, 'an unlistable task tree: listed is 0');
+    }
+};
+
+#==============================================================================
 # unrecorded_count() - Task 285, e- TC-30a
 #==============================================================================
 

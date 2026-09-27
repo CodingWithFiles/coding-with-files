@@ -53,6 +53,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [reference commit](#reference-commit)
 - [historical set](#historical-set)
 - [phase-set approval](#phase-set-approval)
+- [phase baseline](#phase-baseline)
 - [missing phase](#missing-phase)
 - [off-set](#off-set)
 - [phase stem](#phase-stem)
@@ -1127,6 +1128,23 @@ reviewable commit and that every applied approval is listed on every validate
 run. The terminal check is friction.
 
 **See**: [recorded phase set](#recorded-phase-set)
+
+## phase baseline
+
+The owner's acknowledgement of `cwf-manage validate` warnings about a task's
+fixed history, so a plain run stops repeating them: entries in
+`implementation-guide/phase-baseline.json`, each naming a task-path and a kind —
+an [off-set](#off-set) file (with its name), or the history check's
+`no-templates` or `root-commit`. Nothing else can be baselined: not a violation,
+not a security line, and not the [phase-set approval](#phase-set-approval) lines.
+Written by `cwf-manage update-phase-baseline`, which a person runs in their own
+terminal — never an agent — and which makes the file match the current
+warnings. It applies **only once committed**, read from `HEAD`.
+
+A covered warning is not hidden: a plain run prints how many are baselined, and
+`--verbose` prints every warning and lists the covered ones. An entry that no
+longer matches a warning is reported stale. Unrelated to the **Baseline Commit**
+a task plan records.
 
 ## missing phase
 

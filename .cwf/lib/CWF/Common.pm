@@ -14,7 +14,7 @@ use Carp ();
 use File::Basename ();
 use POSIX ();
 
-our @EXPORT_OK = qw(capture_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block capture_record_path capture_record_line capture_record_admits run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
+our @EXPORT_OK = qw(capture_git pinned_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block capture_record_path capture_record_line capture_record_admits run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
                     @REVIEW_FAMILIES);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
@@ -430,6 +430,23 @@ sub capture_git {
     return ($out, -2, undef) if !$closed && $status == -1;
     return ($out, -2, undef) unless POSIX::WIFEXITED($status);
     return ($out, POSIX::WEXITSTATUS($status), undef);
+}
+
+# pinned_git($git_root, @args) - capture_git, run so that git reports history as
+# committed. Returns ($out, $code), capture_git's contract. From the git root,
+# stderr discarded, with --no-replace-objects and --literal-pathspecs.
+#
+# Three ways to change the history git reports without a commit, all closed
+# here: `git replace` (--no-replace-objects), a grafts file on disk or named by
+# GIT_GRAFT_FILE (pointed at /dev/null, which also neutralises
+# .git/info/grafts), and GIT_SHALLOW_FILE (removed, so only the repository's own
+# .git/shallow can make it shallow, which CWF::PhaseSetHistory reports).
+sub pinned_git {
+    my ($git_root, @args) = @_;
+    delete local $ENV{GIT_SHALLOW_FILE};
+    return capture_git({ chdir => $git_root, stderr => 'discard',
+                         env => { GIT_GRAFT_FILE => '/dev/null' } },
+                       '--no-replace-objects', '--literal-pathspecs', @args);
 }
 
 # Generate a slug from a free-text description.

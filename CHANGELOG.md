@@ -2,6 +2,40 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 287: cwf-manage update-phase-baseline
+
+### Status: Finished (2026-09-27)
+### Impact: A plain `cwf-manage validate` can stop repeating known, accepted warnings. The owner acknowledges them in a committed `implementation-guide/phase-baseline.json`; `--verbose` still lists every one.
+
+- New human-only, TTY-guarded `cwf-manage update-phase-baseline`. It lists every entry it adds and drops, then writes the store. It refuses, and writes nothing, when any source is partial: the history check could not run, the task tree could not be listed, a named task directory could not be checked, or git failed.
+- Only per-task history lines can be baselined: off-set phase files, `no-templates` and `root-commit`. SECURITY lines, approvals-store lines and all repo-wide lines can never be squelched. The baseline never changes violations or the exit status.
+- The store is read from HEAD only, so edits apply only once committed. An unreadable, malformed or uncommitted store is reported and hides nothing. Stale entries are named.
+- New modules: `CWF::CommittedStore` (HEAD-only JSON store), `CWF::WarningBaseline` (generic matching) and `CWF::PhaseBaseline` (the allowlist and the command body).
+
+Estimated 2.8 h; measured **2.1 active hours**. The owner asked for extra exec passes to fix review findings; the design was unchanged. The task was first closed with AC1/AC2 deferred to "after the merge". It was reopened, and the owner committed this repo's first baseline inside it (12 entries).
+
+### What shipped
+- **Changed**: `cwf-manage`; new `CWF::{CommittedStore,WarningBaseline,PhaseBaseline}`; new `implementation-guide/phase-baseline.json` (owner-run).
+- **Tests**: four new test files. Full suite **141 files / 2847 tests** PASS, and five mutation checks are killed. With no store, `validate` output is byte-identical to before the task. With this repo's baseline, a plain run prints only the Task 260 approval line, the baselined count and `validate: OK`. AC15 Δ −0.05 s.
+
+### Deviations
+- The task was first squashed with AC1/AC2 left for "after the merge". It was reopened, and the owner ran them on the task branch (g- Pass 4).
+- g- Pass 5 fixed every Pass 4 finding. Its round 1 introduced a doubled `[CWF] ERROR:` prefix on write failures, which round 2 caught and fixed. N5 and N6 remain advisory; I4 and I5 are deferred.
+
+### Retired Backlog Items
+#### Add cwf-manage update-phase-baseline to acknowledge known validate warnings
+
+Add `.cwf/scripts/cwf-manage update-phase-baseline` to acknowledge known "past sins": reported (non-violation) `cwf-manage validate` warnings the owner already knows about, so a default run stops repeating them.
+
+Owner's requirements (Task 286 handover):
+- The baseline names tasks by their FULL task-path (e.g. `1-bugfix-cig-command-permissions`), never by task number: several early tasks share a number (the three task 1s).
+- A warning covered by the baseline is NOT printed by a plain `cwf-manage validate`.
+- `cwf-manage validate --verbose` ALWAYS prints every warning, baselined or not.
+
+Warnings in scope today (this repository): the off-set phase-file lines (tasks 1, 1, 5, 7, 24) and the phase-set history `no-templates` line (tasks 1, 1, 1, 2, 3).
+
+To settle in planning: which reported lines can be baselined, and whether each baselined entry names the warning kind as well as the task; how the baseline is stored and read (e.g. like `phase-set-approvals.json`: committed copy at HEAD only); whether the command is human-only like `approve-phase-set`; whether a baseline entry that no longer matches any warning is reported stale; and that violations (the exit status) are never affected.
+
 ## Task 286: recorded phase sets self-contained
 
 ### Status: Finished (2026-09-26)

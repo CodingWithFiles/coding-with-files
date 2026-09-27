@@ -224,16 +224,16 @@ subtest 'TC-27: _approve_phase_set' => sub {
     my $store = "$f/implementation-guide/phase-set-approvals.json";
 
     my $cm = "$REPO/.cwf/scripts/cwf-manage";
-    { package main; do $cm; die $@ if $@; }
+    { package main; my $r = do $cm; die "cannot load $cm: " . ($@ || $!) . "\n" if $@ || !defined $r; }
     my $cwd = getcwd();
     chdir $f or die $!;
     my $run = sub {
         my ($task) = @_;
         my $buf = '';
-        open my $fh, '>', \$buf or die;
+        open my $fh, '>', \$buf or die "in-memory handle: $!";
         my $err = '';
         local *STDERR;
-        open STDERR, '>', \$err or die;
+        open STDERR, '>', \$err or die "in-memory STDERR: $!";
         my $x = main::_approve_phase_set($f, $task, $fh);
         close $fh;
         return ($x, $buf, $err);
