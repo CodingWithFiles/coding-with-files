@@ -401,6 +401,29 @@ subtest 'clamp_name() - refuses rather than escapes' => sub {
     is(CWF::TaskLayout::clamp_name(undef),       undef, 'undef is refused');
 };
 
+subtest 'TC-C1: clamp_status_value() - an allowlist, never a repair' => sub {
+    require CWF::TaskState;
+    # Every value the validator accepts must pass. TaskState keeps its map
+    # private, so take its two sources: the config it loads, and its default
+    # names — each checked with status_is_valid, so a stale list here fails.
+    my $cfg = CWF::WorkflowFiles::load_config();
+    my %vals = map { $_ => 1 } keys %{ $cfg->{workflow}{'status-values'} // {} };
+    my @valid = grep { CWF::TaskState::status_is_valid($_) } sort keys %vals,
+        'Finished', 'Skipped', 'Testing', 'In Progress', 'Blocked', 'Backlog', 'Cancelled';
+    ok(@valid >= 7, 'the accepted status set is non-trivial');
+    is(CWF::TaskLayout::clamp_status_value($_), $_, "'$_' passes") for @valid;
+
+    is(CWF::TaskLayout::clamp_status_value('A' x 32), 'A' x 32, '32 characters pass');
+    for my $bad ("Done\e[31m", "Fin\x{202E}ished", 'A' x 33, ' Finished', 'Done!',
+                 "In\nProgress", "Finished\n") {
+        (my $shown = $bad) =~ s/[^ -~]/?/g;
+        is(CWF::TaskLayout::clamp_status_value($bad), undef, "'$shown' is refused");
+    }
+    is_deeply([CWF::TaskLayout::clamp_status_value('Done!')], [],
+              'a refusal is an empty list in list context');
+    done_testing();
+};
+
 subtest 'phase_names_union() - covers both format eras' => sub {
     plan tests => 4;
 

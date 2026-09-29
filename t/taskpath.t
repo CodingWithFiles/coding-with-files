@@ -15,7 +15,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
 use CWFTest::Fixtures qw(create_task_dir create_git_repo whitespace_class_bases
-                         mode_guard permissions_enforced);
+                         mode_guard permissions_enforced write_file);
 use File::Basename ();
 
 BEGIN {
@@ -872,6 +872,158 @@ subtest 'the refusal a whitespace path used to produce now names the cause' => s
          "the reason still leads with 'invalid' (callers key their exit code off it)");
     like($reason, qr/whitespace/,
          'and it names whitespace as the cause instead of blaming the identifier');
+};
+
+#==============================================================================
+# walk_task_tree (Task 288)
+#==============================================================================
+
+sub _touch { write_file($_[0], "# fixture\n") }
+
+my $DIGIT = sub { $_[0] =~ /^\d/ };
+
+# Walk with the digit selector, collecting unreadable reports.
+sub _walk {
+    my ($start, @unreadable) = @_;
+    my @nodes = CWF::TaskPath::walk_task_tree($start, select => $DIGIT,
+        on_unreadable => sub { push @unreadable, $_[0] });
+    return (\@nodes, \@unreadable);
+}
+
+subtest 'TC-W1: identity and depth' => sub {
+    plan tests => 4;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/1-feature-a/1.1-bugfix-b/1.1.1-chore-c");
+    _touch("$ig/$_/a-task-plan.md")
+        for qw(1-feature-a 1-feature-a/1.1-bugfix-b 1-feature-a/1.1-bugfix-b/1.1.1-chore-c);
+
+    my ($nodes, $unr) = _walk($ig);
+    is_deeply([map { $_->{rel} } @$nodes],
+              [qw(1-feature-a 1-feature-a/1.1-bugfix-b 1-feature-a/1.1-bugfix-b/1.1.1-chore-c)],
+              'three nodes, pre-order, rel relative to the start');
+    is_deeply([map { $_->{num} } @$nodes], [qw(1 1.1 1.1.1)], 'num at each depth');
+    is_deeply([map { $_->{full_path} } @$nodes], [map { "$ig/$_->{rel}" } @$nodes],
+              'full_path is start + rel');
+    ok(!(grep { !eq_array($_->{files}, ['a-task-plan.md']) } @$nodes) && !@$unr,
+       'files holds the regular file at each level, nothing unreadable');
+};
+
+subtest 'TC-W2: symlinks never appear' => sub {
+    my $ig  = tempdir(CLEANUP => 1);
+    my $out = tempdir(CLEANUP => 1);
+    make_path("$ig/1-feature-a/1.1-chore-real", "$out/9-feature-outside");
+    _touch("$ig/1-feature-a/a-task-plan.md");
+    _touch("$out/9-feature-outside/a-task-plan.md");
+    plan skip_all => 'symlink unsupported on this platform'
+        unless eval { symlink("$ig/1-feature-a/1.1-chore-real", "$ig/1-feature-a/1.2-chore-link") };
+    symlink("$ig/1-feature-a/a-task-plan.md", "$ig/1-feature-a/b-requirements-plan.md") or die "symlink: $!";
+    symlink("$out/9-feature-outside", "$ig/2-feature-escape") or die "symlink: $!";
+    plan tests => 3;
+
+    my ($nodes) = _walk($ig);
+    is_deeply([map { $_->{rel} } @$nodes], [qw(1-feature-a 1-feature-a/1.1-chore-real)],
+              'neither symlinked directory is yielded or descended');
+    is_deeply($nodes->[0]{files}, ['a-task-plan.md'], 'a symlinked file is not in files');
+    ok(!(grep { $_->{full_path} =~ /outside/ } @$nodes), 'nothing outside the tree is reached');
+};
+
+subtest 'TC-W3: rejected directories are not entered' => sub {
+    plan tests => 1;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/1-x/plan-reviews/4177-123");
+    _touch("$ig/1-x/plan-reviews/4177-123/a-task-plan.md");
+    my ($nodes) = _walk($ig);
+    is_deeply([map { $_->{rel} } @$nodes], ['1-x'],
+              'neither plan-reviews nor its digit-named child is yielded');
+};
+
+subtest 'TC-W4: an unparseable admitted name keeps its fields aligned' => sub {
+    plan tests => 4;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/9x-junk");
+    _touch("$ig/9x-junk/a-task-plan.md");
+    my ($nodes) = _walk($ig);
+    is(scalar @$nodes, 1, 'the admitted directory is yielded');
+    ok(exists $nodes->[0]{num} && !defined $nodes->[0]{num}, 'num => undef');
+    is($nodes->[0]{rel}, '9x-junk', 'rel is intact');
+    is_deeply($nodes->[0]{files}, ['a-task-plan.md'], 'files is intact');
+};
+
+subtest 'TC-W5: unreadable and unsearchable children are reported once, siblings walked' => sub {
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/1-a", "$ig/2-b", "$ig/3-c/3.1-d");
+    _touch("$ig/2-b/a-task-plan.md");      # non-dot entry: an empty dir is never lstat-ed
+    _touch("$ig/1-a/a-task-plan.md");
+    plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced("$ig/1-a");
+    plan tests => 2;
+    my $g1 = mode_guard("$ig/1-a");
+    my $g2 = mode_guard("$ig/2-b");
+    chmod 0000, "$ig/1-a" or die "chmod: $!";
+    chmod 0400, "$ig/2-b" or die "chmod: $!";
+
+    my ($nodes, $unr) = _walk($ig);
+    is_deeply($unr, [qw(1-a 2-b)], 'on_unreadable once each, for the unreadable and the unsearchable');
+    is_deeply([map { $_->{rel} } @$nodes], [qw(3-c 3-c/3.1-d)],
+              'neither is yielded; the readable sibling and its descendant are');
+};
+
+subtest 'TC-W6: start cases' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    is_deeply([CWF::TaskPath::walk_task_tree("$root/absent", select => $DIGIT,
+                                             on_unreadable => sub {})],
+              [], 'an absent start returns the empty list');
+
+    make_path("$root/real/1-x", "$root/locked", "$root/unsearchable/1-y");
+    my $prefix = qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/;
+
+  SKIP: {
+        skip 'symlink unsupported', 1 unless eval { symlink("$root/real", "$root/link") };
+        eval { _walk("$root/link") };
+        like($@, qr/$prefix.*symlinked start/, 'a symlinked start croaks with the prefix');
+    }
+  SKIP: {
+        skip 'chmod 0000 is not enforced here', 2 unless permissions_enforced("$root/locked");
+        my $g1 = mode_guard("$root/locked");
+        my $g2 = mode_guard("$root/unsearchable");
+        chmod 0000, "$root/locked" or die "chmod: $!";
+        chmod 0400, "$root/unsearchable" or die "chmod: $!";
+        eval { _walk("$root/locked") };
+        like($@, $prefix, 'an unreadable start croaks with the prefix');
+        eval { _walk("$root/unsearchable") };
+        like($@, $prefix, 'an unsearchable (non-empty) start croaks with the prefix');
+    }
+    done_testing();
+};
+
+subtest 'TC-W7: argument validation and ordering' => sub {
+    plan tests => 4;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/$_") for qw(10-j 2-b 1-a 1-a/1.10-k 1-a/1.2-c);
+
+    eval { CWF::TaskPath::walk_task_tree($ig, on_unreadable => sub {}) };
+    like($@, qr/'select' is required/, 'a missing select croaks, naming it');
+    eval { CWF::TaskPath::walk_task_tree($ig, select => $DIGIT) };
+    like($@, qr/'on_unreadable' is required/, 'a missing on_unreadable croaks, naming it');
+    eval { CWF::TaskPath::walk_task_tree($ig, select => $DIGIT, on_unreadable => sub {},
+                                         follow_symlinks => 1) };
+    like($@, qr/unknown option\(s\): follow_symlinks/, 'an unknown option croaks, naming it');
+
+    my ($n1) = _walk($ig);
+    my ($n2) = _walk($ig);
+    ok(eq_array([map { $_->{rel} } @$n1], [map { $_->{rel} } @$n2])
+       && eq_array([map { $_->{rel} } @$n1], [qw(1-a 1-a/1.10-k 1-a/1.2-c 10-j 2-b)]),
+       'two walks are identical and sorted at each level');
+};
+
+subtest 'TC-W8: callback errors propagate, never relabelled' => sub {
+    plan tests => 2;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/1-a");
+    my $called = 0;
+    eval { CWF::TaskPath::walk_task_tree($ig, select => sub { die "boom\n" },
+                                         on_unreadable => sub { $called++ }) };
+    is($@, "boom\n", 'the select error propagates unchanged');
+    is($called, 0, 'on_unreadable is never called');
 };
 
 done_testing();

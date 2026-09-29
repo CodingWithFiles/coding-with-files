@@ -521,4 +521,66 @@ subtest 'TC-10: recency retains a fresh/live task (no over-filter)' => sub {
        'recency top = 50 (fresh task retained — guard excludes only completed)');
 };
 
+#==============================================================================
+# Deterministic ties (Task 288, FR8). Five tied tasks, so a hash-ordered winner
+# is the lowest number by luck at most one time in five.
+#==============================================================================
+
+my @TIED = qw(9 40 7 30 12);
+
+# Build the tied tasks in a tempdir, run $body there, return what it returns.
+sub _in_tied_fixture {
+    my ($status, $body) = @_;
+    my $tmp = File::Temp::tempdir(CLEANUP => 1);
+    my $saved = Cwd::getcwd();
+    _build_fixture($tmp, [map { "implementation-guide/$_-feature-t$_" } @TIED]);
+    chdir $tmp or die "chdir $tmp: $!";
+    _write_status("implementation-guide/$_-feature-t$_/f-implementation-exec.md", $status)
+        for @TIED;
+    my @r = eval { $body->() };
+    my $err = $@;
+    chdir $saved or die "chdir $saved: $!";
+    die $err if $err;
+    return @r;
+}
+
+sub _signal { my ($name) = @_; my ($s) = grep { $_->{name} eq $name } get_all_signals(); $s }
+
+sub _age { my ($secs, @nums) = @_; my $t = time() - $secs;
+           for (@nums) { my $f = "implementation-guide/$_-feature-t$_/f-implementation-exec.md";
+                         utime $t, $t, $f or die "utime $f: $!" } }
+
+subtest 'TC-I1: every task aged ~12 h -> the recency signal is null' => sub {
+    plan tests => 1;
+    my ($r) = _in_tied_fixture('In Progress', sub { _age(12 * 3600, @TIED); _signal('recency') });
+    ok($r->{null}, 'no zero-score candidate is offered as top');
+};
+
+subtest 'TC-I2: equal recency -> the lower task number, every time' => sub {
+    plan tests => 1;
+    my @tops = _in_tied_fixture('In Progress', sub {
+        _age(60, @TIED);
+        map { _signal('recency')->{top} } 1 .. 10;
+    });
+    is_deeply([sort { $a <=> $b } keys %{{ map { $_ => 1 } @tops }}], ['7'],
+              'recency top is 7 on all 10 calls');
+};
+
+subtest 'TC-I3: a recent task beats old ones (guard)' => sub {
+    plan tests => 1;
+    my ($r) = _in_tied_fixture('In Progress', sub {
+        _age(12 * 3600, grep { $_ ne '30' } @TIED);
+        _age(0, '30');
+        _signal('recency');
+    });
+    is($r->{top}, '30', 'the recently touched task is top');
+};
+
+subtest 'TC-I4: equal progress -> the lower task number, every time' => sub {
+    plan tests => 1;
+    my @tops = _in_tied_fixture('In Progress', sub { map { _signal('progress')->{top} } 1 .. 10 });
+    is_deeply([sort { $a <=> $b } keys %{{ map { $_ => 1 } grep { defined } @tops }}], ['7'],
+              'progress top is 7 on all 10 calls');
+};
+
 done_testing();

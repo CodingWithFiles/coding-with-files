@@ -21,7 +21,7 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(isolate_git commit_all run_cmd write_file read_file repo_root
-                         provision_manifest_paths);
+                         provision_manifest_paths mode_guard permissions_enforced);
 use CWF::WorkflowFiles::V21 ();
 
 my $REPO = repo_root();
@@ -195,6 +195,28 @@ subtest 'TC-30: a failing history module cannot cost the security report' => sub
     is($x, 1, 'a violations die: exit 1');
     like($out, qr/Actual:\s+internal-error/, 'as internal-error');
     unlike($out, qr/cannot be checked against history/, 'and no reported line is printed');
+};
+
+subtest 'TC-S1 (Task 288): an unsearchable task root is a violation, and validate completes' => sub {
+    my $f = fixture();
+    task($f, '1-bugfix-x');
+    commit_all($f, 'tasks');
+    my $ig = "$f/implementation-guide";
+    plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($ig);
+    # A tampered hashed file, so there is another validator's output to lose.
+    my $mod = "$f/.cwf/lib/CWF/PhaseSetHistory.pm";
+    chmod 0600, $mod or die "chmod $mod: $!";
+    write_file($mod, read_file($mod) . "# tampered\n");
+
+    my $guard = mode_guard($ig);
+    chmod 0400, $ig or die "chmod: $!";          # listable, not searchable
+    my ($x, $out) = manage($f, 'validate');
+    undef $guard;
+    is($x, 1, 'exit 1');
+    like($out, qr/\[WORKFLOW\] implementation-guide\/\n\s+Field:\s+\*\*Readable\*\*/,
+         'a WORKFLOW line names implementation-guide');
+    like($out, qr/\[SECURITY\] \S*PhaseSetHistory\.pm/, 'the security report still prints');
+    done_testing();
 };
 
 # --- approve-phase-set ----------------------------------------------------

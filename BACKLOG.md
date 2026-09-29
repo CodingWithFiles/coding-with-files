@@ -11951,3 +11951,58 @@ Seed: Task 287's warning record (`{kind, task, detail}`) and its baseline module
 The test fixture builders that make a task tree in a temporary git repository (`templates`, `task`, `store`, `world`/`fixture`) now exist in four copies: `t/phase-set-history.t` and `t/cwf-manage-phase-set-history.t` (Task 286), and `t/phase-baseline.t` and `t/cwf-manage-phase-baseline.t` (Task 287). That is past the Rule of Three.
 
 Move the shared shape into `t/lib/CWFTest/Fixtures.pm` (which already holds `create_git_repo`, `create_templates_tree`, `commit_all`), keeping per-file variations as arguments. Test-only; no production change.
+
+## Task: Migrate task-tree walkers onto the Task 288 walker (3 subtasks)
+
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 288 walker-parity audit
+
+Task 288 builds one task-tree walker in `CWF::TaskPath`, and `CWF::Validate::Workflow`'s
+subtask Status check is its first caller. The walker sits on top of `_list_dir` and
+`lstat`s every entry. It never follows a symlink, and there is deliberately no option to
+make it. It refuses a symlinked start directory. The caller must supply both the name
+selector and the unreadable-directory policy; neither has a default. It yields the
+path, task-path and number (or undef) of each directory. Task 288's
+`b-requirements-plan.md` FR5 is the contract.
+
+This entry moves the remaining walkers onto it. It is one task with three subtasks, so
+the task tree itself dog-foods Task 288's subtask recursion, the subtask gate and the
+aggregator's tree view. Each subtask closes a gap where a fix reached one walker and not
+its siblings. The Task 288 walker-parity audit found these; each was checked against
+the code on 2026-09-27.
+
+- **Subtask 1: task resolution and the subtask gate.** Move `find_children`,
+  `find_descendants`, `enumerate_tasks` and `SubtaskGate` onto the walker, keyed on paths
+  rather than re-resolved by number.
+  - **Fail-open gap:** `SubtaskGate::nonterminal_children` (`SubtaskGate.pm:147`) goes
+    through `find_children` and `list_task_dirs`, which follow a symlinked child
+    directory. Point `1.1-feature-x/` at a finished task's directory and the parent's
+    gate opens. Task 265 closed this for symlinked files (via `lstat` in `compare`) but
+    not for directories.
+  - Path keying also closes the malformed-name drop: `resolve_num` accepts `[a-z]+` while
+    `parse_dirname` accepts `\w+` (see the existing High entry), and duplicate same-number
+    siblings shadow each other.
+  - Move `SubtaskGate::_clamp_status` (`SubtaskGate.pm:314`) onto Task 288's shared
+    Status-value clamp. The current clamp collapses whitespace and truncates, but lets
+    an ESC byte through and echoes a repaired rendering.
+- **Subtask 2: status aggregators v2.0 and v2.1.** `build_tree`
+  (`status-aggregator-v2.1:364-446`, and v2.0 `:237`) has three problems:
+  - it follows symlinked directories: `5.1-x -> .` recurses until ELOOP;
+  - it has no trap, so one unreadable directory kills `/cwf-status`;
+  - it prints the slug, captured as `(.+)` at `:407`, raw at `:440`, which allows
+    terminal escape injection through a directory name. The fix is to clamp it with
+    `clamp_name` or withhold it.
+- **Subtask 3: Consistency and the remaining `-d` pre-gates.**
+  - `_build_node` reads `.md` files through `list_md_files`' `-f`, which follows
+    symlinks, and prints the raw `$file` and `$fnum` in the `**Task**` violation
+    (`Consistency.pm:67-69`), while its sibling violation (`:131`) clamps.
+  - Remove the `-d` pre-gates that `perl.md:72-82` forbids, or justify them:
+    `PhaseSetHistory.pm:108`, `record-phase-sets:71` (Task 288 fixes `Workflow.pm:83-85`),
+    `TaskLayout.pm:435`, and `TaskContextInference.pm:494/498/534/537` (the last group
+    overlaps the entry for the five hand-rolled sites left after Task 271).
+  - Share one builder for the unreadable-directory violation. Task 288's
+    `Workflow::_unreadable` copies Consistency's `**Readable**` wording (`:133-136`) by
+    hand, and the two already label an unprintable directory differently (`task <num>
+    (directory name not printable)` per name vs `(unprintable task path) [n/…]` per
+    path), so one `validate` run can show the same directory twice in two shapes.

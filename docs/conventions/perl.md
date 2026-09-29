@@ -59,12 +59,23 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   directory as legitimately empty, and **croak on any other `opendir` failure**
   rather than returning the empty list a caller cannot tell from success.
 
+  To walk a whole task tree, use `CWF::TaskPath::walk_task_tree`. It shares the
+  traversal, symlink containment and unreadable-directory policy, and leaves the
+  name rule to the caller's required `select`. It is for **read-only**
+  enumeration: a caller that deletes, chmods or writes must re-verify each path
+  (`lstat` plus a dev/ino match) just before acting. Containment holds **below**
+  the start only: the walker refuses a symlinked start, so resolving one (as
+  `CWF::Validate::Workflow` does for a linked `implementation-guide/`) is the
+  caller's decision, and is safe only because that caller is read-only.
+
   Reach for them when you are asking **their question** — "which task
   directories does this hold", "which workflow files does this task hold" — not
   merely when you need an `opendir`. A site whose grammar is deliberately
   different (looser, narrower, or sourced from config) is not a duplicate of
-  these and should stay hand-rolled; `CWF::Validate::Workflow` matches `/^\d/` on
-  purpose, and `CWF::TaskContextInference` matches `/^[a-j]-.*\.md$/` on purpose.
+  these and should stay hand-rolled; `CWF::Validate::Workflow`'s top-level loop
+  matches `/^\d/` on purpose (its subtask walk passes the same rule to
+  `walk_task_tree` as `select`), and `CWF::TaskContextInference` matches
+  `/^[a-j]-.*\.md$/` on purpose.
   Borrowing a function for its implementation rather than its meaning is how the
   next caller inherits a filter it did not want. The enforcement rule below only
   sees `glob`, so this distinction is yours to make, not the validator's.

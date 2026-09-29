@@ -27,7 +27,7 @@ our @EXPORT_OK = qw(
     format_dirname parse_dirname task_type_of format_branch parse_branch
     task_exists branch_exists parent_branch_ancestry
     find_parent find_children find_siblings find_ancestors find_descendants
-    find_first_free next_task_num version_compare
+    find_first_free next_task_num version_compare walk_task_tree
 );
 
 # Find the implementation-guide base directory
@@ -98,8 +98,9 @@ sub validate {
 # fragments, none of which matches anything, and EVERY enumeration in this
 # module silently returned the empty list — which callers read as "not a CWF
 # repo". readdir has no metacharacter semantics at all, so the class of path
-# stops mattering. These two functions are the module's only enumerators; the
-# validator rule in CWF::Validate::PerlConventions keeps it that way.
+# stops mattering. These two functions and walk_task_tree (Task 288) are the
+# module's only enumerators, all built on _list_dir; the validator rule in
+# CWF::Validate::PerlConventions keeps it that way.
 # ============================================================================
 
 # Force a path onto one line and strip control bytes before it reaches a croak.
@@ -124,7 +125,8 @@ sub _diag_path {
 # discriminate on it — they downgrade a match to a report and RETHROW anything
 # else, so that an unrelated fault is never relabelled a permissions problem.
 # Every croak in this module that means "a directory could not be read" must
-# carry it, and both do: _list_dir's, and resolve_num's re-raise.
+# carry it, and all do: _list_dir's, resolve_num's re-raise, and
+# walk_task_tree's start and entry-lstat croaks.
 #
 # It is a constant rather than a literal repeated at each site because the two
 # croaks drifted apart the first time they were written: resolve_num's said
@@ -136,7 +138,7 @@ sub _diag_path {
 # Exported for the two callers outside this module.
 our $UNREADABLE_PREFIX = '[CWF] TaskPath: unreadable directory';
 
-# The shared body of both enumerators. Extracted rather than duplicated because
+# The shared body of every enumerator. Extracted rather than duplicated because
 # the duplicated part IS the absent-vs-unreadable contract, and this task's own
 # argument for converting five other sites is that every independent copy of that
 # distinction is a place to get it wrong.
@@ -228,6 +230,92 @@ sub list_md_files {
         return 0 unless $entry =~ /\.md\z/;   # cheap name test BEFORE the stat
         return -f $full ? 1 : 0;
     });
+}
+
+# Walk the task tree below $start (Task 288). The traversal, containment and
+# error policy are shared; the name rule stays the caller's (`select`).
+#
+# READ-ONLY ENUMERATION. Symlinks are excluded when each entry is lstat-ed, but a
+# later opendir or open follows links, so that exclusion is not a guarantee at
+# the time of use. A caller that deletes, chmods or writes must re-verify each
+# path itself (lstat plus a dev/ino match just before acting), not trust the list.
+#
+# Args: $start - directory to walk; itself never yielded
+#       select        => REQUIRED coderef, $select->($name, $full): true admits a
+#                        real directory (walked and yielded). Never offered a
+#                        symlink or a file.
+#       on_unreadable => REQUIRED coderef, called with the path relative to
+#                        $start of an admitted directory that could not be listed
+#                        or searched. Its subtree is skipped; siblings continue.
+# Both callbacks run OUTSIDE the unreadable trap, so a bug in one propagates
+# rather than being relabelled "cannot read". There is no follow-symlinks option.
+#
+# Returns: depth-first pre-order list, sorted at each level, of
+#          { full_path, rel, num, files } — num undef for an unparseable name,
+#          files the regular (non-symlink) files directly inside. A snapshot: no
+#          re-check is made for entries that vanish mid-walk.
+#          Empty list when $start is absent. Croaks with $UNREADABLE_PREFIX when
+#          $start is a symlink, unreadable or unsearchable.
+#
+sub walk_task_tree {
+    my ($start, %opt) = @_;
+    for my $k (qw(select on_unreadable)) {
+        croak "walk_task_tree: '$k' is required" unless ref $opt{$k} eq 'CODE';
+    }
+    # An unknown key (follow_symlinks, a typo) must not look as if it took effect.
+    my @unknown = grep { $_ ne 'select' && $_ ne 'on_unreadable' } sort keys %opt;
+    croak "walk_task_tree: unknown option(s): @unknown" if @unknown;
+    lstat $start or do {
+        return if $!{ENOENT};
+        croak "$UNREADABLE_PREFIX: cannot read " . _diag_path($start) . ": $!";
+    };
+    croak "$UNREADABLE_PREFIX: refusing symlinked start " . _diag_path($start) if -l _;
+    my (undef, $children) = _read_level($start);
+    return _descend($start, '', $children, \%opt);
+}
+
+# One level: list with an admit-all selector (the caller's `select` must not
+# filter files out before they are classified), then lstat each entry once.
+# ONE failure channel: anything that means "cannot read" is a prefixed croak.
+sub _read_level {
+    my ($dir) = @_;
+    my (@files, @children);
+    for my $full (_list_dir($dir, sub { 1 })) {
+        lstat $full or do {
+            next if $!{ENOENT};               # vanished since the listing
+            # Listable but not searchable: readdir worked, lstat did not.
+            croak "$UNREADABLE_PREFIX: cannot search " . _diag_path($dir) . ": $!";
+        };
+        next if -l _;
+        my $name = substr($full, length($dir) + 1);
+        if    (-f _) { push @files, $name }
+        elsif (-d _) { push @children, $name }
+    }
+    return (\@files, \@children);
+}
+
+sub _descend {
+    my ($dir, $rel, $children, $opt) = @_;
+    my @nodes;
+    for my $name (@$children) {
+        my $full = "$dir/$name";
+        next unless $opt->{select}->($name, $full);
+        my $child_rel = length $rel ? "$rel/$name" : $name;
+
+        my ($files, $grand);
+        my $ok = eval { ($files, $grand) = _read_level($full); 1 };
+        unless ($ok) {
+            my $err = $@;
+            die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
+            $opt->{on_unreadable}->($child_rel);
+            next;
+        }
+
+        my ($num) = parse_dirname($name);     # list context: empty list on no parse
+        push @nodes, { full_path => $full, rel => $child_rel, num => $num, files => $files };
+        push @nodes, _descend($full, $child_rel, $grand, $opt);
+    }
+    return @nodes;
 }
 
 # Resolve task by number to actual directory and metadata (FR1.1)

@@ -317,9 +317,9 @@ our @SOURCE_RULES = (
         pattern => qr/(?:(?<!\w)glob|(?<!\w)csh_glob|File::Glob::csh_glob)\s*[("'\$]/,
         exempt  => sub { 0 },
         actual   => 'a csh-splitting glob call',
-        expected => 'a CWF::TaskPath::list_task_dirs or ::list_md_files call',
+        expected => 'a CWF::TaskPath::list_task_dirs, ::list_md_files or ::walk_task_tree call',
         fix      => sub {
-            "Enumerate with opendir/readdir in $_[0] — Perl's default glob applies csh word splitting, so a checkout path containing whitespace fragments the pattern and the call silently returns nothing. Use CWF::TaskPath::list_task_dirs or ::list_md_files for task trees. If this site genuinely needs pattern expansion, use File::Glob::bsd_glob with pinned flags and record the invariant at the call (see docs/conventions/perl.md)."
+            "Enumerate with opendir/readdir in $_[0] — Perl's default glob applies csh word splitting, so a checkout path containing whitespace fragments the pattern and the call silently returns nothing. Use CWF::TaskPath::list_task_dirs, ::list_md_files or ::walk_task_tree for task trees. If this site genuinely needs pattern expansion, use File::Glob::bsd_glob with pinned flags and record the invariant at the call (see docs/conventions/perl.md)."
         },
     },
 

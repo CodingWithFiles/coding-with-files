@@ -8,7 +8,7 @@ use Cwd;
 use File::Find;
 use File::Basename;
 use CWF::TaskState qw(state_achievable);
-use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth enumerate_tasks);
+use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth enumerate_tasks version_compare);
 use CWF::TaskStack ();
 
 our $VERSION = '1.0';
@@ -405,11 +405,16 @@ sub _get_recency_signal {
     for my $task (keys %task_mtimes) {
         my $seconds_ago = $now - $task_mtimes{$task};
         my $score = _score_recency($seconds_ago);
-        push @candidates, { task => $task, score => $score };
+        push @candidates, { task => $task, score => $score, mtime => $task_mtimes{$task} };
     }
 
-    # Sort by score descending, take top 5
-    @candidates = sort { $b->{score} <=> $a->{score} } @candidates;
+    # Score, then raw mtime (scores are rounded, so many tasks share one), then
+    # task number: without the last two, a tie went to hash order (Task 288).
+    # A zero score is no recency at all, and must not become a top.
+    @candidates = sort { $b->{score} <=> $a->{score}
+                      || $b->{mtime} <=> $a->{mtime}
+                      || version_compare($a->{task}, $b->{task}) } @candidates;
+    @candidates = grep { $_->{score} > 0 } @candidates;
     @candidates = splice(@candidates, 0, 5);
 
     return { name => 'recency', weight => WEIGHT_RECENCY_MAX, null => 1 }
@@ -445,7 +450,8 @@ sub _get_progress_signal {
         push @candidates, { task => $task, score => $score };
     }
 
-    @candidates = sort { $b->{score} <=> $a->{score} } @candidates;
+    @candidates = sort { $b->{score} <=> $a->{score}
+                      || version_compare($a->{task}, $b->{task}) } @candidates;
     @candidates = grep { $_->{score} > 0 } @candidates;
     @candidates = splice(@candidates, 0, 5);
 
