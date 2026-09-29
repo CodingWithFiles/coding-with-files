@@ -4,6 +4,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
@@ -374,6 +375,266 @@ subtest 'TC-H4/H7: a missing header is counted once; an unusable one has its own
     set_plan_header($c, '**Task**: 4 (bugfix)');
     is(count_for($tmp), 2, 'a wrong-number header is not counted as unrecorded');
     is(CWF::Validate::Workflow::malformed_type_headers(), 1, 'but is reported as unusable');
+};
+
+#==============================================================================
+# Subtask recursion, unreadable directories, clamped labels - Task 288
+#==============================================================================
+
+my $NO_STATUS = "# x\n\n## Description\nNo status.\n";
+my $OK_STATUS = "# x\n\n## Status\n**Status**: Backlog\n";
+
+# Make each directory (relative to $ig) and put a file in it.
+sub tree {
+    my ($ig, %files) = @_;
+    for my $rel (sort keys %files) {
+        my ($dir) = $rel =~ m{\A(.*)/[^/]+\z};
+        make_path("$ig/$dir");
+        write_md("$ig/$rel", $files{$rel});
+    }
+}
+
+sub run_validate {
+    my ($tmp) = @_;
+    local $SIG{__WARN__} = sub {};                 # compare carps on undetermined dirs
+    return validate($tmp);
+}
+
+sub readable_labels { map { $_->{file} } grep { $_->{field} eq '**Readable**' } @_ }
+
+subtest 'TC-V1: subtask and sub-subtask Status are checked' => sub {
+    plan tests => 3;
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    tree($ig, '1-feature-a/a-task-plan.md' => $OK_STATUS,
+              '1-feature-a/1.1-bugfix-b/b-requirements-plan.md' => $NO_STATUS,
+              '1-feature-a/1.1-bugfix-b/1.1.1-chore-c/c-design-plan.md' => $NO_STATUS);
+    my @v = run_validate($tmp);
+    is(scalar @v, 2, 'one violation per missing Status');
+    is($v[0]{file}, '1-feature-a/1.1-bugfix-b/b-requirements-plan.md', 'the subtask file is named');
+    is($v[1]{file}, '1-feature-a/1.1-bugfix-b/1.1.1-chore-c/c-design-plan.md',
+       'the sub-subtask file is named');
+};
+
+subtest 'TC-V2: sidecars and plan-reviews/ are not checked' => sub {
+    plan tests => 1;
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    tree($ig, '1-feature-a/a-task-plan.md' => $OK_STATUS,
+              '1-feature-a/1.1-bugfix-b/a-task-plan.md' => $OK_STATUS,
+              '1-feature-a/1.1-bugfix-b/notes.md' => $NO_STATUS,
+              '1-feature-a/1.1-bugfix-b/plan-reviews/design/x/security.md' => $NO_STATUS,
+              '1-feature-a/1.1-bugfix-b/plan-reviews/4177-123/a-task-plan.md' => $NO_STATUS);
+    is(scalar(run_validate($tmp)), 0, 'no violation');
+};
+
+subtest 'TC-V3: unparseable subtask and its child are both checked' => sub {
+    plan tests => 2;
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    tree($ig, '1-x/9x-junk/a-task-plan.md' => $NO_STATUS,
+              '1-x/9x-junk/9x.1-y/a-task-plan.md' => $NO_STATUS);
+    my @v = run_validate($tmp);
+    is(scalar @v, 2, 'both reported');
+    is_deeply([map { $_->{file} } @v],
+              ['1-x/9x-junk/a-task-plan.md', '1-x/9x-junk/9x.1-y/a-task-plan.md'], 'by task-path');
+};
+
+subtest 'TC-V4: unreadable directories are WORKFLOW **Readable** violations' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    tree($ig, '1-feature-x/a-task-plan.md'                 => $OK_STATUS,
+              '1-feature-x/1.1-bugfix-locked/a.md'         => $OK_STATUS,
+              '1-feature-x/1.2-bugfix-nosearch/a.md'       => $OK_STATUS,
+              '1-feature-x/1.3-bugfix-a b/a.md'            => $OK_STATUS,
+              '1-feature-x/1.4-bugfix-fine/a-task-plan.md' => $NO_STATUS,
+              '8x-junk/8x.1-bugfix-locked/a.md'            => $OK_STATUS);
+    plan skip_all => 'chmod 0000 is not enforced here'
+        unless permissions_enforced("$ig/1-feature-x/1.1-bugfix-locked");
+    plan tests => 6;
+    my @g = map { mode_guard("$ig/$_") } '1-feature-x/1.1-bugfix-locked', '1-feature-x/1.2-bugfix-nosearch',
+                                         '1-feature-x/1.3-bugfix-a b', '8x-junk/8x.1-bugfix-locked';
+    chmod 0000, "$ig/1-feature-x/1.1-bugfix-locked", "$ig/1-feature-x/1.3-bugfix-a b",
+                "$ig/8x-junk/8x.1-bugfix-locked" or die "chmod: $!";
+    chmod 0400, "$ig/1-feature-x/1.2-bugfix-nosearch" or die "chmod: $!";
+
+    my @v = run_validate($tmp);
+    is_deeply([readable_labels(@v)],
+              ['1-feature-x/1.1-bugfix-locked/', '1-feature-x/1.2-bugfix-nosearch/',
+               '(unprintable task path) [1/1.3]/', '8x-junk/8x.1-bugfix-locked/'],
+              'unreadable, unsearchable, unprintable and under-unparseable subtasks all reported');
+    my ($r) = grep { $_->{field} eq '**Readable**' } @v;
+    is($r->{category}, 'WORKFLOW', 'category');
+    like($r->{fix}, qr/\ACannot read task directory 1-feature-x\/1\.1-bugfix-locked — its subtree was NOT validated\./,
+         'Consistency wording');
+    ok((grep { $_->{file} eq '1-feature-x/1.4-bugfix-fine/a-task-plan.md' } @v),
+       'the readable sibling is still checked');
+
+    # Top-level pair: an unreadable parseable directory, an unsearchable unparseable one.
+    my $t2 = tempdir(CLEANUP => 1);
+    my $ig2 = "$t2/implementation-guide";
+    tree($ig2, '5-feature-locked/a-task-plan.md' => $OK_STATUS,
+               '9x-junk/a-task-plan.md'          => $OK_STATUS,
+               '9x-junk/9x.1-y/a-task-plan.md'   => $NO_STATUS);
+    my @g2 = map { mode_guard("$ig2/$_") } qw(5-feature-locked 9x-junk);
+    chmod 0000, "$ig2/5-feature-locked" or die "chmod: $!";
+    chmod 0400, "$ig2/9x-junk" or die "chmod: $!";
+    @v = run_validate($t2);
+    is_deeply([readable_labels(@v)], ['5-feature-locked/', '9x-junk/'],
+              'both top-level directories are reported');
+    is_deeply(CWF::Validate::Workflow::off_set_scan(),
+              { listed => 1, dirs => { '5-feature-locked' => 1, '9x-junk' => 1 },
+                unchecked => { '5-feature-locked' => 1, '9x-junk' => 1 } },
+              'off_set_scan() is unchanged from the pre-fix module');
+};
+
+subtest 'TC-V5: symlinks keep the walk inside the tree (guard)' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    my $out = tempdir(CLEANUP => 1);
+    tree($out, 'sub/a-task-plan.md' => $NO_STATUS, 'top/1.1-bugfix-real/a-task-plan.md' => $NO_STATUS,
+               'loose/a-task-plan.md' => $NO_STATUS);
+    tree($ig, '1-feature-a/a-task-plan.md' => $OK_STATUS,
+              '1-feature-a/1.2-bugfix-real/a-task-plan.md' => $OK_STATUS);
+    plan skip_all => 'symlink unsupported'
+        unless eval { symlink("$out/sub", "$ig/1-feature-a/1.1-bugfix-link") };
+    symlink("$out/top", "$ig/2-feature-linked") or die "symlink: $!";
+    symlink("$out/loose/a-task-plan.md", "$ig/1-feature-a/1.2-bugfix-real/b-requirements-plan.md")
+        or die "symlink: $!";
+    plan tests => 1;
+    is(scalar(run_validate($tmp)), 0,
+       'no symlinked subtask, subtask of a symlinked task, or symlinked phase file is read');
+};
+
+subtest 'TC-V6: the top-level reports stay top-level' => sub {
+    plan tests => 4;
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    my $top = unrecorded_task($ig, 1, 'feature');
+    add_phase_set_record($top, '2.1', @{ CWF::WorkflowFiles::V21::get_workflow_files('feature') });
+    my $sub = "$top/1.1-chore-sub";
+    make_path($sub);
+    for my $f (@{ CWF::WorkflowFiles::V21::get_workflow_files('chore') }, 'c-design-plan.md') {
+        write_md("$sub/$f", "# x\n**Task**: 1.1 (chore)\n\n## Task Reference\n"
+                          . "- **Template Version**: 2.1\n\n## Status\n**Status**: Finished\n");
+    }
+    run_validate($tmp);
+    is_deeply([CWF::Validate::Workflow::off_set_files()], [], 'no subtask off-set file');
+    is_deeply([sort keys %{ CWF::Validate::Workflow::off_set_scan()->{dirs} }],
+              ['1-feature-t1'], 'off_set_scan dirs: top level only');
+    is(CWF::Validate::Workflow::unrecorded_count(), 0, 'the unrecorded subtask is not counted');
+    is(CWF::Validate::Workflow::malformed_type_headers(), 0, 'no subtask header counted');
+};
+
+subtest 'TC-V7: a top-level phase file is checked exactly once (guard)' => sub {
+    plan tests => 1;
+    my $tmp = tempdir(CLEANUP => 1);
+    tree("$tmp/implementation-guide", '1-feature-a/a-task-plan.md' => $NO_STATUS);
+    is(scalar(run_validate($tmp)), 1, 'one violation, not one per pass');
+};
+
+subtest 'TC-V8: the task root' => sub {
+    my $root_v = sub {
+        my @v = grep { $_->{field} eq '**Readable**' } run_validate($_[0]);
+        return @v == 1 && $v[0]{file} eq 'implementation-guide/' && $v[0]{category} eq 'WORKFLOW';
+    };
+
+    my $t_file = tempdir(CLEANUP => 1);
+    write_md("$t_file/implementation-guide", "not a directory\n");
+    ok($root_v->($t_file), 'a regular file at the root is a root violation');
+
+  SKIP: {
+        my $t = tempdir(CLEANUP => 1);
+        skip 'symlink unsupported', 2 unless eval { symlink("$t/nowhere", "$t/implementation-guide") };
+        ok($root_v->($t), 'a dangling root link is a root violation');
+
+        my $t2   = tempdir(CLEANUP => 1);
+        my $real = tempdir(CLEANUP => 1);
+        tree($real, '1-feature-a/a-task-plan.md' => $OK_STATUS,
+                    '1-feature-a/1.1-bugfix-b/b-requirements-plan.md' => $NO_STATUS);
+        symlink($real, "$t2/implementation-guide") or die "symlink: $!";
+        my @v = run_validate($t2);
+        is_deeply([map { $_->{file} } @v], ['1-feature-a/1.1-bugfix-b/b-requirements-plan.md'],
+                  'a symlinked valid root: no root violation, and its subtasks are checked');
+    }
+  SKIP: {
+        my $t  = tempdir(CLEANUP => 1);
+        my $ig = "$t/implementation-guide";
+        tree($ig, '1-feature-a/a-task-plan.md' => $OK_STATUS);
+        skip 'chmod 0000 is not enforced here', 2 unless permissions_enforced($ig);
+        my $g = mode_guard($ig);
+        chmod 0000, $ig or die "chmod: $!";
+        ok($root_v->($t), 'an unreadable root is a root violation');
+        chmod 0400, $ig or die "chmod: $!";
+        ok($root_v->($t), 'an unsearchable (non-empty) root is a root violation');
+    }
+    done_testing();
+};
+
+subtest 'TC-V9: an unsafe top-level name never reaches a violation' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    my @names = ("1-x\e[31m", "2-y\x{202E}z");
+    plan skip_all => 'filesystem rejects these names'
+        unless eval { tree($ig, map { ("$_/a-task-plan.md" => $NO_STATUS) } @names); 1 };
+    plan tests => 3;
+    my @v = run_validate($tmp);
+    is(scalar @v, 2, 'both reported');
+    ok(!(grep { my $x = $_; grep { /\e|\x{202E}|\xE2\x80\xAE/ } @$x{qw(file actual fix)} } @v),
+       'no ESC or U+202E in file, actual or fix');
+    ok(!(grep { $_->{file} ne '(unprintable task path)/a-task-plan.md' } @v),
+       'each label is the placeholder plus the file name');
+};
+
+subtest 'TC-V10: an unsafe subtask segment keeps its task numbers' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    plan skip_all => 'filesystem rejects these names'
+        unless eval { tree($ig, '1-feature-ok/a-task-plan.md' => $OK_STATUS,
+                                "1-feature-ok/1.1-bugfix-a\e/a-task-plan.md" => $NO_STATUS,
+                                "1-feature-ok/1.2-bugfix-b\e/a-task-plan.md" => $NO_STATUS); 1 };
+    plan tests => 2;
+    my @v = run_validate($tmp);
+    is_deeply([map { $_->{file} } @v],
+              ['(unprintable task path) [1/1.1]/a-task-plan.md',
+               '(unprintable task path) [1/1.2]/a-task-plan.md'], 'distinct labels with numbers');
+    ok(!(grep { my $x = $_; grep { /\e/ } @$x{qw(file actual fix)} } @v), 'no ESC in any field');
+};
+
+subtest 'TC-V10a: a phase file name ending in a newline is withheld' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    plan skip_all => 'filesystem rejects this name'
+        unless eval { tree("$tmp/implementation-guide", '1-feature-a/a-task-plan.md' => $OK_STATUS,
+                           "1-feature-a/1.1-bugfix-b/a-task-plan.md\n" => $NO_STATUS); 1 };
+    plan tests => 2;
+    my @v = run_validate($tmp);
+    is_deeply([map { $_->{file} } @v], ['1-feature-a/1.1-bugfix-b/(unprintable file name)'],
+              'the file part is withheld');
+    ok(!(grep { my $x = $_; grep { /\n/ } @$x{qw(file actual fix)} } @v), 'no newline in any field');
+};
+
+subtest 'TC-V11: an unsafe Status value is withheld' => sub {
+    my @values = ("In\e[2JProgress", "Fin\x{202E}ished",
+                  'This is a sixty character long printable sentence for tests.');
+    plan tests => 2 * @values;
+    for my $s (@values) {
+        my $tmp = tempdir(CLEANUP => 1);
+        tree("$tmp/implementation-guide", '1-x/a-task-plan.md' => "# x\n\n## Status\n**Status**: $s\n");
+        my @v = run_validate($tmp);
+        is($v[0]{actual}, '(withheld)', 'actual is withheld');
+        ok(index($v[0]{fix}, $s) < 0 && $v[0]{fix} !~ /\e|\x{202E}|\xE2\x80\xAE/,
+           'fix carries none of the raw text');
+    }
+};
+
+subtest 'TC-V12: an ordinary invalid value, named by task-path' => sub {
+    plan tests => 3;
+    my $tmp = tempdir(CLEANUP => 1);
+    tree("$tmp/implementation-guide", '1-x/a-task-plan.md' => "# x\n\n## Status\n**Status**: Done\n");
+    my @v = run_validate($tmp);
+    is($v[0]{file}, '1-x/a-task-plan.md', 'file is relative to implementation-guide/');
+    is($v[0]{actual}, 'Done', 'a safe value is shown');
+    is($v[0]{fix}, 'Change **Status**: Done to a valid value in 1-x/a-task-plan.md', 'fix uses the label');
 };
 
 done_testing();

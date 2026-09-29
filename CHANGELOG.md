@@ -2,6 +2,74 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 288: validate recurses into subtask directories
+
+### Status: Finished (2026-09-29)
+### Impact: `cwf-manage validate` now checks the Status of subtask phase files at every depth, and reports an unreadable task directory instead of skipping its subtree.
+
+- New `CWF::TaskPath::walk_task_tree`: a shared, read-only task-tree walker. It never follows symlinks, reports unreadable directories through one croak channel, and leaves name rules to the caller's `select`. `CWF::Validate::Workflow` is its first caller.
+- WORKFLOW violations are labelled relative to `implementation-guide/`. Path segments, file names and Status values are clamped (new `CWF::TaskLayout::clamp_status_value`); an unprintable value is withheld.
+- Task inference: ties in recency and progress go to the lower task number, and a task with zero recency is never offered as most recent.
+
+Estimated 5.75 h; measured **1.7 active hours**. The owner widened the scope in planning to a shared walker and three folded-in BACKLOG items.
+
+### What shipped
+- **Changed**: `CWF::{TaskPath,TaskLayout,TaskContextInference}`, `CWF::Validate::{Workflow,PerlConventions}`, `docs/conventions/perl.md`.
+- **Tests**: new cases in five test files. Full suite **141 files / 2874 tests** PASS. `validate --verbose` on this repository is byte-identical to before the task.
+
+### Deviations
+- Review fixes (file-name clamp, unknown-option croak, test fixes) were applied after the f- review round and not re-reviewed by it.
+- Migrating the other walkers onto `walk_task_tree` stays in BACKLOG.
+
+### Retired Backlog Items
+#### WORKFLOW Status violation prints path and Status value unclamped
+
+`CWF::Validate::Workflow::_check_file` builds its `WORKFLOW` Status violation from the
+raw file path and the raw `**Status**:` value (`actual`, and interpolated into `fix`).
+Neither is clamped. The top-level directory name is filtered only by `/^\d/`, and the
+Status value is file content. Both reach operator- and model-visible `validate` output.
+The off-set report beside it already clamps through `CWF::TaskLayout::clamp_name`, and
+its never-echo contract is the model to follow. Task 288 extends the Status check to
+subtasks, adding one filesystem-chosen path segment per nesting level. Task 288's
+requirements (NFR4) record this as a known limit rather than fixing it, because the
+behaviour is top-level and pre-existing.
+
+The fix clamps the violation path with `clamp_task_path` (placeholder plus count when
+withheld) and clamps or withholds the Status value.
+
+#### Task inference recency signal ties are hash-random (Task 78 fix not applied)
+
+Task 78 (7d1a5736) filtered zero-score ties out of task inference's progress signal
+(`TaskContextInference.pm:449`), but not out of its recency signal. The recency signal
+(around `:412-413`) ranks by rounded score with no tie-break, over `keys %task_mtimes`.
+Every live task untouched for about 10.4 h scores 0 (90·e^(−t/7200) < 0.5), so `top` is
+hash-random and non-null. That reproduces Task 78's spurious "uncorrelated" result. Found
+in the Task 288 walker-parity audit. This was read from the code and not reproduced at
+runtime.
+
+Fix: apply the same `score > 0` filter, or a deterministic tie-break, to the recency
+signal.
+
+<!-- Note: progress tie fixed too -->
+
+#### Unreadable unparseable top-level task directory hides its subtree from validate
+
+`CWF::Validate::Workflow::validate` `next`s past a top-level task directory whose
+`opendir` fails (`Workflow.pm:93`). It records the directory only in
+`$SCAN{unchecked}`, which is not a violation, and which only `update-phase-baseline`
+reads. `CWF::Validate::Consistency` walks only names that `parse_dirname` accepts, so it
+never sees an unparseable one.
+
+The result: a mode-000 top-level directory named, for example, `9x-junk/` hides every
+phase file beneath it, including subtasks, and `validate` stays green. Task 288 made
+this worse (FR1 now checks subtasks, so more files can hide there) but left it alone,
+because the owner scoped that task to the Status check and the behaviour is top-level.
+
+Fix: report an unreadable top-level task directory as a `WORKFLOW` violation. Keep
+`$SCAN{unchecked}` so the off-set and phase-baseline contracts do not change. The
+follow-up that moves Consistency onto the Task 288 walker is a natural place to do it.
+Identified in Task 288's design review (robustness) and requirements review (security).
+
 ## Task 287: cwf-manage update-phase-baseline
 
 ### Status: Finished (2026-09-27)

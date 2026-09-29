@@ -50,7 +50,8 @@ use CWF::WorkflowFiles::V21 ();
 use CWF::TaskPath ();
 
 our @EXPORT_OK = qw(resolve compare index_of next_phase phases_before
-                    phase_names_union clamp_name clamp_task_path record_candidate
+                    phase_names_union clamp_name clamp_task_path clamp_status_value
+                    record_candidate
                     plan_file_of version_vocabulary);
 
 # The types Task 260 gave b-requirements-plan.md retroactively (see resolve).
@@ -102,6 +103,21 @@ sub clamp_task_path {
     my @segments = split m{/}, $path, -1;
     return undef if grep { !defined clamp_name($_) } @segments;
     return $path;
+}
+
+# The clamp for a **Status** value read from a wf file (Task 288). Same contract
+# as clamp_name — the value, or nothing, never a repaired rendering — but an
+# allowlist sized to status values: every configured one passes, and ESC, a bidi
+# override, punctuation or a sentence does not. `[[:print:]]` would pass
+# arbitrary printable text of any length, which is still attacker-chosen.
+#
+# A bare `return` on refusal: undef in scalar context, as clamp_name gives, and
+# no spurious element in list context.
+sub clamp_status_value {
+    my ($v) = @_;
+    return unless defined $v;
+    return $v if $v =~ /\A[A-Za-z0-9][A-Za-z0-9 -]{0,31}\z/;
+    return;
 }
 
 # Every workflow file name any supported type gets, in either format version.

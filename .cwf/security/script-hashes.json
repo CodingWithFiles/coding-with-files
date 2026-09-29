@@ -279,15 +279,15 @@
     },
     "CWF::TaskContextInference" : {
       "path" : ".cwf/lib/CWF/TaskContextInference.pm",
-      "sha256" : "b47df62c85542d5839ad4b79f4cbd49f8125cdbe3a47b20a6e9fe733bbb59c68"
+      "sha256" : "51217c280cb39879cb3a4834168a595f828e6e991b2d0d412032b222722ad37f"
     },
     "CWF::TaskLayout" : {
       "path" : ".cwf/lib/CWF/TaskLayout.pm",
-      "sha256" : "ab7c35fae735ba256ec3ca84a51bd76250e8e6a840d21c541eb01a8f70649e1c"
+      "sha256" : "7fdf3090f276df8ea4f19814b1847adcc04d9d203a98d5a48cddacb84bf9e07e"
     },
     "CWF::TaskPath" : {
       "path" : ".cwf/lib/CWF/TaskPath.pm",
-      "sha256" : "a1a28da6dbde79ad6e44c1d0c398bccda5b750edb8fdc111dea15a6f2620495a"
+      "sha256" : "76048ab49b6c628467ee013adbea9659607ba3f8c177d72135cc4ad2fc9de0d7"
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
@@ -323,7 +323,7 @@
     },
     "CWF::Validate::PerlConventions" : {
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
-      "sha256" : "5a15509d0f3e68031f5a2799bcfcfc383c0e115e1bd6dd5c9b01dbd646fa122b"
+      "sha256" : "87963ab9dfe28269671fef6e139448a8446cb4003e2ee2916e96bd0240cbeb58"
     },
     "CWF::Validate::SectionRefs" : {
       "path" : ".cwf/lib/CWF/Validate/SectionRefs.pm",
@@ -343,7 +343,7 @@
     },
     "CWF::Validate::Workflow" : {
       "path" : ".cwf/lib/CWF/Validate/Workflow.pm",
-      "sha256" : "664f9beadff02a9481b5854d681fbfc565c3701d6e8457e81c6dc22f3ee46b54"
+      "sha256" : "701a662f8941c5252cea12a7c3f0fc27df7ad26851930c74f00ccf763b0140ad"
     },
     "CWF::VersionRouter" : {
       "path" : ".cwf/lib/CWF/VersionRouter.pm",
