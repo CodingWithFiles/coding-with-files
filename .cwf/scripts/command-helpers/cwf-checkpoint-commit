@@ -301,12 +301,8 @@ sub record_review_anchor {
 sub phase_files {
     my ($dir) = @_;
     my @md = eval { CWF::TaskPath::list_md_files($dir) };
-    if (my $err = $@) {
-        CWF::TaskPath::rethrow_if_broken($err);
-        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
-        return (undef, "cannot read task directory ("
-                     . CWF::TaskPath::unreadable_detail($err) . ")");
-    }
+    return (undef, 'cannot read task directory (' . CWF::TaskPath::trap_unreadable($@) . ')')
+        if $@;
     return (\@md);
 }
 

@@ -77,15 +77,10 @@ if (defined $opt{include}) {
 # which read as "no implementation-guide directory". The textual --base-dir stays
 # what the write walk uses; the resolver only says whether it can be read.
 #
-# Both traps on the root (resolving it, and enumerating from it) end here. Only
-# an error that STARTS with the prefix is an unreadable root: a name inside
-# another error can carry the prefix text.
+# Both traps on the root (resolving it, and enumerating from it) end here.
 sub root_unreadable {
-    my ($err) = @_;
-    CWF::TaskPath::rethrow_if_broken($err);
-    die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) == 0;
     print STDERR "record-phase-sets: cannot read the task root ("
-               . CWF::TaskPath::unreadable_detail($err) . ")\n";
+               . CWF::TaskPath::trap_unreadable($_[0]) . ")\n";
     exit EX_USAGE;
 }
 

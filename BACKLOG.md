@@ -12131,43 +12131,6 @@ Notes:
 - The slug-derived bootstrap title is rarely the risk: `generate_slug` keeps `[a-z0-9-]` only, so only a hand-made directory reaches the check. `add --title` is the real path for untrusted text.
 - `.cwf/` files change, so their sha256 entries are refreshed in the same commit.
 
-## Task: One unreadable-directory handler in TaskPath, not one per caller
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 289 (f- net SLOC review: +273 despite consolidating the walkers)
-
-Task 289 moved the task-tree walkers onto `CWF::TaskPath` and still came out at +273 net SLOC: about −78 from the consolidation and about +351 from new behaviour. About +102 of that is the call sites turning the walker's croak back into their own results.
-
-The walker reports an unreadable directory by croaking with a message that starts with `$UNREADABLE_PREFIX`, and a broken tree by croaking a broken-tree message. Each caller then sorts errors by string match, with the same idiom repeated:
-
-```perl
-my $r = eval { ...walker call...; 1 };
-if (my $err = $@) {
-    CWF::TaskPath::rethrow_if_broken($err);
-    die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
-    ...handle, often via CWF::TaskPath::unreadable_detail($err)...
-}
-```
-
-Sites (2026-10-01): `StatusAggregator/Core.pm:179`, `Validate/Workflow.pm:138`, `Validate/Consistency.pm:102`, `PhaseSetHistory.pm:93`, `Backlog.pm:862`, `TaskContextInference.pm:525`, `task-workflow.d/delete:98,217`, `cwf-checkpoint-commit:305`, `record-phase-sets:80`. A partial form (broken-tree check only) is used at `ReportPreserve.pm:117`, `TaskContextInference.pm:140,372`, `cwf-manage:668,710,756` and `pretooluse-planning-write-guard:170`.
-
-Effects:
-- **The API pushes classification onto every caller.** A new site has to copy the idiom exactly, or it either swallows a broken tree or treats an unreadable directory as an internal error.
-- **The classification is stringly typed.** The error kind lives in the message text, and the detail is recovered by parsing (`unreadable_detail` exists because three per-site regexes got the parse wrong in 289.4).
-
-Do:
-- Give TaskPath one place that classifies, so a site states only what it does about an unreadable directory. For example, a wrapper such as `CWF::TaskPath::guard_unreadable(sub { ... }, on_unreadable => sub { my ($detail) = @_; ... })` that rethrows a broken tree and any other error, and passes the clamped detail to the handler. A blessed exception carrying a `kind` and `detail` is the alternative. Choose at design, with the trade-off recorded.
-- Move every listed site onto it. Each site's behaviour stays the same, and the existing tests are the guard.
-- Add a PerlConventions row so that `index($err, $CWF::TaskPath::UNREADABLE_PREFIX)` outside TaskPath is flagged, as row 8 does for listings.
-- Measure net SLOC before and after with the same counter used for Task 289 (no blanks, comments, POD or tests). The point of the task is that it goes down.
-- The sites written as `my @x = eval {...}; if (my $err = $@)` (`Validate/Consistency.pm:95`, `Validate/Workflow.pm:120`, `StatusAggregator/Core.pm:158`, `Backlog.pm:860`, `TaskContextInference.pm:523`) read success from an empty `$@`, which a destructor's own `eval` during unwinding can clear. The wrapper should use the `eval { ...; 1 } or do` form, so moving these sites onto it fixes this too (Task 289 f- best-practice review).
-- Classify by the prefix at the START of the error (`index(...) == 0`), never anywhere in it. Every unreadable croak starts with the prefix, and a filesystem name inside another error can carry the prefix text. Task 289.5 anchored `task-workflow.d/delete`'s two handlers and `record-phase-sets`' two task-root traps (one local `root_unreadable`); the other sites still use `>= 0`. The guard row should flag the unanchored form.
-
-Notes:
-- Behaviour-preserving: parent 289's AC10 method (status and `validate --verbose` byte-identical) applies.
-- `.cwf/` files change, so their sha256 entries are refreshed in the same commit.
-
 ## Task: Route the remaining task-number patterns through TaskPath
 
 ### Task-Type: chore

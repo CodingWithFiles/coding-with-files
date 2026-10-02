@@ -459,15 +459,8 @@ sub template_phase_entries {
 sub phase_set_from_dir {
     my ($templates_dir, $type) = @_;
 
-    # Scoped around the EVAL, not around the carp below, and the difference is
-    # the whole guarantee. Keeping the croak texts literal secures croak's
-    # message; under $Carp::Verbose croak renders longmess instead — a stack
-    # dump carrying each frame's arguments, which is precisely the templates
-    # directory and the offending type this sink must not carry. That rendering
-    # happens inside template_phase_entries, so $err is already contaminated by
-    # the time the carp runs and clamping at the carp is too late (observed,
-    # then moved). PERL5OPT='-CDSLA -MCarp=verbose' sets the mode process-wide
-    # and satisfies CWF::Common::check_perl5opt, which only asserts /-C/.
+    # Over the whole sub: a verbose (longmess) croak or carp in here would print
+    # the templates directory and type as frame arguments (TC-6b).
     local $Carp::Verbose = 0;
 
     my @names;
@@ -479,7 +472,6 @@ sub phase_set_from_dir {
             # interpolating neither the type nor the directory, and each
             # already opens '[CWF] WorkflowFiles: ' — re-prefixing would print
             # it twice.
-            # ($Carp::Verbose is already clamped for this whole sub — above.)
             #
             # Keyed on the offending type, STORED and never emitted, giving one
             # report per distinct bad type. An unkeyed carp fires once per call
@@ -566,8 +558,8 @@ sub workflow_file_mappings {
 # unsearchable task must never read as one with no workflow files.
 #
 # Args: $task_dir - path to task directory
-# Returns: arrayref of file paths that exist. Croaks with the walker's
-#          unreadable prefix when a name could not be checked.
+# Returns: arrayref of file paths that exist. Dies with a
+#          CWF::TaskPath::Unreadable when a name could not be checked.
 #
 sub list {
     my ($task_dir) = @_;
@@ -578,8 +570,7 @@ sub list {
         NAME: for my $name (grep { length } $mapping->{new}, $mapping->{old}) {
             lstat "$task_dir/$name" or do {
                 next NAME if $!{ENOENT};
-                croak "$CWF::TaskPath::UNREADABLE_PREFIX: cannot search "
-                    . CWF::TaskPath::diag_path($task_dir) . ": $!";
+                CWF::TaskPath::unreadable("cannot search $task_dir: $!", Carp::shortmess(''));
             };
             $file_name = $name if -f _;
             last NAME;

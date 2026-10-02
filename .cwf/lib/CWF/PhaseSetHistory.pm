@@ -91,8 +91,7 @@ sub check {
         # The one exception to NEVER THROWS: a broken tree is validate's to
         # report, as a broken tree, not as one more violation.
         CWF::TaskPath::rethrow_if_broken($err);
-        my $token = index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0
-                  ? 'tree-unreadable' : 'internal-error';
+        my $token = CWF::TaskPath::is_unreadable($err) ? 'tree-unreadable' : 'internal-error';
         $result->{tasks} = [];
         $result->{counts} = {};
         push @{ $result->{repo_wide} }, { token => $token, detail => _first_line($err) };
@@ -108,8 +107,8 @@ sub _check {
 
     my $base = $opt{base} // CWF::TaskPath::find_base_dir();
     # Resolved, not -d (Task 289.4): -d is false under an unreadable ancestor
-    # too, which read as "no task base". The resolver croaks for that instead,
-    # and check() turns its prefix into tree-unreadable.
+    # too, which read as "no task base". The resolver raises unreadable for that
+    # instead, and check() turns it into tree-unreadable.
     my $abs_base = defined $base ? CWF::TaskPath::resolve_task_root($base) : undef;
     return _repo_wide($result, 'no-task-base')
         unless defined $abs_base && path_contained($base, $git_root);
@@ -172,8 +171,7 @@ sub _probe_repo {
     # directory, is no repository; one that cannot be reached is unreadable.
     stat $git_root or do {
         return 'git-unavailable' if $!{ENOENT} || $!{ENOTDIR};
-        die "$CWF::TaskPath::UNREADABLE_PREFIX: cannot read "
-          . CWF::TaskPath::diag_path($git_root) . ": $!\n";
+        CWF::TaskPath::unreadable("cannot read $git_root: $!", '');
     };
     return 'git-unavailable' unless -d _;
 

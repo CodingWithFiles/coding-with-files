@@ -522,10 +522,9 @@ sub _list_or_warn {
     my ($lister, $dir) = @_;
     my @f = eval { $lister->($dir) };
     if (my $err = $@) {
-        CWF::TaskPath::rethrow_if_broken($err);
-        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
-        warn "[CWF] TaskContextInference: " . CWF::TaskPath::unreadable_detail($err)
-           . "; it is left out of inference\n" unless $_warned_unreadable{$dir}++;
+        my $detail = CWF::TaskPath::trap_unreadable($err);
+        warn "[CWF] TaskContextInference: $detail; it is left out of inference\n"
+            unless $_warned_unreadable{$dir}++;
         return (undef);
     }
     return (\@f);

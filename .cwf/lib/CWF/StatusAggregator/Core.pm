@@ -25,7 +25,7 @@ use File::Basename qw(basename);
 use CWF::TaskState qw(status_get status_percent);
 use CWF::TaskPath qw(find_base_dir enumerate_tasks version_compare get_depth
                      resolve_num_first reason_class parse_dirname diag_path
-                     rethrow_if_broken skipped_subtree_text);
+                     rethrow_if_broken is_unreadable skipped_subtree_text);
 use CWF::TaskLayout qw(clamp_task_path);
 
 # The status view's exit codes, beside 0 (complete) and 65 (broken tree, from
@@ -177,7 +177,7 @@ sub view_scope {
     } or do {
         my $err = $@;
         rethrow_if_broken($err);
-        unless (index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0) {
+        unless (is_unreadable($err)) {
             ($!, $?) = (0, 0);
             die $err;
         }

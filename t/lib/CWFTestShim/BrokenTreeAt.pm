@@ -25,7 +25,7 @@ INIT {
     *{$target} = defined $msg ? sub { die "$msg\n" } : sub {
         CWF::TaskPath::broken_tree([ {
             rule  => 'bad-name',
-            entry => "$CWF::TaskPath::UNREADABLE_PREFIX: x",
+            entry => '[CWF] TaskPath: unreadable directory: x',
             level => '/fixture',
         } ]);
     };

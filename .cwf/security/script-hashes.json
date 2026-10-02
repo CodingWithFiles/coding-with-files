@@ -215,7 +215,7 @@
     },
     "CWF::Backlog" : {
       "path" : ".cwf/lib/CWF/Backlog.pm",
-      "sha256" : "c40e1b3a6712158cf5c81ed064dbaa2d7ae8908895e5551901c045c7e75df3f0"
+      "sha256" : "d1b5d9579fdb0ae8d871a16e0f50272a337cd5d88b4feab6b3c9c69569408662"
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
@@ -251,7 +251,7 @@
     },
     "CWF::PhaseSetHistory" : {
       "path" : ".cwf/lib/CWF/PhaseSetHistory.pm",
-      "sha256" : "7f6559cdb3c79b79b34e3a4e3fb3592e966aa4edb92d077ccb1277b3f221f017"
+      "sha256" : "0a413f20e6d1ebae87d1513bcfbecb144367b995a4e33edeb3b64911e4788be9"
     },
     "CWF::PlanningGuard" : {
       "path" : ".cwf/lib/CWF/PlanningGuard.pm",
@@ -271,7 +271,7 @@
     },
     "CWF::StatusAggregator::Core" : {
       "path" : ".cwf/lib/CWF/StatusAggregator/Core.pm",
-      "sha256" : "d6746df9e9ed35b7837ed1736c6f3952765376519ddf1b4bc88a5dd00850ac88"
+      "sha256" : "af57909a2b630fcb65d6ad898da768a28bc57ddccbfb1144873ec3ed4498c753"
     },
     "CWF::SubtaskGate" : {
       "path" : ".cwf/lib/CWF/SubtaskGate.pm",
@@ -279,7 +279,7 @@
     },
     "CWF::TaskContextInference" : {
       "path" : ".cwf/lib/CWF/TaskContextInference.pm",
-      "sha256" : "91e3bba9a64f067eb3b36e6429a71d98e195a4a09fdb4f7deba0cb8233fd1bce"
+      "sha256" : "07b9ba97cb60a45a5e4be34a6b3f733fc3442fa071f2965c3b92287d707f9a5f"
     },
     "CWF::TaskLayout" : {
       "path" : ".cwf/lib/CWF/TaskLayout.pm",
@@ -287,7 +287,7 @@
     },
     "CWF::TaskPath" : {
       "path" : ".cwf/lib/CWF/TaskPath.pm",
-      "sha256" : "eca27770f5974490b60acc1226faf5122547abe0ae3ca0f4c3a0da95bd8f897e"
+      "sha256" : "a718b85a29b47531b880adfcbe4470a5d64ed14d1f4ab3d9b84eb38abe100a36"
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
@@ -315,7 +315,7 @@
     },
     "CWF::Validate::Consistency" : {
       "path" : ".cwf/lib/CWF/Validate/Consistency.pm",
-      "sha256" : "2b231e5f340f75366b4bbe7cd1d7e26adbcef02029fd904e8d9e1604cf9a130b"
+      "sha256" : "efa29aae81db02af75bfbff5d91670ed6ef6f2098adec45c4109cb44da14a84e"
     },
     "CWF::Validate::Hooks" : {
       "path" : ".cwf/lib/CWF/Validate/Hooks.pm",
@@ -343,7 +343,7 @@
     },
     "CWF::Validate::Workflow" : {
       "path" : ".cwf/lib/CWF/Validate/Workflow.pm",
-      "sha256" : "d9caf863c681033d1e9aa0a92058714e5ba075756c6490601208b38d453a5c41"
+      "sha256" : "74f5b1d64a49228f721e5dca037771f2d00a12437e57425a09d118e2ddcc2b1a"
     },
     "CWF::VersionRouter" : {
       "path" : ".cwf/lib/CWF/VersionRouter.pm",
@@ -359,7 +359,7 @@
     },
     "CWF::WorkflowFiles" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles.pm",
-      "sha256" : "aa7486fd82567d6c59605785937343182705242936f2e7a601cb5752acec7c51"
+      "sha256" : "edc43dc2646b4a64646f796a619db74bab7b1855f2b96def8114486db25777cf"
     },
     "CWF::WorkflowFiles::V20" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles/V20.pm",
@@ -464,7 +464,7 @@
     "cwf-checkpoint-commit" : {
       "path" : ".cwf/scripts/command-helpers/cwf-checkpoint-commit",
       "permissions" : "0700",
-      "sha256" : "80af9ad3875073b977e6df8a9572aae6288b93b665847365e943d5d46f5b091f"
+      "sha256" : "fe07403878f4019d0caa05b2fb607e2b86084035b200d22fd63085fd4d7f58d9"
     },
     "cwf-mark-off-record-evidence" : {
       "path" : ".cwf/scripts/command-helpers/cwf-mark-off-record-evidence",
@@ -504,7 +504,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "022d52d938715b4b17d5d8fc6a96684d7aad3b52c7bfffcf6b9324efb345c110"
+      "sha256" : "63b523bab7d50cf64ec9ff6acc5a95badc760312b7a398f7c7674ff45ac5d7b3"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
@@ -539,7 +539,7 @@
     "record-phase-sets" : {
       "path" : ".cwf/scripts/migrations/record-phase-sets",
       "permissions" : "0500",
-      "sha256" : "e1b913e9ff7ab5a13722f80417d5454b97114027c2d2dd9f225d795bed4b0a80"
+      "sha256" : "d87bd411e86ec32947cedfce0462c962440a597f5f8dccaa3550fd1a420d0b55"
     },
     "rollback-migration.sh" : {
       "path" : ".cwf/scripts/rollback-migration.sh",
@@ -629,7 +629,7 @@
     "task-workflow.d/delete" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow.d/delete",
       "permissions" : "0500",
-      "sha256" : "1c8b01e56da64f93217948b7cffbfe0c35879b5c18dc7ea07200e460160c9515"
+      "sha256" : "56844efe3ee46cc451faa3e9c685a12c71fd47b8c757fc2ed69756c4a1d05b15"
     },
     "tool-check-seed" : {
       "path" : ".cwf/scripts/command-helpers/tool-check-seed",

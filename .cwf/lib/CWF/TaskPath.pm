@@ -22,7 +22,7 @@ use CWF::WorkflowFiles ();
 
 our @EXPORT_OK = qw(
     normalize validate find_base_dir resolve_task_root get_parent get_depth
-    list_task_dirs list_md_files list_files unreadable_detail
+    list_task_dirs list_md_files list_files unreadable is_unreadable trap_unreadable
     resolve_num resolve_branch resolve_path resolve
     resolve_any resolve_arg resolve_num_first reason_class parse_id_args enumerate_tasks
     skipped_subtree_text
@@ -149,41 +149,9 @@ sub diag_path {
     return $path;
 }
 
-# THE UNREADABLE-DIRECTORY CROAK PREFIX. Callers that trap enumeration failures
-# discriminate on it — they downgrade a match to a report and RETHROW anything
-# else, so that an unrelated fault is never relabelled a permissions problem.
-# Every croak in this module that means "a directory could not be read" must
-# carry it, and all do: _list_dir's, resolve_num's re-raise, and
-# walk_task_tree's start and entry-lstat croaks.
-#
-# It is a constant rather than a literal repeated at each site because the two
-# croaks drifted apart the first time they were written: resolve_num's said
-# "cannot resolve task N under X: directory unreadable", which does not contain
-# _list_dir's "cannot read" and so was RETHROWN by enumerate_tasks' trap — the
-# exact fatal enumeration that trap exists to prevent, reachable whenever a mode
-# changes between the listing and find_children' re-walk.
-#
-# Read by the traps outside this module, which discriminate on it.
-our $UNREADABLE_PREFIX = '[CWF] TaskPath: unreadable directory';
-
-# The detail of a prefixed croak, for a message of the caller's own (Task
-# 289.4): its first line without the prefix and without Carp's location, e.g.
-# "cannot read /x/ig: Permission denied". One parser, so no caller depends on
-# the croak's wording or on Carp's suffix in its own way.
-#
-# Args: $err - a trapped error carrying $UNREADABLE_PREFIX
-# Returns: the detail, rendered through diag_path
-sub unreadable_detail {
-    my ($err) = @_;
-    my ($line) = "$err" =~ /\A([^\n]*)/;
-    $line =~ s/\A\Q$UNREADABLE_PREFIX\E:\s*//;
-    $line =~ s/\A(.*) at .+ line \d+\.\z/$1/;      # greedy: the LAST " at "
-    return diag_path($line);
-}
-
 # A task root, resolved (find_base_dir): undef when absent or not a directory,
-# the real path otherwise, and a prefixed croak when it is there but cannot be
-# resolved (a dangling link, an unreadable ancestor).
+# the real path otherwise, and an unreadable error when it is there but cannot
+# be resolved (a dangling link, an unreadable ancestor).
 #
 # Public (Task 289.4) for a caller that is handed the root's path rather than
 # working from the current repository, as find_base_dir does: the validators and
@@ -192,11 +160,10 @@ sub resolve_task_root {
     my ($path) = @_;
     lstat $path or do {
         return undef if $!{ENOENT};
-        croak "$UNREADABLE_PREFIX: cannot read " . diag_path($path) . ": $!";
+        unreadable("cannot read $path: $!");
     };
     my $real = abs_path($path);
-    croak "$UNREADABLE_PREFIX: cannot resolve the task root " . diag_path($path)
-        unless defined $real && stat $real;
+    unreadable("cannot resolve the task root $path") unless defined $real && stat $real;
     return -d _ ? $real : undef;
 }
 
@@ -231,7 +198,7 @@ sub _list_dir {
             ${ $opt{absent} } = 1 if $opt{absent};
             return;
         }
-        croak "$UNREADABLE_PREFIX: cannot read " . diag_path($dir) . ": $!";
+        unreadable("cannot read $dir: $!");
     };
     my @entries = readdir($dh);
     closedir($dh);
@@ -264,7 +231,8 @@ sub _list_dir {
 #                          distinction is deliberate and callers may rely on it:
 #                          `defined` separates "no such directory" from "no
 #                          tasks in it", which is the whole point of this task.
-#          Croaks with $UNREADABLE_PREFIX when $dir cannot be listed or searched.
+#          Dies with a CWF::TaskPath::Unreadable when $dir cannot be listed or
+#          searched.
 #
 sub list_task_dirs {
     my ($dir) = @_;
@@ -340,8 +308,8 @@ sub _level_num {
 #          name, files the regular (non-symlink) files directly inside, links the
 #          names of the symlinks directly inside (never followed). A snapshot: no
 #          re-check is made for entries that vanish mid-walk.
-#          Empty list when $start is absent. Croaks with $UNREADABLE_PREFIX when
-#          $start is a symlink, unreadable or unsearchable.
+#          Empty list when $start is absent. Dies with a CWF::TaskPath::Unreadable
+#          when $start is a symlink, unreadable or unsearchable.
 #
 sub walk_task_tree {
     my ($start, %opt) = @_;
@@ -353,9 +321,9 @@ sub walk_task_tree {
     croak "walk_task_tree: unknown option(s): @unknown" if @unknown;
     lstat $start or do {
         return if $!{ENOENT};
-        croak "$UNREADABLE_PREFIX: cannot read " . diag_path($start) . ": $!";
+        unreadable("cannot read $start: $!");
     };
-    croak "$UNREADABLE_PREFIX: refusing symlinked start " . diag_path($start) if -l _;
+    unreadable("refusing symlinked start $start") if -l _;
     my $level = read_task_level($start) or return;
     check_task_level(_level_num($start), $level);
     return _descend($start, '', $level->{dirs}, \%opt);
@@ -363,14 +331,14 @@ sub walk_task_tree {
 
 # One directory level, classified by lstat: list with an admit-all selector (no
 # caller's filter may drop an entry before it is classified), then lstat each
-# entry once. ONE failure channel: anything that means "cannot read" is a
-# prefixed croak.
+# entry once. ONE failure channel: anything that means "cannot read" is an
+# unreadable error.
 #
 # Args: $dir - directory to read
 # Returns: { dir, files, dirs, links } — basenames, sorted; a symlink is in links
 #          whatever it points at, and is never followed. undef when $dir is
-#          absent. Croaks with $UNREADABLE_PREFIX when $dir cannot be listed or
-#          searched.
+#          absent. Dies with a CWF::TaskPath::Unreadable when $dir cannot be
+#          listed or searched.
 #
 sub read_task_level {
     my ($dir) = @_;
@@ -382,7 +350,7 @@ sub read_task_level {
         lstat $full or do {
             next if $!{ENOENT};               # vanished since the listing
             # Listable but not searchable: readdir worked, lstat did not.
-            croak "$UNREADABLE_PREFIX: cannot search " . diag_path($dir) . ": $!";
+            unreadable("cannot search $dir: $!");
         };
         my $name = substr($full, length($dir) + 1);
         if    (-l _) { push @links, $name }
@@ -401,14 +369,11 @@ sub _descend {
         my $child_rel = length $rel ? "$rel/$name" : $name;
 
         my $level;
-        my $ok = eval { $level = read_task_level($full); 1 };
-        unless ($ok) {
-            my $err = $@;
-            rethrow_if_broken($err);
-            die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
+        eval { $level = read_task_level($full); 1 } or do {
+            trap_unreadable($@);
             $opt->{on_unreadable}->($child_rel);
             next;
-        }
+        };
         next unless $level;                   # vanished since the listing
 
         my ($num) = parse_dirname($name);     # list context: empty list on no parse
@@ -470,9 +435,7 @@ sub delete_blockers {
         1;
     };
     unless ($ok) {
-        my $err = $@;
-        rethrow_if_broken($err);
-        die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
+        trap_unreadable($@);
         push @blockers, { kind => 'unreadable', path => $dir };
         return @blockers;
     }
@@ -484,8 +447,7 @@ sub delete_blockers {
             [ _list_dir($full, sub { substr($_[0], 0, 1) eq '.' }, dotfiles => 1) ];
         };
         unless ($dots) {
-            my $err = $@;
-            die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
+            trap_unreadable($@);
             push @blockers, { kind => 'unreadable', path => $full };
             next;
         }
@@ -573,6 +535,38 @@ sub is_broken_tree {
     return Scalar::Util::blessed($err) && $err->isa('CWF::TaskPath::BrokenTree') ? 1 : 0;
 }
 
+# A directory that could not be read (Task 290): dies with a
+# CWF::TaskPath::Unreadable, so a trap tells it from any other error by type —
+# never by text, which a filesystem name can carry. Uncaught, it prints as the
+# croak it replaced.
+#
+# Args: $detail - what could not be read
+#       $where  - the location suffix, '' for none. The default is croak's only
+#                 for a raise inside this module: a raise site elsewhere passes
+#                 its own Carp::shortmess(''), or ''. Never filesystem-derived.
+sub unreadable {
+    my ($detail, $where) = @_;
+    $where = Carp::shortmess('') unless defined $where;
+    die CWF::TaskPath::Unreadable->new($detail, $where);
+}
+
+# The one test of "is this an unreadable directory?", for a caller that must act
+# on it other than by trapping (the status view, the phase-set history check).
+sub is_unreadable {
+    my ($err) = @_;
+    return Scalar::Util::blessed($err) && $err->isa('CWF::TaskPath::Unreadable') ? 1 : 0;
+}
+
+# The common trap: rethrow anything else unchanged, so an unrelated fault is
+# never relabelled a permissions problem.
+#
+# Returns: the detail, e.g. "cannot read /x/ig: Permission denied"
+sub trap_unreadable {
+    my ($err) = @_;
+    die $err unless is_unreadable($err);
+    return $err->detail;
+}
+
 # A task directory found under a resolved root (find_base_dir follows a symlinked
 # root), re-expressed under $base as configured. A writer that refuses symlinks
 # on its path by walking it textually (CWF::DirWalk), or any reader that relates
@@ -632,6 +626,24 @@ sub reroot {
     }
 }
 
+{
+    package CWF::TaskPath::Unreadable;
+
+    use strict;
+    use warnings;
+    # The prefix text's one home.
+    use overload '""' => sub {
+        "[CWF] TaskPath: unreadable directory: $_[0]{detail}" . ($_[0]{where} || "\n")
+    }, fallback => 1;
+
+    # The detail is rendered here, so no way of building one can skip it.
+    sub new {
+        my ($class, $detail, $where) = @_;
+        return bless { detail => CWF::TaskPath::diag_path($detail), where => $where }, $class;
+    }
+    sub detail { return $_[0]->{detail} }
+}
+
 # Resolve task by number to actual directory and metadata (FR1.1)
 # Core resolution function - all other resolve_* functions delegate to this
 #
@@ -671,23 +683,17 @@ sub resolve_num {
             } list_task_dirs($current_dir);
             1;
         } or do {
-            my $err = $@;
-            # RETHROW ANYTHING THIS TRAP DOES NOT RECOGNISE. The eval covers
-            # parse_dirname and basename as well as the enumeration, so
-            # relabelling every exception "directory unreadable" would report an
-            # unrelated fault as a permissions problem and send the operator to
-            # chmod a directory that is fine. A broken tree is passed on first:
-            # its banner carries filesystem names, which may hold the prefix.
-            rethrow_if_broken($err);
-            die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
+            # The eval covers parse_dirname and basename as well as the
+            # enumeration: anything but an unreadable error is rethrown.
+            trap_unreadable($@);
 
             # Re-raise naming the LEVEL, not the directory. Past the first
             # iteration $current_dir is a readdir-derived basename joined onto
-            # $base_dir, so echoing it would put filesystem-supplied bytes into
-            # the message; $ancestor_num is normalize()d and validate()d
-            # digits-and-dots and identifies the failing level exactly.
-            croak "$UNREADABLE_PREFIX: cannot resolve task $ancestor_num under "
-                . diag_path($base_dir) . ": directory unreadable";
+            # $base_dir, so echoing it (or the trapped detail) would put
+            # filesystem-supplied bytes into the message; $ancestor_num is
+            # normalize()d and validate()d digits-and-dots and identifies the
+            # failing level exactly.
+            unreadable("cannot resolve task $ancestor_num under $base_dir: directory unreadable");
         };
         return undef unless @matches;
         $current_dir = $matches[0];
@@ -717,11 +723,7 @@ sub _task_record {
     my %rec = (full_path => $full, num => $num, type => $type, slug => $slug);
     return \%rec if $opt{brief};
     my $format;
-    eval { $format = detect_format($full); 1 } or do {
-        my $err = $@;
-        rethrow_if_broken($err);
-        die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
-    };
+    eval { $format = detect_format($full); 1 } or trap_unreadable($@);
     return { %rec, format => $format, parent_num => get_parent($num), depth => get_depth($num) };
 }
 
@@ -1365,8 +1367,8 @@ sub find_ancestors {
 # e.g., "3" -> ({ num => "3.1", ... }, { num => "3.1.1", ... }, { num => "3.2", ... })
 #
 # One walk from the task's directory (D7 of Task 289), not a re-resolution per
-# level. A subtree that cannot be read croaks with $UNREADABLE_PREFIX, as the
-# per-level listing it replaced did: a caller that can carry on traps it.
+# level. A subtree that cannot be read dies with a CWF::TaskPath::Unreadable, as
+# the per-level listing it replaced did: a caller that can carry on traps it.
 #
 # Args: $num - task number, $base_dir - optional base directory
 # Returns: list of hashrefs (depth-first pre-order, each level by number)
@@ -1376,7 +1378,7 @@ sub find_descendants {
     my $task = resolve_num($num, $base_dir) or return ();
     my $start = $task->{full_path};
     return map { _task_record($_) } _task_walk($start, sub {
-        croak "$UNREADABLE_PREFIX: cannot read " . diag_path("$start/$_[0]");
+        unreadable("cannot read $start/$_[0]");
     });
 }
 

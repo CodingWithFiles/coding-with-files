@@ -249,7 +249,7 @@ subtest 'Task 289.5 TC-1a: an unreadable task root, from a checkout path with a 
 
 subtest 'Task 289.5 TC-1c/1d: each handler passes on what is not its own' => sub {
     require CWF::TaskPath;
-    my $prefix = $CWF::TaskPath::UNREADABLE_PREFIX;   # the live wording, so TC-1d cannot go stale
+    my $prefix = '[CWF] TaskPath: unreadable directory';
     plan skip_all => 'git unavailable' unless fixture();
     for my $at (qw(main::resolve_arg main::find_children)) {
         my ($repo, $dir) = fixture() or BAIL_OUT('fixture failed mid-file');

@@ -859,8 +859,7 @@ sub resolve_task_title_from_dir {
     # stops in resolve_num as it does at every entry point.
     my $hit = eval { CWF::TaskPath::resolve_num($task_num, $base) };
     if (my $err = $@) {
-        CWF::TaskPath::rethrow_if_broken($err);
-        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
+        CWF::TaskPath::trap_unreadable($err);
         die "[CWF] ERROR: backlog-manager: cannot bootstrap CHANGELOG entry for Task "
           . "$task_num: cannot read the task tree " . CWF::TaskPath::diag_path("$base/") . "\n";
     }
