@@ -14,7 +14,9 @@
 # Exit codes:
 #   0 — deleted successfully
 #   1 — refusal (specific reason on STDERR)
-#   2 — partial-state cleanup; re-run to complete
+#   2 — partial-state cleanup; re-run to complete, except when the task
+#       directory changed before its removal (the message says what to do)
+#   65 — the task tree is broken (CWF::TaskPath::broken_tree)
 #
 
 use strict;
@@ -31,6 +33,7 @@ use CWF::ArtefactHelpers ();
 use CWF::TaskPath qw(
     resolve_arg resolve_num find_base_dir find_siblings find_children
     format_dirname parse_dirname format_branch branch_exists version_compare
+    diag_path
 );
 use CWF::TaskStack ();
 use CWF::Versioning ();
@@ -87,7 +90,17 @@ usage() unless defined $positional || defined $num_cand || defined $path_cand;
 my $base_dir = find_base_dir()
     or die_err("cannot locate implementation-guide/ from current directory");
 
-my ($task, $rerr) = resolve_arg($num_cand, $path_cand, $positional, $base_dir);
+# Resolving reads the task directory (its format), so an unreadable one croaks
+# here: that is a refusal like any other, not an errno-coded crash. Only an
+# error that STARTS with the prefix is one: a name inside another error can
+# carry the prefix text.
+my ($task, $rerr);
+eval { ($task, $rerr) = resolve_arg($num_cand, $path_cand, $positional, $base_dir); 1 } or do {
+    my $err = $@;
+    CWF::TaskPath::rethrow_if_broken($err);
+    die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) == 0;
+    die_err(CWF::TaskPath::unreadable_detail($err) . " — refusing to delete");
+};
 finish_removed_task() unless $task;
 die_err($rerr) unless $task;
 
@@ -118,22 +131,65 @@ my $dirname            = format_dirname($task->{num}, $task->{type}, $task->{slu
 my $task_branch        = format_branch ($task->{num}, $task->{type}, $task->{slug});
 my $checkpoints_branch = "$task_branch-checkpoints";
 
-# ---------------------------------------------------------------------------
-# Check 3: realpath containment (symlink-escape guard)
-# ---------------------------------------------------------------------------
+# Realpath containment (symlink-escape guard), run inside _verify_target.
 sub check_realpath_contained {
     my ($path, $base) = @_;
     my $rp = abs_path($path);
     my $rb = abs_path($base);
-    return (0, "task directory resolves outside implementation-guide: " . ($rp // '<undef>'))
+    return (0, "task directory resolves outside implementation-guide: " . diag_path($rp))
         unless defined $rp && defined $rb;
-    return (0, "task directory resolves outside implementation-guide: $rp")
+    return (0, "task directory resolves outside implementation-guide: " . diag_path($rp))
         unless $rp eq $rb || index($rp, "$rb/") == 0;
     return (1, undef);
 }
-{
-    my ($ok, $err) = check_realpath_contained($full_path, $base_dir);
-    die_err($err) unless $ok;
+
+# Check the target is a plain directory holding nothing but this task's own
+# files, and that it is still the same directory at the end of the check
+# (Task 289.2, S6). Run before anything changes and again just before
+# remove_tree.
+#
+# Identity is compared LAST, after the walk, so a swap made during the walk is
+# caught; the window left is the one between this return and remove_tree, which
+# File::Path covers by unlinking links rather than following them (its default,
+# with a dev/ino check around each directory it enters).
+#
+# Args: $path - the task directory; $want - OPTIONAL dev:ino it must still have
+# Returns: ('absent') when the target does not exist, else ($dev_ino, @problems),
+#          problems shaped as delete_blockers' { kind, path } (plus kinds
+#          target and swapped, with a why)
+#
+sub _verify_target {
+    my ($path, $want) = @_;
+    my @st = lstat $path;
+    unless (@st) {
+        return ('absent') if $!{ENOENT};
+        return (undef, { kind => 'target', path => $path, why => "cannot lstat it: $!" });
+    }
+    my $id = "$st[0]:$st[1]";
+    return ($id, { kind => 'target', path => $path, why => 'is a symlink' }) if -l _;
+    return ($id, { kind => 'target', path => $path, why => 'is not a directory' }) unless -d _;
+
+    # Fully qualified, not imported: the test seam replaces the module function.
+    my @problems = CWF::TaskPath::delete_blockers($path);
+
+    my @now = lstat $path;
+    push @problems, { kind => 'swapped', path => $path, why => 'was replaced during the check' }
+        unless @now && !-l _ && -d _ && "$now[0]:$now[1]" eq $id
+               && (!defined $want || $want eq $id);
+    my ($ok, $err) = check_realpath_contained($path, $base_dir);
+    push @problems, { kind => 'swapped', path => $path, why => $err } unless $ok;
+    return ($id, @problems);
+}
+
+# One line per problem, every path rendered.
+sub render_problems {
+    my %label = (link => 'symlink', task => 'nested task', unreadable => 'unreadable directory',
+                 hidden => 'dot-named entry');
+    return join '', map {
+        my $p = $_;
+        "\n  - " . ($label{ $p->{kind} } ? "$label{ $p->{kind} }: " . diag_path($p->{path})
+                                        : diag_path($p->{path}) . " $p->{why}")
+    } @_;
 }
 
 # ---------------------------------------------------------------------------
@@ -157,11 +213,32 @@ sub check_realpath_contained {
 # Check 5: leaf (FR4)
 # ---------------------------------------------------------------------------
 {
-    my @kids = find_children($num, $base_dir);
+    # An unreadable target is not this check's to report: Call 1 below names it.
+    my @kids;
+    eval { @kids = find_children($num, $base_dir); 1 } or do {
+        my $err = $@;
+        CWF::TaskPath::rethrow_if_broken($err);
+        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) == 0;
+    };
     if (@kids) {
         my $list = join(', ', map { $_->{num} } @kids);
         die_err("task $num has surviving subtasks: $list");
     }
+}
+
+# ---------------------------------------------------------------------------
+# Call 1 of _verify_target (Task 289.2): the directory holds nothing that is not
+# plainly this task's, before anything is changed.
+# ---------------------------------------------------------------------------
+my $target_id;
+{
+    my @v = _verify_target($full_path);
+    die_err("task directory " . diag_path($full_path) . " is missing — refusing to delete")
+        if @v == 1 && $v[0] eq 'absent';
+    die_err("cannot delete task $num: its directory holds what delete will not remove:"
+          . render_problems(@v[1 .. $#v]) . "\nNothing was changed.")
+        if @v != 1;
+    $target_id = $v[0];
 }
 
 # ---------------------------------------------------------------------------
@@ -412,6 +489,7 @@ eval { CWF::TaskStack::delete_check($dirname, $num); 1 }
 # ---------------------------------------------------------------------------
 
 my @removed;
+my $detached = 0;
 
 # A: switch off task branch (detached HEAD on baseline). CWF_STACK_OP keeps the
 # post-checkout part from moving the stack: the pop is delete's, at step F.
@@ -427,6 +505,7 @@ my @removed;
         if ($rc != 0) {
             die_partial("failed to detach HEAD from $task_branch; rerun to complete cleanup");
         }
+        $detached = 1;
     }
 }
 
@@ -457,23 +536,53 @@ if ($task_branch_still_present) {
     push @removed, "task branch";
 }
 
-# E: remove task directory (re-verify realpath, safe => 1)
-if (-d $full_path) {
-    my ($ok, $err) = check_realpath_contained($full_path, $base_dir);
-    die_partial($err) unless $ok;
+# The step-E refusal. The branches are gone, so this is partial, but a rerun is
+# the wrong advice: whatever appeared in the directory needs a person's look.
+sub kept_message {
+    my ($why) = @_;
+    my $done = (@removed ? join(', ', @removed) . ' removed' : 'branches already gone')
+             . ($detached ? ' and HEAD detached' : '');
+    return "task $num: $done, but the task directory "
+         . diag_path($full_path) . " and its task-stack entry were kept: $why. "
+         . "Inspect what appeared in it and remove it yourself; once it is gone, "
+         . "`task-workflow delete $num` pops the task stack.";
+}
 
-    my $remove_err;
-    remove_tree($full_path, { safe => 1, error => \$remove_err });
-    if ($remove_err && @$remove_err) {
+# E: remove the task directory, only on a clean re-check (Call 2). Removal is
+# the one explicit branch; every other outcome, an error from the check
+# included, keeps the directory.
+{
+    my @v;
+    my $ok  = eval { local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+                     @v = _verify_target($full_path, $target_id); 1 };
+    my $err = $@;
+    if ($ok && @v == 1 && defined $v[0] && $v[0] eq 'absent') {
+        # Vanished since Call 1: nothing to remove; the pop below still runs.
+    } elsif ($ok && @v == 1 && defined $v[0]) {
+        # Not safe => 1: that mode SKIPS an entry it cannot write, silently, and
+        # the directory survives with no error reported. File::Path never follows
+        # a link either way. Absence is then checked, not inferred from no error.
+        my $remove_err;
+        remove_tree($full_path, { error => \$remove_err });
         my @msgs;
-        for my $e (@$remove_err) {
-            for my $f (keys %$e) {
-                push @msgs, "$f: $e->{$f}";
-            }
+        for my $e (@{ $remove_err // [] }) {
+            push @msgs, map { diag_path($_) . ": $e->{$_}" } keys %$e;
         }
-        die_partial("failed to remove task directory: " . join('; ', @msgs) . "; rerun to complete cleanup");
+        push @msgs, 'it is still there' if !@msgs && (lstat($full_path) || !$!{ENOENT});
+        if (@msgs) {
+            # What remains is only what this task held: a rerun completes it.
+            die_partial("task $num: the task directory " . diag_path($full_path)
+                      . " could not be fully removed (" . join('; ', @msgs)
+                      . "); rerun to complete cleanup");
+        }
+        push @removed, "directory";
+    } else {
+        # A broken tree's entries are in its banner; show it whole.
+        print STDERR "$err" if !$ok && CWF::TaskPath::is_broken_tree($err);
+        my $why = $ok ? 'it changed after the first check:' . render_problems(@v[1 .. $#v])
+                      : 'its re-check failed: ' . diag_path(("$err" =~ /\A([^\n]*)/)[0]);
+        die_partial(kept_message($why));
     }
-    push @removed, "directory";
 }
 
 # F: pop the stack, last, so an interrupted delete still names its task on top;

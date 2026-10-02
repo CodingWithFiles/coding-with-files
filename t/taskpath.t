@@ -17,6 +17,9 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_task_dir create_git_repo whitespace_class_bases
                          mode_guard permissions_enforced write_file);
 use File::Basename ();
+use Cwd ();
+use POSIX ();
+use Scalar::Util ();
 
 BEGIN {
     use_ok('CWF::TaskPath', qw(
@@ -25,7 +28,7 @@ BEGIN {
         find_base_dir resolve_num task_exists branch_exists
         find_parent find_children find_descendants find_ancestors
         resolve_any resolve_arg reason_class enumerate_tasks next_task_num
-        resolve_num_first parse_id_args
+        resolve_num_first parse_id_args skipped_subtree_text resolve_task_root
     ))
 }
 
@@ -70,6 +73,27 @@ subtest 'validate() - anchoring rejects trailing newline and Unicode digits (TC-
     ok(!validate("123\n"),        'trailing newline rejected (\\A…\\z, not ^…$)');
     ok(!validate("\x{0661}\x{0662}"), 'Arabic-Indic digits rejected (/aa ASCII-only)');
     ok(validate('1.2'),           '1.2 still valid (regression)');
+};
+
+subtest 'Task 289.5 TC-7: the task-number grammar declares ASCII-only matching' => sub {
+    plan tests => 1;
+    require re;
+    my (undef, $flags) = re::regexp_pattern($CWF::TaskPath::TASK_NUM_RE);
+    like($flags, qr/aa/, '$TASK_NUM_RE is compiled with /aa');
+};
+
+subtest 'Task 289.2 TC-2.1: one strict name rule (FR2)' => sub {
+    ok(!validate($_), "validate refuses '$_'") for qw(01 5.01 0 5.0);
+    ok(validate($_), "validate accepts '$_'") for qw(1 10.2);
+    is(scalar(() = parse_dirname($_)), 0, "parse_dirname refuses '$_'")
+        for qw(5.1-Feature-x 01-feature-x 5.01-feature-x 5.1-feature_2-x);
+    is_deeply([ parse_dirname('5.1-feature-x') ], [ '5.1', 'feature', 'x' ], 'a valid name parses');
+    is(scalar(() = parse_branch('feature/01-x')), 0, "parse_branch refuses 'feature/01-x'");
+    is(scalar(() = parse_branch("feature/1-x\n")), 0, 'parse_branch refuses a trailing newline');
+    is(CWF::TaskPath::task_type_of('5.1-Feature-x'), undef, 'task_type_of agrees with parse_dirname');
+    is(CWF::TaskPath::task_type_of('ig/5.1-chore-x'), 'chore', 'task_type_of reads a path');
+    ok(CWF::TaskPath::is_task_shaped($_), "'$_' is task-shaped") for qw(01-feature-x 5.1-Feature-x);
+    ok(!CWF::TaskPath::is_task_shaped($_), "'$_' is not task-shaped") for qw(plan-reviews x-1-y);
 };
 
 subtest 'get_parent() - returns parent number' => sub {
@@ -191,7 +215,7 @@ SKIP: {
     # Create implementation-guide with a couple of task dirs
     make_path("$repo/implementation-guide");
     create_task_dir("$repo/implementation-guide", 'feature');  # 1-feature-test-task
-    make_path("$repo/implementation-guide/1.1-feature-child-task");
+    make_path("$repo/implementation-guide/1-feature-test-task/1.1-feature-child-task");
 
     subtest 'find_base_dir() - finds implementation-guide from within task dir' => sub {
         plan tests => 1;
@@ -432,6 +456,14 @@ subtest 'resolve_any() - ambiguous duplicate slug (TC-6)' => sub {
     like($err, qr/\b4\b/, 'names candidate 4');
 };
 
+subtest 'Task 289.2 TC-2.2: a leading-zero number names no task' => sub {
+    my $ig = make_fixture_base();
+    is(resolve_num('01', $ig), undef, "resolve_num('01') is undef");
+    is(resolve_num('1.01', $ig), undef, "resolve_num('1.01') is undef");
+    is(next_task_num('01', $ig), undef, 'next_task_num refuses a leading-zero parent');
+    ok(resolve_num('1.1', $ig), 'the canonical number still resolves');
+};
+
 subtest 'resolve_any() - non-existent task (TC-7)' => sub {
     plan tests => 2;
     my $ig = make_fixture_base();
@@ -467,14 +499,16 @@ subtest 'resolve_any() - zero enumeration is distinct from no-match (TC-9)' => s
     like($err, qr/cannot enumerate/, 'distinct not-in-repo reason');
 };
 
-subtest 'resolve_any() - same-num collision surfaces as ambiguity (TC-10)' => sub {
+subtest 'resolve_any() - a same-num collision is a broken tree (TC-10, Task 289.2)' => sub {
     plan tests => 2;
     my $ig = tempdir(CLEANUP => 1);
     make_path("$ig/3-feature-aaa");
-    make_path("$ig/3-bugfix-bbb");              # pathological: two dirs share num 3
-    my ($t, $err) = resolve_any('3', $ig);
-    is($t, undef, 'same-num collision does not first-match');
-    like($err, qr/ambiguous/, 'collision -> ambiguous, not arbitrary pick');
+    make_path("$ig/3-bugfix-bbb");              # two dirs share num 3
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    for my $in (qw(3 aaa)) {
+        eval { resolve_any($in, $ig) };
+        isa_ok($@, 'CWF::TaskPath::BrokenTree', "resolving '$in'");
+    }
 };
 
 subtest 'resolve_any() - basename reduction precedes the screen (TC-11)' => sub {
@@ -529,18 +563,17 @@ subtest 'resolve_any() - an ancestor element whose slug is "0" is still checked'
     like($e, qr/\Ano task matches identifier/, 'with the no-match reason');
 };
 
-subtest 'resolve_num_first() - sources agree by directory, not by task-num' => sub {
+subtest 'resolve_num_first() - sources agree by directory' => sub {
     plan tests => 3;
     my $ig = tempdir(CLEANUP => 1);
-    make_path("$ig/4-feature-alpha", "$ig/4-bugfix-beta");
-    # A bare num takes the first directory by name: 4-bugfix-beta.
+    make_path("$ig/4-feature-alpha", "$ig/5-bugfix-beta");
     my ($two) = resolve_num_first('4', undef, '4', $ig);
-    is($two && File::Basename::basename($two->{full_path}), '4-bugfix-beta',
-       'two bare nums agree on the first directory');
-    my (undef, $e) = resolve_num_first('4', '4-feature-alpha', undef, $ig);
-    like($e, qr/\Aconflicting .*share task-num 4/, 'a num and a path to different same-num directories conflict');
-    my ($same) = resolve_num_first(undef, '4-bugfix-beta', '4', $ig);
-    is($same && File::Basename::basename($same->{full_path}), '4-bugfix-beta', 'a path and a num to the same directory agree');
+    is($two && File::Basename::basename($two->{full_path}), '4-feature-alpha',
+       'two bare nums agree');
+    my (undef, $e) = resolve_num_first('4', '5-bugfix-beta', undef, $ig);
+    like($e, qr/\Aconflicting .*resolved to 4 and 5/, 'a num and a path to different directories conflict');
+    my ($same) = resolve_num_first(undef, '4-feature-alpha', '4', $ig);
+    is($same && File::Basename::basename($same->{full_path}), '4-feature-alpha', 'a path and a num to the same directory agree');
 };
 
 subtest 'parse_id_args()' => sub {
@@ -560,11 +593,11 @@ subtest 'parse_id_args()' => sub {
     unlike($e, qr/jsno/, 'without echoing the value');
 };
 
-subtest 'resolve_any() - a duplicate task-num keeps the matched directory (Task 282 TC-9)' => sub {
+subtest 'resolve_any() - the record is the matched directory\'s (Task 282 TC-9)' => sub {
     plan tests => 6;
     my $ig = tempdir(CLEANUP => 1);
-    make_path("$ig/4-feature-alpha", "$ig/4-bugfix-beta");
-    for my $case (['alpha', '4-feature-alpha', 'feature'], ['4-bugfix-beta', '4-bugfix-beta', 'bugfix']) {
+    make_path("$ig/4-feature-alpha", "$ig/5-bugfix-beta");
+    for my $case (['alpha', '4-feature-alpha', 'feature'], ['5-bugfix-beta', '5-bugfix-beta', 'bugfix']) {
         my ($in, $dir, $type) = @$case;
         my ($t, $e) = resolve_any($in, $ig);
         is($t ? File::Basename::basename($t->{full_path}) : $e, $dir, "$in: full_path");
@@ -777,24 +810,29 @@ subtest 'TC-7: dot-entries, plain files and symlinked task directories' => sub {
         unless eval { symlink($target, "$ig/3-feature-linked") };
     plan tests => 4;
 
+    # A symlink named like a task is a broken tree since Task 289.2.
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { list_task_dirs($ig) };
+    isa_ok($@, 'CWF::TaskPath::BrokenTree', 'a symlink to a task-named directory');
+    unlink "$ig/3-feature-linked" or die "unlink: $!";
+
     my %got = map { File::Basename::basename($_) => 1 } list_task_dirs($ig);
     ok($got{'1-feature-real'},    'an ordinary task directory is enumerated');
     ok(!$got{'.9999-hidden-x'},   'a dot-entry is not, exactly as the old pattern excluded it');
     ok(!$got{'12-feature-foo'},   'a plain FILE with a task-shaped name is not (D2 narrowing)');
-    ok($got{'3-feature-linked'},  'a symlink to a directory IS (D6 parity; -d follows links)');
 };
 
 subtest 'TC-9(c): the fail-closed predicate is the one it replaced' => sub {
     plan tests => 2;
 
-    # Directories that PARSE as tasks but are skipped as out-of-level. The
-    # $saw_subdir this replaced was set by any -d entry, parsed or not; a
-    # narrower "saw an UNPARSED entry" predicate would clear here and turn the
-    # refusal into an allocation of 1.
+    # Directories that are not tasks. A narrower "saw an UNPARSED task-shaped
+    # entry" predicate would clear here and turn the refusal into an allocation
+    # of 1. (Out-of-level task names, this case's old fixture, are a broken
+    # tree since Task 289.2.)
     my $ig = tempdir(CLEANUP => 1);
-    make_path("$ig/1.1-feature-orphan", "$ig/2.3-bugfix-orphan");
+    make_path("$ig/notes", "$ig/archive");
     is(next_task_num(undef, $ig), undef,
-       'only out-of-level task dirs -> undef, not an allocation of 1');
+       'only non-task dirs -> undef, not an allocation of 1');
 
     my $empty = tempdir(CLEANUP => 1);
     is(next_task_num(undef, $empty), 1, 'a genuinely empty base still allocates 1');
@@ -833,8 +871,27 @@ subtest 'TC-15: a descendant failure is reported and the scan continues' => sub 
     }
     is($@, '', 'one unreadable task directory does not kill the whole enumeration');
     ok((grep { $_->{num} eq '2' } @tasks), 'the readable tasks are still returned');
-    ok((grep { /skipping subtasks of task 1\b/ } @warns),
+    ok((grep { /skipping 1-feature-alpha and its subtasks/ } @warns),
        'and the omission is reported to stderr, not folded into the returned list');
+};
+
+subtest 'TC-15b: the skipped-subtree wording is one sentence, shared (Task 289.3)' => sub {
+    is(skipped_subtree_text('x'), "skipping x and its subtasks \x{2014} it could not be read",
+       'skipped_subtree_text returns the sentence');
+
+    my $ig = Cwd::abs_path(plant_fixture(tempdir(CLEANUP => 1)));
+    plan skip_all => 'chmod 0000 is not enforced here'
+        unless permissions_enforced("$ig/1-feature-alpha");
+    my $guard = mode_guard("$ig/1-feature-alpha");
+    chmod 0000, "$ig/1-feature-alpha" or die "chmod: $!";
+    my @warns;
+    {
+        local $SIG{__WARN__} = sub { push @warns, $_[0] };
+        enumerate_tasks($ig);
+    }
+    is_deeply(\@warns, ["[CWF] TaskPath: skipping 1-feature-alpha and its subtasks \x{2014} "
+                      . "it could not be read under $ig\n"],
+              "enumeration's stderr line is unchanged, byte for byte");
 };
 
 subtest 'TC-16: a control byte in a directory name never reaches a diagnostic raw' => sub {
@@ -846,9 +903,9 @@ subtest 'TC-16: a control byte in a directory name never reaches a diagnostic ra
         unless permissions_enforced("$ig/$nasty");
     plan tests => 3;
 
-    # Driven through the PUBLIC route, not by calling _diag_path directly.
+    # Driven through the croak that uses it, not by calling diag_path directly.
     # Testing the sanitiser proves the substitution works; it does not prove any
-    # diagnostic goes through it, and deleting the _diag_path call from this
+    # diagnostic goes through it, and deleting the diag_path call from this
     # croak would leave a direct test green.
     my $guard = mode_guard("$ig/$nasty");
     chmod 0000, "$ig/$nasty" or die "chmod: $!";
@@ -914,10 +971,11 @@ subtest 'TC-W2: symlinks never appear' => sub {
     make_path("$ig/1-feature-a/1.1-chore-real", "$out/9-feature-outside");
     _touch("$ig/1-feature-a/a-task-plan.md");
     _touch("$out/9-feature-outside/a-task-plan.md");
+    # Not named like tasks: a task-named link is a broken tree (Task 289.2).
     plan skip_all => 'symlink unsupported on this platform'
-        unless eval { symlink("$ig/1-feature-a/1.1-chore-real", "$ig/1-feature-a/1.2-chore-link") };
+        unless eval { symlink("$ig/1-feature-a/1.1-chore-real", "$ig/1-feature-a/2-link") };
     symlink("$ig/1-feature-a/a-task-plan.md", "$ig/1-feature-a/b-requirements-plan.md") or die "symlink: $!";
-    symlink("$out/9-feature-outside", "$ig/2-feature-escape") or die "symlink: $!";
+    symlink("$out/9-feature-outside", "$ig/2-escape") or die "symlink: $!";
     plan tests => 3;
 
     my ($nodes) = _walk($ig);
@@ -1024,6 +1082,273 @@ subtest 'TC-W8: callback errors propagate, never relabelled' => sub {
                                          on_unreadable => sub { $called++ }) };
     is($@, "boom\n", 'the select error propagates unchanged');
     is($called, 0, 'on_unreadable is never called');
+};
+
+#==============================================================================
+# Task 289.2 — the task-tree invariant (TC numbers: 289.2's e-testing-plan.md)
+#==============================================================================
+
+# Build a fixture tree: each spec entry is a directory path, or [link => target].
+sub broken_fixture {
+    my (@spec) = @_;
+    my $ig = tempdir(CLEANUP => 1);
+    for my $s (@spec) {
+        if (ref $s) { symlink $s->[1], "$ig/$s->[0]" or die "symlink $s->[0]: $!" }
+        else        { make_path("$ig/$s") }
+    }
+    return $ig;
+}
+
+# The breaches check_task_level reports for one level, as "rule entry" strings.
+sub level_breaches {
+    my ($parent, $dir) = @_;
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    my $ok = eval { CWF::TaskPath::check_task_level($parent, CWF::TaskPath::read_task_level($dir)); 1 };
+    my $err = $@;
+    return () if $ok;
+    die $err unless Scalar::Util::blessed($err) && $err->isa('CWF::TaskPath::BrokenTree');
+    return map { "$_->{rule} $_->{entry}" } $err->breaches;
+}
+
+subtest 'Task 289.2 TC-3.1/3.2: check_task_level names each breach by rule' => sub {
+    my @cases = (
+        [ 'misnumbered',  '5', [ '5-feature-p/6.1-feature-y' ],          [ 'misnumbered 6.1-feature-y' ] ],
+        [ 'skip-level',   '5', [ '5-feature-p/5.1.1-feature-y' ],        [ 'misnumbered 5.1.1-feature-y' ] ],
+        [ 'dotted-top',   '',  [ '5.1-feature-y' ],                      [ 'misnumbered 5.1-feature-y' ] ],
+        [ 'dup-siblings', '5', [ '5-feature-p/5.1-bugfix-a', '5-feature-p/5.1-feature-b' ],
+                               [ 'duplicate 5.1-bugfix-a', 'duplicate 5.1-feature-b' ] ],
+        [ 'dup-top',      '',  [ '7-bugfix-a', '7-feature-b' ],          [ 'duplicate 7-bugfix-a', 'duplicate 7-feature-b' ] ],
+        [ 'word-type',    '5', [ '5-feature-p/5.1-Feature-x' ],          [ 'bad-name 5.1-Feature-x' ] ],
+        [ 'zero-top',     '',  [ '01-feature-x' ],                       [ 'bad-name 01-feature-x' ] ],
+        [ 'zero-nested',  '5', [ '5-feature-p/5.01-feature-x' ],         [ 'bad-name 5.01-feature-x' ] ],
+        [ 'link-child',   '5', [ '9-feature-done', '5-feature-p', [ '5-feature-p/5.1-feature-x' => '../9-feature-done' ] ],
+                               [ 'task-shaped-link 5.1-feature-x' ] ],
+        [ 'self-loop',    '5', [ '5-feature-p', [ '5-feature-p/5.1-feature-x' => '.' ] ],
+                               [ 'task-shaped-link 5.1-feature-x' ] ],
+        [ 'valid (guard)', '5', [ '5-feature-p/5.1-bugfix-a', '5-feature-p/5.2-chore-b', '5-feature-p/plan-reviews/x' ], [] ],
+    );
+    for my $c (@cases) {
+        my ($name, $parent, $spec, $want) = @$c;
+        my $ig  = broken_fixture(@$spec);
+        my $dir = length $parent ? "$ig/5-feature-p" : $ig;
+        is_deeply([ level_breaches($parent, $dir) ], $want, $name);
+    }
+    my $ig = broken_fixture('5-feature-p/5.1-bugfix-a');
+    is_deeply([ level_breaches('', $ig) ], [], 'valid root (guard)');
+    my $other = broken_fixture('elsewhere/5-feature-p/5.1-bugfix-a');
+    is_deeply([ level_breaches('', "$other/elsewhere") ], [], 'nondefault-base (guard)');
+};
+
+subtest 'Task 289.2 TC-3.3: untrapped, exit 65 and the banner; trapped, the object' => sub {
+    my $errfile = File::Temp->new;
+    my $pid = fork // die "fork: $!";
+    if ($pid == 0) {
+        open STDERR, '>', $errfile->filename or POSIX::_exit(120);
+        CWF::TaskPath::broken_tree([ { rule => 'duplicate', entry => '5.1-bugfix-a', level => '/ig/5-feature-p' } ]);
+        POSIX::_exit(121);
+    }
+    waitpid $pid, 0;
+    is($? >> 8, 65, 'exits 65');
+    open my $fh, '<', $errfile->filename or die;
+    my $banner = do { local $/; <$fh> };
+    like($banner, qr/\A\[CWF\] BROKEN TASK TREE\n=+\n/, 'the banner starts the output');
+    like($banner, qr{duplicate: /ig/5-feature-p/5\.1-bugfix-a}, 'names rule and entry');
+    like($banner, qr/git mv/, 'gives the fix');
+    like($banner, qr/update-phase-baseline/, 'including the phase baseline');
+
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { CWF::TaskPath::broken_tree([ { rule => 'bad-name', entry => '01-x-y', level => '/ig' } ]) };
+    isa_ok($@, 'CWF::TaskPath::BrokenTree', 'trapped, it dies with the object');
+};
+
+subtest 'Task 289.2 TC-3.4: rethrow_if_broken goes by type, not text' => sub {
+    my $obj = CWF::TaskPath::BrokenTree->new([ { rule => 'bad-name', entry => 'x', level => '/ig' } ]);
+    eval { CWF::TaskPath::rethrow_if_broken($obj) };
+    is($@, $obj, 'the object is rethrown unchanged');
+    my $text = "$obj";
+    my $ok = eval { CWF::TaskPath::rethrow_if_broken($text); 1 };
+    ok($ok, 'a string holding the banner text is not');
+};
+
+subtest 'Task 289.2 TC-3.5: an ESC in a breach entry is rendered' => sub {
+    my $obj = CWF::TaskPath::BrokenTree->new([ { rule => 'bad-name', entry => "5.1-feature-a\e[2J", level => '/ig' } ]);
+    my $banner = "$obj";
+    unlike($banner, qr/\e/, 'no ESC byte');
+    like($banner, qr/5\.1-feature-a\?\[2J/, 'the name is shown, rendered');
+};
+
+subtest 'Task 289.2 TC-3.6 (guard): this repository\'s task tree passes the check' => sub {
+    my $ig = "$FindBin::Bin/../implementation-guide";
+    plan skip_all => 'no implementation-guide here' unless -d $ig;
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    my @unreadable;
+    my $ok = eval {
+        CWF::TaskPath::check_task_level('', CWF::TaskPath::read_task_level($ig));
+        for my $n (CWF::TaskPath::walk_task_tree($ig,
+                       select        => sub { my @p = parse_dirname($_[0]); scalar @p },
+                       on_unreadable => sub { push @unreadable, $_[0] })) {
+            CWF::TaskPath::check_task_level($n->{num}, CWF::TaskPath::read_task_level($n->{full_path}));
+        }
+        1;
+    };
+    ok($ok, 'no breach') or diag "$@";
+    is_deeply(\@unreadable, [], 'no unreadable task directory');
+};
+
+subtest 'Task 289.2 TC-4.3: each unreadable-prefix trap passes a broken tree on' => sub {
+    require CWF::Validate::Consistency;
+    require CWF::Validate::Workflow;
+    require CWF::PhaseSetHistory;
+    # The worst case for a text-matching trap: the banner holds the prefix.
+    my $obj = CWF::TaskPath::BrokenTree->new([ {
+        rule => 'bad-name', entry => "$CWF::TaskPath::UNREADABLE_PREFIX: x", level => '/ig' } ]);
+    like("$obj", qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/, 'the fixture banner holds the prefix');
+    my $root = tempdir(CLEANUP => 1);
+    my $ig   = "$root/implementation-guide";
+    make_path("$ig/5-feature-p/5.1-bugfix-a");
+    my $throws = sub { die $obj };
+    my $is_obj = sub { my ($what, $code) = @_; eval { $code->(); 1 }; is($@, $obj, $what) };
+    no warnings 'redefine';
+
+    {
+        my $real = \&CWF::TaskPath::read_task_level;
+        local *CWF::TaskPath::read_task_level = sub { $_[0] eq $ig ? $real->(@_) : die $obj };
+        $is_obj->('walk_task_tree (_descend)', sub {
+            CWF::TaskPath::walk_task_tree($ig, select => sub { 1 }, on_unreadable => sub { }) });
+    }
+    {
+        local *CWF::TaskPath::list_task_dirs = $throws;
+        $is_obj->('resolve_num', sub { resolve_num('5', $ig) });
+    }
+    {
+        # enumerate_tasks is one walk since Step 6: its trap is _descend's.
+        my $real = \&CWF::TaskPath::read_task_level;
+        local *CWF::TaskPath::read_task_level = sub { $_[0] eq $ig ? $real->(@_) : die $obj };
+        $is_obj->('enumerate_tasks', sub { enumerate_tasks($ig) });
+    }
+    {
+        # Consistency is one walk since Task 289.4: below the root, its trap is
+        # _descend's (above); this is its own, around the walk.
+        local *CWF::Validate::Consistency::walk_task_tree = $throws;
+        $is_obj->('Consistency walk', sub { CWF::Validate::Consistency::validate($root) });
+    }
+    {
+        local *CWF::TaskPath::walk_task_tree = $throws;
+        $is_obj->('Workflow walk', sub { CWF::Validate::Workflow::_walk($ig) });
+    }
+    {
+        local *CWF::PhaseSetHistory::_check = $throws;
+        $is_obj->('PhaseSetHistory::check', sub { CWF::PhaseSetHistory::check($root) });
+    }
+
+    # cwf-manage's own trap, through its trapped body: exit 65, not a CONSISTENCY
+    # "unreadable" violation (exit 1) and not an uncaught die (255).
+    local $ENV{PERL5LIB} = join ':', grep { defined && length } "$FindBin::Bin/lib", $ENV{PERL5LIB};
+    local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, '-MCWFTestShim::BrokenTreeAt';
+    local $ENV{CWF_TEST_BROKEN_AT} = 'CWF::Validate::Consistency::validate';
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ cwd => "$FindBin::Bin/.." },
+                                                      "$FindBin::Bin/../.cwf/scripts/cwf-manage", 'validate');
+    is($rc, 65, 'cwf-manage validate: exit 65');
+    like($err, qr/\[CWF\] BROKEN TASK TREE/, 'cwf-manage validate: the banner');
+    unlike($out, qr/\[CONSISTENCY\]/, 'cwf-manage validate: not downgraded to a violation');
+};
+
+subtest 'Task 289.2 TC-6.4: an unreadable subtree is reported, never silently lost' => sub {
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/5-feature-p/5.1-bugfix-a/5.1.2-chore-c", "$ig/9-feature-nine",
+              "$ig/3-feature-alpha");
+    _touch("$ig/5-feature-p/5.1-bugfix-a/a-task-plan.md");
+    my $p51 = "$ig/5-feature-p/5.1-bugfix-a";
+    plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($p51);
+    my $prefix = qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/;
+    {
+        my $g = mode_guard($p51);
+        chmod 0400, $p51 or die;
+        eval { list_task_dirs($p51) };
+        like($@, $prefix, 'list_task_dirs on an r-- directory croaks with the prefix');
+    }
+    my $g = mode_guard($p51);
+    chmod 0000, $p51 or die;
+    local $SIG{__WARN__} = sub { };
+    my ($t) = resolve_any('9', $ig);
+    is($t && $t->{num}, '9', 'resolving elsewhere succeeds');
+    eval { resolve_num('5.1.2', $ig) };
+    like($@, $prefix, 'resolving below it croaks unreadable');
+    my (undef, $e) = resolve_any('alpha', $ig);
+    is($e, $CWF::TaskPath::PART_UNREADABLE,
+       'a unique slug match with a subtree skipped: the unreadable reason (a hidden task could share it)');
+    (undef, $e) = resolve_any('5.1.2', $ig);
+    is($e, $CWF::TaskPath::PART_UNREADABLE, 'no match with a subtree skipped: the unreadable reason');
+    is(reason_class($e), 'unresolved', '...classed as a resolution miss');
+    is_deeply([ find_children('99', $ig) ], [], "find_children of an unknown number is ()");
+};
+
+subtest 'Task 289.2 TC-6.5: the task root is resolved (AC8)' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    make_path("$root/real-ig/1-feature-a/1.1-chore-b");
+    symlink "$root/real-ig", "$root/linked" or die "symlink: $!";
+    my ($t) = resolve_any('1.1', "$root/linked");
+    is($t && $t->{num}, '1.1', 'linked-root: resolves');
+    is(scalar(enumerate_tasks("$root/linked")), 2, 'linked-root: walks');
+    symlink "$root/missing", "$root/dangling" or die "symlink: $!";
+    eval { enumerate_tasks("$root/dangling") };
+    like($@, qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/, 'dangling-root: croaks unreadable');
+
+    # The default root, found from the git root, through a dangling link.
+    my $repo = create_git_repo(tempdir(CLEANUP => 1)) or return;
+    symlink "$repo/missing", "$repo/implementation-guide" or die "symlink: $!";
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ cwd => $repo },
+        "$FindBin::Bin/../.cwf/scripts/command-helpers/context-manager", 'hierarchy', '1');
+    isnt($rc, 65, 'dangling-root: not a broken tree');
+    unlike($err, qr/not in a CWF repo/, 'dangling-root: not "not in a CWF repo"');
+    like($err, qr/unreadable|cannot resolve/, 'dangling-root: says why');
+};
+
+subtest 'Task 289.4: unreadable_detail and list_files' => sub {
+    my $root = tempdir(CLEANUP => 1) . '/my dir';
+    make_path("$root/locked", "$root/t");
+    write_file("$root/t/a.md", "x\n");
+    write_file("$root/t/b.txt", "x\n");
+    symlink "$root/t/a.md", "$root/t/link.md" or die "symlink: $!";
+    is_deeply([CWF::TaskPath::list_files("$root/t")], ["$root/t/a.md", "$root/t/b.txt"],
+              'list_files: regular files only, sorted');
+    is_deeply([CWF::TaskPath::list_files("$root/absent")], [], 'list_files: absent is empty');
+  SKIP: {
+        skip 'chmod 0000 is not enforced here', 1 unless permissions_enforced("$root/locked");
+        my $g = mode_guard("$root/locked");
+        chmod 0000, "$root/locked" or die "chmod: $!";
+        eval { list_md_files("$root/locked/x") };
+        is(CWF::TaskPath::unreadable_detail($@), "cannot read $root/locked/x: Permission denied",
+           'the detail: no prefix, no Carp location, even under a path with a space');
+    }
+    is(CWF::TaskPath::unreadable_detail("$CWF::TaskPath::UNREADABLE_PREFIX: cannot read /a\e/b: x at /p q/F.pm line 3.\n"),
+       'cannot read /a?/b: x', 'rendered through diag_path');
+    done_testing();
+};
+
+subtest 'Task 289.4 TC-3: resolve_task_root' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    my $prefix = qr/\A\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/;
+    make_path("$root/real/1-feature-a");
+    write_file("$root/file", "x\n");
+    is(resolve_task_root("$root/absent"), undef, 'absent: undef');
+    is(resolve_task_root("$root/file"), undef, 'a file: undef');
+    is(resolve_task_root("$root/real"), Cwd::abs_path("$root/real"), 'a directory: its real path');
+    symlink "$root/real", "$root/linked" or die "symlink: $!";
+    is(resolve_task_root("$root/linked"), Cwd::abs_path("$root/real"), 'a symlinked root: the real path');
+    symlink "$root/missing", "$root/dangling" or die "symlink: $!";
+    eval { resolve_task_root("$root/dangling") };
+    like($@, $prefix, 'a dangling link: prefixed croak');
+  SKIP: {
+        my $anc = "$root/locked";
+        make_path("$anc/ig");
+        skip 'chmod 0000 is not enforced here', 1 unless permissions_enforced($anc);
+        my $g = mode_guard($anc);
+        chmod 0000, $anc or die "chmod: $!";
+        eval { resolve_task_root("$anc/ig") };
+        like($@, $prefix, 'a 000 ancestor: prefixed croak');
+    }
+    done_testing();
 };
 
 done_testing();

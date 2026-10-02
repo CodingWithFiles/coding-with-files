@@ -118,6 +118,25 @@ subtest 'list() - empty directory returns empty list' => sub {
     is(scalar @$files, 0, 'empty dir returns empty list');
 };
 
+# Task 289.5 TC-3: a file that could not be checked is not a file that is absent.
+subtest 'list() - an unsearchable task directory croaks, never reads as empty' => sub {
+    plan skip_all => 'modes do not bind root' if $> == 0;
+    plan tests => 3;
+    require CWF::TaskPath;
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = "$tmp/1-feature-locked";
+    make_path($dir);
+    open my $fh, '>', "$dir/a-task-plan.md" or die $!;
+    close $fh;
+    chmod 0400, $dir or die "chmod: $!";
+    my $files = eval { list($dir) };
+    my $err = $@;
+    chmod 0700, $dir;
+    ok(!defined $files, 'no list returned');
+    is(index($err, $CWF::TaskPath::UNREADABLE_PREFIX), 0, 'the error starts with the unreadable prefix');
+    like($err, qr/cannot search \Q$dir\E: /, 'names the directory, through diag_path');
+};
+
 # Task 286: the recorded-type header, read in the same pass as the phase set.
 subtest 'TC-H1: recorded_phase_set() type_state on every path' => sub {
     my $root = tempdir(CLEANUP => 1);

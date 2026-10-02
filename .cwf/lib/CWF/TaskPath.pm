@@ -16,22 +16,37 @@ use Carp qw(croak);
 use Errno ();
 use File::Basename;
 use Cwd 'abs_path';
+use Scalar::Util ();
 use CWF::Common qw(capture_git find_git_root run_quiet);
 use CWF::WorkflowFiles ();
 
 our @EXPORT_OK = qw(
-    normalize validate find_base_dir get_parent get_depth
-    list_task_dirs list_md_files
+    normalize validate find_base_dir resolve_task_root get_parent get_depth
+    list_task_dirs list_md_files list_files unreadable_detail
     resolve_num resolve_branch resolve_path resolve
     resolve_any resolve_arg resolve_num_first reason_class parse_id_args enumerate_tasks
+    skipped_subtree_text
     format_dirname parse_dirname task_type_of format_branch parse_branch
     task_exists branch_exists parent_branch_ancestry
     find_parent find_children find_siblings find_ancestors find_descendants
     find_first_free next_task_num version_compare walk_task_tree
+    diag_path is_task_shaped read_task_level delete_blockers
+    check_task_level broken_tree rethrow_if_broken is_broken_tree reroot
 );
+
+# Set by a caller that must keep its own posture on a broken task tree (a hook,
+# validate, delete's re-check): see broken_tree. NO INITIALISER: the post-checkout
+# part sets it before a runtime require loads this module, and `= 0` here would
+# reset it when the module loads.
+our $TRAP_BROKEN_TREE;
 
 # Find the implementation-guide base directory
 # Searches from current directory or script location
+#
+# The root is resolved (D5 of Task 289): a symlinked implementation-guide is
+# configuration, not tree content, so it is followed here, once, and everything
+# below it is walked without following links. A dangling or unresolvable root
+# croaks as unreadable rather than reading as "not a CwF repo".
 #
 # Returns: path to implementation-guide directory or undef
 #
@@ -44,13 +59,15 @@ sub find_base_dir {
 
     # Try to find from git root (worktree-safe: main tree, not a linked worktree)
     my $git_root = find_git_root();
-    if ($git_root && -d "$git_root/implementation-guide") {
-        return "$git_root/implementation-guide";
+    if ($git_root) {
+        my $root = resolve_task_root("$git_root/implementation-guide");
+        return $root if defined $root;
     }
 
     # Fallback to relative paths
     for my $path (@search_paths) {
-        return abs_path($path) if -d $path;
+        my $root = resolve_task_root($path);
+        return $root if defined $root;
     }
 
     return undef;
@@ -73,7 +90,15 @@ sub normalize {
     return $path;
 }
 
-# Validate a task-num: numbers separated by dots, e.g. 1, 1.1, 1.1.1.
+# THE task-number rule (Task 289.2, D1): components of ASCII digits, no leading
+# zero, joined by dots. Every number test in this module is built on it, so a
+# task-num, a directory name and a branch name cannot disagree about what a
+# number is. /aa says ASCII-only itself, so it holds whatever the class is
+# rewritten as and wherever the pattern is interpolated.
+our $TASK_NUM_RE = qr/[1-9][0-9]*(?:\.[1-9][0-9]*)*/aa;
+
+# Validate a task-num: numbers separated by dots, e.g. 1, 1.1, 1.1.1, with no
+# leading zero in any component.
 #
 # This is the strict format check for CREATION inputs and for any surface that
 # accepts a raw, externally-supplied number. Anchored \A…\z (not ^…$) so a
@@ -86,7 +111,7 @@ sub normalize {
 #
 sub validate {
     my ($path) = @_;
-    return defined $path && $path =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa ? 1 : 0;
+    return defined $path && $path =~ /\A$TASK_NUM_RE\z/aa ? 1 : 0;
 }
 
 # ============================================================================
@@ -111,10 +136,13 @@ sub validate {
 # For the same reason there is no length cap and no "(unnamed)" fallback — a
 # truncated or substituted path defeats the diagnostic.
 #
+# Public: every message that names a task-tree path renders it through this one
+# function (Task 289.2, FR6).
+#
 # Args: $path - a filesystem path (possibly readdir-derived)
 # Returns: the path with control bytes replaced by '?'
 #
-sub _diag_path {
+sub diag_path {
     my ($path) = @_;
     return '(undef)' unless defined $path;
     $path =~ s/[\x00-\x1f\x7f]/?/g;
@@ -135,8 +163,49 @@ sub _diag_path {
 # exact fatal enumeration that trap exists to prevent, reachable whenever a mode
 # changes between the listing and find_children' re-walk.
 #
-# Exported for the two callers outside this module.
+# Read by the traps outside this module, which discriminate on it.
 our $UNREADABLE_PREFIX = '[CWF] TaskPath: unreadable directory';
+
+# The detail of a prefixed croak, for a message of the caller's own (Task
+# 289.4): its first line without the prefix and without Carp's location, e.g.
+# "cannot read /x/ig: Permission denied". One parser, so no caller depends on
+# the croak's wording or on Carp's suffix in its own way.
+#
+# Args: $err - a trapped error carrying $UNREADABLE_PREFIX
+# Returns: the detail, rendered through diag_path
+sub unreadable_detail {
+    my ($err) = @_;
+    my ($line) = "$err" =~ /\A([^\n]*)/;
+    $line =~ s/\A\Q$UNREADABLE_PREFIX\E:\s*//;
+    $line =~ s/\A(.*) at .+ line \d+\.\z/$1/;      # greedy: the LAST " at "
+    return diag_path($line);
+}
+
+# A task root, resolved (find_base_dir): undef when absent or not a directory,
+# the real path otherwise, and a prefixed croak when it is there but cannot be
+# resolved (a dangling link, an unreadable ancestor).
+#
+# Public (Task 289.4) for a caller that is handed the root's path rather than
+# working from the current repository, as find_base_dir does: the validators and
+# the phase-set history check take $git_root as an argument.
+sub resolve_task_root {
+    my ($path) = @_;
+    lstat $path or do {
+        return undef if $!{ENOENT};
+        croak "$UNREADABLE_PREFIX: cannot read " . diag_path($path) . ": $!";
+    };
+    my $real = abs_path($path);
+    croak "$UNREADABLE_PREFIX: cannot resolve the task root " . diag_path($path)
+        unless defined $real && stat $real;
+    return -d _ ? $real : undef;
+}
+
+# The base every function below works in: the caller's, resolved as
+# find_base_dir resolves its own, or find_base_dir's.
+sub _base {
+    my ($base_dir) = @_;
+    return defined $base_dir ? resolve_task_root($base_dir) : find_base_dir();
+}
 
 # The shared body of every enumerator. Extracted rather than duplicated because
 # the duplicated part IS the absent-vs-unreadable contract, and this task's own
@@ -146,25 +215,31 @@ our $UNREADABLE_PREFIX = '[CWF] TaskPath: unreadable directory';
 # Args: $dir      - directory to scan
 #       $select   - coderef, called as $select->($entry, "$dir/$entry"); true to
 #                   keep the entry
-#       $seen_ref - OPTIONAL scalar ref; see list_task_dirs
+#       %opt      - dotfiles => 1 offers dot-named entries too ('.' and '..'
+#                   never); only delete_blockers passes it. absent => \$flag is
+#                   set to 1 when $dir does not exist.
 # Returns: see list_task_dirs
 #
 sub _list_dir {
-    my ($dir, $select) = @_;
+    my ($dir, $select, %opt) = @_;
 
     # opendir FIRST and branch on the errno: -d is false both for ENOENT and for
     # EACCES on an ANCESTOR component, so gating on it hands back the silent empty
     # list this task exists to remove. Errno/%! is the idiom used elsewhere here.
     opendir(my $dh, $dir) or do {
-        return if $!{ENOENT};                 # absent is legitimately empty
-        croak "$UNREADABLE_PREFIX: cannot read " . _diag_path($dir) . ": $!";
+        if ($!{ENOENT}) {                     # absent is legitimately empty
+            ${ $opt{absent} } = 1 if $opt{absent};
+            return;
+        }
+        croak "$UNREADABLE_PREFIX: cannot read " . diag_path($dir) . ": $!";
     };
     my @entries = readdir($dh);
     closedir($dh);
 
     my @names;
     for my $entry (@entries) {
-        next if substr($entry, 0, 1) eq '.';  # '.', '..' and dotfiles, as before
+        next if $entry eq '.' || $entry eq '..';
+        next if !$opt{dotfiles} && substr($entry, 0, 1) eq '.';
         push @names, $entry if $select->($entry, "$dir/$entry");
     }
 
@@ -178,58 +253,68 @@ sub _list_dir {
     return map { "$dir/$_" } sort @names;
 }
 
-# Enumerate the task directories directly inside $dir.
+# Enumerate the task directories directly inside $dir: the real (never
+# symlinked) directories whose names pass parse_dirname. $dir is a task level
+# (the task root, or a task directory), so the level is checked first
+# (check_task_level): a broken level stops here rather than answering.
 #
-# THE -d TEST FOLLOWS SYMLINKS, so a symlink to a directory elsewhere IS
-# returned. This function answers "what does this directory list", not "what is
-# contained by this tree"; a caller that needs containment applies its own
-# `grep { !-l $_ }` (CWF::Validate::Consistency::_collect_nodes does, at the
-# call rather than inside its loop, so there is no position for the filter to be
-# in). Audit any future caller that opens, reads or writes under these paths.
-#
-# Args: $dir          - directory to scan
-#       $saw_dirs_ref - OPTIONAL scalar ref, set to 1 when at least one
-#                       subdirectory was seen, whether or not its name parses
-#                       as a task. next_task_num is the only supplier: its
-#                       fail-closed guard needs "the scan saw directories but
-#                       recognised no task", a predicate the returned list
-#                       cannot express. It reports the same selected set the
-#                       $saw_subdir it replaced did — any entry passing -d,
-#                       before the parse test — because narrowing it to
-#                       "unparsed only" would clear the flag for a tree of
-#                       directories that parse but are skipped as
-#                       out-of-level, turning a fail-closed undef into an
-#                       allocation of 1.
+# Args: $dir - directory to scan
 # Returns: LIST context  - full paths sorted by basename; empty when $dir is absent.
 #          SCALAR context- the count, or undef when $dir is absent. That
 #                          distinction is deliberate and callers may rely on it:
 #                          `defined` separates "no such directory" from "no
 #                          tasks in it", which is the whole point of this task.
-#          Croaks on any opendir failure other than ENOENT.
+#          Croaks with $UNREADABLE_PREFIX when $dir cannot be listed or searched.
 #
 sub list_task_dirs {
-    my ($dir, $saw_dirs_ref) = @_;
-    return _list_dir($dir, sub {
-        my ($entry, $full) = @_;
-        return 0 unless -d $full;
-        $$saw_dirs_ref = 1 if ref $saw_dirs_ref;
-        my ($num) = parse_dirname($entry);
-        return defined $num ? 1 : 0;
-    });
+    my ($dir) = @_;
+    my $level = read_task_level($dir);
+    return wantarray ? () : undef unless $level;
+    check_task_level(_level_num($dir), $level);
+    my @tasks = map { "$dir/$_" } grep { my @p = parse_dirname($_); @p } @{ $level->{dirs} };
+    return wantarray ? @tasks : scalar @tasks;
 }
 
-# Enumerate the *.md files directly inside $dir.
+# Enumerate the *.md files directly inside $dir: regular files, never symlinks.
 #
 # Args: $dir - directory to scan
 # Returns: same list/scalar contract as list_task_dirs above.
 #
 sub list_md_files {
     my ($dir) = @_;
-    return _list_dir($dir, sub {
-        my ($entry, $full) = @_;
-        return 0 unless $entry =~ /\.md\z/;   # cheap name test BEFORE the stat
-        return -f $full ? 1 : 0;
-    });
+    my $level = read_task_level($dir);
+    return wantarray ? () : undef unless $level;
+    my @md = map { "$dir/$_" } grep { /\.md\z/ } @{ $level->{files} };
+    return wantarray ? @md : scalar @md;
+}
+
+# Enumerate the regular files directly inside $dir, never symlinks (Task 289.4):
+# list_md_files without the .md filter, for a reader that dates or counts every
+# file.
+#
+# Args: $dir - directory to scan
+# Returns: same list/scalar contract as list_task_dirs above.
+#
+sub list_files {
+    my ($dir) = @_;
+    my $level = read_task_level($dir);
+    return wantarray ? () : undef unless $level;
+    my @f = map { "$dir/$_" } @{ $level->{files} };
+    return wantarray ? @f : scalar @f;
+}
+
+# The task number a directory's level belongs to, from its basename alone (D2),
+# so a non-default base or a temp fixture needs no comparison with
+# find_base_dir: a task directory's own number, or '' for a directory that is
+# not task-shaped (the task root, under any name). A task-shaped name that
+# fails the strict rule is itself a breach.
+sub _level_num {
+    my ($dir) = @_;
+    my $name = basename($dir);
+    my ($num) = parse_dirname($name);
+    return $num if defined $num;
+    return '' unless is_task_shaped($name);
+    broken_tree([ { rule => 'bad-name', entry => $name, level => dirname($dir) } ]);
 }
 
 # Walk the task tree below $start (Task 288). The traversal, containment and
@@ -251,8 +336,9 @@ sub list_md_files {
 # rather than being relabelled "cannot read". There is no follow-symlinks option.
 #
 # Returns: depth-first pre-order list, sorted at each level, of
-#          { full_path, rel, num, files } — num undef for an unparseable name,
-#          files the regular (non-symlink) files directly inside. A snapshot: no
+#          { full_path, rel, num, files, links } — num undef for an unparseable
+#          name, files the regular (non-symlink) files directly inside, links the
+#          names of the symlinks directly inside (never followed). A snapshot: no
 #          re-check is made for entries that vanish mid-walk.
 #          Empty list when $start is absent. Croaks with $UNREADABLE_PREFIX when
 #          $start is a symlink, unreadable or unsearchable.
@@ -267,31 +353,43 @@ sub walk_task_tree {
     croak "walk_task_tree: unknown option(s): @unknown" if @unknown;
     lstat $start or do {
         return if $!{ENOENT};
-        croak "$UNREADABLE_PREFIX: cannot read " . _diag_path($start) . ": $!";
+        croak "$UNREADABLE_PREFIX: cannot read " . diag_path($start) . ": $!";
     };
-    croak "$UNREADABLE_PREFIX: refusing symlinked start " . _diag_path($start) if -l _;
-    my (undef, $children) = _read_level($start);
-    return _descend($start, '', $children, \%opt);
+    croak "$UNREADABLE_PREFIX: refusing symlinked start " . diag_path($start) if -l _;
+    my $level = read_task_level($start) or return;
+    check_task_level(_level_num($start), $level);
+    return _descend($start, '', $level->{dirs}, \%opt);
 }
 
-# One level: list with an admit-all selector (the caller's `select` must not
-# filter files out before they are classified), then lstat each entry once.
-# ONE failure channel: anything that means "cannot read" is a prefixed croak.
-sub _read_level {
+# One directory level, classified by lstat: list with an admit-all selector (no
+# caller's filter may drop an entry before it is classified), then lstat each
+# entry once. ONE failure channel: anything that means "cannot read" is a
+# prefixed croak.
+#
+# Args: $dir - directory to read
+# Returns: { dir, files, dirs, links } — basenames, sorted; a symlink is in links
+#          whatever it points at, and is never followed. undef when $dir is
+#          absent. Croaks with $UNREADABLE_PREFIX when $dir cannot be listed or
+#          searched.
+#
+sub read_task_level {
     my ($dir) = @_;
-    my (@files, @children);
-    for my $full (_list_dir($dir, sub { 1 })) {
+    my $absent;
+    my @full = _list_dir($dir, sub { 1 }, absent => \$absent);
+    return undef if $absent;
+    my (@files, @dirs, @links);
+    for my $full (@full) {
         lstat $full or do {
             next if $!{ENOENT};               # vanished since the listing
             # Listable but not searchable: readdir worked, lstat did not.
-            croak "$UNREADABLE_PREFIX: cannot search " . _diag_path($dir) . ": $!";
+            croak "$UNREADABLE_PREFIX: cannot search " . diag_path($dir) . ": $!";
         };
-        next if -l _;
         my $name = substr($full, length($dir) + 1);
-        if    (-f _) { push @files, $name }
-        elsif (-d _) { push @children, $name }
+        if    (-l _) { push @links, $name }
+        elsif (-f _) { push @files, $name }
+        elsif (-d _) { push @dirs,  $name }
     }
-    return (\@files, \@children);
+    return { dir => $dir, files => \@files, dirs => \@dirs, links => \@links };
 }
 
 sub _descend {
@@ -302,20 +400,236 @@ sub _descend {
         next unless $opt->{select}->($name, $full);
         my $child_rel = length $rel ? "$rel/$name" : $name;
 
-        my ($files, $grand);
-        my $ok = eval { ($files, $grand) = _read_level($full); 1 };
+        my $level;
+        my $ok = eval { $level = read_task_level($full); 1 };
         unless ($ok) {
             my $err = $@;
+            rethrow_if_broken($err);
             die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
             $opt->{on_unreadable}->($child_rel);
             next;
         }
+        next unless $level;                   # vanished since the listing
 
         my ($num) = parse_dirname($name);     # list context: empty list on no parse
-        push @nodes, { full_path => $full, rel => $child_rel, num => $num, files => $files };
-        push @nodes, _descend($full, $child_rel, $grand, $opt);
+        # Every task level is checked before anything below it is yielded.
+        check_task_level($num, $level) if defined $num;
+        push @nodes, { full_path => $full, rel => $child_rel, num => $num,
+                       files => $level->{files}, links => $level->{links} };
+        push @nodes, _descend($full, $child_rel, $level->{dirs}, $opt);
     }
     return @nodes;
+}
+
+# The loose task shape (`<digits>[.<digits>…]-<word>-<anything>`): a name that
+# LOOKS like a task, whether or not it passes the strict rule (parse_dirname).
+# It exists so the tree check and delete can recognise a would-be task that the
+# strict rule refuses. /s, so a newline in the name does not hide it.
+#
+# Args: $name - a basename
+# Returns: 1 or 0
+#
+sub is_task_shaped {
+    my ($name) = @_;
+    return defined $name && $name =~ /\A\d+(?:\.\d+)*-\w+-.+\z/aas ? 1 : 0;
+}
+
+# What would stop delete removing $dir (Task 289.2, S6): anything remove_tree
+# would remove that is not plainly this task's own files.
+#
+# A blocker is any symlink at any level, any directory whose name is task-shaped
+# (a nested task, wherever it sits), any directory that cannot be read or
+# searched ($dir included), and any dot-named entry at any level — the walk does
+# not list dot entries, so they are refused rather than left unexamined. A
+# dot-named directory is not looked into.
+#
+# delete calls this fully qualified, twice; its test wraps it from a PERL5OPT
+# shim (t/lib/CWFTestShim/DeleteSwap.pm), so it must stay a module function.
+#
+# Args: $dir - the task directory
+# Returns: list of { kind => link|task|unreadable|hidden, path }, sorted by path
+#
+sub delete_blockers {
+    my ($dir) = @_;
+    my @blockers;
+    my @levels;                               # [ $full, $links ] of every level read
+    my $ok = eval {
+        my @nodes = walk_task_tree($dir,
+            select => sub {
+                my ($name, $full) = @_;
+                return 1 unless is_task_shaped($name);
+                push @blockers, { kind => 'task', path => $full };
+                return 0;
+            },
+            on_unreadable => sub {
+                push @blockers, { kind => 'unreadable', path => "$dir/$_[0]" };
+            });
+        my $start = read_task_level($dir);
+        push @levels, [ $dir, $start ? $start->{links} : [] ];
+        push @levels, map { [ $_->{full_path}, $_->{links} ] } @nodes;
+        1;
+    };
+    unless ($ok) {
+        my $err = $@;
+        rethrow_if_broken($err);
+        die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
+        push @blockers, { kind => 'unreadable', path => $dir };
+        return @blockers;
+    }
+
+    for my $lv (@levels) {
+        my ($full, $links) = @$lv;
+        push @blockers, map { { kind => 'link', path => "$full/$_" } } @$links;
+        my $dots = eval {
+            [ _list_dir($full, sub { substr($_[0], 0, 1) eq '.' }, dotfiles => 1) ];
+        };
+        unless ($dots) {
+            my $err = $@;
+            die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
+            push @blockers, { kind => 'unreadable', path => $full };
+            next;
+        }
+        push @blockers, map { { kind => 'hidden', path => $_ } } @$dots;
+    }
+
+    # One entry per path: a dot-named link is both a link and dot-named.
+    my %seen;
+    return sort { $a->{path} cmp $b->{path} }
+           grep { !$seen{ $_->{path} }++ } @blockers;
+}
+
+# ============================================================================
+# The task-tree invariant (Task 289.2, FR3)
+#
+# At every task level — the task root, or a task directory — each task-shaped
+# entry is a real directory whose name passes parse_dirname, whose number is a
+# child of the level's own number, and whose number no sibling shares. A breach
+# is not something a reader can work around: two directories with one number,
+# or a task reached through a link, make every answer about "task N" a guess.
+# So a breach stops the command (broken_tree), with the fix in the message.
+# ============================================================================
+
+# Check one task level.
+#
+# Args: $parent_num - the level's own task number, '' for the task root
+#       $level      - read_task_level's result for the level's directory
+# Returns: () when the level is sound; otherwise does not return (broken_tree)
+#
+sub check_task_level {
+    my ($parent_num, $level) = @_;
+    my $dir = $level->{dir};
+    my (@breaches, %by_num);
+    my $breach = sub { push @breaches, { rule => $_[0], entry => $_[1], level => $dir } };
+
+    $breach->('task-shaped-link', $_) for grep { is_task_shaped($_) } @{ $level->{links} };
+    for my $name (@{ $level->{dirs} }) {
+        next unless is_task_shaped($name);
+        my ($num) = parse_dirname($name);
+        if (!defined $num) { $breach->('bad-name', $name); next }
+        if ((get_parent($num) // '') ne $parent_num) { $breach->('misnumbered', $name); next }
+        push @{ $by_num{$num} }, $name;
+    }
+    for my $num (sort { version_compare($a, $b) } keys %by_num) {
+        my $names = $by_num{$num};
+        $breach->('duplicate', $_) for @$names > 1 ? @$names : ();
+    }
+    return unless @breaches;
+    broken_tree(\@breaches);
+}
+
+# Stop on a broken task tree (D3). By default: the banner on STDERR, then exit 65
+# (EX_DATAERR) — immediate, one fixed code, no partial result, END blocks still
+# run. A caller that must keep its own posture sets
+# `local $CWF::TaskPath::TRAP_BROKEN_TREE = 1`, and gets a
+# CWF::TaskPath::BrokenTree object thrown instead.
+#
+# Args: \@breaches - { rule, entry, level }
+#
+sub broken_tree {
+    my ($breaches) = @_;
+    my $err = CWF::TaskPath::BrokenTree->new($breaches);
+    die $err if $TRAP_BROKEN_TREE;
+    print STDERR "$err";
+    exit 65;
+}
+
+# For every catch-all eval on a trapped path: pass a broken tree on, untouched.
+# By type, never by text — the banner carries filesystem names, so a text test
+# can be satisfied (or dodged) by naming a directory accordingly.
+#
+# Args: $err - a caught $@
+# Returns: only when $err is not a BrokenTree
+#
+sub rethrow_if_broken {
+    my ($err) = @_;
+    die $err if is_broken_tree($err);
+    return;
+}
+
+# The one test of "is this a broken task tree?", for a caller that must act on
+# it rather than pass it on (validate, the write guard).
+sub is_broken_tree {
+    my ($err) = @_;
+    return Scalar::Util::blessed($err) && $err->isa('CWF::TaskPath::BrokenTree') ? 1 : 0;
+}
+
+# A task directory found under a resolved root (find_base_dir follows a symlinked
+# root), re-expressed under $base as configured. A writer that refuses symlinks
+# on its path by walking it textually (CWF::DirWalk), or any reader that relates
+# a task path to $base by prefix, needs the path as configured, or the link it
+# must see has been resolved away.
+#
+# Args: $full - a path from this module's enumerators; $base - the base as given
+# Returns: "$base/<rel>", or undef when $full is not under $base's real path
+#
+sub reroot {
+    my ($full, $base) = @_;
+    my $real = abs_path($base);
+    return undef unless defined $real && defined $full;
+    return $base if $full eq $real;
+    return undef unless index($full, "$real/") == 0;
+    return "$base/" . substr($full, length($real) + 1);
+}
+
+{
+    package CWF::TaskPath::BrokenTree;
+
+    use strict;
+    use warnings;
+    # Stringifies to the banner, so an uncaught instance is still legible.
+    use overload '""' => sub { $_[0]->banner }, fallback => 1;
+
+    sub new      { my ($class, $b) = @_; return bless { breaches => [@$b] }, $class }
+    sub breaches { return @{ $_[0]->{breaches} } }
+
+    my %RULE = (
+        'bad-name'         => 'not a valid task name (<num>-<type>-<slug>, no leading zero, lower-case type)',
+        'misnumbered'      => 'number does not belong at this level',
+        'duplicate'        => 'number shared with a sibling',
+        'task-shaped-link' => 'a symlink named like a task',
+    );
+
+    sub banner {
+        my ($self) = @_;
+        my $rule = '=' x 72;
+        # The header first: a caller that reports one line reports this one.
+        my @lines = ('[CWF] BROKEN TASK TREE', $rule);
+        for my $b ($self->breaches) {
+            push @lines, "  $b->{rule}: " . CWF::TaskPath::diag_path("$b->{level}/$b->{entry}"),
+                         "      ($RULE{ $b->{rule} })";
+        }
+        push @lines, '',
+            'Every task directory must have a valid name, a number one level below its',
+            'parent\'s, and a number no sibling shares; no task may be a symlink. Fix:',
+            '  - `git mv` each entry above to a valid name and number (a link: replace',
+            '    it with the directory, or remove it);',
+            '  - if a number changed, update the **Task**: field in each moved file and',
+            '    run `cwf-manage update-phase-baseline`.',
+            'Worked example: Task 289 moved three task-1 directories under',
+            '`1-chore-rollup/` (implementation-guide/1-chore-rollup).',
+            $rule;
+        return join("\n", @lines) . "\n";
+    }
 }
 
 # Resolve task by number to actual directory and metadata (FR1.1)
@@ -340,7 +654,7 @@ sub resolve_num {
         return undef;
     }
 
-    $base_dir //= find_base_dir();
+    $base_dir = _base($base_dir);
     return undef unless $base_dir;
 
     # Iterative ancestor walk: resolve each level inside the previous
@@ -362,7 +676,9 @@ sub resolve_num {
             # parse_dirname and basename as well as the enumeration, so
             # relabelling every exception "directory unreadable" would report an
             # unrelated fault as a permissions problem and send the operator to
-            # chmod a directory that is fine.
+            # chmod a directory that is fine. A broken tree is passed on first:
+            # its banner carries filesystem names, which may hold the prefix.
+            rethrow_if_broken($err);
             die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
 
             # Re-raise naming the LEVEL, not the directory. Past the first
@@ -371,51 +687,42 @@ sub resolve_num {
             # the message; $ancestor_num is normalize()d and validate()d
             # digits-and-dots and identifies the failing level exactly.
             croak "$UNREADABLE_PREFIX: cannot resolve task $ancestor_num under "
-                . _diag_path($base_dir) . ": directory unreadable";
+                . diag_path($base_dir) . ": directory unreadable";
         };
         return undef unless @matches;
         $current_dir = $matches[0];
     }
 
-    my $full_path = $current_dir;
-    my $dir_name = basename($full_path);
+    return _task_record($current_dir);
+}
 
-    # Parse directory name: <num>-<type>-<slug>
-    #
-    # ^…$ (not \A…\z) — and the invariant that makes it tolerable is NARROWER
-    # than it looks. A POSIX filename may contain a newline (only `/` and NUL are
-    # excluded; this repo says so at alignment-resolve's normalise()), so a
-    # directory named "1-feature-x\n" DOES parse here, `$` matching before the
-    # final newline. What actually bounds the hazard is that $dir_name is an
-    # on-disk basename, never raw external input — resolve_any screens and
-    # enumerates first — and that the three captures are `.`-bounded, so `$num`,
-    # `$type` and `$slug` are newline-free even when the name is not. The full
-    # path can carry one, which is why every diagnostic below goes through
-    # _diag_path. parse_dirname is now \A…\z (Task 282); narrowing this one too
-    # is on the backlog — it is a behaviour change for existing trees, so it is
-    # not made in passing.
-    unless ($dir_name =~ /^([0-9.]+)-([a-z]+)-(.+)$/) {
-        return undef;
-    }
-
-    my ($task_num, $type, $slug) = ($1, $2, $3);
-
-    # Detect format (v1.0, v2.0, or v2.1)
-    my $format = detect_format($full_path);
-
-    # Calculate depth and parent
-    my $depth = get_depth($task_num);
-    my $parent_num = get_parent($task_num);
-
-    return {
-        full_path  => $full_path,
-        num        => $task_num,
-        type       => $type,
-        slug       => $slug,
-        format     => $format,
-        parent_num => $parent_num,
-        depth      => $depth,
+# THE task record (Task 289.2, S9): the one builder of the shape every
+# resolve_* and find_* function returns, from a task directory's path alone.
+# No number is re-resolved, so a record always describes the directory it was
+# built from.
+#
+# A directory that cannot be read still gets its record, with format undef: it
+# is a task whose name is known, and a reader such as the subtask gate must see
+# it to block on it.
+#
+# Args: $full - a task directory path
+#       brief => 1 - num, type, slug and full_path only: enumeration's shape,
+#                    which reads nothing inside the directory
+# Returns: { full_path, num, type, slug, format, parent_num, depth }, or undef
+#          when the basename is not a task name
+#
+sub _task_record {
+    my ($full, %opt) = @_;
+    my ($num, $type, $slug) = parse_dirname(basename($full)) or return;
+    my %rec = (full_path => $full, num => $num, type => $type, slug => $slug);
+    return \%rec if $opt{brief};
+    my $format;
+    eval { $format = detect_format($full); 1 } or do {
+        my $err = $@;
+        rethrow_if_broken($err);
+        die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
     };
+    return { %rec, format => $format, parent_num => get_parent($num), depth => get_depth($num) };
 }
 
 # Resolve task from git branch name (FR1.2)
@@ -464,61 +771,80 @@ sub resolve {
 # ============================================================================
 
 # Enumerate every existing task (top-level + all descendants) as a list of
-# {num, type, slug, full_path} hashrefs. Promoted from
-# CWF::TaskContextInference::_enumerate_all_tasks so the equality set has a
-# single home; unlike that private copy it enriches TOP-LEVEL entries with
-# type/slug (descendants already carry them via find_descendants → resolve).
+# {num, type, slug, full_path} hashrefs: one walk of the task tree (D7 of Task
+# 289), so only an unreadable subtree is lost, and never silently.
+#
+# A DESCENDANT that cannot be read is reported and the walk continues; only the
+# BASE directory is fatal. The asymmetry is the point: resolve_any calls this
+# for every identifier every helper resolves, so making one chmod 000 subtask
+# fatal would break every CWF command in the repo, while an unreadable base
+# means NO answer is correct.
 #
 # Args: $base_dir - base directory (optional, defaults to find_base_dir())
-# Returns: list of hashrefs (top-level in basename order, each followed by its
-#          descendants depth-first)
+#       on_unreadable => CODE, optional: called with the path, relative to the
+#                        base, of each subtree that could not be read. Without
+#                        it, a warning goes to STDERR. Either way the returned
+#                        list never carries the gap: a partial result a caller
+#                        cannot tell from a complete one is the defect itself.
+# Returns: list of hashrefs: the top level in name order (the order enumeration
+#          has always given, Task 289 FR8), each followed by its descendants
+#          depth-first, every level below the top in number order
 #
 sub enumerate_tasks {
-    my ($base_dir) = @_;
-    $base_dir //= find_base_dir();
-    # No -d pre-gate: it is false for ENOENT *and* for EACCES on an ancestor
-    # component, so it converts the unreadable-base case into the same silent
-    # empty list that made every caller report "not in a CWF repo". list_task_dirs
-    # branches on the errno instead — absent is empty, unreadable croaks.
+    my ($base_dir, %opt) = @_;
+    $base_dir = _base($base_dir);
     return () unless defined $base_dir;
 
-    my @tasks;
-    for my $dir (list_task_dirs($base_dir)) {
-        my $dirname = basename($dir);
-        my ($num, $type, $slug) = parse_dirname($dirname);
-        next unless defined $num;
-        next if $num =~ /\./;                 # top-level only at this layer
-        push @tasks, {
-            num       => $num,
-            type      => $type,
-            slug      => $slug,
-            full_path => $dir,
-        };
-        # A DESCENDANT failure is reported and the scan continues; only the BASE
-        # directory is fatal (its croak, above, is deliberately outside this
-        # trap). The asymmetry is the point: enumerate_tasks answers "what tasks
-        # exist", and resolve_any calls it for every identifier every helper
-        # resolves — so making one chmod 000 subtask directory fatal would break
-        # every CWF command in the repo, which is a worse outage than the silent
-        # empty list this task removed. An unreadable base, by contrast, means
-        # NO answer is correct.
-        #
-        # The report is a warn to STDERR and is never folded into the returned
-        # list: a partial result a caller cannot distinguish from a complete one
-        # is the same defect in a new shape.
-        my @desc;
-        unless (eval { @desc = find_descendants($num, $base_dir); 1 }) {
-            my $err = $@;
-            die $err unless index($err, $UNREADABLE_PREFIX) >= 0;
-            warn "[CWF] TaskPath: skipping subtasks of task $num — "
-               . "its tree could not be read under " . _diag_path($base_dir) . "\n";
-            next;
-        }
-        push @tasks, @desc;
-    }
-
-    return @tasks;
+    my $on_unreadable = $opt{on_unreadable} // sub { _warn_skipped($_[0], $base_dir) };
+    return map { _task_record($_, brief => 1) } _task_walk($base_dir, $on_unreadable, 1);
 }
+
+# The one wording of a skipped subtree (Task 289.3), for enumeration's stderr
+# line and the status view's report alike. $shown is the caller's rendering of
+# the path: diag_path for a diagnostic, the clamp for report text.
+sub skipped_subtree_text {
+    my ($shown) = @_;
+    return "skipping $shown and its subtasks — it could not be read";
+}
+
+# enumerate_tasks' report of a skipped subtree, when its caller does not take it.
+sub _warn_skipped {
+    my ($rel, $base_dir) = @_;
+    warn "[CWF] TaskPath: " . skipped_subtree_text(diag_path($rel))
+       . (defined $base_dir ? " under " . diag_path($base_dir) : '') . "\n";
+}
+
+# The task directories below $start, by one walk: depth-first pre-order, each
+# level in number order (version_compare, find_children's order) — except, with
+# $top_by_name, the first level, which stays in name order as the walker lists
+# it: the order enumeration has always given its top level (FR8).
+#
+# Args: $start, $on_unreadable (as walk_task_tree's), $top_by_name
+# Returns: list of full paths
+#
+sub _task_walk {
+    my ($start, $on_unreadable, $top_by_name) = @_;
+    my %kids;
+    for my $n (walk_task_tree($start,
+                   select        => sub { my @p = parse_dirname($_[0]); scalar @p },
+                   on_unreadable => $on_unreadable)) {
+        my ($parent) = $n->{rel} =~ m{\A(.*)/[^/]*\z}s;
+        push @{ $kids{ $parent // '' } }, $n;
+    }
+    return _version_preorder(\%kids, '', $top_by_name);
+}
+
+sub _version_preorder {
+    my ($kids, $rel, $by_name) = @_;
+    my @level = @{ $kids->{$rel} // [] };
+    @level = sort { version_compare($a->{num}, $b->{num}) } @level unless $by_name;
+    return map { ($_->{full_path}, _version_preorder($kids, $_->{rel})) } @level;
+}
+
+# resolve_any's reason when a skipped subtree could hold the answer. Input-free,
+# and its leading word puts it in reason_class's 'unresolved', with the other
+# "cannot enumerate" reason.
+our $PART_UNREADABLE = 'cannot enumerate tasks: part of the task tree is unreadable';
 
 # Resolve a task-id — ANY of the four identifier forms — to an existing task by
 # EQUALITY against enumerated tasks — the input is never parsed into
@@ -543,6 +869,7 @@ sub enumerate_tasks {
 #   (\%task, undef)  on a unique exact match — the enumerated hashref itself
 #   (undef, $reason) otherwise, where $reason is a safe, INPUT-FREE string:
 #     "invalid identifier" | "cannot enumerate tasks (not in a CWF repo?)" |
+#     $PART_UNREADABLE |
 #     "no task matches identifier (expected a task-num, slug, branch, or task-path)" |
 #     "ambiguous identifier; candidates: <nums>"
 #
@@ -573,69 +900,44 @@ sub resolve_any {
         return (undef, 'invalid identifier');
     }
 
-    my @tasks = enumerate_tasks($base_dir);
-    return (undef, 'cannot enumerate tasks (not in a CWF repo?)') unless @tasks;
+    my $skipped = 0;
+    my @tasks = enumerate_tasks($base_dir,
+        on_unreadable => sub { $skipped = 1; _warn_skipped($_[0]) });
+    return (undef, $skipped ? $PART_UNREADABLE : 'cannot enumerate tasks (not in a CWF repo?)')
+        unless @tasks;
 
-    # Exact-match the atom against each task's canonical atoms. Dedupe hits by
-    # full_path (NOT num) so two directories sharing a number surface as
-    # ambiguity rather than silently collapsing to an arbitrary first match.
-    my %hit;
+    # Exact-match the atom against each task's canonical atoms, noting whether
+    # the match carries the number (task-num, branch-segment, dir-basename) or
+    # is by slug alone. Numbers are unique in a sound tree (check_task_level),
+    # so a task matches once and only a shared slug is ambiguous.
+    my @hits;
     for my $t (@tasks) {
         my $num  = $t->{num};
         my $slug = $t->{slug};
-        my $type = $t->{type};
-        my $branch_seg = defined $slug ? "$num-$slug" : undef;
         # format_dirname is the module's single source of truth for the on-disk
-        # dirname form; it returns undef unless num+type+slug are all defined.
-        my $dir_atom   = format_dirname($num, $type, $slug);
-
-        if ($atom eq $num
-            || (defined $slug       && $atom eq $slug)
-            || (defined $branch_seg && $atom eq $branch_seg)
-            || (defined $dir_atom   && $atom eq $dir_atom)) {
-            $hit{$t->{full_path}} = $t;
-        }
+        # dirname form.
+        my $by_num = $atom eq $num || $atom eq "$num-$slug"
+                  || $atom eq format_dirname($num, $t->{type}, $slug);
+        push @hits, [ $t, $by_num ] if $by_num || $atom eq $slug;
     }
+
+    # A skipped subtree can hide a task. Nothing matching might be the hidden
+    # one, and a slug-only match might share its slug with it; a match carrying
+    # the number cannot collide with a hidden task (numbers are unique).
+    return (undef, $PART_UNREADABLE) if $skipped && !grep { $_->[1] } @hits;
 
     my $no_match = 'no task matches identifier (expected a task-num, slug, branch, or task-path)';
-    my @distinct = values %hit;
-    if (@distinct == 1) {
-        my $m = $distinct[0];
-        # Return the FULL resolve_num record, not the enumerate_tasks one. Top-level
-        # entries are pushed with only num/type/slug/full_path, while descendants come
-        # back from find_descendants → resolve already carrying format/depth/parent_num.
-        # Callers cannot see which kind they were handed, so consumers interpolating
-        # those keys emitted undef for top-level tasks only — "Format: v" and an
-        # unquoted "depth": in context-manager.d/hierarchy's JSON, which is invalid JSON.
-        # Enriching the single match costs one detect_format, where enriching every
-        # enumerated entry would cost one per task on every enumeration.
-        #
-        # The directory-specific keys come from the MATCHED record, not from
-        # resolve_num's: when two directories share a task-num (a slug or
-        # dir-basename can still single one out), resolve_num picks the first by
-        # name, which may be the other one.
-        my $full = resolve_num($m->{num}, $base_dir);
-        # resolve_num can also refuse a directory parse_dirname accepted (its
-        # type charset is narrower), so the record is completed either way:
-        # consumers read format/depth/parent_num unconditionally.
-        my %rec = $full ? %$full : %$m;
-        @rec{qw(full_path type slug)} = @{$m}{qw(full_path type slug)};
-        $rec{format} = detect_format($m->{full_path})
-            if !$full || $full->{full_path} ne $m->{full_path};
-        $rec{depth}      //= get_depth($m->{num});
-        $rec{parent_num} //= get_parent($m->{num}) unless $full;
-        return (undef, $no_match) unless _ancestry_ok($input, \%rec);
-        return (\%rec, undef);
+    if (@hits == 1) {
+        # The FULL record (format, depth, parent_num), built from the matched
+        # directory: one detect_format for the match, not one per enumerated task.
+        my $rec = _task_record($hits[0][0]{full_path});
+        return (undef, $no_match) unless _ancestry_ok($input, $rec);
+        return ($rec, undef);
     }
-    if (@distinct == 0) {
-        return (undef, $no_match);
-    }
+    return (undef, $no_match) unless @hits;
 
     # Ambiguous: name the candidate nums (safe — enumerated, never raw input).
-    my %seen;
-    my @nums = sort { version_compare($a, $b) }
-               grep { !$seen{$_}++ }
-               map  { $_->{num} } @distinct;
+    my @nums = sort { version_compare($a, $b) } map { $_->[0]{num} } @hits;
     return (undef, 'ambiguous identifier; candidates: ' . join(', ', @nums));
 }
 
@@ -686,16 +988,15 @@ sub reason_class {
 }
 
 # resolve_arg, with each source resolved number-first: a bare task-num goes by
-# number (resolve_num: the first directory with that number, one directory walk),
-# every other form through resolve_any. Same sources, same "supplied" rule and
-# same must-agree check as resolve_arg — only the per-source resolver differs.
+# number (resolve_num: one directory walk down the number's levels), every other
+# form through resolve_any. Same sources, same "supplied" rule and same
+# must-agree check as resolve_arg — only the per-source resolver differs.
 #
-# Two reasons to prefer it. A number two directories share is not an error to a
-# task LISTING, whose task-num filter shows every directory with it, so the
-# status backends and the version router call this to agree on where a shared
-# number goes. And a bare task-num avoids resolve_any's whole-tree enumeration —
-# measured ~0.6 s on a 280-task tree — which context-inheritance pays in every
-# phase. A slug, branch or task-path must still name exactly one task.
+# The reason to prefer it: a bare task-num avoids resolve_any's whole-tree
+# enumeration — measured ~0.6 s on a 280-task tree — which context-inheritance
+# pays in every phase. Each level it reads is checked (check_task_level), so the
+# number names one directory. A slug, branch or task-path must still name
+# exactly one task.
 #
 # Args, Returns: as resolve_arg
 #
@@ -891,6 +1192,10 @@ sub format_dirname {
 # Parse a task-path element (a directory name) into components
 # e.g., "32-feature-task-tracking" -> (32, "feature", "task-tracking")
 #
+# THE task-name rule (Task 289.2, FR2): a $TASK_NUM_RE number, a lower-case
+# type, a slug. Every other test of a task name delegates here; is_task_shaped
+# is the looser shape the tree check uses to find names that fail it.
+#
 # The returned slug is NOT validated — it is whatever follows the second hyphen.
 # A caller that uses the slug as a value (not just to classify the element) must
 # check it itself.
@@ -904,38 +1209,24 @@ sub parse_dirname {
 
     # \A…\z and /aa, so this is safe on raw input too (resolve_any's ancestry
     # check feeds it caller-supplied components): no trailing newline slips
-    # past `$`, and only ASCII digits and word characters match.
-    if ($dirname =~ /\A(\d+(?:\.\d+)*)-(\w+)-(.+)\z/aa) {
+    # past `$`, and only ASCII matches.
+    if ($dirname =~ /\A($TASK_NUM_RE)-([a-z]+)-(.+)\z/aa) {
         return ($1, $2, $3);
     }
 
     return ();
 }
 
-# The canonical STRICT task-type sniff: the type token of a task directory,
-# from its path or its basename.
+# The task-type sniff: the type token of a task directory, from its path or its
+# basename, by parse_dirname's rule.
 #
 #   'implementation-guide/265-feature-own-the-thing' -> 'feature'
 #
-# It lives here, beside the two dirname readers this module already owns
-# (resolve_path's match above and parse_dirname), because a third reader in a
-# third file is exactly what D6 of Task 265 removed: status-aggregator-v2.1 and
-# context-inheritance-v2.1 each carried their own copy, and CWF::TaskState
-# sniffed inline in _get_all_statuses.
-#
-# Two deliberate differences from parse_dirname, and both are the point:
-#
-#   - The charset is [a-z]+, not (\w+). The type becomes a path component of
-#     .cwf/templates/<type>/ and is validated against that charset one layer
-#     down (CWF::WorkflowFiles::template_phase_entries croaks otherwise), so
-#     admitting 'Feature' or 'feature_2' here only defers the same refusal to a
-#     place with less context. parse_dirname keeps (\w+) because its callers
-#     want the number and tolerate a loose type; the disagreement between the
-#     two is recorded on the backlog and is NOT resolved here.
-#   - There is no 'feature' default. Every previous copy of this sniff ended
-#     `||= 'feature'`, which is how an unparseable directory name became a
-#     confident answer over somebody else's phase set. undef is the answer, and
-#     CWF::TaskLayout::resolve turns it into `determined => 0`.
+# It lives here so that no other file carries a dirname reader (D6 of Task 265
+# removed two copies). There is deliberately no 'feature' default: every
+# earlier copy ended `||= 'feature'`, which is how an unparseable directory name
+# became a confident answer over somebody else's phase set. undef is the answer,
+# and CWF::TaskLayout::resolve turns it into `determined => 0`.
 #
 # Args: $path - a task directory path or basename
 # Returns: the type token, or undef when the name does not parse
@@ -943,9 +1234,8 @@ sub parse_dirname {
 sub task_type_of {
     my ($path) = @_;
     return undef unless defined $path && length $path;
-    my $dirname = basename($path);
-    return $1 if $dirname =~ /\A[0-9.]+-([a-z]+)-/;
-    return undef;
+    my (undef, $type) = parse_dirname(basename($path));
+    return $type;
 }
 
 # Format git branch name from components
@@ -970,7 +1260,9 @@ sub parse_branch {
     my ($branch) = @_;
     return () unless defined $branch;
 
-    if ($branch =~ /^(\w+)\/(\d+(?:\.\d+)*)-(.+)$/) {
+    # The number by $TASK_NUM_RE; the type stays \w+ (Task 289.2 changed only
+    # the number rule here).
+    if ($branch =~ /\A(\w+)\/($TASK_NUM_RE)-(.+)\z/aa) {
         return ($2, $1, $3);  # Note: num is $2, type is $1
     }
 
@@ -1002,41 +1294,21 @@ sub find_parent {
 # Find direct children (returns list of hashrefs)
 # e.g., "3.1" -> ({ num => "3.1.1", ... }, { num => "3.1.2", ... })
 #
+# Records are built from the listing of the task's own directory, which the
+# tree check has made sound: every entry is a child of $num, so no number is
+# re-resolved. An unreadable child is listed (its record's format undef), so a
+# reader such as the subtask gate blocks on it rather than missing it.
+#
 # Args: $num - task number, $base_dir - optional base directory
-# Returns: list of hashrefs (sorted by num)
+# Returns: list of hashrefs (sorted by num); empty when $num names no task
 #
 sub find_children {
     my ($num, $base_dir) = @_;
-
-    $base_dir //= find_base_dir();
-    return () unless $base_dir;
-
-    # Resolve the task to find its actual directory, then scan inside it
-    my $task = resolve_num($num, $base_dir);
-    my $search_dir = $task ? $task->{full_path} : $base_dir;
-    # No "$num.*-*-*" prefix any more — the get_parent check below is the real
-    # immediate-child filter and always was; the glob prefix only narrowed the
-    # candidate set it re-checked.
-    my @child_dirs = list_task_dirs($search_dir);
-
-    # Resolve each child directory to hashref and filter to immediate children only
-    my @children;
-    for my $dir (@child_dirs) {
-        my $dirname = basename($dir);
-        my ($child_num) = parse_dirname($dirname);
-        next unless $child_num;
-
-        # Verify this is an immediate child (parent must be $num)
-        my $parent_num = get_parent($child_num);
-        next unless defined $parent_num && $parent_num eq $num;
-
-        my $child_info = resolve($child_num, $base_dir);
-        push @children, $child_info if $child_info;
-    }
-
-    # Sort by num
-    @children = sort { version_compare($a->{num}, $b->{num}) } @children;
-
+    my $task = resolve_num($num, $base_dir) or return ();
+    # Through an array: `return sort …` is undefined in scalar context, where
+    # this has always answered the count.
+    my @children = sort { version_compare($a->{num}, $b->{num}) }
+                   map  { _task_record($_) } list_task_dirs($task->{full_path});
     return @children;
 }
 
@@ -1049,7 +1321,7 @@ sub find_children {
 sub find_siblings {
     my ($num, $base_dir) = @_;
 
-    $base_dir //= find_base_dir();
+    $base_dir = _base($base_dir);
     return () unless $base_dir;
 
     my $parent = find_parent($num, $base_dir);
@@ -1059,17 +1331,10 @@ sub find_siblings {
         # Has parent: get parent's children
         @siblings = find_children($parent->{num}, $base_dir);
     } else {
-        # Top-level: find all top-level tasks
-        my @all_dirs = list_task_dirs($base_dir);
-        for my $dir (@all_dirs) {
-            my $dirname = basename($dir);
-            my ($task_num) = parse_dirname($dirname);
-            next unless $task_num;
-            next if $task_num =~ /\./;  # Skip non-top-level
-            my $task_info = resolve($task_num, $base_dir);
-            push @siblings, $task_info if $task_info;
-        }
-        @siblings = sort { version_compare($a->{num}, $b->{num}) } @siblings;
+        # Top-level: every task the root lists (the tree check makes them all
+        # top-level).
+        @siblings = sort { version_compare($a->{num}, $b->{num}) }
+                    map  { _task_record($_) } list_task_dirs($base_dir);
     }
 
     # Filter out self
@@ -1099,22 +1364,20 @@ sub find_ancestors {
 # Find all descendants recursively (returns list of hashrefs in depth-first order)
 # e.g., "3" -> ({ num => "3.1", ... }, { num => "3.1.1", ... }, { num => "3.2", ... })
 #
+# One walk from the task's directory (D7 of Task 289), not a re-resolution per
+# level. A subtree that cannot be read croaks with $UNREADABLE_PREFIX, as the
+# per-level listing it replaced did: a caller that can carry on traps it.
+#
 # Args: $num - task number, $base_dir - optional base directory
-# Returns: list of hashrefs (depth-first pre-order)
+# Returns: list of hashrefs (depth-first pre-order, each level by number)
 #
 sub find_descendants {
     my ($num, $base_dir) = @_;
-
-    my @children = find_children($num, $base_dir);
-    my @result;
-
-    # Depth-first pre-order: process each child then its descendants
-    for my $child (@children) {
-        push @result, $child;
-        push @result, find_descendants($child->{num}, $base_dir);
-    }
-
-    return @result;
+    my $task = resolve_num($num, $base_dir) or return ();
+    my $start = $task->{full_path};
+    return map { _task_record($_) } _task_walk($start, sub {
+        croak "$UNREADABLE_PREFIX: cannot read " . diag_path("$start/$_[0]");
+    });
 }
 
 # ============================================================================
@@ -1235,7 +1498,7 @@ sub parent_branch_ancestry {
 sub next_task_num {
     my ($parent, $base_dir) = @_;
 
-    $base_dir //= find_base_dir();
+    $base_dir = _base($base_dir);
     return undef unless defined $base_dir && -d $base_dir;
 
     my ($scan_dir, $prefix);
@@ -1262,31 +1525,27 @@ sub next_task_num {
     # too), but here every direction it fails in is the safe one.
     return undef unless -d $scan_dir;
 
-    my $saw_subdir = 0;
-    my @task_dirs = list_task_dirs($scan_dir, \$saw_subdir);
+    # One read, checked: a broken level stops before a number is handed out, and
+    # after the check every task directory here is a child of $parent, so no
+    # per-entry level filter is needed.
+    my $level = read_task_level($scan_dir) or return undef;
+    check_task_level(length $prefix ? $parent : '', $level);
 
     my $max = 0;
-    for my $dir (@task_dirs) {
-        my $entry = basename($dir);
+    for my $entry (@{ $level->{dirs} }) {
         my ($num) = parse_dirname($entry);
         next unless defined $num;
-        my $entry_parent = get_parent($num);
-        if (length $prefix) {
-            next unless defined $entry_parent && $entry_parent eq $parent;
-        } else {
-            next if defined $entry_parent;      # top-level only
-        }
         my ($last) = $num =~ /(\d+)\z/;
-        $max = $last if defined $last && $last > $max;
+        $max = $last if $last > $max;
     }
 
     # Fail closed rather than allocate 1 from a scan that saw nothing it
-    # recognised. An empty tree ($saw_subdir false) legitimately allocates 1;
-    # a tree with subdirectories none of which parse as tasks means the scan is
-    # not seeing what it should, and the caller's exit-2 path is the safe
-    # outcome. Top level only: a task directory may legitimately hold a
-    # non-task subdirectory, where the base directory should not.
-    return undef if !length $prefix && $saw_subdir && $max == 0;
+    # recognised. An empty tree legitimately allocates 1; a tree with
+    # subdirectories none of which parse as tasks means the scan is not seeing
+    # what it should, and the caller's exit-2 path is the safe outcome. Top
+    # level only: a task directory may legitimately hold a non-task
+    # subdirectory, where the base directory should not.
+    return undef if !length $prefix && @{ $level->{dirs} } && $max == 0;
 
     return $prefix . ($max + 1);
 }
@@ -1295,7 +1554,7 @@ sub find_first_free {
     my ($depth, $num, $base_dir) = @_;
 
     $depth //= 0;  # Default to sibling
-    $base_dir //= find_base_dir();
+    $base_dir = _base($base_dir);
     return undef unless $base_dir;
 
     # Resolve anchor task
@@ -1350,15 +1609,9 @@ sub find_first_free {
     # Find first free number at target level
     my @existing;
     if ($target_num eq "") {
-        # Top-level: find all tasks with depth 1
-        my @all_dirs = list_task_dirs($base_dir);
-        for my $dir (@all_dirs) {
-            my $dirname = basename($dir);
-            my ($task_num) = parse_dirname($dirname);
-            next unless $task_num;
-            next if $task_num =~ /\./;  # Skip non-top-level
-            push @existing, $task_num;
-        }
+        # Top-level: every task the root lists (the tree check makes them all
+        # top-level).
+        @existing = map { (parse_dirname(basename($_)))[0] } list_task_dirs($base_dir);
     } else {
         # Has parent prefix: get children
         my $parent_num = $target_num;

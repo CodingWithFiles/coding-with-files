@@ -1,0 +1,522 @@
+{
+   "v2.0 --depth=-1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n    - 2.1.1 (chore): d - 0%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.0 --depth=-1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 --depth=-1 --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n"
+   },
+   "v2.0 --depth=-1 --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 --depth=-1 --sort=date" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 10 (feature): e - 100%\n    - 2.1.1 (chore): d - 0%\n  + 2.1 (bugfix): c - 75%\n+ 2 (feature): b - 25%\n* 1 (chore): a - 100%\n"
+   },
+   "v2.0 --depth=-1 --sort=date --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 --depth=-1 --sort=modified" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n    - 2.1.1 (chore): d - 0%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.0 --depth=-1 --sort=modified --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 --depth=-1 --workflow" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n  * a-plan.md            Finished\t100%\n  * d-implementation.md  Finished\t100%\n  * e-testing.md         Finished\t100%\n  * h-retrospective.md   Finished\t100%\n+ 2 (feature): b - 25%\n  + a-plan.md            In Progress\t25%\n  + b-requirements.md    In Progress\t25%\n  + c-design.md          In Progress\t25%\n  + d-implementation.md  In Progress\t25%\n  + e-testing.md         In Progress\t25%\n  + f-rollout.md         In Progress\t25%\n  + g-maintenance.md     In Progress\t25%\n  + h-retrospective.md   In Progress\t25%\n  + 2.1 (bugfix): c - 75%\n  + a-plan.md            Testing\t75%\n  + c-design.md          Testing\t75%\n  + d-implementation.md  Testing\t75%\n  + e-testing.md         Testing\t75%\n  + h-retrospective.md   Testing\t75%\n    - 2.1.1 (chore): d - 0%\n  - a-plan.md            Backlog\t0%\n  - d-implementation.md  Backlog\t0%\n  - e-testing.md         Backlog\t0%\n  - h-retrospective.md   Backlog\t0%\n* 10 (feature): e - 100%\n  * a-plan.md            Finished\t100%\n  * b-requirements.md    Finished\t100%\n  * c-design.md          Finished\t100%\n  * d-implementation.md  Finished\t100%\n  * e-testing.md         Finished\t100%\n  * f-rollout.md         Finished\t100%\n  * g-maintenance.md     Finished\t100%\n  * h-retrospective.md   Finished\t100%\n"
+   },
+   "v2.0 --depth=-1 --workflow --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\",\n      \"workflow_files\" : [\n        {\n          \"name\" : \"a-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"d-implementation.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"e-testing.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"h-retrospective.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\",\n      \"workflow_files\" : [\n        {\n          \"name\" : \"a-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"b-requirements.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"c-design.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"d-implementation.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"e-testing.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"f-rollout.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"g-maintenance.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"h-retrospective.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\",\n      \"workflow_files\" : [\n        {\n          \"name\" : \"a-plan.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"name\" : \"c-design.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"name\" : \"d-implementation.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"name\" : \"e-testing.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"name\" : \"h-retrospective.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\",\n      \"workflow_files\" : [\n        {\n          \"name\" : \"a-plan.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"name\" : \"d-implementation.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"name\" : \"e-testing.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"name\" : \"h-retrospective.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\",\n      \"workflow_files\" : [\n        {\n          \"name\" : \"a-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"b-requirements.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"c-design.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"d-implementation.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"e-testing.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"f-rollout.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"g-maintenance.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"h-retrospective.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        }\n      ]\n    }\n  ]\n}\n"
+   },
+   "v2.0 --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.0 --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.0 --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n"
+   },
+   "v2.0 --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 --sort=numeric" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.0 --sort=numeric --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 --workflow" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n  * a-plan.md            Finished\t100%\n  * d-implementation.md  Finished\t100%\n  * e-testing.md         Finished\t100%\n  * h-retrospective.md   Finished\t100%\n+ 2 (feature): b - 25%\n  + a-plan.md            In Progress\t25%\n  + b-requirements.md    In Progress\t25%\n  + c-design.md          In Progress\t25%\n  + d-implementation.md  In Progress\t25%\n  + e-testing.md         In Progress\t25%\n  + f-rollout.md         In Progress\t25%\n  + g-maintenance.md     In Progress\t25%\n  + h-retrospective.md   In Progress\t25%\n* 10 (feature): e - 100%\n  * a-plan.md            Finished\t100%\n  * b-requirements.md    Finished\t100%\n  * c-design.md          Finished\t100%\n  * d-implementation.md  Finished\t100%\n  * e-testing.md         Finished\t100%\n  * f-rollout.md         Finished\t100%\n  * g-maintenance.md     Finished\t100%\n  * h-retrospective.md   Finished\t100%\n"
+   },
+   "v2.0 --workflow --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\",\n      \"workflow_files\" : [\n        {\n          \"name\" : \"a-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"d-implementation.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"e-testing.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"h-retrospective.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\",\n      \"workflow_files\" : [\n        {\n          \"name\" : \"a-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"b-requirements.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"c-design.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"d-implementation.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"e-testing.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"f-rollout.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"g-maintenance.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"name\" : \"h-retrospective.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\",\n      \"workflow_files\" : [\n        {\n          \"name\" : \"a-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"b-requirements.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"c-design.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"d-implementation.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"e-testing.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"f-rollout.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"g-maintenance.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"name\" : \"h-retrospective.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        }\n      ]\n    }\n  ]\n}\n"
+   },
+   "v2.0 2" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n    - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 2 --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2 (feature): b - 25%\n"
+   },
+   "v2.0 2 --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2 --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n"
+   },
+   "v2.0 2 --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2 --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n    - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 2 --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2-feature-b/2.1-bugfix-c" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 2-feature-b/2.1-bugfix-c --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n"
+   },
+   "v2.0 2-feature-b/2.1-bugfix-c --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2-feature-b/2.1-bugfix-c --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 2-feature-b/2.1-bugfix-c --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2-feature-b/2.1-bugfix-c --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2-feature-b/2.1-bugfix-c --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 2-feature-b/2.1-bugfix-c --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2.1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 2.1 --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n"
+   },
+   "v2.0 2.1 --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2.1 --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 2.1 --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2.1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 2.1 --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 2.1 --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 c" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 c --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n"
+   },
+   "v2.0 c --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 c --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 c --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 c --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.0 c --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.0 c --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --depth=-1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n    - 2.1.1 (chore): d - 0%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.1 --depth=-1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --depth=-1 --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n"
+   },
+   "v2.1 --depth=-1 --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --depth=-1 --sort=date" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 10 (feature): e - 100%\n    - 2.1.1 (chore): d - 0%\n  + 2.1 (bugfix): c - 75%\n+ 2 (feature): b - 25%\n* 1 (chore): a - 100%\n"
+   },
+   "v2.1 --depth=-1 --sort=date --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --depth=-1 --sort=modified" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n    - 2.1.1 (chore): d - 0%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.1 --depth=-1 --sort=modified --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --depth=-1 --workflow" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n  * a-task-plan.md            Finished\t(100%)\n  * b-requirements-plan.md    Finished\t(100%)\n  * d-implementation-plan.md  Finished\t(100%)\n  * e-testing-plan.md         Finished\t(100%)\n  * f-implementation-exec.md  Finished\t(100%)\n  * g-testing-exec.md         Finished\t(100%)\n  * j-retrospective.md        Finished\t(100%)\n+ 2 (feature): b - 25%\n  + a-task-plan.md            In Progress\t(25%)\n  + b-requirements-plan.md    In Progress\t(25%)\n  + c-design-plan.md          In Progress\t(25%)\n  + d-implementation-plan.md  In Progress\t(25%)\n  + e-testing-plan.md         In Progress\t(25%)\n  + f-implementation-exec.md  In Progress\t(25%)\n  + g-testing-exec.md         In Progress\t(25%)\n  + h-rollout.md              In Progress\t(25%)\n  + i-maintenance.md          In Progress\t(25%)\n  + j-retrospective.md        In Progress\t(25%)\n  + 2.1 (bugfix): c - 75%\n  + a-task-plan.md            Testing\t(75%)\n  + b-requirements-plan.md    Testing\t(75%)\n  + c-design-plan.md          Testing\t(75%)\n  + d-implementation-plan.md  Testing\t(75%)\n  + e-testing-plan.md         Testing\t(75%)\n  + f-implementation-exec.md  Testing\t(75%)\n  + g-testing-exec.md         Testing\t(75%)\n  + j-retrospective.md        Testing\t(75%)\n    - 2.1.1 (chore): d - 0%\n  - a-task-plan.md            Backlog\t(0%)\n  - b-requirements-plan.md    Backlog\t(0%)\n  - d-implementation-plan.md  Backlog\t(0%)\n  - e-testing-plan.md         Backlog\t(0%)\n  - f-implementation-exec.md  Backlog\t(0%)\n  - g-testing-exec.md         Backlog\t(0%)\n  - j-retrospective.md        Backlog\t(0%)\n* 10 (feature): e - 100%\n  * a-task-plan.md            Finished\t(100%)\n  * b-requirements-plan.md    Finished\t(100%)\n  * c-design-plan.md          Finished\t(100%)\n  * d-implementation-plan.md  Finished\t(100%)\n  * e-testing-plan.md         Finished\t(100%)\n  * f-implementation-exec.md  Finished\t(100%)\n  * g-testing-exec.md         Finished\t(100%)\n  * h-rollout.md              Finished\t(100%)\n  * i-maintenance.md          Finished\t(100%)\n  * j-retrospective.md        Finished\t(100%)\n"
+   },
+   "v2.1 --depth=-1 --workflow --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\",\n      \"workflow_files\" : [\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"a-task-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"b-requirements-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"d-implementation-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"e-testing-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"f-implementation-exec.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"g-testing-exec.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"j-retrospective.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\",\n      \"workflow_files\" : [\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"a-task-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"b-requirements-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"c-design-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"d-implementation-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"e-testing-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"f-implementation-exec.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"g-testing-exec.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"h-rollout.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"i-maintenance.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"j-retrospective.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\",\n      \"workflow_files\" : [\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"a-task-plan.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"b-requirements-plan.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"c-design-plan.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"d-implementation-plan.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"e-testing-plan.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"f-implementation-exec.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"g-testing-exec.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"j-retrospective.md\",\n          \"percent\" : 75,\n          \"status\" : \"Testing\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\",\n      \"workflow_files\" : [\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"a-task-plan.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"b-requirements-plan.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"d-implementation-plan.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"e-testing-plan.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"f-implementation-exec.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"g-testing-exec.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"j-retrospective.md\",\n          \"percent\" : 0,\n          \"status\" : \"Backlog\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\",\n      \"workflow_files\" : [\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"a-task-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"b-requirements-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"c-design-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"d-implementation-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"e-testing-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"f-implementation-exec.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"g-testing-exec.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"h-rollout.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"i-maintenance.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"j-retrospective.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        }\n      ]\n    }\n  ]\n}\n"
+   },
+   "v2.1 --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.1 --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.1 --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n"
+   },
+   "v2.1 --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --sort=numeric" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n+ 2 (feature): b - 25%\n* 10 (feature): e - 100%\n"
+   },
+   "v2.1 --sort=numeric --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\"\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 --workflow" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n* 1 (chore): a - 100%\n  * a-task-plan.md            Finished\t(100%)\n  * b-requirements-plan.md    Finished\t(100%)\n  * d-implementation-plan.md  Finished\t(100%)\n  * e-testing-plan.md         Finished\t(100%)\n  * f-implementation-exec.md  Finished\t(100%)\n  * g-testing-exec.md         Finished\t(100%)\n  * j-retrospective.md        Finished\t(100%)\n+ 2 (feature): b - 25%\n  + a-task-plan.md            In Progress\t(25%)\n  + b-requirements-plan.md    In Progress\t(25%)\n  + c-design-plan.md          In Progress\t(25%)\n  + d-implementation-plan.md  In Progress\t(25%)\n  + e-testing-plan.md         In Progress\t(25%)\n  + f-implementation-exec.md  In Progress\t(25%)\n  + g-testing-exec.md         In Progress\t(25%)\n  + h-rollout.md              In Progress\t(25%)\n  + i-maintenance.md          In Progress\t(25%)\n  + j-retrospective.md        In Progress\t(25%)\n* 10 (feature): e - 100%\n  * a-task-plan.md            Finished\t(100%)\n  * b-requirements-plan.md    Finished\t(100%)\n  * c-design-plan.md          Finished\t(100%)\n  * d-implementation-plan.md  Finished\t(100%)\n  * e-testing-plan.md         Finished\t(100%)\n  * f-implementation-exec.md  Finished\t(100%)\n  * g-testing-exec.md         Finished\t(100%)\n  * h-rollout.md              Finished\t(100%)\n  * i-maintenance.md          Finished\t(100%)\n  * j-retrospective.md        Finished\t(100%)\n"
+   },
+   "v2.1 --workflow --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"1\",\n      \"progress\" : 100,\n      \"task\" : \"1-chore-a\",\n      \"type\" : \"chore\",\n      \"workflow_files\" : [\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"a-task-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"b-requirements-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"d-implementation-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"e-testing-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"f-implementation-exec.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"g-testing-exec.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"j-retrospective.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\",\n      \"workflow_files\" : [\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"a-task-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"b-requirements-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"c-design-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"d-implementation-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"e-testing-plan.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"f-implementation-exec.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"g-testing-exec.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"h-rollout.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"i-maintenance.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"j-retrospective.md\",\n          \"percent\" : 25,\n          \"status\" : \"In Progress\"\n        }\n      ]\n    },\n    {\n      \"num\" : \"10\",\n      \"progress\" : 100,\n      \"task\" : \"10-feature-e\",\n      \"type\" : \"feature\",\n      \"workflow_files\" : [\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"a-task-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"b-requirements-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"c-design-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"d-implementation-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"e-testing-plan.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"f-implementation-exec.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"g-testing-exec.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"h-rollout.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"i-maintenance.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        },\n        {\n          \"code_review\" : null,\n          \"missing\" : null,\n          \"name\" : \"j-retrospective.md\",\n          \"percent\" : 100,\n          \"status\" : \"Finished\"\n        }\n      ]\n    }\n  ]\n}\n"
+   },
+   "v2.1 2" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n    - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 2 --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2 (feature): b - 25%\n"
+   },
+   "v2.1 2 --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2 --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n"
+   },
+   "v2.1 2 --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2 --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2 (feature): b - 25%\n  + 2.1 (bugfix): c - 75%\n    - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 2 --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2\",\n      \"progress\" : 25,\n      \"task\" : \"2-feature-b\",\n      \"type\" : \"feature\"\n    },\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2-feature-b/2.1-bugfix-c" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 2-feature-b/2.1-bugfix-c --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n"
+   },
+   "v2.1 2-feature-b/2.1-bugfix-c --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2-feature-b/2.1-bugfix-c --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 2-feature-b/2.1-bugfix-c --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2-feature-b/2.1-bugfix-c --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2-feature-b/2.1-bugfix-c --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 2-feature-b/2.1-bugfix-c --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2.1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 2.1 --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n"
+   },
+   "v2.1 2.1 --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2.1 --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 2.1 --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2.1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 2.1 --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 2.1 --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 c" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 c --depth=0" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n"
+   },
+   "v2.1 c --depth=0 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 c --depth=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 c --depth=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 c --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   },
+   "v2.1 c --limit=1" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "Task Progress:\n\n+ 2.1 (bugfix): c - 75%\n  - 2.1.1 (chore): d - 0%\n"
+   },
+   "v2.1 c --limit=1 --format=json" : {
+      "exit" : 0,
+      "stderr" : "",
+      "stdout" : "{\n  \"tasks\" : [\n    {\n      \"num\" : \"2.1\",\n      \"progress\" : 75,\n      \"task\" : \"2.1-bugfix-c\",\n      \"type\" : \"bugfix\"\n    },\n    {\n      \"num\" : \"2.1.1\",\n      \"progress\" : 0,\n      \"task\" : \"2.1.1-chore-d\",\n      \"type\" : \"chore\"\n    }\n  ]\n}\n"
+   }
+}

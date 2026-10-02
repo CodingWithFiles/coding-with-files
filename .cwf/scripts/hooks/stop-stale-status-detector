@@ -19,6 +19,9 @@ use lib "$FindBin::Bin/../../lib";
 
 use CWF::TaskState qw(status_get status_is_valid);
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 # Flag a changed phase file's status as needing attention: the template
 # default Backlog, or any non-canonical value (an invalid enum leak such as
 # Design/Requirements/Implemented). Valid in-progress values pass. Kept as a

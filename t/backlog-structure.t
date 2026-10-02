@@ -116,10 +116,11 @@ subtest 'D13: a task number is a canonical string' => sub {
     my @stray = grep { $_->{rule} eq 'CHANGELOG-006' } @$errs;
     is(scalar @stray, 1, 'a leading-zero number is not an entry: CHANGELOG-006');
     my $canon = CWF::Backlog->can('canonical_task_num');
-    ok($canon && $canon->('275.3') && $canon->('0') && $canon->('10.0'),
+    ok($canon && $canon->('275.3') && $canon->('1') && $canon->('10.2'),
        'canonical_task_num accepts canonical numbers');
-    ok($canon && !grep { $canon->($_) } ('0275', '275.03', '275.', '', 'x', '275..3'),
-       'and refuses leading zeros and malformed ones');
+    # A zero component is not a task number (Task 289.2, D1), so 0 and 10.0 go.
+    ok($canon && !grep { $canon->($_) } ('0275', '275.03', '275.', '', 'x', '275..3', '0', '10.0'),
+       'and refuses leading zeros, zero components and malformed ones');
 };
 
 subtest 'D12: CHANGELOG-003 checks order across an unknown subsection' => sub {

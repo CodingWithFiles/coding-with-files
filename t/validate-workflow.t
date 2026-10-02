@@ -320,19 +320,35 @@ subtest 'unrecorded_count() - symlinks are never counted' => sub {
     symlink("$tmp/plan.md", "$d/a-task-plan.md") or die $!;
     is(count_for($tmp), 0, 'a symlinked plan file -> 0');
 
+    # A task reached through a symlinked directory is a broken tree (Task 289.2).
     my $tmp2 = tempdir(CLEANUP => 1);
     my $real = unrecorded_task("$tmp2/elsewhere", 1, 'bugfix');
     make_path("$tmp2/implementation-guide");
     symlink($real, "$tmp2/implementation-guide/1-bugfix-t1") or die $!;
-    is(count_for($tmp2), 0, 'a task reached through a symlinked directory -> 0');
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { count_for($tmp2) };
+    isa_ok($@, 'CWF::TaskPath::BrokenTree', 'a task reached through a symlinked directory');
+};
+
+# Task 289.4 (exec review): the walk starts at the resolved root, but the
+# off-set and record checks are still given the root as configured, so a
+# symlinked implementation-guide/ is judged as the migration judges it.
+subtest 'unrecorded_count() - under a symlinked root, as the migration sees it' => sub {
+    my $tmp  = tempdir(CLEANUP => 1);
+    my $real = "$tmp/real-ig";
+    unrecorded_task($real, 1, 'bugfix');
+    symlink($real, "$tmp/implementation-guide") or die $!;
+    is(count_for($tmp), 0, 'a task under a symlinked root is skipped (task-dir-symlink), not counted');
 };
 
 subtest 'unrecorded_count() - bad directories do not stop validate' => sub {
     my $tmp = tempdir(CLEANUP => 1);
     my $ig  = "$tmp/implementation-guide";
     unrecorded_task($ig, 1, 'bugfix');
-    make_path("$ig/9-not_a_type-x");
-    write_md("$ig/9-not_a_type-x/a-task-plan.md", "# x\n");
+    # Not task-shaped, so not a task and not a breach (a task-shaped bad name is
+    # a broken tree since Task 289.2).
+    make_path("$ig/not-a-task");
+    write_md("$ig/not-a-task/a-task-plan.md", "# x\n");
     my $u = unrecorded_task($ig, 2, 'bugfix');
   SKIP: {
         skip 'modes do not bind root', 1 if $> == 0;
@@ -496,14 +512,20 @@ subtest 'TC-V5: symlinks keep the walk inside the tree (guard)' => sub {
                'loose/a-task-plan.md' => $NO_STATUS);
     tree($ig, '1-feature-a/a-task-plan.md' => $OK_STATUS,
               '1-feature-a/1.2-bugfix-real/a-task-plan.md' => $OK_STATUS);
+    # Links not named like a task are ignored; one named like a task is a broken
+    # tree (Task 289.2).
     plan skip_all => 'symlink unsupported'
-        unless eval { symlink("$out/sub", "$ig/1-feature-a/1.1-bugfix-link") };
-    symlink("$out/top", "$ig/2-feature-linked") or die "symlink: $!";
+        unless eval { symlink("$out/sub", "$ig/1-feature-a/linkdir") };
+    symlink("$out/top", "$ig/linked") or die "symlink: $!";
     symlink("$out/loose/a-task-plan.md", "$ig/1-feature-a/1.2-bugfix-real/b-requirements-plan.md")
         or die "symlink: $!";
-    plan tests => 1;
+    plan tests => 2;
     is(scalar(run_validate($tmp)), 0,
-       'no symlinked subtask, subtask of a symlinked task, or symlinked phase file is read');
+       'no symlinked directory, anything below one, or symlinked phase file is read');
+    symlink("$out/top", "$ig/2-feature-linked") or die "symlink: $!";
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { run_validate($tmp) };
+    isa_ok($@, 'CWF::TaskPath::BrokenTree', 'a symlink named like a task');
 };
 
 subtest 'TC-V6: the top-level reports stay top-level' => sub {
@@ -635,6 +657,48 @@ subtest 'TC-V12: an ordinary invalid value, named by task-path' => sub {
     is($v[0]{file}, '1-x/a-task-plan.md', 'file is relative to implementation-guide/');
     is($v[0]{actual}, 'Done', 'a safe value is shown');
     is($v[0]{fix}, 'Change **Status**: Done to a valid value in 1-x/a-task-plan.md', 'fix uses the label');
+};
+
+# Task 289.4 (TC numbers: its e-testing-plan.md).
+subtest 'TC-5/5b (AC2): a symlinked phase file is not read, at any depth' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $out = tempdir(CLEANUP => 1);
+    my $ig  = "$tmp/implementation-guide";
+    tree($out, 'bogus.md' => "# x\n\n## Status\n**Status**: Bogus\n");
+    tree($ig, '1-feature-a/b-requirements-plan.md' => $OK_STATUS,
+              '1-feature-a/1.1-bugfix-b/b-requirements-plan.md' => $OK_STATUS);
+    plan skip_all => 'symlink unsupported'
+        unless eval { symlink("$out/bogus.md", "$ig/1-feature-a/a-task-plan.md") };
+    symlink("$out/bogus.md", "$ig/1-feature-a/1.1-bugfix-b/a-task-plan.md") or die "symlink: $!";
+    plan tests => 1;
+    is_deeply([map { $_->{file} } run_validate($tmp)], [], 'no violation for either link');
+};
+
+subtest 'TC-8 (S2): the root and the scan report (guard)' => sub {
+    my $root_only = sub {
+        my @v = run_validate($_[0]);
+        return @v == 1 && $v[0]{file} eq 'implementation-guide/' && $v[0]{field} eq '**Readable**';
+    };
+  SKIP: {
+        my $t   = tempdir(CLEANUP => 1);
+        my $out = tempdir(CLEANUP => 1);
+        write_md("$out/f", "x\n");
+        skip 'symlink unsupported', 1 unless eval { symlink("$out/f", "$t/implementation-guide") };
+        ok($root_only->($t), 'a root linked to a file: the one root violation');
+    }
+  SKIP: {
+        my $t  = tempdir(CLEANUP => 1);
+        my $ig = "$t/implementation-guide";
+        tree($ig, '1-feature-a/a-task-plan.md' => $OK_STATUS, '2-feature-b/a-task-plan.md' => $OK_STATUS);
+        skip 'chmod 0000 is not enforced here', 4 unless permissions_enforced($ig);
+        for my $mode (0000, 0400) {
+            my $g = mode_guard($ig);
+            chmod $mode, $ig or die "chmod: $!";
+            ok($root_only->($t), sprintf('a %04o root: the one root violation', $mode));
+            is(CWF::Validate::Workflow::off_set_scan()->{listed}, 0, sprintf('a %04o root: listed 0', $mode));
+        }
+    }
+    done_testing();
 };
 
 done_testing();

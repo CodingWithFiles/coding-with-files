@@ -38,7 +38,11 @@ use JSON::PP;
 use POSIX ();
 use CWF::Common qw(find_git_root append_diagnostic);
 use CWF::TaskContextInference qw(infer_task_context);
-use CWF::PlanningGuard qw(classify_path decide PLANNING_GUARD_VALUES);
+use CWF::PlanningGuard qw(classify_path decide PLANNING_GUARD_VALUES DENY_TREE_BROKEN);
+use CWF::TaskPath ();
+
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
 
 # Emit a deny decision and exit. $reason is a fixed enumerated token.
 sub emit_deny {
@@ -113,10 +117,12 @@ sub derive_roots {
 }
 
 # Infer task context with TCI's warn()/STDERR contained, so no path or diagnostic
-# can leak onto a stream the agent sees.
+# can leak onto a stream the agent sees. Returns ($context, $error): the error is
+# what tells a broken task tree from any other failure.
 sub infer_contained {
     local $SIG{__WARN__} = sub { };
-    return eval { infer_task_context() };
+    my $ctx = eval { infer_task_context() };
+    return ($ctx, $@);
 }
 
 # --- Main ------------------------------------------------------------------
@@ -159,15 +165,21 @@ if (!defined $file_path) {
     ($decision, $token, $path_class) = ('deny', 'target:unresolved', 'unresolved');
 }
 else {
-    my $ctx        = infer_contained();
-    my $confidence = (ref $ctx eq 'HASH') ? $ctx->{confidence} : 'error';
-    # Only a correlated result exposes a scalar workflow_step; every other
-    # confidence collapses to deny inside decide() regardless.
-    my $step = (defined $confidence && $confidence eq 'correlated')
-             ? $ctx->{workflow_step} : undef;
-    ($decision, $token) = decide($tool, 1, $confidence, $step);
-    exit 0 if $decision eq 'allow';      # positively resolved to an exec phase
+    my ($ctx, $err) = infer_contained();
     $path_class = 'crown-jewel';
+    if (CWF::TaskPath::is_broken_tree($err)) {
+        # A broken tree answers nothing about the current task: deny, by its own token.
+        ($decision, $token) = ('deny', DENY_TREE_BROKEN);
+    }
+    else {
+        my $confidence = (ref $ctx eq 'HASH') ? $ctx->{confidence} : 'error';
+        # Only a correlated result exposes a scalar workflow_step; every other
+        # confidence collapses to deny inside decide() regardless.
+        my $step = (defined $confidence && $confidence eq 'correlated')
+                 ? $ctx->{workflow_step} : undef;
+        ($decision, $token) = decide($tool, 1, $confidence, $step);
+        exit 0 if $decision eq 'allow';  # positively resolved to an exec phase
+    }
 }
 
 # decision is 'deny': observe logs-and-permits; enforce blocks.

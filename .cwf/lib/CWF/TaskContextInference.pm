@@ -8,8 +8,10 @@ use Cwd;
 use File::Find;
 use File::Basename;
 use CWF::TaskState qw(state_achievable);
-use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth enumerate_tasks version_compare);
+use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth enumerate_tasks version_compare list_md_files);
 use CWF::TaskStack ();
+use CWF::TaskLayout ();
+use CWF::Common ();
 
 our $VERSION = '1.0';
 our @EXPORT_OK = qw(
@@ -132,11 +134,14 @@ sub infer_task_context {
         return $context;
     };
 
-    if ($@) {
-        warn "TaskContextInference error: $@\n";
+    if (my $err = $@) {
+        # A broken task tree is the caller's to handle (exit 65, or the write
+        # guard's own deny), not an inference error.
+        CWF::TaskPath::rethrow_if_broken($err);
+        warn "TaskContextInference error: $err\n";
         return {
             confidence => 'error',
-            output => "Error: $@\n",
+            output => "Error: $err\n",
         };
     }
 
@@ -248,6 +253,14 @@ sub correlate_signals {
     };
 }
 
+# A slug or step for output (Task 289.4): both come from directory and file
+# names, so one that fails the clamp is withheld, never echoed. Clamped here and
+# not in the context hash, which other callers consume.
+sub _shown {
+    my ($v) = @_;
+    return defined $v ? CWF::TaskLayout::clamp_name($v) // '(withheld)' : $v;
+}
+
 sub format_output {
     my ($context, $verbose) = @_;
 
@@ -262,14 +275,14 @@ sub format_output {
         $output .= sprintf(
             "task_num: %s\ntask_slug: %s\nworkflow_step: %s\n",
             $context->{task_num},
-            $context->{task_slug},
-            $context->{workflow_step}
+            _shown($context->{task_slug}),
+            _shown($context->{workflow_step})
         );
     } else {
         # Plural fields for inconclusive case
         my $task_nums = join(',', @{$context->{task_nums} || ['unknown']});
-        my $task_slugs = join(',', @{$context->{task_slugs} || ['unknown']});
-        my $workflow_steps = join(',', @{$context->{workflow_steps} || ['unknown']});
+        my $task_slugs = join(',', map { _shown($_) } @{$context->{task_slugs} || ['unknown']});
+        my $workflow_steps = join(',', map { _shown($_) } @{$context->{workflow_steps} || ['unknown']});
         my $reasons = join(',', @{$context->{reasons} || ['none']});
 
         $output .= sprintf(
@@ -355,7 +368,9 @@ sub _get_state_file_signal {
     my %null = (name => 'state', weight => WEIGHT_STATE, null => 1);
     my $v = eval { CWF::TaskStack::check() };
     unless ($v) {
-        (my $why = $@) =~ s/\s+\z//;
+        my $err = $@;
+        CWF::TaskPath::rethrow_if_broken($err);   # resolving the top can meet one
+        (my $why = "$err") =~ s/\s+\z//;
         return { %null, error => $why };
     }
     return { %null, error => "task stack: $v->{message}" } if $v->{verdict} eq 'corrupt';
@@ -495,23 +510,38 @@ sub _score_progress {
 # HELPER FUNCTIONS
 #==============================================================================
 
+# Task directories already warned about this run (Task 289.4): the recency and
+# step lookups can both meet one, and one unreadable directory warning twice per
+# run is how a real signal gets learned as noise. A warned-set, not a cache.
+my %_warned_unreadable;
+
+# A directory listing through $lister (list_files or list_md_files), with an
+# unreadable directory warned about once and read as nothing. Anything else —
+# a broken tree, a bug — propagates.
+sub _list_or_warn {
+    my ($lister, $dir) = @_;
+    my @f = eval { $lister->($dir) };
+    if (my $err = $@) {
+        CWF::TaskPath::rethrow_if_broken($err);
+        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
+        warn "[CWF] TaskContextInference: " . CWF::TaskPath::unreadable_detail($err)
+           . "; it is left out of inference\n" unless $_warned_unreadable{$dir}++;
+        return (undef);
+    }
+    return (\@f);
+}
+
+# The newest mtime among the regular files directly in $dir: every regular file
+# dates a task, not only the .md ones. A symlink never dates a task (Task 289.4).
 sub _get_dir_max_mtime {
     my ($dir) = @_;
-    return unless -d $dir;
+    my ($files) = _list_or_warn(\&CWF::TaskPath::list_files, $dir);
+    return unless $files;
 
     my $max_mtime = 0;
-
-    opendir my $dh, $dir or return;
-    my @files = readdir $dh;
-    closedir $dh;
-
-    for my $file (@files) {
-        next if $file =~ /^\./;
-        my $path = "$dir/$file";
-        next unless -f $path;
-
-        my $mtime = (stat($path))[9];
-        $max_mtime = $mtime if $mtime > $max_mtime;
+    for my $path (@$files) {
+        my @st = lstat $path or next;             # vanished since the listing
+        $max_mtime = $st[9] if -f _ && $st[9] > $max_mtime;
     }
 
     return $max_mtime > 0 ? $max_mtime : undef;
@@ -520,12 +550,9 @@ sub _get_dir_max_mtime {
 sub _calculate_task_progress {
     my ($task_dir) = @_;
 
-    # `return undef`, not a bare `return` (Task 265). This function's answer is
-    # a VALUE — a percentage or "unknown" — and a bare return yields the empty
-    # list in list context, which is zero values where the caller asked for one.
-    return undef unless -d $task_dir;
-
     # Use TaskState library for work potential calculation (cliff function).
+    # It answers undef for a directory it cannot read, and compare, below it,
+    # says why; so there is no -d gate here (Task 289.4).
     #
     # `scalar` is load-bearing, not decoration: a bare `return f()` propagates
     # THIS function's caller's context into state_achievable, so a caller in
@@ -537,27 +564,33 @@ sub _calculate_task_progress {
 
 sub _infer_workflow_step {
     my ($task_dir) = @_;
-    return 'unknown' unless defined $task_dir && -d $task_dir;
+    return 'unknown' unless defined $task_dir;
 
-    # Look for "In Progress" status in workflow files
-    opendir my $dh, $task_dir or return 'unknown';
-    my @files = readdir $dh;
-    closedir $dh;
+    # Look for "In Progress" status in workflow files. list_md_files owns
+    # absent (empty) versus unreadable (a prefixed croak) and lists regular
+    # files only (Task 289.4).
+    my ($md) = _list_or_warn(\&list_md_files, $task_dir);
+    return 'unknown' unless $md;
 
-    my @workflow_files = grep { /^[a-j]-.*\.md$/ } @files;
+    my @workflow_files = grep { /^[a-j]-.*\.md$/ } map { basename($_) } @$md;
+
+    # Each phase file is read through read_regular (O_NOFOLLOW, O_NONBLOCK, -f on
+    # the handle), so a symlinked phase file is never read and a FIFO cannot
+    # block the write guard; the mtime is the opened handle's (Task 289.2).
+    my (%status_text, %mtime);
+    for my $file (@workflow_files) {
+        my ($octets, undef, $st) = CWF::Common::read_regular("$task_dir/$file");
+        next unless defined $octets;
+        ($status_text{$file}, $mtime{$file}) = ($octets, $st->[9]);
+    }
 
     # First pass: find "In Progress" file
-    for my $file (sort @workflow_files) {
-        my $path = "$task_dir/$file";
-        open my $fh, '<', $path or next;
-        while (<$fh>) {
-            if (/^\*\*Status\*\*:\s*In Progress/i) {
-                close $fh;
-                $file =~ s/\.md$//;
-                return $file;
-            }
+    for my $file (sort keys %status_text) {
+        # [ \t]*, not \s*: the whole file is matched, and \s would cross a line end.
+        if ($status_text{$file} =~ /^\*\*Status\*\*:[ \t]*In Progress/im) {
+            (my $step = $file) =~ s/\.md$//;
+            return $step;
         }
-        close $fh;
     }
 
     # Second pass: find most recently modified file
@@ -565,8 +598,7 @@ sub _infer_workflow_step {
     my $newest_mtime = 0;
 
     for my $file (@workflow_files) {
-        my $path = "$task_dir/$file";
-        my $mtime = (stat($path))[9];
+        my $mtime = $mtime{$file} // next;
         if ($mtime > $newest_mtime) {
             $newest_mtime = $mtime;
             $newest_file = $file;
@@ -587,8 +619,8 @@ sub _format_verbose_breakdown {
     my $output = "Signal Breakdown:\n";
     $output .= "=" x 60 . "\n";
 
-    $output .= sprintf("Task: %s (%s)\n", $context->{task_num}, $context->{task_slug});
-    $output .= sprintf("Workflow Step: %s\n", $context->{workflow_step});
+    $output .= sprintf("Task: %s (%s)\n", $context->{task_num}, _shown($context->{task_slug}));
+    $output .= sprintf("Workflow Step: %s\n", _shown($context->{workflow_step}));
     $output .= sprintf("Confidence: %s\n\n", $context->{confidence});
 
     $output .= "Task Signals:\n";

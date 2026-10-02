@@ -504,7 +504,7 @@ sub cmd_retire {
 
     my ($cl_entry, $cl_idx) = find_changelog_entry_by_task_num($cl_tree, $task);
     unless (defined $cl_entry) {
-        # _scan_task_dirs enumerates the top level of implementation-guide/ only.
+        # The title lookup derives a title from a top-level directory only.
         die_user("cannot bootstrap a CHANGELOG entry for Task $task: bootstrap supports"
                . " top-level tasks only; create the '## Task $task: <title>' entry in"
                . " CHANGELOG.md first") if $task =~ /\./;

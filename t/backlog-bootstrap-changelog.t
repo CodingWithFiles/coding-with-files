@@ -19,11 +19,8 @@ use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use Cwd qw(getcwd);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use lib File::Spec->catdir($FindBin::Bin, 'lib');
 
-# Note: CWF::Backlog caches @_SUPPORTED_TYPES at package scope (loaded lazily
-# from cwf-project.json on first call). The resolver tests in this file are
-# the first user of that helper in a fresh `prove` process, and all tests
-# below use the same supported-task-types list, so the cache is consistent.
 # Cross-test fixture isolation comes from chdir-and-back per subtest.
 
 my $SCRIPT = File::Spec->catfile($FindBin::Bin, '..', '.cwf', 'scripts',
@@ -151,22 +148,61 @@ subtest 'TC-AC5b: zero match dies, BACKLOG/CHANGELOG untouched' => sub {
 };
 
 #==============================================================================
-# TC-AC5c (FR6): multi-match → die, lists matches single-quoted
+# TC-AC5c (FR6): multi-match. Since Task 289.4 (S7) two top-level directories
+# with one number are a broken tree: the run stops there, as every entry point
+# does, and changes nothing.
 #==============================================================================
-subtest 'TC-AC5c: multi-match dies and lists candidates' => sub {
-    plan tests => 4;
+subtest 'TC-AC5c / 289.4 TC-18c: multi-match is a broken tree' => sub {
+    plan tests => 5;
     my $dir = make_project();
     touch_dir($dir, '1-bugfix-a');
     touch_dir($dir, '1-chore-b');
-    touch_dir($dir, '1-feature-c');
+    touch_dir($dir, "1-feature-c\e[31m");
     write_file("$dir/BACKLOG.md", $BACKLOG_WITH_OLD);
     write_file("$dir/CHANGELOG.md", $EMPTY_CHANGELOG);
+    my ($bl_before, $cl_before) = (slurp("$dir/BACKLOG.md"), slurp("$dir/CHANGELOG.md"));
     my ($rc, $out, $err) = run_bm($dir, 'retire', '--id=old-item', '--task=1');
+    is($rc, 65, 'exit 65');
+    like($err, qr/\A\[CWF\] BROKEN TASK TREE\n/, 'the banner');
+    unlike($err, qr/\e/, 'no raw control byte');
+    is(slurp("$dir/BACKLOG.md"),   $bl_before, 'BACKLOG unchanged');
+    is(slurp("$dir/CHANGELOG.md"), $cl_before, 'CHANGELOG unchanged');
+};
+
+#==============================================================================
+# Task 289.4 TC-18/18b (AC7): an unreadable tree, and an unprintable name
+#==============================================================================
+subtest '289.4 TC-18: an unreadable task tree is not a missing task' => sub {
+    my $dir = make_project();
+    touch_dir($dir, '200-chore-do-the-thing');
+    write_file("$dir/BACKLOG.md", $BACKLOG_WITH_OLD);
+    write_file("$dir/CHANGELOG.md", $EMPTY_CHANGELOG);
+    my ($bl_before, $cl_before) = (slurp("$dir/BACKLOG.md"), slurp("$dir/CHANGELOG.md"));
+    my $ig = "$dir/implementation-guide";
+    require CWFTest::Fixtures;
+    plan skip_all => 'chmod 0000 is not enforced here' unless CWFTest::Fixtures::permissions_enforced($ig);
+    plan tests => 5;
+    my $g = CWFTest::Fixtures::mode_guard($ig);
+    chmod 0000, $ig or die "chmod: $!";
+    my ($rc, undef, $err) = run_bm($dir, 'retire', '--id=old-item', '--task=200');
+    undef $g;
     isnt($rc, 0, 'exit non-zero');
-    like($err, qr/multiple directories match/, 'multi-match error');
-    like($err, qr/'1-bugfix-a'/, 'lists 1-bugfix-a single-quoted');
-    like($err, qr/manually create '## Task 1: <title>' in CHANGELOG\.md first/,
-        'names the manual workaround');
+    like($err, qr/cannot read the task tree/, 'says the tree cannot be read');
+    unlike($err, qr/\e/, 'no raw control byte');
+    is(slurp("$dir/BACKLOG.md"),   $bl_before, 'BACKLOG unchanged');
+    is(slurp("$dir/CHANGELOG.md"), $cl_before, 'CHANGELOG unchanged');
+};
+
+subtest '289.4 TC-18b: an unprintable directory name is withheld from the refusal' => sub {
+    plan tests => 3;
+    my $dir = make_project();
+    touch_dir($dir, "202-chore-do\e[31m-it");
+    write_file("$dir/BACKLOG.md", $BACKLOG_WITH_OLD);
+    write_file("$dir/CHANGELOG.md", $EMPTY_CHANGELOG);
+    my ($rc, undef, $err) = run_bm($dir, 'retire', '--id=old-item', '--task=202');
+    isnt($rc, 0, 'exit non-zero');
+    unlike($err, qr/\e/, 'no raw control byte');
+    like($err, qr/\(withheld\)/, 'the directory is named as (withheld)');
 };
 
 #==============================================================================
@@ -331,7 +367,9 @@ subtest 'TC-AC8d: title containing `:` is rejected' => sub {
     write_file("$dir/CHANGELOG.md", $EMPTY_CHANGELOG);
     my ($rc, undef, $err) = run_bm($dir, 'retire', '--id=old-item', '--task=301');
     isnt($rc, 0, 'exit non-zero');
-    like($err, qr/derived title 'foo:bar' violates CHANGELOG heading constraints \(contains :\)/,
+    # Since Task 289.4 (S7) the refusal names the directory, clamped, rather
+    # than quoting the derived title; a name with `:` fails the clamp.
+    like($err, qr/title derived from implementation-guide\/\(withheld\)\/ violates CHANGELOG heading constraints \(contains :\)/,
         'title-validation error');
 };
 

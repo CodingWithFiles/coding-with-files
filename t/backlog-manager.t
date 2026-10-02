@@ -720,8 +720,8 @@ subtest 'AC14: retire bootstrap path refuses + no-write when no task dir matches
     # the original AC14 contract.
     plan tests => 4;
     my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
-    # Provide a minimal cwf-project.json so _load_supported_types can resolve;
-    # leave implementation-guide/ empty so the scan returns zero matches.
+    # Provide a minimal cwf-project.json; leave implementation-guide/ empty so
+    # the lookup finds no match.
     mkdir "$dir/implementation-guide" or die "mkdir: $!";
     open(my $fh, '>', "$dir/implementation-guide/cwf-project.json") or die "open: $!";
     print $fh '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}';

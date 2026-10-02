@@ -67,6 +67,9 @@ use JSON::PP;
 use CWF::Common qw(reviewer_and_family_from_agent_type);
 use CWF::ReviewCapture qw(capture_report warn_nonwrite);
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 my $ok = eval {
     my $raw = do { local $/; <STDIN> };
     do { warn_nonwrite('handback-empty-stdin'); return 1 } unless defined $raw && length $raw;

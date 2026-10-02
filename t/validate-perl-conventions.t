@@ -10,6 +10,8 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(mode_guard);
 
 BEGIN { use_ok('CWF::Validate::PerlConventions', qw(validate)) }
 
@@ -275,6 +277,7 @@ subtest 'TC-U7: grandfathered file skips git-z but not shebang or source-pragma'
 #!/usr/bin/env perl
 use strict;
 use warnings;
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
 my $out = qx{git diff --name-only};
 my $em = "—";
 PERL
@@ -591,6 +594,39 @@ subtest 'TC-12b: the rule does not fire on its own definition' => sub {
 };
 
 #==============================================================================
+# Row 8 (Task 289.4, TC numbers: its e-testing-plan.md) — the walker's
+# primitives are called from CWF::TaskPath only.
+#==============================================================================
+
+subtest 'TC-20/20b/20c: task_tree_listing fires on a call outside TaskPath.pm, and only there' => sub {
+    my @cases = (
+        [ 'list_task_dirs outside', '.cwf/lib/CWF/W.pm', 'my @d = CWF::TaskPath::list_task_dirs($dir);', 1 ],
+        [ 'read_task_level outside', '.cwf/scripts/w', 'my $l = read_task_level($dir);', 1 ],
+        [ 'inside TaskPath.pm', '.cwf/lib/CWF/TaskPath.pm', 'my @d = list_task_dirs($dir); my $l = read_task_level($d);', 0 ],
+        [ 'a comment', '.cwf/lib/CWF/W.pm', "1;\n# list_task_dirs(\$dir) was here", 0 ],
+        [ 'an export entry', '.cwf/lib/CWF/W.pm', 'our @EXPORT_OK = qw(list_task_dirs read_task_level);', 0 ],
+        # The residual the row's comment records: a hand-written walker is not
+        # call-shaped. Pinned so a widening shows as a test change.
+        [ 'residual: an opendir walker', '.cwf/lib/CWF/W.pm', 'opendir(my $dh, $dir) or return; my @e = readdir $dh;', 0 ],
+    );
+    plan tests => scalar @cases;
+    for my $case (@cases) {
+        my ($label, $rel, $code, $expect) = @$case;
+        my $root = fresh_root();
+        my $head = $rel =~ m{/scripts/} ? "#!/usr/bin/env perl\n" : "package CWF::W;\n";
+        write_fixture($root, $rel, "${head}use strict;\nuse warnings;\nuse utf8;\nsub f { $code }\n1;\n");
+        my $hit = grep { $_->{field} eq 'task_tree_listing' } validate($root);
+        is($hit ? 1 : 0, $expect, ($expect ? 'fires: ' : 'does not fire: ') . $label);
+    }
+};
+
+subtest 'TC-20d: the live tree, PerlConventions.pm included, has no task_tree_listing violation' => sub {
+    plan tests => 1;
+    my @v = grep { $_->{field} eq 'task_tree_listing' } validate("$FindBin::Bin/..");
+    is(scalar @v, 0, 'none') or diag(explain([map { $_->{file} } @v]));
+};
+
+#==============================================================================
 # Row 7 (Task 272) — interpolating git capture
 #==============================================================================
 
@@ -796,6 +832,129 @@ my $body = capture_git('diff', "$anchor", '--', @included);
 PERL
     my @v = grep { $_->{field} eq 'git_z' } validate($root);
     is(scalar @v, 1, 'the exemption is keyed on the file as well as the call');
+};
+
+subtest 'Task 289.2 TC-4.1: every hook sets the broken-tree trap (AC11)' => sub {
+    my $root = fresh_root();
+    my $head = "#!/usr/bin/env perl\nuse strict;\nuse warnings;\nuse utf8;\n";
+    my $trap = "{ no warnings 'once'; \$CWF::TaskPath::TRAP_BROKEN_TREE = 1 }\n";
+    write_fixture($root, '.cwf/scripts/hooks/no-trap', $head . "exit 0;\n");
+    write_fixture($root, '.cwf/scripts/hooks/with-trap', $head . $trap . "exit 0;\n");
+    write_fixture($root, '.cwf/templates/install/githooks/post-checkout.d/20-no-trap', $head . "exit 0;\n");
+    write_fixture($root, '.cwf/templates/install/githooks/hook-stub', "#!/bin/sh\nexit 0\n");
+    my @v = sort map { $_->{file} } grep { $_->{field} eq 'hook_trap' } validate($root);
+    is_deeply(\@v, [ '.cwf/scripts/hooks/no-trap',
+                     '.cwf/templates/install/githooks/post-checkout.d/20-no-trap' ],
+              'a Claude Code hook and a git part without it are flagged; a shell stub is not');
+    my @repo = grep { $_->{field} eq 'hook_trap' } validate("$FindBin::Bin/..");
+    is(scalar @repo, 0, 'this repository passes') or diag explain \@repo;
+};
+
+subtest 'Task 289.5 TC-6: the trap line counts only where it runs' => sub {
+    my $root = fresh_root();
+    my $head = "#!/usr/bin/env perl\nuse strict;\nuse warnings;\nuse utf8;\n";
+    my $trap = "{ no warnings 'once'; \$CWF::TaskPath::TRAP_BROKEN_TREE = 1 }\n";
+    my %hook = (
+        'pod-closed' => $head . "exit 0;\n\n=pod\n\n$trap\n=cut\n",
+        'pod-open'   => $head . "exit 0;\n\n=head1 NOTES\n\n$trap",
+        'after-end'  => $head . "exit 0;\n__END__\n$trap",
+        'after-end2' => $head . "exit 0;\n  __END__ trailing\n$trap",
+        'comment'    => $head . "# $trap" . "exit 0;\n",
+        'live'       => $head . $trap . "exit 0;\n\n=head1 NOTES\n\nx\n",
+    );
+    write_fixture($root, ".cwf/scripts/hooks/$_", $hook{$_}) for keys %hook;
+    my @v = sort map { $_->{file} } grep { $_->{field} eq 'hook_trap' } validate($root);
+    is_deeply(\@v, [ map { ".cwf/scripts/hooks/$_" } qw(after-end after-end2 comment pod-closed pod-open) ],
+              'POD (closed or open), a comment and text after __END__ do not count; live code does');
+    done_testing();
+};
+
+subtest 'Task 289.5 TC-6: an unreadable hook, hook directory or hook root is a violation' => sub {
+    plan skip_all => 'modes do not bind root' if $> == 0;
+    my $trap = "{ no warnings 'once'; \$CWF::TaskPath::TRAP_BROKEN_TREE = 1 }\n";
+    my $ok = "#!/usr/bin/env perl\nuse strict;\nuse warnings;\nuse utf8;\n$trap";
+    my $unreadable = sub {
+        my ($root) = @_;
+        my @w;
+        local $SIG{__WARN__} = sub { push @w, @_ };
+        my @v = sort map { $_->{file} } grep { $_->{field} eq 'hook_unreadable' } validate($root);
+        return (\@v, \@w);
+    };
+
+    my $r1 = fresh_root();
+    my $f = write_fixture($r1, ".cwf/scripts/hooks/locked", $ok);
+    chmod 0000, $f or die $!;
+    my ($v, $w) = $unreadable->($r1);
+    chmod 0600, $f;
+    is_deeply($v, ['.cwf/scripts/hooks/locked'], 'a mode-0000 hook file');
+
+    # Under the githooks root, which only the hook walk visits: the source-rule
+    # walk over .cwf/scripts has its own (unchanged) handling.
+    my $r2 = fresh_root();
+    my $sub = '.cwf/templates/install/githooks/post-checkout.d';
+    write_fixture($r2, "$sub/inner", $ok);
+    my $guard2 = mode_guard("$r2/$sub");
+    chmod 0300, "$r2/$sub" or die $!;
+    ($v, $w) = $unreadable->($r2);
+    is_deeply($v, [$sub], 'a mode-0300 hook subdirectory, once');
+    is_deeply($w, [], 'no warning escapes the hook walk') or diag explain $w;
+
+    my $r3 = fresh_root();
+    write_fixture($r3, ".cwf/templates/install/githooks/part", $ok);
+    my $guard3 = mode_guard("$r3/.cwf/templates/install");
+    chmod 0000, "$r3/.cwf/templates/install" or die $!;
+    ($v, $w) = $unreadable->($r3);
+    is_deeply($v, ['.cwf/templates/install/githooks'], 'a hook root behind a mode-0000 parent');
+
+    # A crafted name cannot move the warning's split or carry a control byte out.
+    my $r5 = fresh_root();
+    my $gh = "$r5/.cwf/templates/install/githooks";
+    write_fixture($r5, '.cwf/templates/install/githooks/part', $ok);
+    my $evil = "$gh/x): \e[2J\ntail";
+    if (eval { make_path($evil); 1 }) {
+        my $guard5 = mode_guard($evil);
+        chmod 0000, $evil or die $!;
+        my @all;
+        {
+            local $SIG{__WARN__} = sub { push @$w, @_ };
+            @all = grep { $_->{field} eq 'hook_unreadable' } validate($r5);
+        }
+        ok(@all && !(grep { my $x = $_; grep { defined && /[\x00-\x1f\x7f]/ } @$x{qw(file actual fix)} } @all),
+           'a crafted unreadable name: reported, and no control byte in any field') or diag explain \@all;
+    } else { pass('filesystem rejects the crafted name') }
+
+    my $r6 = fresh_root();
+    my $real = fresh_root();
+    write_fixture($real, 'hooks/inner', $ok);
+    make_path("$r6/.cwf/scripts");
+    symlink("$real/hooks", "$r6/.cwf/scripts/hooks") or die "symlink: $!";
+    ($v) = $unreadable->($r6);
+    is_deeply($v, ['.cwf/scripts/hooks'], 'a symlinked hook root');
+
+    my $r4 = fresh_root();
+    write_fixture($r4, ".cwf/scripts/hooks/fine", $ok);
+    ($v) = $unreadable->($r4);
+    is_deeply($v, [], 'a readable hook tree: none (regression)');
+    my @repo = grep { $_->{field} eq 'hook_unreadable' } validate("$FindBin::Bin/..");
+    is(scalar @repo, 0, 'this repository: none') or diag explain \@repo;
+    done_testing();
+};
+
+subtest 'Task 289.5 TC-6: the source rules still see code after a heredoc __END__ line' => sub {
+    plan tests => 1;
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/scripts/s289', <<'PERL');
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use utf8;
+my $doc = <<'TXT';
+__END__
+TXT
+my $files = get_workflow_files('x');
+PERL
+    ok((grep { $_->{field} eq 'phase_set_contract' } validate($root)),
+       'a rule still flags code after a heredoc holding __END__ (regression)');
 };
 
 done_testing();

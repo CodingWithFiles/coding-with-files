@@ -27,6 +27,8 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(mode_guard permissions_enforced);
 use CWF::TaskState qw(state_done status_percent);
 
 my $WORKFLOW_MANAGER = "$FindBin::Bin/../.cwf/scripts/command-helpers/workflow-manager";
@@ -493,22 +495,15 @@ subtest 'TC-17: the refusal says the set could not be determined, once' => sub {
 # directory is invisible to the gate — it neither blocks nor is reported. That
 # is a find_children question rather than a phase-set one, and is recorded in
 # BACKLOG.md rather than widened into this task.
-subtest 'TC-18: a malformed child type is filtered above the gate' => sub {
+subtest 'TC-18: a malformed child type is a broken tree (Task 289.2)' => sub {
     my ($root, $base) = new_base();
     my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
     mk_task($parent, '1.1', 'Bug_Fix', 'child', { 'a-task-plan.md' => 'Backlog',
                                                   'f-implementation-exec.md' => 'Backlog' });
 
-    my @blocked;
-    my $ok = eval {
-        local $SIG{__WARN__} = sub { };
-        @blocked = nonterminal_children('1', $base);
-        1;
-    };
-
-    ok($ok, 'the gate returns rather than propagating any croak') or diag($@);
-    is(scalar @blocked, 0,
-        'resolve_num refuses the type, so the child never reaches the phase set');
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { local $SIG{__WARN__} = sub { }; nonterminal_children('1', $base) };
+    isa_ok($@, 'CWF::TaskPath::BrokenTree', 'the gate does not open over it');
 };
 
 # The Task 260 carve-out must be untouched by all of the above.
@@ -696,6 +691,62 @@ subtest 'TC-H1b: the legacy b- carve-out holds under an override' => sub {
     my $task = CWF::TaskPath::resolve('1', $base);
     ok(CWF::SubtaskGate::task_is_terminal($task, { $last => 'Finished' }),
        'a legacy task with no b- file ends when its last phase does');
+};
+
+# --- Task 289.2 (TC numbers: its e-testing-plan.md) -------------------------
+
+subtest 'Task 289.2 TC-6.1: symlinked children and phase files' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+    mk_task($parent, '1.1', 'chore', 'done', all_at('chore', 'Finished'));
+    my $elsewhere = mk_task("$root/elsewhere", '1.2', 'chore', 'open', all_at('chore', 'In Progress'));
+    symlink $elsewhere, "$parent/notes" or die "symlink: $!";
+    is(scalar nonterminal_children('1', $base), 0,
+       'a non-task-shaped symlinked child is not a child: the gate opens');
+
+    symlink $elsewhere, "$parent/1.2-chore-open" or die "symlink: $!";
+    {
+        local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+        eval { nonterminal_children('1', $base) };
+        isa_ok($@, 'CWF::TaskPath::BrokenTree', 'a task-shaped one is a broken tree');
+    }
+    unlink "$parent/1.2-chore-open" or die;
+
+    # Guard: compare() classifies on lstat, so a symlinked phase file blocks.
+    my $child = "$parent/1.1-chore-done";
+    my $f = $FILES{chore}[0];
+    rename "$child/$f", "$root/$f" or die;
+    symlink "$root/$f", "$child/$f" or die;
+    my @b = nonterminal_children('1', $base);
+    is(scalar @b, 1, 'a symlinked phase file blocks (guard)');
+};
+
+subtest 'Task 289.2 TC-6.2: unreadable and unsearchable children block, named' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+    my $locked = mk_task($parent, '1.1', 'chore', 'locked', all_at('chore', 'Finished'));
+    my $nosrch = mk_task($parent, '1.2', 'chore', 'nosearch', all_at('chore', 'Finished'));
+    plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($locked);
+    my @g = map { mode_guard($_) } $locked, $nosrch;
+    chmod 0000, $locked or die;
+    chmod 0400, $nosrch or die;
+    my @blocked;
+    my $ok = eval { local $SIG{__WARN__} = sub { }; @blocked = nonterminal_children('1', $base); 1 };
+    ok($ok, 'the gate answers') or diag $@;
+    is_deeply([ map { $_->{num} } @blocked ], [ '1.1', '1.2' ], 'both block, named by number');
+    my $msg = format_blocked('1', 'f', \@blocked);
+    like($msg, qr/1\.1 \(chore\).*\n.*1\.2 \(chore\)/, 'the refusal names them');
+};
+
+subtest 'Task 289.2 TC-6.3: an ESC in a Status value is withheld' => sub {
+    my ($root, $base) = new_base();
+    my $parent = mk_task($base, '1', 'bugfix', 'parent', all_at('bugfix', 'Finished'));
+    my %st = %{ all_at('chore', 'Finished') };
+    $st{ $FILES{chore}[0] } = "In\e[2JProgress";
+    mk_task($parent, '1.1', 'chore', 'esc', \%st);
+    my $msg = format_blocked('1', 'f', [ nonterminal_children('1', $base) ]);
+    like($msg, qr/\(withheld\)/, 'rendered (withheld)');
+    unlike($msg, qr/\e/, 'no ESC byte');
 };
 
 done_testing();

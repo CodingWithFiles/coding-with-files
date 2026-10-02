@@ -79,8 +79,8 @@ sub _git { return pinned_git(@_) }
 #
 # %opt: base => the implementation-guide directory (default find_base_dir()).
 #
-# NEVER THROWS: any die is caught and reported as a repo-wide token, which
-# violations() turns into a violation.
+# NEVER THROWS, but for a broken task tree: any other die is caught and reported
+# as a repo-wide token, which violations() turns into a violation.
 sub check {
     my ($git_root, %opt) = @_;
     my $result = { repo_wide => [], tasks => [], counts => {},
@@ -88,6 +88,9 @@ sub check {
 
     eval { _check($result, $git_root, %opt); 1 } or do {
         my $err = $@ // 'unknown';
+        # The one exception to NEVER THROWS: a broken tree is validate's to
+        # report, as a broken tree, not as one more violation.
+        CWF::TaskPath::rethrow_if_broken($err);
         my $token = index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0
                   ? 'tree-unreadable' : 'internal-error';
         $result->{tasks} = [];
@@ -104,17 +107,33 @@ sub _check {
     return _repo_wide($result, $probe) if defined $probe;
 
     my $base = $opt{base} // CWF::TaskPath::find_base_dir();
+    # Resolved, not -d (Task 289.4): -d is false under an unreadable ancestor
+    # too, which read as "no task base". The resolver croaks for that instead,
+    # and check() turns its prefix into tree-unreadable.
+    my $abs_base = defined $base ? CWF::TaskPath::resolve_task_root($base) : undef;
     return _repo_wide($result, 'no-task-base')
-        unless defined $base && -d $base && path_contained($base, $git_root);
+        unless defined $abs_base && path_contained($base, $git_root);
     require Cwd;
     my $abs_root = Cwd::abs_path($git_root);
-    my $abs_base = Cwd::abs_path($base);
     return _repo_wide($result, 'no-task-base')
         unless index($abs_base, "$abs_root/") == 0;
     my $base_rel = substr($abs_base, length($abs_root) + 1);
 
-    # Before the replay: an unreadable tree stops everything (tree-unreadable).
-    my @tasks = CWF::TaskPath::enumerate_tasks($base);
+    # Before the replay: an unreadable tree stops everything (tree-unreadable),
+    # and an unreadable subtree is a tree-unreadable row of its own, naming it,
+    # so its tasks are not silently left unchecked.
+    my @tasks = CWF::TaskPath::enumerate_tasks($base,
+        on_unreadable => sub {
+            push @{ $result->{repo_wide} }, { token => 'tree-unreadable', dir => $_[0] };
+        });
+    # Enumeration resolves a symlinked root; every task path below is related to
+    # $base by prefix, so each is re-rooted onto it. One that cannot be is a fault,
+    # never a task silently dropped from history (check() reports it).
+    for my $t (@tasks) {
+        my $dir = CWF::TaskPath::reroot($t->{full_path}, $base)
+            // die "PhaseSetHistory: a task directory is not under the task base\n";
+        $t = { %$t, full_path => $dir };
+    }
 
     my $replay = _replay($git_root, $base_rel);
     return _repo_wide($result, 'git-failed', $replay->{error}) if $replay->{error};
@@ -148,7 +167,15 @@ sub _repo_wide {
 # can be checked.
 sub _probe_repo {
     my ($git_root) = @_;
-    return 'git-unavailable' unless defined $git_root && -d $git_root;
+    return 'git-unavailable' unless defined $git_root;
+    # stat and its errno, not -d (Task 289.4): no root, or one that is not a
+    # directory, is no repository; one that cannot be reached is unreadable.
+    stat $git_root or do {
+        return 'git-unavailable' if $!{ENOENT} || $!{ENOTDIR};
+        die "$CWF::TaskPath::UNREADABLE_PREFIX: cannot read "
+          . CWF::TaskPath::diag_path($git_root) . ": $!\n";
+    };
+    return 'git-unavailable' unless -d _;
 
     my ($v, $vc) = _git($git_root, '--version');
     return 'git-unavailable' if $vc != 0 || $v !~ /\Agit version /;
@@ -508,15 +535,27 @@ sub violations {
     my @v;
     for my $r (@{ $result->{repo_wide} }) {
         next unless $REPO_VIOLATION{ $r->{token} };
+        # An unreadable subtree (enumerate_tasks' callback): the rest ran.
+        if (defined $r->{dir}) {
+            my $dir = CWF::TaskLayout::report_label($r->{dir});
+            push @v, _violation("implementation-guide/$dir/", 'tree-unreadable', 'readable',
+                "This directory could not be read, so the tasks in it were not checked "
+              . "against history. Fix its permissions, then re-run validate.");
+            next;
+        }
         push @v, _violation('implementation-guide/', $r->{token}, 'the history check to run',
             "The phase-set history check could not run ($r->{token}), so no task was checked "
           . 'against history. Fix the cause, then re-run validate.');
     }
     for my $t (@{ $result->{tasks} }) {
-        my $task = CWF::TaskLayout::clamp_task_path($t->{task}) // '(unprintable task path)';
+        my $task = CWF::TaskLayout::report_label($t->{task});
         my $tok  = $t->{token} // '';
-        my $fix  = 'Restore the record, or have the owner run `cwf-manage approve-phase-set '
-                 . "$task` in a terminal and commit the approvals file.";
+        # A withheld path is no argument to paste: name the task by its numbers.
+        my $fix  = defined CWF::TaskLayout::clamp_task_path($t->{task})
+                 ? 'Restore the record, or have the owner run `cwf-manage approve-phase-set '
+                   . "$task` in a terminal and commit the approvals file."
+                 : 'Restore the record, or have the owner run cwf-manage approve-phase-set '
+                   . 'on the task numbered in this label, in a terminal, and commit the approvals file.';
         if (($t->{class} // '') eq 'differs') {
             if ($tok eq 'type-changed') {
                 push @v, _violation($task, _clamp($t->{to_type}), _clamp($t->{from_type}),

@@ -73,6 +73,9 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [task-id](#task-id)
 - [task-num](#task-num)
 - [task-path](#task-path)
+- [task level](#task-level)
+- [task-shaped](#task-shaped)
+- [broken task tree](#broken-task-tree)
 - [tracker id](#tracker-id)
 - [wf](#wf)
 
@@ -897,8 +900,9 @@ and slug; the template copier prints it as `Branch:` and writes it to `**Branch*
 **Also**: task-number
 A task's dotted numeric identifier, shaped like a semver: `282`, `275.2`, `48.1.3`. Each
 dot adds a level of the hierarchy, so `275.2` is the second subtask of task `275`. Digits
-and dots only (ASCII); `CWF::TaskPath::validate` is the check. This is what skill arguments
-take, and what the preamble's task-num screen admits.
+and dots only (ASCII), with no leading zero and no zero component: `01` and `5.0` are not
+task-nums. `CWF::TaskPath::validate` is the check, on the one pattern `$TASK_NUM_RE`. This
+is what skill arguments take, and what the preamble's task-num screen admits.
 **See**: [task-path](#task-path), [task-id](#task-id)
 
 ---
@@ -915,13 +919,53 @@ top-level task down, or just the last one:
 ```
 
 The last element alone is enough to name a task, because it carries the task-num, and the
-task-num carries the whole hierarchy — **provided top-level task-nums are unique**, which
-nothing enforces at creation yet (BACKLOG: "Task creation does not detect task-identifier
-collisions (task-num or slug)"). A full task-path's earlier elements are checked against
+task-num carries the whole hierarchy. That holds because task-nums are unique and each
+sits at its own level: a tree where they are not is a [broken task tree](#broken-task-tree),
+which every CwF command refuses. A full task-path's earlier elements are checked against
 the tree, so a chain the tree does not have is refused rather than resolved on its leaf.
-In `CWF::TaskPath`'s form names, the last element is the `dir-basename` form.
+In `CWF::TaskPath`'s form names, the last element is the `dir-basename` form. An element
+is valid when `CWF::TaskPath::parse_dirname` accepts it: a task-num, a lower-case type, a
+slug.
 **Not**: a task-num. A task-num is the numeric part of an element.
 **See**: [task-num](#task-num), [task-id](#task-id), [slug](#slug)
+
+---
+
+## task level
+
+A directory whose entries are tasks: the task root (`implementation-guide/`, or a
+configured base), or a task directory. Recognised from the directory's own name, so a
+non-default base works: a name that is not [task-shaped](#task-shaped) is the root, and a
+valid task-path element is a task whose number the level carries. `plan-reviews/` and
+other non-task directories are not task levels. `CWF::TaskPath::check_task_level` checks
+one.
+**See**: [broken task tree](#broken-task-tree)
+
+---
+
+## task-shaped
+
+A name that looks like a task-path element, `<digits>[.<digits>…]-<word>-<anything>`,
+whether or not it is a valid one (`CWF::TaskPath::is_task_shaped`). The looser shape lets
+the tree check find would-be tasks the strict rule refuses (`01-feature-x`,
+`5.1-Feature-x`), and lets `delete` refuse a nested task wherever it sits.
+**See**: [task level](#task-level), [task-path](#task-path)
+
+---
+
+## broken task tree
+
+A task tree with a breach at some [task level](#task-level): a task-shaped entry that is a
+symlink (`task-shaped-link`), a task-shaped directory that is not a valid element
+(`bad-name`), a task-num that does not belong at the level (`misnumbered`), or two
+siblings sharing a task-num (`duplicate`). Every enumeration checks each level it reads,
+so a command that meets one stops with exit 65 and a banner, `[CWF] BROKEN TASK TREE`,
+naming each entry and the fix: `git mv` it to a valid name and number, update each moved
+file's `**Task**:` field, and run `cwf-manage update-phase-baseline`. Hooks, `cwf-manage
+validate` and `delete`'s last re-check keep their own posture instead (they set
+`$CWF::TaskPath::TRAP_BROKEN_TREE`): a hook takes its own error path, the planning-write
+guard denies with `tree:broken`, and `validate` prints its integrity report first.
+**See**: [task level](#task-level), [task-shaped](#task-shaped)
 
 ---
 

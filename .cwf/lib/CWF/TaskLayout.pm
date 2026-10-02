@@ -51,7 +51,7 @@ use CWF::TaskPath ();
 
 our @EXPORT_OK = qw(resolve compare index_of next_phase phases_before
                     phase_names_union clamp_name clamp_task_path clamp_status_value
-                    record_candidate
+                    report_label record_candidate
                     plan_file_of version_vocabulary);
 
 # The types Task 260 gave b-requirements-plan.md retroactively (see resolve).
@@ -118,6 +118,29 @@ sub clamp_status_value {
     return unless defined $v;
     return $v if $v =~ /\A[A-Za-z0-9][A-Za-z0-9 -]{0,31}\z/;
     return;
+}
+
+# The operator-visible name for $rel_dir (relative to implementation-guide/),
+# plus $file when given: the label a task-tree violation carries (Task
+# 289.4). A path that fails the clamp is never echoed: the placeholder carries
+# the task numbers that parse, so two withheld violations still differ and can
+# be found.
+#
+# Returns: the label, never undef
+#
+sub report_label {
+    my ($rel_dir, $file) = @_;
+    my $p = clamp_task_path($rel_dir);
+    unless (defined $p) {
+        my @n = map { my ($n) = CWF::TaskPath::parse_dirname($_); defined $n ? $n : () }
+                split m{/}, $rel_dir;
+        $p = '(unprintable task path)' . (@n ? ' [' . join('/', @n) . ']' : '');
+    }
+    return $p unless defined $file;
+    # Clamped here, not trusted to a caller's file-name filter: a `$` in one
+    # admits a trailing newline, and the label contract should not rest on
+    # another function's regex.
+    return "$p/" . (clamp_name($file) // '(unprintable file name)');
 }
 
 # Every workflow file name any supported type gets, in either format version.
@@ -448,24 +471,26 @@ sub compare {
              off_set => undef, layout => $layout }
         unless $layout->{determined};
 
-    unless (-d $task_dir) {
-        _carp_once("dir:$task_dir",
-                   '[CWF] TaskLayout: task directory is missing or is not a '
-                 . 'directory; layout comparison skipped');
-        return { determined => 0, present => undef, missing => undef,
-                 off_set => undef, layout => $layout };
-    }
-
-    opendir(my $dh, $task_dir) or do {
-        # $! and the directory name are the dedup key and the caller's own
-        # argument; neither is interpolated. The caller knows which directory it
-        # asked about, and this text is printed verbatim into operator- and
-        # model-visible stderr.
+    my $undetermined = { determined => 0, present => undef, missing => undef,
+                         off_set => undef, layout => $layout };
+    # Open first and branch on the errno (Task 289.4): a -d gate is false under
+    # an unreadable ancestor too, and called that directory missing.
+    #
+    # $! and the directory name are the dedup key and the caller's own argument;
+    # neither is interpolated. The caller knows which directory it asked about,
+    # and this text is printed verbatim into operator- and model-visible stderr.
+    my $unreadable = sub {
         _carp_once("open:$task_dir:$!",
                    '[CWF] TaskLayout: cannot read task directory; layout '
                  . 'comparison skipped');
-        return { determined => 0, present => undef, missing => undef,
-                 off_set => undef, layout => $layout };
+        return $undetermined;
+    };
+    opendir(my $dh, $task_dir) or do {
+        return $unreadable->() unless $!{ENOENT} || $!{ENOTDIR};
+        _carp_once("dir:$task_dir",
+                   '[CWF] TaskLayout: task directory is missing or is not a '
+                 . 'directory; layout comparison skipped');
+        return $undetermined;
     };
     my @entries = readdir $dh;
     closedir $dh;
@@ -476,6 +501,8 @@ sub compare {
     for my $name (@{ $layout->{files} }) {
         my @st = lstat("$task_dir/$name");
         unless (@st) {
+            # Listable but not searchable: every name would read as absent.
+            return $unreadable->() unless $!{ENOENT};
             push @missing, { name => $name, reason => 'absent' };
             next;
         }

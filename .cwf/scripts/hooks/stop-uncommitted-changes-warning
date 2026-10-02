@@ -16,6 +16,9 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::TaskPath qw(parse_dirname);
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 eval {
     my $output = `git status --porcelain -z --untracked-files=all -- 'implementation-guide/*/[a-j]-*.md' 2>/dev/null`;
     my @records = grep { length } split /\0/, $output;

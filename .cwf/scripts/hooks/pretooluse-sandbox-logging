@@ -32,6 +32,9 @@ use JSON::PP;
 use POSIX ();
 use CWF::Common qw(append_diagnostic);
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 eval {
     my $raw = do { local $/; <STDIN> };
     return unless defined $raw && length $raw;

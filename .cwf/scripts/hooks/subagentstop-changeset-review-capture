@@ -118,6 +118,9 @@ use JSON::PP;
 use CWF::SecurityReview qw(classify_message);
 use CWF::ReviewCapture qw(capture_report warn_nonwrite);
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 # The capture path itself — capture_report and the diag / warn_nonwrite /
 # belongs_to_run / read_existing helpers it is built from — moved to
 # CWF::ReviewCapture in Task 279, unchanged, so the new PreToolUse hook reaches

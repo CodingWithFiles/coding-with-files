@@ -17,11 +17,15 @@ use utf8;
 #
 # Keyed on the path so the templates-directory listing that phase_set does one
 # layer down (pre-existing, not this module's) is not counted as ours.
+#
+# A LISTING is an opendir that succeeds: since Task 289.4 compare opens first and
+# branches on the errno, so a failed attempt on an absent directory is not one.
 our %OPENDIR_COUNT;
 BEGIN {
     *CORE::GLOBAL::opendir = sub (*$) {
-        $OPENDIR_COUNT{ $_[1] }++;
-        return CORE::opendir($_[0], $_[1]);
+        my $ok = CORE::opendir($_[0], $_[1]);
+        $OPENDIR_COUNT{ $_[1] }++ if $ok;
+        return $ok;
     };
 }
 
@@ -30,6 +34,8 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(mode_guard permissions_enforced);
 use CWF::WorkflowFiles ();
 use CWF::WorkflowFiles::V21 ();
 
@@ -853,6 +859,44 @@ subtest 'TC-H8: clamp_task_path() clamps per segment' => sub {
        'a bad segment withholds the whole path');
     is(CWF::TaskLayout::clamp_task_path('275-feature-x//y'), undef, 'an empty segment is refused');
     is(CWF::TaskLayout::clamp_task_path(undef), undef, 'undef is refused');
+};
+
+subtest 'Task 289.4 TC-4: report_label, the validators\' label' => sub {
+    plan tests => 5;
+    CWF::TaskLayout->import('report_label');
+    is(report_label('1-feature-a/1.1-bugfix-b'), '1-feature-a/1.1-bugfix-b', 'a clean task path');
+    is(report_label('1-feature-a', 'a-task-plan.md'), '1-feature-a/a-task-plan.md', 'with a file');
+    is(report_label("1-feature-a/1.3-bugfix-a\e"), '(unprintable task path) [1/1.3]',
+       'a withheld segment keeps the parsed numbers');
+    is(report_label("9x-junk\e"), '(unprintable task path)', 'no number parses: the bare placeholder');
+    is(report_label('1-feature-a', "a-task-plan.md\n"), '1-feature-a/(unprintable file name)',
+       'a withheld file name');
+};
+
+subtest 'Task 289.4 TC-13: compare on an unreadable directory says so' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($root);
+    # Each case its own directory: the carp is once per directory.
+    my $n = 0;
+    my $check = sub {
+        my ($what, $lock_dir, $mode) = @_;
+        my $anc = "$root/anc" . ++$n;
+        # A feature task: compare resolves first, and on a directory it cannot
+        # read resolve falls back to the v2.0 set, which feature has.
+        my $dir = make_task_dir($anc, '7-feature-x', 'a-task-plan.md');
+        my $locked = $lock_dir ? $dir : $anc;
+        my $g = mode_guard($locked);
+        chmod $mode, $locked or die "chmod: $!";
+        my $cmp;
+        my @w = warnings_from(sub { $cmp = CWF::TaskLayout::compare($dir) });
+        is($cmp->{determined}, 0, "$what: determined 0");
+        ok((grep { /cannot read task directory/ } @w), "$what: the cannot-read carp") or diag explain \@w;
+        ok(!(grep { /missing or is not a directory/ } @w), "$what: never \"missing\"");
+    };
+    $check->('a 0000 ancestor', 0, 0000);
+    $check->('a 0400 ancestor', 0, 0400);
+    $check->('a 0400 task directory', 1, 0400);
+    done_testing();
 };
 
 done_testing();

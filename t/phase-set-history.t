@@ -192,7 +192,7 @@ subtest 'TC-13: a v1.0 plan.md -> a-plan.md move' => sub {
     is(class_of(chk($repo), '6-bugfix-x'), 'agrees -', 'plan.md -> a-plan.md is the same carrier');
 };
 
-subtest 'TC-13: coexisting duplicate numbers are unaffected' => sub {
+subtest 'TC-13: coexisting duplicate numbers are a broken tree (Task 289.2)' => sub {
     my $repo = base_repo();
     templates($repo, 'chore', [ set_of('chore') ]);
     commit_all($repo, 'chore templates');
@@ -200,9 +200,9 @@ subtest 'TC-13: coexisting duplicate numbers are unaffected' => sub {
     commit_all($repo, 'first 9');
     task($repo, '9-chore-b', record => [ set_of('chore') ]);
     commit_all($repo, 'second 9');
-    my $r = chk($repo);
-    is(class_of($r, '9-bugfix-a'), 'agrees -', 'the first task 9 agrees');
-    is(class_of($r, '9-chore-b'),  'agrees -', 'the second task 9 agrees');
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { chk($repo) };
+    isa_ok($@, 'CWF::TaskPath::BrokenTree', 'the check is not run over them');
 };
 
 # --- TC-14: continuity and the D-before-A buffering -----------------------
@@ -396,6 +396,64 @@ subtest 'TC-17: repo-wide tokens stop per-task work' => sub {
            'tree-unreadable is a violation');
     }
 
+    # Task 289.4 TC-12/12b/12c: an unreadable ancestor is not an absent base
+    # or a missing git root.
+  SKIP: {
+        my $ar = base_repo();
+        my $anc = "$ar/locked";
+        make_path("$anc/ig");
+        skip 'directory modes are not enforced here', 4 unless permissions_enforced($anc);
+        for my $mode (0000, 0400) {
+            my $guard = mode_guard($anc);
+            chmod $mode, $anc or die "chmod: $!";
+            is(repo_token(CWF::PhaseSetHistory::check($ar, base => "$anc/ig")), 'tree-unreadable',
+               sprintf('base under a %04o ancestor: tree-unreadable', $mode));
+            is(repo_token(CWF::PhaseSetHistory::check("$anc/repo")), 'tree-unreadable',
+               sprintf('git root under a %04o ancestor: tree-unreadable', $mode));
+        }
+    }
+    {
+        my $f = tempdir(CLEANUP => 1) . '/file';
+        write_file($f, "x\n");
+        is(repo_token(CWF::PhaseSetHistory::check($f)), 'git-unavailable', 'git root a file: git-unavailable');
+        is(repo_token(CWF::PhaseSetHistory::check("$f/repo")), 'git-unavailable',
+           'git root under a file (ENOTDIR): git-unavailable');
+    }
+
+    # Task 289.2 (exec review): a symlinked task root, given as configured,
+    # keeps every task in the history check. Enumeration resolves the root, so
+    # without re-rooting each path the prefix tests drop them all, silently.
+    {
+        my $lr = base_repo();
+        task($lr, '43-bugfix-linked');
+        my $ig = "$lr/implementation-guide";
+        rename $ig, "$lr/real-ig" or die "rename: $!";
+        symlink 'real-ig', $ig or die "symlink: $!";
+        commit_all($lr, 'task, under a symlinked root');
+        my $r = CWF::PhaseSetHistory::check($lr, base => $ig);
+        ok((grep { $_->{task} eq '43-bugfix-linked' } @{ $r->{tasks} }),
+           'a symlinked task root: the task is still classified');
+    }
+
+    # Task 289.2 TC-6.6: an unreadable SUBTASK is a violation naming it, where it
+    # used to be skipped with a warning only.
+  SKIP: {
+        my $us = base_repo();
+        task($us, '42-bugfix-p');
+        my $sub = "$us/implementation-guide/42-bugfix-p/42.1-chore-q";
+        make_path($sub);
+        write_file("$sub/a-task-plan.md", "# q\n");
+        commit_all($us, 'task');
+        skip 'directory modes are not enforced here', 2 unless permissions_enforced($sub);
+        my $guard = mode_guard($sub);
+        chmod 0000, $sub or die "chmod: $!";
+        my $u = do { local $SIG{__WARN__} = sub { }; chk($us) };
+        undef $guard;
+        my @v = grep { $_->{actual} eq 'tree-unreadable' } CWF::PhaseSetHistory::violations($u);
+        is(scalar @v, 1, 'an unreadable subtask is a tree-unreadable violation');
+        is($v[0] && $v[0]{file}, 'implementation-guide/42-bugfix-p/42.1-chore-q/', '...naming it');
+    }
+
     my $pb = base_repo();
     task($pb, '41-bugfix-x');
     commit_all($pb, 'task');
@@ -505,9 +563,11 @@ subtest 'TC-13: coexisting same-number tasks deleted together keep their own ori
     task($repo, '53-bugfix-a2', heavy => 1);             # both moved and rewritten at once
     task($repo, '53-chore-b2', record => [ set_of('chore') ], heavy => 1);
     commit_all($repo, 'move both');
-    my $r = chk($repo);
-    is(class_of($r, '53-bugfix-a2'), 'agrees -', 'the bugfix keeps the bugfix origin');
-    is(class_of($r, '53-chore-b2'),  'agrees -', 'the chore keeps the chore origin');
+    # Two current tasks sharing a number are a broken tree since Task 289.2, so
+    # the check never classifies them.
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { chk($repo) };
+    isa_ok($@, 'CWF::TaskPath::BrokenTree', 'two current task 53s');
 };
 
 subtest 'TC-19: an edited Baseline Commit changes no class' => sub {
@@ -735,6 +795,29 @@ subtest 'TC-26: write_approval' => sub {
     ok(!eval { $w->($base, '70-bugfix-n', \@NO_C, undef); 1 }, 'an unparseable store is refused');
     like($@, qr/\A\[CWF\] ERROR: phase-set-approvals\.json does not parse/, 'naming the file');
     is(read_file("$repo/$STORE"), '{ not json', 'and its bytes are unchanged');
+};
+
+subtest 'Task 289.5 TC-2: withheld paths keep their numbers, and no placeholder in a command' => sub {
+    plan tests => 4;
+    my $r = {
+        repo_wide => [ { token => 'tree-unreadable', dir => "1-feature-a\e/1.1-bugfix-b" },
+                       { token => 'tree-unreadable', dir => "1-feature-a\e/1.2-bugfix-c" } ],
+        tasks     => [ { task => "2-feature-d\e", class => 'differs', token => 'type-changed',
+                         to_type => 'bugfix', from_type => 'feature' },
+                       { task => '3-feature-e', class => 'differs', token => 'type-changed',
+                         to_type => 'bugfix', from_type => 'feature' } ],
+    };
+    my @v = CWF::PhaseSetHistory::violations($r);
+    my @rows = sort map { $_->{file} } grep { $_->{actual} eq 'tree-unreadable' } @v;
+    is_deeply(\@rows, [ 'implementation-guide/(unprintable task path) [1/1.1]/',
+                        'implementation-guide/(unprintable task path) [1/1.2]/' ],
+              'two withheld subtrees: two different rows, each with its numbers');
+    my ($w) = grep { $_->{file} =~ /\A\(unprintable/ } @v;
+    ok($w && $w->{file} eq '(unprintable task path) [2]', 'a withheld task is labelled with its number');
+    ok($w && $w->{fix} !~ /`cwf-manage approve-phase-set/, 'no command to paste for a withheld task')
+        or diag $w->{fix};
+    my ($ok) = grep { $_->{file} eq '3-feature-e' } @v;
+    like($ok->{fix}, qr/`cwf-manage approve-phase-set 3-feature-e`/, 'a clamped task keeps its command');
 };
 
 done_testing();

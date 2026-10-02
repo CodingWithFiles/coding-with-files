@@ -78,6 +78,9 @@ use CWF::ToolCheck qw(load_layer
 use CWF::ToolCheck::Plugin::BashRules ();
 use CWF::ToolCheck::Plugin::AgentScope ();
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 # The shipped plugin set. Adding one is a CODE change plus a hash re-record, not
 # a config edit — deliberately (DD1): dispositions are constants in the plugin
 # package and readable from no configuration file, so a hostile checked-in layer

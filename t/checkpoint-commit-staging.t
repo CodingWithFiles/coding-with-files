@@ -29,6 +29,8 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use Cwd ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(run_cmd mode_guard permissions_enforced);
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
 
@@ -114,6 +116,99 @@ subtest 'TC-20b: a stray under the review directories is NOT swept in' => sub {
     my $tree = `git -C '$repo' ls-tree -r --name-only HEAD`;
     like($tree, qr{changeset-reviews/.*/security\.md}, 'the real report is committed');
     unlike($tree, qr/stray\.md/, 'the stray is not');
+};
+
+# ---------------------------------------------------------------------------
+# Task 289.4 TC-19 (AC9): the phase files are read before they are trusted.
+# ---------------------------------------------------------------------------
+
+# ($exit, $stderr) of the helper run in $repo.
+sub run_err {
+    my ($repo, @args) = @_;
+    my ($rc, undef, $err) = run_cmd({ cwd => $repo }, $HELPER, @args);
+    return ($rc, $err);
+}
+
+# git's stdout in $repo, list form: no path reaches a shell.
+sub git_out { my ($repo, @a) = @_; return (run_cmd({ cwd => $repo }, 'git', @a))[1] }
+
+sub state_of { my ($repo) = @_; return join "\0", git_out($repo, 'rev-parse', 'HEAD'), git_out($repo, 'ls-files', '-s') }
+
+# The fixture, its task directory renamed to $name.
+sub fixture_named {
+    my ($name) = @_;
+    my ($repo, $task) = fixture();
+    my $to = "$repo/implementation-guide/$name";
+    rename $task, $to or die "rename: $!";
+    git_in($repo, 'add', '-A');
+    git_in($repo, 'commit', '-q', '-m', 'renamed');
+    return ($repo, $to);
+}
+
+my $TP = 'implementation-guide/277-bugfix-demo';
+
+subtest 'TC-19 (AC9): an unreadable task directory stops before anything is written' => sub {
+    my ($repo, $task) = fixture();
+    plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($task);
+    for my $mode (0000, 0400) {
+        my $before = state_of($repo);
+        my $g = mode_guard($task);
+        chmod $mode, $task or die "chmod: $!";
+        # A guard: by number and by task-path alike, resolution refuses a task
+        # it cannot read before the phase listing is reached. The listing's own
+        # unreadable branch is met after the commit (TC-19b).
+        for my $id ('277', $TP) {
+            my ($rc, $err) = run_err($repo, $id, 'a', 'why');
+            isnt($rc, 0, sprintf('%04o, %s: exit non-zero', $mode, $id));
+            like($err, qr/could not be read|cannot read/, sprintf('%04o, %s: says so', $mode, $id)) or diag $err;
+        }
+        undef $g;
+        is(state_of($repo), $before, sprintf('%04o: HEAD and the index unchanged', $mode));
+    }
+    my ($erepo, $etask) = eval { fixture_named("277-bugfix-demo\e[31m") }
+        or return done_testing();
+    my $g = mode_guard($etask);
+    chmod 0000, $etask or die "chmod: $!";
+    my ($rc, $err) = run_err($erepo, "implementation-guide/277-bugfix-demo\e[31m", 'a', 'why');
+    isnt($rc, 0, 'ESC-named 0000: exit non-zero');
+    unlike($err, qr/\e/, 'ESC-named 0000: no raw control byte');
+    done_testing();
+};
+
+subtest 'TC-19b (AC9): a directory unreadable after the commit records no anchor, and says why' => sub {
+    my ($repo, $task) = fixture();
+    plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($task);
+    my $g = mode_guard($task);
+    # The path goes in a file the hook reads, not into the hook's shell text.
+    write_file("$repo/.git/lock-target", $task);
+    write_file("$repo/.git/hooks/post-commit", "#!/bin/sh\nchmod 000 \"\$(cat .git/lock-target)\"\n");
+    chmod 0700, "$repo/.git/hooks/post-commit" or die "chmod: $!";
+    my $head = git_out($repo, 'rev-parse', 'HEAD');
+    my ($rc, $err) = run_err($repo, $TP, 'f', 'why');
+    undef $g;
+    isnt(git_out($repo, 'rev-parse', 'HEAD'), $head, 'the commit stands');
+    like($err, qr/cannot read task directory [^\n]*; no anchor recorded/, 'says why no anchor') or diag $err;
+    unlike($err, qr/not a phase of this task type/, 'not read as an unknown phase');
+    done_testing();
+};
+
+subtest 'TC-19c/19d (AC9, S8): the phase file count is clamped, and a link is not a phase file' => sub {
+    my ($repo, $task) = eval { fixture_named("277-bugfix-demo\e[31m") }
+        or plan skip_all => 'filesystem rejects the name';
+    write_file("$task/a-plan.md", "# Plan\n\n## Status\n**Status**: Finished\n");
+    my ($rc, $err) = run_err($repo, '277', 'a', 'why');
+    like($err, qr/expected 1 wf file for phase 'a', found 2/, 'two a- files: the count');
+    unlike($err, qr/\e/, 'no raw control byte');
+
+    my ($lrepo, $ltask) = fixture();
+    my $target = "$lrepo/outside.md";
+    write_file($target, "# Elsewhere\n\n## Status\n**Status**: Backlog\n");
+    unlink "$ltask/a-task-plan.md" or die "unlink: $!";
+    symlink $target, "$ltask/a-task-plan.md" or plan skip_all => 'symlink unsupported';
+    ($rc, $err) = run_err($lrepo, '277', 'a', 'why');
+    like($err, qr/expected 1 wf file for phase 'a', found 0/, 'a symlinked a-task-plan.md: found 0');
+    like(CWFTest::Fixtures::read_file($target), qr/\*\*Status\*\*: Backlog/, 'nothing written through the link');
+    done_testing();
 };
 
 done_testing();

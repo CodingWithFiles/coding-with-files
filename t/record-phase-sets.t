@@ -13,7 +13,8 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(run_cmd write_file read_file create_git_repo add_phase_set_record);
+use CWFTest::Fixtures qw(run_cmd write_file read_file create_git_repo add_phase_set_record
+                         mode_guard);
 require CWF::WorkflowFiles::V21;
 require CWF::WorkflowFiles;
 require CWF::TaskLayout;
@@ -127,13 +128,6 @@ subtest 'TC-29d: skipped and reported, never written' => sub {
     rename "$pl/a-task-plan.md", "$root/plan.md" or die $!;
     symlink("$root/plan.md", "$pl/a-task-plan.md") or die $!;
 
-    my $real = mk_task("$root/elsewhere", '2-bugfix-dirlink');
-    symlink($real, "$base/2-bugfix-dirlink") or die $!;
-
-    my $parent_real = mk_task("$root/elsewhere2", '3-bugfix-parent');
-    my $child = mk_task($parent_real, '3.1-chore-child');
-    symlink($parent_real, "$base/3-bugfix-parent") or die $!;
-
     my $nosec = mk_task($base, '4-bugfix-nosec');
     write_file("$nosec/a-task-plan.md", "# x\n\n## Status\n**Status**: Finished\n");
 
@@ -145,11 +139,19 @@ subtest 'TC-29d: skipped and reported, never written' => sub {
     is($x, 0, 'exit 0');
     is_deeply(snapshot($root), $before, 'nothing written anywhere');
     like($out, qr/^  task 1: skip plan-not-regular$/m,  'symlinked plan file');
-    like($out, qr/^  task 2: skip task-dir-symlink$/m,  'symlinked task directory');
-    like($out, qr/^  task 3: skip task-dir-symlink$/m,  'symlinked parent');
-    like($out, qr/^  task 3\.1: skip task-dir-symlink$/m, 'a real subtask under a symlinked parent');
     like($out, qr/^  task 4: skip no-task-reference$/m, 'no Task Reference');
     like($out, qr/^  task 5: skip undeterminable$/m,    'undeterminable directory');
+
+    # A task-named symlinked task directory, or a symlinked parent, is a broken
+    # tree since Task 289.2: the run stops at 65 before writing anything.
+    my $real = mk_task("$root/elsewhere", '2-bugfix-dirlink');
+    symlink($real, "$base/2-bugfix-dirlink") or die $!;
+    $before = snapshot($root);
+    ($x, $out, $err) = mig($base, '--write');
+    is($x, 65, 'a task-named symlink: exit 65');
+    like($err, qr/task-shaped-link: .*2-bugfix-dirlink/, '...naming it');
+    is_deeply(snapshot($root), $before, '...and nothing written');
+    unlink "$base/2-bugfix-dirlink" or die $!;
 
     # A symlinked base skips everything.
     my $lb = "$root/linkbase";
@@ -160,7 +162,7 @@ subtest 'TC-29d: skipped and reported, never written' => sub {
     is(record_of($plain)->{state}, 'absent', 'and writes nothing');
 };
 
-subtest 'TC-29e: the default run (no --base-dir) walks symlinks too' => sub {
+subtest 'TC-29e: the default run (no --base-dir) stops on a symlinked parent' => sub {
     my $root = tempdir(CLEANUP => 1);
     my $repo = create_git_repo($root) or plan skip_all => 'git unavailable';
     my $base = "$repo/implementation-guide";
@@ -170,12 +172,25 @@ subtest 'TC-29e: the default run (no --base-dir) walks symlinks too' => sub {
     symlink($parent_real, "$base/1-bugfix-parent") or die $!;
     my $plain = mk_task($base, '2-bugfix-plain');
 
+    # A task-named symlink is a broken tree since Task 289.2.
     local $ENV{GIT_CEILING_DIRECTORIES} = $root;
     my ($x, $out) = run_cmd({ cwd => $repo }, $MIG, '--write');
-    is($x, 0, 'exit 0');
-    like($out, qr/^  task 1\.1: skip task-dir-symlink$/m, 'the subtask under a symlinked parent is skipped');
-    is(record_of($child)->{state}, 'absent', 'and its plan file is not written');
-    is(record_of($plain)->{state}, 'recorded', 'the ordinary task is');
+    is($x, 65, 'exit 65');
+    is(record_of($child)->{state}, 'absent', 'the subtask under it is not written');
+    is(record_of($plain)->{state}, 'absent', 'nor is anything else');
+};
+
+subtest 'Task 289.2 TC-6.6: an unreadable subtask is named, and the run exits 3' => sub {
+    plan skip_all => 'modes do not bind root' if $> == 0;
+    my $base = tempdir(CLEANUP => 1);
+    my $p = mk_task($base, '1-bugfix-p');
+    my $q = mk_task($p, '1.1-chore-q');
+    my $guard = mode_guard($q);
+    chmod 0000, $q or die $!;
+    my ($x, $out) = mig($base);
+    is($x, 3, 'exit 3, after the report');
+    like($out, qr/^unreadable \(its tasks not examined[^\n]*\n  1-bugfix-p\/1\.1-chore-q$/m, 'names the directory');
+    like($out, qr/^recorded: /m, 'the rest is still reported');
 };
 
 subtest 'TC-29f/g: a failed write stops, names the task, and a re-run resumes' => sub {
@@ -229,16 +244,17 @@ subtest 'TC-29i: a v2.1 task with f- deleted' => sub {
     is(CWF::TaskLayout::resolve($d)->{version}, '2.1', 'and it resolves v2.1');
 };
 
-subtest 'TC-29k: --include by task directory name, when numbers repeat' => sub {
+# (Its old fixture repeated a number, which is a broken tree since Task 289.2.)
+subtest 'TC-29k: --include by task directory name, and by number' => sub {
     my $base = tempdir(CLEANUP => 1);
     my $x1 = mk_task($base, '1-bugfix-first', 'j-retrospective.md');
-    my $x2 = mk_task($base, '1-chore-second', 'j-retrospective.md');
-    my ($x) = mig($base, '--write', '--include=1-chore-second');
+    my $x2 = mk_task($base, '2-chore-second', 'j-retrospective.md');
+    my ($x) = mig($base, '--write', '--include=2-chore-second');
     is($x, 0, 'exit 0');
     is(record_of($x2)->{state}, 'recorded', 'the named directory is written');
-    is(record_of($x1)->{state}, 'absent', 'the other task 1 is not');
+    is(record_of($x1)->{state}, 'absent', 'the other task is not');
     mig($base, '--write', '--include=1');
-    is(record_of($x1)->{state}, 'recorded', 'a number selects every task carrying it');
+    is(record_of($x1)->{state}, 'recorded', 'a number selects its task');
 };
 
 subtest 'TC-29l: a feature task that lost b- is unexplained (exec review)' => sub {
@@ -264,6 +280,52 @@ subtest 'TC-29j: options' => sub {
     my ($hx, $hout) = run_cmd({}, $MIG, '--help');
     is($hx, 0, '--help exits 0');
     like($hout, qr/record-phase-sets --write/, '--help prints the POD usage');
+};
+
+subtest 'Task 289.4 TC-14/14b: an unreadable task root is not an absent one' => sub {
+    my $t = tempdir(CLEANUP => 1);
+    my ($x, undef, $err) = mig("$t/absent");
+    is($x, 1, 'absent: exit 1');
+    like($err, qr/no implementation-guide directory found/, 'absent: today\'s message');
+    my $anc = "$t/locked\e[31m";
+    plan skip_all => 'filesystem rejects the name' unless eval { make_path("$anc/ig"); 1 };
+    plan skip_all => 'chmod 0000 is not enforced here'
+        unless CWFTest::Fixtures::permissions_enforced($anc);
+    for my $mode (0000, 0400) {
+        my $g = mode_guard($anc);
+        chmod $mode, $anc or die "chmod: $!";
+        ($x, undef, $err) = mig("$anc/ig");
+        is($x, 1, sprintf('a %04o ancestor: exit 1 (289.5: not partial)', $mode));
+        like($err, qr/cannot read the task root/, sprintf('a %04o ancestor: says so', $mode));
+        unlike($err, qr/\e/, sprintf('a %04o ancestor: no raw control byte', $mode));
+    }
+    done_testing();
+};
+
+subtest 'Task 289.5 TC-5: the task root itself unreadable exits 1; partial stays 3' => sub {
+    my $t = tempdir(CLEANUP => 1);
+    my $base = "$t/ig";
+    my $p = mk_task($base, '1-bugfix-p');
+    plan skip_all => 'chmod 0000 is not enforced here'
+        unless CWFTest::Fixtures::permissions_enforced($base);
+    for my $mode (0000, 0300) {
+        my $g = mode_guard($base);
+        my $before = do { chmod 0700, $base; snapshot($base) };
+        chmod $mode, $base or die "chmod: $!";
+        my ($x, $out, $err) = mig($base, '--write');
+        chmod 0700, $base;
+        is($x, 1, sprintf('a %04o root: exit 1', $mode));
+        like($err, qr/^record-phase-sets: cannot read the task root \(/m,
+             sprintf('a %04o root: says so', $mode));
+        unlike($err, qr/ at \S.* line \d+/, sprintf('a %04o root: no Perl location', $mode));
+        is_deeply(snapshot($base), $before, sprintf('a %04o root: nothing written', $mode));
+    }
+    my $src = read_file($MIG);
+    my ($exit_pod) = $src =~ /^=head1 EXIT STATUS\n(.*?)^=/ms;
+    like($exit_pod // '', qr/1 usage, or the task root is absent or could not be read/,
+         'EXIT STATUS names the unreadable root under 1');
+    like($exit_pod // '', qr/3 part of the task tree\s+could not be read/, 'and still names partial (3)');
+    done_testing();
 };
 
 # ---------------------------------------------------------------------------
