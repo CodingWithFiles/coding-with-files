@@ -768,7 +768,7 @@ subtest 'list_task_dirs()/list_md_files() - full paths, basename order, absent v
 
         my @out = eval { list_md_files($locked) };
         my $err = $@;
-        like($err, qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/,
+        like($err, qr/\Q[CWF] TaskPath: unreadable directory\E/,
              'unreadable directory croaks with the prefix callers discriminate on');
         is(scalar(@out), 0, 'and nothing is returned');
     }
@@ -1032,7 +1032,7 @@ subtest 'TC-W6: start cases' => sub {
               [], 'an absent start returns the empty list');
 
     make_path("$root/real/1-x", "$root/locked", "$root/unsearchable/1-y");
-    my $prefix = qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/;
+    my $prefix = qr/\Q[CWF] TaskPath: unreadable directory\E/;
 
   SKIP: {
         skip 'symlink unsupported', 1 unless eval { symlink("$root/real", "$root/link") };
@@ -1201,8 +1201,8 @@ subtest 'Task 289.2 TC-4.3: each unreadable-prefix trap passes a broken tree on'
     require CWF::PhaseSetHistory;
     # The worst case for a text-matching trap: the banner holds the prefix.
     my $obj = CWF::TaskPath::BrokenTree->new([ {
-        rule => 'bad-name', entry => "$CWF::TaskPath::UNREADABLE_PREFIX: x", level => '/ig' } ]);
-    like("$obj", qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/, 'the fixture banner holds the prefix');
+        rule => 'bad-name', entry => '[CWF] TaskPath: unreadable directory: x', level => '/ig' } ]);
+    like("$obj", qr/\Q[CWF] TaskPath: unreadable directory\E/, 'the fixture banner holds the prefix');
     my $root = tempdir(CLEANUP => 1);
     my $ig   = "$root/implementation-guide";
     make_path("$ig/5-feature-p/5.1-bugfix-a");
@@ -1260,7 +1260,7 @@ subtest 'Task 289.2 TC-6.4: an unreadable subtree is reported, never silently lo
     _touch("$ig/5-feature-p/5.1-bugfix-a/a-task-plan.md");
     my $p51 = "$ig/5-feature-p/5.1-bugfix-a";
     plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($p51);
-    my $prefix = qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/;
+    my $prefix = qr/\Q[CWF] TaskPath: unreadable directory\E/;
     {
         my $g = mode_guard($p51);
         chmod 0400, $p51 or die;
@@ -1292,7 +1292,7 @@ subtest 'Task 289.2 TC-6.5: the task root is resolved (AC8)' => sub {
     is(scalar(enumerate_tasks("$root/linked")), 2, 'linked-root: walks');
     symlink "$root/missing", "$root/dangling" or die "symlink: $!";
     eval { enumerate_tasks("$root/dangling") };
-    like($@, qr/\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/, 'dangling-root: croaks unreadable');
+    like($@, qr/\Q[CWF] TaskPath: unreadable directory\E/, 'dangling-root: croaks unreadable');
 
     # The default root, found from the git root, through a dangling link.
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) or return;
@@ -1304,7 +1304,7 @@ subtest 'Task 289.2 TC-6.5: the task root is resolved (AC8)' => sub {
     like($err, qr/unreadable|cannot resolve/, 'dangling-root: says why');
 };
 
-subtest 'Task 289.4: unreadable_detail and list_files' => sub {
+subtest 'Task 289.4: the unreadable detail and list_files' => sub {
     my $root = tempdir(CLEANUP => 1) . '/my dir';
     make_path("$root/locked", "$root/t");
     write_file("$root/t/a.md", "x\n");
@@ -1318,17 +1318,15 @@ subtest 'Task 289.4: unreadable_detail and list_files' => sub {
         my $g = mode_guard("$root/locked");
         chmod 0000, "$root/locked" or die "chmod: $!";
         eval { list_md_files("$root/locked/x") };
-        is(CWF::TaskPath::unreadable_detail($@), "cannot read $root/locked/x: Permission denied",
+        is(CWF::TaskPath::trap_unreadable($@), "cannot read $root/locked/x: Permission denied",
            'the detail: no prefix, no Carp location, even under a path with a space');
     }
-    is(CWF::TaskPath::unreadable_detail("$CWF::TaskPath::UNREADABLE_PREFIX: cannot read /a\e/b: x at /p q/F.pm line 3.\n"),
-       'cannot read /a?/b: x', 'rendered through diag_path');
     done_testing();
 };
 
 subtest 'Task 289.4 TC-3: resolve_task_root' => sub {
     my $root = tempdir(CLEANUP => 1);
-    my $prefix = qr/\A\Q$CWF::TaskPath::UNREADABLE_PREFIX\E/;
+    my $prefix = qr/\A\Q[CWF] TaskPath: unreadable directory\E/;
     make_path("$root/real/1-feature-a");
     write_file("$root/file", "x\n");
     is(resolve_task_root("$root/absent"), undef, 'absent: undef');

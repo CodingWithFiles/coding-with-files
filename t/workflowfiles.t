@@ -133,7 +133,7 @@ subtest 'list() - an unsearchable task directory croaks, never reads as empty' =
     my $err = $@;
     chmod 0700, $dir;
     ok(!defined $files, 'no list returned');
-    is(index($err, $CWF::TaskPath::UNREADABLE_PREFIX), 0, 'the error starts with the unreadable prefix');
+    is(index($err, '[CWF] TaskPath: unreadable directory'), 0, 'the error starts with the unreadable prefix');
     like($err, qr/cannot search \Q$dir\E: /, 'names the directory, through diag_path');
 };
 

@@ -29,7 +29,7 @@ use CWF::ArtefactHelpers qw(read_json_file);
 use CWF::Validate::Config           ();
 use CWF::Validate::Workflow         ();
 use CWF::Validate::Consistency      ();
-use CWF::TaskPath                   ();   # $UNREADABLE_PREFIX and the broken-tree trap
+use CWF::TaskPath                   ();   # the broken-tree trap
 use IO::Handle                      ();
 use CWF::TaskLayout                 ();   # clamp_name / clamp_task_path, for the phase-set lines
 use CWF::Validate::Security         ();

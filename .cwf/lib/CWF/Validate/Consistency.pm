@@ -96,10 +96,7 @@ sub validate {
             select        => sub { my @p = parse_dirname($_[0]); scalar @p },
             on_unreadable => sub { }) : ();
     };
-    if (my $err = $@) {
-        CWF::TaskPath::rethrow_if_broken($err);
-        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
-    }
+    CWF::TaskPath::trap_unreadable($@) if $@;
 
     my (@nodes, @violations);
     for my $w (@wnodes) {

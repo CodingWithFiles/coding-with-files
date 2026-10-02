@@ -60,11 +60,10 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   share one rule: an absent directory is legitimately empty, and any other
   failure to read one is **never** the empty answer a caller cannot tell from
   success. The one-directory listers return full paths sorted by basename
-  (`readdir` order is the filesystem's, which is not an order) and croak with
-  `$UNREADABLE_PREFIX`; the walker reports an unreadable directory below its
-  start to its `on_unreadable` callback and carries on. A caller that turns the
-  croak into a message of its own takes the text from
-  `CWF::TaskPath::unreadable_detail`, never by parsing it.
+  (`readdir` order is the filesystem's, which is not an order) and raise
+  `CWF::TaskPath::Unreadable`, trapped with `trap_unreadable`; the walker
+  reports an unreadable directory below its start to its `on_unreadable`
+  callback and carries on.
 
   To walk a whole task tree, use `CWF::TaskPath::walk_task_tree`. It shares the
   traversal, symlink containment, unreadable-directory policy and the task-tree

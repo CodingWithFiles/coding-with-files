@@ -121,7 +121,7 @@ sub _walk {
         # Present (the caller lstat-ed it) but not a directory: no tree to read,
         # which is not the same as no tree.
         my $root = CWF::TaskPath::resolve_task_root($ig_dir)
-            // die "$CWF::TaskPath::UNREADABLE_PREFIX: not a directory\n";
+            // CWF::TaskPath::unreadable('not a directory', '');
         [ $root, CWF::TaskPath::walk_task_tree($root,
             select        => sub { $_[0] =~ /^\d/ },
             on_unreadable => sub {
@@ -131,12 +131,9 @@ sub _walk {
                 $SCAN{dirs}{$rel} = $SCAN{unchecked}{$rel} = 1 unless $rel =~ m{/};
             }) ];
     } or do {
-        my $err = $@;
-        # A bug is not a filesystem state: only the unreadable prefix becomes a
-        # violation. $err is never interpolated; it carries a filesystem path.
-        # A broken tree goes first: its text can hold the prefix.
-        CWF::TaskPath::rethrow_if_broken($err);
-        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
+        # A bug is not a filesystem state: only an unreadable error becomes a
+        # violation. Its detail is never used; it carries a filesystem path.
+        CWF::TaskPath::trap_unreadable($@);
         return (undef, _unreadable('implementation-guide'));
     };
     return ($nodes, @unreadable);

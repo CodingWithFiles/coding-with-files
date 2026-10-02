@@ -91,16 +91,10 @@ my $base_dir = find_base_dir()
     or die_err("cannot locate implementation-guide/ from current directory");
 
 # Resolving reads the task directory (its format), so an unreadable one croaks
-# here: that is a refusal like any other, not an errno-coded crash. Only an
-# error that STARTS with the prefix is one: a name inside another error can
-# carry the prefix text.
+# here: that is a refusal like any other, not an errno-coded crash.
 my ($task, $rerr);
-eval { ($task, $rerr) = resolve_arg($num_cand, $path_cand, $positional, $base_dir); 1 } or do {
-    my $err = $@;
-    CWF::TaskPath::rethrow_if_broken($err);
-    die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) == 0;
-    die_err(CWF::TaskPath::unreadable_detail($err) . " — refusing to delete");
-};
+eval { ($task, $rerr) = resolve_arg($num_cand, $path_cand, $positional, $base_dir); 1 }
+    or die_err(CWF::TaskPath::trap_unreadable($@) . " — refusing to delete");
 finish_removed_task() unless $task;
 die_err($rerr) unless $task;
 
@@ -215,11 +209,7 @@ sub render_problems {
 {
     # An unreadable target is not this check's to report: Call 1 below names it.
     my @kids;
-    eval { @kids = find_children($num, $base_dir); 1 } or do {
-        my $err = $@;
-        CWF::TaskPath::rethrow_if_broken($err);
-        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) == 0;
-    };
+    eval { @kids = find_children($num, $base_dir); 1 } or CWF::TaskPath::trap_unreadable($@);
     if (@kids) {
         my $list = join(', ', map { $_->{num} } @kids);
         die_err("task $num has surviving subtasks: $list");
