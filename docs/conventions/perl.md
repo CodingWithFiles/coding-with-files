@@ -53,32 +53,54 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   list**, which is indistinguishable from "the directory is empty". Under
   `/home/u/my repo` that made every CWF task lookup answer "not in a CWF repo".
 
-  For task trees the enumerators are `CWF::TaskPath::list_task_dirs` and
-  `CWF::TaskPath::list_md_files`. They return **full paths sorted by basename**
-  (`readdir` order is the filesystem's, which is not an order), treat an absent
-  directory as legitimately empty, and **croak on any other `opendir` failure**
-  rather than returning the empty list a caller cannot tell from success.
+  For task trees the enumerators are `CWF::TaskPath::walk_task_tree` (the whole
+  tree), `::enumerate_tasks` (every task), `::resolve_num` (one task by number)
+  and, for one directory, `::list_md_files` and `::list_files` (its `*.md`
+  files, or all its regular files). Each has its own return shape, and all
+  share one rule: an absent directory is legitimately empty, and any other
+  failure to read one is **never** the empty answer a caller cannot tell from
+  success. The one-directory listers return full paths sorted by basename
+  (`readdir` order is the filesystem's, which is not an order) and croak with
+  `$UNREADABLE_PREFIX`; the walker reports an unreadable directory below its
+  start to its `on_unreadable` callback and carries on. A caller that turns the
+  croak into a message of its own takes the text from
+  `CWF::TaskPath::unreadable_detail`, never by parsing it.
 
   To walk a whole task tree, use `CWF::TaskPath::walk_task_tree`. It shares the
-  traversal, symlink containment and unreadable-directory policy, and leaves the
-  name rule to the caller's required `select`. It is for **read-only**
+  traversal, symlink containment, unreadable-directory policy and the task-tree
+  check (`check_task_level` on every task level), and leaves only "which
+  directories to descend into" to the caller's required `select`. The **name
+  rule is not the caller's**: a valid task name is `parse_dirname`'s, and a
+  task-shaped name that fails it is a broken tree. It is for **read-only**
   enumeration: a caller that deletes, chmods or writes must re-verify each path
   (`lstat` plus a dev/ino match) just before acting. Containment holds **below**
-  the start only: the walker refuses a symlinked start, so resolving one (as
-  `CWF::Validate::Workflow` does for a linked `implementation-guide/`) is the
-  caller's decision, and is safe only because that caller is read-only.
+  the start only: the walker refuses a symlinked start. **Every caller may
+  resolve the task root** (`find_base_dir` does from the current repository, and
+  `CWF::TaskPath::resolve_task_root` does for a caller-supplied path), because a symlinked `implementation-guide/` is
+  configuration, not tree content. A **writer** that refuses symlinks on its
+  path by walking it from the git root (`CWF::DirWalk`) must walk the path as
+  configured, not the resolved one, and so must any reader relating a task path
+  to its base by prefix: re-root the resolved path first with
+  `CWF::TaskPath::reroot`, which answers undef for a path not under the base.
 
   Reach for them when you are asking **their question** — "which task
   directories does this hold", "which workflow files does this task hold" — not
   merely when you need an `opendir`. A site whose grammar is deliberately
   different (looser, narrower, or sourced from config) is not a duplicate of
-  these and should stay hand-rolled; `CWF::Validate::Workflow`'s top-level loop
-  matches `/^\d/` on purpose (its subtask walk passes the same rule to
-  `walk_task_tree` as `select`), and `CWF::TaskContextInference` matches
-  `/^[a-j]-.*\.md$/` on purpose.
+  these and should keep its own filter: `CWF::Validate::Workflow` walks with
+  `/^\d/` as its `select` on purpose, and `CWF::TaskContextInference` filters
+  `list_md_files` by `/^[a-j]-.*\.md$/` on purpose.
   Borrowing a function for its implementation rather than its meaning is how the
-  next caller inherits a filter it did not want. The enforcement rule below only
-  sees `glob`, so this distinction is yours to make, not the validator's.
+  next caller inherits a filter it did not want. The enforcement rules below see
+  `glob` and the walker's primitives, so this distinction is yours to make, not
+  the validator's.
+
+  `list_task_dirs` and `read_task_level` are the primitives `walk_task_tree` is
+  built from, and are called from `CWF::TaskPath` only (`@SOURCE_RULES` row 8,
+  `task_tree_listing`): a hand recursion over them is a second walker with its
+  own containment and unreadable policy. The row is call-shaped, so a walker
+  written with `opendir`, `File::Find`, `IO::Dir` or `bsd_glob`, or reaching a
+  primitive through a code reference, is not caught; review is the guard there.
 
   Do not gate on `-d` before opening: it is false for `ENOENT` *and* for
   `EACCES` on an ancestor component, so it reinstates the silent empty list.
@@ -164,6 +186,13 @@ breaks. `PERL5OPT=-CDSLA` controls I/O encoding only, *not* source encoding.
 commit. The check walks `.cwf/scripts/` and `.cwf/lib/CWF/` and asserts:
 
 - `use utf8;` is declared in every Perl file (unconditional).
+- Every Perl script under `.cwf/scripts/hooks/` and
+  `.cwf/templates/install/githooks/` (the git hook parts, a second scan root
+  read for this rule only) carries the line
+  `{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }` after its `use`
+  lines, so a broken task tree takes the hook's own error path rather than
+  `broken_tree`'s exit 65. A required-presence rule: a hook gets it whatever it
+  happens to reach today.
 - Every Perl script's shebang is `#!/usr/bin/env perl`. Any hardcoded
   `-C` form is rejected.
 - No `split /\n/` on file contents. Exempt sites live in

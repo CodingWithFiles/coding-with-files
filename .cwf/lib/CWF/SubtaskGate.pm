@@ -213,8 +213,11 @@ sub format_blocked {
             next;
         }
 
+        # Statuses are read unvalidated and printed verbatim into model context:
+        # a value the status clamp cannot vouch for is withheld, never repaired.
         my $detail = join ', ',
-            map { "$_->[0]: " . _clamp_status($_->[1]) } @{ $child->{blocking_phases} };
+            map { "$_->[0]: " . (CWF::TaskLayout::clamp_status_value($_->[1]) // '(withheld)') }
+            @{ $child->{blocking_phases} };
 
         # percent can be undef WITHOUT the phase set being undeterminable
         # (Task 265): the set resolved, the files are on disk, and not one of
@@ -306,18 +309,6 @@ sub _blocking_phases {
     @blocking = sort { ($rank{ $a->[0] } // 0) <=> ($rank{ $b->[0] } // 0) } @blocking;
 
     return (0, @blocking);
-}
-
-# status_get returns the raw text following "**Status**:" without validating it
-# against the status enum, and call sites print this message verbatim into model
-# context. Keep a crafted phase file from routing arbitrary text through it.
-sub _clamp_status {
-    my ($status) = @_;
-
-    $status =~ s/\s+/ /g;
-    $status = substr($status, 0, 32) if length($status) > 32;
-
-    return $status;
 }
 
 1;

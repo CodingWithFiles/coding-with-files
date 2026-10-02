@@ -114,12 +114,18 @@ sub preserved_run_dir {
     # task-unresolved (an expected state outside a CwF task tree).
     my $task = eval { CWF::TaskPath::resolve_num($marker->{task}, $task_tree) };
     if (my $e = $@) {
+        CWF::TaskPath::rethrow_if_broken($e);
         chomp $e;
         return (undef, 'allocation-failed', "task directory lookup failed: $e");
     }
     return (undef, 'task-unresolved', "no task directory for $marker->{task}")
         unless $task && $task->{full_path};
-    my $task_dir = $task->{full_path};
+    # Resolution follows a symlinked task root (Task 289.2, D5), so its path has
+    # no link left in it for the containment walk below to refuse. Re-root it
+    # under the task tree's own path, which is what that walk must see.
+    my $task_dir = CWF::TaskPath::reroot($task->{full_path}, $task_tree);
+    return (undef, 'allocation-failed', 'the task directory is not under the task tree')
+        unless defined $task_dir;
 
     my ($scratch, $serr) = scratch_dir($marker->{task});
     return (undef, 'marker-unusable',

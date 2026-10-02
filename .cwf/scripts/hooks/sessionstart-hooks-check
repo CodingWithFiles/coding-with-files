@@ -32,6 +32,9 @@ use JSON::PP;
 use CWF::Common qw(capture_git);
 use CWF::GitHooks qw(hooks_state cwf_hook_copies load_template_hashes config_env HOOKS_DOC);
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 my $UPDATE = '`cwf-manage update`';
 
 sub count { my ($n, $one, $many) = @_; return $n == 1 ? "1 $one" : "$n $many" }

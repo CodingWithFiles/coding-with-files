@@ -11,12 +11,16 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Carp qw(carp croak);
+use Errno ();
 use File::Basename;
 use JSON::PP;
 use CWF::Common qw(find_git_root read_regular);
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
                            headings section_bounds);
 use Encode qw(decode FB_CROAK LEAVE_SRC);
+# A load cycle (TaskPath loads this module too), accepted: neither touches the
+# other until run time, by which point both are loaded. list() croaks through it.
+use CWF::TaskPath ();
 
 # THE `## Task Reference` section heading, for every reader of its fields
 # (Task 275.3). Case-insensitive, and anchored at both ends: three readers
@@ -554,27 +558,34 @@ sub workflow_file_mappings {
 # List workflow files in a task directory
 # Returns files that exist, preferring v2.0 format over v1.0
 #
+# Classified by lstat (Task 289.3): only a regular file counts, so a symlinked
+# phase file is never listed and its target never read. A new name that exists
+# but is not a regular file ends its mapping: falling back to the old name there
+# would let a stale file stand in for the link. Only ENOENT is absent (Task
+# 289.5): any other failure means the file could not be checked, and an
+# unsearchable task must never read as one with no workflow files.
+#
 # Args: $task_dir - path to task directory
-# Returns: arrayref of file paths that exist
+# Returns: arrayref of file paths that exist. Croaks with the walker's
+#          unreadable prefix when a name could not be checked.
 #
 sub list {
     my ($task_dir) = @_;
     my @files;
 
-    for my $mapping (@WORKFLOW_MAPPINGS) {
-        my $file_path;
+    MAPPING: for my $mapping (@WORKFLOW_MAPPINGS) {
         my $file_name;
-
-        # Prefer v2.0 format, fall back to v1.0
-        if ($mapping->{new} && -f "$task_dir/$mapping->{new}") {
-            $file_path = "$task_dir/$mapping->{new}";
-            $file_name = $mapping->{new};
-        } elsif ($mapping->{old} && -f "$task_dir/$mapping->{old}") {
-            $file_path = "$task_dir/$mapping->{old}";
-            $file_name = $mapping->{old};
-        } else {
-            next;
+        NAME: for my $name (grep { length } $mapping->{new}, $mapping->{old}) {
+            lstat "$task_dir/$name" or do {
+                next NAME if $!{ENOENT};
+                croak "$CWF::TaskPath::UNREADABLE_PREFIX: cannot search "
+                    . CWF::TaskPath::diag_path($task_dir) . ": $!";
+            };
+            $file_name = $name if -f _;
+            last NAME;
         }
+        next MAPPING unless defined $file_name;
+        my $file_path = "$task_dir/$file_name";
 
         push @files, {
             path => $file_path,

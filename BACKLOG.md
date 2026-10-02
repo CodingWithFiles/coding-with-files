@@ -2,6 +2,20 @@
 
 Future tasks and improvements for the Coding with Files system.
 
+## Task: `delete` echoes commit subjects unrendered
+
+### Task-Type: bugfix
+### Priority: Low
+### Status: Identified
+### Identified in: Task 289.2 requirements review (security lens)
+
+`task-workflow.d/delete`'s unmerged-work check (`delete:394-398`) prints each
+non-checkpoint commit subject verbatim, in the refusal and in the `--force`
+warning. A git subject can hold control bytes (ESC included), and the message
+reaches the terminal and agent context. Render subjects the way `delete` renders
+paths (`_diag_path`, public as `diag_path` from Task 289.2). Out of 289.2's
+scope: it predates that task and is outside parent Task 289's FR6 list.
+
 ## Task: Task 283.2 review findings left open
 
 ### Task-Type: chore
@@ -1440,6 +1454,10 @@ Out of scope for Task 147 — the new scan was intentionally factored only withi
 **Update (Task 235)**: partially advanced. `CWF::TaskContextInference::_enumerate_all_tasks` was promoted into `CWF::TaskPath::enumerate_tasks` (one scanner consolidated; its two callers retargeted). Still outstanding: `CWF::Backlog::_scan_task_dirs`, the top-level `implementation-guide/*-*-*` loops in `find_siblings`/`find_first_free`, and `status-aggregator-v2.{0,1}`'s own `*-*-*` scans. Item remains open.
 
 **Update (2026-08-29, from Task 258 clustering)**: the outstanding half is wider than the two loops named above. HDBSCAN clustering over all-MiniLM-L6-v2 embeddings put **twelve `TaskPath.pm` subs in a single cluster** (12 units, 1 file, mean cosine 0.756) — `build_glob:96`, `resolve_num:117`, `resolve_path:195`, `enumerate_tasks:227`, `resolve_any:272`, `find_parent:543`, `find_children:561`, `find_siblings:599`, `find_ancestors:635`, `find_descendants:655`, `next_task_num:767`, `find_first_free:828`. So `enumerate_tasks` landing in `TaskPath` consolidated one scanner into a module that already contained eleven near-relatives of it; the drift surface moved rather than shrank. (Line numbers are `sub` lines, verified 2026-08-29 against the tree. Task 258's report gives *unit-start* lines, which sit above the `sub` by the height of the leading comment block; the names are the anchor, the numbers are supporting detail.)
+
+**Update (Task 289.3)**: `status-aggregator-v2.{0,1}`'s own scans are gone; both views take the tree from `enumerate_tasks`. Item remains open for the other scans.
+
+**Update (Task 289.4)**: `CWF::Backlog::_scan_task_dirs` is gone; the BACKLOG title lookup resolves through `resolve_num`. What remains is internal to `TaskPath.pm` (the cluster below).
 
 That changes the target. The original proposal — lift the primitive into a new `CWF::TaskDir` — should be re-read as: `TaskPath.pm` **is** that module, and the work is internal to it (one scan/resolve core, the eleven others as thin callers) before `CWF::Backlog::_scan_task_dirs` and the `status-aggregator` scans are pointed at it. Note the single-file shape is why this ranked low (score 12.465): the ranking's `log(1 + distinct_files)` term deliberately demotes within-file repetition, so the score understates this one.
 
@@ -6404,6 +6422,11 @@ audited against the superset test across every convention, rather than fixed one
 time as each is found by the defect it failed to prevent — is the larger part of this
 entry.
 
+**Task 289.1 case.** `decimal-hierarchical-numbering`'s glob (`TaskPath.pm` and the
+command helpers) withheld it from a changeset that renumbered three task directories
+under `implementation-guide/**`, squarely its Applies-when. The misalignment reviewer
+checked it by hand; nothing was missed, but only by luck.
+
 ## Task: Ten Validate modules each hand-roll the same violation-hashref constructor
 
 ### Task-Type: chore
@@ -7686,51 +7709,6 @@ than an aborted report. That is strictly better than protecting one call site,
 because it protects the report against every validator, present and future.
 
 Raised by the security reviewer during Task 263's testing-exec review.
-
-## Task: A malformed subtask type makes the child invisible to the subtask gate
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 264
-
-A subtask directory whose type does not match `[a-z]+` — `1.1-Bug_Fix-child` —
-is invisible to `CWF::SubtaskGate`. It neither blocks its parent nor appears in
-the refusal message.
-
-`find_children` (`.cwf/lib/CWF/TaskPath.pm:561`) builds each child through
-`resolve()` → `resolve_num()`, which re-matches the basename with
-`^([0-9.]+)-([a-z]+)-(.+)$` at `TaskPath.pm:148` and returns `undef` on a
-mismatch. The child is then skipped by `push @children, $child_info if
-$child_info` — silently, with no diagnostic. `parse_dirname` (`:497`) uses the
-wider `(\w+)`, so the two patterns disagree about what a task directory is, and
-which one applies depends on the caller.
-
-The subtask gate fails closed on everything it can see. This is the case it
-cannot see: a non-terminal subtask with a mistyped directory name lets its
-parent through every gated phase, and the operator gets no signal that a child
-was dropped.
-
-Found while implementing Task 264, which had planned (FR9) for exactly the
-opposite behaviour — the plan reasoned from `parse_dirname`'s `(\w+)` and
-concluded the malformed type reached the producer and croaked there. It does not.
-`t/subtask-gate.t` TC-18 now pins the real boundary.
-
-**Update (Task 265)**: still open, and deliberately — it was named out of scope
-at that task's kickoff. What changed around it: there is now a **third** reader
-of the task-type token, `CWF::TaskPath::task_type_of`, the canonical strict sniff
-that `CWF::TaskLayout::resolve` calls. It uses `[a-z]+`, so it agrees with
-`resolve_num` and disagrees with `parse_dirname` exactly as before — the
-disagreement is unchanged, not widened, and all three readers now sit in
-`TaskPath.pm` where a fix can see them together. One thing did move: an
-unparseable name no longer defaults to `feature` anywhere, so a malformed
-directory that *does* reach the phase set is now undeterminable rather than
-silently measured against the feature set. That does not fix this entry — the
-child is dropped by `find_children` before any of it runs.
-
-Scope note: this is a `find_children` question, not a phase-set one, which is
-why it was recorded rather than folded into Task 264. Deciding it means choosing
-between refusing the directory outright, reporting it as a blocking child, and
-warning — a policy question the phase-set contract does not settle.
 
 ## Task: Remove the v2.0 workflow-file format and its aggregator
 
@@ -11952,57 +11930,295 @@ The test fixture builders that make a task tree in a temporary git repository (`
 
 Move the shared shape into `t/lib/CWFTest/Fixtures.pm` (which already holds `create_git_repo`, `create_templates_tree`, `commit_all`), keeping per-file variations as arguments. Test-only; no production change.
 
-## Task: Migrate task-tree walkers onto the Task 288 walker (3 subtasks)
+## Task: validate does not report off-set phase files in subtasks
 
 ### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 288 walker-parity audit
+### Priority: Low
+### Identified in: Task 289.1 planning (scratch-clone trial of the re-hierarchy)
 
-Task 288 builds one task-tree walker in `CWF::TaskPath`, and `CWF::Validate::Workflow`'s
-subtask Status check is its first caller. The walker sits on top of `_list_dir` and
-`lstat`s every entry. It never follows a symlink, and there is deliberately no option to
-make it. It refuses a symlinked start directory. The caller must supply both the name
-selector and the unreadable-directory policy; neither has a default. It yields the
-path, task-path and number (or undef) of each directory. Task 288's
-`b-requirements-plan.md` FR5 is the contract.
+`cwf-manage validate` reports off-set phase files (a phase-shaped file outside the task type's phase set, e.g. `f-rollout.md` in a bugfix) only for top-level task directories. A subtask's off-set files are never reported, not even under `--verbose`.
 
-This entry moves the remaining walkers onto it. It is one task with three subtasks, so
-the task tree itself dog-foods Task 288's subtask recursion, the subtask gate and the
-aggregator's tree view. Each subtask closes a gap where a fix reached one walker and not
-its siblings. The Task 288 walker-parity audit found these; each was checked against
-the code on 2026-09-27.
+Found in Task 289.1: moving the task 1s under `1-chore-rollup/` made `1.2`'s `f-rollout.md` and `1.3`'s `g-maintenance.md` disappear from the report. They were owner-baselined before the move, so a plain run did not change; `--verbose` lost them.
 
-- **Subtask 1: task resolution and the subtask gate.** Move `find_children`,
-  `find_descendants`, `enumerate_tasks` and `SubtaskGate` onto the walker, keyed on paths
-  rather than re-resolved by number.
-  - **Fail-open gap:** `SubtaskGate::nonterminal_children` (`SubtaskGate.pm:147`) goes
-    through `find_children` and `list_task_dirs`, which follow a symlinked child
-    directory. Point `1.1-feature-x/` at a finished task's directory and the parent's
-    gate opens. Task 265 closed this for symlinked files (via `lstat` in `compare`) but
-    not for directories.
-  - Path keying also closes the malformed-name drop: `resolve_num` accepts `[a-z]+` while
-    `parse_dirname` accepts `\w+` (see the existing High entry), and duplicate same-number
-    siblings shadow each other.
-  - Move `SubtaskGate::_clamp_status` (`SubtaskGate.pm:314`) onto Task 288's shared
-    Status-value clamp. The current clamp collapses whitespace and truncates, but lets
-    an ESC byte through and echoes a repaired rendering.
-- **Subtask 2: status aggregators v2.0 and v2.1.** `build_tree`
-  (`status-aggregator-v2.1:364-446`, and v2.0 `:237`) has three problems:
-  - it follows symlinked directories: `5.1-x -> .` recurses until ELOOP;
-  - it has no trap, so one unreadable directory kills `/cwf-status`;
-  - it prints the slug, captured as `(.+)` at `:407`, raw at `:440`, which allows
-    terminal escape injection through a directory name. The fix is to clamp it with
-    `clamp_name` or withhold it.
-- **Subtask 3: Consistency and the remaining `-d` pre-gates.**
-  - `_build_node` reads `.md` files through `list_md_files`' `-f`, which follows
-    symlinks, and prints the raw `$file` and `$fnum` in the `**Task**` violation
-    (`Consistency.pm:67-69`), while its sibling violation (`:131`) clamps.
-  - Remove the `-d` pre-gates that `perl.md:72-82` forbids, or justify them:
-    `PhaseSetHistory.pm:108`, `record-phase-sets:71` (Task 288 fixes `Workflow.pm:83-85`),
-    `TaskLayout.pm:435`, and `TaskContextInference.pm:494/498/534/537` (the last group
-    overlaps the entry for the five hand-rolled sites left after Task 271).
-  - Share one builder for the unreadable-directory violation. Task 288's
-    `Workflow::_unreadable` copies Consistency's `**Readable**` wording (`:133-136`) by
-    hand, and the two already label an unprintable directory differently (`task <num>
-    (directory name not printable)` per name vs `(unprintable task path) [n/…]` per
-    path), so one `validate` run can show the same directory twice in two shapes.
+Task 288 made the Status check recurse into subtasks through `walk_task_tree`; the off-set scan (`CWF::Validate::Workflow::off_set_files`, and the phase baseline that consumes it) was left top-level. Extend it to every task level, keyed by task path, so `phase-baseline.json` can name a subtask's off-set file.
+
+The same top-level-only limit applies to the "unusable type header" count (`CWF::Validate::Workflow::malformed_type_headers`): a subtask whose `**Task**:` header names another number is set aside silently by `CWF::TaskLayout::_recorded_type`, with no reported line. Found at Task 289.1 requirements review. Fix both in the same walk.
+
+## Task: cwf-checkpoint-commit hardcodes a stale model attribution and does not wrap the why-text
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 289.1 f- misalignment review
+
+`cwf-checkpoint-commit:132` builds every checkpoint message with a fixed
+`Co-developed-by: Claude Opus 4.6 <noreply@anthropic.com>` trailer, whatever model is in
+use and in a different shape from `docs/conventions/commit-messages.md`'s
+`<AI-Model-Name> <model-id>`. It also inserts the `<why-message>` argument verbatim, so a
+long argument lands as one unwrapped body line (Task 289.1's `3bcdf497`, ~110 columns),
+against the convention's 72-column wrap.
+
+The helper cannot know which model called it, so any hardcoded value goes stale: 43
+commits since 2026-04-19 carry the Opus 4.6 trailer regardless of the model that did the
+work.
+
+**Policy: Linux-kernel-style AI attribution** (`docs/conventions/commit-messages.md`
+§ "AI Attribution"). An AI contributor is credited with
+`Co-developed-by: <AI-Model-Name> <model-id>` (e.g.
+`Co-developed-by: Claude Opus 5.5 claude-opus-5-5`). `Signed-off-by:` is a human's legal
+certification: it follows the AI trailer and is never written by an AI. Other trailer
+styles such as `Co-Authored-By:` are not the project's attribution and should not be
+used. The fix must emit this form and nothing else.
+
+**Owner decision (Task 289.1):** make the attribution a required flag,
+`--co-developed-by='<AI-Model-Name> <model-id>'`, and refuse to commit without it, so it
+cannot go stale silently; update `.cwf/docs/skills/checkpoint-commit.md` to pass it.
+Wrap the why-text at 72 columns in the same change.
+
+## Task: security-review-changeset leaves intent-to-add entries staged when its restore hits index.lock
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 289.1 g-
+
+`security-review-changeset` makes untracked files diff-visible with a transient
+`git add -N` and undoes it in an END block (`:282-291`). At Task 289.1 g- the undo met
+a background git process's `index.lock`, printed only
+`warning: could not restore intent-to-add state`, and exited 0. Five untracked stubs
+were left staged as intent-to-add, including another task's f-, g- and j- files.
+`cwf-checkpoint-commit` then commits the whole index, so an unnoticed warning can put
+unrelated files into a phase commit. Retry the restore on lock contention, as the
+`sleep 1 && git` convention does, and fail loudly (non-zero exit, naming the paths to
+reset) if it still cannot restore.
+
+## Task: Remove code made unreachable by the enforced task-tree invariant
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 289.2 implementation exec
+
+Task 289.2 made the task-tree invariant enforced: every enumeration checks each
+task level, and a breach (two siblings sharing a number, a task-shaped symlink,
+a misnumbered or badly named task) stops the command with exit 65. Code and
+comments that existed only to cope with those states are now unreachable or
+stale. Remove them:
+
+- `CWF::TaskPath::_coalesce` (`TaskPath.pm:1033-1041`): the
+  `"conflicting task identifiers (two directories share task-num N)"` branch.
+  Two sources can still disagree, but never on the same number, so only the
+  "resolved to A and B" message is reachable. The comment above it goes too.
+- (Done by Task 289.4: `Consistency::_collect_nodes` was deleted when
+  Consistency moved onto the walker.)
+- Stale rationale in comments:
+  - `TaskPath.pm:910` (`_ancestry_ok`): "it could hand back a same-num
+    sibling";
+  - `record-phase-sets:56`: `--include` by directory name "for when two tasks
+    share a number". The dirname form stays valid input; only the reason is
+    stale.
+
+Leave `PhaseSetHistory.pm:278` alone: it is about tasks sharing a number in
+*past* commits, which history can still hold.
+
+Each removal comes with a test showing the behaviour unchanged; `prove -r t/` and `cwf-manage validate` green; sha256 refreshed in
+the same commit.
+
+## Task: Restore test coverage of duplicate task numbers in past commits
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 289.2 retrospective (j-retrospective.md)
+
+Task 289.2 made two current tasks sharing a number a broken tree. The
+`t/phase-set-history.t` case "same-number tasks deleted together keep their own
+origins" depended on two current task 53s, so it now asserts the stop instead.
+
+History can still hold duplicate numbers in *past* commits, and
+`CWF::PhaseSetHistory` still handles them (`PhaseSetHistory.pm:278`). That logic
+is now untested.
+
+Restore the coverage with a fixture whose duplicate exists only in an earlier
+commit (both tasks present, then one renumbered or deleted), so the current tree
+is valid while history holds the collision.
+
+## Task: record_candidate skips every task under a symlinked task root
+
+### Task-Type: discovery
+### Priority: Low
+### Identified in: Task 289.2 retrospective (j-retrospective.md)
+
+`CWF::TaskLayout::_record_candidate` walks from the task root to the task
+directory and answers `task-dir-symlink` when any component is a link. The walk
+starts at the base itself. When the task root is a symlink and the caller passes
+the textual base (as `record-phase-sets` does, after Task 289.2 re-roots each
+directory under it), the first component is the link, so every task is skipped.
+
+Decide which is intended:
+- refuse to record through a symlinked root (then say so once, not per task);
+- or start the link check below the base.
+
+Found in Task 289.2's implementation exec; not changed there.
+
+## Task: TC-18's leading comment in t/subtask-gate.t describes the old behaviour
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 289.3 retrospective (j-retrospective.md)
+
+The comment above TC-18 (`t/subtask-gate.t:477`) says a malformed child type is
+filtered out above the gate and is invisible to it. Since Task 289.2 the subtest
+asserts the opposite: a malformed child type is a broken tree. Rewrite the
+comment to match the assertion.
+
+## Task: One shared new_repo and task fixture builder for tests
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 289.3 retrospective (j-retrospective.md)
+
+Task 289.3's f- reviewers found test helpers repeated across files:
+- `new_repo` is defined in `t/status-missing-phase.t`, `CWFTest::StatusTree`,
+  `best-practice-resolve.t`, `alignment-resolve.t`, `plan-mechanical-check.t`,
+  `review-report-preserve.t` and `plan-round-resolve.t` (bodies not yet compared);
+- `CWFTest::StatusTree::mk_task` overlaps `CWFTest::Fixtures::create_task_chain`,
+  adding v2.0 names, a Template Version header and pinned mtimes.
+
+Both were rejected in 289.3 as widening its scope. Compare the bodies, then move
+one `new_repo` into `CWFTest::Fixtures` and give `create_task_chain` the options
+`mk_task` needs.
+
+## Task: TaskLayout::resolve reads an unreadable task directory as an unrecorded v2.0 one
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 289.4 implementation-plan review (robustness)
+
+`CWF::TaskLayout::resolve` probes a task directory with `lstat`/`-f` (in
+`plan_file_of` and the format sniff). On an unreadable directory every probe is
+false, so it answers "no recorded phase set, format 2.0, type from the name"
+rather than "cannot read". Its callers then report a consequence of that guess:
+`cwf-checkpoint-commit`'s `next_wf_file` would say "not a phase of this task
+type", and `compare` reaches its own unreadable check only for types that have a
+v2.0 set.
+
+289.4 works around it at its sites (`next_wf_file` lists before it resolves) but
+does not change `resolve`, which is outside that subtask's mapping. Make `resolve`
+tell missing from unreadable (open first, branch on the errno), and carry the
+answer through `determined`.
+
+## Task: One heading and field-line character rule, bidi controls included
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 289.4 (b- open owner decision; owner chose a separate task, bidi included)
+
+Four sites guard text that becomes a heading or a field line, and each rejects a different character set:
+
+| Site | Text | Rejects | Lets through |
+|---|---|---|---|
+| `template-copier-v2.1` `$LINE_BREAKING` | `--description`, the `# {{description}} - …` header of every phase doc | `\p{Cc}` (C0 incl. tab, DEL, C1), U+2028/9 | bidi controls |
+| `CWF::Backlog::_check_heading_control` (GLOBAL-002) | every `##` heading in BACKLOG.md and CHANGELOG.md | `[\x00-\x08\x0a-\x1f]` | tab, DEL, C1, U+2028/9, bidi |
+| `CWF::Backlog::resolve_task_title_from_dir` | a CHANGELOG title bootstrapped from a task slug | as GLOBAL-002 | as GLOBAL-002 |
+| `CWF::TaskState` status reason (`:2385`) | a reason written into a phase doc | C0, DEL, U+2028/9 | C1, bidi |
+
+`backlog-manager add --title` has no check of its own; only GLOBAL-002 catches it, at tree validation.
+
+Do:
+- One shared predicate in `CWF::Common`: `\p{Cc}`, `\p{Zl}`, `\p{Zp}` and the bidi controls U+200E, U+200F, U+202A–U+202E, U+2066–U+2069 (the "Trojan Source" class). Named, not all of `\p{Cf}`, which would refuse the zero-width joiners inside emoji.
+- Use it at all four sites, and check `add --title` up front.
+- A test per site: DEL, a C1 byte, U+2028 and each bidi range refused; an emoji with a ZWJ accepted.
+
+Notes:
+- The rule also rejects tab, which GLOBAL-002 allowed on purpose. Measured 2026-10-01: no heading in BACKLOG.md, CHANGELOG.md or any task doc holds a tab, DEL, C1, U+2028/9 or bidi control, so nothing existing goes red.
+- The slug-derived bootstrap title is rarely the risk: `generate_slug` keeps `[a-z0-9-]` only, so only a hand-made directory reaches the check. `add --title` is the real path for untrusted text.
+- `.cwf/` files change, so their sha256 entries are refreshed in the same commit.
+
+## Task: One unreadable-directory handler in TaskPath, not one per caller
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 289 (f- net SLOC review: +273 despite consolidating the walkers)
+
+Task 289 moved the task-tree walkers onto `CWF::TaskPath` and still came out at +273 net SLOC: about −78 from the consolidation and about +351 from new behaviour. About +102 of that is the call sites turning the walker's croak back into their own results.
+
+The walker reports an unreadable directory by croaking with a message that starts with `$UNREADABLE_PREFIX`, and a broken tree by croaking a broken-tree message. Each caller then sorts errors by string match, with the same idiom repeated:
+
+```perl
+my $r = eval { ...walker call...; 1 };
+if (my $err = $@) {
+    CWF::TaskPath::rethrow_if_broken($err);
+    die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
+    ...handle, often via CWF::TaskPath::unreadable_detail($err)...
+}
+```
+
+Sites (2026-10-01): `StatusAggregator/Core.pm:179`, `Validate/Workflow.pm:138`, `Validate/Consistency.pm:102`, `PhaseSetHistory.pm:93`, `Backlog.pm:862`, `TaskContextInference.pm:525`, `task-workflow.d/delete:98,217`, `cwf-checkpoint-commit:305`, `record-phase-sets:80`. A partial form (broken-tree check only) is used at `ReportPreserve.pm:117`, `TaskContextInference.pm:140,372`, `cwf-manage:668,710,756` and `pretooluse-planning-write-guard:170`.
+
+Effects:
+- **The API pushes classification onto every caller.** A new site has to copy the idiom exactly, or it either swallows a broken tree or treats an unreadable directory as an internal error.
+- **The classification is stringly typed.** The error kind lives in the message text, and the detail is recovered by parsing (`unreadable_detail` exists because three per-site regexes got the parse wrong in 289.4).
+
+Do:
+- Give TaskPath one place that classifies, so a site states only what it does about an unreadable directory. For example, a wrapper such as `CWF::TaskPath::guard_unreadable(sub { ... }, on_unreadable => sub { my ($detail) = @_; ... })` that rethrows a broken tree and any other error, and passes the clamped detail to the handler. A blessed exception carrying a `kind` and `detail` is the alternative. Choose at design, with the trade-off recorded.
+- Move every listed site onto it. Each site's behaviour stays the same, and the existing tests are the guard.
+- Add a PerlConventions row so that `index($err, $CWF::TaskPath::UNREADABLE_PREFIX)` outside TaskPath is flagged, as row 8 does for listings.
+- Measure net SLOC before and after with the same counter used for Task 289 (no blanks, comments, POD or tests). The point of the task is that it goes down.
+- The sites written as `my @x = eval {...}; if (my $err = $@)` (`Validate/Consistency.pm:95`, `Validate/Workflow.pm:120`, `StatusAggregator/Core.pm:158`, `Backlog.pm:860`, `TaskContextInference.pm:523`) read success from an empty `$@`, which a destructor's own `eval` during unwinding can clear. The wrapper should use the `eval { ...; 1 } or do` form, so moving these sites onto it fixes this too (Task 289 f- best-practice review).
+- Classify by the prefix at the START of the error (`index(...) == 0`), never anywhere in it. Every unreadable croak starts with the prefix, and a filesystem name inside another error can carry the prefix text. Task 289.5 anchored `task-workflow.d/delete`'s two handlers and `record-phase-sets`' two task-root traps (one local `root_unreadable`); the other sites still use `>= 0`. The guard row should flag the unanchored form.
+
+Notes:
+- Behaviour-preserving: parent 289's AC10 method (status and `validate --verbose` byte-identical) applies.
+- `.cwf/` files change, so their sha256 entries are refreshed in the same commit.
+
+## Task: Route the remaining task-number patterns through TaskPath
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 289 (f- misalignment review)
+
+Task 289 made `CWF::TaskPath` own the task-number grammar (`$TASK_NUM_RE`, `validate`). Several copies of the looser pattern `[0-9]+(?:\.[0-9]+)*` remain, and they accept `0`, `01` and `1.0`, which `TaskPath::validate` rejects:
+
+- `Common.pm:148` (`scratch_dir`; its comment claims it mirrors `TaskPath::validate`, which it does not)
+- `Common.pm:908`, `Common.pm:954`
+- `TaskState.pm:2027` (and the stale `\w+` comment above it)
+- `WorkflowFiles.pm:46` (`$TASK_HEADER_RE`)
+- `SecurityReview.pm:246`
+
+Effect: two components can disagree on whether a number is a task number, so a scratch leaf or a header can be accepted for a number no task can carry.
+
+Do:
+- Route each site through `CWF::TaskPath::validate` or interpolate `$CWF::TaskPath::TASK_NUM_RE`; where a site deliberately accepts more (e.g. reading legacy headers), say so in a comment.
+- Add a PerlConventions row flagging the literal pattern outside TaskPath.
+
+Identified by the Task 289 f- misalignment review (chunk A).
+
+## Task: diag_path passes C1 control characters
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 289 (f- security review)
+
+`CWF::TaskPath::diag_path` (TaskPath.pm:144) replaces C0 controls and DEL with `?` but passes C1 controls (U+0080–U+009F), so a directory name holding CSI (U+009B) can still drive a terminal through a diagnostic. This predates Task 289. The allowlist clamps (`TaskLayout::clamp_name` and its wrappers) do not have this gap; only the denylist in `diag_path` does.
+
+Do:
+- Clamp C1 too. The substitution must run on decoded characters: on an undecoded byte string, the range U+0080–U+009F matches UTF-8 continuation bytes and would mangle every non-ASCII name. State which form `diag_path` takes, and test a decoded name holding U+009B and an ordinary non-ASCII name.
+
+Identified by the Task 289 f- security review (chunk B).
+
+## Task: Source-rule walk in PerlConventions fails open on unreadable files and directories
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 289.5 (f- TC-6)
+
+`CWF::Validate::PerlConventions::validate` walks `@SCAN_ROOTS` (`.cwf/scripts`, `.cwf/lib/CWF`) for the source rules, and fails open on anything it cannot read:
+
+- the root is gated by a bare `-d`, so a root behind an unsearchable parent reads as "nothing to check";
+- File::Find warns "Can't opendir(...)" and skips an unreadable directory, so its files are never checked, and the warning is the only trace;
+- `_check_file` returns silently when `_slurp` cannot read a file.
+
+Task 289.5 closed the same gaps for the hook-trap walk (`@HOOK_ROOTS`): a `stat` on the root, a mode check per directory, File::Find's warning turned into a `hook_unreadable` row, and an unreadable file reported. The source-rule walk was out of its scope.
+
+Do:
+- Give the source-rule walk the same fail-closed handling, ideally by sharing one walk helper with the hook walk rather than copying it.
+- Tests: an unreadable file, an unsearchable directory and an unsearchable parent of a scan root each give one violation, and no warning escapes.
+
+Identified in Task 289.5 f- (a TC-6 fixture under `.cwf/scripts/hooks` drew the source walk's warning).

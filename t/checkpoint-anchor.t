@@ -1454,8 +1454,9 @@ subtest 'TC19: an unrecognised status is refused, however it got there' => sub {
          'and the offending value is quoted back rather than swallowed');
 };
 
-# NOT COVERED, and stated here rather than left as a silence: the `opendir`
-# replacement for `glob` in `phase_files` has no end-to-end subtest, because the
+# NOT COVERED, and stated here rather than left as a silence: `phase_files`'
+# readdir-based listing (an `opendir` replacing `glob`, and since Task 289.4
+# list_md_files) has no end-to-end subtest for a whitespace path, because the
 # whitespace path it hardens against cannot reach it.
 #
 # Measured, not assumed (both runs under an identical fixture, differing only in

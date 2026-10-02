@@ -324,12 +324,14 @@ subtest 'B4: a manual sync ignores CWF_STACK_OP; the hook call honours it' => su
     on_branch('master');
 };
 
-subtest 'A8: a branch names its task by exact match, not by number' => sub {
+subtest 'A8: two tasks sharing a branch\'s number are a broken tree (Task 289.2)' => sub {
     create_task_chain($BASE, $_) for '7-chore-one', '7-feature-two';
     on_branch('feature/7-two');
-    my ($e, $head) = expected_for_head([]);
-    is($head->{head}, 'task', 'the branch resolves although two tasks share its number');
-    is_deeply($e, ['7-feature-two'], '...to its own directory');
+    {
+        local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+        eval { expected_for_head([]) };
+        isa_ok($@, 'CWF::TaskPath::BrokenTree', 'the branch does not pick one of them');
+    }
     on_branch('master');
     File::Path::remove_tree("$BASE/7-chore-one", "$BASE/7-feature-two");
 };

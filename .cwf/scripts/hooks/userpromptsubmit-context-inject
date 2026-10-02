@@ -32,6 +32,9 @@ use JSON::PP;
 use Cwd ();
 use CWF::Common qw(find_git_root scratch_parent);
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 eval {
     my $raw  = do { local $/; <STDIN> };
     my $data = (defined $raw && length $raw) ? eval { JSON::PP->new->decode($raw) } : undef;

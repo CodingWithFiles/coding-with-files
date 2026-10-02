@@ -15,7 +15,6 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use Cwd ();
 use CWF::TaskState qw(status_get status_is_valid);
 use CWF::TaskLayout ();
 use CWF::TaskPath ();
@@ -88,69 +87,67 @@ sub validate {
     # a dangling or unreachable root would read as "no task tree" — green.
     lstat $ig_dir or do { return () if $!{ENOENT}; };
 
-    # An unopenable root skips this loop but NOT the walk below, which reports it.
-    if (opendir my $dh, $ig_dir) {
-        my @task_dirs = grep { /^\d/ && -d "$ig_dir/$_" } readdir $dh;
-        closedir $dh;
-        $SCAN{listed} = 1;
+    # This module is the ONE reporter of an unreadable directory, the root
+    # included (Task 289.4): CWF::Validate::Consistency skips what it cannot
+    # read and reports nothing for it.
+    my ($nodes, @unreadable) = _walk($ig_dir);
+    return @unreadable unless $nodes;
+    my (undef, @nodes) = @$nodes;
+    $SCAN{listed} = 1;
 
-        for my $task_dir (sort @task_dirs) {
-            my $task_path = "$ig_dir/$task_dir";
-            $SCAN{dirs}{$task_dir} = 1;
-            opendir my $tdh, $task_path or do { $SCAN{unchecked}{$task_dir} = 1; next };
-            my @md_files = grep { _is_workflow_file($_) && -f "$task_path/$_" } readdir $tdh;
-            closedir $tdh;
-
-            for my $md_file (sort @md_files) {
-                push @violations, _check_file("$task_path/$md_file", $task_dir, $md_file);
-            }
-
-            _collect_off_set($task_path, $task_dir, $ig_dir);
-        }
+    # Two passes, so every top-level violation still precedes every subtask one.
+    # The off-set and record checks take the root AS CONFIGURED, not the walk's
+    # resolved one: record_candidate refuses a symlink anywhere on the path, the
+    # base included, as the migration's own run does.
+    for my $node (grep { $_->{rel} !~ m{/} } @nodes) {
+        $SCAN{dirs}{ $node->{rel} } = 1;
+        push @violations, _check_files($node);
+        _collect_off_set("$ig_dir/$node->{rel}", $node->{rel}, $ig_dir);
     }
-
-    push @violations, _walk_subtasks($ig_dir);
+    push @violations, @unreadable;
+    push @violations, _check_files($_) for grep { $_->{rel} =~ m{/} } @nodes;
     return @violations;
 }
 
-# The subtask Status check and the unreadable-directory report (Task 288), via
-# the shared walker. Top-level files are the loop's above; this checks depth 2+.
-sub _walk_subtasks {
+# One walk of the tree below $ig_dir. Returns ([$root, @nodes], @unreadable),
+# or (undef, $root_violation) when the root itself cannot be walked.
+sub _walk {
     my ($ig_dir) = @_;
-    my @violations;
+    my @unreadable;
 
     # The ROOT is configuration, not tree content, so it is the one link this
     # resolves; the walker refuses any symlink at or below what it is given.
-    # abs_path returns a DEFINED path for a dangling link, so the stat is what
-    # tells a dangling link from a real target.
-    my $root = $ig_dir;
-    if (-l $ig_dir) {
-        $root = Cwd::abs_path($ig_dir);
-        return _unreadable('implementation-guide')
-            unless defined $root && stat $root;
-    }
-
-    my @nodes;
-    eval {
-        @nodes = CWF::TaskPath::walk_task_tree($root,
+    my $nodes = eval {
+        # Present (the caller lstat-ed it) but not a directory: no tree to read,
+        # which is not the same as no tree.
+        my $root = CWF::TaskPath::resolve_task_root($ig_dir)
+            // die "$CWF::TaskPath::UNREADABLE_PREFIX: not a directory\n";
+        [ $root, CWF::TaskPath::walk_task_tree($root,
             select        => sub { $_[0] =~ /^\d/ },
-            on_unreadable => sub { push @violations, _unreadable(_label($_[0])) });
-        1;
+            on_unreadable => sub {
+                my ($rel) = @_;
+                push @unreadable, _unreadable(CWF::TaskLayout::report_label($rel));
+                # A top-level directory is in the scan report even unread.
+                $SCAN{dirs}{$rel} = $SCAN{unchecked}{$rel} = 1 unless $rel =~ m{/};
+            }) ];
     } or do {
         my $err = $@;
         # A bug is not a filesystem state: only the unreadable prefix becomes a
         # violation. $err is never interpolated; it carries a filesystem path.
+        # A broken tree goes first: its text can hold the prefix.
+        CWF::TaskPath::rethrow_if_broken($err);
         die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
-        return (@violations, _unreadable('implementation-guide'));
+        return (undef, _unreadable('implementation-guide'));
     };
+    return ($nodes, @unreadable);
+}
 
-    for my $node (@nodes) {
-        next unless $node->{rel} =~ m{/};             # depth 1: the loop above
-        for my $file (grep { _is_workflow_file($_) } @{ $node->{files} }) {
-            push @violations, _check_file("$node->{full_path}/$file", $node->{rel}, $file);
-        }
-    }
-    return @violations;
+# The Status checks of one walker node's workflow files: regular files only,
+# so a symlinked phase file is never read.
+sub _check_files {
+    my ($node) = @_;
+    return map { _check_file("$node->{full_path}/$_", $node->{rel}, $_) }
+           grep { _is_workflow_file($_) } @{ $node->{files} };
 }
 
 # Consistency's wording for a directory whose subtree was not read.
@@ -161,28 +158,10 @@ sub _unreadable {
       . "Fix the directory's permissions or remove it, then re-run.");
 }
 
-# The operator-visible name for $rel_dir (relative to implementation-guide/),
-# plus $file when given. A path that fails the clamp is never echoed: the
-# placeholder carries the task numbers that parse, so two withheld violations
-# still differ and can be found.
-sub _label {
-    my ($rel_dir, $file) = @_;
-    my $p = CWF::TaskLayout::clamp_task_path($rel_dir);
-    unless (defined $p) {
-        my @n = map { my ($n) = CWF::TaskPath::parse_dirname($_); defined $n ? $n : () }
-                split m{/}, $rel_dir;
-        $p = '(unprintable task path)' . (@n ? ' [' . join('/', @n) . ']' : '');
-    }
-    return $p unless defined $file;
-    # Clamped here, not trusted to _is_workflow_file: its `$` admits a trailing
-    # newline, and the label contract should not rest on another function's regex.
-    return "$p/" . (CWF::TaskLayout::clamp_name($file) // '(unprintable file name)');
-}
-
 # The off-set report for one task directory.
 #
 # This validator keeps its OWN classifier (_is_workflow_file below) and does not
-# delegate the loop above to CWF::TaskLayout — a decision, not an oversight.
+# delegate the file checks above to CWF::TaskLayout — a decision, not an oversight.
 # validate() scans EVERY task directory, including ones whose name does not
 # parse and whose type is unsupported; those now resolve determined => 0, so a
 # delegating validator would check no files at all in precisely the most
@@ -264,7 +243,7 @@ sub _check_file {
     my @violations;
 
     my $status_value = status_get($file_abs);
-    my $label = _label($rel_dir, $file);
+    my $label = CWF::TaskLayout::report_label($rel_dir, $file);
 
     if ($status_value eq 'Unknown') {
         push @violations, _violation(

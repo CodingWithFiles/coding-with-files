@@ -23,7 +23,12 @@ use Cwd ();
 use File::Spec ();
 use CWF::WorkflowFiles ();
 
-our @EXPORT_OK = qw(classify_path decide is_exec_phase PLANNING_GUARD_VALUES);
+our @EXPORT_OK = qw(classify_path decide is_exec_phase PLANNING_GUARD_VALUES DENY_TREE_BROKEN);
+
+# The deny token when inferring the task context met a broken task tree (Task
+# 289.2). Fixed text: the banner names filesystem entries, so it never reaches
+# the reason. The operator sees the banner from any CwF command.
+use constant DENY_TREE_BROKEN => 'tree:broken';
 
 # The planning-write-guard knob enum — SINGLE SOURCE OF TRUTH. Consumed by the
 # config validator (CWF::Validate::Config::_validate_sandbox_block), the merge

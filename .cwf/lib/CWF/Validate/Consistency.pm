@@ -10,6 +10,11 @@ package CWF::Validate::Consistency;
 #   - a task in a terminal status has no descendant still active (the
 #     parent/child completeness asymmetry)
 #
+# A directory it cannot read, the task root included, is SKIPPED and yields no
+# violation from this module (Task 289.4). CWF::Validate::Workflow is the one
+# reporter of an unreadable directory, so a caller must run both: alone, this
+# module reads an unreadable tree as a clean one. cwf-manage validate does.
+#
 # Usage:
 #   use CWF::Validate::Consistency qw(validate);
 #   my @violations = validate($git_root);
@@ -19,13 +24,11 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use Carp qw(croak);
 use POSIX ();
-use File::Basename qw(basename);
 use CWF::MarkdownParser qw(extract_field);
 use CWF::TaskState qw(status_get);
 use CWF::TaskPath qw(get_parent get_depth parse_dirname version_compare
-                     list_task_dirs list_md_files);
+                     resolve_task_root walk_task_tree);
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles ();
 
@@ -47,95 +50,34 @@ sub _is_ancestor {
     return 0;
 }
 
-# Build a node record for one task directory. Scans its direct .md files for the
-# recorded branch (first **Branch**), activity (any recognised non-terminal
+# Build a node record for one walker node. Scans its direct .md files (the
+# walker's `files`: regular files only, so a symlinked one is never read) for
+# the recorded branch (first **Branch**), activity (any recognised non-terminal
 # status), completeness (a status was seen and none was non-terminal), and the
 # inline **Task**-vs-directory violations.
 sub _build_node {
-    my ($path, $dir_num, $dir_name) = @_;
-    # list_md_files returns FULL PATHS, applies the -f test, and sorts by
-    # basename — so there is no re-join here, and a literal swap that kept one
-    # would open "$path/$path/x.md", where extract_field returns 'Unknown' for
-    # every field and the validator reports a clean tree it never read.
-    my @md = list_md_files($path);
+    my ($wnode) = @_;
+    my ($path, $rel, $dir_num) = @$wnode{qw(full_path rel num)};
 
     my ($branch, $active, $saw_status) = (undef, 0, 0);
     my @task_violations;
-    for my $file (@md) {
-        my ($fnum, $fbranch, $fstatus) = _extract_fields($file);
+    for my $name (grep { /\.md\z/ } @{ $wnode->{files} }) {
+        my ($fnum, $fbranch, $fstatus) = _extract_fields("$path/$name");
         if (defined $fnum && $fnum ne $dir_num) {
+            my $label = CWF::TaskLayout::report_label($rel, $name);
+            my $shown = CWF::TaskLayout::clamp_name($fnum) // '(withheld)';
             push @task_violations, _violation(
-                $file, '**Task**', $fnum, $dir_num,
-                "Update **Task**: $fnum to **Task**: $dir_num in $file to match directory name $dir_name");
+                $label, '**Task**', $shown, $dir_num,
+                "Update **Task**: $shown to **Task**: $dir_num in $label to match its directory (task $dir_num)");
         }
         $branch //= $fbranch if defined $fbranch;
         if (defined $fstatus) { $saw_status = 1; $active = 1 unless $TERMINAL_STATUSES{$fstatus}; }
     }
     return {
-        num   => $dir_num, path => $path, branch => $branch,
+        num   => $dir_num, label => CWF::TaskLayout::report_label($rel), branch => $branch,
         active => $active, complete => ($saw_status && !$active) ? 1 : 0,
         task_violations => \@task_violations,
     };
-}
-
-# Recursively collect task nodes under $dir. list_task_dirs sorts by basename
-# per level (matching the prior flat `sort @task_dirs`, so a flat repo's
-# **Task** violation order is unchanged) and applies the parse_dirname node-gate.
-#
-# Symlink containment is a FILTER ON THE CALL, not an ordering rule inside the
-# loop: written that way there is no position for it to be in, so no later edit
-# can move it after the descent. list_task_dirs applies a link-following -d, so
-# a symlink-to-directory is returned here and filtered out while a
-# symlink-to-file never appears at all — the same selected set the old
-# -l-before--d ordering produced. The stat does follow the link, but nothing
-# under it is opened or read, and this grep is what keeps traversal inside
-# implementation-guide/.
-sub _collect_nodes {
-    my ($dir, $nodes, $violations) = @_;
-    my @dirs = grep { !-l $_ } list_task_dirs($dir);
-
-    for my $full (@dirs) {
-        my $e = basename($full);
-        my ($num) = parse_dirname($e);
-        next unless defined $num;   # already gated in list_task_dirs; belt-and-braces
-
-        # ONE trap for the whole loop body. _build_node has exactly one caller,
-        # so this catches every croak the conversion can raise below the top,
-        # including a child level's own list_task_dirs croak arriving through
-        # the recursion.
-        eval {
-            my $node = _build_node($full, $num, $e);
-            if ($node) {
-                push @$nodes, $node;
-                push @$violations, @{ $node->{task_violations} };
-                _collect_nodes($full, $nodes, $violations);   # nested subtasks
-            }
-            1;
-        } or do {
-            my $err = $@;
-            # RETHROW ANYTHING THIS TRAP DOES NOT RECOGNISE. The eval also covers
-            # _extract_fields and status_get, which have nothing to do with
-            # enumeration; relabelling their failures "cannot read task
-            # directory" would hand an operator a fix instruction (chmod it, or
-            # delete it) for a directory that is perfectly readable.
-            die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
-
-            # A VIOLATION, not a warn. This module's return value is one term of
-            # @all_violations in cwf-manage, so only a violation reaches the exit
-            # code; a warn would leave "validate: OK" printing and every machine
-            # consumer seeing green over a subtree that was never read.
-            #
-            # $@ is deliberately NOT interpolated: it carries a filesystem-derived
-            # path, and validator-visible text uses clamp_name's never-echo policy
-            # (matching CWF::Validate::Workflow), not TaskPath's strip-and-print.
-            my $label = CWF::TaskLayout::clamp_name($e)
-                     // "task $num (directory name not printable)";
-            push @$violations, _violation(
-                "$label/", '**Readable**', 'unreadable', 'readable',
-                "Cannot read task directory $label — its subtree was NOT validated. "
-              . "Fix the directory's permissions or remove it, then re-run.");
-        };
-    }
 }
 
 # validate($git_root)
@@ -144,17 +86,27 @@ sub validate {
     my ($git_root) = @_;
     my $ig_dir = "$git_root/implementation-guide";
 
-    # No -d pre-gate. It duplicated a check list_task_dirs now owns (buying a
-    # TOCTOU gap for nothing) and, being false for EACCES on an ancestor as well
-    # as for ENOENT, it turned an unreadable tree into an empty violation list.
-    # An absent implementation-guide/ still yields no violations — that is
-    # list_task_dirs' ENOENT contract — but an unreadable one is now FATAL here:
-    # no answer about the task tree is correct if the tree cannot be read. The
-    # per-directory traps in _collect_nodes cover descendants; this level is
-    # deliberately outside them.
+    # One walk from the resolved root. An absent root yields no nodes; an
+    # unreadable one, or one that is not a directory, yields none either, and an
+    # unreadable directory below it is skipped with its subtree: Workflow reports
+    # each (see the header). Anything else — a broken tree, a bug — propagates.
+    my @wnodes = eval {
+        my $root = resolve_task_root($ig_dir);
+        defined $root ? walk_task_tree($root,
+            select        => sub { my @p = parse_dirname($_[0]); scalar @p },
+            on_unreadable => sub { }) : ();
+    };
+    if (my $err = $@) {
+        CWF::TaskPath::rethrow_if_broken($err);
+        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
+    }
+
     my (@nodes, @violations);
-    eval { _collect_nodes($ig_dir, \@nodes, \@violations); 1 }
-        or croak "[CWF] Consistency: cannot validate the task tree under $ig_dir: $@";
+    for my $w (@wnodes) {
+        my $node = _build_node($w);
+        push @nodes, $node;
+        push @violations, @{ $node->{task_violations} };
+    }
 
     my $current = _current_branch($git_root);
 
@@ -168,10 +120,13 @@ sub validate {
         next unless $n->{active} && defined $n->{branch} && defined $current;
         next if $n->{branch} eq $current;                       # on its own branch
         next if $leaf && _is_ancestor($n->{num}, $leaf->{num}); # ancestor of leaf
+        # A branch is slash-separated, so it is clamped as a task-path is.
+        my ($recorded, $now) = map { CWF::TaskLayout::clamp_task_path($_) // '(withheld)' }
+                               $n->{branch}, $current;
         push @violations, _violation(
-            "$n->{path}/", '**Branch**', $n->{branch}, $current,
-            "Task $n->{num} has active files but **Branch**: $n->{branch} does not match "
-          . "current branch $current. Either checkout the task branch or update the Branch field.");
+            "$n->{label}/", '**Branch**', $recorded, $now,
+            "Task $n->{num} has active files but **Branch**: $recorded does not match "
+          . "current branch $now. Either checkout the task branch or update the Branch field.");
     }
 
     # Completeness pass: a complete node must have no active descendant.
@@ -182,7 +137,7 @@ sub validate {
         my ($near) = sort { get_depth($a->{num}) <=> get_depth($b->{num})
                             || version_compare($a->{num}, $b->{num}) } @active_desc;
         push @violations, _violation(
-            "$c->{path}/", '**Status**', "complete (task $c->{num})",
+            "$c->{label}/", '**Status**', "complete (task $c->{num})",
             "active descendant $near->{num}",
             "Task $c->{num} is complete but descendant $near->{num} is still active — "
           . "reopen $c->{num} or finish $near->{num}.");

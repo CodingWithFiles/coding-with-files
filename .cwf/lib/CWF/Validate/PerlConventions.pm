@@ -8,7 +8,7 @@ package CWF::Validate::PerlConventions;
 #   - Git path-handling:     docs/conventions/git-path-output.md
 #   - Phase-set contract:    .cwf/docs/abstractions/central-template-pool.md
 #
-# Rules. THREE of these live in @SOURCE_RULES below and are described there,
+# Rules. Rows 1-8 of these live in @SOURCE_RULES below and are described there,
 # one row each; this list names them so a reader arriving at the file sees the
 # whole set, and it has to be extended when a row is. It was already two rows
 # behind when Row 6 was added, which is what a second copy of a list does — the
@@ -40,6 +40,11 @@ package CWF::Validate::PerlConventions;
 #   - Enumeration:    no call to Perl's csh-splitting built-in glob; directories
 #                     are enumerated with opendir/readdir. No exemption set.
 #                     (@SOURCE_RULES row 6.)
+#   - Interpolation:  no git command captured through an interpolating
+#                     backtick or qx. (@SOURCE_RULES row 7.)
+#   - Task tree:      the walker's primitives are called from CWF::TaskPath
+#                     only; everything else walks through walk_task_tree.
+#                     (@SOURCE_RULES row 8.)
 #
 # Files in @GRANDFATHERED are exempted from the Git -z rule only (not from
 # the source-pragma or shebang rules). The allowlist is hard-coded to
@@ -55,8 +60,10 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
+use Errno ();
 use File::Find ();
 use File::Spec;
+use CWF::TaskPath ();
 use Pod::Checker ();
 
 our @EXPORT_OK = qw(validate);
@@ -317,9 +324,37 @@ our @SOURCE_RULES = (
         pattern => qr/(?:(?<!\w)glob|(?<!\w)csh_glob|File::Glob::csh_glob)\s*[("'\$]/,
         exempt  => sub { 0 },
         actual   => 'a csh-splitting glob call',
-        expected => 'a CWF::TaskPath::list_task_dirs, ::list_md_files or ::walk_task_tree call',
+        expected => 'a CWF::TaskPath::walk_task_tree, ::enumerate_tasks, ::resolve_num or ::list_md_files call',
         fix      => sub {
-            "Enumerate with opendir/readdir in $_[0] — Perl's default glob applies csh word splitting, so a checkout path containing whitespace fragments the pattern and the call silently returns nothing. Use CWF::TaskPath::list_task_dirs, ::list_md_files or ::walk_task_tree for task trees. If this site genuinely needs pattern expansion, use File::Glob::bsd_glob with pinned flags and record the invariant at the call (see docs/conventions/perl.md)."
+            "Enumerate with opendir/readdir in $_[0] — Perl's default glob applies csh word splitting, so a checkout path containing whitespace fragments the pattern and the call silently returns nothing. Use CWF::TaskPath::walk_task_tree, ::enumerate_tasks, ::resolve_num or ::list_md_files for task trees. If this site genuinely needs pattern expansion, use File::Glob::bsd_glob with pinned flags and record the invariant at the call (see docs/conventions/perl.md)."
+        },
+    },
+
+    # ROW 8 (Task 289.4) — the walker's primitives stay inside CWF::TaskPath.
+    #
+    # list_task_dirs and read_task_level are the pieces walk_task_tree is built
+    # from. A caller that recurses with them by hand is a second walker, with
+    # its own containment and its own unreadable policy: the shape Task 289
+    # removed from every site. Exempt: TaskPath.pm, their owner, only. Refines
+    # the parent design (D12), which named an allowlist of two more files;
+    # neither calls either primitive, so there is no allowlist until a real
+    # exception exists.
+    #
+    # Rows 1 and 6 record the trap this message avoids: it names no call form
+    # of either primitive, because this file is in its own scan roots.
+    #
+    # RESIDUALS, stated rather than implied: a walker written with opendir,
+    # File::Find, IO::Dir or a bsd_glob recursion is not call-shaped and is not
+    # caught, nor is a primitive reached through a code reference or called
+    # without parentheses.
+    {
+        field   => 'task_tree_listing',
+        pattern => qr/\b(?:list_task_dirs|read_task_level)\s*\(/,
+        exempt  => sub { $_[0] eq '.cwf/lib/CWF/TaskPath.pm' },
+        actual   => 'a direct call to a task-tree walking primitive',
+        expected => 'a CWF::TaskPath::walk_task_tree, ::enumerate_tasks, ::resolve_num or ::list_md_files call',
+        fix      => sub {
+            "Walk the task tree in $_[0] through CWF::TaskPath::walk_task_tree (or enumerate_tasks, resolve_num, list_md_files), not with the primitives it is built from: a hand-written recursion carries its own containment and unreadable-directory policy, which is how the sites Task 289 converted went wrong (see docs/conventions/perl.md)."
         },
     },
 
@@ -452,6 +487,13 @@ sub _git_z_exempt {
     return 0;
 }
 
+# Where hook scripts live: Claude Code hooks, and the git hook parts CwF
+# installs (outside @SCAN_ROOTS, so only this rule reads them). Every Perl
+# script under these must carry $HOOK_TRAP_LINE (Task 289.2, D3): a hook keeps
+# its own exit code on a broken task tree, whatever it happens to reach today.
+our @HOOK_ROOTS = ('.cwf/scripts/hooks', '.cwf/templates/install/githooks');
+our $HOOK_TRAP_LINE = q[{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }];
+
 sub validate {
     my ($git_root) = @_;
     my %allow = map { $_ => 1 } @GRANDFATHERED;
@@ -470,7 +512,93 @@ sub validate {
         }, $abs);
     }
 
+    # Hook roots fail closed (Task 289.5): what cannot be read is a violation,
+    # never "no hooks". A root that is absent is skipped, and so is a plain file
+    # there, as before. A symlinked root (dangling or not) is a violation:
+    # File::Find would not descend into it, so its hooks would go unchecked.
+    for my $root (@HOOK_ROOTS) {
+        my $abs = "$git_root/$root";
+        unless (lstat $abs) {
+            push @violations, _hook_unreadable($root, "$!") unless $!{ENOENT};
+            next;
+        }
+        if (-l _) { push @violations, _hook_unreadable($root, 'is a symlink'); next }
+        next unless -d _;
+        my %reported;
+        my $report = sub {
+            my ($path, $why) = @_;
+            my $rel = File::Spec->abs2rel($path, $git_root);
+            push @violations, _hook_unreadable($rel, $why) unless $reported{$rel}++;
+        };
+        # File::Find warns and skips a directory it cannot open. That skip is a
+        # violation here, and the warning is consumed so it is reported once;
+        # every other warning goes on to whatever handler was there before.
+        # Matched as the whole message, so a ") :" inside a name cannot move the
+        # split; the reason is rendered through diag_path regardless.
+        my $outer = $SIG{__WARN__};
+        local $SIG{__WARN__} = sub {
+            my ($msg) = @_;
+            return $report->($1, $2)
+                if $msg =~ /\ACan't opendir\((.*)\): ([^\n]*)\n(?: at .* line \d+\.\n)?\z/s;
+            ref $outer eq 'CODE' ? $outer->($msg) : warn $msg;
+        };
+        File::Find::find({
+            no_chdir => 1,
+            wanted   => sub {
+                my $path = $File::Find::name;
+                if (-d $path && !-l $path) {
+                    $report->($path, 'not readable and searchable') unless -r _ && -x _;
+                    return;
+                }
+                return unless -f $path && !-l $path;
+                my $src = _slurp($path);
+                return $report->($path, "$!") unless defined $src;
+                _check_hook_trap($src, File::Spec->abs2rel($path, $git_root), \@violations);
+            },
+        }, $abs);
+    }
+
     return @violations;
+}
+
+sub _hook_unreadable {
+    my ($rel, $why) = @_;
+    my $shown = CWF::TaskPath::diag_path($rel);
+    return _violation($shown, 'hook_unreadable', 'unreadable (' . CWF::TaskPath::diag_path($why) . ')',
+        'readable',
+        "Fix the permissions of $shown: a hook that cannot be read cannot be checked for "
+      . 'the broken-task-tree trap.');
+}
+
+# The text of a hook that Perl runs, for the trap-line check alone: POD (closed
+# or running to the end of the file), full-line comments, and everything after
+# __END__ or __DATA__ removed — POD first, so an __END__ inside POD cannot cut
+# early. Stricter than _strip_pod_and_comments, which the source rules keep:
+# for them, hiding a heredoc that holds a bare __END__ line would loosen a check.
+sub _hook_code {
+    my ($src) = @_;
+    my $code = _strip_pod_and_comments($src);
+    $code =~ s/^=\w+.*\z//ms;
+    $code =~ s/^[ \t]*__(?:END|DATA)__\b.*\z//ms;
+    return $code;
+}
+
+# A required-presence rule, not a @SOURCE_RULES row (those flag a forbidden
+# pattern). A file that is not a Perl script (hook-stub is shell) is skipped;
+# the caller reports one it cannot read, since its language cannot be told.
+sub _check_hook_trap {
+    my ($src, $rel, $violations) = @_;
+    return unless $src =~ m{\A\#!\S*/(?:env\s+)?perl\b};
+    return if _hook_code($src) =~ /^\Q$HOOK_TRAP_LINE\E[ \t]*$/m;
+    my $shown = CWF::TaskPath::diag_path($rel);
+    push @$violations, _violation(
+        $shown, 'hook_trap',
+        '(missing)', $HOOK_TRAP_LINE,
+        "Add the line \"$HOOK_TRAP_LINE\" after the use lines of $shown — every hook sets "
+      . 'the broken-task-tree trap, so a broken tree cannot change its exit code '
+      . '(see docs/conventions/perl.md and CWF::TaskPath::broken_tree).',
+    );
+    return;
 }
 
 sub _check_file {

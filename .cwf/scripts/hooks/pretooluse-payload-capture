@@ -61,6 +61,9 @@ use CWF::Common qw(find_git_root append_diagnostic owned_and_private);
 # untrusted text.
 use CWF::ToolCheck qw(cap_text);
 
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
 # Per-record character cap. Applied to the payload BEFORE JSON encoding, on
 # CHARACTERS: byte-truncating after encoding would split a multi-byte UTF-8
 # sequence and yield a line that is no longer valid JSON — defeating the gate

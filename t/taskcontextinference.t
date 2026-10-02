@@ -185,6 +185,43 @@ subtest 'format_output() - inconclusive output contains plural fields' => sub {
     like($output, qr/candidates: 0/,         'contains candidates count');
 };
 
+# Task 289.4 AC11: safe values print byte for byte as before the output clamps.
+my @FO_SIGNALS = ({ name => 'branch', weight => 100, null => 0, top => '3.1',
+                    candidates => [{ task => '3.1', score => 100 }] },
+                  { name => 'state', weight => 85, null => 1 });
+my %FO_CTX = (
+    conclusive   => { task_num => '3.1', task_slug => 'safe-slug', workflow_step => 'f-implementation-exec',
+                      confidence => 'correlated', current => 'conclusive', candidates => 1,
+                      signals => \@FO_SIGNALS },
+    inconclusive => { confidence => 'uncorrelated', current => 'inconclusive', candidates => 2,
+                      task_nums => ['3', '4'], task_slugs => ['one', 'two'],
+                      workflow_steps => ['a-task-plan', 'unknown'], reasons => ['branch', 'state'],
+                      signals => \@FO_SIGNALS },
+);
+my $FO_BREAKDOWN = "Task Signals:\n  branch:         task 3.1 (score: 100, top of 1)\n  state:          null\n\n"
+                 . "Correlation: ALL SIGNALS AGREE\n";
+my %FO_WANT = (
+    conclusive   => "current: conclusive\nconfidence: correlated\ntask_num: 3.1\ntask_slug: safe-slug\n"
+                  . "workflow_step: f-implementation-exec\n",
+    inconclusive => "current: inconclusive\nconfidence: uncorrelated\ntask_nums: 3,4\ntask_slugs: one,two\n"
+                  . "workflow_steps: a-task-plan,unknown\ncandidates: 2\nreasons: branch,state\n",
+);
+my %FO_VERBOSE = (
+    conclusive   => "Task: 3.1 (safe-slug)\nWorkflow Step: f-implementation-exec\nConfidence: correlated\n\n",
+    inconclusive => "Task:  ()\nWorkflow Step: \nConfidence: uncorrelated\n\n",
+);
+
+subtest 'TC-2 (289.4 AC11): format_output literals, plain and verbose' => sub {
+    plan tests => 4;
+    local $SIG{__WARN__} = sub {};                 # the inconclusive breakdown has no task
+    for my $k (sort keys %FO_CTX) {
+        is(format_output($FO_CTX{$k}, 0), $FO_WANT{$k}, "$k, plain");
+        is(format_output($FO_CTX{$k}, 1),
+           "$FO_WANT{$k}\nSignal Breakdown:\n" . ('=' x 60) . "\n$FO_VERBOSE{$k}$FO_BREAKDOWN",
+           "$k, verbose");
+    }
+};
+
 #==============================================================================
 # get_all_signals() - Tier C (needs filesystem, optionally git)
 #==============================================================================
@@ -378,11 +415,13 @@ subtest 'TC-6: orphaned subtask (parent dir missing) → uncorrelated' => sub {
         { name => 'recency', null => 0, weight => 90,  top => '28.2',
           candidates => [{ task => '28.2', score => 80 }] },
     );
-    my $result = correlate_signals(\@signals);
+    # A subtask number at the top level is a broken tree since Task 289.2.
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { correlate_signals(\@signals) };
+    my $err = $@;
 
     chdir $saved;
-    is($result->{confidence}, 'uncorrelated',
-       'orphaned subtask (no parent dir) → uncorrelated');
+    isa_ok($err, 'CWF::TaskPath::BrokenTree', 'orphaned subtask (no parent dir)');
 };
 
 subtest 'TC-8a: get_all_signals — recency surfaces subtask via descendant enumeration' => sub {
@@ -581,6 +620,117 @@ subtest 'TC-I4: equal progress -> the lower task number, every time' => sub {
     my @tops = _in_tied_fixture('In Progress', sub { map { _signal('progress')->{top} } 1 .. 10 });
     is_deeply([sort { $a <=> $b } keys %{{ map { $_ => 1 } grep { defined } @tops }}], ['7'],
               'progress top is 7 on all 10 calls');
+};
+
+# Task 289.2 TC-6.7: a phase file is read only if it is a regular file, by
+# O_NOFOLLOW/O_NONBLOCK open: a symlink is not read, and a FIFO cannot block.
+subtest 'Task 289.2 TC-6.7: no symlinked or FIFO phase file is read' => sub {
+    my $tmp = File::Temp::tempdir(CLEANUP => 1);
+    my $dir = "$tmp/5-feature-p";
+    File::Path::make_path($dir);
+    _write_status("$tmp/elsewhere.md", 'In Progress');
+    symlink "$tmp/elsewhere.md", "$dir/a-task-plan.md" or die "symlink: $!";
+    _write_status("$dir/c-design-plan.md", 'Finished');
+    require POSIX;
+    plan skip_all => 'mkfifo unsupported' unless POSIX::mkfifo("$dir/b-requirements-plan.md", 0600);
+    plan tests => 2;
+    my $step = eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm 5;
+        my $s = CWF::TaskContextInference::_infer_workflow_step($dir);
+        alarm 0;
+        $s;
+    };
+    is($@, '', 'returns within the alarm: the FIFO does not block');
+    is($step, 'c-design-plan', 'the symlinked In Progress plan is not read; the regular file is');
+};
+
+subtest 'Task 289.2 (exec review): an empty Status line does not borrow the next line' => sub {
+    plan tests => 1;
+    my $tmp = File::Temp::tempdir(CLEANUP => 1);
+    my $dir = "$tmp/5-feature-p";
+    File::Path::make_path($dir);
+    open my $fh, '>', "$dir/a-task-plan.md" or die;
+    print $fh "## Status\n**Status**:\nIn Progress is not this line's status\n";
+    close $fh;
+    _write_status("$dir/b-requirements-plan.md", 'In Progress');
+    is(CWF::TaskContextInference::_infer_workflow_step($dir), 'b-requirements-plan',
+       'the In Progress match stays on its line');
+};
+
+# Task 289.2 (S4): both catch-all evals pass a broken tree on, so the write guard
+# can deny it by its own token, including a breach met only while resolving the
+# stack top.
+subtest 'Task 289.2: a broken tree is not read as an inference error' => sub {
+    plan tests => 2;
+    my $obj = CWF::TaskPath::BrokenTree->new([ { rule => 'duplicate', entry => '5.1-x-y', level => '/ig' } ]);
+    no warnings 'redefine';
+    {
+        local *CWF::TaskStack::check = sub { die $obj };
+        eval { CWF::TaskContextInference::_get_state_file_signal() };
+        is($@, $obj, 'met resolving the stack top: rethrown, not a signal error');
+    }
+    {
+        local *CWF::TaskContextInference::get_all_signals = sub { die $obj };
+        local $SIG{__WARN__} = sub { };
+        eval { CWF::TaskContextInference::infer_task_context() };
+        is($@, $obj, 'met anywhere in inference: rethrown, not confidence error');
+    }
+};
+
+# Task 289.4 (TC numbers: its e-testing-plan.md).
+subtest 'TC-15 (AC6): an unsafe slug or step is withheld from the output' => sub {
+    local $SIG{__WARN__} = sub {};
+    my %c = (%{ $FO_CTX{conclusive} }, task_slug => "x\e[2J", workflow_step => "a-\e]0;t\a");
+    my %i = (%{ $FO_CTX{inconclusive} }, task_slugs => ['one', "t\e[31m"], workflow_steps => ["s\e", 'unknown']);
+    for my $v (0, 1) {
+        my $c = format_output(\%c, $v);
+        unlike($c, qr/[\e\a]/, "conclusive, verbose $v: no control byte");
+        like($c, qr/^task_slug: \(withheld\)\nworkflow_step: \(withheld\)$/m, "conclusive, verbose $v: withheld");
+        my $i = format_output(\%i, $v);
+        unlike($i, qr/[\e\a]/, "inconclusive, verbose $v: no control byte");
+        like($i, qr/^task_slugs: one,\(withheld\)\nworkflow_steps: \(withheld\),unknown$/m,
+             "inconclusive, verbose $v: withheld");
+    }
+    like(format_output(\%c, 1), qr/^Task: 3\.1 \(\(withheld\)\)\nWorkflow Step: \(withheld\)$/m,
+         'the verbose breakdown too');
+    done_testing();
+};
+
+subtest 'TC-16 (AC2): a symlink does not date a task directory' => sub {
+    my $tmp = File::Temp::tempdir(CLEANUP => 1);
+    my $dir = "$tmp/5-feature-p";
+    File::Path::make_path($dir);
+    _write_status("$dir/a-task-plan.md", 'Finished');
+    _write_status("$tmp/elsewhere.md", 'Finished');
+    utime 1_700_000_000, 1_700_000_000, "$dir/a-task-plan.md";
+    utime 1_800_000_000, 1_800_000_000, "$tmp/elsewhere.md";
+    plan skip_all => 'symlink unsupported' unless eval { symlink("$tmp/elsewhere.md", "$dir/b-link.md") };
+    plan tests => 1;
+    is(CWF::TaskContextInference::_get_dir_max_mtime($dir), 1_700_000_000, 'the newest regular file');
+};
+
+subtest 'TC-17 (AC8): an unreadable task directory is left out, with one warning' => sub {
+    require CWFTest::Fixtures;
+    my $tmp = File::Temp::tempdir(CLEANUP => 1);
+    plan skip_all => 'chmod 0000 is not enforced here' unless CWFTest::Fixtures::permissions_enforced($tmp);
+    for my $case (['5-feature-p', 0000], ['6-feature-q', 0400], ["7-feature-r\e[31m", 0000]) {
+        my ($name, $mode) = @$case;
+        my $dir = "$tmp/$name";
+        File::Path::make_path($dir);
+        _write_status("$dir/a-task-plan.md", 'In Progress');
+        my $g = CWFTest::Fixtures::mode_guard($dir);
+        chmod $mode, $dir or die "chmod: $!";
+        my @w;
+        local $SIG{__WARN__} = sub { push @w, $_[0] };
+        my $what = sprintf '%04o%s', $mode, ($name =~ /\e/ ? ', ESC-named' : '');
+        is(CWF::TaskContextInference::_get_dir_max_mtime($dir), undef, "$what: no mtime");
+        is(CWF::TaskContextInference::_infer_workflow_step($dir), 'unknown', "$what: no step");
+        is(scalar @w, 1, "$what: one warning across both") or diag explain \@w;
+        like($w[0] // '', qr/cannot (?:read|search) \S.*; it is left out of inference/, "$what: says so");
+        unlike($w[0] // '', qr/\e/, "$what: no raw control byte");
+    }
+    done_testing();
 };
 
 done_testing();

@@ -849,16 +849,18 @@ sub run_argv {
     }
 
     # A task directory that resolves outside the repository is announced, not
-    # silently dropped: it is a tamper signal, and the hand-back announces it too.
+    # silently dropped: it is a tamper signal. Since Task 289.2 a symlink named
+    # like a task is a broken tree, so the classify stops with exit 65.
     {
         my ($repo, $leaf) = $round->();
         my $outside = File::Temp::tempdir(CLEANUP => 1);
         File::Path::remove_tree("$repo/implementation-guide/273-bugfix-demo");
         symlink $outside, "$repo/implementation-guide/273-bugfix-demo" or die $!;
-        my (undef, $err) = do { local $CWD_REPO = $repo;
-                                run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
-        like($err, qr/preserved copies are not read \(allocation-failed/,
+        my (undef, $err, $exit) = do { local $CWD_REPO = $repo;
+                                       run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
+        like($err, qr/BROKEN TASK TREE.*task-shaped-link: [^\n]*273-bugfix-demo/s,
              'a task directory outside the repo is announced by the classify');
+        is($exit, 65, '...as a broken tree');
     }
 
     # TC-16 (AC4b): scratch substituted after the capture.

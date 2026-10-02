@@ -16,6 +16,12 @@ is no parent pointer to maintain, no index to rebuild, and no way for the
 recorded hierarchy to disagree with the directory layout — the two cannot drift
 because there is only one of them.
 
+The invariant that makes the address unambiguous is **enforced**: at every task
+level each task directory has a valid name, a number one level below its
+parent's, and a number no sibling shares, and no task is a symlink. Every
+enumeration checks the levels it reads (`CWF::TaskPath::check_task_level`), and a
+breach stops the command with exit 65 (glossary: "broken task tree").
+
 ## Where it is realised
 
 - `.cwf/lib/CWF/TaskPath.pm` — `get_parent`, `get_depth`, `find_children`,
@@ -39,5 +45,8 @@ because there is only one of them.
   what it is, so every human-facing surface has to pair it with the slug — and
   the slug is capped at 50 characters, which is why a directory name sometimes
   cannot carry the task's full subject.
-- **Leading zeros are accepted but not canonical.** `01` and `1` name the same
-  task to the validator; only one of them names the directory.
+- **A broken tree stops everything, not just the broken task.** The check runs on
+  every level an enumeration reads, so one misnumbered directory anywhere halts
+  resolution of any task until it is renamed. That is deliberate (a guess about
+  "task N" is worse than a stop), but it means the repair is a precondition of
+  all other work.

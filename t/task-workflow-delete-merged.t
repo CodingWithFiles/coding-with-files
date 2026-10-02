@@ -336,8 +336,9 @@ subtest 'TC-23: a merged task whose directory is a symlink: refused' => sub {
     git($repo, 'branch', '-f', 'main', git($repo, 'rev-parse', 'HEAD'));
     git($repo, 'checkout', '-q', 'main');
     my ($rc, undef, $err) = delete_task($repo);
-    is($rc, 1, 'refused') or diag $err;
-    like($err, qr/is a symlink/, 'saying why');
+    # A symlink named like a task is a broken tree since Task 289.2.
+    is($rc, 65, 'refused, as a broken tree') or diag $err;
+    like($err, qr/task-shaped-link: [^\n]*7-chore-thing/, 'saying why');
     ok(-l $dir && -d $store, 'link and target kept');
     ok(branch_there($repo, $BRANCH), 'branch kept');
 };

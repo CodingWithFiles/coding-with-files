@@ -26,6 +26,7 @@ use warnings;
 use utf8;
 use File::Basename ();
 use File::Spec;
+use Cwd ();
 use Scalar::Util ();
 use Getopt::Long qw(GetOptions);
 use Pod::Usage qw(pod2usage);
@@ -38,7 +39,11 @@ use CWF::TaskState ();
 use CWF::WorkflowFiles ();
 use CWF::DirWalk ();
 
-use constant { EX_OK => 0, EX_USAGE => 1, EX_WRITE => 2 };
+# EX_UNREADABLE: part of the task tree could not be read, so its tasks were not
+# examined; the rest ran and is reported (Task 289.2). A task root that cannot
+# be read at all is EX_USAGE, as an absent one is, and as the status view gives
+# it (Task 289.5): nothing ran, so it is not partial.
+use constant { EX_OK => 0, EX_USAGE => 1, EX_WRITE => 2, EX_UNREADABLE => 3 };
 
 my $RUN = '.cwf/scripts/migrations/record-phase-sets';
 
@@ -67,8 +72,28 @@ if (defined $opt{include}) {
 
 # The base is resolved ONCE and passed to both the walk and every decision, so
 # a default run checks the same path components for symlinks as a test run.
-my $base = defined $opt{'base-dir'} ? File::Spec->rel2abs($opt{'base-dir'}) : find_base_dir();
-unless (defined $base && -d $base) {
+#
+# Resolved, not -d (Task 289.4): -d is false under an unreadable ancestor too,
+# which read as "no implementation-guide directory". The textual --base-dir stays
+# what the write walk uses; the resolver only says whether it can be read.
+#
+# Both traps on the root (resolving it, and enumerating from it) end here. Only
+# an error that STARTS with the prefix is an unreadable root: a name inside
+# another error can carry the prefix text.
+sub root_unreadable {
+    my ($err) = @_;
+    CWF::TaskPath::rethrow_if_broken($err);
+    die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) == 0;
+    print STDERR "record-phase-sets: cannot read the task root ("
+               . CWF::TaskPath::unreadable_detail($err) . ")\n";
+    exit EX_USAGE;
+}
+
+my $base = defined $opt{'base-dir'} ? File::Spec->rel2abs($opt{'base-dir'}) : undef;
+my $resolved;
+eval { $resolved = defined $base ? CWF::TaskPath::resolve_task_root($base) : ($base = find_base_dir()); 1 }
+    or root_unreadable($@);
+unless (defined $resolved) {
     print STDERR "record-phase-sets: no implementation-guide directory found\n";
     exit EX_USAGE;
 }
@@ -78,15 +103,29 @@ unless (defined $base && -d $base) {
 my ($anchor, $prefix) = ($base, '');
 unless (defined $opt{'base-dir'}) {
     my $root = find_git_root();
-    ($anchor, $prefix) = ($root, 'implementation-guide')
-        if defined $root && $base eq "$root/implementation-guide";
+    # find_base_dir returns the resolved root: anchor at the git root whenever
+    # that is where it leads, so the walk still meets a symlinked root.
+    ($base, $anchor, $prefix) = ("$root/implementation-guide", $root, 'implementation-guide')
+        if defined $root && $base eq (Cwd::abs_path("$root/implementation-guide") // '');
 }
 
 my (@unexplained, @explained, @skipped, @malformed, @recorded);
 my (@header_missing, @header_malformed, @header_untyped, @header_no_title);
-for my $task (enumerate_tasks($base)) {
-    my $rc = CWF::TaskLayout::record_candidate($task->{full_path}, undef, base => $base);
-    my $item = { num => $task->{num}, dir => $task->{full_path}, rc => $rc };
+my @unreadable;
+# Enumeration resolves a symlinked base (Task 289.2, D5); every decision and the
+# write walk below check the path as given, so each task is re-rooted onto it.
+# Collected before the loop, so the root trap covers the walk and never a task.
+my @tasks;
+eval { @tasks = enumerate_tasks($base, on_unreadable => sub { push @unreadable, $_[0] }); 1 }
+    or root_unreadable($@);
+for my $task (@tasks) {
+    my $dir = CWF::TaskPath::reroot($task->{full_path}, $base);
+    unless (defined $dir) {     # not under the base it was enumerated from
+        push @skipped, { num => $task->{num}, rc => { state => 'skip', reason => 'task-dir-symlink' } };
+        next;
+    }
+    my $rc = CWF::TaskLayout::record_candidate($dir, undef, base => $base);
+    my $item = { num => $task->{num}, dir => $dir, rc => $rc };
     if    ($rc->{state} eq 'recorded')  { push @recorded,  $item }
     elsif ($rc->{state} eq 'malformed') { push @malformed, $item }
     elsif ($rc->{state} eq 'skip')      { push @skipped,   $item }
@@ -214,13 +253,18 @@ printf "type header not written, no-title (no H1 before the first ##): %d task(s
        scalar @header_no_title, join(', ', map { $_->{num} } @header_no_title)
     if @header_no_title;
 
+if (@unreadable) {
+    print "unreadable (its tasks not examined; fix its permissions and re-run):\n";
+    print "  " . CWF::TaskPath::diag_path($_) . "\n" for @unreadable;
+}
+
 unless ($opt{write}) {
     print "run: $RUN --write\n" if @explained || @unexplained || @header_missing;
     print "  add --include=<num|task-dir>[,...] to record an unexplained candidate as it is\n"
         if @unexplained;
 }
 
-exit $status;
+exit($status != EX_OK ? $status : @unreadable ? EX_UNREADABLE : EX_OK);
 
 # Write one task's plan file inside the walked directory, then read it back.
 # $do_write->($carrier) writes; $read_back_ok->($carrier) is true when the file
@@ -320,6 +364,8 @@ The implementation-guide directory to walk (default: the repository's).
 
 =head1 EXIT STATUS
 
-0 success; 1 usage; 2 a write or read-back failed.
+0 success; 1 usage, or the task root is absent or could not be read (nothing
+ran); 2 a write or read-back failed; 3 part of the task tree could not be read
+(named in the report; the rest ran); 65 a broken task tree.
 
 =cut

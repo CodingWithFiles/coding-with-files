@@ -290,9 +290,10 @@ subtest 'TC-19d: a task-directory name cannot inject keys into the status map'
             or diag("decode failed: $@\noutput was:\n$out");
         ok(!(grep { exists $_->{injected} } @{ $doc->{tasks} || [] }),
            "$backend: no forged key");
-        ok((grep { defined $_->{task} && $_->{task} =~ /\Q$payload\E/ }
-                @{ $doc->{tasks} || [] }),
-           "$backend: and the name is still reported, as a value");
+        # Since Task 289.3 a name that fails clamp_name is withheld (null),
+        # never repaired; the task is still listed, by number.
+        ok((grep { !defined $_->{task} && $_->{num} eq '1' } @{ $doc->{tasks} || [] }),
+           "$backend: and the task is listed with its name withheld");
     }
 };
 

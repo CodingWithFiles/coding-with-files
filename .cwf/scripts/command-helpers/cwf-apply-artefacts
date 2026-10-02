@@ -45,6 +45,7 @@ use CWF::ArtefactHelpers qw(
     read_file_raw
 );
 use CWF::Common ();
+use CWF::TaskPath qw(diag_path);
 use CWF::GitHooks qw(
     hook_kind dispatched_hooks is_cwf_part_name has_stub_marker
     load_template_hashes template_refusal hooks_path_is_githooks
@@ -158,13 +159,13 @@ sub list_cwf_rule_files {
 }
 
 # The entries of $dir as sorted paths; empty when $dir is absent; any other
-# failure DIES (CWF::GitHooks::dir_entries holds the rule). Control bytes are
-# stripped before the path reaches the terminal, matching
-# CWF::TaskPath::_diag_path.
+# failure DIES (CWF::GitHooks::dir_entries holds the rule). Control bytes in a
+# path, a directory entry or a link target never reach the terminal: every one
+# printed here goes through CWF::TaskPath::diag_path.
 sub list_dir_paths {
     my ($dir) = @_;
     my ($names, $why) = dir_entries($dir);
-    die '[CWF] ERROR: ' . _safe($why) . "\n" unless $names;
+    die '[CWF] ERROR: ' . diag_path($why) . "\n" unless $names;
     return map { "$dir/$_" } @$names;
 }
 
@@ -957,13 +958,9 @@ sub apply_hooks_dispatch {
     return $rc if defined $rc;
     (my $err = $@) =~ s/\A\[CWF\] ERROR: //;
     chomp $err;
-    log_error("$id: " . _safe($err) . '; nothing further changed');
+    log_error("$id: " . diag_path($err) . '; nothing further changed');
     return $EXIT_PATH;
 }
-
-# Control bytes in a directory entry or link target never reach the terminal.
-# The same substitution as CWF::TaskPath::_diag_path.
-sub _safe { (my $s = $_[0] // '') =~ s/[\x00-\x1f\x7f]/?/g; return $s }
 
 sub _hooks_git {
     my ($p, @args) = @_;
@@ -1066,7 +1063,7 @@ sub _hooks_templates {
 sub _hooks_collect {
     my ($p) = @_;
     my $hd = $p->{hooks_dir};
-    return _hooks_skip($p, 'core.hooksPath (' . _safe($p->{raw} // '') . ') names a directory '
+    return _hooks_skip($p, 'core.hooksPath (' . diag_path($p->{raw} // '') . ') names a directory '
         . 'whose parent does not exist; fix or unset it and re-run') unless defined $hd;
 
     $p->{tmpl} = _hooks_templates($p) or return $EXIT_PATH;
@@ -1077,13 +1074,13 @@ sub _hooks_collect {
         # <common>/hooks and never from the configured path, so .githooks/'s own
         # stubs are never among them.
         my $dir = "$p->{common}/hooks";
-        log_warn("$p->{id}: cannot list " . _safe($dir) . '; any hooks of yours there are '
+        log_warn("$p->{id}: cannot list " . diag_path($dir) . '; any hooks of yours there are '
             . 'not running and were not moved; make it readable and re-run cwf-manage update')
             if $p->{unlistable};
         for my $h (@{ $p->{stranded} }) {
             my $path = "$dir/$h->{name}";
             if (defined(my $why = _hooks_move_refusal($p, $path, $h->{name}))) {
-                log_warn("$p->{id}: hook " . _safe($h->{name}) . ' in ' . _safe($dir)
+                log_warn("$p->{id}: hook " . diag_path($h->{name}) . ' in ' . diag_path($dir)
                     . " is not running and was not moved: $why");
                 next;
             }
@@ -1097,7 +1094,7 @@ sub _hooks_collect {
                 my $t = Cwd::realpath($path);
                 return _hooks_skip($p, "hook $name is a dangling symlink; repair or remove it")
                     unless defined $t && -e $t;
-                return _hooks_skip($p, "hook $name links to " . _safe($t)
+                return _hooks_skip($p, "hook $name links to " . diag_path($t)
                     . ', which is not a regular file') unless -f $t;
             }
             unless ($kind && -f $path && -x _) { push @left, $name; next }
@@ -1132,7 +1129,7 @@ sub _hooks_collect {
     }
     $p->{stubs} = [ sort keys %stub ];
 
-    log_info("$p->{id}: left in place in " . _safe($hd) . ': ' . join(', ', map { _safe($_) } @left))
+    log_info("$p->{id}: left in place in " . diag_path($hd) . ': ' . join(', ', map { diag_path($_) } @left))
         if @left;
     log_warn("$p->{id}: hook $_->{name} mentions \$0; after the move it runs as "
         . "$HOOKS_DIR/$_->{name}.d/$REPO_DEFAULT_PART") for grep { $_->{dollar0} } @moves;
@@ -1150,7 +1147,7 @@ sub _hooks_move_refusal {
             if $blocked eq 'excluded';
         # The original is kept under this name (see _hooks_remove); an earlier
         # one there is never overwritten.
-        return "$name$MOVED_SUFFIX already exists in " . _safe($dir) . '; restore or remove it and re-run';
+        return "$name$MOVED_SUFFIX already exists in " . diag_path($dir) . '; restore or remove it and re-run';
     }
     my $rd = "$p->{gh}/$name.d/$REPO_DEFAULT_PART";
     if (lstat $rd) {
@@ -1212,7 +1209,7 @@ sub _hooks_write {
         $dirs{"$gh/$m->{name}.d"} = 1;
         push @writes, [ "$gh/$m->{name}.d/$REPO_DEFAULT_PART", $m->{content}, 0700,
             "hook $m->{name} moved to $HOOKS_DIR/$m->{name}.d/$REPO_DEFAULT_PART"
-            . ($m->{target} ? ' (from symlink target ' . _safe($m->{target}) . ')' : '') ];
+            . ($m->{target} ? ' (from symlink target ' . diag_path($m->{target}) . ')' : '') ];
     }
     # Installed CwF parts with no template any more: retired, so removed.
     my @stale;
@@ -1228,10 +1225,10 @@ sub _hooks_write {
     for my $d ($gh, sort keys %dirs) {
         next if -d $d;
         $p->{changed} = 1;
-        if ($p->{dry}) { log_info("$p->{id}: would create " . _safe($d)); next }
+        if ($p->{dry}) { log_info("$p->{id}: would create " . diag_path($d)); next }
         # Created here at 0700, not left to atomic_write_text's make_path,
         # which follows the umask.
-        mkdir $d, 0700 or do { log_error("$p->{id}: cannot create $d: $!"); return $EXIT_PATH };
+        mkdir $d, 0700 or do { log_error("$p->{id}: cannot create " . diag_path($d) . ": $!"); return $EXIT_PATH };
         chmod 0700, $d;
     }
     for my $w (@writes) {
@@ -1248,7 +1245,7 @@ sub _hooks_write {
                 else               { atomic_write_text($path, $content, mode => 0500) }
                 1;
             } or do {
-                log_error("$p->{id}: cannot write $path: $@");
+                log_error("$p->{id}: cannot write " . diag_path($path) . ': ' . diag_path("$@"));
                 return $EXIT_PATH;
             };
         }
@@ -1257,9 +1254,9 @@ sub _hooks_write {
     for my $rel (@stale) {
         $p->{changed} = 1;
         log_info("$p->{id}: " . ($p->{dry} ? 'would remove' : 'removed')
-            . " retired CwF part $HOOKS_DIR/" . _safe($rel));
+            . " retired CwF part $HOOKS_DIR/" . diag_path($rel));
         next if $p->{dry};
-        unlink "$gh/$rel" or do { log_error("$p->{id}: cannot remove $gh/$rel: $!"); return $EXIT_PATH };
+        unlink "$gh/$rel" or do { log_error("$p->{id}: cannot remove " . diag_path("$gh/$rel") . ": $!"); return $EXIT_PATH };
     }
 
     if ($p->{manager}) {
@@ -1308,11 +1305,11 @@ sub _hooks_remove {
     # The one dry-run guard for the renames, in both modes.
     if ($p->{dry}) {
         log_info("$p->{id}: would rename hook $_->{name} to $_->{name}$MOVED_SUFFIX in "
-            . _safe(dirname($_->{path}))) for @{ $p->{moves} };
+            . diag_path(dirname($_->{path}))) for @{ $p->{moves} };
         return $EXIT_OK;
     }
     for my $m (@{ $p->{moves} }) {
-        my $shown = _safe(File::Spec->abs2rel($m->{path}, $p->{top}));
+        my $shown = diag_path(File::Spec->abs2rel($m->{path}, $p->{top}));
         if ($m->{tracked}) {
             log_warn("$p->{id}: kept tracked hook $shown; git no longer runs it, delete it in a commit");
             next;
@@ -1333,7 +1330,7 @@ sub _hooks_remove {
         $m->{kept} = 1;
     }
     for my $m (grep { !$_->{tracked} && !$_->{kept} } @{ $p->{moves} }) {
-        my $shown = _safe(File::Spec->abs2rel($m->{path}, $p->{top}));
+        my $shown = diag_path(File::Spec->abs2rel($m->{path}, $p->{top}));
         log_info("$p->{id}: kept the original as $shown$MOVED_SUFFIX; git no longer runs it");
     }
 

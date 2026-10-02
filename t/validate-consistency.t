@@ -189,13 +189,23 @@ subtest 'TC-S1: a symlinked subtask dir is not followed (NFR4)' => sub {
     my $link = "$root/implementation-guide/1-feature-p/1.9-feature-evil";
     plan skip_all => 'symlink unsupported on this platform'
         unless eval { symlink($ext, $link) };
-    plan tests => 1;
+    plan tests => 3;
+    # Named like a task, the link is a broken tree (Task 289.2): nothing is read.
+    {
+        local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+        eval { validate($root) };
+        isa_ok($@, 'CWF::TaskPath::BrokenTree', 'a task-named symlinked subtask');
+    }
+    # Named otherwise, it is ignored, and nothing below it is reached.
+    unlink $link or die "unlink: $!";
+    symlink($ext, "$root/implementation-guide/1-feature-p/evil") or die "symlink: $!";
     my @v = validate($root);
-    ok(!(grep { $_->{file} =~ m{(?:outside|1\.9-feature-evil)} } @v),
+    ok(!(grep { $_->{file} =~ m{(?:outside|evil|inner)} } @v),
         'no violation references the symlink target outside implementation-guide');
+    ok(!(grep { ($_->{actual} // '') =~ /\b9[89]\b/ } @v), 'nothing from the target is read');
 };
 
-subtest 'TC-20/21: an unreadable directory is a violation below the top and fatal at it' => sub {
+subtest 'TC-20/21: an unreadable directory is skipped, silently, at any level (289.4 FR1)' => sub {
     my $root = tempdir(CLEANUP => 1);
 
     # THE ORDERING AND THE CONTENT ARE BOTH LOAD-BEARING.
@@ -211,34 +221,62 @@ subtest 'TC-20/21: an unreadable directory is a violation below the top and fata
 
     plan skip_all => 'chmod 0000 is not enforced here'
         unless CWFTest::Fixtures::permissions_enforced($locked);
-    plan tests => 5;
+    plan tests => 4;
 
+    # Silent is only safe beside CWF::Validate::Workflow, the one reporter of an
+    # unreadable directory; t/validate-walker.t pins that pairing end to end.
     my $guard = mode_guard($locked);
     chmod 0000, $locked or die "chmod: $!";
 
     my @v = validate($root);
-    # Default to an empty hashref rather than dereferencing undef: without it,
-    # the case this test exists to catch reports as a strict-refs die instead of
-    # a named assertion failure.
-    my ($unread) = grep { $_->{field} eq '**Readable**' } @v;
-    $unread //= {};
-    ok(%$unread, 'the unreadable task directory produces a VIOLATION, not a warn');
-    like($unread->{file} // '', qr/1-feature-locked/, 'named through clamp_name');
-    is($unread->{category} // '', 'CONSISTENCY', 'uses the module violation shape');
+    ok(!(grep { $_->{field} eq '**Readable**' } @v), 'no **Readable** violation for the locked directory');
     ok((grep { $_->{field} eq '**Task**' && ($_->{file} // '') =~ m{9-feature-after} } @v),
-       'the scan continued past the trapped croak and found the LATER violation');
+       'the scan continued past it and found the LATER violation');
     undef $guard;
 
-    # The same failure ON THE SCAN ROOT is fatal: no answer about the task tree
-    # is correct if the tree itself cannot be read. This is the level the deleted
-    # `-d $ig_dir` pre-gate used to convert into a silent empty violation list.
     my $root2 = tempdir(CLEANUP => 1);
     mknode($root2, '1-feature-p', '1', 'feature/1', 'Backlog');
     my $ig2 = "$root2/implementation-guide";
     my $guard2 = mode_guard($ig2);
     chmod 0000, $ig2 or die "chmod: $!";
-    eval { validate($root2); 1 };
-    like($@, qr/cannot validate the task tree/, 'unreadable scan root is fatal');
+    my @v2;
+    ok(eval { @v2 = validate($root2); 1 }, 'an unreadable scan root does not croak') or diag $@;
+    is_deeply(\@v2, [], '...and yields no violation');
+};
+
+subtest 'TC-5c (289.4 AC2): a top-level symlinked phase file is not read (guard)' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    my $dir  = mknode($root, '1-feature-p', '1', 'feature/1', 'Backlog');
+    my $out  = tempdir(CLEANUP => 1);
+    write_md("$out/x.md", "# F\n\n## Task Reference\n**Task**: 77\n\n## Status\n**Status**: Backlog\n");
+    plan skip_all => 'symlink unsupported' unless eval { symlink("$out/x.md", "$dir/b-requirements-plan.md") };
+    plan tests => 1;
+    ok(!(grep { $_->{field} eq '**Task**' } validate($root)), 'no **Task** violation from the link');
+};
+
+subtest 'TC-9 (289.4 AC5): violation text is clamped' => sub {
+    plan skip_all => 'git not available' unless $git_available;
+    my $repo = create_git_repo(tempdir(CLEANUP => 1)) or plan skip_all => 'git repo creation failed';
+    mknode($repo, '1-feature-a', "1\e[2J", 'feature/1', 'Backlog');               # ESC in **Task**
+    mknode($repo, '2-feature-b', '2', "feature/2\e[31m", 'Backlog');               # ESC in **Branch**
+    plan skip_all => 'filesystem rejects the name'
+        unless eval { mknode($repo, "3-feature-c\e", '33', 'feature/3', 'Backlog'); 1 };  # ESC in the slug
+    set_branch($repo, 'feature/other') or plan skip_all => 'cannot switch branch';
+    plan tests => 7;
+    my @v = validate($repo);
+    my %by = map { ($_->{field} . ':' . ($_->{file} =~ /\A(\d)/ ? $1 : '?')) => $_ } @v;
+    ok(!(grep { my $x = $_; grep { /\e/ } @$x{qw(file field actual expected fix)} } @v), 'no ESC in any field');
+    ok(!(grep { my $x = $_; grep { index($_, $repo) >= 0 } @$x{qw(file fix)} } @v),
+       'no absolute path in file or fix');
+    is(($by{'**Task**:1'} // {})->{file}, '1-feature-a/a-task-plan.md', "a **Task** violation's file is report_label's");
+    is(($by{'**Task**:1'} // {})->{actual}, '(withheld)', 'an unsafe **Task** value is withheld');
+    is(($by{'**Branch**:2'} // {})->{actual}, '(withheld)', 'an unsafe **Branch** value is withheld');
+    ok((grep { $_->{field} eq '**Task**' && $_->{file} eq '(unprintable task path) [3]/a-task-plan.md' } @v),
+       'an unsafe slug is withheld with its number');
+    # Task 289.5 TC-8: one rendering of the directory, in the label and the fix alike.
+    my ($slug_v) = grep { $_->{field} eq '**Task**' && $_->{file} =~ /\A\(unprintable/ } @v;
+    ok($slug_v && index($slug_v->{fix}, $slug_v->{file}) >= 0 && $slug_v->{fix} !~ /\(withheld\)/,
+       "the fix names the directory by its label only") or diag explain $slug_v;
 };
 
 subtest 'TC-W: no warnings while exercising the ancestry walk (NFR5)' => sub {

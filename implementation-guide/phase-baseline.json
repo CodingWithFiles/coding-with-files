@@ -2,25 +2,15 @@
   "baseline" : [
     {
       "kind" : "no-templates",
-      "task" : "1-bugfix-cig-command-permissions"
-    },
-    {
-      "item" : "f-rollout.md",
-      "kind" : "off-set",
-      "task" : "1-bugfix-cig-command-permissions"
+      "task" : "1-chore-rollup/1.1-feature-cig-commands-implementation"
     },
     {
       "kind" : "no-templates",
-      "task" : "1-chore-documentation-updates-project-status"
-    },
-    {
-      "item" : "g-maintenance.md",
-      "kind" : "off-set",
-      "task" : "1-chore-documentation-updates-project-status"
+      "task" : "1-chore-rollup/1.2-bugfix-cig-command-permissions"
     },
     {
       "kind" : "no-templates",
-      "task" : "1-feature-cig-commands-implementation"
+      "task" : "1-chore-rollup/1.3-chore-documentation-updates-project-status"
     },
     {
       "kind" : "no-templates",

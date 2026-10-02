@@ -320,8 +320,7 @@ sub validate_task_type {
     # into several stderr messages — including the collision report below, an
     # agent-read sink where a control byte could forge a report line. Bounding
     # it here closes every one of those sites at once, which is smaller than
-    # escaping each. Same pattern as CWF::Backlog::_load_supported_types, and
-    # hyphen-tolerant for the same reason: it must not foreclose a future
+    # escaping each. Hyphen-tolerant: it must not foreclose a future
     # hyphenated type token.
     #
     # Rejected here rather than filtered out: a configured type that is

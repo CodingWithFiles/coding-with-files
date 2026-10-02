@@ -1,0 +1,195 @@
+{
+   "invalid-status" : {
+      "cmd" : {
+         "exit" : 1,
+         "stderr" : "",
+         "stdout" : "[CWF] validate: WORKFLOW - 2 task(s) have no recorded phase set (reported, not a violation); run .cwf/scripts/migrations/record-phase-sets if you wish to backfill each task's recorded phase set\n[CWF] validate: WORKFLOW - phase-set history: 0 agrees, 0 approved, 0 differs, 0 unverifiable, 0 failed\n[WORKFLOW] 10-feature-e/a-task-plan.md\n  Field:    **Status**\n  Actual:   Done\n  Expected: a valid status from cwf-project.json\n  Fix:      Change **Status**: Done to a valid value in 10-feature-e/a-task-plan.md\n\n[WORKFLOW] 2-feature-b/2.1-bugfix-c/a-task-plan.md\n  Field:    **Status**\n  Actual:   Done\n  Expected: a valid status from cwf-project.json\n  Fix:      Change **Status**: Done to a valid value in 2-feature-b/2.1-bugfix-c/a-task-plan.md\n\n[CWF] 2 violation(s) found.\n"
+      },
+      "lib" : {
+         "consistency" : [],
+         "malformed" : 0,
+         "off_set_files" : [],
+         "off_set_scan" : {
+            "dirs" : {
+               "1-chore-a" : 1,
+               "10-feature-e" : 1,
+               "2-feature-b" : 1
+            },
+            "listed" : 1,
+            "unchecked" : {}
+         },
+         "unrecorded" : 2,
+         "workflow" : [
+            {
+               "actual" : "Done",
+               "category" : "WORKFLOW",
+               "expected" : "a valid status from cwf-project.json",
+               "field" : "**Status**",
+               "file" : "10-feature-e/a-task-plan.md",
+               "fix" : "Change **Status**: Done to a valid value in 10-feature-e/a-task-plan.md"
+            },
+            {
+               "actual" : "Done",
+               "category" : "WORKFLOW",
+               "expected" : "a valid status from cwf-project.json",
+               "field" : "**Status**",
+               "file" : "2-feature-b/2.1-bugfix-c/a-task-plan.md",
+               "fix" : "Change **Status**: Done to a valid value in 2-feature-b/2.1-bugfix-c/a-task-plan.md"
+            }
+         ]
+      }
+   },
+   "junk" : {
+      "cmd" : {
+         "exit" : 1,
+         "stderr" : "[CWF] TaskLayout: task directory name does not carry a task type; phase set undeterminable at <SRC>.\n",
+         "stdout" : "[CWF] validate: WORKFLOW - 3 task(s) have no recorded phase set (reported, not a violation); run .cwf/scripts/migrations/record-phase-sets if you wish to backfill each task's recorded phase set\n[CWF] validate: WORKFLOW - phase-set history: 0 agrees, 0 approved, 0 differs, 0 unverifiable, 0 failed\n[WORKFLOW] 9x-junk/9x.1-y/a-task-plan.md\n  Field:    ## Status / **Status**\n  Actual:   (missing)\n  Expected: a ## Status section containing **Status**: <value>\n  Fix:      Add a ## Status section to 9x-junk/9x.1-y/a-task-plan.md with a valid status value\n\n[CWF] 1 violation(s) found.\n"
+      },
+      "lib" : {
+         "consistency" : [],
+         "malformed" : 0,
+         "off_set_files" : [],
+         "off_set_scan" : {
+            "dirs" : {
+               "1-chore-a" : 1,
+               "10-feature-e" : 1,
+               "2-feature-b" : 1,
+               "9x-junk" : 1
+            },
+            "listed" : 1,
+            "unchecked" : {
+               "9x-junk" : 1
+            }
+         },
+         "unrecorded" : 3,
+         "workflow" : [
+            {
+               "actual" : "(missing)",
+               "category" : "WORKFLOW",
+               "expected" : "a ## Status section containing **Status**: <value>",
+               "field" : "## Status / **Status**",
+               "file" : "9x-junk/9x.1-y/a-task-plan.md",
+               "fix" : "Add a ## Status section to 9x-junk/9x.1-y/a-task-plan.md with a valid status value"
+            }
+         ]
+      }
+   },
+   "missing-status" : {
+      "cmd" : {
+         "exit" : 1,
+         "stderr" : "",
+         "stdout" : "[CWF] validate: WORKFLOW - 2 task(s) have no recorded phase set (reported, not a violation); run .cwf/scripts/migrations/record-phase-sets if you wish to backfill each task's recorded phase set\n[CWF] validate: WORKFLOW - phase-set history: 0 agrees, 0 approved, 0 differs, 0 unverifiable, 0 failed\n[WORKFLOW] 1-chore-a/a-task-plan.md\n  Field:    ## Status / **Status**\n  Actual:   (missing)\n  Expected: a ## Status section containing **Status**: <value>\n  Fix:      Add a ## Status section to 1-chore-a/a-task-plan.md with a valid status value\n\n[WORKFLOW] 2-feature-b/2.1-bugfix-c/b-requirements-plan.md\n  Field:    ## Status / **Status**\n  Actual:   (missing)\n  Expected: a ## Status section containing **Status**: <value>\n  Fix:      Add a ## Status section to 2-feature-b/2.1-bugfix-c/b-requirements-plan.md with a valid status value\n\n[CWF] 2 violation(s) found.\n"
+      },
+      "lib" : {
+         "consistency" : [],
+         "malformed" : 0,
+         "off_set_files" : [],
+         "off_set_scan" : {
+            "dirs" : {
+               "1-chore-a" : 1,
+               "10-feature-e" : 1,
+               "2-feature-b" : 1
+            },
+            "listed" : 1,
+            "unchecked" : {}
+         },
+         "unrecorded" : 2,
+         "workflow" : [
+            {
+               "actual" : "(missing)",
+               "category" : "WORKFLOW",
+               "expected" : "a ## Status section containing **Status**: <value>",
+               "field" : "## Status / **Status**",
+               "file" : "1-chore-a/a-task-plan.md",
+               "fix" : "Add a ## Status section to 1-chore-a/a-task-plan.md with a valid status value"
+            },
+            {
+               "actual" : "(missing)",
+               "category" : "WORKFLOW",
+               "expected" : "a ## Status section containing **Status**: <value>",
+               "field" : "## Status / **Status**",
+               "file" : "2-feature-b/2.1-bugfix-c/b-requirements-plan.md",
+               "fix" : "Add a ## Status section to 2-feature-b/2.1-bugfix-c/b-requirements-plan.md with a valid status value"
+            }
+         ]
+      }
+   },
+   "off-set" : {
+      "cmd" : {
+         "exit" : 0,
+         "stderr" : "",
+         "stdout" : "[CWF] validate: WORKFLOW - 1-chore-a holds phase-shaped file(s) outside its task type's phase set (reported, not a violation): c-design-plan.md\n[CWF] validate: WORKFLOW - 3 task(s) have no recorded phase set (reported, not a violation); run .cwf/scripts/migrations/record-phase-sets if you wish to backfill each task's recorded phase set\n[CWF] validate: WORKFLOW - phase-set history: 0 agrees, 0 approved, 0 differs, 0 unverifiable, 0 failed\n[CWF] validate: OK\n"
+      },
+      "lib" : {
+         "consistency" : [],
+         "malformed" : 0,
+         "off_set_files" : [
+            {
+               "hidden" : 0,
+               "names" : [
+                  "c-design-plan.md"
+               ],
+               "path" : "1-chore-a",
+               "task" : "1-chore-a"
+            }
+         ],
+         "off_set_scan" : {
+            "dirs" : {
+               "1-chore-a" : 1,
+               "10-feature-e" : 1,
+               "2-feature-b" : 1
+            },
+            "listed" : 1,
+            "unchecked" : {}
+         },
+         "unrecorded" : 3,
+         "workflow" : []
+      }
+   },
+   "recorded" : {
+      "cmd" : {
+         "exit" : 0,
+         "stderr" : "",
+         "stdout" : "[CWF] validate: WORKFLOW - 3 task(s) have no recorded phase set (reported, not a violation); run .cwf/scripts/migrations/record-phase-sets if you wish to backfill each task's recorded phase set\n[CWF] validate: WORKFLOW - 1 task(s) cannot be checked against history (not-committed): 2\n[CWF] validate: WORKFLOW - phase-set history: 0 agrees, 0 approved, 0 differs, 1 unverifiable, 0 failed\n[CWF] validate: OK\n"
+      },
+      "lib" : {
+         "consistency" : [],
+         "malformed" : 0,
+         "off_set_files" : [],
+         "off_set_scan" : {
+            "dirs" : {
+               "1-chore-a" : 1,
+               "10-feature-e" : 1,
+               "2-feature-b" : 1
+            },
+            "listed" : 1,
+            "unchecked" : {}
+         },
+         "unrecorded" : 3,
+         "workflow" : []
+      }
+   },
+   "valid" : {
+      "cmd" : {
+         "exit" : 0,
+         "stderr" : "",
+         "stdout" : "[CWF] validate: WORKFLOW - 3 task(s) have no recorded phase set (reported, not a violation); run .cwf/scripts/migrations/record-phase-sets if you wish to backfill each task's recorded phase set\n[CWF] validate: WORKFLOW - phase-set history: 0 agrees, 0 approved, 0 differs, 0 unverifiable, 0 failed\n[CWF] validate: OK\n"
+      },
+      "lib" : {
+         "consistency" : [],
+         "malformed" : 0,
+         "off_set_files" : [],
+         "off_set_scan" : {
+            "dirs" : {
+               "1-chore-a" : 1,
+               "10-feature-e" : 1,
+               "2-feature-b" : 1
+            },
+            "listed" : 1,
+            "unchecked" : {}
+         },
+         "unrecorded" : 3,
+         "workflow" : []
+      }
+   }
+}

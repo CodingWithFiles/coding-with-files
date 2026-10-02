@@ -171,7 +171,9 @@ subtest 'report: an incomplete source never makes an entry stale (TC-10)' => sub
         my $u = rep($repo);
         undef $guard;
         is_deeply($u->{stale}{named}, [], 'an unreadable task directory: its off-set entries are not stale');
-        is($u->{stale}{withheld}, 2, 'the gone tasks still count');
+        # The history check reports the unreadable directory (Task 289.2), so
+        # history is an incomplete source too: only the gone off-set task counts.
+        is($u->{stale}{withheld}, 1, 'the gone off-set task still counts');
     }
 
     my $clone = tempdir(CLEANUP => 1) . '/clone';
@@ -183,7 +185,7 @@ subtest 'report: an incomplete source never makes an entry stale (TC-10)' => sub
     is($s->{stale}{withheld}, 1, 'shallow: only the gone off-set task counts');
 };
 
-subtest 'TC-6: two tasks sharing a number are covered independently' => sub {
+subtest 'TC-6: two tasks sharing a number are a broken tree (Task 289.2)' => sub {
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) // die 'create_git_repo';
     make_path("$repo/implementation-guide");
     templates($repo, 'feature', \@FEAT);
@@ -193,11 +195,9 @@ subtest 'TC-6: two tasks sharing a number are covered independently' => sub {
     commit_all($repo, 'two task 30s');
     store($repo, { kind => 'no-templates', task => '30-bugfix-notpl' });
     commit_all($repo, 'store');
-    my $r = rep($repo);
-    ok(covers($r, 'no-templates', '30-bugfix-notpl'), 'the covered one is covered');
-    ok(!covers($r, 'no-templates', '30-bugfix-twin'), 'its same-numbered twin is not');
-    is(scalar @{ $r->{covered_list} }, 1, 'one covered record');
-    is_deeply($r->{stale}, { named => [], withheld => 0 }, 'nothing stale');
+    local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+    eval { rep($repo) };
+    isa_ok($@, 'CWF::TaskPath::BrokenTree', 'no baseline is applied over them');
 };
 
 subtest 'report: store states' => sub {

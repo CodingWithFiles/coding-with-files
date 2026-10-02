@@ -26,7 +26,7 @@ our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_con
                     create_templates_tree create_fence_fixtures
                     whitespace_class_bases mode_guard permissions_enforced
                     sealed_disposition add_phase_set_record commit_all
-                    provision_manifest_paths
+                    provision_manifest_paths repo_with validate_repo install_cwf
                     isolate_git write_file read_file file_mode run_cmd repo_root);
 
 # The CwF checkout the tests run from.
@@ -456,6 +456,38 @@ sub provision_manifest_paths {
         }
     }
     return;
+}
+
+# repo_with(@subtasks)
+#
+# A git repo whose task tree holds 5-feature-p with the given subtasks (each a
+# create_task_chain element). Returns the repo, or undef when git is unavailable.
+sub repo_with {
+    my (@subtasks) = @_;
+    require File::Temp;
+    my $repo = create_git_repo(File::Temp::tempdir(CLEANUP => 1)) or return;
+    my $ig = "$repo/implementation-guide";
+    write_file("$ig/cwf-project.json", qq({"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}\n));
+    create_task_chain($ig, '5-feature-p', $_) for @subtasks;
+    create_task_chain($ig, '5-feature-p') unless @subtasks;
+    return $repo;
+}
+
+# install_cwf($repo)
+#
+# Copies this checkout's .cwf/ and the manifest paths outside it into $repo, so
+# its own cwf-manage validates the fixture. Returns $repo.
+sub install_cwf {
+    my ($repo) = @_;
+    system('cp', '-rp', repo_root() . '/.cwf', "$repo/.cwf") == 0 or die "cp .cwf failed";
+    provision_manifest_paths($repo);
+    return $repo;
+}
+
+# validate_repo(@subtasks) - repo_with, then install_cwf.
+sub validate_repo {
+    my $repo = repo_with(@_) or return;
+    return install_cwf($repo);
 }
 
 # commit_all($repo, $msg, $epoch)

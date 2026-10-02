@@ -13,9 +13,11 @@
 #   status-aggregator 1.1 --format=json  # Task 1.1 in JSON format
 #
 # Exit codes:
-#   0 - Success
-#   1 - Invalid arguments
-#   2 - Task not found
+#   0  - Complete
+#   1  - Usage error, or the task root is absent or unreadable
+#   2  - Task-id unresolved, including an unreadable level met while resolving
+#   3  - Partial: a subtree could not be read; it is reported after the view
+#   65 - Broken task tree (the banner is on stderr)
 
 use strict;
 use warnings;
@@ -26,10 +28,11 @@ use File::Basename;
 use JSON::PP ();
 use List::Util qw(max);
 
-use CWF::TaskPath qw(resolve_num_first reason_class find_base_dir
-                     list_task_dirs list_md_files);
+use CWF::TaskPath qw(list_md_files);
+use CWF::TaskLayout qw(clamp_name clamp_status_value);
 use CWF::WorkflowFiles qw(list);
 use CWF::TaskState qw(state_done status_percent status_get);
+use CWF::StatusAggregator::Core qw(view_scope unreadable_text EX_UNREADABLE);
 use CWF::Options;
 use POSIX ();
 
@@ -93,7 +96,7 @@ if (defined $opts->{limit}) {
 
 # Calculate progress for a task directory
 sub calculate_progress {
-    my ($dir) = @_;
+    my ($dir, $num) = @_;
 
     # Use TaskState library for completion calculation
     my $progress = CWF::TaskState::state_done($dir);
@@ -106,8 +109,10 @@ sub calculate_progress {
             my $pct = CWF::TaskState::status_percent($status);
 
             if ($pct == 0 && $status ne "Unknown" && $status !~ /^(Backlog|To-Do|Cancelled|Skipped)$/i) {
-                my $filename = "$dir/" . $file->{name};
-                print STDERR "Warning: Unknown status \"$status\" in $filename\n";
+                # The task by number and the phase file's name, never the
+                # directory: its slug is filesystem-supplied.
+                my $shown = clamp_status_value($status) // '(withheld)';
+                print STDERR "Warning: Unknown status \"$shown\" in task $num, $file->{name}\n";
             }
         }
     }
@@ -180,21 +185,6 @@ sub get_task_timestamps {
     };
 }
 
-# Natural numeric sort comparator for task numbers
-sub natural_cmp {
-    my ($a_num, $b_num) = @_;
-
-    my @a_parts = split(/\./, $a_num);
-    my @b_parts = split(/\./, $b_num);
-
-    for (my $i = 0; $i < @a_parts || $i < @b_parts; $i++) {
-        my $a_val = $a_parts[$i] // 0;
-        my $b_val = $b_parts[$i] // 0;
-        return $a_val <=> $b_val if $a_val != $b_val;
-    }
-    return 0;
-}
-
 # Get workflow file statuses for a task directory
 sub get_workflow_status {
     my ($task_dir) = @_;
@@ -217,116 +207,48 @@ sub get_workflow_status {
     return \@workflow_files;
 }
 
-# Build task tree recursively
-sub build_tree {
-    my ($base_path, $indent, $task_num, $max_depth, $current_depth) = @_;
-    $indent //= "";
-    $task_num //= "";
-    $max_depth //= -1;
-    $current_depth //= 0;
+# One row of the view: a walk record, measured, at display level $level.
+sub task_row {
+    my ($t, $level) = @_;
+    my ($dir, $num, $type) = @{$t}{qw(full_path num type)};
 
-    # Stop recursion if depth limit reached (unless -1 = unlimited)
-    return () if $max_depth >= 0 && $current_depth > $max_depth;
+    # Calculate progress
+    my $progress = calculate_progress($dir, $num);
 
-    my @output;
-
-    # The two glob patterns this replaced ("*-*-*" and "[0-9]*-*-*") differed
-    # only in requiring a leading digit, which list_task_dirs' parse_dirname gate
-    # requires unconditionally — so one call serves both branches. The
-    # hierarchical filter below is unchanged and still does the real narrowing.
-    my @dirs = list_task_dirs($base_path);
-
-    # Sort directories by task number (natural numeric sort)
-    @dirs = sort {
-        my $a_name = (split('/', $a))[-1];
-        my $b_name = (split('/', $b))[-1];
-
-        # Extract task numbers
-        my ($a_num) = $a_name =~ /^([0-9.]+)-/;
-        my ($b_num) = $b_name =~ /^([0-9.]+)-/;
-
-        natural_cmp($a_num // "", $b_num // "");
-    } @dirs;
-
-    for my $dir (@dirs) {
-
-        # Filter for hierarchical task matches
-        if ($task_num) {
-            my $dir_name = (split('/', $dir))[-1];
-            # Match task_num followed by dot (subtask) or hyphen (same level)
-            # e.g., task_num="1" matches "1-*" and "1.1-*" but not "10-*"
-            # Edge cases handled: 1 vs 10, 1.1 vs 1.10, 99 vs 999
-            next unless $dir_name =~ /\A\Q$task_num\E(?:\.|-)./;   # \Q: $task_num is data, not pattern
-        }
-
-        # Extract task info from directory name
-        my $dir_name = (split('/', $dir))[-1];
-        next unless $dir_name =~ /^([0-9.]+)-([a-z]+)-(.+)$/;
-
-        my ($num, $type, $slug) = ($1, $2, $3);
-
-        # Calculate progress
-        my $progress = calculate_progress($dir);
-
-        # Determine status indicator (single-width ASCII)
-        my $indicator;
-        if ($progress >= 100) {
-            $indicator = "*";  # Finished
-        } elsif ($progress > 0) {
-            $indicator = "+";  # In Progress
-        } else {
-            $indicator = "-";  # Not Started
-        }
-
-        push @output, {
-            line => "${indent}${indicator} ${num} (${type}): ${slug} - ${progress}%",
-            task => $dir_name,
-            num => $num,
-            type => $type,
-            slug => $slug,
-            progress => $progress,
-            dir => $dir,
-        };
-
-        # Recursively process subtasks (increment depth)
-        my @subtasks = build_tree($dir, "${indent}  ", $num, $max_depth, $current_depth + 1);
-        push @output, @subtasks;
+    # Determine status indicator (single-width ASCII)
+    my $indicator;
+    if ($progress >= 100) {
+        $indicator = "*";  # Finished
+    } elsif ($progress > 0) {
+        $indicator = "+";  # In Progress
+    } else {
+        $indicator = "-";  # Not Started
     }
 
-    return @output;
+    # The slug and the basename are directory names off the disk: shown when
+    # clamp_name passes them, withheld otherwise. The raw slug stays in the
+    # record as --limit's grouping key, and is never printed.
+    my $slug = clamp_name($t->{slug}) // '(withheld)';
+    return {
+        line => ('  ' x $level) . "${indicator} ${num} (${type}): ${slug} - ${progress}%",
+        task => clamp_name(basename($dir)),
+        num => $num,
+        type => $type,
+        slug => $t->{slug},
+        progress => $progress,
+        dir => $dir,
+    };
 }
 
-# Main execution
-my $base_dir = find_base_dir();
-unless ($base_dir) {
-    print STDERR "Error: Cannot find implementation-guide directory\n";
-    exit 1;
+# Main execution: the rows in scope and the skipped subtrees, from the view
+# both aggregators share (CWF::StatusAggregator::Core::view_scope).
+my ($scope, $exit, $message) = view_scope($task_id, $opts->{depth});
+unless ($scope) {
+    print STDERR "$message\n";
+    exit $exit;
 }
-
-# If a specific task-id was provided, resolve it to its task-num. Without one
-# this is a whole-tree sweep. The reason is input-free: the raw argument is
-# never echoed.
-my $task_num = "";
-if (length $task_id) {
-    # A bare task-num goes by number (the filter below lists every directory
-    # with it); see resolve_num_first.
-    my ($result, $err) = resolve_num_first(undef, undef, $task_id, $base_dir);
-    unless ($result) {
-        print STDERR "Error: $err\n";
-        exit(reason_class($err) eq 'unresolved' ? 2 : 1);
-    }
-    $task_num = $result->{num};
-
-    # FIX 2: For nested tasks (depth > 1), search within parent directory
-    # This enables direct nested queries like "status-aggregator 1.4"
-    # to work correctly by searching in the parent's subdirectories
-    if ($result->{depth} > 1) {
-        $base_dir = dirname($result->{full_path});
-    }
-}
-
-# Build tree
-my @tree = build_tree($base_dir, "", $task_num, $opts->{depth}, 0);
+my @tree = map { task_row(@$_) } @{ $scope->{rows} };
+my $partial = @{ $scope->{skipped} };
 
 # Enrich with workflow file details if --workflow flag set (and NOT suppressed by --no-workflow)
 if ($opts->{workflow} && !$opts->{'no-workflow'}) {
@@ -349,7 +271,7 @@ if ($opts->{sort} eq 'date') {
     # Sort by most recent first (descending order)
     @tree = sort { $b->{timestamps}{modified} <=> $a->{timestamps}{modified} } @tree;
 }
-# numeric sort is already applied in build_tree()
+# numeric order is the walk's, sorted above
 
 # Apply --limit to top-level tasks only (not subtasks or workflow files)
 if (defined $opts->{limit} && $opts->{limit} > 0) {
@@ -387,7 +309,7 @@ if (defined $opts->{limit} && $opts->{limit} > 0) {
 # Output
 if ($format eq "json") {
     # ENCODED, not interpolated — see the same block in status-aggregator-v2.1
-    # for the demonstration. Same emitter, same unfiltered task-directory
+    # for the demonstration. Same emitter, same (now clamped) task-directory
     # basename, same agent-read sink; a v2.0 project reaches this one.
     my @tasks;
     for my $t (@tree) {
@@ -400,15 +322,17 @@ if ($format eq "json") {
         if ($t->{workflow_files}) {
             $record{workflow_files} = [ map { +{
                 name    => $_->{name},
-                status  => $_->{status},
+                status  => scalar clamp_status_value($_->{status}),
                 percent => defined $_->{percent} ? $_->{percent} + 0 : undef,
             } } @{ $t->{workflow_files} } ];
         }
         push @tasks, \%record;
     }
 
+    # `unreadable` only when something was skipped, so a complete view's
+    # document is unchanged.
     print JSON::PP->new->pretty->indent_length(2)->canonical
-                  ->encode({ tasks => \@tasks });
+                  ->encode({ tasks => \@tasks, ($partial ? (unreadable => $scope->{unreadable}) : ()) });
 } else {
     print "Task Progress:\n\n";
     for my $t (@tree) {
@@ -424,10 +348,13 @@ if ($format eq "json") {
                                $wf->{percent} > 0 ? "+" : "-";
                 my $padding = " " x ($max_name_len + 2 - length($wf->{name}));
                 printf "  %s %s%s%s\t%d%%\n",
-                    $indicator, $wf->{name}, $padding, $wf->{status}, $wf->{percent};
+                    $indicator, $wf->{name}, $padding,
+                    clamp_status_value($wf->{status}) // '(withheld)', $wf->{percent};
             }
         }
     }
+
+    print unreadable_text($scope);
 }
 
-exit 0;
+exit($partial ? EX_UNREADABLE : 0);

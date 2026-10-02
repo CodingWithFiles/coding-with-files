@@ -51,7 +51,12 @@ if (phase_is_gated($letter)) {
     }
 }
 
-my @matches = phase_files($task->{full_path}, $letter);
+my ($files, $unreadable) = phase_files($task->{full_path});
+unless ($files) {
+    warn "$PROG: $unreadable\n";
+    exit 1;
+}
+my @matches = of_phase($files, $letter);
 unless (@matches == 1) {
     warn phase_files_problem($task->{full_path}, $letter, \@matches, '');
     exit 1;
@@ -286,17 +291,30 @@ sub record_review_anchor {
     warn "$PROG: recorded review anchor $sha7 in $next ($root_cause)\n";
 }
 
-# opendir/readdir, NOT glob: File::Glob word-splits on whitespace, so a checkout
-# path containing a space makes glob() return a truncated non-path and the
-# `== 1` guard pass on it. CWF::Validate::Hooks carries the same fix for the
-# same reason — a check that quietly stops existing for some users is worse than
-# one that was never written.
+# The *.md files of a task directory, through list_md_files (Task 289.4): regular
+# files only, so a symlinked phase file is not one; an absent directory is empty;
+# one that cannot be read or searched is (undef, $reason), never an empty list
+# read as "found 0". Each caller lists ONCE, before it trusts anything about the
+# directory, and filters by letter with of_phase.
+#
+# Returns: (\@paths) | (undef, $reason)
 sub phase_files {
-    my ($dir, $letter) = @_;
-    opendir(my $dh, $dir) or return ();
-    my @f = sort grep { /\A\Q$letter\E-.*\.md\z/ } readdir $dh;
-    closedir $dh;
-    return map { "$dir/$_" } @f;
+    my ($dir) = @_;
+    my @md = eval { CWF::TaskPath::list_md_files($dir) };
+    if (my $err = $@) {
+        CWF::TaskPath::rethrow_if_broken($err);
+        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
+        return (undef, "cannot read task directory ("
+                     . CWF::TaskPath::unreadable_detail($err) . ")");
+    }
+    return (\@md);
+}
+
+# The files of phase $letter among phase_files' list: a LETTER glob, not a
+# set-membership test (see next_wf_file).
+sub of_phase {
+    my ($files, $letter) = @_;
+    return grep { basename($_) =~ /\A\Q$letter\E-.*\.md\z/ } @$files;
 }
 
 # One message shape for "which file is phase X", shared by both callers. Two
@@ -307,7 +325,7 @@ sub phase_files {
 sub phase_files_problem {
     my ($dir, $letter, $found, $consequence) = @_;
     return "$PROG: expected 1 wf file for phase '$letter', found "
-         . scalar(@$found) . " in $dir$consequence\n";
+         . scalar(@$found) . " in " . CWF::TaskPath::diag_path($dir) . "$consequence\n";
 }
 
 # The next wf file is the next entry of the phase set, NOT the next letter of
@@ -337,6 +355,16 @@ sub phase_files_problem {
 sub next_wf_file {
     my ($task, $letter, $stem) = @_;
 
+    # Listed FIRST (Task 289.4): on a directory it cannot read, resolve below
+    # falls back quietly (no record seen, version 2.0), and the operator would be
+    # told the phase is not in the set rather than that the directory is
+    # unreadable.
+    my ($files, $unreadable) = phase_files($task->{full_path});
+    unless ($files) {
+        warn "$PROG: $unreadable; no anchor recorded\n";
+        return;
+    }
+
     # Live since Task 261: the v2.1 backend derives the phase set from the
     # template symlinks, and since Task 264 says so explicitly rather than
     # handing back an empty list that a caller has to interpret. Since Task 265
@@ -362,12 +390,12 @@ sub next_wf_file {
     # an ambiguous phase is not a phase to write into, and a missing one is not
     # either.
     #
-    # phase_files stays the LETTER GLOB it is, deliberately — it is not a
+    # of_phase stays the LETTER GLOB it is, deliberately — it is not a
     # set-membership test and must not become one. next_wf_file's "leftover c-"
     # case above depends on the glob finding a file the set does not list;
     # driving it off membership would make an off-set file invisible and fire
     # the ambiguity guard on the wrong condition.
-    my @m = phase_files($task->{full_path}, $next->{letter});
+    my @m = of_phase($files, $next->{letter});
     return $m[0] if @m == 1;
     warn phase_files_problem($task->{full_path}, $next->{letter}, \@m,
                              '; no anchor recorded');

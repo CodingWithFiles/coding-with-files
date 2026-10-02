@@ -43,7 +43,7 @@ my %tree = (
     '2-feature-old/2.1-bugfix-oldchild'  => [qw(a-plan.md d-implementation.md)],
     '3-feature-top'                      => [qw(a-task-plan.md f-implementation-exec.md)],
     '4-feature-alpha'                    => [qw(a-task-plan.md f-implementation-exec.md)],
-    '4-bugfix-beta'                      => [qw(a-task-plan.md f-implementation-exec.md)],
+    '10-bugfix-beta'                     => [qw(a-task-plan.md f-implementation-exec.md)],
     '5-chore-legacy'                     => [qw(plan.md)],
     '6-feature-dup'                      => [qw(a-task-plan.md f-implementation-exec.md)],
     '7-bugfix-dup'                       => [qw(a-task-plan.md f-implementation-exec.md)],
@@ -146,12 +146,10 @@ subtest 'TC-4: failures are distinct from top-level and never echoed' => sub {
     ok(!-e "$repo/PWNED", 'no PWNED file');
 };
 
-# A bare task-num resolves by number (resolve_num_first), as it did at baseline:
-# a whole-tree enumeration to detect a shared number would cost every phase ~0.6 s
-# on a real tree. So a number two top-level directories share is the first
-# directory's, a top-level task: exit 3. Refusing the collision itself is the
-# BACKLOG collision detector's job, at creation.
-subtest 'TC-4b: a shared bare task-num keeps its baseline resolution' => sub {
+# A bare task-num resolves by number (resolve_num_first), as it did at baseline,
+# with no whole-tree enumeration. (A number two directories share is a broken
+# tree since Task 289.2, so the fixture no longer has one.)
+subtest 'TC-4b: a bare task-num keeps its baseline resolution' => sub {
     plan tests => 5;
     my (undef, undef, $rc) = inh('4');
     is($rc, 3, "'4' resolves by number to a top-level task, as at baseline");
@@ -200,10 +198,11 @@ subtest 'TC-6: status accepts task-ids and still sweeps with none' => sub {
     my ($n, $ne, $nr) = st('98-feature-nope');
     is($nr, 2, 'unknown task-id: exit 2');
     unlike($ne, qr/98-feature-nope/, 'not echoed');
-    # A bare task-num shared by two directories still lists both, as before.
+    # A bare task-num lists its task. (Two directories sharing one, this case's
+    # old fixture, are a broken tree since Task 289.2.)
     my ($d, $de, $dr) = st('4');
-    is($dr, 0, 'duplicate task-num: exit 0') or diag $de;
-    ok($d =~ /4 \(feature\)/ && $d =~ /4 \(bugfix\)/, 'both same-num tasks listed');
+    is($dr, 0, 'a bare task-num: exit 0') or diag $de;
+    ok($d =~ /4 \(feature\)/, 'its task listed');
     my ($s, $se, $sr) = st('dup');
     is($sr, 2, 'an ambiguous slug is still refused');
 };

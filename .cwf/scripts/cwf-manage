@@ -29,7 +29,8 @@ use CWF::ArtefactHelpers qw(read_json_file);
 use CWF::Validate::Config           ();
 use CWF::Validate::Workflow         ();
 use CWF::Validate::Consistency      ();
-use CWF::TaskPath                   ();   # $UNREADABLE_PREFIX, for the trap below
+use CWF::TaskPath                   ();   # $UNREADABLE_PREFIX and the broken-tree trap
+use IO::Handle                      ();
 use CWF::TaskLayout                 ();   # clamp_name / clamp_task_path, for the phase-set lines
 use CWF::Validate::Security         ();
 use CWF::Validate::PerlConventions  ();
@@ -652,43 +653,46 @@ sub cmd_validate {
     my $reader_flagged  = grep { ($_->{file} // '') eq $reader_abs } @security;
     my $reader_verified = $reader_recorded && !$reader_flagged;
 
-    # CONSISTENCY IS TRAPPED, and only Consistency, because only it can die:
-    # since Task 271 it treats an unreadable implementation-guide/ as fatal
-    # rather than as an empty violation list (a -d pre-gate could not tell
-    # ENOENT from EACCES on an ancestor, so "unreadable" read as "clean").
-    # That answer is right for the module and wrong for this list. Every element
-    # after it is evaluated after it, so one chmod 000 on implementation-guide/
-    # would take the whole run down with a raw Perl die: the @security violations
-    # ALREADY COMPUTED above would never print, six further validators would
-    # never run, and the SECTION_REFS-skipped guard below — which exists so that
-    # a skipped gate cannot read as a clean one — would never fire. The integrity
-    # report must not be available-only-if the task tree is readable. So the
-    # failure becomes a violation of the same category the module uses for a
-    # descendant it could not read: the exit code still goes red, and everything
-    # else still reports.
-    my @consistency;
-    unless (eval { @consistency = CWF::Validate::Consistency::validate($git_root); 1 }) {
-        my $err = $@ // '';
-        # DISCRIMINATE, as the in-module traps do. A blanket catch here would
-        # report a genuine module fault — a typo, a missing method — to the
-        # operator as a permissions problem with a "fix the directory's
-        # permissions" instruction, which is the precise mislabelling the two
-        # traps inside CWF::Validate::Consistency take pains to rethrow rather
-        # than commit. Anything unrecognised propagates to cwf-manage's normal
-        # error path.
-        die $err unless index($err, $CWF::TaskPath::UNREADABLE_PREFIX) >= 0;
-        $err =~ s/\s+\z//;
-        $err =~ s/[\x00-\x1f\x7f]/?/g;      # it can carry a filesystem-derived path
-        push @consistency, {
-            category => 'CONSISTENCY',
-            file     => 'implementation-guide/',
-            field    => '**Readable**',
-            actual   => 'unreadable',
-            expected => 'readable',
-            fix      => "The task tree could not be read, so NO consistency check ran "
-                      . "over it. Fix the directory's permissions, then re-run. ($err)",
-        };
+    # A BROKEN TASK TREE (Task 289.2, S3). Everything after the integrity check
+    # runs trapped, so a breach met anywhere in it still prints the @security
+    # report above, then the banner, and exits 65: the integrity report must not
+    # depend on the task tree, and no task-tree validator's output is printed
+    # over a tree it cannot describe.
+    my $ok = eval {
+        local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
+        _validate_tree($git_root, $verbose, \@security, $reader, $reader_verified, $reader_flagged);
+        1;
+    };
+    my $err = $@;
+    return if $ok;
+    die $err unless CWF::TaskPath::is_broken_tree($err);
+    _print_violations(@security);
+    STDOUT->flush;      # the report reads first even where the two streams merge
+    print STDERR "$err";
+    exit 65;
+}
+
+# Print violations as validate always has.
+sub _print_violations {
+    for my $v (@_) {
+        printf "[%s] %s\n",        $v->{category}, $v->{file};
+        printf "  Field:    %s\n", $v->{field};
+        printf "  Actual:   %s\n", $v->{actual};
+        printf "  Expected: %s\n", $v->{expected};
+        printf "  Fix:      %s\n", $v->{fix};
+        print  "\n";
     }
+}
+
+# cmd_validate's body after the integrity check; runs under the broken-tree trap.
+sub _validate_tree {
+    my ($git_root, $verbose, $security, $reader, $reader_verified, $reader_flagged) = @_;
+    my @security = @$security;
+
+    # Consistency skips an unreadable directory, the root included, and reports
+    # nothing for it; Workflow, run beside it here, is the one reporter of each
+    # (Task 289.4). The two are a pair: neither is run without the other.
+    my @consistency = CWF::Validate::Consistency::validate($git_root);
 
     # Hoisted out of @all_violations, and back into it at the same position: the
     # phase baseline below needs its off-set rows and scan.
@@ -696,13 +700,14 @@ sub cmd_validate {
 
     # THE PHASE-SET HISTORY CHECK (Task 286): each task's recorded phase set and
     # type against its type's templates when the task was created. TRAPPED, and
-    # before @all_violations is assembled, for the same reason Consistency is:
-    # nothing it does may cost the @security report above. The module is loaded
+    # before @all_violations is assembled: nothing it does may cost the
+    # @security report above. The module is loaded
     # here, not at compile time, so even a module that will not compile becomes
     # an internal-error violation rather than an outage. $h stays undef when
     # this failed.
     my (@phase_set, @phase_set_lines, @phase_set_stderr, $h);
     my $internal_error = sub {
+        CWF::TaskPath::rethrow_if_broken($_[0]);   # a broken tree, not an internal error
         @phase_set_lines  = ();
         @phase_set_stderr = ('validate: phase-set history check failed: ' . _error_line($_[0]));
         @phase_set = ({
@@ -747,7 +752,9 @@ sub cmd_validate {
         @pb_lines = @lines;
         1;
     }) {
-        my $first = _error_line($@);
+        my $err = $@;
+        CWF::TaskPath::rethrow_if_broken($err);
+        my $first = _error_line($err);
         %covered  = ();
         @pb_lines = ('validate: WORKFLOW - phase baseline not applied (internal-error); every warning is shown');
         print STDERR "[CWF] validate: phase baseline failed: $first\n";
@@ -901,14 +908,7 @@ sub cmd_validate {
         return;
     }
 
-    for my $v (@all_violations) {
-        printf "[%s] %s\n",        $v->{category}, $v->{file};
-        printf "  Field:    %s\n", $v->{field};
-        printf "  Actual:   %s\n", $v->{actual};
-        printf "  Expected: %s\n", $v->{expected};
-        printf "  Fix:      %s\n", $v->{fix};
-        print  "\n";
-    }
+    _print_violations(@all_violations);
 
     printf "[CWF] %d violation(s) found.\n", scalar @all_violations;
     exit 1;
