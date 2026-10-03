@@ -219,7 +219,7 @@
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
-      "sha256" : "d013cf3a4afe8262605fca1c6be34d4902aa693adee5b92f7d6f837f3565c293"
+      "sha256" : "04d25505d7c347f48f1b0bb5cddf724588a88bbab529fa3e8ca7d81c94d2a13b"
     },
     "CWF::CommittedStore" : {
       "path" : ".cwf/lib/CWF/CommittedStore.pm",
@@ -287,7 +287,7 @@
     },
     "CWF::TaskPath" : {
       "path" : ".cwf/lib/CWF/TaskPath.pm",
-      "sha256" : "a718b85a29b47531b880adfcbe4470a5d64ed14d1f4ab3d9b84eb38abe100a36"
+      "sha256" : "6520525c705e07996e1d5f5fa103916ccb9b9dcda24cc73abf0717fe890f3f16"
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
@@ -315,7 +315,7 @@
     },
     "CWF::Validate::Consistency" : {
       "path" : ".cwf/lib/CWF/Validate/Consistency.pm",
-      "sha256" : "efa29aae81db02af75bfbff5d91670ed6ef6f2098adec45c4109cb44da14a84e"
+      "sha256" : "a9d24d3f0ccd96f0e0932b859e076980c00d80d2c3155a9580def109ca5157a7"
     },
     "CWF::Validate::Hooks" : {
       "path" : ".cwf/lib/CWF/Validate/Hooks.pm",
@@ -323,7 +323,7 @@
     },
     "CWF::Validate::PerlConventions" : {
       "path" : ".cwf/lib/CWF/Validate/PerlConventions.pm",
-      "sha256" : "b3d76cf41f6441fd36cc21818f0c3ed3f33f65a16c373ac84595d857215c18d3"
+      "sha256" : "d23c638c35ad16556203360ac635d1ab10c9bea280604b58bb90dcc49bb08abe"
     },
     "CWF::Validate::SectionRefs" : {
       "path" : ".cwf/lib/CWF/Validate/SectionRefs.pm",
@@ -343,7 +343,7 @@
     },
     "CWF::Validate::Workflow" : {
       "path" : ".cwf/lib/CWF/Validate/Workflow.pm",
-      "sha256" : "74f5b1d64a49228f721e5dca037771f2d00a12437e57425a09d118e2ddcc2b1a"
+      "sha256" : "5d2b52f235334dd684a784eff5380aeab5005a588b3904220097a3362f140cfc"
     },
     "CWF::VersionRouter" : {
       "path" : ".cwf/lib/CWF/VersionRouter.pm",
@@ -629,7 +629,7 @@
     "task-workflow.d/delete" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow.d/delete",
       "permissions" : "0500",
-      "sha256" : "56844efe3ee46cc451faa3e9c685a12c71fd47b8c757fc2ed69756c4a1d05b15"
+      "sha256" : "ead411480b9cf484b0b8e325401cae0886d7a76d5469b8391f997f4f994660ad"
     },
     "tool-check-seed" : {
       "path" : ".cwf/scripts/command-helpers/tool-check-seed",

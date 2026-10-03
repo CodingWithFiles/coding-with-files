@@ -2,6 +2,41 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 291: simplify walker and delete
+
+### Status: Finished (2026-10-03)
+### Impact: One task-tree walker and a git-based delete check, at net −96 production SLOC. Delete refuses anything in the task directory that `git status` reports other than an untracked phase file, instead of carrying its own containment and swap-detection code.
+
+- `walk_task_tree` takes an `include` regex in place of the `select` coderef and `dotfiles` option; `_list_dir` is inlined into `read_task_level`. `$TASK_DIRNAME_RE` is shared by `parse_dirname` and the walk.
+- Delete: `_verify_target`, `check_realpath_contained`, `render_problems`, `kept_message`, `delete_blockers` and the `remove_tree` step E are replaced by one `git status --porcelain=v1 -z --ignored --untracked-files=all` check and an unlink/rmdir step E. HEAD is compared as `refs/heads/<branch>`, so a same-named tag cannot hide it.
+- `capture_git` gains `stderr => 'merge'`. Lint row 8b flags a second `opendir` in `TaskPath.pm`.
+- Owner decisions: the planned net-SLOC gate was dropped (the SLOC check was a requirement for this task only); `exclude` was dropped, with a comment at `include`.
+
+Estimated 4.2 h; measured **1.1 active hours** (advisory). `validate` OK; `prove -r t/` PASS (147 files / 2973 tests).
+
+### Retired Backlog Items
+#### Repoint task-workflow.d/delete at CWF::Common::path_contained
+
+Task 237 added `path_contained()` to `CWF::Common` but deliberately repointed no
+existing call site, to keep that task scoped to the alignment set.
+
+`task-workflow.d/delete:81-90` still carries `check_realpath_contained`, which is
+the same algorithm — `abs_path` on both sides, then `$rp eq $rb || index($rp,
+"$rb/") == 0`. Repointing is a three-line delegation that keeps `delete`'s
+`($ok, $err)` return shape, since the library sub is a bare boolean by design.
+
+Two containment implementations in one repo is exactly the drift the alignment
+set exists to surface, and it was surfaced by the Task 237 improvements review.
+
+**Not a candidate**: `cwf-check-tree-symlinks:45-55`. It executes from the
+untrusted upstream clone *before laydown* and is deliberately dependency-free;
+giving it a `CWF::Common` dependency would load Perl from the very tree it is
+vetting. Its duplication is bootstrap isolation, not debt. It is also a lexical
+check on a `readlink` string, where this is a `realpath` check on a file path —
+a different primitive, not a second copy.
+
+<!-- Note: Moot: Task 291 deleted check_realpath_contained; delete relies on check 8's existing path_contained call. -->
+
 ## Task 290: simplify croak/carp error handling
 
 ### Status: Finished (2026-10-02)

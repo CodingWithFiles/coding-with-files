@@ -27,7 +27,7 @@ use Exporter 'import';
 use POSIX ();
 use CWF::MarkdownParser qw(extract_field);
 use CWF::TaskState qw(status_get);
-use CWF::TaskPath qw(get_parent get_depth parse_dirname version_compare
+use CWF::TaskPath qw(get_parent get_depth version_compare
                      resolve_task_root walk_task_tree);
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles ();
@@ -93,7 +93,7 @@ sub validate {
     my @wnodes = eval {
         my $root = resolve_task_root($ig_dir);
         defined $root ? walk_task_tree($root,
-            select        => sub { my @p = parse_dirname($_[0]); scalar @p },
+            include       => $CWF::TaskPath::TASK_DIRNAME_RE,
             on_unreadable => sub { }) : ();
     };
     CWF::TaskPath::trap_unreadable($@) if $@;

@@ -2290,30 +2290,6 @@ Task 236 (F6/V9) established that main-loop and subagent traffic are separable i
 
 Task 236 finding F1: no read-only role exists for the analysis database, so the discovery connected as the owning role with INSERT/UPDATE/DELETE/TRUNCATE all true. BEGIN READ ONLY was the sole control (it did actively refuse a CREATE TEMP VIEW during the run, so it is not merely nominal). The design calls for two independent read-only mechanisms: a NOSUPERUSER role with no role memberships holding only CONNECT, USAGE ON SCHEMA and SELECT, plus BEGIN READ ONLY. Provisioning is DDL and was barred by the no-change constraint during the discovery.
 
-## Task: Repoint task-workflow.d/delete at CWF::Common::path_contained
-
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 237
-
-Task 237 added `path_contained()` to `CWF::Common` but deliberately repointed no
-existing call site, to keep that task scoped to the alignment set.
-
-`task-workflow.d/delete:81-90` still carries `check_realpath_contained`, which is
-the same algorithm — `abs_path` on both sides, then `$rp eq $rb || index($rp,
-"$rb/") == 0`. Repointing is a three-line delegation that keeps `delete`'s
-`($ok, $err)` return shape, since the library sub is a bare boolean by design.
-
-Two containment implementations in one repo is exactly the drift the alignment
-set exists to surface, and it was surfaced by the Task 237 improvements review.
-
-**Not a candidate**: `cwf-check-tree-symlinks:45-55`. It executes from the
-untrusted upstream clone *before laydown* and is deliberately dependency-free;
-giving it a `CWF::Common` dependency would load Perl from the very tree it is
-vetting. Its duplication is bootstrap isolation, not debt. It is also a lexical
-check on a `readlink` string, where this is a `realpath` check on a file path —
-a different primitive, not a second copy.
-
 ## Task: Reviewer subagent model pinning — evidence recorded, decision open
 
 ### Task-Type: chore

@@ -358,6 +358,24 @@ our @SOURCE_RULES = (
         },
     },
 
+    # ROW 8b (Task 291) — CWF::TaskPath lists a directory in one place,
+    # read_task_level. A second listing there is a second walker inside the
+    # module, which row 8 cannot see. Applies to TaskPath.pm alone.
+    #
+    # RESIDUALS, stated rather than implied: a second listing written with
+    # IO::Dir, File::Find or a glob, or an opendir reached through a code
+    # reference, is not caught; review is the guard there.
+    {
+        field   => 'task_tree_second_listing',
+        pattern => qr/\bopendir\b.*\bopendir\b/s,
+        exempt  => sub { $_[0] ne '.cwf/lib/CWF/TaskPath.pm' },
+        actual   => 'a second directory listing in CWF::TaskPath',
+        expected => 'one listing, in read_task_level',
+        fix      => sub {
+            "List directories in $_[0] only through read_task_level: every enumerator in the module is built on it, so its absent-versus-unreadable and dot-skip rules hold everywhere (see docs/conventions/perl.md)."
+        },
+    },
+
     # ROW 7 (Task 272) — never capture git through an interpolating backtick.
     #
     # A backtick or interpolating qx builds a SHELL COMMAND STRING, so every byte

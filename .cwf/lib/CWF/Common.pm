@@ -327,6 +327,7 @@ my @GIT_ENV_SCRUB = qw(
 # The recognised %opt keys. A lookup rather than a chain of `eq`, so adding one
 # is a list edit and the croak below cannot fall out of step with it.
 my %CAPTURE_GIT_OPTS = map { $_ => 1 } qw(chdir env stderr);
+my %CAPTURE_GIT_STDERR = map { $_ => 1 } qw(inherit discard merge);
 
 # capture_git(\%opt, @args) — run `git @args` with no shell and capture stdout.
 # The output-capturing sibling of run_quiet above, sharing its child-exit
@@ -346,7 +347,9 @@ my %CAPTURE_GIT_OPTS = map { $_ => 1 } qw(chdir env stderr);
 #   env    => \%vars               set in the child, AFTER the scrub, so a value
 #                                  the caller sets is theirs rather than inherited
 #                                  (a name in @GIT_ENV_SCRUB can be set back this way)
-#   stderr => 'inherit'|'discard'  default 'inherit'
+#   stderr => 'inherit'|'discard'|'merge'  default 'inherit'; 'merge' puts stderr
+#                                  in $stdout, safe only for a caller whose parser
+#                                  refuses any record it does not recognise whole
 #   any other key                  croak — a caller error, not an operational
 #                                  outcome, so it is reported here rather than
 #                                  ignored. This is the ONLY thing this function
@@ -393,8 +396,8 @@ sub capture_git {
     # would silently substitute the default for exactly the values a lookup on a
     # missing key or an uninitialised variable produces.
     my $stderr = defined $opt->{stderr} ? $opt->{stderr} : 'inherit';
-    Carp::croak("capture_git: stderr must be 'inherit' or 'discard', not '$stderr'")
-        unless $stderr eq 'inherit' || $stderr eq 'discard';
+    Carp::croak("capture_git: stderr must be 'inherit', 'discard' or 'merge', not '$stderr'")
+        unless $CAPTURE_GIT_STDERR{$stderr};
 
     my $pid = open(my $fh, '-|');
     return wantarray ? ('', -1, $!) : '' unless defined $pid;
@@ -406,6 +409,8 @@ sub capture_git {
         open(STDIN, '<', '/dev/null') or POSIX::_exit(127);
         if ($stderr eq 'discard') {
             open(STDERR, '>', '/dev/null') or POSIX::_exit(127);
+        } elsif ($stderr eq 'merge') {
+            open(STDERR, '>&', \*STDOUT) or POSIX::_exit(127);
         }
         if (defined $opt->{chdir}) {
             chdir $opt->{chdir} or POSIX::_exit(127);

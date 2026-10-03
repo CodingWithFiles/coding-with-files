@@ -68,7 +68,10 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   To walk a whole task tree, use `CWF::TaskPath::walk_task_tree`. It shares the
   traversal, symlink containment, unreadable-directory policy and the task-tree
   check (`check_task_level` on every task level), and leaves only "which
-  directories to descend into" to the caller's required `select`. The **name
+  directories to descend into" to the caller's optional `include` regex, matched
+  against each basename (default: every name; dot-named entries are never
+  listed). For task directories only, pass `$CWF::TaskPath::TASK_DIRNAME_RE`,
+  the regex `parse_dirname` matches with. The **name
   rule is not the caller's**: a valid task name is `parse_dirname`'s, and a
   task-shaped name that fails it is a broken tree. It is for **read-only**
   enumeration: a caller that deletes, chmods or writes must re-verify each path
@@ -87,7 +90,7 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   merely when you need an `opendir`. A site whose grammar is deliberately
   different (looser, narrower, or sourced from config) is not a duplicate of
   these and should keep its own filter: `CWF::Validate::Workflow` walks with
-  `/^\d/` as its `select` on purpose, and `CWF::TaskContextInference` filters
+  `qr/\A\d/a` as its `include` on purpose, and `CWF::TaskContextInference` filters
   `list_md_files` by `/^[a-j]-.*\.md$/` on purpose.
   Borrowing a function for its implementation rather than its meaning is how the
   next caller inherits a filter it did not want. The enforcement rules below see
@@ -100,6 +103,8 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   own containment and unreadable policy. The row is call-shaped, so a walker
   written with `opendir`, `File::Find`, `IO::Dir` or `bsd_glob`, or reaching a
   primitive through a code reference, is not caught; review is the guard there.
+  Inside `CWF::TaskPath`, `read_task_level` is the one directory listing
+  (row 8b, `task_tree_second_listing`, flags a second `opendir` there).
 
   Do not gate on `-d` before opening: it is false for `ENOENT` *and* for
   `EACCES` on an ancestor component, so it reinstates the silent empty list.
