@@ -1,9 +1,9 @@
 #!/usr/bin/env perl
 #
-# t/task-workflow-delete-containment.t - Task 289.2, Step 1: delete removes only a
-# task directory it has checked, and refuses before changing anything when the
-# directory holds a link, a nested task, an unreadable directory or a dot-named
-# entry. TC numbers are 289.2's e-testing-plan.md.
+# t/task-workflow-delete-containment.t - delete removes only what git reports as
+# this task's: tracked files, through step A's checkout, and untracked phase files.
+# Anything else in the task directory refuses before anything changes. TC numbers
+# are Task 291's e-testing-plan.md.
 #
 use strict;
 use warnings;
@@ -27,13 +27,13 @@ my $BRANCH = 'feature/5-p';
 sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ cwd => $repo }, 'git', @a); die "git @a: $e" if $x; chomp $o; return $o }
 
 # A repo on main with the task tree committed, checked out on the task's branch,
-# the task directory untracked and on top of the task stack.
+# the task directory on top of the task stack. Untracked unless commit => 1.
 sub fixture {
     my (%o) = @_;
     my $repo = create_git_repo($o{parent} // tempdir(CLEANUP => 1)) or return;
     install_cwf($repo) if $o{cwf};   # a copy of this checkout's .cwf/, run from there
     git($repo, 'branch', '-M', 'main');
-    write_file("$repo/.gitignore", ".cwf/task-stack\n.cwf/task-stack.lock\n");
+    write_file("$repo/.gitignore", ".cwf/task-stack\n.cwf/task-stack.lock\n*.ign\n");
     make_path("$repo/.cwf");
     write_file("$repo/implementation-guide/cwf-project.json", "{}\n");
     git($repo, 'add', '-A');
@@ -44,6 +44,10 @@ sub fixture {
     write_file("$dir/a-task-plan.md",
                read_file("$dir/a-task-plan.md") . "- **Baseline Commit**: $base\n");
     write_file("$repo/.cwf/task-stack", "$TASK\n");
+    if ($o{commit}) {
+        git($repo, 'add', '--', $dir);
+        git($repo, 'commit', '-q', '-m', 'Task 5: Complete task plan phase');
+    }
     return ($repo, $dir);
 }
 
@@ -64,8 +68,6 @@ sub snapshot {
 
 sub delete_task {
     my ($repo, %o) = @_;
-    $o{shim} //= 'DeleteSwap' if defined $o{swap};
-    local $ENV{CWF_TEST_SWAP} = $o{swap} if defined $o{swap};
     local @ENV{ keys %{ $o{env} // {} } } = values %{ $o{env} // {} };
     local $ENV{PERL5LIB} = join ':', grep { defined && length } "$FindBin::Bin/lib", $ENV{PERL5LIB}
         if defined $o{shim};
@@ -84,38 +86,130 @@ sub refused_unchanged {
     is_deeply(snapshot($repo, $dir), $before, "$what: tree, branches, HEAD and stack unchanged");
 }
 
+sub deleted_ok {
+    my ($what, $repo, $dir, $rc, $out, $err) = @_;
+    is($rc, 0, "$what: deleted") or diag $err;
+    ok(!-e $dir, "$what: directory gone");
+    is(git($repo, 'branch', '--list', "$BRANCH*"), '', "$what: both branches gone");
+    unlike(read_file("$repo/.cwf/task-stack") // '', qr/\Q$TASK\E/, "$what: stack popped");
+}
+
 my $PERMS;   # undef until probed: permission cases skip as root
 sub perms_ok {
     $PERMS //= permissions_enforced(tempdir(CLEANUP => 1));
     return $PERMS;
 }
 
-subtest 'TC-1.1: a blocker beneath the target refuses before anything changes' => sub {
+subtest 'TC-6/TC-8: committed files, plan-reviews and an untracked phase file are deleted' => sub {
+    my ($repo, $dir) = fixture(commit => 1) or plan skip_all => 'git unavailable';
+    write_file("$dir/plan-reviews/x/r.md", "report\n");
+    git($repo, 'add', '--', $dir);
+    git($repo, 'commit', '-q', '-m', 'Task 5: Complete requirements plan phase');
+    git($repo, 'rm', '-q', '--cached', '--', "$dir/e-testing-plan.md");
+    git($repo, 'commit', '-q', '-m', 'Task 5: Complete testing plan phase');
+    ok(-f "$dir/e-testing-plan.md", 'precondition: e-testing-plan.md is untracked');
+    deleted_ok('committed task', $repo, $dir, delete_task($repo));
+};
+
+subtest 'TC-9 to TC-12: content git does not report as an untracked phase file refuses' => sub {
     my @cases = (
-        [ 'symlinked file', sub { symlink "$_[1]/elsewhere.md", "$_[0]/z-link.md" or die }, qr/symlink: .*z-link\.md/ ],
-        [ 'symlinked directory', sub { mkdir "$_[1]/other" or die; symlink "$_[1]/other", "$_[0]/linkdir" or die }, qr/symlink: .*linkdir/ ],
-        [ 'nested task under plan-reviews', sub { make_path("$_[0]/plan-reviews/5.1-feature-z") }, qr/nested task: .*plan-reviews\/5\.1-feature-z/ ],
-        [ 'dot-named symlink', sub { symlink '/nonexistent', "$_[0]/.lnk" or die }, qr/dot-named entry: .*\.lnk/ ],
-        [ 'dot-named directory holding a task', sub { make_path("$_[0]/.hid/5.1-feature-z") }, qr/dot-named entry: .*\.hid/ ],
-        [ '000 subdirectory', sub { mkdir "$_[0]/sub" or die; chmod 0000, "$_[0]/sub" or die }, qr/unreadable directory: .*sub/, 'perm', 'sub' ],
-        [ 'r-- subdirectory', sub { mkdir "$_[0]/sub" or die; write_file("$_[0]/sub/f", "x\n"); chmod 0400, "$_[0]/sub" or die }, qr/unreadable directory: .*sub/, 'perm', 'sub' ],
-        [ 'dot-named 000 directory', sub { mkdir "$_[0]/.hid" or die; chmod 0000, "$_[0]/.hid" or die }, qr/dot-named entry: .*\.hid/, 'perm', '.hid' ],
+        [ 'modified tracked file (TC-9)', sub { write_file("$_[0]/b-requirements-plan.md", "changed\n") },
+          qr/ M [^\n]*b-requirements-plan\.md/ ],
+        [ 'ignored file (TC-10)', sub { write_file("$_[0]/x.ign", "x\n") }, qr/!! [^\n]*x\.ign/ ],
+        [ 'untracked non-phase file (TC-11)', sub { write_file("$_[0]/notes.txt", "n\n") }, qr/\?\? [^\n]*notes\.txt/ ],
+        [ 'untracked file in a subdirectory (TC-11)', sub { write_file("$_[0]/sub/f", "f\n") }, qr/\?\? [^\n]*sub\/f/ ],
+        [ 'dot-named file (TC-12)', sub { write_file("$_[0]/.hidden", "h\n") }, qr/\?\? [^\n]*\.hidden/ ],
+        [ 'non-phase symlink (TC-12)', sub { symlink '/nonexistent', "$_[0]/z-link.md" or die }, qr/\?\? [^\n]*z-link\.md/ ],
     );
     for my $c (@cases) {
-        my ($what, $plant, $names, $perm, $guarded) = @$c;
+        my ($what, $plant, $names) = @$c;
         SKIP: {
-            skip "$what: permission bits not enforced (root?)", 4 if $perm && !perms_ok();
-            my ($repo, $dir) = fixture() or skip 'git unavailable', 4;
-            my $guard = $guarded ? mode_guard("$dir/$guarded", 0700) : undef;
-            $plant->($dir, $repo);
+            my ($repo, $dir) = fixture(commit => 1) or skip 'git unavailable', 4;
+            $plant->($dir);
             my $before = snapshot($repo, $dir);
             my ($rc, undef, $err) = delete_task($repo);
             refused_unchanged($what, $repo, $dir, $before, $rc, $err, $names);
+            like($err, qr/Remove an untracked .* by hand; restore or commit a changed one; .*Then rerun\./,
+                 "$what: gives the remedy");
         }
     }
 };
 
-subtest 'TC-1.2: the target itself is not a plain, readable directory' => sub {
+subtest 'TC-13: an unreadable subdirectory refuses, with git\'s warning' => sub {
+    plan skip_all => 'permission bits not enforced (root?)' unless perms_ok();
+    my ($repo, $dir) = fixture(commit => 1) or plan skip_all => 'git unavailable';
+    mkdir "$dir/sub" or die;
+    write_file("$dir/sub/f", "f\n");
+    my $guard = mode_guard("$dir/sub", 0700);
+    chmod 0000, "$dir/sub" or die;
+    my $before = snapshot($repo, $dir);
+    my ($rc, undef, $err) = delete_task($repo);
+    refused_unchanged('000 subdirectory', $repo, $dir, $before, $rc, $err, qr/sub/);
+};
+
+subtest 'TC-14: an ESC-named file is rendered, never echoed raw' => sub {
+    my ($repo, $dir) = fixture(commit => 1) or plan skip_all => 'git unavailable';
+    write_file("$dir/l\e[2J", "x\n");
+    my $before = snapshot($repo, $dir);
+    my ($rc, undef, $err) = delete_task($repo);
+    refused_unchanged('ESC-named file', $repo, $dir, $before, $rc, $err, qr/l\?\[2J/);
+};
+
+subtest 'TC-15: an undeterminable phase set allows no untracked file' => sub {
+    my ($repo) = fixture() or plan skip_all => 'git unavailable';
+    File::Path::remove_tree("$repo/implementation-guide/$TASK");
+    my $dir = "$repo/implementation-guide/5-zzz-p";
+    write_file("$dir/a-task-plan.md", "# x\n**Task**: 5 (zzz)\n");
+    write_file("$repo/.cwf/task-stack", "5-zzz-p\n");
+    my $before = snapshot($repo, $dir);
+    my ($rc, undef, $err) = delete_task($repo);
+    refused_unchanged('undeterminable', $repo, $dir, $before, $rc, $err, qr/\?\? [^\n]*a-task-plan\.md/);
+    like($err, qr/phase set is undeterminable/, 'says why');
+    like($err, qr/Remove an untracked .* by hand/, 'gives the remedy');
+};
+
+subtest 'TC-16: HEAD off the task branch, with files tracked at HEAD, refuses' => sub {
+    my ($repo, $dir) = fixture(commit => 1) or plan skip_all => 'git unavailable';
+    git($repo, 'checkout', '-q', '-b', 'other');
+    my $before = snapshot($repo, $dir);
+    my ($rc, undef, $err) = delete_task($repo);
+    refused_unchanged('tracked at HEAD', $repo, $dir, $before, $rc, $err, qr/tracked at HEAD: [^\n]*a-task-plan\.md/);
+};
+
+subtest 'TC-17: a directory that cannot be removed is partial; a rerun completes' => sub {
+    my ($repo, $dir) = fixture() or plan skip_all => 'git unavailable';
+    mkdir "$dir/empty" or die;                          # git does not report it
+    my ($rc, undef, $err) = delete_task($repo);
+    is($rc, 2, 'partial (exit 2)') or diag $err;
+    like($err, qr/cannot remove [^\n]*5-feature-p .*by hand, then rerun/, 'names the directory and the remedy');
+    is(git($repo, 'branch', '--list', $BRANCH), '', 'the task branch is gone');
+    like(read_file("$repo/.cwf/task-stack") // '', qr/\Q$TASK\E/, 'the stack entry is kept');
+    rmdir "$dir/empty" or die;
+    my ($rc2, undef, $err2) = delete_task($repo);
+    is($rc2, 0, 'rerun: exit 0') or diag $err2;
+    ok(!-e $dir, 'rerun: directory gone');
+    unlike(read_file("$repo/.cwf/task-stack") // '', qr/\Q$TASK\E/, 'rerun: stack popped');
+};
+
+subtest 'TC-18: a rerun without the plan file refuses, and does not crash' => sub {
+    my ($repo, $dir) = fixture() or plan skip_all => 'git unavailable';
+    git($repo, 'checkout', '-q', '--detach');
+    git($repo, 'branch', '-q', '-D', $BRANCH);
+    unlink glob("$dir/*.md");
+    write_file("$dir/e-testing-plan.md", "x\n");      # a v2.1 name; v2.0 is resolved
+    my $before = snapshot($repo, $dir);
+    my ($rc, undef, $err) = delete_task($repo);
+    refused_unchanged('plan file gone', $repo, $dir, $before, $rc, $err, qr/e-testing-plan\.md/);
+    like($err, qr/Remove an untracked .* by hand/, 'gives the remedy');
+};
+
+subtest 'a tag named like the task branch does not hide that HEAD is on it' => sub {
+    my ($repo, $dir) = fixture(commit => 1) or plan skip_all => 'git unavailable';
+    git($repo, 'tag', $BRANCH);
+    deleted_ok('tag-shadowed branch', $repo, $dir, delete_task($repo));
+};
+
+subtest 'the target itself is not a plain, readable directory' => sub {
     {
         my ($repo, $dir) = fixture() or plan skip_all => 'git unavailable';
         my $real = "$repo/real-task";
@@ -152,77 +246,6 @@ subtest 'TC-1.2: the target itself is not a plain, readable directory' => sub {
         refused_unchanged('missing target', $repo, $dir, $before, $rc, $err,
                           qr/no task matches|cannot enumerate tasks/);
     }
-    {
-        # A file is not a task, so it does not resolve. With the stack naming it,
-        # the rerun path pops the stack instead (task-workflow-delete-stack.t E3).
-        my ($repo, $dir) = fixture() or plan skip_all => 'git unavailable';
-        File::Path::remove_tree($dir);
-        write_file($dir, "not a directory\n");
-        write_file("$repo/.cwf/task-stack", '');
-        my $before = snapshot($repo, $dir);
-        my ($rc, undef, $err) = delete_task($repo);
-        refused_unchanged('target not a directory', $repo, $dir, $before, $rc, $err,
-                          qr/no task matches|cannot enumerate tasks/);
-    }
-};
-
-subtest 'a write-protected subdirectory is removed, not silently skipped (exec review)' => sub {
-    my ($repo, $dir) = fixture() or plan skip_all => 'git unavailable';
-    write_file("$dir/notes/n.md", "n\n", 0400);
-    chmod 0500, "$dir/notes" or die "chmod: $!";
-    my ($rc, $out, $err) = delete_task($repo);
-    chmod 0700, "$dir/notes" if -d "$dir/notes";    # let the tempdir go either way
-    is($rc, 0, 'deleted') or diag $err;
-    ok(!-e $dir, 'nothing left: not reported removed while still there');
-};
-
-subtest 'TC-1.3 (guard): phase files and plan-reviews/x/r.md are deleted' => sub {
-    my ($repo, $dir) = fixture() or plan skip_all => 'git unavailable';
-    write_file("$dir/plan-reviews/x/r.md", "report\n");
-    my ($rc, $out, $err) = delete_task($repo);
-    is($rc, 0, 'deleted') or diag $err;
-    ok(!-e $dir, 'directory gone');
-    unlike(read_file("$repo/.cwf/task-stack") // '', qr/\Q$TASK\E/, 'stack popped');
-    like($out, qr/deleted task 5/, 'reports it');
-};
-
-subtest 'TC-1.4/1.6/5.4: the step-E re-check keeps the directory on any change' => sub {
-    my @modes = (
-        [ 'replace', 'a clean directory swapped in' ],
-        [ 'link',    'a symlink added inside' ],
-        [ 'task',    'a nested task added inside' ],
-        [ 'die',     'a plain error from the re-check' ],
-        [ 'dup',     'a broken tree met only at the re-check (TC-5.4)' ],
-        [ 'chmod',   'the target made 000 (TC-1.6)', 'perm' ],
-    );
-    for my $m (@modes) {
-        my ($mode, $what, $perm) = @$m;
-        SKIP: {
-            skip "$what: permission bits not enforced (root?)", 6 if $perm && !perms_ok();
-            my ($repo, $dir) = fixture() or skip 'git unavailable', 6;
-            my $guard = $perm ? mode_guard($dir, 0700) : undef;
-            my ($rc, undef, $err) = delete_task($repo, swap => $mode);
-            is($rc, 2, "$what: partial (exit 2)") or diag $err;
-            ok(-d $dir, "$what: the directory is still there");
-            is(git($repo, 'branch', '--list', $BRANCH), '', "$what: the task branch is gone");
-            like(read_file("$repo/.cwf/task-stack") // '', qr/\Q$TASK\E/, "$what: the stack entry is kept");
-            like($err, qr/kept/, "$what: says what was kept");
-            unlike($err, qr/rerun/i, "$what: gives no rerun advice");
-        }
-    }
-};
-
-subtest 'TC-1.5: an ESC-named blocker is rendered, never echoed raw' => sub {
-    my ($repo, $dir) = fixture() or plan skip_all => 'git unavailable';
-    symlink '/nonexistent', "$dir/l\e[2J" or die;
-    my $before = snapshot($repo, $dir);
-    my ($rc, undef, $err) = delete_task($repo);
-    refused_unchanged('ESC-named link', $repo, $dir, $before, $rc, $err, qr/l\?\[2J/);
-};
-
-subtest 'TC-1.6: delete holds no -d gate on the target' => sub {
-    my $src = read_file($DELETE);
-    unlike($src, qr/-d\s+\$full_path/, 'no -d $full_path test');
 };
 
 subtest 'Task 289.5 TC-1a: an unreadable task root, from a checkout path with a space' => sub {

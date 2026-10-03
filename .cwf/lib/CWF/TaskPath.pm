@@ -30,7 +30,7 @@ our @EXPORT_OK = qw(
     task_exists branch_exists parent_branch_ancestry
     find_parent find_children find_siblings find_ancestors find_descendants
     find_first_free next_task_num version_compare walk_task_tree
-    diag_path is_task_shaped read_task_level delete_blockers
+    diag_path is_task_shaped read_task_level
     check_task_level broken_tree rethrow_if_broken is_broken_tree reroot
 );
 
@@ -97,6 +97,13 @@ sub normalize {
 # rewritten as and wherever the pattern is interpolated.
 our $TASK_NUM_RE = qr/[1-9][0-9]*(?:\.[1-9][0-9]*)*/aa;
 
+# THE task-name rule (Task 289.2, FR2): a $TASK_NUM_RE number, a lower-case
+# type, a slug, captured in that order. parse_dirname matches with it, and the
+# walkers that admit only task directories pass it as walk_task_tree's include,
+# so no test of a task name can differ from it. \A…\z and /aa, so it is safe on
+# raw input too: no trailing newline slips past `$`, and only ASCII matches.
+our $TASK_DIRNAME_RE = qr/\A($TASK_NUM_RE)-([a-z]+)-(.+)\z/aa;
+
 # Validate a task-num: numbers separated by dots, e.g. 1, 1.1, 1.1.1, with no
 # leading zero in any component.
 #
@@ -123,9 +130,7 @@ sub validate {
 # fragments, none of which matches anything, and EVERY enumeration in this
 # module silently returned the empty list — which callers read as "not a CWF
 # repo". readdir has no metacharacter semantics at all, so the class of path
-# stops mattering. These two functions and walk_task_tree (Task 288) are the
-# module's only enumerators, all built on _list_dir; the validator rule in
-# CWF::Validate::PerlConventions keeps it that way.
+# stops mattering. The one listing is read_task_level.
 # ============================================================================
 
 # Force a path onto one line and strip control bytes before it reaches a croak.
@@ -172,52 +177,6 @@ sub resolve_task_root {
 sub _base {
     my ($base_dir) = @_;
     return defined $base_dir ? resolve_task_root($base_dir) : find_base_dir();
-}
-
-# The shared body of every enumerator. Extracted rather than duplicated because
-# the duplicated part IS the absent-vs-unreadable contract, and this task's own
-# argument for converting five other sites is that every independent copy of that
-# distinction is a place to get it wrong.
-#
-# Args: $dir      - directory to scan
-#       $select   - coderef, called as $select->($entry, "$dir/$entry"); true to
-#                   keep the entry
-#       %opt      - dotfiles => 1 offers dot-named entries too ('.' and '..'
-#                   never); only delete_blockers passes it. absent => \$flag is
-#                   set to 1 when $dir does not exist.
-# Returns: see list_task_dirs
-#
-sub _list_dir {
-    my ($dir, $select, %opt) = @_;
-
-    # opendir FIRST and branch on the errno: -d is false both for ENOENT and for
-    # EACCES on an ANCESTOR component, so gating on it hands back the silent empty
-    # list this task exists to remove. Errno/%! is the idiom used elsewhere here.
-    opendir(my $dh, $dir) or do {
-        if ($!{ENOENT}) {                     # absent is legitimately empty
-            ${ $opt{absent} } = 1 if $opt{absent};
-            return;
-        }
-        unreadable("cannot read $dir: $!");
-    };
-    my @entries = readdir($dh);
-    closedir($dh);
-
-    my @names;
-    for my $entry (@entries) {
-        next if $entry eq '.' || $entry eq '..';
-        next if !$opt{dotfiles} && substr($entry, 0, 1) eq '.';
-        push @names, $entry if $select->($entry, "$dir/$entry");
-    }
-
-    # Sort the NAMES, then join. Sorting full paths through basename() would call
-    # it twice per comparison — O(n log n) calls to build a key already in hand,
-    # and on measurement that was the entire cost of this conversion. The order
-    # itself is load-bearing: the old enumeration returned ASCII-sorted basenames
-    # and callers depend on it (a status aggregator's output sequence,
-    # cwf-apply-artefacts' apply order), where readdir's order is the
-    # filesystem's, which is not an order.
-    return map { "$dir/$_" } sort @names;
 }
 
 # Enumerate the task directories directly inside $dir: the real (never
@@ -286,7 +245,7 @@ sub _level_num {
 }
 
 # Walk the task tree below $start (Task 288). The traversal, containment and
-# error policy are shared; the name rule stays the caller's (`select`).
+# error policy are shared; the name rule stays the caller's (`include`).
 #
 # READ-ONLY ENUMERATION. Symlinks are excluded when each entry is lstat-ed, but a
 # later opendir or open follows links, so that exclusion is not a guarantee at
@@ -294,13 +253,15 @@ sub _level_num {
 # path itself (lstat plus a dev/ino match just before acting), not trust the list.
 #
 # Args: $start - directory to walk; itself never yielded
-#       select        => REQUIRED coderef, $select->($name, $full): true admits a
-#                        real directory (walked and yielded). Never offered a
-#                        symlink or a file.
+#       include       => OPTIONAL Regexp, matched against a real directory's
+#                        basename: a match is walked and yielded (default: every
+#                        name). Dot-named entries are never listed. An exclude
+#                        pattern could be added here as well if there is an
+#                        honest use case for it.
 #       on_unreadable => REQUIRED coderef, called with the path relative to
 #                        $start of an admitted directory that could not be listed
 #                        or searched. Its subtree is skipped; siblings continue.
-# Both callbacks run OUTSIDE the unreadable trap, so a bug in one propagates
+# The callback runs OUTSIDE the unreadable trap, so a bug in one propagates
 # rather than being relabelled "cannot read". There is no follow-symlinks option.
 #
 # Returns: depth-first pre-order list, sorted at each level, of
@@ -313,11 +274,11 @@ sub _level_num {
 #
 sub walk_task_tree {
     my ($start, %opt) = @_;
-    for my $k (qw(select on_unreadable)) {
-        croak "walk_task_tree: '$k' is required" unless ref $opt{$k} eq 'CODE';
-    }
+    croak "walk_task_tree: 'on_unreadable' is required" unless ref $opt{on_unreadable} eq 'CODE';
+    $opt{include} //= qr/(?:)/;
+    croak "walk_task_tree: 'include' must be a Regexp" unless ref $opt{include} eq 'Regexp';
     # An unknown key (follow_symlinks, a typo) must not look as if it took effect.
-    my @unknown = grep { $_ ne 'select' && $_ ne 'on_unreadable' } sort keys %opt;
+    my @unknown = grep { $_ ne 'include' && $_ ne 'on_unreadable' } sort keys %opt;
     croak "walk_task_tree: unknown option(s): @unknown" if @unknown;
     lstat $start or do {
         return if $!{ENOENT};
@@ -329,9 +290,10 @@ sub walk_task_tree {
     return _descend($start, '', $level->{dirs}, \%opt);
 }
 
-# One directory level, classified by lstat: list with an admit-all selector (no
-# caller's filter may drop an entry before it is classified), then lstat each
-# entry once. ONE failure channel: anything that means "cannot read" is an
+# One directory level, classified by lstat: every name that is not dot-named,
+# each lstat-ed once. The module's only listing (Task 291): every enumerator is
+# built on it, and the validator rules in CWF::Validate::PerlConventions keep it
+# that way. ONE failure channel: anything that means "cannot read" is an
 # unreadable error.
 #
 # Args: $dir - directory to read
@@ -342,17 +304,24 @@ sub walk_task_tree {
 #
 sub read_task_level {
     my ($dir) = @_;
-    my $absent;
-    my @full = _list_dir($dir, sub { 1 }, absent => \$absent);
-    return undef if $absent;
+    # opendir FIRST and branch on the errno: -d is false both for ENOENT and for
+    # EACCES on an ANCESTOR component, so gating on it hands back a silent empty
+    # list (Task 271).
+    opendir(my $dh, $dir) or do {
+        return undef if $!{ENOENT};           # absent is legitimately empty
+        unreadable("cannot read $dir: $!");
+    };
+    my @names = grep { substr($_, 0, 1) ne '.' } readdir $dh;
+    closedir $dh;
     my (@files, @dirs, @links);
-    for my $full (@full) {
-        lstat $full or do {
+    # Sorted: callers depend on ASCII order (a status aggregator's output,
+    # cwf-apply-artefacts' apply order), and readdir's is the filesystem's.
+    for my $name (sort @names) {
+        lstat "$dir/$name" or do {
             next if $!{ENOENT};               # vanished since the listing
             # Listable but not searchable: readdir worked, lstat did not.
             unreadable("cannot search $dir: $!");
         };
-        my $name = substr($full, length($dir) + 1);
         if    (-l _) { push @links, $name }
         elsif (-f _) { push @files, $name }
         elsif (-d _) { push @dirs,  $name }
@@ -364,8 +333,8 @@ sub _descend {
     my ($dir, $rel, $children, $opt) = @_;
     my @nodes;
     for my $name (@$children) {
+        next unless $name =~ $opt->{include};
         my $full = "$dir/$name";
-        next unless $opt->{select}->($name, $full);
         my $child_rel = length $rel ? "$rel/$name" : $name;
 
         my $level;
@@ -388,7 +357,7 @@ sub _descend {
 
 # The loose task shape (`<digits>[.<digits>…]-<word>-<anything>`): a name that
 # LOOKS like a task, whether or not it passes the strict rule (parse_dirname).
-# It exists so the tree check and delete can recognise a would-be task that the
+# It exists so the tree check can recognise a would-be task that the
 # strict rule refuses. /s, so a newline in the name does not hide it.
 #
 # Args: $name - a basename
@@ -397,67 +366,6 @@ sub _descend {
 sub is_task_shaped {
     my ($name) = @_;
     return defined $name && $name =~ /\A\d+(?:\.\d+)*-\w+-.+\z/aas ? 1 : 0;
-}
-
-# What would stop delete removing $dir (Task 289.2, S6): anything remove_tree
-# would remove that is not plainly this task's own files.
-#
-# A blocker is any symlink at any level, any directory whose name is task-shaped
-# (a nested task, wherever it sits), any directory that cannot be read or
-# searched ($dir included), and any dot-named entry at any level — the walk does
-# not list dot entries, so they are refused rather than left unexamined. A
-# dot-named directory is not looked into.
-#
-# delete calls this fully qualified, twice; its test wraps it from a PERL5OPT
-# shim (t/lib/CWFTestShim/DeleteSwap.pm), so it must stay a module function.
-#
-# Args: $dir - the task directory
-# Returns: list of { kind => link|task|unreadable|hidden, path }, sorted by path
-#
-sub delete_blockers {
-    my ($dir) = @_;
-    my @blockers;
-    my @levels;                               # [ $full, $links ] of every level read
-    my $ok = eval {
-        my @nodes = walk_task_tree($dir,
-            select => sub {
-                my ($name, $full) = @_;
-                return 1 unless is_task_shaped($name);
-                push @blockers, { kind => 'task', path => $full };
-                return 0;
-            },
-            on_unreadable => sub {
-                push @blockers, { kind => 'unreadable', path => "$dir/$_[0]" };
-            });
-        my $start = read_task_level($dir);
-        push @levels, [ $dir, $start ? $start->{links} : [] ];
-        push @levels, map { [ $_->{full_path}, $_->{links} ] } @nodes;
-        1;
-    };
-    unless ($ok) {
-        trap_unreadable($@);
-        push @blockers, { kind => 'unreadable', path => $dir };
-        return @blockers;
-    }
-
-    for my $lv (@levels) {
-        my ($full, $links) = @$lv;
-        push @blockers, map { { kind => 'link', path => "$full/$_" } } @$links;
-        my $dots = eval {
-            [ _list_dir($full, sub { substr($_[0], 0, 1) eq '.' }, dotfiles => 1) ];
-        };
-        unless ($dots) {
-            trap_unreadable($@);
-            push @blockers, { kind => 'unreadable', path => $full };
-            next;
-        }
-        push @blockers, map { { kind => 'hidden', path => $_ } } @$dots;
-    }
-
-    # One entry per path: a dot-named link is both a link and dot-named.
-    my %seen;
-    return sort { $a->{path} cmp $b->{path} }
-           grep { !$seen{ $_->{path} }++ } @blockers;
 }
 
 # ============================================================================
@@ -828,7 +736,7 @@ sub _task_walk {
     my ($start, $on_unreadable, $top_by_name) = @_;
     my %kids;
     for my $n (walk_task_tree($start,
-                   select        => sub { my @p = parse_dirname($_[0]); scalar @p },
+                   include       => $TASK_DIRNAME_RE,
                    on_unreadable => $on_unreadable)) {
         my ($parent) = $n->{rel} =~ m{\A(.*)/[^/]*\z}s;
         push @{ $kids{ $parent // '' } }, $n;
@@ -1194,9 +1102,8 @@ sub format_dirname {
 # Parse a task-path element (a directory name) into components
 # e.g., "32-feature-task-tracking" -> (32, "feature", "task-tracking")
 #
-# THE task-name rule (Task 289.2, FR2): a $TASK_NUM_RE number, a lower-case
-# type, a slug. Every other test of a task name delegates here; is_task_shaped
-# is the looser shape the tree check uses to find names that fail it.
+# The rule is $TASK_DIRNAME_RE; is_task_shaped is the looser shape the tree
+# check uses to find names that fail it.
 #
 # The returned slug is NOT validated — it is whatever follows the second hyphen.
 # A caller that uses the slug as a value (not just to classify the element) must
@@ -1208,15 +1115,9 @@ sub format_dirname {
 sub parse_dirname {
     my ($dirname) = @_;
     return () unless defined $dirname;
-
-    # \A…\z and /aa, so this is safe on raw input too (resolve_any's ancestry
-    # check feeds it caller-supplied components): no trailing newline slips
-    # past `$`, and only ASCII matches.
-    if ($dirname =~ /\A($TASK_NUM_RE)-([a-z]+)-(.+)\z/aa) {
-        return ($1, $2, $3);
-    }
-
-    return ();
+    # Safe on raw input: resolve_any's ancestry check feeds it caller-supplied
+    # components.
+    return $dirname =~ $TASK_DIRNAME_RE ? ($1, $2, $3) : ();
 }
 
 # The task-type sniff: the type token of a task directory, from its path or its

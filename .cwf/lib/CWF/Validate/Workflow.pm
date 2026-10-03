@@ -123,7 +123,7 @@ sub _walk {
         my $root = CWF::TaskPath::resolve_task_root($ig_dir)
             // CWF::TaskPath::unreadable('not a directory', '');
         [ $root, CWF::TaskPath::walk_task_tree($root,
-            select        => sub { $_[0] =~ /^\d/ },
+            include       => qr/\A\d/a,
             on_unreadable => sub {
                 my ($rel) = @_;
                 push @unreadable, _unreadable(CWF::TaskLayout::report_label($rel));

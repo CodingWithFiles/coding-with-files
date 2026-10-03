@@ -937,12 +937,12 @@ subtest 'the refusal a whitespace path used to produce now names the cause' => s
 
 sub _touch { write_file($_[0], "# fixture\n") }
 
-my $DIGIT = sub { $_[0] =~ /^\d/ };
+my $DIGIT = qr/\A\d/a;
 
-# Walk with the digit selector, collecting unreadable reports.
+# Walk with the digit pattern, collecting unreadable reports.
 sub _walk {
     my ($start, @unreadable) = @_;
-    my @nodes = CWF::TaskPath::walk_task_tree($start, select => $DIGIT,
+    my @nodes = CWF::TaskPath::walk_task_tree($start, include => $DIGIT,
         on_unreadable => sub { push @unreadable, $_[0] });
     return (\@nodes, \@unreadable);
 }
@@ -1027,7 +1027,7 @@ subtest 'TC-W5: unreadable and unsearchable children are reported once, siblings
 
 subtest 'TC-W6: start cases' => sub {
     my $root = tempdir(CLEANUP => 1);
-    is_deeply([CWF::TaskPath::walk_task_tree("$root/absent", select => $DIGIT,
+    is_deeply([CWF::TaskPath::walk_task_tree("$root/absent", include => $DIGIT,
                                              on_unreadable => sub {})],
               [], 'an absent start returns the empty list');
 
@@ -1053,16 +1053,18 @@ subtest 'TC-W6: start cases' => sub {
     done_testing();
 };
 
-subtest 'TC-W7: argument validation and ordering' => sub {
-    plan tests => 4;
+subtest 'TC-W7 / Task 291 TC-3: argument validation and ordering' => sub {
+    plan tests => 5;
     my $ig = tempdir(CLEANUP => 1);
     make_path("$ig/$_") for qw(10-j 2-b 1-a 1-a/1.10-k 1-a/1.2-c);
 
-    eval { CWF::TaskPath::walk_task_tree($ig, on_unreadable => sub {}) };
-    like($@, qr/'select' is required/, 'a missing select croaks, naming it');
-    eval { CWF::TaskPath::walk_task_tree($ig, select => $DIGIT) };
+    eval { CWF::TaskPath::walk_task_tree($ig, include => $DIGIT) };
     like($@, qr/'on_unreadable' is required/, 'a missing on_unreadable croaks, naming it');
-    eval { CWF::TaskPath::walk_task_tree($ig, select => $DIGIT, on_unreadable => sub {},
+    eval { CWF::TaskPath::walk_task_tree($ig, include => '^\d', on_unreadable => sub {}) };
+    like($@, qr/'include' must be a Regexp/, 'a string include croaks, naming it');
+    eval { CWF::TaskPath::walk_task_tree($ig, select => sub { 1 }, on_unreadable => sub {}) };
+    like($@, qr/unknown option\(s\): select/, 'the retired select is an unknown option');
+    eval { CWF::TaskPath::walk_task_tree($ig, include => $DIGIT, on_unreadable => sub {},
                                          follow_symlinks => 1) };
     like($@, qr/unknown option\(s\): follow_symlinks/, 'an unknown option croaks, naming it');
 
@@ -1073,15 +1075,24 @@ subtest 'TC-W7: argument validation and ordering' => sub {
        'two walks are identical and sorted at each level');
 };
 
-subtest 'TC-W8: callback errors propagate, never relabelled' => sub {
+subtest 'Task 291 TC-1/TC-2: include limits descent; the default walks every non-dot name' => sub {
     plan tests => 2;
     my $ig = tempdir(CLEANUP => 1);
-    make_path("$ig/1-a");
-    my $called = 0;
-    eval { CWF::TaskPath::walk_task_tree($ig, select => sub { die "boom\n" },
-                                         on_unreadable => sub { $called++ }) };
-    is($@, "boom\n", 'the select error propagates unchanged');
-    is($called, 0, 'on_unreadable is never called');
+    make_path("$ig/$_") for qw(1-a-x/1.1-a-y junk/2-a-z .hidden/3-a-w);
+    my @rel = map { $_->{rel} } CWF::TaskPath::walk_task_tree($ig,
+        include => $CWF::TaskPath::TASK_DIRNAME_RE, on_unreadable => sub {});
+    is_deeply(\@rel, [qw(1-a-x 1-a-x/1.1-a-y)], 'junk is neither yielded nor entered');
+    @rel = map { $_->{rel} } CWF::TaskPath::walk_task_tree($ig, on_unreadable => sub {});
+    is_deeply(\@rel, [qw(1-a-x 1-a-x/1.1-a-y junk junk/2-a-z)], 'every non-dot directory, no .hidden');
+};
+
+subtest 'Task 291 TC-4: parse_dirname and the include pattern agree' => sub {
+    my @names = ('1-a-x', "1-a-x\n", "\x{0661}-a-x", '01-a-x', '1-A-x', '1.2-feature-y', '1-a-');
+    plan tests => scalar @names;
+    for my $n (@names) {
+        my @p = parse_dirname($n);
+        is(!!@p, !!($n =~ $CWF::TaskPath::TASK_DIRNAME_RE), 'agree on ' . CWF::TaskPath::diag_path($n));
+    }
 };
 
 #==============================================================================
@@ -1185,7 +1196,7 @@ subtest 'Task 289.2 TC-3.6 (guard): this repository\'s task tree passes the chec
     my $ok = eval {
         CWF::TaskPath::check_task_level('', CWF::TaskPath::read_task_level($ig));
         for my $n (CWF::TaskPath::walk_task_tree($ig,
-                       select        => sub { my @p = parse_dirname($_[0]); scalar @p },
+                       include       => $CWF::TaskPath::TASK_DIRNAME_RE,
                        on_unreadable => sub { push @unreadable, $_[0] })) {
             CWF::TaskPath::check_task_level($n->{num}, CWF::TaskPath::read_task_level($n->{full_path}));
         }
@@ -1214,7 +1225,7 @@ subtest 'Task 289.2 TC-4.3: each unreadable-prefix trap passes a broken tree on'
         my $real = \&CWF::TaskPath::read_task_level;
         local *CWF::TaskPath::read_task_level = sub { $_[0] eq $ig ? $real->(@_) : die $obj };
         $is_obj->('walk_task_tree (_descend)', sub {
-            CWF::TaskPath::walk_task_tree($ig, select => sub { 1 }, on_unreadable => sub { }) });
+            CWF::TaskPath::walk_task_tree($ig, on_unreadable => sub { }) });
     }
     {
         local *CWF::TaskPath::list_task_dirs = $throws;

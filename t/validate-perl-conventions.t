@@ -626,6 +626,28 @@ subtest 'TC-20d: the live tree, PerlConventions.pm included, has no task_tree_li
     is(scalar @v, 0, 'none') or diag(explain([map { $_->{file} } @v]));
 };
 
+# Task 291 TC-21/TC-22 (its e-testing-plan.md); TC-23 is the live-tree case above,
+# which validates every row.
+subtest 'Task 291 TC-21/22: task_tree_second_listing fires on a second opendir in TaskPath.pm only' => sub {
+    my $one = 'opendir(my $dh, $dir) or return; my @e = readdir $dh;';
+    my @cases = (
+        [ 'two in TaskPath.pm', '.cwf/lib/CWF/TaskPath.pm', "$one opendir(my \$d2, \$x) or return;", 1 ],
+        [ 'one in TaskPath.pm', '.cwf/lib/CWF/TaskPath.pm', $one, 0 ],
+        [ 'the second in a comment', '.cwf/lib/CWF/TaskPath.pm', "$one\n# opendir(my \$d2, \$x)", 0 ],
+        [ 'two elsewhere', '.cwf/lib/CWF/W.pm', "$one opendir(my \$d2, \$x) or return;", 0 ],
+    );
+    plan tests => scalar @cases + 1;
+    for my $case (@cases) {
+        my ($label, $rel, $code, $expect) = @$case;
+        my $root = fresh_root();
+        write_fixture($root, $rel, "package CWF::W;\nuse strict;\nuse warnings;\nuse utf8;\nsub f { $code\n}\n1;\n");
+        my $hit = grep { $_->{field} eq 'task_tree_second_listing' } validate($root);
+        is($hit ? 1 : 0, $expect, ($expect ? 'fires: ' : 'does not fire: ') . $label);
+    }
+    my @v = grep { $_->{field} eq 'task_tree_second_listing' } validate("$FindBin::Bin/..");
+    is(scalar @v, 0, 'the live tree: none') or diag(explain([map { $_->{file} } @v]));
+};
+
 #==============================================================================
 # Row 7 (Task 272) — interpolating git capture
 #==============================================================================

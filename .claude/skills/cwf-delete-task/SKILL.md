@@ -49,6 +49,13 @@ any of:
   `.cwf/docs/context/state-tracking.md` § "The Task Stack"
 - **baseline commit missing/malformed/unreachable** in `a-task-plan.md` —
   required as the FR6 anchor
+- **the task directory holds something delete does not remove** — anything
+  `git status` reports other than an untracked phase file directly inside it
+  (a change, an ignored or other untracked file, an unreadable directory), and,
+  when HEAD is not the task branch, any tracked file. When the phase set cannot
+  be determined, no untracked file is allowed. Remove an untracked or ignored
+  entry by hand, restore or commit a changed one, check out the task branch for
+  a tracked one, then rerun
 
 ## Exit codes
 
@@ -59,8 +66,9 @@ any of:
 | 2    | Cleanup hit a partial state; re-run the same command to complete  |
 
 Exit 2 is recoverable: the cleanup sequence is idempotent. Re-running the same
-`delete` invocation completes any leftover work (e.g. directory still present
-after a failed `remove_tree`). The stack is popped last, so a delete interrupted
+`delete` invocation completes any leftover work. When the task directory itself
+could not be removed, the message names it: remove what remains by hand, then
+rerun. The stack is popped last, so a delete interrupted
 after the directory went still names its task on top; rerun it with the task's
 dirname (`<num>-<type>-<slug>`) or number to finish.
 

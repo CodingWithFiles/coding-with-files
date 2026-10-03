@@ -581,8 +581,15 @@ subtest 'capture_git() - an unrecognised option croaks; a typo is never ignored'
     ok(!$r, 'an unknown key is fatal');
     like($@, qr/unrecognised option 'scrub'/, 'and names the key');
 
-    eval { CWF::Common::capture_git({ stderr => 'merge' }, 'version'); 1 };
+    eval { CWF::Common::capture_git({ stderr => 'tee' }, 'version'); 1 };
     like($@, qr/stderr must be/, 'an unimplemented stderr disposition is caller error too');
+};
+
+subtest 'capture_git() - stderr => merge captures stderr with stdout' => sub {
+    plan tests => 2;
+    my ($out, $code) = CWF::Common::capture_git({ stderr => 'merge' }, 'rev-parse', '--verify', 'no-such-ref-291');
+    isnt($code, 0, 'git failed');
+    like($out, qr/no-such-ref-291|fatal/, 'its stderr is in the captured output');
 };
 
 # The falsey spellings are the ones a lookup on a missing key or an uninitialised
