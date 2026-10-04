@@ -207,7 +207,8 @@ sub calculate_progress {
         if ($status eq "Unknown") {
             push @zeroed, "$file->{name} (no parseable status)";
         }
-        elsif (defined($pct) && $pct == 0 && $status !~ /^(Backlog|To-Do|Cancelled|Skipped)$/i) {
+        # A terminal status is scored by state_done whatever the map says.
+        elsif (!defined $pct && !CWF::TaskState::status_is_terminal($status)) {
             # The task by number and the phase-set name, never the directory:
             # its slug is filesystem-supplied, and diag_path passes C1 bytes.
             my $shown = clamp_status_value($status) // '(withheld)';
@@ -330,7 +331,7 @@ sub get_workflow_status {
         }
 
         my $status = CWF::TaskState::status_get($file->{path});
-        my $percent = CWF::TaskState::status_percent($status);
+        my $percent = CWF::TaskState::status_percent($status) // 0;
 
         # The code-review disposition, surfaced from the walk this sub ALREADY
         # performs over every phase file — no new file read, and the retrospective

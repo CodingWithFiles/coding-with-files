@@ -322,6 +322,14 @@ subtest 'TC-C2: the documentation clauses the bound depends on exist' => sub {
               'tells agents to quote a single-word title' ],
             [ qr/section "Goal" FILE.*never.*section Goal FILE/,
               'and shows both forms, so the rule is unambiguous' ],
+            # Task 294: reviewers left experiment scaffolding in the project
+            # root. agent-scope refuses it when enforcing; this rule is the
+            # residue for hosts where it is not.
+            [ qr/## Files you may not create/,
+              'has the no-file-creation section' ],
+            [ qr/create, modify or delete no file anywhere/,
+              'which forbids file creation outright' ],
+            [ qr/advisory/, 'and says it is advisory' ],
         ],
         '.cwf/docs/reference/cwf-markdown-reader.md' => [
             [ qr/a CLI change must move the permit/,

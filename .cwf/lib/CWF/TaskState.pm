@@ -288,13 +288,15 @@ sub state_done {
         return undef;
     }
 
-    my @percentages = grep { defined $_ } map { _is_closed($_) ? 100 : status_percent($_) } @statuses;
+    my @percentages = map { _is_closed($_) ? 100 : status_percent($_) } @statuses;
 
-    # The fourth zero-return, reached when every status parsed but none maps to
-    # a percentage — a value outside the project's workflow.status-values. D3's
-    # table has no row for it; it folds into row 3 by that table's own
-    # rationale, which is "nothing to measure against".
-    return undef unless @percentages;
+    # No status recognised — every value is outside the project's
+    # workflow.status-values. D3's table has no row for it; it folds into row 3
+    # by that table's own rationale, which is "nothing to measure against".
+    return undef unless grep { defined } @percentages;
+    # One unrecognised among recognised ones scores 0, so it can only hold the
+    # MIN down, never lift it.
+    @percentages = map { $_ // 0 } @percentages;
 
     # A phase the set expects but the directory does not hold, or holds with no
     # parseable status, is not started — not absent from the calculation. Added
@@ -402,10 +404,20 @@ Default mappings:
 - In Progress: 25%, Blocked: 15%
 - To-Do: 0%, Backlog: 0%
 
+Matches exactly, then case-insensitively. Returns undef for an undef, empty or
+unrecognised status, and for a status the project maps to JSON null, so 0 always
+means "recognised, at 0%". A caller doing arithmetic decides what undef scores
+(every in-tree caller: 0, so progress never rises).
+
+The explicit C<return undef> is deliberate: C<state_done> calls this inside a
+C<map>, and a bare C<return> would drop the status from the list, which is how
+progress rises.
+
 =cut
 
 sub status_percent {
     my ($status) = @_;
+    return undef unless defined $status && length $status;
 
     _ensure_status_map();
 
@@ -422,8 +434,7 @@ sub status_percent {
         }
     }
 
-    # Unknown status
-    return 0;
+    return undef;
 }
 
 =head2 status_get($file_path)
@@ -3442,7 +3453,7 @@ MSB (Most Significant Byte) naming puts category first:
 
 Created for Task 32: task-tracking-using-inference-scoring
 
-Co-Authored-By: Claude Sonnet 4.5 <noreply@anthropic.com>
+Co-developed with Claude Sonnet 4.5.
 
 =head1 SEE ALSO
 

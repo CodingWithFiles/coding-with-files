@@ -586,7 +586,8 @@ subtest 'TC-16: cwf-checkpoint-commit warns and records no anchor' => sub {
 
     my ($status, undef, $err) = run_cmd(
         cwd      => $root,
-        argv     => ["$HELPERS/cwf-checkpoint-commit", '1', 'a', 'why'],
+        argv     => ["$HELPERS/cwf-checkpoint-commit", '1', 'a', 'why',
+                     '--co-developed-by=Test Model test-model'],
         perl5lib => $shim,
         perl5opt => '-MCWFTestShim::Undeterminable',
     );
@@ -605,7 +606,8 @@ subtest 'TC-16: cwf-checkpoint-commit warns and records no anchor' => sub {
     my ($root2, $dir2) = make_committed_tree();
     my ($clean_status, $clean_out, $clean) = run_cmd(
         cwd  => $root2,
-        argv => ["$HELPERS/cwf-checkpoint-commit", '1', 'a', 'why'],
+        argv => ["$HELPERS/cwf-checkpoint-commit", '1', 'a', 'why',
+                 '--co-developed-by=Test Model test-model'],
     );
     diag("control stderr: $clean") if $ENV{CWF_TEST_DIAG};
     diag("control stdout: $clean_out") if $ENV{CWF_TEST_DIAG};

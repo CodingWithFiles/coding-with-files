@@ -55,6 +55,44 @@ use CWF::Common ();
     like($@, qr/cannot parse/, 'read_json_file dies on bad JSON');
 }
 
+# Task 294 D4: atomic_write_text takes octets ----------------------------------
+
+subtest 'TC-E1: a wide-character string is refused, and nothing is left behind' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my @warned;
+    local $SIG{__WARN__} = sub { push @warned, @_ };
+    eval { atomic_write_text("$tmp/out.txt", "caf\x{e9} \x{2014}", mode => 0600) };
+    like($@, qr/not bytes; encode it first/, 'croaks naming the contract');
+    opendir my $d, $tmp or die $!;
+    is_deeply([grep { !/\A\.\.?\z/ } readdir $d], [], 'no target and no temp file');
+    is_deeply(\@warned, [], 'no Wide character warning');
+};
+
+subtest 'TC-E2/E3: octets are written exactly' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    require Encode;
+    my $octets = Encode::encode('UTF-8', "caf\x{e9} \x{2014}");
+    atomic_write_text("$tmp/u.txt", $octets, mode => 0600);
+    is(read_file_raw("$tmp/u.txt"), "caf\xc3\xa9 \xe2\x80\x94", 'UTF-8 octets unchanged');
+    atomic_write_text("$tmp/a.txt", "plain ascii\n", mode => 0600);
+    is(read_file_raw("$tmp/a.txt"), "plain ascii\n", 'ASCII unchanged');
+};
+
+subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my @warned;
+    local $SIG{__WARN__} = sub { push @warned, @_ };
+    atomic_write_json("$tmp/u.json", { k => "caf\x{e9} \x{2014}" }, mode => 0600);
+    is_deeply(\@warned, [], 'no Wide character warning');
+    my $raw = read_file_raw("$tmp/u.json");
+    like($raw, qr/\xc3\xa9/, 'é as c3 a9');
+    like($raw, qr/\xe2\x80\x94/, '— as e2 80 94');
+    is(JSON::PP->new->utf8->decode($raw)->{k}, "caf\x{e9} \x{2014}", 'round-trips through ->utf8');
+    atomic_write_json("$tmp/a.json", { b => [1, 'x'], a => 'y' }, mode => 0600);
+    is(read_file_raw("$tmp/a.json"), qq({\n  "a" : "y",\n  "b" : [\n    1,\n    "x"\n  ]\n}\n),
+       'ASCII output byte-identical to the pre-change encoder');
+};
+
 # atomic_write_text + atomic_write_json --------------------------------------
 {
     my $tmp = tempdir(CLEANUP => 1);

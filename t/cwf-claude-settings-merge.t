@@ -148,6 +148,27 @@ subtest 'TC-U1: empty .claude/settings.json — full population' => sub {
               'UserPromptSubmit holds the rules-inject hook (group-wrapper shape)');
 };
 
+# ----- Task 294: non-ASCII in settings.json survives the merge --------------
+# The file is decoded without ->utf8, so its raw octets arrive as Latin-1
+# characters while a \u escape above U+00FF arrives as a wide one. Both must be
+# written back exactly, and neither may trip atomic_write_text's bytes check.
+subtest 'TC-U1b: raw UTF-8 and a wide \u escape both round-trip' => sub {
+    my $tmp = build_fixture(manifest => standard_manifest());
+    make_path("$tmp/.claude");
+    open(my $fh, '>:raw', "$tmp/.claude/settings.json") or die $!;
+    print $fh qq({"note":"caf\xc3\xa9","dash":"\\u2014"}\n);
+    close $fh;
+    my ($exit, undef, $err) = run_helper($tmp);
+    is($exit, 0, 'exit 0') or diag $err;
+    unlike($err, qr/Wide character|not bytes/, 'no encoding complaint');
+    open(my $in, '<:raw', "$tmp/.claude/settings.json") or die $!;
+    my $raw = do { local $/; <$in> };
+    close $in;
+    my $s = JSON::PP->new->utf8->decode($raw);
+    is($s->{note}, "caf\x{e9}", 'the raw UTF-8 value is unchanged');
+    is($s->{dash}, "\x{2014}", 'the escaped value is unchanged');
+};
+
 # ----- TC-U2: pre-populated allowlist — additive, dedup, idempotent ---------
 subtest 'TC-U2: pre-populated allowlist preserved + dedup + idempotent' => sub {
     plan tests => 5;

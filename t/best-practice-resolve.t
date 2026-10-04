@@ -163,6 +163,20 @@ subtest 'TC-verbatim: matched entries emitted as <tags>: <path>, verbatim' => su
     like($m, qr{^- postgres: /home/me/analysis/postgres$}m, 'absolute dir path emitted verbatim');
 };
 
+# Task 294 TC-E6: a non-ASCII tag and path are written as UTF-8, not garbled.
+subtest 'TC-E6: non-ASCII tags and paths reach the .out as UTF-8' => sub {
+    my $repo = new_repo();
+    my $home = new_home();
+    write_raw("$repo/.cwf/best-practices.json", JSON::PP->new->utf8->encode({
+        'active-tags'    => ["caf\x{e9}"],
+        'best-practices' => [ { documentation => "docs/caf\x{e9}\x{2014}.md", tags => ["caf\x{e9}"] } ],
+    }));
+    my ($out, $err, $rc) = run($repo, $home, '--task-num=1', '--phase=plan');
+    is($rc, 0, 'exit 0');
+    unlike($err, qr/Wide character/, 'no Wide character warning') or diag $err;
+    like(out_body($out), qr{^- caf\x{e9}: docs/caf\x{e9}\x{2014}\.md$}m, 'decodes back to the original');
+};
+
 # ---------------------------------------------------------------------------
 # TC-no-checks: a path that does not exist and a path outside the repo are both
 # emitted verbatim (no existence check, no confinement).

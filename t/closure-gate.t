@@ -363,7 +363,8 @@ subtest 'TC-29/TC-30/TC-31: a marked round closes, and the anchor does NOT advan
             body => exec_block(state => {all_of('capture-absent')}));
     off_record_evidence_set("$task_dir/$f", $SENTINEL_REASON);
 
-    my ($rc, $err, $out) = run($repo, $CHECKPOINT, $task_dir, 'f', 'because');
+    my ($rc, $err, $out) = run($repo, $CHECKPOINT, $task_dir, 'f', 'because',
+                               '--co-developed-by=Test Model test-model');
     is($rc, 0, 'a marked round closes');
     like(slurp("$task_dir/$f"), qr/\*\*Status\*\*: Finished/, 'and is recorded Finished');
 
@@ -851,7 +852,8 @@ subtest '275.1 TC-12: a halt refuses closure in every round shape' => sub {
     my ($rc) = run($repo, $SET_STATUS, $f, 'Finished');
     is($rc, 4, 'cwf-set-status refuses a partial round carrying a halt');
     is(slurp($f), $before, '...and writes nothing');
-    my ($rc2) = run($repo, $CHECKPOINT, $task_dir, 'f', 'because');
+    my ($rc2) = run($repo, $CHECKPOINT, $task_dir, 'f', 'because',
+                    '--co-developed-by=Test Model test-model');
     is($rc2, 4, 'cwf-checkpoint-commit refuses it too');
 };
 

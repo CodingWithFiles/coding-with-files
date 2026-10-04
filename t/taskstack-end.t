@@ -119,14 +119,14 @@ subtest 'C1/C2 through cwf-checkpoint-commit' => sub {
     reset_child();
     stack('5-chore-parent');
     my ($rc, undef, $err) = run_cmd({ cwd => $REPO }, "$BIN/cwf-checkpoint-commit",
-                                    '5.1', $letter, 'why');
+                                    '5.1', $letter, 'why', '--co-developed-by=Test Model test-model');
     isnt($rc, 0, 'not the top: refused');
     like($err, qr/not the top of the task stack/, '...saying why');
     is(status_get($LAST), 'In Progress', '...status unchanged');
 
     stack(@CHAIN);
     ($rc, undef, $err) = run_cmd({ cwd => $REPO }, "$BIN/cwf-checkpoint-commit",
-                                 '5.1', $letter, 'why');
+                                 '5.1', $letter, 'why', '--co-developed-by=Test Model test-model');
     is($rc, 0, 'on top: closed') or diag $err;
     is(stack_now(), lines('5-chore-parent'), '...and popped');
     is(status_get($LAST), 'Finished', '...status written');

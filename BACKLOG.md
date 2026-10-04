@@ -404,8 +404,8 @@ task via the normal workflow. Ordered impact-desc, effort-asc:
 - **R13 (chore, Low)** — Extend `plan-mechanical-check` to flag unsourced count claims
   ("N sites", "M bytes") for plan-time re-verification.
 - **R14 (feature, Low)** — Fixture-migration helper + targeted-test/profile-first guidance.
-- **Incidental (bugfix, Low)** — Fix the `Wide character in print` UTF-8 output defect in
-  `plan-mechanical-check`/`CWF::ArtefactHelpers.pm:73` (missing `binmode`/`PERL5OPT=-CDSLA`).
+- ~~**Incidental (bugfix, Low)** — `Wide character in print` from `CWF::ArtefactHelpers.pm:73`.~~
+  Done in Task 294.
 
 ## Task: plan-mechanical-check — warn on hashed path missing script-hashes.json disclosure
 
@@ -1418,15 +1418,6 @@ None. The two variants this would join are already shipped by Task 140.
 ### Identified in: Task 143 retrospective (j-retrospective.md)
 
 Task 143 needed a synthetic upstream commit (renamed agent file) to exercise TC-AC1-update. Created `feature/143-synthetic-rename` as a throwaway branch; the user flagged the noise (`feature/143-...` looked like a real task branch in `git branch -v`). Adopt a prefix convention for non-task throwaway branches â `wip-test/`, `test-fixture/`, or `scratch/` â and document it in `CONTRIBUTING.md` or the relevant convention doc. Cheap; pays off whenever a task needs a synthetic upstream ref for testing.
-
-## Task: Status value mismatch: planning-phase skill templates suggest 'Planning' but cwf-project.json doesn't include it
-
-### Task-Type: chore
-### Priority: Low
-### Status: Follow-up from Task 144
-### Identified in: Task 144 retrospective (j-retrospective.md Â§ Recommendations Â§ Process Improvements)
-
-The planning-phase skill templates (cwf-task-plan, cwf-implementation-plan, cwf-testing-plan) consistently emit `**Status**: Planning` in their suggested wf-step-file body, but `Planning` is not in the canonical `status-values` map in `implementation-guide/cwf-project.json` (which currently enumerates Backlog/Blocked/Cancelled/Finished/In Progress/Skipped/Testing/To-Do). Every task using these skills hits a 3-violation validate-fail on first run and has to manually correct to a canonical value. Resolution options: (i) add `Planning` (and possibly `Testing-plan` etc.) to the canonical set with appropriate progress weights, or (ii) patch the skill templates to default to an existing value such as `In Progress`. Pick one. Identified in Task 144 retrospective (j-retrospective.md Â§ Recommendations).
 
 ## Task: Unify implementation-guide directory-scan helpers across CWF::Backlog and CWF::TaskContextInference
 
@@ -3074,34 +3065,6 @@ task invents a name. The corpus already carries at least nine spellings — `Pla
 Naming it in `c-design-plan.md.template`, with the 211 shape as the example, fixes the class.
 
 Identified in Task 239 f-implementation-exec changeset review (improvements, round 4).
-
-## Task: g-testing-exec template ships a placeholder row reading PASS
-
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 239
-
-`.cwf/templates/pool/g-testing-exec.md.template` ships a results-table placeholder row whose
-Status cell reads a literal **`PASS`**:
-
-```
-| FT1 | ... | ... | ... | PASS | ... |
-```
-
-So a freshly created task commits a testing-execution artefact that says `PASS` while naming no
-test and while the file's own Status is `Backlog`. Task 239's `g-testing-exec.md` is currently
-in exactly that state.
-
-Low severity — it is obviously placeholder text and is overwritten at `/cwf-testing-exec`. It
-is worth fixing anyway because it is the same false-green shape CWF keeps legislating against
-elsewhere (`capture-absent` over "no findings", `missing:` lines over silence, NOT EXERCISED
-over a tick): a default that reads as a pass costs nothing to change and removes a class of
-misreading, including by a model summarising the file.
-
-Scope: blank the Status cell in the template (or set it to a non-verdict placeholder such as
-`—`). Check the sibling templates for the same pattern while there.
-
-Identified in Task 239 f-implementation-exec changeset review (robustness, round 4).
 
 ## Task: Test the capture hook's fail-open write-failure branch (planned TC-5, never implemented)
 
@@ -5489,30 +5452,6 @@ The entry "plan-mechanical-check flags every conforming `path:line` citation as 
 
 Identified by the security changeset reviewer during Task 254's implementation-exec phase.
 
-## Task: Reviewer agents write experiment scaffolding into the project root
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 254 implementation-exec
-
-During Task 254's implementation-exec review MAP, the `cwf-security-reviewer-changeset` agent verified a `File::Glob` whitespace-splitting hypothesis by creating scaffolding **in the project root**: `t.pl`, `t2.pl`, `gt/my dir/`, and `g test/dir/`.
-
-The verification itself was good work — it turned an assumption into a measurement and produced the round's second-strongest finding. The problem is only where the scaffolding landed.
-
-**Why it matters**
-
-- `cwf-checkpoint-commit` runs `git commit` with **no pathspec**, so it commits the whole index. Anything a reviewer leaves in the root that a later `git add -A` sweeps up is committed silently.
-- Untracked files in the root are exactly what the "stage untracked files so new ones are not missed" guidance is designed to catch — so the two behaviours combine badly.
-- The reviewer agents that hold `Bash` (`cwf-security-reviewer-changeset`, and the plan-review lenses) have no stated scratch discipline in their definitions, while every CWF helper does: the per-task scratch dir is injected into context each turn and is where one-off scripts belong.
-
-**Fix**
-
-State the scratch rule in the shared agent rules (`.cwf/docs/skills/cwf-agent-shared-rules.md`) so it binds every Bash-holding reviewer at once, rather than in each agent definition. Any file a reviewer creates goes under the per-task scratch dir; nothing is written inside the worktree.
-
-Worth checking whether the same class applies to any other Bash-holding agent that reasons by experiment.
-
-Identified during Task 254's implementation-exec phase (observed in `git status`, not reported by any reviewer).
-
 ## Task: Review-record shape is inferred from a heading, so a plan-phase file can evade Report: corroboration
 
 ### Task-Type: bugfix
@@ -6412,56 +6351,6 @@ embeddings: 8 units across 7 files, mean cosine 0.812, only two of them tests.
 Evidence:
 `implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
 
-## Task: status_percent and status_to_percent disagree on case handling; one silently reports 0%
-
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 258 (recorded 2026-08-29; cluster surfaced the pair, divergence found by reading the source)
-
-Two modules implement the same status-string-to-percentage lookup, and they do
-**not** agree:
-
-- `CWF::TaskState::status_percent:191` — exact-match, then a case-insensitive
-  scan over every key of the status map (`lc($key) eq lc($status)`), then `0`.
-- `CWF::WorkflowFiles::status_to_percent:121` — exact-match, then a single lookup
-  of the **lowercased status as a literal key** (`exists $_status_map_cache->{$lower}`),
-  then `0`.
-
-The second is not a case-insensitive match; it only succeeds when the map itself
-happens to contain a lowercase key. The configured `workflow.status-values` in
-`cwf-project.json` are capitalised (`Finished`, `In Progress`, …), so for any
-input whose case does not already match:
-
-- `status_percent('finished')` → the configured percentage.
-- `status_to_percent('finished')` → **0**, indistinguishable from an unknown
-  status.
-
-Both then fall through to a bare `return 0`, so neither can tell a caller "0%" from
-"I did not recognise that". Any status aggregation reading through
-`WorkflowFiles` silently under-reports a case-variant status as no progress.
-
-The two also duplicate the config-load-and-cache preamble, in different shapes:
-`TaskState` factors it into `_ensure_status_map`, `WorkflowFiles` inlines it with
-its own `%DEFAULT_STATUS_MAP` fallback — so the two can additionally disagree on
-what the map *is* when config is absent.
-
-**Scope**: one canonical lookup with one documented case policy, one default map,
-and a return that distinguishes unknown from zero (undef, or a two-value return).
-Check the call sites before changing the sentinel — some may rely on `0`
-arithmetic.
-
-**Related**: "workflow-manager status aggregate percentage weighting" and
-"Clarify `_score_progress`: rename misleading `$percentage` param" both sit
-downstream of this lookup; neither names the divergence.
-
-**How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
-embeddings surfaced `status_percent` / `status_to_percent` / `status_is_valid` /
-`_ensure_status_map` as a 4-unit cross-module cluster (mean cosine 0.726). The
-behavioural divergence was found by reading the two subs afterwards — the
-clustering said "these are the same function", and the source said they are not
-quite. Evidence:
-`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
-
 ## Task: The three cwf-version-* helpers duplicate their task-num parsing and state the subtask no-op rule four times
 
 ### Task-Type: chore
@@ -7142,18 +7031,6 @@ convention resolution through a single named point shared by `template-copier-v2
 splice and `plan-mechanical-check`'s comparison. When this task lands, 260's override
 falls out of changing that one resolution point — provided 260 does not hardcode the path
 in both consumers, which is a constraint recorded in its design.
-
-## Task: Audit atomic_write_text callers for the bytes-vs-text contract
-
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 260
-
-`CWF::ArtefactHelpers::atomic_write_text` declares `binmode :raw` (ArtefactHelpers.pm:71), so its contract is BYTES and the caller owns the encoding. Task 260 hit this live: `plan-mechanical-check` passed a finding string containing an em-dash and Perl emitted `Wide character in print at ArtefactHelpers.pm line 73`, writing a mangled byte stream. Fixed at that one callsite by encoding with `Encode::encode("UTF-8", ...)` before the call.
-
-Eight other callers pass text to the same sub and were not audited: alignment-resolve, cwf-claude-settings-merge, cwf-apply-artefacts, subagentstop-changeset-review-capture, CWF::Backlog, security-review-changeset, best-practice-resolve, backlog-manager. Several interpolate repo-derived paths, task descriptions or model-generated report text, any of which can be non-ASCII, so the same defect is latent in each.
-
-Two candidate resolutions, and the choice is the point of the task: (a) audit and encode at each callsite, keeping the byte contract explicit; or (b) move the encoding into `atomic_write_text` and change its contract to text, which is one edit but silently double-encodes any caller already passing bytes. Decide deliberately rather than per-callsite.
 
 ## Task: Widen the shared-rules pointer fix to the remaining eight agent definitions
 
@@ -11642,36 +11519,6 @@ Found in Task 289.1: moving the task 1s under `1-chore-rollup/` made `1.2`'s `f-
 Task 288 made the Status check recurse into subtasks through `walk_task_tree`; the off-set scan (`CWF::Validate::Workflow::off_set_files`, and the phase baseline that consumes it) was left top-level. Extend it to every task level, keyed by task path, so `phase-baseline.json` can name a subtask's off-set file.
 
 The same top-level-only limit applies to the "unusable type header" count (`CWF::Validate::Workflow::malformed_type_headers`): a subtask whose `**Task**:` header names another number is set aside silently by `CWF::TaskLayout::_recorded_type`, with no reported line. Found at Task 289.1 requirements review. Fix both in the same walk.
-
-## Task: cwf-checkpoint-commit hardcodes a stale model attribution and does not wrap the why-text
-
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 289.1 f- misalignment review
-
-`cwf-checkpoint-commit:132` builds every checkpoint message with a fixed
-`Co-developed-by: Claude Opus 4.6 <noreply@anthropic.com>` trailer, whatever model is in
-use and in a different shape from `docs/conventions/commit-messages.md`'s
-`<AI-Model-Name> <model-id>`. It also inserts the `<why-message>` argument verbatim, so a
-long argument lands as one unwrapped body line (Task 289.1's `3bcdf497`, ~110 columns),
-against the convention's 72-column wrap.
-
-The helper cannot know which model called it, so any hardcoded value goes stale: 43
-commits since 2026-04-19 carry the Opus 4.6 trailer regardless of the model that did the
-work.
-
-**Policy: Linux-kernel-style AI attribution** (`docs/conventions/commit-messages.md`
-§ "AI Attribution"). An AI contributor is credited with
-`Co-developed-by: <AI-Model-Name> <model-id>` (e.g.
-`Co-developed-by: Claude Opus 5.5 claude-opus-5-5`). `Signed-off-by:` is a human's legal
-certification: it follows the AI trailer and is never written by an AI. Other trailer
-styles such as `Co-Authored-By:` are not the project's attribution and should not be
-used. The fix must emit this form and nothing else.
-
-**Owner decision (Task 289.1):** make the attribution a required flag,
-`--co-developed-by='<AI-Model-Name> <model-id>'`, and refuse to commit without it, so it
-cannot go stale silently; update `.cwf/docs/skills/checkpoint-commit.md` to pass it.
-Wrap the why-text at 72 columns in the same change.
 
 ## Task: security-review-changeset leaves intent-to-add entries staged when its restore hits index.lock
 

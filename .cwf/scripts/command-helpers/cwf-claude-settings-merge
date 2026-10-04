@@ -988,7 +988,10 @@ my $deny_paths  = reconcile_sandbox($settings, $sandbox_on, $fail_if_unavailable
 sandbox_dep_guard() if $sandbox_on;
 warn_on_worktree_allowlist();
 
-my $encoder = JSON::PP->new->pretty->indent_length(2)->canonical;
+# latin1, the inverse of read_settings' non-utf8 decode: the file's own octets
+# arrive as characters <= 0xFF and go back out as those octets, while a \u
+# escape above U+00FF stays an escape. Either way $blob is bytes.
+my $encoder = JSON::PP->new->latin1->pretty->indent_length(2)->canonical;
 my $blob    = $encoder->encode($settings);
 
 my $sandbox_note = $sandbox_on

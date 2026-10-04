@@ -86,6 +86,21 @@ subtest 'status_percent() - status value mapping' => sub {
     is(status_percent('Backlog'), 0, 'Backlog = 0%');
 };
 
+# Task 294 D5: undef means unrecognised, 0 means recognised at 0%.
+subtest 'TC-S1..S4: status_percent tells unknown from 0%' => sub {
+    my @warned;
+    local $SIG{__WARN__} = sub { push @warned, @_ };
+    is(status_percent($_), undef, (defined $_ ? "'$_'" : 'undef') . ' is unrecognised')
+        for undef, '', 'Gibberish';
+    is_deeply(\@warned, [], 'with no warning');
+    is(status_percent('finished'), 100, 'case-insensitive: finished');
+    is(status_percent('in progress'), 25, 'case-insensitive: in progress');
+    is(status_percent('Backlog'), 0, 'Backlog is a defined 0');
+    is(state_done(create_test_task('bugfix', 'Finished', 'Finished', 'Gibberish')),
+       state_done(create_test_task('bugfix', 'Finished', 'Finished', 'Backlog')),
+       'an unrecognised status scores 0 among recognised ones: progress does not rise');
+};
+
 # Test status_get from file
 subtest 'status_get() - extract status from file' => sub {
     plan tests => 2;
@@ -318,52 +333,18 @@ subtest 'D3 row 3: files present but nothing parseable is unknown' => sub {
        'state_achievable = undef, not the 10 its old @statuses guard fell through to');
 };
 
-# TC-17 — THE FOURTH ZERO-RETURN, `return undef unless @percentages`.
-#
-# CORRECTED at testing-exec: this is much harder to reach than d- assumed, and
-# the plan's stated trigger does not reach it at all. d- said it fires when "a
-# status parsed but is outside workflow.status-values". It does not:
-# status_percent (`:261-281`) ends `return 0` for an unrecognised status and
-# NEVER returns undef, so `grep { defined }` drops nothing and @percentages is
-# empty exactly when @statuses is — which the row-2/row-3 branch above has
-# already handled.
-#
-# The branch is therefore reachable only through a project whose
-# cwf-project.json maps a status to JSON `null`, since that null flows through
-# the map lookup unchanged. That is a config shape no test can produce without
-# writing to the real repo config (load_config uses find_git_root), so the
-# guard is exercised through the shim pattern instead — the same one
-# t/phase-set-consumers.t uses for branches unreachable in the live tree.
-#
-# It is kept rather than deleted because it is correct defence: it costs one
-# line, and it is what stops a future status-map change from turning "no
-# measurable status" into a confident 0.
-subtest 'D3: the fourth zero-return answers undef, not 0' => sub {
+# TC-17 — no status recognised answers undef (unknown), not a confident 0.
+# Reachable for real since Task 294: status_percent returns undef for an
+# unrecognised status.
+subtest 'D3: no recognised status answers undef, not 0' => sub {
     plan tests => 2;
 
-    my $tmpdir = tempdir(CLEANUP => 1);
-    my $task_dir = "$tmpdir/1-feature-unmapped";
-    make_path($task_dir);
-    for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
-        open my $fh, '>:encoding(UTF-8)', "$task_dir/$name" or die $!;
-        print $fh "# $name\n\n## Status\n\n**Status**: In Progress\n";
-        close $fh;
-    }
-
-    # Non-vacuity: without the shim this directory is an ordinary measurable
-    # task, so a pass below cannot come from having built a row-2 or row-3
-    # fixture by accident.
-    isnt(state_done($task_dir), undef,
-         'unshimmed, this directory measures fine — the shim is what moves it');
-
-    my $got;
-    {
-        no warnings 'redefine';
-        local *CWF::TaskState::status_percent = sub { return undef };
-        $got = state_done($task_dir);
-    }
-    is($got, undef,
-       'every status unmappable => undef, folding into row 3 rather than 0');
+    # Non-vacuity: the same shape with a real status measures, so the undef
+    # below comes from the status, not from a row-2 or row-3 fixture.
+    isnt(state_done(create_test_task('bugfix', 'In Progress', 'In Progress')), undef,
+         'a recognised status measures');
+    is(state_done(create_test_task('bugfix', 'Gibberish', 'Gibberish')), undef,
+       'every status unrecognised => undef, folding into row 3 rather than 0');
 };
 
 # ROW 1, reached the OTHER way — and this is the end-to-end case the whole task

@@ -33,6 +33,9 @@ our @EXPORT_OK = qw(
 );
 
 # read_json_file($path) -> decoded JSON ref, or dies on error.
+# Not ->utf8, deliberately: non-ASCII arrives as one Latin-1 character per
+# octet, which its callers write back unchanged. It is not the reader for
+# atomic_write_json output, which is UTF-8 and read with ->utf8.
 sub read_json_file {
     my ($path) = @_;
     open(my $fh, '<:raw', $path)
@@ -49,7 +52,7 @@ sub read_json_file {
 # Writes pretty-printed canonical JSON via same-directory temp + rename.
 sub atomic_write_json {
     my ($path, $data, %opts) = @_;
-    my $encoder = JSON::PP->new->pretty->indent_length(2)->canonical;
+    my $encoder = JSON::PP->new->utf8->pretty->indent_length(2)->canonical;
     my $blob    = $encoder->encode($data);
     return atomic_write_text($path, $blob, %opts);
 }
@@ -137,6 +140,12 @@ sub _resolve_mode {
 # atomic_write_text($path, $blob, %opts) -> dies on error.
 # Writes via same-directory temp + rename.
 #
+# $blob is OCTETS: the caller encodes (Encode::encode('UTF-8', ...)). It is
+# printed :raw, so a decoded string with a code point above 0xFF would be
+# written as Perl's internal bytes with only a "Wide character" warning; that
+# is refused here instead. Characters in 0x80-0xFF cannot be told apart from
+# octets, so encoding those stays the caller's job.
+#
 # %opts: mode is REQUIRED — either a numeric mode (07777 at most, and none of
 # setuid/setgid/sticky) or the string 'preserve', which takes the destination's
 # own mode and uses 0600 when the destination is absent. There is no default:
@@ -147,6 +156,8 @@ sub _resolve_mode {
 # mkdir, temp write, temp close, rename — keep plain `die`.
 sub atomic_write_text {
     my ($path, $blob, %opts) = @_;
+    utf8::downgrade(my $octets = $blob, 1)
+        or croak "atomic_write_text: content for $path is not bytes; encode it first";
     # `exists`, not truth: mode => 0 is a legal request.
     croak "atomic_write_text: 'mode' is required (a numeric mode, or 'preserve')"
         unless exists $opts{mode};

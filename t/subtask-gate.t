@@ -640,7 +640,7 @@ subtest 'TC-25: a trailing newline cannot disable the gate' => sub {
     # later on the glob. (CWF::Options::parse strips the newline before the gate
     # CLI ever sees it, so the CLI was never exposed.)
     my $ccc = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
-    my ($rc, $out, $err) = run_cmd($ccc, '225', "f\n", 'probe');
+    my ($rc, $out, $err) = run_cmd($ccc, '225', "f\n", 'probe', '--co-developed-by=Test Model test-model');
     is($rc, 1, 'cwf-checkpoint-commit exits 1');
     like($err, qr/invalid phase letter/, 'rejecting the letter, not falling through to the glob');
 };
