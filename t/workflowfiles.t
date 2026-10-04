@@ -13,7 +13,7 @@ use lib "$FindBin::Bin/lib";
 
 use CWFTest::Fixtures qw(create_task_dir);
 
-BEGIN { use_ok('CWF::WorkflowFiles', qw(list get_template_version status_to_percent load_config workflow_file_mappings)) }
+BEGIN { use_ok('CWF::WorkflowFiles', qw(list get_template_version load_config workflow_file_mappings)) }
 
 #==============================================================================
 # workflow_file_mappings()
@@ -36,25 +36,6 @@ subtest 'workflow_file_mappings() - each entry has old and new keys' => sub {
         $all_have_keys = 0 unless exists $m->{old} && exists $m->{new};
     }
     ok($all_have_keys, 'every mapping has old and new keys');
-};
-
-#==============================================================================
-# status_to_percent()
-#==============================================================================
-
-subtest 'status_to_percent() - known statuses' => sub {
-    plan tests => 4;
-
-    is(status_to_percent('Finished'),    100, 'Finished = 100');
-    is(status_to_percent('Testing'),      75, 'Testing = 75');
-    is(status_to_percent('In Progress'),  25, 'In Progress = 25');
-    is(status_to_percent('Backlog'),       0, 'Backlog = 0');
-};
-
-subtest 'status_to_percent() - unknown status returns 0' => sub {
-    plan tests => 1;
-
-    is(status_to_percent('GibberishStatus'), 0, 'unknown status = 0');
 };
 
 #==============================================================================

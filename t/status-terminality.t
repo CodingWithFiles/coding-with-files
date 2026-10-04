@@ -49,6 +49,25 @@ for my $tpl (@templates) {
 }
 
 #==============================================================================
+# Task 294 FR6 - no placeholder ships a verdict
+#==============================================================================
+
+# A placeholder that reads PASS is copied forward as a result nobody ran.
+my %VERDICT = map { $_ => 1 } qw(pass fail ✓ ✔ ✅ [x]);
+for my $tpl (@templates) {
+    (my $name = $tpl) =~ s{.*/}{};
+    open my $fh, '<:encoding(UTF-8)', $tpl or die "cannot read $tpl: $!";
+    my @hits;
+    while (my $line = <$fh>) {
+        my @values = $line =~ /\A\s*\|/ ? split(/\|/, $line)
+                   : $line =~ /\*\*(?:Result|Verdict|Outcome)\*\*:\s*(.*)/ ? ($1) : ();
+        push @hits, "$.: $line" for grep { $VERDICT{lc s/\A\s+|\s+\z//gr} } @values;
+    }
+    close $fh;
+    is_deeply(\@hits, [], "$name: no placeholder verdict") or diag @hits;
+}
+
+#==============================================================================
 # FR3/D6 - stop-stale-status-detector flag predicate
 #==============================================================================
 

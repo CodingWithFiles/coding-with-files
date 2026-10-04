@@ -1182,7 +1182,8 @@ sub run_checkpoint {
     if ($pid == 0) {
         open(STDOUT, '>', $out_f) or POSIX::_exit(127);
         open(STDERR, '>', $err_f) or POSIX::_exit(127);
-        exec($HELPER, $task_path, $letter, 'because') or POSIX::_exit(127);
+        exec($HELPER, $task_path, $letter, 'because', '--co-developed-by=Test Model test-model')
+            or POSIX::_exit(127);
     }
     waitpid($pid, 0);
     my $rc = $? >> 8;

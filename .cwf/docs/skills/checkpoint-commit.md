@@ -10,11 +10,20 @@ that the commit will silently exclude. Stage any non-wf files changed in this
 phase, then run:
 
 ```bash
-.cwf/scripts/command-helpers/cwf-checkpoint-commit {task-num} {phase-letter} '{why-message}'
+.cwf/scripts/command-helpers/cwf-checkpoint-commit {task-num} {phase-letter} '{why-message}' --co-developed-by='<AI-Model-Name> <model-id>'
 ```
 
 The message is free text: single quotes, per "Single-quote free text" under
 [Prompt-free, portable command idioms](../conventions/shell-hygiene.md#prompt-free-portable-command-idioms).
+The script wraps it at 72 characters, keeping your line breaks.
+
+### Attribution
+
+`--co-developed-by` is required, and names *you*: your model name and
+exact model id as your system prompt states them.
+If you do not know them, ask the owner — never guess or copy one from an earlier commit.
+Every commit you write by hand ends with the same `Co-developed-by: <AI-Model-Name>
+<model-id>` trailer as its sole final paragraph.
 
 The script handles: status update → stage wf file → formatted commit → `cwf-manage validate`.
 
@@ -23,7 +32,8 @@ If `validate` reports a **permission** violation, fix it on sight by running `cw
 Example:
 ```bash
 git add .cwf/scripts/command-helpers/new-script   # stage non-wf files first
-.cwf/scripts/command-helpers/cwf-checkpoint-commit 102 f 'Implement the checkpoint commit helper script'
+.cwf/scripts/command-helpers/cwf-checkpoint-commit 102 f 'Implement the checkpoint commit helper script' \
+  --co-developed-by='<AI-Model-Name> <model-id>'
 ```
 
 ## The closure gate
@@ -166,7 +176,7 @@ If the script is unavailable or you need finer control:
 
    <Brief explanation of why — what problem does this solve>
 
-   Co-developed-by: Claude Opus 4.6 <noreply@anthropic.com>"
+   Co-developed-by: <AI-Model-Name> <model-id>"
    ```
 
 4. **Validate** (post-commit guard):

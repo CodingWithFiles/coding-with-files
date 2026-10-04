@@ -26,7 +26,7 @@ Execute the tests defined in e-testing-plan.md and verify implementation from d-
 
 | Test ID | Test Case | Expected | Actual | Status | Notes |
 |---------|-----------|----------|--------|--------|-------|
-| FT1     | ...       | ...      | ...    | PASS   | ...   |
+| FT1     | ...       | ...      | ...    | ...    | ...   |
 
 ### Non-Functional Tests
 [Performance, security, usability, reliability test results]

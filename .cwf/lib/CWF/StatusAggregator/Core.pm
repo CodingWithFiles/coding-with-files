@@ -62,13 +62,12 @@ sub aggregate {
         my $status = status_get($file->{path});
         my $pct = status_percent($status);
 
-        # Warn on unknown status
-        if ($pct == 0 && $status ne "Unknown" && $status !~ /^(Backlog|To-Do)$/i) {
+        if (!defined $pct && $status ne "Unknown" && !CWF::TaskState::status_is_terminal($status)) {
             my $filename = "$task_dir/" . $file->{name};
             print STDERR "Warning: Unknown status \"$status\" in $filename\n";
         }
 
-        push @percentages, $pct;
+        push @percentages, $pct // 0;
     }
 
     return 0 unless @percentages;
@@ -108,7 +107,7 @@ sub get_workflow_status {
 
     for my $file (@$workflow_files) {
         my $status = status_get($file->{path});
-        my $percent = status_percent($status);
+        my $percent = status_percent($status) // 0;
 
         push @workflow_status, {
             name => $file->{name},

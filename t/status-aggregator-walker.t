@@ -315,6 +315,30 @@ subtest 'TC-15 (S5): the Unknown-status warning names task and phase file' => su
     }
 };
 
+# Task 294 TC-S6: the warning means "unrecognised", not "scores 0": a project
+# status configured at 0% is recognised and draws none.
+subtest 'TC-S6: a configured 0% status draws no Unknown-status warning' => sub {
+    for my $v (@FIXED) {
+        my ($repo, $base) = repo_or_skip();
+        my $cfg = "$base/cwf-project.json";
+        my $doc = -f $cfg ? JSON::PP::decode_json(read_file($cfg)) : {};
+        # No Cancelled key: a terminal status the map omits is still no warning.
+        $doc->{workflow}{'status-values'} = { Backlog => 0, 'To-Do' => 0, 'In Progress' => 25,
+            Blocked => 15, Testing => 75, Finished => 100, Skipped => 100, Deferred => 0 };
+        write_file($cfg, JSON::PP::encode_json($doc));
+        my $d = mk_task($v, $base, '7-chore-w', 'In Progress');
+        my @files = CWFTest::StatusTree::phase_files($v, 'chore');
+        write_file("$d/$files[0]", "# x\n\n## Status\n**Status**: Deferred\n");
+        write_file("$d/$files[1]", "# x\n\n## Status\n**Status**: Weird\n");
+        write_file("$d/$files[2]", "# x\n\n## Status\n**Status**: Cancelled\n");
+        my ($x, undef, $err) = agg($repo, $v);
+        is($x, 0, "$v: exit 0");
+        unlike($err, qr/Unknown status "Deferred"/, "$v: no warning for a configured 0%");
+        unlike($err, qr/Unknown status "Cancelled"/, "$v: nor for a terminal status");
+        like($err, qr/Unknown status "Weird"/, "$v: still warns for an unrecognised one");
+    }
+};
+
 subtest 'an unrecognised exception exits 255, never a leftover errno' => sub {
     my ($repo, $base) = repo_or_skip();
     my $lib = CWFTest::Fixtures::repo_root() . '/.cwf/lib';

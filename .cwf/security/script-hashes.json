@@ -81,7 +81,7 @@
     "agent-shared-rules" : {
       "path" : ".cwf/docs/skills/cwf-agent-shared-rules.md",
       "permissions" : "0400",
-      "sha256" : "01ceda76d7bb44792a09de331b23224a7e61f3be46d4c95ec19aab167f2745af"
+      "sha256" : "5de55255cf442de5c9d59047ea2170cebfccaa37b8067eb23c078bc5c4323217"
     },
     "skill-doc-security-review" : {
       "path" : ".cwf/docs/skills/security-review.md",
@@ -91,12 +91,12 @@
     "skill-doc-checkpoint-commit" : {
       "path" : ".cwf/docs/skills/checkpoint-commit.md",
       "permissions" : "0400",
-      "sha256" : "773950164d022e87a0797e36b42e8e1f0b96f9b7eb001029b06594135a60aceb"
+      "sha256" : "284b06ef7b835c25756e80a881ee4a91e9546852a2a5264c533c6fdb5d6c41f1"
     },
     "skill-doc-retrospective-extras" : {
       "path" : ".cwf/docs/skills/retrospective-extras.md",
       "permissions" : "0400",
-      "sha256" : "9585d639105937a02ade06645ec53191200ab63f0b071d5e3b4c5cc72ee2e6de"
+      "sha256" : "78ae933184171d5818c9a0f975901946b3125cae39220fe534cdd95be81815c1"
     },
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
@@ -211,7 +211,7 @@
     "CWF::ArtefactHelpers" : {
       "path" : ".cwf/lib/CWF/ArtefactHelpers.pm",
       "permissions" : "0400",
-      "sha256" : "f00819da1a6693eb24a2a44f59f0718ff50f5430aa06766b0f0339fe7b9f8ac2"
+      "sha256" : "c4a281d2043d77ffdacebf2a106dbe06a484e6e4a67d454d1e497f4658d2b40f"
     },
     "CWF::Backlog" : {
       "path" : ".cwf/lib/CWF/Backlog.pm",
@@ -271,7 +271,7 @@
     },
     "CWF::StatusAggregator::Core" : {
       "path" : ".cwf/lib/CWF/StatusAggregator/Core.pm",
-      "sha256" : "af57909a2b630fcb65d6ad898da768a28bc57ddccbfb1144873ec3ed4498c753"
+      "sha256" : "4e766866841624c833f00ab6346ceb31f73140cb0ef9f0f63ad571c9bb153818"
     },
     "CWF::SubtaskGate" : {
       "path" : ".cwf/lib/CWF/SubtaskGate.pm",
@@ -291,7 +291,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "c7144853787787834e75093ab086e18ea36c71403743aad6ae68db2188b1af67"
+      "sha256" : "da574b386a633c445b499339be35f11b90e51ceb3744484d1d32922182b51c3b"
     },
     "CWF::ToolCheck" : {
       "path" : ".cwf/lib/CWF/ToolCheck.pm",
@@ -359,7 +359,7 @@
     },
     "CWF::WorkflowFiles" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles.pm",
-      "sha256" : "edc43dc2646b4a64646f796a619db74bab7b1855f2b96def8114486db25777cf"
+      "sha256" : "0caeacb541ae5b421555ced724309b59b7a519b29b695c0c169736bcfc71e7a2"
     },
     "CWF::WorkflowFiles::V20" : {
       "path" : ".cwf/lib/CWF/WorkflowFiles/V20.pm",
@@ -384,7 +384,7 @@
     "best-practice-resolve" : {
       "path" : ".cwf/scripts/command-helpers/best-practice-resolve",
       "permissions" : "0500",
-      "sha256" : "201e0d92580ad749fb5dc2b0feeba5f647b495315e7d3c894a6f0341c7e8cc70"
+      "sha256" : "4ca5916fb50727b8dc03fe2dc4362b1066aceaf8c7faacc0a7cfa5dfa05f48ca"
     },
     "cwf-markdown-reader" : {
       "path" : ".cwf/scripts/command-helpers/cwf-markdown-reader",
@@ -464,7 +464,7 @@
     "cwf-checkpoint-commit" : {
       "path" : ".cwf/scripts/command-helpers/cwf-checkpoint-commit",
       "permissions" : "0700",
-      "sha256" : "fe07403878f4019d0caa05b2fb607e2b86084035b200d22fd63085fd4d7f58d9"
+      "sha256" : "8079d2f580482992d8766f6fd5d1c01e88fdf9df398f9f5dd666ebb83db1ddfc"
     },
     "cwf-mark-off-record-evidence" : {
       "path" : ".cwf/scripts/command-helpers/cwf-mark-off-record-evidence",
@@ -499,7 +499,7 @@
     "cwf-claude-settings-merge" : {
       "path" : ".cwf/scripts/command-helpers/cwf-claude-settings-merge",
       "permissions" : "0500",
-      "sha256" : "37aaac292f239aec9a876eb21e6207b566dcefcedd19d35d35a0c5f3a6429bcc"
+      "sha256" : "043bfcb66f0ff82fab6b5c499dbb2fc429f4897e84087b592fb46cf09f737ded"
     },
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
@@ -549,12 +549,12 @@
     "status-aggregator-v2.0" : {
       "path" : ".cwf/scripts/command-helpers/status-aggregator-v2.0",
       "permissions" : "0500",
-      "sha256" : "5a2964bba51ff6e5c0f5c98536cbb8b90c90df1c18447a96f1c4790ffe5585e5"
+      "sha256" : "923d847f0c6b56b478481c605dfa3faec68b2858049e897fa75d2bc1e9a81281"
     },
     "status-aggregator-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/status-aggregator-v2.1",
       "permissions" : "0700",
-      "sha256" : "cf3ec294404aeb06211cfc7467ec1a46908e3809dce6e4c914ac88f95e6ee440"
+      "sha256" : "bb3d6655047205010b325ef4c97f74116357e88408210b427be2110e0b87ded4"
     },
     "pretooluse-bash-tool-check" : {
       "path" : ".cwf/scripts/hooks/pretooluse-bash-tool-check",

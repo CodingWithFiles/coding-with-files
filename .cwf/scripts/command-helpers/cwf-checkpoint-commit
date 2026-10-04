@@ -5,6 +5,8 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Basename;
+use Encode ();
+use Getopt::Long ();
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(status_set status_get status_is_terminal
                       anchor_get anchor_set review_complete
@@ -16,9 +18,32 @@ use CWF::Common qw(find_git_root resolve_head_sha);
 use CWF::TaskStack qw(end_guard);
 
 my $PROG = 'cwf-checkpoint-commit';
+my $ATTR_FORM = "--co-developed-by='<AI-Model-Name> <model-id>'";
+my $WRAP = 72;
 
-unless (@ARGV == 3) {
-    warn "Usage: $PROG <task-id> <phase-letter> <why-message>\n";
+# -CA decodes @ARGV only under a UTF-8 locale. Decode here otherwise, so the
+# wrap counts characters and the encode before `git commit` never doubles.
+utf8::decode($_) for grep { !utf8::is_utf8($_) } @ARGV;
+
+# prefix_pattern=--: a why-text starting with a single `-` (a Markdown bullet)
+# stays positional, while a misspelt `--` option is still refused by name.
+# permute explicitly: POSIXLY_CORRECT would otherwise switch it off.
+Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev', 'permute', 'prefix_pattern=--');
+my $attr;
+unless (Getopt::Long::GetOptions('co-developed-by=s' => \$attr) && @ARGV == 3) {
+    warn "Usage: $PROG <task-id> <phase-letter> <why-message> $ATTR_FORM\n";
+    exit 1;
+}
+
+# Validated before every gate and side effect: the value lands verbatim in the
+# commit's trailer, so an allowlist (\A…\z, /aa) keeps out newlines, a forged
+# second trailer and shell metacharacters by construction. The id admits `[`,
+# `]` and `@` for real id shapes (`…[1m]`, `name@date`); git gets it list-form,
+# so they are inert. Not echoed back, as it may carry control bytes.
+unless (defined $attr && length $attr <= 100
+        && $attr =~ /\A[A-Za-z0-9._()-]+(?: [A-Za-z0-9._()-]+)* [A-Za-z0-9][A-Za-z0-9._:@\[\]-]*\z/aa) {
+    warn "$PROG: --co-developed-by is required, as $ATTR_FORM: your own model name and "
+       . "model id, single spaces, at most 100 characters\n";
     exit 1;
 }
 
@@ -134,9 +159,12 @@ for my $reviews (qw(plan-reviews changeset-reviews)) {
 # hand-written derivations of the same thing.
 my $stem = phase_stem_of(basename($wf_file));
 my $phase_name = defined $stem ? ($stem =~ s/-/ /gr) : $letter;
-my $msg = "Task $task->{num}: Complete $phase_name phase\n\n$why\n\nCo-developed-by: Claude Opus 4.6 <noreply\@anthropic.com>";
+my $msg = "Task $task->{num}: Complete $phase_name phase\n\n" . wrap_why($why)
+        . "\n\nCo-developed-by: $attr";
 
-system('git', 'commit', '-m', $msg) == 0
+# Encoded here: system() hands git the string's internal bytes, which for a
+# decoded (-CA) argument is not reliably UTF-8.
+system('git', 'commit', '-m', Encode::encode('UTF-8', $msg)) == 0
     or do { warn "$PROG: git commit failed\n"; exit 1 };
 
 record_review_anchor($task, $letter, $stem, $wf_file);
@@ -289,6 +317,29 @@ sub record_review_anchor {
         };
     my $sha7 = substr $sha, 0, 7;
     warn "$PROG: recorded review anchor $sha7 in $next ($root_cause)\n";
+}
+
+# The why-text hard-wrapped at $WRAP characters, each line on its own: the
+# author's line breaks, paragraphs and lists are kept, never reflowed. A break
+# lies only after a line's first non-space character, so an indent is never a
+# break point and every piece advances; a word wider than $WRAP stands alone.
+# Trailing blank lines go, so exactly one blank line precedes the trailer.
+sub wrap_why {
+    my ($why) = @_;
+    my @out;
+    for my $line (split /^/, $why) {
+        $line =~ s/\s+\z//;    # the terminator too
+        my $broke;
+        while (length $line > $WRAP) {
+            my ($piece) = substr($line, 0, $WRAP + 1) =~ /\A(\s*\S(?:.*\S)?) /;
+            ($piece) = $line =~ /\A(\s*\S+)/ unless defined $piece;
+            push @out, $piece;
+            ($line = substr $line, length $piece) =~ s/\A +//;
+            $broke = 1;
+        }
+        push @out, $line unless $broke && $line eq '';
+    }
+    return join("\n", @out) =~ s/\n+\z//r;
 }
 
 # The *.md files of a task directory, through list_md_files (Task 289.4): regular

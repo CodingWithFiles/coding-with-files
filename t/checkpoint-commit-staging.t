@@ -33,6 +33,7 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(run_cmd mode_guard permissions_enforced);
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
+my $ATTR   = '--co-developed-by=Test Model test-model';
 
 sub git_in { my ($d, @a) = @_; system('git', '-C', $d, @a) == 0 or die "git @a failed" }
 
@@ -71,11 +72,7 @@ sub fixture {
 
 sub run_helper {
     my ($repo, @args) = @_;
-    my $orig = Cwd::getcwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $rc = system("'$HELPER' " . join(' ', map { "'$_'" } @args) . ' >/dev/null 2>&1');
-    chdir $orig or die $!;
-    return $rc >> 8;
+    return (run_cmd({ cwd => $repo }, $HELPER, @args, $ATTR))[0];
 }
 
 subtest 'TC-20: an Author Response written after preservation reaches the commit' => sub {
@@ -125,7 +122,7 @@ subtest 'TC-20b: a stray under the review directories is NOT swept in' => sub {
 # ($exit, $stderr) of the helper run in $repo.
 sub run_err {
     my ($repo, @args) = @_;
-    my ($rc, undef, $err) = run_cmd({ cwd => $repo }, $HELPER, @args);
+    my ($rc, undef, $err) = run_cmd({ cwd => $repo }, $HELPER, @args, $ATTR);
     return ($rc, $err);
 }
 

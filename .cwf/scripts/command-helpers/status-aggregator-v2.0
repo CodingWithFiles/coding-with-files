@@ -108,7 +108,9 @@ sub calculate_progress {
             my $status = CWF::TaskState::status_get($file->{path});
             my $pct = CWF::TaskState::status_percent($status);
 
-            if ($pct == 0 && $status ne "Unknown" && $status !~ /^(Backlog|To-Do|Cancelled|Skipped)$/i) {
+            # A terminal status is scored by state_done whatever the map says.
+            if (!defined $pct && $status ne "Unknown"
+                && !CWF::TaskState::status_is_terminal($status)) {
                 # The task by number and the phase file's name, never the
                 # directory: its slug is filesystem-supplied.
                 my $shown = clamp_status_value($status) // '(withheld)';
@@ -194,7 +196,7 @@ sub get_workflow_status {
 
     for my $file (@$files) {
         my $status = CWF::TaskState::status_get($file->{path});
-        my $percent = CWF::TaskState::status_percent($status);
+        my $percent = CWF::TaskState::status_percent($status) // 0;
 
         push @workflow_files, {
             name => $file->{name},

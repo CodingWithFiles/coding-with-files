@@ -55,6 +55,7 @@ use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint);
 use CWF::TaskPath qw(resolve_arg validate);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use JSON::PP ();
+use Encode ();
 
 check_perl5opt();
 
@@ -155,7 +156,7 @@ if (defined $task_full_path) {
 my @matched = grep { entry_matches($_, \%T) } @entries;
 
 my $out = scratch_out_path();
-eval { atomic_write_text($out, render(\@matched), mode => 0600); 1 } or do {
+eval { atomic_write_text($out, Encode::encode('UTF-8', render(\@matched)), mode => 0600); 1 } or do {
     warn "$PROG: cannot write $out: $@";
     exit 1;
 };

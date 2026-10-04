@@ -90,8 +90,11 @@ by a green commit (the Step-6 sweep runs *before* this and cannot backstop it; t
 
 <Why — what this task accomplished>
 
-Co-developed-by: Claude Sonnet 4.6 <noreply@anthropic.com>"
+Co-developed-by: <AI-Model-Name> <model-id>"
 ```
+
+The trailer names you; see [Attribution](checkpoint-commit.md#attribution) for where the
+values come from.
 
 `cwf-set-status` takes `{task-dir}` from the resolved hierarchy; if a helper ever
 executes this line instead of the operator pasting it, interpolate the slug via
@@ -164,7 +167,7 @@ git commit -m "Task {N}: {brief title}     # New squashed commit
 
 {Why this change was needed}
 
-Co-developed-by: Claude Opus 4.6 <noreply@anthropic.com>"
+Co-developed-by: <AI-Model-Name> <model-id>"
 ```
 
 ### 10.3 Verify

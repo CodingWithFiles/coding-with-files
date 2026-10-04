@@ -58,7 +58,7 @@ my $PHASE_SET_READ_MAX = 1_048_576;
 # qualified, and the house pattern for this module is `use CWF::WorkflowFiles ()`
 # — "imports nothing, deliberately". An export with no importer is surface for
 # nobody.
-our @EXPORT_OK = qw(list get_template_version template_version status_to_percent load_config workflow_file_mappings
+our @EXPORT_OK = qw(list get_template_version template_version load_config workflow_file_mappings
                     template_phase_entries phase_entry_name phase_stem_of phase_letter_of
                     duplicate_phase_letters config_file_present is_supported_type
                     task_reference_locate recorded_phase_set);
@@ -75,25 +75,8 @@ our @WORKFLOW_MAPPINGS = (
     { old => '',                  new => 'h-retrospective.md' },  # v2.0 only
 );
 
-# Default status to percentage mapping
-our %DEFAULT_STATUS_MAP = (
-    'Backlog'     => 0,
-    'backlog'     => 0,
-    'To-Do'       => 0,
-    'to-do'       => 0,
-    'In Progress' => 25,
-    'in progress' => 25,
-    'Implemented' => 50,
-    'implemented' => 50,
-    'Testing'     => 75,
-    'testing'     => 75,
-    'Finished'    => 100,
-    'finished'    => 100,
-);
-
-# Cached config and status map
+# Cached config
 my $_config_cache;
-my $_status_map_cache;
 
 # ---------------------------------------------------------------------------
 # Template-derived phase sets
@@ -770,39 +753,6 @@ sub _task_header {
     return { type_state => 'malformed', type => undef, type_num => undef }
         unless @hits == 1 && $line =~ $TASK_HEADER_RE;
     return { type_state => 'recorded', type => $2, type_num => $1 };
-}
-
-# Convert status to percentage
-#
-# Args: $status - status string (e.g., "In Progress", "Finished")
-# Returns: percentage (0-100) or 0 if unknown
-#
-sub status_to_percent {
-    my ($status) = @_;
-
-    # Load status map if not cached
-    unless ($_status_map_cache) {
-        my $config = load_config();
-        if ($config && $config->{workflow} && $config->{workflow}{'status-values'}) {
-            $_status_map_cache = $config->{workflow}{'status-values'};
-        } else {
-            $_status_map_cache = \%DEFAULT_STATUS_MAP;
-        }
-    }
-
-    # Look up status (try exact match first, then case-insensitive)
-    if (exists $_status_map_cache->{$status}) {
-        return $_status_map_cache->{$status};
-    }
-
-    # Try lowercase
-    my $lower = lc($status);
-    if (exists $_status_map_cache->{$lower}) {
-        return $_status_map_cache->{$lower};
-    }
-
-    # Unknown status
-    return 0;
 }
 
 # The paths load_config reads, in order. Extracted so `config_file_present` can
