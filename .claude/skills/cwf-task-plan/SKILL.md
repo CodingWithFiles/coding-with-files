@@ -39,7 +39,7 @@ allowed-tools:
 **Step 8**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `a-task-plan.md`
 
 **Step 9 (Next Steps)**:
-- **Primary**: Move to requirements → `/cwf-requirements-plan <task-num>`
+- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Create subtasks if decomposition triggered → `/cwf-new-subtask`
 - **Alt**: Request clarification if planning reveals missing context
 - **Alt**: Recommend spike if risks too high

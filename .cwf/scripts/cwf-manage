@@ -34,6 +34,7 @@ use CWF::Validate::Consistency      ();
 use CWF::TaskPath                   ();   # the broken-tree trap
 use IO::Handle                      ();
 use CWF::TaskLayout                 ();   # clamp_name / clamp_task_path, for the phase-set lines
+use CWF::TaskState                  ();   # preserve_cutover_unconfigured, for the gate note
 use CWF::Validate::Security         ();
 use CWF::Validate::PerlConventions  ();
 use CWF::Validate::Templates        ();
@@ -45,6 +46,9 @@ use CWF::Validate::Hooks            ();
 # --- Helpers ------------------------------------------------------------------
 
 sub log_msg { print "[CWF] @_\n"; return; }
+
+my $RESTART_NOTICE = 'Restart Claude Code (or start a new session) to load the updated '
+                   . 'skills, agents, hooks and rules';
 
 # Set true once cmd_update enters laydown, which is also when it writes the resume
 # marker. Gates the re-run advice in die_msg so it fires only for
@@ -704,6 +708,9 @@ sub cmd_update {
             CWF_METHOD => $laydown_method,
             CWF_SOURCE => "file://$clone_dir",
             CWF_REF    => $sha,
+            # The installer's own "restart, then /cwf-init" line is wrong advice
+            # here and premature mid-update; this command prints its own at the end.
+            CWF_UPDATE => '1',
         );
         system('bash', $installer);   # cwd = $git_root (install.bash uses bare git)
     };
@@ -774,7 +781,7 @@ sub cmd_update {
             # partial-state reinstall banner.
             $update_in_progress = 0;
             die_msg("Updated to $resolved, but staging .cwf/version failed (git add exit $code). "
-                . "Run: git add -f -- .cwf/version");
+                . "Run: git add -f -- .cwf/version. $RESTART_NOTICE");
         }
     }
 
@@ -785,6 +792,9 @@ sub cmd_update {
     # carry the old subtree merges). Advisory only; rc is ignored so a
     # detection bug can never undo an otherwise-good migration.
     run_detect_merges($git_root) if $migrated_subtree;
+
+    # Last, so it is the line read: skills, agents and hooks load at session start.
+    log_msg($RESTART_NOTICE);
 
     return;
 }
@@ -1004,9 +1014,38 @@ sub _validate_tree {
             log_msg("validate: SECTION_REFS - $n citation(s) name a target that does not resolve in this repository; their headings were not checked.");
         }
         if (my @gaps = CWF::Validate::SectionRefs::unscanned_files()) {
-            log_msg(sprintf 'validate: SECTION_REFS - %d file(s) were not fully scanned (unreadable, or an unclosed fence blanking to EOF): %s',
+            log_msg(sprintf 'validate: SECTION_REFS - %d file(s) were not fully scanned (unreadable, outside the repository or not a regular file, an unclosed fence blanking to EOF, or a skill link with no scanned body): %s',
                 scalar @gaps, join(', ', @gaps));
         }
+    }
+
+    # The review-evidence preservation gate engages from CwF's OWN task number
+    # unless the project configures its own. An adopter whose tasks sit below
+    # that default runs with the gate off and nothing else says so. Reported,
+    # not a violation: the gate being off is today's behaviour, not damage.
+    #
+    # next_task_num's undef means "no tasks yet" only when there is no task root;
+    # with one, the scan failed and any number would be a guess, so no note. An
+    # unreadable root (already a Workflow violation above) gives no note either.
+    # A broken tree is passed on; any other error costs only the note, with a
+    # stderr line, as for the phase baseline: an advisory must not lose the
+    # integrity report.
+    if (my $cutover = CWF::TaskState::preserve_cutover_unconfigured()) {
+        my $next = eval {
+            CWF::TaskPath::next_task_num()
+                // (defined CWF::TaskPath::find_base_dir() ? undef : 1);
+        };
+        if (!defined $next && $@) {
+            my $err = $@;
+            CWF::TaskPath::rethrow_if_broken($err);
+            print STDERR '[CWF] validate: gate note skipped: ', _error_line($err), "\n"
+                unless CWF::TaskPath::is_unreadable($err);
+        }
+        log_msg("validate: CONFIG - the review-evidence preservation gate is OFF for tasks "
+              . "numbered below $cutover (CwF's shipped default; workflow.closure.preserve-cutover-task "
+              . "is unset or invalid). Set it to $next in your cwf-project.json "
+              . "to engage it from your next task (reported, not a violation)")
+            if defined $next && $next - 1 < $cutover;
     }
 
     # Off-set phase files: reported, never blocking (Task 265). Files shaped

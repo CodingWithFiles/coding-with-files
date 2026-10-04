@@ -57,6 +57,13 @@ sub git_fixture {
         chmod 0755, "$root/$READER_REL";
     }
 
+    # { relpath => link target }, for the adopter layout (tracked symlinks).
+    for my $rel (sort keys %{ $arg{symlinks} // {} }) {
+        my ($dir) = "$root/$rel" =~ m{^(.*)/[^/]+$};
+        make_path($dir) unless -d $dir;
+        symlink($arg{symlinks}{$rel}, "$root/$rel") or die "symlink $rel: $!";
+    }
+
     system('git', '-C', $root, 'add', '-A') == 0 or die 'git add fixture failed';
     return $root;
 }
@@ -427,6 +434,129 @@ subtest 'TC-22: files outside .cwf/ .claude/ docs/ are not scanned' => sub {
     });
     my @v = validate($root);
     is(scalar @v, 0, 'user-owned prose is out of scope') or diag explain \@v;
+};
+
+#==============================================================================
+# Task 293 FR1: an adopter's skills (tracked .cwf-skills/ + symlinks)
+#==============================================================================
+my %TARGET = ('.cwf/docs/t.md' => "# T\n\n## Real\n");
+my $BROKEN = "See `.cwf/docs/t.md` \x{a7} \"Missing\".\n";
+sub unscanned { [ sort(CWF::Validate::SectionRefs::unscanned_files()) ] }
+
+subtest 'TC-1.1: a broken citation in an adopter skill body is reported' => sub {
+    my $root = git_fixture(
+        files    => { %TARGET, '.cwf-skills/cwf-x/SKILL.md' => $BROKEN },
+        symlinks => { '.claude/skills/cwf-x' => '../../.cwf-skills/cwf-x' },
+    );
+    my @v = validate($root);
+    is(scalar @v, 1, 'one violation') or diag explain \@v;
+    is($v[0]{file}, '.cwf-skills/cwf-x/SKILL.md', 'named by its staging path');
+    is_deeply(unscanned(), [], 'the link is covered');
+};
+
+subtest 'TC-1.2: one file reachable by two tracked paths is reported once' => sub {
+    my $root = git_fixture(
+        files    => { %TARGET, '.cwf/a.md' => $BROKEN },
+        symlinks => { '.cwf/b.md' => 'a.md' },
+    );
+    my @v = validate($root);
+    is(scalar @v, 1, 'exactly one violation') or diag explain \@v;
+};
+
+subtest 'TC-1.3: a citing file resolving outside the repo is not read' => sub {
+    my $out = tempdir(CLEANUP => 1);
+    _write("$out/elsewhere.md", $BROKEN);
+    my $root = git_fixture(
+        files    => \%TARGET,
+        symlinks => { '.cwf/out.md' => "$out/elsewhere.md" },
+    );
+    my @v = validate($root);
+    is(scalar @v, 0, 'nothing reported from outside') or diag explain \@v;
+    is_deeply(unscanned(), ['.cwf/out.md'], 'listed as unscanned');
+};
+
+subtest 'TC-1.4: a dangling citing symlink is unscanned, not a die' => sub {
+    my $root = git_fixture(files => \%TARGET,
+                           symlinks => { '.cwf/gone.md' => 'nowhere.md' });
+    my @v = eval { validate($root) };
+    is($@, '', 'no die');
+    is_deeply(unscanned(), ['.cwf/gone.md'], 'listed as unscanned');
+};
+
+subtest 'TC-1.5: a citing symlink to a FIFO is unscanned, not a hang' => sub {
+    require POSIX;
+    my $root = git_fixture(files => \%TARGET,
+                           symlinks => { '.cwf/pipe.md' => 'fifo' });
+    POSIX::mkfifo("$root/.cwf/fifo", 0600) or die "mkfifo: $!";
+    my @v;
+    my $ok = eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm 10;
+        @v = validate($root);
+        alarm 0;
+        1;
+    };
+    ok($ok, 'returns without blocking') or diag $@;
+    is_deeply(unscanned(), ['.cwf/pipe.md'], 'listed as unscanned');
+};
+
+subtest 'TC-1.6: a skill link with no tracked body is reported' => sub {
+    my $root = git_fixture(files => \%TARGET,
+                           symlinks => { '.claude/skills/cwf-y' => '../../.cwf-skills/cwf-y' });
+    validate($root);
+    is_deeply(unscanned(), ['.claude/skills/cwf-y'], 'the link is named');
+};
+
+subtest 'TC-1.7: losing one skill body of two is reported' => sub {
+    my $root = git_fixture(
+        files    => { %TARGET, '.cwf-skills/cwf-x/SKILL.md' => "# x\n" },
+        symlinks => { '.claude/skills/cwf-x' => '../../.cwf-skills/cwf-x',
+                      '.claude/skills/cwf-y' => '../../.cwf-skills/cwf-y' },
+    );
+    validate($root);
+    is_deeply(unscanned(), ['.claude/skills/cwf-y'], 'only the uncovered link');
+
+    # A same-named body elsewhere under .cwf/ is not the link's staging body.
+    $root = git_fixture(
+        files    => { %TARGET, '.cwf/stray/cwf-y/SKILL.md' => "# y\n" },
+        symlinks => { '.claude/skills/cwf-y' => '../../.cwf-skills/cwf-y' },
+    );
+    validate($root);
+    is_deeply(unscanned(), ['.claude/skills/cwf-y'], 'a stray cwf-y/SKILL.md does not cover it');
+};
+
+subtest 'TC-1.8: core.symlinks=false still classifies and checks links' => sub {
+    my $src = git_fixture(
+        files    => { %TARGET, '.cwf-skills/cwf-x/SKILL.md' => $BROKEN },
+        symlinks => { '.claude/skills/cwf-x' => '../../.cwf-skills/cwf-x',
+                      '.claude/skills/cwf-y' => '../../.cwf-skills/cwf-y' },
+    );
+    system('git', '-C', $src, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+           'commit', '-qm', 'fixture') == 0 or die 'commit fixture failed';
+    my $clone = tempdir(CLEANUP => 1);
+    system('git', '-c', 'core.symlinks=false', 'clone', '-q', $src, "$clone/r") == 0
+        or die 'clone failed';
+    my $root = "$clone/r";
+    ok(!-l "$root/.claude/skills/cwf-x", 'the link is a plain file here');
+    my @v = validate($root);
+    is(scalar @v, 1, 'the body is still scanned') or diag explain \@v;
+    is_deeply(unscanned(), ['.claude/skills/cwf-y'], 'coverage still checked');
+};
+
+subtest 'TC-1.9: this repository - scanned set is a superset, no new gaps' => sub {
+    my ($files, $links) = CWF::Validate::SectionRefs::_scoped_files($REPO);
+    my %now = map { $_ => 1 } @$files;
+    open my $fh, '-|', 'git', '-C', $REPO, 'ls-files', '-z', '--',
+        '.cwf/*.md', '.cwf/*.md.template',
+        '.claude/agents/cwf-*.md', '.claude/rules/cwf-*.md',
+        '.claude/skills/cwf-*/*.md', '.claude/skills/cwf-*.md' or die $!;
+    my @base = grep { length } split /\0/, do { local $/; <$fh> };
+    close $fh or die 'baseline ls-files failed';
+    ok(scalar @base > 100, 'baseline enumeration is real');
+    is_deeply([ grep { !$now{$_} } @base ], [], 'every baseline path still scanned');
+    is_deeply($links, [], 'real skill directories yield no link entries');
+    validate($REPO);
+    is_deeply(unscanned(), [], 'no unscanned files');
 };
 
 #==============================================================================

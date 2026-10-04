@@ -20,7 +20,7 @@
 #
 # Output format:
 #   <action>
-#   <human-readable-message>
+#   <human-readable-message>   (on Finished: the next skill, or why none is named)
 
 use strict;
 use warnings;
@@ -34,6 +34,7 @@ check_perl5opt();
 use CWF::Options qw(parse);
 use CWF::TaskPath qw(resolve_arg reason_class);
 use CWF::TaskState qw(status_get);
+use CWF::TaskLayout ();
 
 # Parse arguments
 my $spec = {
@@ -86,8 +87,17 @@ if ($status eq 'Unknown') {
 
 # Return guidance based on status
 if ($status eq 'Finished') {
+    # The successor comes from this task's own phase set, so a skill never names a
+    # phase its type lacks. Only the stem is interpolated, and only for a v2.1
+    # layout: v2.0 stems (plan, design, ...) are not skill names.
+    my $layout = CWF::TaskLayout::resolve($task_dir, $task_info->{type});
+    my $next   = CWF::TaskLayout::next_phase($layout, $current_step);
     print "ask-user\n";
-    print "Suggest next workflow step\n";
+    print $next->{last}    ? "Task complete: no further workflow phase\n"
+        : $next->{unknown} ? "Current step is not a phase of this task's type; cannot name the next step\n"
+        : $next->{stem} && ($layout->{version} // '') eq '2.1'
+                           ? "Next workflow step: /cwf-$next->{stem}\n"
+        :                    "Phase set could not be determined; cannot name the next step\n";
     exit 0;
 } elsif ($status eq 'Blocked') {
     print "ask-user\n";

@@ -291,7 +291,7 @@
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
-      "sha256" : "8772cfdeb737c75c5328a8709f9d1cc3a99f791e46f323fe0d7cbbe2c0881c5d"
+      "sha256" : "c7144853787787834e75093ab086e18ea36c71403743aad6ae68db2188b1af67"
     },
     "CWF::ToolCheck" : {
       "path" : ".cwf/lib/CWF/ToolCheck.pm",
@@ -327,7 +327,7 @@
     },
     "CWF::Validate::SectionRefs" : {
       "path" : ".cwf/lib/CWF/Validate/SectionRefs.pm",
-      "sha256" : "ea2a27d9ebb7a3553893cf7b5ad29b7df8ab871b6c78efe757a8a2876a921f4e"
+      "sha256" : "01011dbfd5e3c763735b1442131c8f9a9bb84ac595d70b14af7ca4214a053f80"
     },
     "CWF::Validate::Security" : {
       "path" : ".cwf/lib/CWF/Validate/Security.pm",
@@ -504,7 +504,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "007b61f91c330e808d1a60ba937124b08a34c02d085528264935d50487d15a90"
+      "sha256" : "33686032619d79bc3eb63b8b0368cb36377c2a288fdbae790132f793d64b7d9f"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
@@ -664,7 +664,7 @@
     "workflow-manager.d/control" : {
       "path" : ".cwf/scripts/command-helpers/workflow-manager.d/control",
       "permissions" : "0500",
-      "sha256" : "e27be72ed66cd9f6983d76c1706685503005f8d3ea7ca3f20b34b449a96af91a"
+      "sha256" : "fcc6fe0da460fd7e3e733e0a26648a0555fd850197db04b90083ebdf2a64c696"
     },
     "workflow-manager.d/gate" : {
       "path" : ".cwf/scripts/command-helpers/workflow-manager.d/gate",
@@ -674,7 +674,7 @@
     "workflow-manager.d/status" : {
       "path" : ".cwf/scripts/command-helpers/workflow-manager.d/status",
       "permissions" : "0500",
-      "sha256" : "f07d6db21b834aa6214d794469713032b49697f4d4f10b5ea702720770a65d99"
+      "sha256" : "6ddd32d849c486b4250b82e2ceb3edad4e4db364f674dfe10b418c0454556436"
     }
   },
   "version" : "2.1"

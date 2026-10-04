@@ -202,10 +202,10 @@ Do NOT block on `findings` from either reviewer. Surface them; the user decides 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `f-implementation-exec.md` (and any changed files)
 
 **Step 10 (Next Steps)**:
-- **Primary**: Move to testing → `/cwf-testing-exec <task-num>`
+- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Document blockers, update status to "Blocked"
 - **Alt**: Return to `/cwf-implementation-plan` to revise plan
-- **Alt**: Return to `/cwf-design-plan` if execution reveals design issues
+- **Alt**: Return to `/cwf-design-plan` if execution reveals design issues, if this task type has a design phase
 
 ## Success Criteria
 - [ ] Task directory resolved, plan reviewed

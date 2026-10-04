@@ -48,7 +48,7 @@ allowed-tools:
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `d-implementation-plan.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Move to testing planning → `/cwf-testing-plan <task-num>`
+- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Return to design if implementation reveals gaps
 - **Alt**: Create subtasks if too complex
 

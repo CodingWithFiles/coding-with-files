@@ -306,6 +306,7 @@ subtest 'Task 156: laydown failure says to re-run' => sub {
     like($uout, qr/INSTALL\.md,\n\[CWF\] "Recovering an install stuck on an old cwf-manage"/,
          'points at INSTALL.md recovery section');
     ok(-f resume_marker($consumer), 'the resume marker is left for the re-run');
+    unlike($uout, qr/restart Claude Code/i, 'Task 293 TC-5.5: no restart notice on failure');
 };
 
 subtest 'Task 156: pre-flight ref rejection shows no hint' => sub {
@@ -419,6 +420,20 @@ subtest 'Task 292 TC-1: read-tree update leaves .cwf/version staged, never D + ?
        'one staged entry for .cwf/version (or none, if unchanged), never D + ??');
     is(git_ok($consumer, 'diff', '--', '.cwf/version'), '',
        'the staged copy is the final (authoritative) write');
+
+    # Task 293 TC-5.4: the update's own restart notice is the last line, and the
+    # installer's /cwf-init advice (wrong for an update) never appears.
+    my ($last) = grep { length } reverse split /\n/, $uout;
+    is($last, '[CWF] Restart Claude Code (or start a new session) to load the updated '
+            . 'skills, agents, hooks and rules', 'TC-5.4: restart notice is the last line');
+    unlike($uout, qr{/cwf-init}, 'TC-5.4: no /cwf-init line in an update');
+
+    # AC5: a no-op update (same version again) still ends with the notice.
+    git_ok($consumer, 'commit', '-q', '-m', 'take v0.0.2');
+    my ($nrc, $nout) = consumer_manage($consumer, 'update', 'v0.0.2');
+    is($nrc, 0, 'AC5: no-op update succeeds') or diag $nout;
+    my ($nlast) = grep { length } reverse split /\n/, $nout;
+    like($nlast // '', qr/\A\[CWF\] Restart Claude Code/, 'AC5: no-op update ends with the notice');
 };
 
 subtest 'Task 292 TC-12: update refuses a read-only .claude target before any change' => sub {

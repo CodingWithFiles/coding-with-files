@@ -42,6 +42,7 @@ our @EXPORT_OK = qw(
     code_review_disposition_set
     code_review_disposition_clear
     code_review_disposition_get
+    preserve_cutover_unconfigured
     ROUND_COMPLETE
     ROUND_EVIDENCE_FREE
     ROUND_PARTIAL
@@ -145,12 +146,26 @@ sub _reset_cutover_cache { undef $_cutover_cache }
 
 sub _preserve_cutover {
     return $_cutover_cache if defined $_cutover_cache;
-    $_cutover_cache = REVIEW_PRESERVE_CUTOVER;
-    my $config = load_config();
-    my $v = $config && $config->{workflow} && $config->{workflow}{closure}
-          ? $config->{workflow}{closure}{'preserve-cutover-task'} : undef;
-    $_cutover_cache = $v + 0 if defined $v && !ref $v && $v =~ /\A[0-9]+\z/a;
+    $_cutover_cache = _configured_cutover() // REVIEW_PRESERVE_CUTOVER;
     return $_cutover_cache;
+}
+
+# The project's configured cutover if it is a valid value, else undef: the one
+# validity rule, shared by the gate and the validate note. Each level is checked
+# for a HASH, so a config such as `"closure": true` reads as unset, not a die.
+sub _configured_cutover {
+    my $config = load_config();
+    my $wf = ref $config eq 'HASH' ? $config->{workflow} : undef;
+    my $cl = ref $wf     eq 'HASH' ? $wf->{closure}      : undef;
+    my $v  = ref $cl     eq 'HASH' ? $cl->{'preserve-cutover-task'} : undef;
+    return defined $v && !ref $v && $v =~ /\A[0-9]+\z/a ? $v + 0 : undef;
+}
+
+# The shipped default when the project has configured no valid cutover, else
+# undef. cwf-manage validate uses it to say the gate is off for an adopter whose
+# task numbers sit below CwF's own.
+sub preserve_cutover_unconfigured {
+    return defined _configured_cutover() ? undef : REVIEW_PRESERVE_CUTOVER;
 }
 
 # Default status value mappings (if not in cwf-project.json)
