@@ -2,6 +2,98 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 295: staging leak validate containment num collisions
+
+### Status: Finished (2026-10-04)
+### Impact: Three release-blocking defects fixed. `security-review-changeset` never writes the live index, so it can no longer leave intent-to-add entries staged for a checkpoint commit to sweep up. A validator that dies or will not load costs only its own row in `cwf-manage validate`; the rest of the report, the integrity results included, still prints. Task creation refuses a task-num or slug that is already in use, and an unreadable task tree, instead of creating a duplicate.
+
+- `security-review-changeset` copies the index into task scratch and points `GIT_INDEX_FILE` at the copy; the END-block restore, its signal handlers and PID guard are gone. A leftover copy or `.lock` is replaced, and an index it cannot read is fatal, never an empty index. One added git call (`rev-parse --git-path index`).
+- `cwf-manage validate` runs every validator through `_run_validator`, which loads the module and traps any die as one `internal-error` row (first line, control bytes replaced by `CWF::TaskPath::error_line`, `unknown` when empty). A failed Security validator keeps the cwf-markdown-reader gate closed; a broken task tree still exits 65; the phase baseline is not applied over a failed Workflow validator. The phase-set history rows use the same `internal-error: <detail>` shape.
+- `template-copier-v2.1` refuses a task-num or slug already used anywhere in the tree (re-running the same create still works) and refuses when part of the tree cannot be read. The glossary records that slug uniqueness is enforced only at creation.
+- New backlog item: the strict task-dir and branch readers accept any character in the slug.
+- Effort: 2.0 active hours against 4.5 estimated.
+
+### Retired Backlog Items
+#### security-review-changeset leaves intent-to-add entries staged when its restore hits index.lock
+
+`security-review-changeset` makes untracked files diff-visible with a transient
+`git add -N` and undoes it in an END block (`:282-291`). At Task 289.1 g- the undo met
+a background git process's `index.lock`, printed only
+`warning: could not restore intent-to-add state`, and exited 0. Five untracked stubs
+were left staged as intent-to-add, including another task's f-, g- and j- files.
+`cwf-checkpoint-commit` then commits the whole index, so an unnoticed warning can put
+unrelated files into a phase commit. Retry the restore on lock contention, as the
+`sleep 1 && git` convention does, and fail loudly (non-zero exit, naming the paths to
+reset) if it still cannot restore.
+
+<!-- Note: Fixed by never touching the live index: a private index copy in scratch. -->
+
+#### A die in any validator silences the whole cwf-manage report
+
+`cwf-manage:636-647` assembles every validator's output into a single
+`my @all_violations = (...)` list expression with no `eval` on the path. A die
+from any one element abandons the whole construction, so **nothing** is
+reported — not the config check, not the sha256 and permission results, not the
+section-refs violation the surrounding code goes to some length to make
+un-silenceable. The operator gets one Perl assertion naming a library function
+and a line number.
+
+Several of those validators read filesystem content the operator does not
+fully control (`CWF::Validate::Templates` walks `.cwf/templates/<type>/`
+entry by entry, and `classify_entry` already documents a deliberate throw
+path). Any future per-directory checker that dies on a hostile or merely odd
+entry therefore becomes a way to silence the integrity gate, rather than a way
+to report one bad entry.
+
+Task 263 hit this concretely: it briefly added a `croak` to
+`duplicate_phase_letters` for a caller-error shape, and the exec-phase security
+review showed the argument is filesystem content, not a caller-chosen value —
+one file named `a-task-plan.md` in a template directory aborted the entire
+`cwf-manage validate` report. The croak was removed (a guard hostile content
+can trip is worse than the mistake it guards), so there is no live trigger
+today. What remains is the underlying fragility: the validator has no
+containment, so the next such die is one edit away and will look exactly like a
+clean run to nobody's eye.
+
+Suggested shape: wrap each validator element so a die becomes a violation
+record of its own — category naming the validator, `actual` the error — rather
+than an aborted report. That is strictly better than protecting one call site,
+because it protects the report against every validator, present and future.
+
+Raised by the security reviewer during Task 263's testing-exec review.
+
+#### Task creation does not detect task-identifier collisions (task-num or slug)
+
+Task creation does not refuse an identifier that is already in use. `task-workflow
+next-num` allocates max+1 and never reuses a number, but `/cwf-new-task` also accepts an
+explicit `<num>`, and no duplicate check was found on that path: a grep of
+`task-workflow.d/create` and `CWF::TemplateCopier::Core` shows only a per-file existence
+check for idempotent copying. So, as far as reading the code shows (not yet reproduced),
+`282-chore-x` could be created beside `282-bugfix-y`.
+
+**Why it matters.** Task 282 defines a task-path as the task's name, either the full
+directory hierarchy or just the leaf (e.g. `1.1-bugfix-fix-some-bug-for-the-chore`). The
+leaf form carries its whole hierarchy in its dotted task-num, so it resolves alone
+**only if** task-nums are unique at every level. That uniqueness is currently an
+allocation habit, not an enforced invariant. Every helper that resolves a task-num or a
+leaf task-path to a directory silently assumes it.
+
+**Ask (owner, 2026-09-23).** A **generic task-identifier collision detector**, covering
+the task-num and also the task slug, not only the number.
+
+For the task to settle:
+- Which identifiers are covered: task-num at each level; slug (globally, or within a
+  parent?); the derived branch name `<type>/<num>-<slug>`, which can collide with an
+  existing or deleted task's branch.
+- Where it runs: refused at creation (`/cwf-new-task`, `/cwf-new-subtask`), and whether
+  `cwf-manage validate` also reports existing collisions in the tree, since a hand-made or
+  merged directory skips creation.
+- What happens to numbers freed by `/cwf-delete-task`: `next-num` never reuses one, and an
+  explicit `<num>` should not be able to either.
+- Failure posture: refuse with both colliding identifiers named; never pick one silently.
+
+<!-- Note: Task-num and slug refused at creation; branch-name check dropped at requirements review (delete removes branches). -->
+
 ## Task 294: release polish adopter friction
 
 ### Status: Finished (2026-10-04)

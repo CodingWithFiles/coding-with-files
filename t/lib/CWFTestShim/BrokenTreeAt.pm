@@ -20,6 +20,13 @@ INIT {
     my $target = $ENV{CWF_TEST_BROKEN_AT} // '';
     die "CWFTestShim::BrokenTreeAt: bad target '$target'\n" unless $target =~ /\A[\w:]+\z/;
     my $msg = $ENV{CWF_TEST_DIE_MSG};
+    # Load the target's module first: a caller that requires it at run time
+    # (cwf-manage's validators, Task 295) would otherwise load it over the patch.
+    (my $pkg = $target) =~ s/::\w+\z//;
+    if ($pkg ne 'main') {
+        (my $file = "$pkg.pm") =~ s{::}{/}g;
+        require $file;
+    }
     no strict 'refs';
     no warnings 'redefine';
     *{$target} = defined $msg ? sub { die "$msg\n" } : sub {

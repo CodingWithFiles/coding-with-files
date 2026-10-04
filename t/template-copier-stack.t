@@ -31,10 +31,13 @@ create_task_chain($ig, '7-chore-parent', '7.1-chore-child');
 create_task_chain($ig, '8-chore-other');
 
 sub stack  { write_file("$repo/.cwf/task-stack", join '', map { "$_\n" } @_) }
+# One slug per task-num: creation refuses a slug another task already uses
+# (Task 295), and these cases are about the stack rule, not identifiers.
 sub create {
     my ($num) = @_;
+    my $tag = $num =~ tr/./-/r;
     return run_cmd({ cwd => $repo }, "$repo/.cwf/scripts/command-helpers/template-copier-v2.1",
-                   '--task-type=chore', "--task-num=$num", '--description=made here');
+                   '--task-type=chore', "--task-num=$num", "--description=made here $tag");
 }
 sub made { my @d = glob("$ig/$_[0]"); return scalar @d }
 
@@ -42,7 +45,7 @@ subtest 'B1: a top-level task needs an empty stack' => sub {
     stack();
     my ($rc, undef, $err) = create('9');
     is($rc, 0, 'onto an empty stack: created') or diag $err;
-    ok(made('9-chore-made-here'), '...on disk');
+    ok(made('9-chore-made-here-9'), '...on disk');
 
     stack('8-chore-other');
     ($rc, undef, $err) = create('10');
@@ -55,7 +58,7 @@ subtest 'B2: a subtask needs its parent on top' => sub {
     stack('7-chore-parent');
     my ($rc, undef, $err) = create('7.2');
     is($rc, 0, 'a subtask of the top: created') or diag $err;
-    ok(made('7-chore-parent/7.2-chore-made-here'), '...on disk');
+    ok(made('7-chore-parent/7.2-chore-made-here-7-2'), '...on disk');
 
     stack('8-chore-other');
     ($rc, undef, $err) = create('7.3');

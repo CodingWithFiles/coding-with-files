@@ -190,10 +190,9 @@ subtest 'TC-30: a failing history module cannot cost the security report' => sub
                    . "sub check { die \"stub boom\\nsecond\\n\" }\nsub violations { () }\n1;\n");
     my ($x, $out, $err) = manage($f, 'validate');
     is($x, 1, 'internal-error: exit 1');
-    like($err, qr/phase-set history check failed: stub boom$/m, 'the detail is on stderr');
-    unlike($out, qr/stub boom/, 'and not on stdout');
-    like($out, qr/\[WORKFLOW\] implementation-guide\/\n\s+Field:\s+\*\*Phase Set\*\*\n\s+Actual:\s+internal-error/,
-         'an internal-error violation');
+    like($out, qr/\[WORKFLOW\] implementation-guide\/\n\s+Field:\s+\*\*Phase Set\*\*\n\s+Actual:\s+internal-error: stub boom$/m,
+         'an internal-error violation carrying the first line of the detail');
+    unlike($out, qr/second/, 'and only its first line');
     like($out, qr/\[SECURITY\] \S*PhaseSetHistory\.pm/, 'the security report still prints');
 
     write_file($mod, "package CWF::PhaseSetHistory;\nuse strict;\n"

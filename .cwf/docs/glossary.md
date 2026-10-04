@@ -844,6 +844,10 @@ characters; a slug longer than 50 characters (`SLUG_MAX_LEN` in `template-copier
 is refused, not truncated. The canonical
 form is the output of `CWF::Common::generate_slug`, and the template copier refuses a
 destination whose slug is anything else.
+A slug is unique across the task tree, but only creation enforces it: the template copier
+refuses a slug another task uses, while `cwf-manage validate` does not check it, so a
+hand-made or merged duplicate stays possible (`resolve_any` then refuses it as ambiguous).
+Task-num uniqueness, by contrast, is checked on every walk of the tree.
 Example: "Add user authentication" → `add-user-authentication`
 
 ---

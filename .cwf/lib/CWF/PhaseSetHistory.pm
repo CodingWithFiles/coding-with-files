@@ -87,14 +87,14 @@ sub check {
                    approvals => { state => 'none', uncommitted => 0, applied => [], stale => [] } };
 
     eval { _check($result, $git_root, %opt); 1 } or do {
-        my $err = $@ // 'unknown';
+        my $err = $@;
         # The one exception to NEVER THROWS: a broken tree is validate's to
         # report, as a broken tree, not as one more violation.
         CWF::TaskPath::rethrow_if_broken($err);
         my $token = CWF::TaskPath::is_unreadable($err) ? 'tree-unreadable' : 'internal-error';
         $result->{tasks} = [];
         $result->{counts} = {};
-        push @{ $result->{repo_wide} }, { token => $token, detail => _first_line($err) };
+        push @{ $result->{repo_wide} }, { token => $token, detail => CWF::TaskPath::error_line($err) };
     };
     return $result;
 }
@@ -541,7 +541,12 @@ sub violations {
               . "against history. Fix its permissions, then re-run validate.");
             next;
         }
-        push @v, _violation('implementation-guide/', $r->{token}, 'the history check to run',
+        # An internal error carries its first line, as cwf-manage's own
+        # internal-error rows do, so the report says why (Task 295).
+        my $actual = $r->{token} eq 'internal-error'
+                   ? "internal-error: $r->{detail}"
+                   : $r->{token};
+        push @v, _violation('implementation-guide/', $actual, 'the history check to run',
             "The phase-set history check could not run ($r->{token}), so no task was checked "
           . 'against history. Fix the cause, then re-run validate.');
     }
@@ -606,13 +611,6 @@ sub _num_of {
     return undef unless @seg >= 2;
     my ($num) = CWF::TaskPath::parse_dirname($seg[-2]);
     return $num;
-}
-
-sub _first_line {
-    my ($err) = @_;
-    my ($line) = ($err // '') =~ /\A([^\n]*)/;
-    $line =~ s/[\x00-\x1f\x7f]/?/g;
-    return $line;
 }
 
 1;

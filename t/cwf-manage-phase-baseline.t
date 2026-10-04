@@ -263,8 +263,7 @@ subtest 'TC-12: faults degrade to every line' => sub {
                         sub CWF::PhaseSetHistory::violations { return () }});
     ($x, $out, $err) = manage($repo, { preload => $inner }, 'validate');
     is($x, 1, 'a die inside the history lines: exit 1');
-    like($out, qr/Actual:\s+internal-error/, 'as the internal-error violation');
-    like($err, qr/phase-set history check failed: /, 'with the detail on stderr');
+    like($out, qr/Actual:\s+internal-error: \S/, 'as the internal-error violation, with its detail');
     like($out, $OFF, 'and the baseline, failed too, shows the off-set line');
 };
 

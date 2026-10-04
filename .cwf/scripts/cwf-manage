@@ -28,20 +28,16 @@ use List::Util qw(first);
 use CWF::Common qw(parse_semver version_cmp);
 use CWF::ArtefactHelpers qw(read_json_file atomic_write_text);
 use CWF::CommittedStore             ();
-use CWF::Validate::Config           ();
-use CWF::Validate::Workflow         ();
-use CWF::Validate::Consistency      ();
 use CWF::TaskPath                   ();   # the broken-tree trap
 use IO::Handle                      ();
 use CWF::TaskLayout                 ();   # clamp_name / clamp_task_path, for the phase-set lines
 use CWF::TaskState                  ();   # preserve_cutover_unconfigured, for the gate note
-use CWF::Validate::Security         ();
-use CWF::Validate::PerlConventions  ();
-use CWF::Validate::Templates        ();
-use CWF::Validate::TemplateRefs     ();
-use CWF::Validate::SectionRefs      ();
-use CWF::Validate::Agents           ();
-use CWF::Validate::Hooks            ();
+# The CWF::Validate::* modules are NOT loaded here: each is required inside its
+# own _run_validator call (Task 295), so a module that will not compile is an
+# internal-error row rather than an outage of every command this script has.
+# The row is usually that validator's own, but not always: a module that other
+# code also requires (Templates, through CWF::WorkflowFiles) can first fail in
+# whichever contained check reaches it.
 
 # --- Helpers ------------------------------------------------------------------
 
@@ -815,6 +811,47 @@ sub gmtime_iso {
 
 # --- Help ---------------------------------------------------------------------
 
+# ONE VALIDATOR'S FAILURE COSTS ONLY THAT VALIDATOR (Task 295). Every validator
+# runs through _run_validator: a die of any value, or a module that will not
+# load, becomes one internal-error row naming it, and every other validator
+# still runs and reports. A broken task tree is never contained here: it is
+# passed on to cmd_validate's trap and its exit 65. The row carries the error's
+# first line in Actual, as the phase-set row does, because the point is that
+# the report itself says why a validator is missing.
+my %VALIDATOR_CATEGORY = (
+    Agents => 'AGENTS', Config => 'CONFIG', Consistency => 'CONSISTENCY', Hooks => 'HOOKS',
+    PerlConventions => 'CONVENTIONS', SectionRefs => 'SECTION_REFS', Security => 'SECURITY',
+    TemplateRefs => 'TEMPLATE_REFS', Templates => 'TEMPLATES', Workflow => 'WORKFLOW',
+);
+
+# Whether each validator ran to completion. FAIL-STICKY: Security is two calls,
+# and the second succeeding must not hide the first failing — the reader gate
+# below reads this, and a hash check that died is not a hash check that passed.
+my %validator_ok;
+
+sub _run_validator {
+    my ($name, $code) = @_;
+    # $name becomes a require path: only the closed set may reach it.
+    die "_run_validator: unknown validator '$name'\n" unless exists $VALIDATOR_CATEGORY{$name};
+    my @rows;
+    my $ok = eval { require "CWF/Validate/$name.pm"; @rows = $code->(); 1 } ? 1 : 0;
+    unless ($ok) {
+        my $err = $@;                     # copied before anything can clobber it
+        CWF::TaskPath::rethrow_if_broken($err);
+        @rows = ({
+            category => $VALIDATOR_CATEGORY{$name},
+            file     => "CWF::Validate::$name",
+            field    => 'validator',
+            actual   => 'internal-error: ' . CWF::TaskPath::error_line($err),
+            expected => "the $name validator to run",
+            fix      => "The $name validator failed, so none of its checks ran. "
+                      . 'Fix the cause, then re-run validate.',
+        });
+    }
+    $validator_ok{$name} = $ok && ($validator_ok{$name} // 1) ? 1 : 0;
+    return @rows;
+}
+
 sub cmd_validate {
     my ($git_root) = @_;
 
@@ -831,10 +868,13 @@ sub cmd_validate {
     # tampered reader and then run it anyway - the integrity gate executing the
     # artefact it is gating.
     my $reader = '.cwf/scripts/command-helpers/cwf-markdown-reader';
-    my @security = (
-        CWF::Validate::Security::validate($git_root),
-        CWF::Validate::Security::validate_install_manifest($git_root),
-    );
+    my @security = _run_validator(Security => sub { CWF::Validate::Security::validate($git_root) });
+    # The under-permissive note reads only what this first call collects, so it
+    # needs only this call to have completed — not the fail-sticky pair.
+    my $hash_check_ok = $validator_ok{Security};
+    push @security, _run_validator(Security => sub {
+        CWF::Validate::Security::validate_install_manifest($git_root);
+    });
     # AFFIRMATIVE pass, not absence of badness. "No violation names the reader"
     # is true in every case where Security could not check it at all: a missing,
     # unreadable or unparseable script-hashes.json returns a single violation
@@ -847,8 +887,12 @@ sub cmd_validate {
     # Security reports its 'file' as an absolute path ("$git_root/$rel"), so
     # match on that; a repo-relative comparison here would never fire, and the
     # guard would read as passing while doing nothing.
+    #
+    # And a Security validator that died checked nothing, so it flagged nothing:
+    # its failure must close the gate too (Task 295). The lookup runs only after
+    # Security loaded, so the module it requires cannot fail to load there.
     my $reader_abs = "$git_root/$reader";
-    my $reader_recorded = _manifest_records($git_root, $reader);
+    my $reader_recorded = $validator_ok{Security} && _manifest_records($git_root, $reader);
     my $reader_flagged  = grep { ($_->{file} // '') eq $reader_abs } @security;
     my $reader_verified = $reader_recorded && !$reader_flagged;
 
@@ -859,7 +903,8 @@ sub cmd_validate {
     # over a tree it cannot describe.
     my $ok = eval {
         local $CWF::TaskPath::TRAP_BROKEN_TREE = 1;
-        _validate_tree($git_root, $verbose, \@security, $reader, $reader_verified, $reader_flagged);
+        _validate_tree($git_root, $verbose, \@security, $reader, $reader_verified, $reader_flagged,
+                       $hash_check_ok);
         1;
     };
     my $err = $@;
@@ -885,18 +930,25 @@ sub _print_violations {
 
 # cmd_validate's body after the integrity check; runs under the broken-tree trap.
 sub _validate_tree {
-    my ($git_root, $verbose, $security, $reader, $reader_verified, $reader_flagged) = @_;
+    my ($git_root, $verbose, $security, $reader, $reader_verified, $reader_flagged,
+        $hash_check_ok) = @_;
     my @security = @$security;
 
     # Consistency skips an unreadable directory, the root included, and reports
     # nothing for it; Workflow, run beside it here, is the one reporter of each
     # (Task 289.4). The two are a pair: neither is run without the other.
-    my @consistency = CWF::Validate::Consistency::validate($git_root);
+    my @consistency = _run_validator(Consistency => sub { CWF::Validate::Consistency::validate($git_root) });
 
     # Hoisted out of @all_violations, and back into it at the same position: the
     # phase baseline below needs its off-set rows and scan.
-    my @workflow = CWF::Validate::Workflow::validate($git_root);
+    my @workflow = _run_validator(Workflow => sub { CWF::Validate::Workflow::validate($git_root) });
 
+    # Not on _run_validator, deliberately: this check returns a report object
+    # ($h) that the baseline and _phase_set_lines consume, its failure must also
+    # reset the line array, and the report-line pass below reuses its
+    # closure. Those three would be options on the wrapper costing more than
+    # this closure does.
+    #
     # THE PHASE-SET HISTORY CHECK (Task 286): each task's recorded phase set and
     # type against its type's templates when the task was created. TRAPPED, and
     # before @all_violations is assembled: nothing it does may cost the
@@ -904,19 +956,18 @@ sub _validate_tree {
     # here, not at compile time, so even a module that will not compile becomes
     # an internal-error violation rather than an outage. $h stays undef when
     # this failed.
-    my (@phase_set, @phase_set_lines, @phase_set_stderr, $h);
+    my (@phase_set, @phase_set_lines, $h);
     my $internal_error = sub {
         CWF::TaskPath::rethrow_if_broken($_[0]);   # a broken tree, not an internal error
         @phase_set_lines  = ();
-        @phase_set_stderr = ('validate: phase-set history check failed: ' . _error_line($_[0]));
         @phase_set = ({
             category => 'WORKFLOW',
             file     => 'implementation-guide/',
             field    => '**Phase Set**',
-            actual   => 'internal-error',
+            actual   => 'internal-error: ' . CWF::TaskPath::error_line($_[0]),
             expected => 'the history check to run',
-            fix      => 'The phase-set history check failed (internal-error; detail on stderr), '
-                      . 'so no task was checked against history. Fix the cause, then re-run validate.',
+            fix      => 'The phase-set history check failed, so no task was checked against history. '
+                      . 'Fix the cause, then re-run validate.',
         });
     };
     unless (eval {
@@ -938,7 +989,13 @@ sub _validate_tree {
     # a violation or the exit status. cwf-manage calls no baseline function but
     # report(): the decisions are its covered_list, which --verbose never applies.
     my (%covered, @pb_lines);
-    unless (eval {
+    # The baseline reads Workflow's off-set rows and scan, so it does not run on
+    # the state of a Workflow validator that failed part-way (Task 295).
+    my $baseline_err;
+    if (!$validator_ok{Workflow}) {
+        $baseline_err = 'the Workflow validator did not run';
+    }
+    elsif (!eval {
         require CWF::PhaseBaseline;
         my $pb = CWF::PhaseBaseline::report($git_root, base_rel => 'implementation-guide',
             off_set => [ CWF::Validate::Workflow::off_set_files() ],
@@ -951,9 +1008,11 @@ sub _validate_tree {
         @pb_lines = @lines;
         1;
     }) {
-        my $err = $@;
-        CWF::TaskPath::rethrow_if_broken($err);
-        my $first = _error_line($err);
+        $baseline_err = $@ // '';
+        CWF::TaskPath::rethrow_if_broken($baseline_err);
+    }
+    if (defined $baseline_err) {
+        my $first = CWF::TaskPath::error_line($baseline_err);
         %covered  = ();
         @pb_lines = ('validate: WORKFLOW - phase baseline not applied (internal-error); every warning is shown');
         print STDERR "[CWF] validate: phase baseline failed: $first\n";
@@ -968,24 +1027,26 @@ sub _validate_tree {
     # The history report lines, trapped as the check is: a die here is still
     # an internal-error violation, and still before @all_violations.
     if ($h && !eval {
-        _phase_set_lines($h, $verbose, \@phase_set_lines, \@phase_set_stderr, $is_covered);
+        _phase_set_lines($h, $verbose, \@phase_set_lines, $is_covered);
         1;
     }) {
         $internal_error->($@);
     }
 
     my @all_violations = (
-        CWF::Validate::Config::validate($git_root),
+        _run_validator(Config => sub { CWF::Validate::Config::validate($git_root) }),
         @workflow,
         @consistency,
         @phase_set,
         @security,
-        CWF::Validate::PerlConventions::validate($git_root),
-        CWF::Validate::Templates::validate($git_root),
-        CWF::Validate::TemplateRefs::validate($git_root),
-        $reader_verified ? CWF::Validate::SectionRefs::validate($git_root) : (),
-        CWF::Validate::Agents::validate($git_root),
-        CWF::Validate::Hooks::validate($git_root),
+        _run_validator(PerlConventions => sub { CWF::Validate::PerlConventions::validate($git_root) }),
+        _run_validator(Templates    => sub { CWF::Validate::Templates::validate($git_root) }),
+        _run_validator(TemplateRefs => sub { CWF::Validate::TemplateRefs::validate($git_root) }),
+        $reader_verified
+            ? _run_validator(SectionRefs => sub { CWF::Validate::SectionRefs::validate($git_root) })
+            : (),
+        _run_validator(Agents => sub { CWF::Validate::Agents::validate($git_root) }),
+        _run_validator(Hooks  => sub { CWF::Validate::Hooks::validate($git_root) }),
     );
 
     # A skipped gate must never read as a clean one. Announcing it via log_msg
@@ -994,8 +1055,9 @@ sub _validate_tree {
     # green over a security check that did not run. So the skip is also pushed
     # as a violation, which carries it into the exit code.
     if (!$reader_verified) {
-        my $why = $reader_flagged  ? "'$reader' failed its integrity check"
-                :                    "'$reader' has no verified entry in the hash manifest";
+        my $why = $reader_flagged             ? "'$reader' failed its integrity check"
+                : !$validator_ok{Security}    ? "the Security validator failed, so '$reader' could not be verified"
+                :                               "'$reader' has no verified entry in the hash manifest";
         log_msg("validate: SECTION_REFS SKIPPED - $why, so it was not run. Section citations are UNCHECKED.");
         push @all_violations, {
             category => 'SECTION_REFS',
@@ -1006,7 +1068,9 @@ sub _validate_tree {
             fix      => "Restore $reader and its script-hashes.json entry, then re-run validate. Section citations are UNCHECKED until then.",
         };
     }
-    else {
+    # Each note below reads state its validator left behind, so a note runs
+    # only when its validator ran to completion (Task 295).
+    elsif ($validator_ok{SectionRefs}) {
         # Two distinct coverage gaps, reported separately. Collapsing them into
         # one number sent an operator looking for a citation in the cases where
         # the gap was a file that could not be scanned at all.
@@ -1038,7 +1102,7 @@ sub _validate_tree {
         if (!defined $next && $@) {
             my $err = $@;
             CWF::TaskPath::rethrow_if_broken($err);
-            print STDERR '[CWF] validate: gate note skipped: ', _error_line($err), "\n"
+            print STDERR '[CWF] validate: gate note skipped: ', CWF::TaskPath::error_line($err), "\n"
                 unless CWF::TaskPath::is_unreadable($err);
         }
         log_msg("validate: CONFIG - the review-evidence preservation gate is OFF for tasks "
@@ -1060,7 +1124,7 @@ sub _validate_tree {
     # A baselined name is dropped; the line prints while any name or a withheld
     # count remains. A row whose directory was withheld has no path and is never
     # filtered.
-    for my $r (CWF::Validate::Workflow::off_set_files()) {
+    for my $r ($validator_ok{Workflow} ? CWF::Validate::Workflow::off_set_files() : ()) {
         my @names = grep { !(defined $r->{path} && $is_covered->('off-set', $r->{path}, $_)) }
                     @{ $r->{names} };
         next unless @names || $r->{hidden};
@@ -1076,12 +1140,12 @@ sub _validate_tree {
     # (Task 286): reported, never blocking, for the same reason. Counts what the
     # migration would record, top-level only. The wording is the owner's (Task
     # 285 FR15) and is kept verbatim; the migration backfills both halves.
-    if (my $n = CWF::Validate::Workflow::unrecorded_count()) {
+    if (my $n = $validator_ok{Workflow} ? CWF::Validate::Workflow::unrecorded_count() : 0) {
         log_msg("validate: WORKFLOW - $n task(s) have no recorded phase set "
               . "(reported, not a violation); run .cwf/scripts/migrations/record-phase-sets "
               . "if you wish to backfill each task's recorded phase set");
     }
-    if (my $n = CWF::Validate::Workflow::malformed_type_headers()) {
+    if (my $n = $validator_ok{Workflow} ? CWF::Validate::Workflow::malformed_type_headers() : 0) {
         log_msg("validate: WORKFLOW - $n task(s) with an unusable type header "
               . "(reported, not a violation; the directory's type is used): the plan "
               . "file's **Task**: line is malformed, names another task number, or an "
@@ -1090,14 +1154,13 @@ sub _validate_tree {
 
     # The phase-set history lines (Task 286), after the Task-285 lines.
     log_msg($_) for @phase_set_lines;
-    print STDERR "[CWF] $_\n" for @phase_set_stderr;
 
     # The phase baseline lines (Task 287), after the history lines.
     log_msg($_) for @pb_lines;
 
     # Retired config keys: reported, never blocking (Task 282), for the same
     # reason. The key path and file only — never the configured value.
-    for my $r (CWF::Validate::Config::obsolete_keys()) {
+    for my $r ($validator_ok{Config} ? CWF::Validate::Config::obsolete_keys() : ()) {
         log_msg("validate: CONFIG - $r->{file} sets '$r->{key}', which CwF no longer "
               . "reads (reported, not a violation); remove the block");
     }
@@ -1108,7 +1171,7 @@ sub _validate_tree {
     # lost its execute bit is broken, and before this the gate had no way to say
     # so. One aggregated line, not one per file, for the same reason the
     # SECTION_REFS gaps above are aggregated.
-    if (my @drift = CWF::Validate::Security::under_permissive_files()) {
+    if (my @drift = $hash_check_ok ? CWF::Validate::Security::under_permissive_files() : ()) {
         # Paths come from script-hashes.json, which is exactly the file a tamper
         # touches, and this line prints on an otherwise GREEN run. An
         # unprintable path could forge output an operator reads as clean, so
@@ -1152,20 +1215,10 @@ my %PS_REPORTED_REPO = map { $_ => 1 }
     qw(git-unavailable not-a-work-tree no-commits shallow partial-clone no-task-base);
 my @PS_UNVERIFIABLE_REPORTED = qw(not-committed root-commit no-templates);
 
-# The first line of an error, control bytes replaced, for a one-line report.
-# Local rather than CWF::PhaseSetHistory's: this also reports that module
-# failing to load.
-sub _error_line {
-    my ($err) = @_;
-    my ($first) = ($err // 'unknown') =~ /\A([^\n]*)/;
-    $first =~ s/[\x00-\x1f\x7f]/?/g;
-    return $first;
-}
-
 # $is_covered is cmd_validate's lookup into the phase baseline's decisions; it
 # covers nothing when no baseline applies (none, failed, or --verbose).
 sub _phase_set_lines {
-    my ($h, $verbose, $lines, $stderr, $is_covered) = @_;
+    my ($h, $verbose, $lines, $is_covered) = @_;
     my $pfx = 'validate: WORKFLOW - ';
     my $num = sub { my $n = $_[0]; defined $n && $n =~ /\A[0-9]+(?:\.[0-9]+)*\z/a ? $n : '?' };
     my $path = sub { CWF::TaskLayout::clamp_task_path($_[0]) // '(unprintable task path)' };
@@ -1173,9 +1226,6 @@ sub _phase_set_lines {
     for my $r (@{ $h->{repo_wide} }) {
         if ($PS_REPORTED_REPO{ $r->{token} }) {
             push @$lines, "${pfx}phase-set history not checked ($r->{token}) (reported, not a violation)";
-        }
-        elsif ($r->{token} eq 'internal-error') {
-            push @$stderr, 'validate: phase-set history check failed: ' . _error_line($r->{detail});
         }
     }
 
@@ -1278,7 +1328,7 @@ sub _cov_key {
 # always, so it is removed when present and the caller adds it exactly once.
 sub _error_reason {
     my ($err) = @_;
-    (my $line = _error_line($err)) =~ s/\A\[CWF\] ERROR: //;
+    (my $line = CWF::TaskPath::error_line($err)) =~ s/\A\[CWF\] ERROR: //;
     return $line;
 }
 
@@ -1429,6 +1479,7 @@ sub _manifest_records {
     my ($git_root, $rel) = @_;
     my ($data, $err) = _read_hashes_data($git_root);
     return 0 if $err || !ref $data;
+    require CWF::Validate::Security;
     return CWF::Validate::Security::verified_paths($data)->{$rel} ? 1 : 0;
 }
 

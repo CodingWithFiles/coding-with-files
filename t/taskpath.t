@@ -1360,4 +1360,13 @@ subtest 'Task 289.4 TC-3: resolve_task_root' => sub {
     done_testing();
 };
 
+subtest 'error_line: first line, control bytes replaced, empty reads unknown (Task 295)' => sub {
+    package T295::False { use overload '""' => sub { '' }, 'bool' => sub { 0 }, fallback => 1; }
+    is(CWF::TaskPath::error_line("a\x1b[1mb\nsecond\n"), 'a?[1mb', 'first line, ESC replaced');
+    is(CWF::TaskPath::error_line(undef), 'unknown', 'undef');
+    is(CWF::TaskPath::error_line(''),    'unknown', 'empty');
+    is(CWF::TaskPath::error_line("\nx"), 'unknown', 'an empty first line');
+    is(CWF::TaskPath::error_line(bless {}, 'T295::False'), 'unknown', 'a false, empty object');
+};
+
 done_testing();
