@@ -181,7 +181,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "63342d2417ac39714da2e9798e4f99830862e670722229c1bbbd975e9da36f0d"
+      "sha256" : "a131068e1dc5408e1d4151d2cbcaa8be65d000283cfab8982187c4a5ef9cba33"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -251,7 +251,7 @@
     },
     "CWF::PhaseSetHistory" : {
       "path" : ".cwf/lib/CWF/PhaseSetHistory.pm",
-      "sha256" : "0a413f20e6d1ebae87d1513bcfbecb144367b995a4e33edeb3b64911e4788be9"
+      "sha256" : "5b2bb3063d15b0841ac8d9a0bc9af35489ed497e4d768bb21dc67bc3d94e6157"
     },
     "CWF::PlanningGuard" : {
       "path" : ".cwf/lib/CWF/PlanningGuard.pm",
@@ -287,7 +287,7 @@
     },
     "CWF::TaskPath" : {
       "path" : ".cwf/lib/CWF/TaskPath.pm",
-      "sha256" : "6520525c705e07996e1d5f5fa103916ccb9b9dcda24cc73abf0717fe890f3f16"
+      "sha256" : "e82ab432df99f122ddca47f64146a9a8a861599f7a05f33ef7e3888c5344745d"
     },
     "CWF::TaskState" : {
       "path" : ".cwf/lib/CWF/TaskState.pm",
@@ -504,7 +504,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "33686032619d79bc3eb63b8b0368cb36377c2a288fdbae790132f793d64b7d9f"
+      "sha256" : "99348ef38282eb24b5b6fa1eff26dc2ac4afc2cdc07d5fa3c840b4556888dcb0"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
@@ -624,7 +624,7 @@
     "task-workflow.d/next-num" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow.d/next-num",
       "permissions" : "0500",
-      "sha256" : "2f086a731e6b6b881d2adbfb1cf015ff342093e49a80482a3ce6b6caa8d023c0"
+      "sha256" : "ab85db218cb9f65275bedc1488ee568e0acc7585d8adfdfd535a4d01f1470fe5"
     },
     "task-workflow.d/delete" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow.d/delete",
@@ -639,7 +639,7 @@
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",
       "permissions" : "0500",
-      "sha256" : "7aca320924364818e7b06d52ff3b81c2610113d7f86eff46f3f7d121f934208d"
+      "sha256" : "db6895a6e82b1147e004a6472e7a09c799d528dec474f673b13ef1b33b636f8a"
     },
     "security-review-classify" : {
       "path" : ".cwf/scripts/command-helpers/security-review-classify",
@@ -649,7 +649,7 @@
     "template-copier-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/template-copier-v2.1",
       "permissions" : "0700",
-      "sha256" : "2a04888116373a36a6ced06368f1fdb9d76856df45076ea75fe2a4ba45daefd1"
+      "sha256" : "2ab266b6a51e153e2ce9a98c491a54bfb968bb7ea9ef81403fafd1096206c7da"
     },
     "userpromptsubmit-context-inject" : {
       "path" : ".cwf/scripts/hooks/userpromptsubmit-context-inject",

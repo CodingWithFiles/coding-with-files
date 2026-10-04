@@ -35,9 +35,10 @@
 #   The full diff (anchor → working tree) over every changed file, plus every
 #   untracked, non-ignored file (so a new source file created before the exec
 #   checkpoint commit is still reviewed). Untracked files are made diff-visible
-#   via a transient `git add -N` (intent-to-add) and the index is restored on
-#   every non-SIGKILL exit (END block + INT/TERM handlers). Ignored files are
-#   excluded via git's --exclude-standard.
+#   via `git add -N` (intent-to-add) into a PRIVATE copy of the index in the
+#   task scratch dir; every git call runs against that copy, so the live index
+#   is never written (Task 295). Ignored files are excluded via git's
+#   --exclude-standard.
 #
 #   Minus THREE exclusion classes, and nothing else:
 #     - security.review.exclude-paths.review  (declared; not handed to reviewers)
@@ -125,6 +126,8 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use Errno ();
+use POSIX ();
+use File::Copy ();
 use Encode qw(encode_utf8);
 use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
                    $REV_RE);
@@ -264,35 +267,6 @@ my $SUMMARY_MAX = 200;
 my $DEFAULT_MAX_LINES = 1000;
 
 # ---------------------------------------------------------------------------
-# Intent-to-add cleanup machinery (Task 194)
-# Untracked, non-ignored files are made diff-visible via `git add -N` so the
-# existing diff/numstat code paths render and count them. That mutates the
-# index, so the entries MUST be restored on every exit path. The single END
-# block below is the authoritative restore (it fires on normal exit, `exit 1`,
-# the load-bearing `exit 2` cap, and `die`). It is best-effort and never
-# `exit`s/`die`s itself, so it cannot mask the caller's exit code.
-#   - `$$ == $MAIN_PID` guard: git_check() forks and its child can reach
-#     `exit 127` (failed exec), which would otherwise run this END inside the
-#     child. The guard makes END a no-op in ANY forked child.
-#   - `system` (list form): shell-free (paths cannot be reinterpreted) and runs
-#     no Perl END blocks (no recursion, no POSIX::_exit needed).
-#   - `$? = $saved`: the reset must not alter the process exit code.
-#   - `--` before the paths: option-injection defence (a file named `-rf` etc.).
-# Signal handlers (installed on the mutating path, see main flow) call exit(),
-# which runs this END, so an interrupt between `add -N` and exit still restores.
-# ---------------------------------------------------------------------------
-my @UNTRACKED_TO_RESET;
-my $MAIN_PID = $$;
-END {
-    return unless $$ == $MAIN_PID;        # no-op in any forked child (incl. git_check's)
-    return unless @UNTRACKED_TO_RESET;
-    my $saved = $?;                        # preserve load-bearing exit code (e.g. exit 2)
-    system('git', 'reset', '-q', '--', @UNTRACKED_TO_RESET);  # shell-free, runs no END
-    warn "$PROG: warning: could not restore intent-to-add state\n" if $? != 0;
-    $? = $saved;
-}
-
-# ---------------------------------------------------------------------------
 # CLI parsing
 # ---------------------------------------------------------------------------
 # The ten canonical workflow-step skill suffixes. --wf-step is validated against
@@ -412,6 +386,57 @@ unless (defined $anchor) {
     $anchor_step = 3;
 }
 
+# Derive + create the per-task scratch dir via the shared CWF::Common helper
+# (Task 206, 229): find_git_root (worktree-safe) + EUID-derived /tmp/claude-<euid>
+# base + two-level 0700 mkdir + symlink-parent reject, with NO auto-chmod (surface,
+# never smooth). Any failure maps to this script's warn+exit-1 convention — the
+# "error" classification the SubagentStop verdict guard relies on. Resolved here,
+# before the first git call that reads the index, because the private index
+# below lives in it.
+my ($scratch, $kind) = scratch_dir($task_num);
+unless (defined $scratch) {
+    my $hint = scratch_fail_hint($kind);           # names a base-not-writable / symlink cause
+    warn "$PROG: scratch unavailable ($kind)" . ($hint ? ": $hint" : '') . "\n";   # not_a_repo|bad_num|symlink_parent|mkdir_failed
+    exit 1;
+}
+
+# ---------------------------------------------------------------------------
+# The private index (Task 295). Every git call from here on runs against a copy
+# of the live index, exported as GIT_INDEX_FILE (CWF::Common's env scrub keeps
+# it), so the live index is only ever read, once, by the copy. Two writes are
+# kept out of it: the `git add -N` that makes untracked files diff-visible, and
+# the stat refresh plain `git diff` makes on a stat-dirty file, which
+# GIT_OPTIONAL_LOCKS=0 does not stop. Neither needs undoing, so nothing runs at
+# exit. The copy stays in scratch and the next run replaces it; it is unlinked
+# FIRST so a leftover is never reused when there is no live index to copy, and
+# so is its lock, which a killed run leaves behind to block every later one.
+# Only ENOENT means "no index yet": any other answer copied nothing, and a run
+# against an empty index would review every tracked file as added.
+# ---------------------------------------------------------------------------
+my $private_index = "$scratch/security-review-changeset-$opt{wf_step}.index";
+my $live_index = capture_git('rev-parse', '--path-format=absolute', '--git-path', 'index');
+chomp $live_index;
+unless ($live_index =~ m{\A/[^\n]*\z}) {
+    warn "$PROG: git did not name an absolute index path\n";
+    exit 1;
+}
+for my $stale ($private_index, "$private_index.lock") {
+    next if unlink($stale) || $!{ENOENT};
+    warn "$PROG: cannot replace private index file $stale: $!\n";
+    exit 1;
+}
+if (lstat $live_index) {
+    unless (File::Copy::copy($live_index, $private_index)) {
+        warn "$PROG: cannot copy index $live_index to $private_index: $!\n";
+        exit 1;
+    }
+}
+elsif (!$!{ENOENT}) {
+    warn "$PROG: cannot read index $live_index: $!\n";
+    exit 1;
+}
+$ENV{GIT_INDEX_FILE} = $private_index;
+
 # ---------------------------------------------------------------------------
 # List changed files between anchor and HEAD
 # ---------------------------------------------------------------------------
@@ -427,9 +452,7 @@ my @changed = list_changed_files($anchor);
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# Resolve the canonical per-task scratch dir, create it with the mandatory
-# 0700 first-use guard, and write the changeset to
-#   <scratch>/security-review-changeset-<wf-step>.out
+# Write the changeset to <scratch>/security-review-changeset-<wf-step>.out.
 # The scratch namespace is derived from the MAIN tree (find_git_root is
 # worktree-safe per Task 173), so invocation from inside a linked worktree
 # does not produce a divergent path (tmp-paths.md).
@@ -439,18 +462,11 @@ my $short = substr($anchor, 0, 7);
 my $dirty_rc = git_check('diff', '--quiet', 'HEAD');
 
 # Make untracked, non-ignored files diff-visible via intent-to-add so the
-# unchanged diff/numstat code paths below render and count them. The index is
-# restored by the END block (and signal handlers) on every non-SIGKILL exit.
+# unchanged diff/numstat code paths below render and count them. This writes
+# the private index only (GIT_INDEX_FILE, set above), so nothing is restored.
 my @untracked = list_untracked_files();
 
-if (@untracked) {
-    @UNTRACKED_TO_RESET = @untracked;   # END block resets exactly these paths
-    # Install handlers BEFORE the index mutation: exit() runs the END block,
-    # so an interrupt between `add -N` and normal exit still restores. Scoped
-    # to the mutating path so unchanged runs keep default signal behaviour.
-    $SIG{INT} = $SIG{TERM} = sub { exit(130); };
-    capture_git('add', '-N', '--', @untracked);
-}
+capture_git('add', '-N', '--', @untracked) if @untracked;
 # @included = tracked changes + untracked. Disjoint by construction (a path is
 # either tracked-changed or untracked, never both), so no dedup. Explicit
 # concat — do NOT re-run list_changed_files() after `add -N` (it would now also
@@ -463,18 +479,6 @@ my @included = (@changed, @untracked);
 my $dirty_suffix = ($dirty_rc == 1 || @untracked) ? ', includes uncommitted' : '';
 # dirty_rc == 0 and no untracked: clean; rc >= 2: git error - skip suffix,
 # don't fail. The primary diff has already succeeded; disclosure is informational.
-
-# Derive + create the per-task scratch dir via the shared CWF::Common helper
-# (Task 206, 229): find_git_root (worktree-safe) + EUID-derived /tmp/claude-<euid>
-# base + two-level 0700 mkdir + symlink-parent reject, with NO auto-chmod (surface,
-# never smooth). Any failure maps to this script's warn+exit-1 convention — the
-# "error" classification the SubagentStop verdict guard relies on.
-my ($scratch, $kind) = scratch_dir($task_num);
-unless (defined $scratch) {
-    my $hint = scratch_fail_hint($kind);           # names a base-not-writable / symlink cause
-    warn "$PROG: scratch unavailable ($kind)" . ($hint ? ": $hint" : '') . "\n";   # not_a_repo|bad_num|symlink_parent|mkdir_failed
-    exit 1;
-}
 
 # --- Run boundary (Task 239) ------------------------------------------------
 # This script is the one thing that runs exactly once per changeset-review MAP,
@@ -490,6 +494,9 @@ unless (defined $scratch) {
 #
 # Stated limitation: last-run-wins. Two concurrent exec MAPs in one checkout
 # would interleave markers. CWF runs one exec phase per checkout at a time.
+# The private index shares it: scratch is keyed to the main tree, so two
+# overlapping runs of one task and step — from two linked worktrees, say —
+# would replace each other's index mid-diff.
 #
 # Both jobs now live in CWF::ArtefactHelpers::begin_review_run (Task 273), which
 # plan-mechanical-check also calls: the two copies were near-identical and this
@@ -1533,11 +1540,9 @@ sub git_check {
         # child: redirect stdout & stderr to /dev/null
         open(STDOUT, '>', '/dev/null');
         open(STDERR, '>', '/dev/null');
-        # This child's `exit 127` (and any future exit here) must NOT run the
-        # intent-to-add cleanup END block — that is the main process's job. The
-        # `$$ == $MAIN_PID` guard in that END block is what protects this fork;
-        # keep it intact if this fork site changes (e.g. POSIX::_exit, a 2nd fork).
-        exec('git', @args) or exit 127;
+        # POSIX::_exit, never exit(): a forked child must not run the END blocks
+        # or File::Temp cleanup it inherited from the parent.
+        exec('git', @args) or POSIX::_exit(127);
     }
     waitpid($pid, 0);
     return $? == 0 ? 0 : ($? >> 8);

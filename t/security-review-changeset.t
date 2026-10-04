@@ -124,6 +124,7 @@ END {
         next unless defined $p;
         unlink $p;
         (my $leaf = $p) =~ s{/[^/]+$}{};       # task-<num> leaf
+        unlink glob "'$leaf'/security-review-changeset-*.index";   # Task 295 private index
         rmdir $leaf;
         (my $parent = $leaf) =~ s{/[^/]+$}{};  # cwf<dash> parent
         rmdir $parent;
@@ -1492,8 +1493,9 @@ subtest 'TC-VALIDATE: no integrity violation for the changed script + agent' => 
 # A new source file created before the exec checkpoint commit is untracked, so
 # the pre-194 `git diff <anchor>` omitted it from both the reviewed body and the
 # production count. The helper now makes untracked, non-ignored files visible
-# via a transient `git add -N`, restored on exit. These cases pin: body+count
-# inclusion, ignored-file exclusion, index restore on normal AND exit-2 paths,
+# via `git add -N` into a private index copy (Task 295; it was a transient add
+# to the live index, restored at exit). These cases pin: body+count inclusion,
+# ignored-file exclusion, the live index untouched on normal AND exit-2 paths,
 # the untracked-only dirty suffix, and the `--` option-injection guard.
 # ===========================================================================
 
@@ -1550,44 +1552,43 @@ subtest 'TC-2: gitignored untracked file is excluded from the changeset' => sub 
 };
 
 # ---------------------------------------------------------------------------
-# TC-3: after a normal (exit 0) run the index is restored — the untracked file
-# is back to `?? ` with no residual intent-to-add (`A `/`AM`) entry.
+# TC-3: a normal (exit 0) run leaves the live index byte-identical (Task 295:
+# every git call runs against a private copy). The fixture's tracked file is
+# stat-dirty, so a plain `git diff` against the live index would have rewritten
+# it; the untracked file stays `??` with no intent-to-add entry.
 # ---------------------------------------------------------------------------
-subtest 'TC-3: index restored to untracked after a normal exit' => sub {
-    my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
-
-    open my $n, '>', "$repo/new.txt" or die;
-    print $n "content\n";
-    close $n;
+subtest 'TC-3: live index untouched by a normal exit' => sub {
+    my $repo = make_index_fixture();
+    my $before = index_sha($repo);
 
     my ($out, $err, $rc) = run_helper($repo);
     is($rc, 0, 'helper exits 0');
+    is(index_sha($repo), $before, 'live index is byte-identical after the run');
     my $status = git_out($repo, 'status', '--porcelain');
-    like($status, qr{^\?\? new\.txt$}m,
-         'file is back to untracked (??) — no residual intent-to-add');
-    unlike($status, qr{^A}m, 'no leftover A / AM intent-to-add entry');
+    like($status, qr{^\?\? new\.txt$}m, 'the file is still untracked (??)');
+    unlike($status, qr{^A}m, 'no A / AM intent-to-add entry');
+    like(changeset_of($out), qr{^\+\+\+ b/new\.txt$}m, 'and it is still in the changeset');
 };
 
 # ---------------------------------------------------------------------------
 # TC-4: an untracked file pushes the production count over a small cap. Proves
-# (a) untracked lines are counted (cap fires => exit 2) and (b) the END-block
-# restore still runs on the exit-2 path without clobbering the exit code.
+# (a) untracked lines are counted (cap fires => exit 2) and (b) the live index
+# is untouched on the exit-2 path too.
 # ---------------------------------------------------------------------------
-subtest 'TC-4: untracked lines trip the cap (exit 2) and the index is still restored' => sub {
-    my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
+subtest 'TC-4: untracked lines trip the cap (exit 2); live index untouched' => sub {
+    my $repo = make_index_fixture();
 
     open my $n, '>', "$repo/big.txt" or die;   # 30 added lines, alone over a cap of 5
     print $n "line $_\n" for (1 .. 30);
     close $n;
+    my $before = index_sha($repo);
 
     my ($out, $err, $rc) = run_helper($repo, '--max-lines=5');
     is($rc, 2, 'cap fires on untracked production lines (exit 2)');
     like($err, qr{cap exceeded:}, 'breach reported on stderr');
     like(changeset_of($out), qr{^\+\+\+ b/big\.txt$}m,
          '.out still written with the untracked file on the cap-breach path');
-    my $status = git_out($repo, 'status', '--porcelain');
-    like($status, qr{^\?\? big\.txt$}m,
-         'index restored despite the early exit 2 (END ran; exit code preserved)');
+    is(index_sha($repo), $before, 'live index is byte-identical after exit 2');
 };
 
 # ---------------------------------------------------------------------------
@@ -1624,7 +1625,7 @@ subtest 'TC-6: dash-prefixed untracked filename is handled (-- option-injection 
     is($rc, 0, 'helper exits 0 — no git option-parsing error on a -rf path');
     like(changeset_of($out), qr{\Q+++ b/-rf\E}, 'the -rf file is included in the body');
     my $status = git_out($repo, 'status', '--porcelain');
-    like($status, qr{^\?\? "?-rf"?$}m, 'the -rf file is restored to untracked');
+    like($status, qr{^\?\? "?-rf"?$}m, 'the -rf file is still untracked');
 };
 
 # ---------------------------------------------------------------------------
@@ -2417,7 +2418,7 @@ subtest 'TC-10: the boundary handles a scratch path containing a space' => sub {
 # ----- TC-11: a non-ENOENT unlink failure is loud --------------------------
 subtest 'TC-11: unlink failure other than ENOENT is fatal, not silently swept' => sub {
     SKIP: {
-        skip 'running as root: a read-only dir does not deny unlink', 2 if $> == 0;
+        skip 'running as root: unlink semantics differ', 2 if $> == 0;
         my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
         make_path("$repo/.cwf/scripts");
         open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
@@ -2430,11 +2431,15 @@ subtest 'TC-11: unlink failure other than ENOENT is fatal, not silently swept' =
         my $p0 = out_path($out0);
         my ($leaf, $parent) = scratch_of($p0);
         push @CLEANUP_OUT, "$parent/changeset-review-run";
-        touch_report($leaf, 'security-review-changeset-implementation-exec-docs.out');
 
-        chmod 0500, $leaf;    # readable + traversable, but no unlink
+        # A directory where the stale report should be: its unlink fails with a
+        # non-ENOENT error. (Task 295: a read-only leaf no longer reaches this
+        # sweep — the private-index replacement fails first, just as loudly.)
+        my $stale = "$leaf/security-review-changeset-implementation-exec-docs.out";
+        unlink $stale;
+        mkdir $stale or die "mkdir $stale: $!";
         my ($out1, $err1, $rc1) = run_helper($repo);
-        chmod 0700, $leaf;    # restore so END cleanup can proceed
+        rmdir $stale;
 
         is($rc1, 1, 'helper exits 1 rather than proceeding as if swept');
         like($err1, qr/cannot remove stale report/, 'stderr names the failure');
@@ -3372,5 +3377,125 @@ MD
     like($block, qr/^# verdict requirements-plan improvements no-findings\b/m,
          'and a State directly under its lens still is');
 };
+
+# ===========================================================================
+# Private index (Task 295, FR1) — TC-295-A3..A6 (A1/A2's byte-identical
+# checks live in TC-3 and TC-4 above)
+# The helper runs every git call against a copy of the index in the task
+# scratch dir, so the live index is never written: no intent-to-add entry can
+# leak into it, and `git diff`'s opportunistic stat refresh lands in the copy.
+# ===========================================================================
+
+sub index_sha {
+    my ($repo) = @_;
+    open my $fh, '<:raw', "$repo/.git/index" or return '(absent)';
+    local $/;
+    require Digest::SHA;
+    return Digest::SHA::sha256_hex(scalar <$fh>);
+}
+
+# A committed file whose mtime moves (stat-dirty, content unchanged) plus one
+# untracked file: the two things that made the old helper write the live index.
+sub make_index_fixture {
+    my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
+    my $future = time + 120;
+    utime $future, $future, "$repo/README.md" or die "utime: $!";
+    open my $n, '>', "$repo/new.txt" or die;
+    print $n "u$_\n" for (1 .. 4);
+    close $n;
+    return $repo;
+}
+
+sub private_index_of {
+    my ($stdout) = @_;
+    my $out = out_path($stdout) // return undef;
+    (my $leaf = $out) =~ s{/[^/]+$}{};
+    return "$leaf/security-review-changeset-implementation-exec.index";
+}
+
+SKIP: {
+    skip 'a directory mode does not bind as root', 1 if $> == 0;
+    subtest 'TC-295-A3: the run succeeds when the live index cannot be written' => sub {
+        my $repo = make_index_fixture();
+        # Git replaces the index via index.lock in .git, so a read-only .git
+        # blocks every live-index write; a helper that writes it now fails.
+        chmod 0500, "$repo/.git" or die "chmod: $!";
+        my ($out, $err, $rc) = run_helper($repo);
+        chmod 0700, "$repo/.git";
+        is($rc, 0, 'helper exits 0 with an unwritable live index')
+            or diag $err;
+        like(changeset_of($out), qr{^\+\+\+ b/new\.txt$}m,
+             'and still reviews the untracked file');
+    };
+}
+
+subtest 'TC-295-A5: a private index that cannot be replaced is fatal, live index untouched' => sub {
+    my $repo = make_index_fixture();
+    my ($probe) = run_helper($repo);                  # learn the scratch leaf
+    my $private = private_index_of($probe);
+    ok(defined $private, 'scratch leaf resolved');
+    unlink $private;
+    mkdir $private or die "mkdir $private: $!";       # unlink and copy both fail
+    my $before = index_sha($repo);
+    my ($out, $err, $rc) = run_helper($repo);
+    rmdir $private;
+    is($rc, 1, 'helper exits 1');
+    like($err, qr{\Q$private\E}, 'stderr names the private index path');
+    is(index_sha($repo), $before, 'live index is byte-identical');
+};
+
+subtest 'TC-295-A6: a leftover private index is never reused' => sub {
+    my $repo = make_index_fixture();
+    # No live index: the one branch where no copy is made, so only the
+    # unconditional unlink keeps a leftover out.
+    unlink "$repo/.git/index" or die "unlink index: $!";
+    my ($clean) = run_helper($repo);
+    my $private = private_index_of($clean);
+    my $expected = changeset_of($clean);
+
+    # Plant a leftover holding a path the live tree does not have: if it were
+    # reused, ghost.txt would appear in the changeset as a deletion.
+    open my $g, '>', "$repo/ghost.txt" or die;
+    print $g "ghost\n";
+    close $g;
+    {
+        local $ENV{GIT_INDEX_FILE} = $private;
+        git_in($repo, 'add', '--', 'ghost.txt');
+    }
+    unlink "$repo/ghost.txt";
+
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'helper exits 0');
+    unlike(changeset_of($out), qr{ghost\.txt}, 'the leftover entry did not reach the changeset');
+    is(changeset_of($out), $expected, 'the changeset equals a run with no leftover');
+};
+
+subtest 'TC-295-A8: a lock left by a killed run does not block the next' => sub {
+    my $repo = make_index_fixture();
+    my ($probe) = run_helper($repo);
+    my $lock = private_index_of($probe) . '.lock';
+    open my $l, '>', $lock or die "create $lock: $!";      # what SIGKILL mid-`add -N` leaves
+    close $l;
+    my ($out, $err, $rc) = run_helper($repo);
+    is($rc, 0, 'helper exits 0') or diag $err;
+    like(changeset_of($out), qr{^\+\+\+ b/new\.txt$}m, 'and the untracked file is reviewed');
+};
+
+SKIP: {
+    skip 'a directory mode does not bind as root', 1 if $> == 0;
+    subtest 'TC-295-A9: an index path that cannot be read is fatal, not an empty index' => sub {
+        my $repo = make_index_fixture();
+        # In an unsearchable directory: EACCES, not "no index yet". Git's
+        # rev-parse refuses it first; the helper's own lstat check covers the
+        # path turning unreadable between the two.
+        mkdir "$repo/locked", 0000 or die "mkdir: $!";
+        local $ENV{GIT_INDEX_FILE} = "$repo/locked/index";
+        my ($out, $err, $rc) = run_helper($repo);
+        chmod 0700, "$repo/locked";
+        is($rc, 1, 'helper exits 1');
+        like($err, qr{\Q$repo\E/locked/index}, 'stderr names the index path');
+        is(out_path($out), undef, 'no changeset is written');
+    };
+}
 
 done_testing();

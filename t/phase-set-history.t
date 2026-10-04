@@ -478,6 +478,18 @@ subtest 'TC-17: repo-wide tokens stop per-task work' => sub {
         is(repo_token($d), 'internal-error', 'a die -> internal-error, distinct from git-failed');
         is($d->{repo_wide}[0]{detail}, 'boom', 'the detail is the first line only');
         is_deeply($d->{tasks}, [], 'no partial per-task result');
+        ok((grep { $_->{actual} eq 'internal-error: boom' } CWF::PhaseSetHistory::violations($d)),
+           'the violation carries the detail in Actual');
+    }
+    {
+        # As cwf-manage's own rows (TC-B1): a false, empty die reads 'unknown'.
+        package T295::Empty { use overload '""' => sub { '' }, 'bool' => sub { 0 }, fallback => 1; }
+        no warnings 'redefine';
+        local *CWF::PhaseSetHistory::_classify_task = sub { die bless {}, 'T295::Empty' };
+        my $d = chk($pb);
+        is(repo_token($d), 'internal-error', 'a false, empty die -> internal-error');
+        ok((grep { $_->{actual} eq 'internal-error: unknown' } CWF::PhaseSetHistory::violations($d)),
+           'its Actual reads unknown, not blank');
     }
 };
 

@@ -44,7 +44,10 @@ tree — report it, do not guess a number.
 
 The helper returns **max+1 at the target level and never reuses a gap**: a task
 number becomes the patch component of a `v{major}.{minor}.{task_num}` tag and part
-of a branch name, so a number freed by deleting a task must not be handed out again.
+of a branch name, so a number that has reached history must not be handed out again.
+`/cwf-delete-task` removes only the most recent, unmerged task and its branches, so
+the number it frees never reached history and the next allocation may reuse it.
+Creation refuses a task-num or slug another task already uses.
 
 **Disambiguation rule**: if a token between `<num>` and the quoted
 description matches a value in `cwf-project.json:supported-task-types`,

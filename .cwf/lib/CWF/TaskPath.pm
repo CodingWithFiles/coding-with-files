@@ -30,7 +30,7 @@ our @EXPORT_OK = qw(
     task_exists branch_exists parent_branch_ancestry
     find_parent find_children find_siblings find_ancestors find_descendants
     find_first_free next_task_num version_compare walk_task_tree
-    diag_path is_task_shaped read_task_level
+    diag_path error_line is_task_shaped read_task_level
     check_task_level broken_tree rethrow_if_broken is_broken_tree reroot
 );
 
@@ -152,6 +152,16 @@ sub diag_path {
     return '(undef)' unless defined $path;
     $path =~ s/[\x00-\x1f\x7f]/?/g;
     return $path;
+}
+
+# An error's first line, through diag_path, for a one-line internal-error row
+# (Task 295). Undef or empty, a false object included, reads as 'unknown'.
+# Here, not in CWF::PhaseSetHistory, because cwf-manage also reports that
+# module failing to load.
+sub error_line {
+    my ($err) = @_;
+    my ($first) = ($err // '') =~ /\A([^\n]*)/;
+    return length $first ? diag_path($first) : 'unknown';
 }
 
 # A task root, resolved (find_base_dir): undef when absent or not a directory,
@@ -1387,9 +1397,10 @@ sub parent_branch_ancestry {
 #
 # Deliberately NOT find_first_free's gap-filling rule. A task number is not just an
 # index: it becomes the patch component of a `v{major}.{minor}.{task_num}` tag and part
-# of a branch name, so a number freed by deleting a task must never be handed out again
+# of a branch name, so a number that has reached history must never be handed out again
 # — reuse would collide with history that already carries it. This returns max+1, which
-# is monotonic by construction.
+# never fills a gap. /cwf-delete-task removes only the most recent, unmerged task, so
+# the number it frees never reached history and max+1 may reissue it.
 #
 # Unlike find_first_free this needs no anchor and no current-task stack: allocating the
 # next top-level number is a property of the tree, not of where the caller happens to be.

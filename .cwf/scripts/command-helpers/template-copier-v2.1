@@ -55,7 +55,8 @@ use File::Spec;
 use File::Path qw(make_path);
 use Cwd qw(abs_path);
 use JSON::PP ();
-use CWF::TaskPath qw(validate get_parent resolve_any format_branch format_dirname);
+use CWF::TaskPath qw(validate get_parent resolve_any format_branch format_dirname
+                     enumerate_tasks trap_unreadable diag_path);
 use CWF::WorkflowFiles qw(load_config phase_entry_name phase_stem_of duplicate_phase_letters);
 use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section);
 # classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
@@ -287,39 +288,87 @@ sub construct_destination {
     # hardcodes it, so a task created anywhere else is one no helper finds
     # (Task 292). Refuse any other setting, under either spelling, by key name
     # only: the value is unvalidated, so it is not echoed.
-    my $refuse = sub {
-        print STDERR "[CWF] ERROR: $_[0]; task not created\n";
-        exit 2;
-    };
     for my $pair (['directory-structure', 'base-path'], ['directory_structure', 'base_path']) {
         my ($section, $key) = @$pair;
         next unless exists $config->{$section};
-        $refuse->("$section in cwf-project.json must be an object")
+        refuse_create("$section in cwf-project.json must be an object")
             if ref $config->{$section} ne 'HASH';
         my $v = $config->{$section}{$key};
         next if !defined $v || (!ref $v && ($v eq '' || $v eq 'implementation-guide'));
-        $refuse->("$section.$key is not supported: the task tree is fixed at "
-                . "implementation-guide (remove the key)");
+        refuse_create("$section.$key is not supported: the task tree is fixed at "
+                    . "implementation-guide (remove the key)");
     }
 
-    my $base_path = 'implementation-guide';
-    my $root = find_git_root();
-    $base_path = "$root/$base_path" if defined $root;
+    my $base_path = task_root();
 
     if ($params->{task_num} =~ /\./) {
         my $parent_num = get_parent($params->{task_num});
         # resolve_any, not resolve_num: two TOP-LEVEL directories sharing the
         # parent's task-num are refused as ambiguous rather than settled by name
-        # order. A nested duplicate still resolves by name order, because
-        # enumerate_tasks walks children by number; refusing it at creation is
-        # the BACKLOG collision detector's job.
-        my ($parent, $perr) = resolve_any($parent_num, $base_path);
+        # order. Duplicates at any level stop the enumeration (Task 289.2), and a
+        # new task reusing an identifier is refused by refuse_identifier_collision.
+        # An unreadable task root dies inside resolve_any; it gets the same
+        # refusal as the collision check's, not an uncaught die.
+        my ($parent, $perr);
+        eval { ($parent, $perr) = resolve_any($parent_num, $base_path); 1 }
+            or refuse_unreadable(trap_unreadable($@));
         die_msg("cannot place task $params->{task_num}: its parent task $parent_num "
               . "does not resolve to one directory ($perr)") unless $parent;
         return "$parent->{full_path}/$task_dir";
     }
 
     return "$base_path/$task_dir";
+}
+
+# The task tree's root: anchored at find_git_root, the MAIN tree even from a
+# linked worktree (see construct_destination), relative only outside git.
+sub task_root {
+    my $root = find_git_root();
+    return defined $root ? "$root/implementation-guide" : 'implementation-guide';
+}
+
+# A refused creation: nothing has been written. Exit 2, where die_msg's exit 1
+# is for a bad argument.
+sub refuse_create {
+    print STDERR "[CWF] ERROR: $_[0]; task not created\n";
+    exit 2;
+}
+
+# An unreadable task tree means no answer about identifiers is safe, so creation
+# stops. $detail is trap_unreadable's, already rendered through diag_path.
+sub refuse_unreadable {
+    refuse_create("cannot check the task tree for identifier collisions: $_[0]");
+}
+
+# Refuse a task whose task-num or slug another task already uses (Task 295).
+# One walk of the whole tree: a task-num is a position, so equality anywhere is
+# equality at its level, and a slug is a lookup key everywhere (resolve_any
+# refuses a shared one as ambiguous). A record with the requested task-num AND
+# dirname is this task itself — a re-run — and only that record is skipped.
+# Identity, not path, so it holds from a relative path or a linked worktree.
+# Runs after settle_destination, whose basename is the checked dirname, and
+# before anything is written.
+sub refuse_identifier_collision {
+    my ($params) = @_;
+    my $want = basename($params->{destination});
+
+    # No stat gate first: enumerate_tasks returns empty only on ENOENT (the first
+    # task) and dies on any other failure, which refuses. The `; 1` form: a die
+    # whose value is false must still refuse, never read as an empty tree.
+    my (@gaps, @tasks);
+    eval { @tasks = enumerate_tasks(task_root(), on_unreadable => sub { push @gaps, $_[0] }); 1 }
+        or refuse_unreadable(trap_unreadable($@));
+    refuse_create(diag_path($gaps[0]) . ' could not be read, so task identifiers cannot be checked')
+        if @gaps;
+
+    for my $t (@tasks) {
+        my $same_num = $t->{num} eq $params->{task_num};
+        next if $same_num && basename($t->{full_path}) eq $want;
+        next unless $same_num || $t->{slug} eq $params->{slug};
+        my $used = $same_num ? "task-num $params->{task_num}" : "slug '$params->{slug}'";
+        refuse_create("$used is already used by " . diag_path($t->{full_path}));
+    }
+    return;
 }
 
 # Validate task type against config
@@ -875,6 +924,7 @@ sub main {
     my $templates_dir = find_templates_directory();
     my $config = validate_task_type($params{task_type});
     settle_destination(\%params);
+    refuse_identifier_collision(\%params);
     my @templates = discover_templates($templates_dir, $params{task_type});
     # The floor. Before this, a type directory whose entries were every one of
     # them refused produced a silent success and an empty task directory.

@@ -7346,44 +7346,6 @@ Raised by the misalignment reviewer during Task 263's implementation-exec
 review; recorded rather than folded in because it crosses a hook/module
 boundary that a hotfix should not widen into.
 
-## Task: A die in any validator silences the whole cwf-manage report
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 263 testing-exec review
-
-`cwf-manage:636-647` assembles every validator's output into a single
-`my @all_violations = (...)` list expression with no `eval` on the path. A die
-from any one element abandons the whole construction, so **nothing** is
-reported — not the config check, not the sha256 and permission results, not the
-section-refs violation the surrounding code goes to some length to make
-un-silenceable. The operator gets one Perl assertion naming a library function
-and a line number.
-
-Several of those validators read filesystem content the operator does not
-fully control (`CWF::Validate::Templates` walks `.cwf/templates/<type>/`
-entry by entry, and `classify_entry` already documents a deliberate throw
-path). Any future per-directory checker that dies on a hostile or merely odd
-entry therefore becomes a way to silence the integrity gate, rather than a way
-to report one bad entry.
-
-Task 263 hit this concretely: it briefly added a `croak` to
-`duplicate_phase_letters` for a caller-error shape, and the exec-phase security
-review showed the argument is filesystem content, not a caller-chosen value —
-one file named `a-task-plan.md` in a template directory aborted the entire
-`cwf-manage validate` report. The croak was removed (a guard hostile content
-can trip is worse than the mistake it guards), so there is no live trigger
-today. What remains is the underlying fragility: the validator has no
-containment, so the next such die is one edit away and will look exactly like a
-clean run to nobody's eye.
-
-Suggested shape: wrap each validator element so a die becomes a violation
-record of its own — category naming the validator, `actual` the error — rather
-than an aborted report. That is strictly better than protecting one call site,
-because it protects the report against every validator, present and future.
-
-Raised by the security reviewer during Task 263's testing-exec review.
-
 ## Task: Remove the v2.0 workflow-file format and its aggregator
 
 ### Task-Type: chore
@@ -11199,40 +11161,6 @@ The unsandboxed capture hook reads `cwf-project.json` through `Versioning::read_
 
 When fixes follow an exec phase's last changeset review round, the checkpoint commit puts them into that phase. The next phase's changeset starts at that checkpoint's review anchor, so no later round sees them. It happened in Task 280 (fixes applied after f's round, recorded as a coverage gap in g) and in Task 281, where the Step 11 fixes needed three manual review rounds during g, and round 4 found a regression in them. Nothing in cwf-checkpoint-commit notices code committed after the phase's last recorded round. Decide between: a checkpoint that refuses, or records a disposition, when code has changed since the last round's changeset; or a fix-diff review step before the checkpoint. Rounds scoped to the fix diff alone converged in Task 281 (16, 10, then 7 files, down to no findings).
 
-## Task: Task creation does not detect task-identifier collisions (task-num or slug)
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 282 planning (task-path / task-num definitions)
-
-Task creation does not refuse an identifier that is already in use. `task-workflow
-next-num` allocates max+1 and never reuses a number, but `/cwf-new-task` also accepts an
-explicit `<num>`, and no duplicate check was found on that path: a grep of
-`task-workflow.d/create` and `CWF::TemplateCopier::Core` shows only a per-file existence
-check for idempotent copying. So, as far as reading the code shows (not yet reproduced),
-`282-chore-x` could be created beside `282-bugfix-y`.
-
-**Why it matters.** Task 282 defines a task-path as the task's name, either the full
-directory hierarchy or just the leaf (e.g. `1.1-bugfix-fix-some-bug-for-the-chore`). The
-leaf form carries its whole hierarchy in its dotted task-num, so it resolves alone
-**only if** task-nums are unique at every level. That uniqueness is currently an
-allocation habit, not an enforced invariant. Every helper that resolves a task-num or a
-leaf task-path to a directory silently assumes it.
-
-**Ask (owner, 2026-09-23).** A **generic task-identifier collision detector**, covering
-the task-num and also the task slug, not only the number.
-
-For the task to settle:
-- Which identifiers are covered: task-num at each level; slug (globally, or within a
-  parent?); the derived branch name `<type>/<num>-<slug>`, which can collide with an
-  existing or deleted task's branch.
-- Where it runs: refused at creation (`/cwf-new-task`, `/cwf-new-subtask`), and whether
-  `cwf-manage validate` also reports existing collisions in the tree, since a hand-made or
-  merged directory skips creation.
-- What happens to numbers freed by `/cwf-delete-task`: `next-num` never reuses one, and an
-  explicit `<num>` should not be able to either.
-- Failure posture: refuse with both colliding identifiers named; never pick one silently.
-
 ## Task: Task-tree root differs across helpers in a linked worktree
 
 ### Task-Type: bugfix
@@ -11520,22 +11448,6 @@ Task 288 made the Status check recurse into subtasks through `walk_task_tree`; t
 
 The same top-level-only limit applies to the "unusable type header" count (`CWF::Validate::Workflow::malformed_type_headers`): a subtask whose `**Task**:` header names another number is set aside silently by `CWF::TaskLayout::_recorded_type`, with no reported line. Found at Task 289.1 requirements review. Fix both in the same walk.
 
-## Task: security-review-changeset leaves intent-to-add entries staged when its restore hits index.lock
-
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 289.1 g-
-
-`security-review-changeset` makes untracked files diff-visible with a transient
-`git add -N` and undoes it in an END block (`:282-291`). At Task 289.1 g- the undo met
-a background git process's `index.lock`, printed only
-`warning: could not restore intent-to-add state`, and exited 0. Five untracked stubs
-were left staged as intent-to-add, including another task's f-, g- and j- files.
-`cwf-checkpoint-commit` then commits the whole index, so an unnoticed warning can put
-unrelated files into a phase commit. Retry the restore on lock contention, as the
-`sleep 1 && git` convention does, and fail loudly (non-zero exit, naming the paths to
-reset) if it still cannot restore.
-
 ## Task: Remove code made unreachable by the enforced task-tree invariant
 
 ### Task-Type: chore
@@ -11784,3 +11696,23 @@ moved out by hand, and the verdicts were recorded as prose in g-.
 Wanted: a code-owned "follow-up round" for a phase: its own marker and run key, a changeset
 from the reviewed tree to the checkpoint, and sections the closure gate can read. Or close
 the gap at source: run the round again over the post-fix tree before the checkpoint.
+
+## Task: Task slug grammar accepts any character on read
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 295
+
+Found in Task 295 (testing-exec review). `generate_slug` (`CWF/Common.pm:472`) only ever produces lowercase ASCII letters and digits joined by single hyphens, but the strict grammar that reads task directories back accepts any character in the slug: `$TASK_DIRNAME_RE` (`CWF/TaskPath.pm:105`) ends `-(.+)\z`. So a hand-made or merged directory such as `5-chore-a<ESC>b` parses as a valid task, and every message naming it depends on `diag_path` to stay safe.
+
+Restrict the slug in the strict readers to what creation writes, so the read and write grammars match: `/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/aa` (no leading, trailing or doubled hyphen) and at most `SLUG_MAX_LEN` (50) characters, the cap `template-copier-v2.1:161` enforces at creation.
+
+Scope to settle in the task:
+- The strict readers: `$TASK_DIRNAME_RE`, `parse_branch` (`:1178`, type `\w+` where the dirname has `[a-z]+`) and the branch-name checks. Build them from one shared `qr//` fragment each for type and slug, as they already share `$TASK_NUM_RE`, so they cannot drift apart.
+- `is_task_shaped` (`:378`) stays deliberately loose (`\w+` type, `.+` slug, `/s`), as its number segment already is: `check_task_level` (`:406-408`) reports a name it accepts and `parse_dirname` refuses as a `bad-name` breach. Built from the strict fragments, an off-grammar directory would match neither and be skipped silently as a non-task.
+- The length cap: a check beside the regex (a lookahead such as `(?=[a-z0-9-]{1,50}\z)` would also work, but a separate check is simpler to read), sharing `SLUG_MAX_LEN` with the creator rather than restating 50. That constant lives in the `template-copier-v2.1` script today, so it has to move into a module.
+- What an existing directory outside the new grammar becomes: a broken tree (exit 65, the `bad-name` breach as today), an off-set warning, or a refusal only at creation. CwF guides rather than hamstrings, so lean towards a WARN with a repair path. Under a WARN such a directory is still treated as a task, so every message naming it must keep going through `diag_path`.
+- What an existing branch outside the new grammar becomes. A `parse_branch` miss reads as "not a task branch" (`TaskStack.pm:186` sets `head => 'other'`; also `resolve_branch` `TaskPath.pm:658`, `checkpoints-branch-manager:36`, `security-review-changeset:333`, `ActiveHours.pm:380`), so tightening it turns an off-grammar task branch from looked-up (or `unresolved`) into silently ignored. It needs the same decision as directories: WARN, refuse, or a loose branch shape alongside the strict one.
+- Tests, each naming the reader it targets:
+  - directory names (`$TASK_DIRNAME_RE` and `is_task_shaped`): a control byte, a newline, a space, non-ASCII, leading, trailing and doubled hyphens, and a 51-character slug; uppercase, a digit and `_` in the type. For each, assert the strict parse refuses it and the name is still task-shaped, so it is flagged and never silently skipped. A 50-character slug parses.
+  - branch names (`parse_branch`): the same cases plus a `/` in the slug, which a directory name cannot hold, each with the chosen off-grammar outcome asserted.

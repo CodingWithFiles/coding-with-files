@@ -9,7 +9,9 @@
 #
 # The number is max+1 at the target level, never a reused gap: a task number becomes
 # the patch component of a v{major}.{minor}.{task_num} tag and part of a branch name,
-# so handing a freed number out again would collide with history.
+# so a number that has reached history must not be handed out again. /cwf-delete-task
+# removes only the most recent, unmerged task, so the number it frees never reached
+# history and max+1 may reissue it.
 #
 # Exit codes:
 #   0 - Success (number printed to stdout)
