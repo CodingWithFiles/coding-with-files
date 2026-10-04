@@ -22,6 +22,8 @@ use Cwd qw(getcwd);
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $INSTALL   = "$REPO_ROOT/scripts/install.bash";
+use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::ArtefactHelpers ();
 
 local $ENV{GIT_AUTHOR_NAME}     = 'CWF Test';
 local $ENV{GIT_AUTHOR_EMAIL}    = 'test@example.invalid';
@@ -257,6 +259,140 @@ subtest 'TC-5 (AC8): read-tree refuses an escaping source symlink (fail-closed)'
     isnt($rc, 0, 'read-tree install aborts on an escaping source symlink');
     like($out, qr/out-of-tree symlink/, 'guard message surfaced');
     ok(! -e "$consumer/.cwf", 'nothing materialised — refused before laydown (fail-closed)');
+};
+
+# --- Task 292 -----------------------------------------------------------------
+
+sub porcelain { git_ok($_[0], 'status', '--porcelain', '--', '.cwf/version') }
+
+subtest 'Task 292 TC-1/TC-2: read-tree reinstall stages .cwf/version' => sub {
+    for my $ignored (0, 1) {
+        my $base     = tempdir(CLEANUP => 1);
+        my $upstream = build_upstream("$base/upstream");
+        my $consumer = fresh_consumer("$base/consumer");
+        my ($rc1, $o1) = do_install($consumer, $upstream);
+        is($rc1, 0, 'initial install succeeds') or diag $o1;
+        commit_install($consumer);
+        if ($ignored) {
+            write_file("$consumer/.gitignore", ".cwf/version\n");
+            git_ok($consumer, 'add', '.gitignore');
+            git_ok($consumer, 'commit', '-q', '-m', 'ignore version');
+        }
+        my $tag = $ignored ? ' (gitignored)' : '';
+        my ($rc2, $o2) = do_install($consumer, $upstream, force => 1);
+        is($rc2, 0, "forced read-tree reinstall succeeds$tag") or diag $o2;
+        # Clean when both installs land in the same second (same timestamp).
+        like(porcelain($consumer), qr/\A(?:M  \.cwf\/version)?\z/,
+             "one staged entry for .cwf/version, never D + ??$tag");
+        is(git_ok($consumer, 'diff', '--', '.cwf/version'), '',
+           "staged content equals the worktree file$tag");
+    }
+};
+
+subtest 'Task 292 TC-3: copy reinstall leaves .cwf/version tracked-modified' => sub {
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    my $consumer = fresh_consumer("$base/consumer");
+    my ($rc1, $o1) = do_install($consumer, $upstream, method => 'copy');
+    is($rc1, 0, 'initial copy install succeeds') or diag $o1;
+    commit_install($consumer);
+    my ($rc2, $o2) = do_install($consumer, $upstream, method => 'copy', force => 1);
+    is($rc2, 0, 'forced copy reinstall succeeds') or diag $o2;
+    # Unmodified when both installs land in the same second (same timestamp).
+    like(porcelain($consumer), qr/\A(?: M \.cwf\/version)?\z/, '.cwf/version modified, not deleted');
+    is(git_ok($consumer, 'ls-files', '--', '.cwf/version'), '.cwf/version', 'and still tracked');
+};
+
+subtest 'Task 292 TC-4: a fresh install sits within every recorded ceiling' => sub {
+    require POSIX;
+    for my $mask (0077, 0022) {
+        for my $method (qw(read-tree copy)) {
+            my $old = POSIX::umask($mask);
+            my $base     = tempdir(CLEANUP => 1);
+            my $upstream = build_upstream("$base/upstream");
+            my $consumer = fresh_consumer("$base/consumer");
+            my ($rc, $out) = do_install($consumer, $upstream, method => $method);
+            my $what = sprintf '%s under umask %04o', $method, $mask;
+            is($rc, 0, "$what installs") or diag $out;
+            my ($frc, $fout) = run(cmd => ['.cwf/scripts/cwf-manage', 'fix-security', '--dry-run'],
+                                   dir => $consumer);
+            POSIX::umask($old);
+            is($frc, 0, "$what: fix-security finds nothing unfixable") or diag $fout;
+            like($fout, qr/would repair 0 file\(s\)/, "$what: no file above its ceiling")
+                or diag $fout;
+        }
+    }
+};
+
+subtest 'Task 292 TC-5: a failed clamp is fatal and names the recovery' => sub {
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    my $consumer = fresh_consumer("$base/consumer");
+    # Alter a recorded file without its manifest: a release inconsistent with
+    # itself (a source that changes both is not detectable here).
+    my $f = "$upstream/.cwf/scripts/command-helpers/cwf-active-hours";
+    write_file($f, slurp($f) . "# tampered\n");
+    git_ok($upstream, 'add', '-A');
+    git_ok($upstream, 'commit', '-q', '-m', 'tampered');
+    git_ok($upstream, 'tag', '-f', 'v0.0.1');
+    my ($rc, $out) = do_install($consumer, $upstream);
+    isnt($rc, 0, 'install fails');
+    like($out, qr/fix-security failed/, 'names fix-security');
+    like($out, qr/fails its own manifest/, 'names the cause, not just a reinstall');
+    like($out, qr/earlier install registered.*do not start Claude Code/s,
+         'does not claim earlier hook registrations are inert');
+    like($out, qr/CWF_FORCE=1/, 'names the reinstall');
+    ok(!-e "$consumer/.cwf/version", 'no version recorded');
+    ok(!-e "$consumer/.claude/settings.json", 'nothing registered: no settings merge');
+    is(join(',', glob("$consumer/.claude/*/cwf-*")), '', 'and no skill, rule or agent links');
+};
+
+subtest 'Task 292 TC-13: a read-only .claude target refuses, then a re-run completes' => sub {
+    plan skip_all => 'mode bits do not bind root' if $> == 0;
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    my $consumer = fresh_consumer("$base/consumer");
+    write_file("$consumer/.claude/settings.json", "{}\n");
+    chmod 0400, "$consumer/.claude/settings.json" or die $!;
+    my ($rc, $out) = do_install($consumer, $upstream);
+    isnt($rc, 0, 'install refuses');
+    like($out, qr/'\.claude\/settings\.json' \(not writable\)/, 'names the path and reason');
+    like($out, qr/outside Claude Code/, 'names the remedy');
+    unlike($out, qr/disable|dangerouslyDisableSandbox|allow/i, 'no bypass advice');
+    ok(!-e "$consumer/.cwf", 'tree untouched: no .cwf/');
+    chmod 0600, "$consumer/.claude/settings.json" or die $!;
+    my ($rc2, $out2) = do_install($consumer, $upstream);
+    is($rc2, 0, 'the same command completes once the target is writable') or diag $out2;
+    ok(-e "$consumer/.cwf/version", 'and records the version');
+};
+
+# The bash check is a twin of CWF::ArtefactHelpers: run each refusal branch
+# through install.bash and require the Perl predicate's exact message.
+subtest 'Task 292: the bash .claude check matches its Perl twin on every branch' => sub {
+    my @T = qw(.claude .claude/settings.json .claude/skills .claude/rules .claude/agents);
+    my $base     = tempdir(CLEANUP => 1);
+    my $upstream = build_upstream("$base/upstream");
+    my %case = (
+        symlink => sub { system('mkdir', '-p', "$_[0]/.claude") == 0 or die;
+                         symlink tempdir(CLEANUP => 1), "$_[0]/.claude/skills" or die $! },
+        kind    => sub { system('mkdir', '-p', "$_[0]/.claude/settings.json") == 0 or die;
+                         write_file("$_[0]/.claude/rules", "x\n") },
+        absent  => sub { system('mkdir', '-p', "$_[0]/.claude") == 0 or die;
+                         chmod 0500, "$_[0]/.claude" or die $! },
+    );
+    for my $name (sort keys %case) {
+        next if $name eq 'absent' && $> == 0;
+        my $consumer = fresh_consumer("$base/$name");
+        $case{$name}->($consumer);
+        my @bad = CWF::ArtefactHelpers::claude_targets_unwritable($consumer, @T);
+        ok(@bad, "$name: the Perl twin refuses");
+        my ($rc, $out) = do_install($consumer, $upstream);
+        chmod 0700, "$consumer/.claude";
+        is($rc, 1, "$name: install.bash refuses");
+        my ($err) = $out =~ /(\[CWF\] ERROR: cannot write under \.claude\/:.*?Nothing was changed\.\n)/s;
+        is($err, CWF::ArtefactHelpers::claude_targets_message(@bad), "$name: same message as Perl");
+        ok(!-e "$consumer/.cwf", "$name: tree untouched");
+    }
 };
 
 done_testing();

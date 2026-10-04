@@ -72,6 +72,16 @@ my $manifest_path = '.cwf/security/script-hashes.json';
 my $settings_dir  = '.claude';
 my $settings_path = "$settings_dir/settings.json";
 
+# Task 292: refuse before reading anything, so a sandboxed run cannot fail at the
+# rename and leave a temp file behind. --dry-run writes nothing, so it still runs.
+unless ($dry_run) {
+    my @bad = CWF::ArtefactHelpers::claude_targets_unwritable('.', $settings_dir, $settings_path);
+    if (@bad) {
+        print STDERR CWF::ArtefactHelpers::claude_targets_message(@bad);
+        exit 1;
+    }
+}
+
 my @ALLOWED_MANIFEST_PATH_PREFIXES = ('.cwf/scripts/');
 
 # HELPERS WHOSE ROUTES ARE NOT EQUALLY AUTHORISED, and the prefix that grants
@@ -279,6 +289,9 @@ sub partition_manifest {
 }
 
 # --- Settings reader -------------------------------------------------------
+# The Task 292 preflight refuses a symlinked or wrong-kind target earlier, but
+# only to give a clean message: these checks, made at the read, are the guard on
+# every path, since a target can change after the preflight.
 sub read_settings {
     if (-l $settings_dir) {
         die "[CWF] ERROR: $settings_dir/ must be a regular directory\n";

@@ -29,6 +29,8 @@ use File::Spec;
 use File::Temp qw(tempdir tempfile);
 use File::Find ();
 use Cwd qw(getcwd);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(reseal);
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $INSTALL   = "$REPO_ROOT/scripts/install.bash";
@@ -120,6 +122,7 @@ sub build_upstream {
     git_ok($dir, 'tag', 'v0.0.1');
     return $dir;
 }
+
 
 # Fresh consumer git repo with one initial commit.
 sub fresh_consumer {
@@ -220,6 +223,7 @@ subtest 'TC-I4/TC-I1 (Task 256): exit 4 warns and continues; exit 1 aborts' => s
         my $seed = "$upstream/.cwf/scripts/command-helpers/tool-check-seed";
         write_file($seed, "#!/usr/bin/env bash\nexit 4\n");
         chmod 0755, $seed or die "chmod seed: $!";
+        reseal($upstream, '.cwf/scripts/command-helpers/tool-check-seed');
         git_ok($upstream, 'add', '-A');
         git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (seeder refuses)');
         git_ok($upstream, 'tag', 'v0.0.2');
@@ -259,6 +263,7 @@ subtest 'TC-I4/TC-I1 (Task 256): exit 4 warns and continues; exit 1 aborts' => s
         my $seed = "$upstream/.cwf/scripts/command-helpers/tool-check-seed";
         write_file($seed, "#!/usr/bin/env bash\nexit 1\n");
         chmod 0755, $seed or die "chmod seed: $!";
+        reseal($upstream, '.cwf/scripts/command-helpers/tool-check-seed');
         git_ok($upstream, 'add', '-A');
         git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (seeder fails)');
         git_ok($upstream, 'tag', 'v0.0.2');
@@ -318,6 +323,7 @@ subtest 'TC-5 (item 2, failure path): merge failure aborts before version write'
     my $helper = "$upstream/.cwf/scripts/command-helpers/cwf-claude-settings-merge";
     write_file($helper, "#!/usr/bin/env bash\nexit 1\n");
     chmod 0755, $helper or die "chmod helper: $!";
+    reseal($upstream, '.cwf/scripts/command-helpers/cwf-claude-settings-merge');
     git_ok($upstream, 'add', '-A');
     git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (failing settings-merge)');
     git_ok($upstream, 'tag', 'v0.0.2');
@@ -337,6 +343,7 @@ subtest 'TC-6 (item 2, guard): missing merge helper is tolerated' => sub {
     # Simulate an install predating the helper: remove it, tag a new release.
     unlink "$upstream/.cwf/scripts/command-helpers/cwf-claude-settings-merge"
         or die "unlink helper: $!";
+    reseal($upstream, '.cwf/scripts/command-helpers/cwf-claude-settings-merge');
     git_ok($upstream, 'add', '-A');
     git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (no settings-merge helper)');
     git_ok($upstream, 'tag', 'v0.0.2');

@@ -28,6 +28,8 @@ our @EXPORT_OK = qw(
     compute_file_sha256
     read_file_raw
     begin_review_run
+    claude_targets_unwritable
+    claude_targets_message
 );
 
 # read_json_file($path) -> decoded JSON ref, or dies on error.
@@ -248,6 +250,71 @@ sub read_file_raw {
     my $blob = <$fh>;
     close $fh;
     return $blob;
+}
+
+# claude_targets_unwritable($git_root, @rel) -> list of [rel, reason] pairs.
+#
+# Preflight for writers under `.claude/`: Claude Code's Bash-tool sandbox
+# bind-mounts settings.json, skills/ and agents/ read-only, so a write there fails part-way
+# through an install or update. Empty list = every target can be written.
+#
+# Twin of the loop in scripts/install.bash check_prerequisites; the rules and
+# their order must stay identical in both.
+sub claude_targets_unwritable {
+    my ($git_root, @rel) = @_;
+    # The default -w reads mode bits only and passes a read-only mount.
+    use filetest 'access';
+    my @bad;
+    for my $rel (@rel) {
+        my $abs = "$git_root/$rel";
+        if (-l $abs) {
+            # A linked target would be written through, so it is not ours to write.
+            push @bad, [$rel, 'is a symlink'];
+            next;
+        }
+        if (lstat $abs) {
+            my $want_file = basename($rel) eq 'settings.json';
+            if ($want_file ? !-f _ : !-d _) {
+                push @bad, [$rel, $want_file ? 'is not a regular file' : 'is not a directory'];
+                next;
+            }
+            push @bad, [$rel, 'not writable'] unless -w $abs;
+            next;
+        }
+        my $anc = dirname($abs);
+        $anc = dirname($anc) while !-e $anc && length($anc) > length($git_root);
+        push @bad, [$rel, 'cannot be created'] unless -d $anc && -w $anc;
+    }
+    return @bad;
+}
+
+# claude_targets_message(@pairs) -> the refusal text for claude_targets_unwritable:
+# one remedy per cause present, in a fixed order, since re-running outside the sandbox cures only a
+# read-only target. Twin of the message in scripts/install.bash; keep the text identical.
+my %CLAUDE_TARGET_REMEDY = (
+    'is a symlink' =>
+        "A symlink: replace it with the real file or directory; CwF does not write through links.",
+    'is not a regular file' =>
+        "Wrong kind: move it aside (settings.json must be a file; skills, rules and agents directories).",
+    'not writable' =>
+        "Read-only: if Claude Code's Bash-tool sandbox protects it, re-run this same command from your own terminal, outside Claude Code; otherwise make it writable and re-run.",
+);
+$CLAUDE_TARGET_REMEDY{'is not a directory'} = $CLAUDE_TARGET_REMEDY{'is not a regular file'};
+$CLAUDE_TARGET_REMEDY{'cannot be created'}  = $CLAUDE_TARGET_REMEDY{'not writable'};
+
+sub claude_targets_message {
+    my (@pairs) = @_;
+    my $list = join "\n", map {
+        (my $q = $_->[0]) =~ s/'/'\\''/g;
+        "  '$q' ($_->[1])";
+    } @pairs;
+    my %present = map { $CLAUDE_TARGET_REMEDY{$_->[1]} => 1 } @pairs;
+    my @remedies = grep { $present{$_} } @CLAUDE_TARGET_REMEDY{
+        'is a symlink', 'is not a regular file', 'not writable'};
+    return "[CWF] ERROR: cannot write under .claude/:\n"
+        . "$list\n"
+        . join('', map { "$_\n" } @remedies)
+        . "Nothing was changed.\n";
 }
 
 # --- The review run boundary, in one place (Task 273) -----------------------

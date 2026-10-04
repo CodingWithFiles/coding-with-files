@@ -2,6 +2,156 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 292: install and upgrade release blockers
+
+### Status: Finished (2026-10-04)
+### Impact: A fresh install passes its own `validate`, and an upgrade leaves a consistent index. An update that fails part-way resumes on re-run. An update whose release fails its own integrity manifest refuses outright, with restore steps and no re-run offer.
+
+- Install: `.cwf/version` is staged after laydown; `post_install` runs `cwf-manage fix-security` to clamp to the recorded ceiling. A tampered laydown exits 4, and other clamp failures die naming the exit code. `fix-security` exits 3 for a sha256/existence failure and 1 otherwise.
+- Upgrade: the CLAUDE.md block is inserted without a conflict when the source is sha-verified (`CWF_UPGRADE_RESOLVE=keep` opts out). `cmd_update` runs a preflight before laydown and leaves a resume marker that a re-run picks up. An integrity failure removes the marker and says not to re-run or start Claude Code until the tree is restored. `child_status` decodes child exit status at three call sites.
+- `cwf-claude-settings-merge` refuses before any change when `.claude` is not writable (the sandbox case), with no sandbox-bypass advice.
+- `template-copier` refuses a non-default `base-path` under either spelling (the tree is fixed at `implementation-guide`).
+- `context-manager version` reads the pool template's version; `validate-migration.sh` is deleted as dead.
+- BACKLOG 297 R5 (restage, sandbox note) is delivered; the `cwf_source` entry is removed, because a re-run now takes the source from HEAD.
+
+Estimated 8.5 h; measured **3.0 active hours** (advisory). `validate` OK; `prove -r t/` PASS (149 files / 3048 tests). Owner decisions open: retiring `base-path` entirely; held advisory review findings.
+
+### Retired Backlog Items
+#### Decide whether fresh install.bash should clamp perms to the recorded ceiling
+
+A raw `curl|bash` fresh install (BOTH `read-tree` and `copy`) leaves laid-down files at
+umask-derived perms (e.g. a 0500-recorded script materialised 0700), so `cwf-manage
+validate` reports recorded-ceiling violations until the first `cwf-manage fix-security`
+or `cwf-manage update` (which runs `apply_exact_perms_or_die`). This is **pre-existing and
+method-independent** — Task 185 confirmed `copy` produces the identical 42 violations, so
+read-tree is no regression. b-requirements **AC1** ("fresh install … validate clean") is
+stricter than this established behaviour. Decide whether `install.bash` `post_install`
+should invoke `cwf-manage fix-security` to clamp (making a raw fresh install validate-clean
+for both methods), weighing the benefit against a new installer→cwf-manage coupling at
+bootstrap (a new failure surface in the curl|bash path). If adopted, update AC framing and
+add a fresh-install validate-clean test; if declined, record AC1's scope as the
+update/migration path. No `cwf-detect-merges`/laydown change is implied.
+
+**New evidence, Task 268** (assessed there and deliberately kept as an open decision rather
+than folded into it): a bare clone is **not** `validate`-clean under *either* umask —
+`umask 0077` and `umask 0022` arms both report violations on a raw checkout — and exactly
+one `cwf-manage fix-security` makes both clean, converging on identical modes. So the
+choice here is purely about whether the installer should run that one clamp, not about
+whether clamping is sufficient: it is. See `g-testing-exec.md` § "The headline result".
+
+#### Embedded-block first-insert treated as conflict when CLAUDE.md lacks preamble markers
+
+The install manifest ships a `claude-md-preamble` embedded-block artefact
+(`install-manifest.json:25-33`) sourced from
+`.cwf/templates/install/claude-md-preamble.md`, delimited by the
+`CWF-PREAMBLE-START` / `CWF-PREAMBLE-END` HTML-comment markers in the
+consumer's root `CLAUDE.md`. On a v1.1.189 upgrade of an install whose
+`CLAUDE.md` lacked those markers, `apply_embedded_block` treated the absent
+block as a **conflict** requiring `CWF_UPGRADE_RESOLVE=new`, rather than as a
+clean first-time insert.
+
+Arguable behaviour: the first introduction of an embedded block into a
+marker-less container is unambiguous — there is nothing to overwrite, so it
+should insert without demanding conflict resolution. Reserve the conflict path
+for the case where markers exist and the enclosed content differs.
+
+Investigate before changing: confirm exactly how `apply_embedded_block`
+classifies a marker-less container (genuine conflict vs. defensive prompt), and
+whether an auto-insert risks clobbering a hand-authored preamble that uses
+different/no markers. If auto-insert is safe, gate it on "no start marker
+present" and keep `CWF_UPGRADE_RESOLVE` for the markers-present-but-differ case.
+
+Dog-fooding note: this source repo's own root `CLAUDE.md` carries no
+`CWF-PREAMBLE` markers — we ship the block but do not consume it. Either adopt
+the preamble here or document why the source is exempt; the current state means
+the artefact's update path is never exercised against our own tree.
+
+Related but distinct: `BACKLOG.md` already logs a `prompt_resolve` keep/new
+*test-coverage* gap (Task: "Restore CWF_UPGRADE_RESOLVE keep/new coverage
+without rules-inject"). That entry is about test fixtures; this one is about the
+default classification of a first insert. Lower severity than the lock bug — a
+documented env-var escape hatch exists.
+
+Surfaced by a downstream v1.1.189 upgrade (reported as issue 2 of 2).
+
+#### template-copier reads snake_case directory_structure.base_path (latent bug)
+
+template-copier-v2.1:194 reads $config->{directory_structure}{base_path}, but the config key is the kebab-case directory-structure.base-path. It never matches, so a project with a non-default base-path silently gets the implementation-guide default. Task 223 added doc_pathspec() which reads the correct kebab key; the copier remains on the wrong one. Fix: read the kebab key (and consider a shared accessor).
+
+<!-- Note: Fixed by refusing: the task tree is fixed at implementation-guide (owner decision), so a non-default base-path is refused by name rather than honoured. -->
+
+#### cwf-claude-settings-merge fails under the Bash-tool sandbox (EBUSY renaming onto a bind-mounted settings.json)
+
+`cwf-claude-settings-merge` writes `.claude/settings.json` via the atomic temp-file +
+`rename` idiom every CWF writer uses. Under Claude Code's Bash-tool sandbox on Linux,
+`.claude/settings.json` is a **bind mount**, and `rename(2)` onto a mountpoint fails with
+`EBUSY`. The helper therefore aborts with:
+
+    [CWF] ERROR: cannot rename .claude/.settings.json.XXXXXX -> .claude/settings.json:
+    Device or resource busy
+
+Re-running the identical command with the sandbox disabled succeeds. Confirmed 2026-08-16
+during Task 241, on a tracked, non-symlink `.claude/settings.json` with one entry in
+`mount`.
+
+**Why it matters more than it looks.** This is the single sanctioned writer for hook
+registrations, so a user on a sandboxed session cannot register or de-register any CWF
+hook through the supported path — including the security-relevant ones. The failure is
+loud (non-zero exit, named cause), which is the good half; the bad half is that the
+documented remedy is currently "turn the sandbox off", which is exactly the reflex CWF
+tells people not to reach for.
+
+**Options, none yet chosen.** Detect the `EBUSY`-on-rename case and fall back to an
+in-place rewrite (loses atomicity — a truncated settings.json is a broken session, so this
+needs a durability argument, not just a code path); or detect and emit an actionable
+message naming the sandbox as the cause and the one command to re-run; or write through a
+path that is not the mountpoint. The middle option is the smallest honest fix and does not
+weaken the atomicity guarantee for the ordinary case.
+
+Note this is not specific to the Task 241 payload-capture knob — that is merely how it was
+found. Any hook gate flip hits it.
+
+<!-- Note: Fixed by a writability preflight that refuses before any change and directs the user to run outside Claude Code; no sandbox-bypass advice. -->
+
+#### Two helpers are pinned to template version 2.0 and wrong for every v2.1 task
+
+Two shipped helpers are pinned to template version `2.0` and have been wrong for
+every v2.1 task in the tree since v2.1 landed. Both were found by the misalignment
+lens during Task 278's requirements review and then verified by running them.
+
+- `.cwf/scripts/command-helpers/context-manager.d/version:30-31` hardcodes
+  `$CIG_SOFTWARE_VERSION = "2.0"` and `$EXPECTED_TEMPLATE_VERSION = "2.0"`. For any
+  `2.1` header it prints a `Warning: Version Discrepancies` block, sets
+  `upgrade_recommended: true` and exits **3**. Measured against task 277's
+  `a-task-plan.md`, it advises "This workflow file uses template version 2.1. Consider
+  upgrading to version 2.0 for latest features" — that is, it recommends downgrading to
+  the version the project left behind, and calls it the latest.
+- `.cwf/scripts/validate-migration.sh:46` requires `Template Version.*2\.0` somewhere in
+  the task directory and exits 2 with "Template Version 2.0 not found in any file"
+  otherwise. Measured against task 277: it fails.
+
+**Why this surfaced now.** Task 278 aligns the stale `2.0` headers in tasks 27–29 to
+`2.1`. Those three directories were the last in the tree that these two helpers still
+passed, so afterwards both are uniformly wrong instead of wrong-except-for-three. Task
+278 deliberately did not fix them (the owner's framing was a quick header-only bugfix)
+and scoped its own FR2 to exclude them, with the exclusion recorded rather than left
+implicit.
+
+**The judgement call this entry is really asking for** is not "update 2.0 to 2.1".
+`$CIG_SOFTWARE_VERSION` and `$EXPECTED_TEMPLATE_VERSION` are a software-version
+expectation, so bumping the literal just moves the same staleness one version along and
+guarantees a repeat at 2.2. The question is whether that expectation should be derived
+(from the template pool, which is the thing that defines what the current template
+version *is*) or whether the check earns its place at all: `context-manager version`'s
+"upgrade recommended" advice has no upgrade path behind it, and `validate-migration.sh`
+validates a v1→v2 migration that finished long ago and may simply be dead. Check
+`.cwf/docs/dead-code-audit.md` before repairing either.
+
+Identified in Task 278 requirements review, 2026-09-20 (measured, both helpers run
+against task 277).
+
+<!-- Note: context-manager version now reads the pool template; validate-migration.sh deleted as dead. -->
+
 ## Task 291: simplify walker and delete
 
 ### Status: Finished (2026-10-03)

@@ -69,6 +69,11 @@ less /tmp/cwf-install.bash   # review the script
 CWF_REF=v1.1.0 bash /tmp/cwf-install.bash
 ```
 
+**Run the installer, and `cwf-manage update`, from your own terminal — not through
+Claude Code's Bash tool.** Its sandbox makes `.claude/` read-only, so both refuse there
+before changing anything; see
+[sandboxing limitations](.cwf/docs/sandboxing.md#limitations-read-before-relying-on-this).
+
 **Important**: After install, restart Claude Code (or start a new conversation) for CWF skills to register. Then run `/cwf-init` to complete project setup.
 
 After install, use the management script for ongoing operations:
@@ -82,6 +87,29 @@ After install, use the management script for ongoing operations:
 ```
 
 ### Recovering an install stuck on an old `cwf-manage`
+
+**An update that stops part-way is finished by re-running it.** Before
+`cwf-manage update` changes anything, it checks the target version's artefacts
+against your tree (for example, the CwF markers in `CLAUDE.md`). If that check
+refuses, nothing was changed. If a later step fails, fix the cause the error names
+and run the same `cwf-manage update` command again: it recognises the update it
+left unfinished and redoes it from the laydown.
+
+Two cases cannot re-run that way:
+- an update driven by a `cwf-manage` older than this behaviour;
+- an update that stopped before `cwf-manage` itself was laid down again.
+
+For either, put the four CwF directories back as they were committed, then re-run
+the update:
+
+```bash
+git checkout HEAD -- .cwf .cwf-skills .cwf-rules .cwf-agents
+git clean -fd -- .cwf .cwf-skills .cwf-rules .cwf-agents
+.cwf/scripts/cwf-manage update <tag>
+```
+
+The `git clean` removes only untracked files under those four directories, which
+are files the stopped update laid down.
 
 `cwf-manage update` is run by the *installed* (old) script, so a fix to the
 updater only reaches installs made **after** that fix. An install predating a
@@ -179,7 +207,9 @@ This installs:
 ### Update
 
 Re-run the quick-install script, or use `cwf-manage update`. Both clear the staging
-prefixes and re-lay the new trees with no merge commit. Review the CWF CHANGELOG for
+prefixes and re-lay the new trees with no merge commit, leaving them — and the new
+`.cwf/version` — staged for you to commit. Run either from your own terminal, not
+Claude Code's sandboxed Bash tool (see above). Review the CWF CHANGELOG for
 breaking changes before upgrading.
 
 ### Remove

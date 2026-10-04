@@ -21,11 +21,13 @@ use Cwd qw(getcwd);
 use Fcntl qw(:flock O_RDWR O_CREAT O_NOFOLLOW);
 use Digest::SHA qw(sha256_hex);
 use JSON::PP;
+use POSIX ();
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use List::Util qw(first);
 use CWF::Common qw(parse_semver version_cmp);
-use CWF::ArtefactHelpers qw(read_json_file);
+use CWF::ArtefactHelpers qw(read_json_file atomic_write_text);
+use CWF::CommittedStore             ();
 use CWF::Validate::Config           ();
 use CWF::Validate::Workflow         ();
 use CWF::Validate::Consistency      ();
@@ -44,10 +46,10 @@ use CWF::Validate::Hooks            ();
 
 sub log_msg { print "[CWF] @_\n"; return; }
 
-# Set true once cmd_update enters laydown; never reset (die_msg exits, and one
-# update runs per process). Gates the fresh-install suggestion in die_msg so it
-# fires only for laydown/artefact/perms/version-write failures — not pre-flight
-# guards or clone/checkout, where a same-source bootstrap would not help.
+# Set true once cmd_update enters laydown, which is also when it writes the resume
+# marker. Gates the re-run advice in die_msg so it fires only for
+# laydown/artefact/perms/version-write failures — not pre-flight guards or
+# clone/checkout, which change nothing.
 my $update_in_progress = 0;
 
 # Repo-relative path of the update lock — single source of truth shared by
@@ -60,11 +62,10 @@ sub die_msg {
     print STDERR "[CWF] ERROR: @_\n";
     if ($update_in_progress) {
         print STDERR
-            "[CWF] The update did not finish; this install may be in a partial state.\n",
-            "[CWF] You might want to consider a fresh install (a clean remove-then-add)\n",
-            "[CWF] by re-running the bootstrap installer for the target version:\n",
-            "[CWF]   CWF_FORCE=1 CWF_REF=<tag> CWF_SOURCE=<source-url> bash install.bash\n",
-            "[CWF] See INSTALL.md, \"Recovering an install stuck on an old cwf-manage\".\n";
+            "[CWF] The update stopped part-way. Fix the cause above, then re-run the same\n",
+            "[CWF] `cwf-manage update` command; it redoes the update from the laydown.\n",
+            "[CWF] If cwf-manage itself is now missing or broken, see INSTALL.md,\n",
+            "[CWF] \"Recovering an install stuck on an old cwf-manage\".\n";
     }
     exit 1;
 }
@@ -134,16 +135,21 @@ sub read_version_file {
     my $path = "$git_root/.cwf/version";
     die_msg("No .cwf/version file found — is CWF installed?") unless -f $path;
 
-    my %version;
     open my $fh, '<', $path or die_msg("Cannot read $path: $!");
-    while (<$fh>) {
+    my $text = do { local $/; <$fh> } // '';
+    close $fh;
+    return parse_version_text($text);
+}
+
+# The key=value body of a version file, from disk or from HEAD's copy on a resume.
+sub parse_version_text {
+    my ($text) = @_;
+    my %version;
+    for (split /^/, $text) {
         chomp;
         next if /^\s*#/ || /^\s*$/;
-        if (/^(\w+)=(.*)$/) {
-            $version{$1} = $2;
-        }
+        $version{$1} = $2 if /^(\w+)=(.*)$/;
     }
-    close $fh;
     return %version;
 }
 
@@ -173,6 +179,23 @@ sub resolve_source {
 
 sub check_clean_tree {
     my ($git_root) = @_;
+    my @records = dirty_records($git_root);
+    return unless @records;
+
+    my $list = join("\n", map { "  $_" } @records);
+    die_msg(<<"END");
+Working tree has uncommitted changes under .cwf, .cwf-skills, .cwf-rules, .cwf-agents:
+$list
+Stash or commit them, then re-run:
+  git stash
+  cwf-manage update [ref]
+  git stash pop
+END
+}
+
+# The porcelain records of uncommitted changes under the four CwF directories.
+sub dirty_records {
+    my ($git_root) = @_;
 
     # Exclude CWF's own ephemeral lock: cmd_update creates it (D8 lock-before-
     # check ordering) before this runs, so on installs whose .gitignore lacks the
@@ -190,18 +213,74 @@ sub check_clean_tree {
     die_msg("Failed to check working tree status (git status exited non-zero)")
         if $? != 0;
 
-    my @records = grep { length } split /\0/, $output;
-    return unless @records;
+    return grep { length } split /\0/, $output;
+}
 
-    my $list = join("\n", map { "  $_" } @records);
-    die_msg(<<"END");
-Working tree has uncommitted changes under .cwf, .cwf-skills, .cwf-rules, .cwf-agents:
-$list
-Stash or commit them, then re-run:
-  git stash
-  cwf-manage update [ref]
-  git stash pop
-END
+# --- Resuming an update that stopped part-way --------------------------------
+
+# The resume marker lives in the git directory: the laydown clears .cwf/, and
+# git status never shows the file, so it can never be committed. It holds only
+# the HEAD the update started from. Nothing in it chooses a source or a ref: on a
+# resume those come from HEAD's .cwf/version, so a forged marker can at most
+# claim a resume, which needs that HEAD and a dirty laydown to mean anything.
+sub resume_marker_path {
+    my ($git_root) = @_;
+    # The directory, not --git-path of the file: git resolves a symlink there, which
+    # would hide one planted at the marker's path from the check below. $git_root is
+    # always the main tree (find_git_root), so this is the main tree's git dir: the
+    # same scope as the update lock and the four directories it guards.
+    my ($out, $rc) = capture_git_lines('-C', $git_root, 'rev-parse', '--path-format=absolute',
+                                       '--git-dir');
+    my $dir = $out->[0] // '';
+    die_msg("cannot locate the git directory for the update's resume marker") if $rc != 0 || !length $dir;
+    return "$dir/cwf-update-in-progress";
+}
+
+sub head_sha {
+    my ($git_root) = @_;
+    my ($out, $rc) = capture_git_lines('-C', $git_root, 'rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
+    return $rc == 0 ? $out->[0] : undef;
+}
+
+# HEAD's copy of a repo-relative file, or undef when HEAD does not track it. Read
+# pinned (CWF::CommittedStore), so a replace ref or graft cannot change what a
+# resume takes as the committed version; any other failure is fatal.
+sub head_blob {
+    my ($git_root, $rel) = @_;
+    my $got = CWF::CommittedStore::load($git_root, $rel, sub { return [$_[0]] });
+    return $got->{entries}[0] if $got->{state} eq 'ok';
+    return undef if $got->{state} eq 'none';
+    die_msg("cannot read $rel as committed at HEAD ($got->{why})");
+}
+
+# True when this run resumes an update that stopped part-way. A marker for
+# another HEAD (the user committed since), or one whose laydown is no longer on
+# disk (the user restored the four directories), is discarded, and the run is an
+# ordinary update again, with the clean-tree check in force.
+sub resuming_update {
+    my ($git_root, $marker) = @_;
+    my ($text, $why, undef, $detail) = CWF::Common::read_regular($marker, max => 128);
+    return 0 if !defined $text && $why eq 'absent';
+    die_msg("cannot read $marker ($detail); remove it to start afresh") unless defined $text;
+    my ($started) = $text =~ /\Aresume_head=([0-9a-f]{40}|[0-9a-f]{64})\n\z/
+        or die_msg("$marker is not a resume marker this cwf-manage wrote; remove it to start afresh");
+
+    my $discard = sub {
+        log_msg($_[0]);
+        unlink $marker or die_msg("cannot remove $marker: $!");
+        return 0;
+    };
+    my $head = head_sha($git_root) // '';
+    return $discard->("WARNING: discarding a stale resume marker from an update at $started")
+        if $head ne $started;
+    my @dirty = dirty_records($git_root);
+    return $discard->("No unfinished update on disk; discarding its resume marker") unless @dirty;
+    # Nothing can tell the stopped laydown's files from an edit made since, and the
+    # re-run replaces the four directories, so say what it is about to replace.
+    log_msg("Resuming the update that stopped part-way (from $started); "
+          . "these uncommitted changes are replaced by its laydown:");
+    print "  $_\n" for @dirty;
+    return 1;
 }
 
 # --- Ref resolution -----------------------------------------------------------
@@ -313,15 +392,19 @@ sub validate_settings_parseable {
 }
 
 # validate_install_manifest_sha — D12. No-op when either side is absent
-# (pre-D12 install / pre-feature install). Mismatch aborts.
+# (pre-D12 install / pre-feature install). Mismatch aborts. A resume passes
+# HEAD's copy: the on-disk one is the half-laid-down target's.
 sub validate_install_manifest_sha {
-    my ($git_root, $vref) = @_;
+    my ($git_root, $vref, $committed) = @_;
     my $expected = $vref->{cwf_install_manifest_sha};
     return unless defined $expected && length $expected;
-    my $path = "$git_root/.cwf/install-manifest.json";
-    return unless -f $path;
-
-    my $sha = compute_install_manifest_sha($git_root);
+    my $sha;
+    if (defined $committed) {
+        $sha = sha256_hex($committed);
+    } else {
+        return unless -f "$git_root/.cwf/install-manifest.json";
+        $sha = compute_install_manifest_sha($git_root);
+    }
     return if $sha eq $expected;
     die_msg(".cwf/install-manifest.json content does not match .cwf/version (cwf_install_manifest_sha); the manifest may have been tampered with. Restore with 'git checkout -- .cwf/install-manifest.json' or run 'cwf-manage update' to reinstall.");
 }
@@ -337,16 +420,26 @@ sub compute_install_manifest_sha {
     return sha256_hex($blob);
 }
 
-# run_apply_artefacts — invoke the helper as a subprocess; non-zero aborts.
+# child_status($rc, $err) — decode system()'s return. Returns (exit code) for a
+# child that exited, else (undef, how it ended). Decoded, not shifted: `$? >> 8`
+# reads a signal-killed child as exit 0.
+sub child_status {
+    my ($rc, $err) = @_;
+    return (undef, "could not be run: $err") if $rc == -1;
+    return (undef, 'killed by signal ' . POSIX::WTERMSIG($rc)) if POSIX::WIFSIGNALED($rc);
+    return (undef, "ended abnormally (status $rc)") unless POSIX::WIFEXITED($rc);
+    return POSIX::WEXITSTATUS($rc);
+}
+
+# run_apply_artefacts($helper_root, $git_root, $clone_dir, \@extra, @accept) — run
+# $helper_root's cwf-apply-artefacts against $git_root. Returns undef when it exited
+# with an accepted code, else how it ended, for the caller's message.
 sub run_apply_artefacts {
-    my ($git_root, $clone_dir) = @_;
-    my $helper = "$git_root/.cwf/scripts/command-helpers/cwf-apply-artefacts";
-    my $rc = system($helper, $git_root, $clone_dir);
-    if ($rc != 0) {
-        my $code = $rc >> 8;
-        die_msg("cwf-apply-artefacts failed (exit $code); aborting before version-file update");
-    }
-    return;
+    my ($helper_root, $git_root, $clone_dir, $extra, @accept) = @_;
+    my $helper = "$helper_root/.cwf/scripts/command-helpers/cwf-apply-artefacts";
+    my ($code, $why) = child_status(system($helper, $git_root, $clone_dir, @$extra), $!);
+    return $why unless defined $code;
+    return (grep { $_ == $code } @accept) ? undef : "exit $code";
 }
 
 # run_settings_merge — invoke cwf-claude-settings-merge; non-zero aborts.
@@ -354,10 +447,10 @@ sub run_settings_merge {
     my ($git_root) = @_;
     my $helper = "$git_root/.cwf/scripts/command-helpers/cwf-claude-settings-merge";
     return unless -x $helper;   # tolerated for installs that pre-date the helper
-    my $rc = system($helper);
-    if ($rc != 0) {
-        my $code = $rc >> 8;
-        die_msg("cwf-claude-settings-merge failed (exit $code); .claude/settings.json may be partially updated. Re-run 'cwf-manage update' after resolving the underlying error.");
+    my ($code, $why) = child_status(system($helper), $!);
+    if (!defined $code || $code != 0) {
+        $why //= "exit $code";
+        die_msg("cwf-claude-settings-merge failed ($why); .claude/settings.json may be partially updated. Re-run 'cwf-manage update' after resolving the underlying error.");
     }
     return;
 }
@@ -480,24 +573,52 @@ sub cmd_update {
     # delegation (lexical only — no side effects yet).
     validate_ref_lexical($ref);
 
-    my %v = read_version_file($git_root);
-    my $method = $v{cwf_method} or die_msg("No cwf_method in .cwf/version");
-    my ($source, $origin) = resolve_source(\%v);
-
     # D8: lock acquired BEFORE check_clean_tree so two concurrent updates do
-    # not both pass the clean-tree check before one blocks. $lock_fh stays in
-    # scope until cmd_update returns; closing the FH (or process exit)
+    # not both pass the clean-tree check before one blocks — and before the
+    # resume marker is read, so one update cannot discard another's. $lock_fh
+    # stays in scope until cmd_update returns; closing the FH (or process exit)
     # releases the lock.
     my $lock_fh = acquire_update_lock($git_root);
+
+    # A resume reads the pre-update version from HEAD: the stopped laydown may
+    # have removed .cwf/version, or rewritten it naming the deleted temporary
+    # clone as its source.
+    my $marker = resume_marker_path($git_root);
+    my $resume = resuming_update($git_root, $marker);
+    my %v;
+    if ($resume) {
+        my $text = head_blob($git_root, '.cwf/version');
+        defined $text or die_msg("cannot resume: .cwf/version is not committed, so the version before "
+            . "the update is unknown. Reinstall with the bootstrap installer instead "
+            . "(CWF_FORCE=1; INSTALL.md, \"Recovering an install stuck on an old cwf-manage\").");
+        %v = parse_version_text($text);
+    } else {
+        %v = read_version_file($git_root);
+    }
+    my $method = $v{cwf_method} or die_msg("No cwf_method in .cwf/version");
+    my ($source, $origin) = resolve_source(\%v);
 
     # FR12: catch unparseable settings.json before we begin side effects.
     validate_settings_parseable($git_root);
 
-    # D12: detect locally-tampered install-manifest.json before we trust it
-    # for baseline comparisons.
-    validate_install_manifest_sha($git_root, \%v);
+    # Task 292: refuse while $update_in_progress is still 0, so nothing has
+    # changed and the user can re-run the same command outside the sandbox.
+    if (my @bad = CWF::ArtefactHelpers::claude_targets_unwritable($git_root,
+            qw(.claude .claude/settings.json .claude/skills .claude/rules .claude/agents))) {
+        print STDERR CWF::ArtefactHelpers::claude_targets_message(@bad);
+        exit 1;
+    }
 
-    check_clean_tree($git_root);
+    # D12: detect locally-tampered install-manifest.json before we trust it
+    # for baseline comparisons. A resume skips the clean-tree check: the dirt is
+    # the stopped update's own laydown, which this run lays down again in full.
+    if ($resume) {
+        my $committed = head_blob($git_root, '.cwf/install-manifest.json');
+        validate_install_manifest_sha($git_root, \%v, $committed) if defined $committed;
+    } else {
+        validate_install_manifest_sha($git_root, \%v);
+        check_clean_tree($git_root);
+    }
 
     log_msg("Updating CWF (method: $method, ref: $ref)");
 
@@ -517,8 +638,38 @@ sub cmd_update {
     system("git", "-C", $clone_dir, "checkout", "--quiet", $resolved) == 0
         or die_msg("Failed to checkout $resolved");
 
+    # Refuse what the target's artefact apply would refuse (CLAUDE.md marker
+    # shape, manifest paths, a conflict needing a TTY) while nothing has changed.
+    # It is the clone's own code, which its install.bash would run next anyway.
+    # It only reads the clone, and logs ids and paths, never content. With a TTY
+    # it must not prompt: the answer would be thrown away and asked again in the
+    # real run, so it runs under keep, which this cwf-manage can set for any target
+    # version, even one whose --dry-run would prompt.
+    if (-x "$clone_dir/.cwf/scripts/command-helpers/cwf-apply-artefacts") {
+        my $why = do {
+            local %ENV = %ENV;
+            my $resolve = $ENV{CWF_UPGRADE_RESOLVE} // '';
+            if (($resolve eq '' || $resolve eq 'prompt') && -t STDIN && -t STDOUT) {
+                log_msg("Pre-update check: any conflict is asked about during the update itself");
+                $ENV{CWF_UPGRADE_RESOLVE} = 'keep';
+            }
+            run_apply_artefacts($clone_dir, $git_root, $clone_dir, ['--dry-run'], 0);  # as the real run
+        };
+        if (defined $why) {
+            die_msg($resume
+                ? "pre-update check failed (cwf-apply-artefacts $why). The update that stopped part-way "
+                  . "is still on disk: fix the cause above and re-run, or restore as INSTALL.md describes."
+                : "pre-update check failed (cwf-apply-artefacts $why); nothing was changed. "
+                  . "Fix the cause above and re-run.");
+        }
+    }
+
     # Laydown begins: failures past here may leave a partial install, so die_msg
-    # now suggests a fresh install (see the flag declaration near die_msg).
+    # now says to re-run, which the marker turns into a resume.
+    if (!$resume && defined(my $head = head_sha($git_root))) {
+        eval { atomic_write_text($marker, "resume_head=$head\n", mode => 0600); 1 }
+            or die_msg("cannot write the resume marker $marker: $@");
+    }
     $update_in_progress = 1;
 
     # FR1/FR2: both methods delegate laydown to the TARGET ref's install.bash.
@@ -556,22 +707,42 @@ sub cmd_update {
         );
         system('bash', $installer);   # cwd = $git_root (install.bash uses bare git)
     };
-    my $sys_err = $!;
+    my ($code, $why) = child_status($rc, $!);
     chdir($prev_cwd) or die_msg("Cannot chdir back to $prev_cwd: $!");
-    if    ($rc == -1) { die_msg("Failed to spawn install.bash: $sys_err"); }
-    elsif ($rc & 127) { die_msg(sprintf("install.bash killed by signal %d", $rc & 127)); }
-    elsif ($rc >> 8)  { die_msg(sprintf("install.bash laydown failed (exit %d)", $rc >> 8)); }
+    # A release that fails its own manifest is a tamper signal, not a step to
+    # retry: a re-run would execute the laid-down cwf-manage, one of the files
+    # that failed. So it ends with no resume marker and no re-run banner.
+    my $refuse_tampered = sub {
+        my ($what) = @_;
+        my $left = (unlink $marker or $!{ENOENT}) ? ''
+            : " Also remove the resume marker $marker ($!), or the next update resumes this one.";
+        $update_in_progress = 0;
+        die_msg("$what: the release ($source at $ref) fails its own integrity manifest. "
+            . "Do not run CwF from this tree, do not re-run this update, and do not start Claude "
+            . "Code in this repo until it is restored: hooks registered in .claude/settings.json "
+            . "run scripts from this tree. Restore the "
+            . "committed tree with `git checkout HEAD -- .cwf .cwf-skills .cwf-rules .cwf-agents` "
+            . "and `git clean -fd -- .cwf .cwf-skills .cwf-rules .cwf-agents`, restore any deleted "
+            . "cwf-* link under .claude, and revert this update's changes to CLAUDE.md, .gitignore "
+            . "and .claude/settings.json, then check the source.$left");
+    };
+
+    if    (!defined $code) { die_msg("install.bash $why"); }
+    elsif ($code == 4)     { $refuse_tampered->("install.bash integrity check failed"); }
+    elsif ($code)          { die_msg("install.bash laydown failed (exit $code)"); }
 
     # D7/D9: apply non-script artefacts (.cwf-rules/, .gitignore, CLAUDE.md
     # preamble, .claude/rules/ symlinks).
-    run_apply_artefacts($git_root, $clone_dir);
+    if (defined(my $why = run_apply_artefacts($git_root, $git_root, $clone_dir, [], 0))) {
+        die_msg("cwf-apply-artefacts failed ($why); aborting before version-file update");
+    }
 
     # D7: settle .claude/settings.json (Bash allowlist + Stop hooks).
     run_settings_merge($git_root);
 
     # FR5: enforce exact recorded perms over the fully-laid-down tree (run last
     # so artefacts/symlinks are already in place). Fatal on sha mismatch.
-    apply_exact_perms_or_die($git_root);
+    apply_exact_perms_or_die($git_root, $refuse_tampered);
 
     # Authoritative version-file write (FR6): overwrites any base version file
     # install.bash wrote on the laydown path — restoring the real cwf_source
@@ -588,6 +759,24 @@ sub cmd_update {
     $v{cwf_installed}              = gmtime_iso();
     $v{cwf_install_manifest_sha}   = compute_install_manifest_sha($git_root);
     write_version_file($git_root, %v);
+
+    # Every step is done; what remains is staging, whose failure gets its own one-step
+    # advice below rather than a resume.
+    unlink $marker or $!{ENOENT} or die_msg("Updated to $resolved, but cannot remove $marker: $!");
+
+    # read-tree stages the tree but not .cwf/version, which install.bash's
+    # remove-then-add left staged-deleted; -f because a consumer may ignore it.
+    if ($laydown_method eq 'read-tree') {
+        my (undef, $code) = CWF::Common::capture_git(
+            { chdir => $git_root, stderr => 'inherit' }, 'add', '-f', '--', '.cwf/version');
+        if ($code != 0) {
+            # The update itself is complete: give the one step left, not the
+            # partial-state reinstall banner.
+            $update_in_progress = 0;
+            die_msg("Updated to $resolved, but staging .cwf/version failed (git add exit $code). "
+                . "Run: git add -f -- .cwf/version");
+        }
+    }
 
     log_msg("Updated to $resolved ($sha)");
 
@@ -1379,7 +1568,9 @@ sub cmd_fix_security {
         printf "[CWF] %sfix-security: %s %d file(s); %d unfixable\n",
             $pfx, ($dry_run ? 'would repair' : 'repaired'),
             scalar @$repaired, scalar @$unfixable;
-        exit 1;
+        # 3: a file differs from or is missing against the manifest, which
+        # install.bash reports as a tampered tree; 1: only a chmod failed.
+        exit((grep { $_->{field} eq 'sha256' || $_->{field} eq 'existence' } @$unfixable) ? 3 : 1);
     }
 
     if ($dry_run) {
@@ -1393,9 +1584,9 @@ sub cmd_fix_security {
 
 # Enforce exact recorded perms after a laydown (FR5). A sha mismatch or missing
 # file here means a corrupt laydown, so it is fatal — abort before the manifest
-# pin. Called by cmd_update.
+# pin, through $refuse_tampered rather than die_msg. Called by cmd_update.
 sub apply_exact_perms_or_die {
-    my ($git_root) = @_;
+    my ($git_root, $refuse_tampered) = @_;
     my ($data, $err) = _read_hashes_data($git_root);
     die_msg("exact-perms: cannot read script-hashes.json ($err->{field}); aborting")
         if $err;
@@ -1406,10 +1597,11 @@ sub apply_exact_perms_or_die {
     }
     if (@$unfixable) {
         _print_unfixable($_) for @$unfixable;
-        die_msg(sprintf(
-            "exact-perms: %d unfixable entr%s after laydown (corrupt laydown); "
-          . "aborting before version-file update",
-            scalar @$unfixable, (@$unfixable == 1 ? 'y' : 'ies')));
+        my $what = sprintf("exact-perms: %d unfixable entr%s after laydown",
+            scalar @$unfixable, (@$unfixable == 1 ? 'y' : 'ies'));
+        $refuse_tampered->($what)
+            if grep { $_->{field} eq 'sha256' || $_->{field} eq 'existence' } @$unfixable;
+        die_msg("$what (chmod failed); aborting before version-file update");
     }
     return;
 }

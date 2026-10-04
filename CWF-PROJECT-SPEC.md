@@ -79,8 +79,10 @@ validator will catch a mistake in them.
 - **`project-name`** / **`description`**: human-readable identification.
 - **`task-tracking`**: task-system integration — `system`, `base-url`, `id-format`, and a
   `fallback` block for tasks without an external issue (e.g. `internal-{{number}}`).
-- **`directory-structure`**: `base-path` (`implementation-guide`), `max-depth`, and the
-  task-directory `pattern`.
+- **`directory-structure`**: `base-path`, `max-depth`, and the task-directory `pattern`.
+  The task tree is fixed at `implementation-guide`: task creation refuses any other
+  `base-path`, under either `directory-structure.base-path` or the legacy
+  `directory_structure.base_path` spelling.
 - **`integration`**: tool paths (e.g. `claude-code.autoload-config`).
 - **`security`**: `canonical-source` for the install/verify origin, `file-integrity`
   globs, `review.max-lines-exclude-paths`, and `version-tracking`. (Hash enforcement

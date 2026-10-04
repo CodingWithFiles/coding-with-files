@@ -250,7 +250,7 @@ subtest 'TC-U5a: refuse manifest path with ..' => sub {
 
 # ----- TC-U5(b): settings.json is a symlink ---------------------------------
 subtest 'TC-U5b: refuse settings.json symlink' => sub {
-    plan tests => 3;
+    plan tests => 5;
     my $tmp = build_fixture(manifest => standard_manifest());
     make_path("$tmp/.claude");
     open(my $tf, '>', "$tmp/elsewhere.json") or die $!;
@@ -260,9 +260,39 @@ subtest 'TC-U5b: refuse settings.json symlink' => sub {
         or do { plan skip_all => 'symlink not supported'; return };
     my ($exit, $out, $err) = run_helper($tmp);
     isnt($exit, 0, 'non-zero exit');
-    like($err, qr{\Q.claude/settings.json must be a regular file\E},
-         'error mentions regular file requirement');
+    # Task 292: the writability preflight now refuses it first, by name.
+    like($err, qr{\Q'.claude/settings.json' (is a symlink)\E},
+         'error names the symlinked settings.json');
     ok(-l "$tmp/.claude/settings.json", 'symlink unchanged');
+    # --dry-run skips the preflight; read_settings is its only guard there.
+    my ($dexit, undef, $derr) = run_helper($tmp, '--dry-run');
+    isnt($dexit, 0, '--dry-run: non-zero exit');
+    like($derr, qr{\Q.claude/settings.json must be a regular file (found symlink)\E},
+         '--dry-run: read_settings refuses the symlink');
+};
+
+# ----- TC-U5e (Task 292): settings.json read-only to this process -----------
+subtest 'TC-U5e: refuse a read-only settings.json before any change' => sub {
+    plan skip_all => 'mode bits do not bind root' if $> == 0;
+    plan tests => 6;
+    my $tmp = build_fixture(manifest => standard_manifest());
+    write_settings($tmp, {});
+    chmod 0400, "$tmp/.claude/settings.json" or die $!;
+    open(my $f1, '<:raw', "$tmp/.claude/settings.json") or die $!;
+    my $before = do { local $/; <$f1> };
+    close $f1;
+    my ($exit, $out, $err) = run_helper($tmp);
+    isnt($exit, 0, 'non-zero exit');
+    like($err, qr/sandbox/, 'names the sandbox as a cause');
+    like($err, qr/outside Claude Code/, 'names the remedy');
+    unlike($err, qr/disable|dangerouslyDisableSandbox|allow/i, 'no bypass advice');
+    open(my $f2, '<:raw', "$tmp/.claude/settings.json") or die $!;
+    my $after = do { local $/; <$f2> };
+    close $f2;
+    is($after, $before, 'settings.json byte-identical');
+    opendir(my $dh, "$tmp/.claude") or die $!;
+    is_deeply([grep { /^\.settings\.json\./ } readdir $dh], [], 'no temp file left in .claude/');
+    closedir $dh;
 };
 
 # ----- TC-U5(c): .claude/ is a symlink --------------------------------------
@@ -274,8 +304,8 @@ subtest 'TC-U5c: refuse .claude/ symlink' => sub {
         or do { plan skip_all => 'symlink not supported'; return };
     my ($exit, $out, $err) = run_helper($tmp);
     isnt($exit, 0, 'non-zero exit');
-    like($err, qr{\Q.claude/ must be a regular directory\E},
-         'error mentions directory requirement');
+    like($err, qr{\Q'.claude' (is a symlink)\E},
+         'error names the symlinked .claude');
     ok(!-e "$tmp/elsewhere/settings.json", 'no file written into target');
 };
 

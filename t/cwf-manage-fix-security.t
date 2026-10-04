@@ -159,7 +159,7 @@ subtest 'TC-3: sha mismatch — refuse, no chmod, recovery hint' => sub {
     chmod 0644, $target;
 
     my ($rc, $out) = run_fix_security($tmp);
-    is($rc, 1, 'exit 1 on sha mismatch');
+    is($rc, 3, 'exit 3 on sha mismatch');
     like($out, qr{sha256}, 'output names sha256 field');
     like($out, qr{cwf-set-status}, 'output names tampered file');
     like($out, qr{git pull}, 'recovery hint mentions git pull');
@@ -180,7 +180,7 @@ subtest 'TC-4: missing tracked file — refuse, recovery hint, best-effort fix o
     chmod 0644, $other;
 
     my ($rc, $out) = run_fix_security($tmp);
-    is($rc, 1, 'exit 1 on missing file');
+    is($rc, 3, 'exit 3 on missing file');
     like($out, qr{existence}, 'output names existence field');
     like($out, qr{task-stack}, 'output names missing file');
     like($out, qr{git pull}, 'recovery hint mentions git pull');
@@ -204,7 +204,7 @@ subtest 'TC-5: mixed — repair fixable, refuse unfixable' => sub {
     append_byte($fileB);
 
     my ($rc, $out) = run_fix_security($tmp);
-    is($rc, 1, 'exit 1 because of unfixable B');
+    is($rc, 3, 'exit 3 because of tampered B');
     like($out, qr{cwf-version-tag}, 'output mentions repaired A');
     like($out, qr{task-stack},      'output mentions unfixable B');
 
@@ -410,7 +410,7 @@ subtest 'FR2 dry-run: sha256 mismatch still surfaced unfixable (exit 1)' => sub 
     chmod 0644, $target;
 
     my ($rc, $out) = run_fix_security_dry($tmp);
-    is($rc, 1, 'dry-run exits 1 on a genuine unfixable (sha mismatch)');
+    is($rc, 3, 'dry-run exits 3 on a genuine unfixable (sha mismatch)');
     like($out, qr{sha256}, 'names the sha256 field');
     like($out, qr{cwf-set-status}, 'names the tampered file');
     like(slurp($target), qr{X$}, 'tampered file content unchanged under dry-run');

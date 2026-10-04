@@ -283,7 +283,26 @@ sub construct_destination {
         exit 2;
     }
 
-    my $base_path = $config->{directory_structure}{base_path} || 'implementation-guide';
+    # The task tree is fixed at implementation-guide/: every task reader
+    # hardcodes it, so a task created anywhere else is one no helper finds
+    # (Task 292). Refuse any other setting, under either spelling, by key name
+    # only: the value is unvalidated, so it is not echoed.
+    my $refuse = sub {
+        print STDERR "[CWF] ERROR: $_[0]; task not created\n";
+        exit 2;
+    };
+    for my $pair (['directory-structure', 'base-path'], ['directory_structure', 'base_path']) {
+        my ($section, $key) = @$pair;
+        next unless exists $config->{$section};
+        $refuse->("$section in cwf-project.json must be an object")
+            if ref $config->{$section} ne 'HASH';
+        my $v = $config->{$section}{$key};
+        next if !defined $v || (!ref $v && ($v eq '' || $v eq 'implementation-guide'));
+        $refuse->("$section.$key is not supported: the task tree is fixed at "
+                . "implementation-guide (remove the key)");
+    }
+
+    my $base_path = 'implementation-guide';
     my $root = find_git_root();
     $base_path = "$root/$base_path" if defined $root;
 

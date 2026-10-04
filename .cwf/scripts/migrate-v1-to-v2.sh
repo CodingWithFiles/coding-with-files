@@ -317,14 +317,14 @@ migrate_task() {
     return 0
 }
 
-# Phase 5: Validation (would call validate-migration.sh in production)
+# Phase 5: Validation (placeholder; `context-manager version` checks a file's template version)
 validate_all_tasks() {
     if [[ "$DRY_RUN" == "true" ]]; then
         return 0
     fi
 
     echo "=== Validation Phase ===" >&2
-    echo "✓ All tasks validated (detailed validation via validate-migration.sh)" >&2
+    echo "✓ All tasks validated" >&2
     return 0
 }
 

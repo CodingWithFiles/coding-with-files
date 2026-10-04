@@ -12,6 +12,9 @@ use FindBin;
 use File::Spec;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
+use File::Find ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(isolate_git);
 use Cwd qw(getcwd);
 use JSON::PP;
 use Digest::SHA qw(sha256_hex);
@@ -217,6 +220,213 @@ subtest 'embedded-block: no-op when on-disk matches' => sub {
     is($e, 0, 'exit 0') or diag $err;
     like($err, qr/claude-md-preamble: already up to date/, 'no-op log');
 };
+
+# --- Task 292: marker-less CLAUDE.md (no CwF block on disk) ---------------
+{
+    my $user = "# My project\n\nuser text\n";
+    my $installed = { schema_version => 1, artefacts => [
+        { id => 'claude-md-preamble', kind => 'embedded-block', sha256 => sha("> old\n") } ] };
+    # Source manifest with or without the preamble's sha256.
+    my $source = sub {
+        my ($with_sha) = @_;
+        my ($src, $m) = build_source(preamble_content => "> new\n");
+        unless ($with_sha) {
+            delete $_->{sha256} for grep { $_->{id} eq 'claude-md-preamble' } @{ $m->{artefacts} };
+            write_file("$src/.cwf/install-manifest.json",
+                       JSON::PP->new->pretty->canonical->encode($m));
+        }
+        return $src;
+    };
+    my $marked = qr/\A\Q$user\E\n?<!-- CWF-PREAMBLE-START -->\n> new\n<!-- CWF-PREAMBLE-END -->\n\z/;
+
+    for my $resolve (undef, qw(new abort keep)) {
+        my $r = $resolve // 'unset';
+        subtest "no installed entry, sha, resolve=$r: inserted silently" => sub {
+            local %ENV = %ENV;
+            if (defined $resolve) { $ENV{CWF_UPGRADE_RESOLVE} = $resolve }
+            else                  { delete $ENV{CWF_UPGRADE_RESOLVE} }
+            my $inst = build_installed(claude_md => $user);
+            my ($e, $o, $err) = run_helper($inst, $source->(1));
+            is($e, 0, 'exit 0') or diag $err;
+            like(read_file("$inst/CLAUDE.md"), $marked, 'block appended; user text byte-identical');
+            unlike($err, qr/no CwF block/, 'no marker-less notice on a first apply');
+        };
+    }
+    for my $resolve (undef, qw(new abort)) {
+        my $r = $resolve // 'unset';
+        subtest "installed entry, sha, resolve=$r: inserted with a notice" => sub {
+            local %ENV = %ENV;
+            if (defined $resolve) { $ENV{CWF_UPGRADE_RESOLVE} = $resolve }
+            else                  { delete $ENV{CWF_UPGRADE_RESOLVE} }
+            my $inst = build_installed(claude_md => $user, installed_manifest => $installed);
+            my ($e, $o, $err) = run_helper($inst, $source->(1));
+            is($e, 0, 'exit 0') or diag $err;
+            like(read_file("$inst/CLAUDE.md"), $marked, 'block appended; user text byte-identical');
+            like($err, qr/no CwF block in CLAUDE\.md; inserted \(set CWF_UPGRADE_RESOLVE=keep to leave it out\)/,
+                 'logs the insert and the opt-out');
+        };
+    }
+    subtest 'installed entry, sha, resolve=keep: left marker-less' => sub {
+        local $ENV{CWF_UPGRADE_RESOLVE} = 'keep';
+        my $inst = build_installed(claude_md => $user, installed_manifest => $installed);
+        my ($e, $o, $err) = run_helper($inst, $source->(1));
+        is($e, 0, 'exit 0') or diag $err;
+        is(read_file("$inst/CLAUDE.md"), $user, 'CLAUDE.md byte-identical');
+        like($err, qr/kept marker-less/, 'logs the keep');
+    };
+    for my $with_entry (0, 1) {
+        subtest "no sha, installed entry=$with_entry: prompts (no TTY => abort)" => sub {
+            local %ENV = %ENV;
+            delete $ENV{CWF_UPGRADE_RESOLVE};
+            my $inst = build_installed(claude_md => $user,
+                                       $with_entry ? (installed_manifest => $installed) : ());
+            my ($e, $o, $err) = run_helper($inst, $source->(0));
+            is($e, 1, 'abort status') or diag $err;
+            like($err, qr/no TTY/, 'reached the prompt');
+            is(read_file("$inst/CLAUDE.md"), $user, 'CLAUDE.md byte-identical');
+        };
+    }
+    subtest 'no CLAUDE.md at all: created holding exactly the block' => sub {
+        my $inst = build_installed(installed_manifest => $installed);
+        my ($e, $o, $err) = run_helper($inst, $source->(1));
+        is($e, 0, 'exit 0') or diag $err;
+        is(read_file("$inst/CLAUDE.md"),
+           "<!-- CWF-PREAMBLE-START -->\n> new\n<!-- CWF-PREAMBLE-END -->\n", 'created with the block');
+    };
+    my $S = '<!-- CWF-PREAMBLE-START -->';
+    my $E = '<!-- CWF-PREAMBLE-END -->';
+    # [start count, end count, text, where the start marker is, where the end is]
+    my %bad = (
+        'lone start'      => [1, 0, "$user$S\n> x\n", 'line 4', 'absent'],
+        'lone end'        => [0, 1, "$user> x\n$E\n", 'absent', 'line 5'],
+        'two pairs'       => [2, 2, "$S\n> a\n$E\n$user$S\n> b\n$E\n", 'lines 1, 7', 'lines 3, 9'],
+        'end before start'=> [1, 1, "$E\n$user$S\n", 'line 5', 'line 1'],
+    );
+    for my $name (sort keys %bad) {
+        my ($ns, $ne, $text, $at_s, $at_e) = @{ $bad{$name} };
+        subtest "bad marker shape ($name): refused, untouched, located" => sub {
+            local $ENV{CWF_UPGRADE_RESOLVE} = 'new';
+            my $inst = build_installed(claude_md => $text, installed_manifest => $installed);
+            my ($e, $o, $err) = run_helper($inst, $source->(1));
+            is($e, 1, 'abort status') or diag $err;
+            like($err, qr/has $ns start \/ $ne end CwF markers; repair by hand/, 'names the counts');
+            like($err, qr/^  \Q$S\E: \Q$at_s\E$/m, "start marker: $at_s");
+            like($err, qr/^  \Q$E\E: \Q$at_e\E$/m, "end marker: $at_e");
+            like($err, qr/one of each with the start first, or neither/, 'states the allowed shapes');
+            like($err, qr/a marker quoted as an example counts\), then re-run/, 'states the fix');
+            like($err, qr/CLAUDE\.md was not changed/, 'says nothing changed');
+            is(read_file("$inst/CLAUDE.md"), $text, 'CLAUDE.md byte-identical');
+        };
+    }
+    subtest 'divergent marked block still prompts (=abort => abort)' => sub {
+        local $ENV{CWF_UPGRADE_RESOLVE} = 'abort';
+        my $text = "$user$S\n> edited by hand\n$E\n";
+        my $inst = build_installed(claude_md => $text, installed_manifest => $installed);
+        my ($e, $o, $err) = run_helper($inst, $source->(1));
+        is($e, 1, 'abort status') or diag $err;
+        is(read_file("$inst/CLAUDE.md"), $text, 'CLAUDE.md byte-identical');
+    };
+
+    # --- Task 292 TC-16: the installed baseline comes from HEAD ------------
+    # As an update runs the helper: the laydown has already put the target's
+    # manifest on disk, and only HEAD still holds the one that was installed.
+    my $git = sub {
+        my ($dir, @args) = @_;
+        local %ENV = %ENV;
+        isolate_git(tempdir(CLEANUP => 1));
+        system('git', '-C', $dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+               @args) == 0 or die "git @args failed";
+    };
+    my $committed = sub {
+        my (%o) = @_;   # claude_md, head_manifest (bytes), track_manifest
+        my ($src) = build_source(preamble_content => "> new\n");
+        my $inst = build_installed(claude_md => $o{claude_md});
+        $git->($inst, 'init', '-q');
+        if ($o{track_manifest}) {
+            write_file("$inst/.cwf/install-manifest.json", $o{head_manifest});
+            $git->($inst, 'add', '.cwf/install-manifest.json');
+        }
+        $git->($inst, 'add', 'CLAUDE.md');
+        $git->($inst, 'commit', '-q', '-m', 'installed');
+        # The laydown's replacement, uncommitted.
+        write_file("$inst/.cwf/install-manifest.json", read_file("$src/.cwf/install-manifest.json"));
+        return ($inst, $src);
+    };
+    my $old_manifest = JSON::PP->new->canonical->encode({ schema_version => 1, artefacts => [
+        { id => 'claude-md-preamble', kind => 'embedded-block', sha256 => sha("> old\n") } ] });
+    my $old_text = "$user$S\n> old\n$E\n";
+
+    subtest 'TC-16a: untouched old block, old manifest at HEAD => replaced silently' => sub {
+        local %ENV = %ENV; delete $ENV{CWF_UPGRADE_RESOLVE};
+        my ($inst, $src) = $committed->(claude_md => $old_text, head_manifest => $old_manifest,
+                                        track_manifest => 1);
+        my ($e, $o, $err) = run_helper($inst, $src);
+        is($e, 0, 'exit 0') or diag $err;
+        like(read_file("$inst/CLAUDE.md"), qr/\Q$S\E\n> new\n\Q$E\E/, 'new block in place');
+        unlike($err, qr/conflict|no TTY/i, 'no conflict');
+    };
+    subtest 'TC-16b: hand-edited block, old manifest at HEAD => conflict' => sub {
+        local %ENV = %ENV; delete $ENV{CWF_UPGRADE_RESOLVE};
+        my $text = "$user$S\n> edited\n$E\n";
+        my ($inst, $src) = $committed->(claude_md => $text, head_manifest => $old_manifest,
+                                        track_manifest => 1);
+        my ($e, $o, $err) = run_helper($inst, $src);
+        is($e, 1, 'abort status') or diag $err;
+        like($err, qr/no TTY/, 'reached the prompt');
+        is(read_file("$inst/CLAUDE.md"), $text, 'CLAUDE.md byte-identical');
+    };
+    subtest 'TC-16c: corrupt manifest at HEAD => refused, never the on-disk fallback' => sub {
+        local %ENV = %ENV; delete $ENV{CWF_UPGRADE_RESOLVE};
+        my ($inst, $src) = $committed->(claude_md => $old_text, head_manifest => "{ not json\n",
+                                        track_manifest => 1);
+        my ($e, $o, $err) = run_helper($inst, $src);
+        is($e, 1, 'abort status') or diag $err;
+        like($err, qr/cannot read \.cwf\/install-manifest\.json as committed at HEAD/, 'names HEAD\'s copy');
+        is(read_file("$inst/CLAUDE.md"), $old_text, 'CLAUDE.md byte-identical');
+    };
+    subtest 'TC-16d: manifest not tracked => the on-disk copy is the baseline' => sub {
+        local %ENV = %ENV; delete $ENV{CWF_UPGRADE_RESOLVE};
+        my ($inst, $src) = $committed->(claude_md => $old_text, track_manifest => 0);
+        my ($e, $o, $err) = run_helper($inst, $src);
+        is($e, 1, 'the on-disk (new) manifest makes the old block a conflict') or diag $err;
+        like($err, qr/no TTY/, 'reached the prompt');
+    };
+
+    # --- Task 292 TC-17: --dry-run writes nothing in any strategy ----------
+    # Everything under the root as [type, mode, size, content-or-target digest].
+    my $snapshot = sub {
+        my ($root) = @_;
+        my %seen;
+        File::Find::find({ no_chdir => 1, wanted => sub {
+            my $rel = File::Spec->abs2rel($File::Find::name, $root);
+            return if $rel =~ /\A\.helper\.std(?:out|err)\z/;   # run_helper's own capture
+            my @st = lstat $File::Find::name;
+            my $what = -l _ ? 'link:' . readlink($File::Find::name)
+                     : -d _ ? 'dir'
+                     : 'file:' . sha(read_file($File::Find::name) // '');
+            $seen{$rel} = sprintf '%s %04o %d', $what, $st[2] & 07777, -d _ ? 0 : $st[7];
+        } }, $root);
+        return \%seen;
+    };
+    subtest 'TC-17: dry run over work for every strategy changes nothing' => sub {
+        local $ENV{CWF_UPGRADE_RESOLVE} = 'keep';
+        my ($src) = build_source(preamble_content => "> new\n");
+        for my $case ('nothing present', 'links to fix') {
+            my $inst = build_installed(gitignore => "node_modules/\n", claude_md => "$user$S\n> old\n$E\n",
+                                       installed_manifest => $installed);
+            if ($case eq 'links to fix') {
+                write_file("$inst/.cwf-rules/cwf-workflow-files.md", "stale rule\n");
+                make_path("$inst/.claude/rules");
+                symlink('../../.cwf-rules/cwf-gone.md', "$inst/.claude/rules/cwf-gone.md") or die $!;
+                symlink('elsewhere.md', "$inst/.claude/rules/cwf-workflow-files.md") or die $!;
+            }
+            my $before = $snapshot->($inst);
+            my ($e, $o, $err) = run_helper($inst, $src, '--dry-run');
+            is($e, 0, "$case: exit 0") or diag $err;
+            is_deeply($snapshot->($inst), $before, "$case: every path, mode and link target unchanged");
+        }
+    };
+}
 
 # --- TC-RS-1: regenerate-symlinks — creates fresh symlinks ----------------
 subtest 'regenerate-symlinks: creates relative symlinks' => sub {

@@ -75,6 +75,12 @@ re-adds it.
   `--check` diagnostic reports each plugin's activation *with its resolving
   layer*, which surfaces the state but does not protect it. See
   `.cwf/docs/tool-check-rules.md`.
+- **Install and update cannot run inside the sandbox.** Claude Code's Bash-tool
+  sandbox mounts `.claude/settings.json`, `.claude/skills` and `.claude/agents`
+  read-only, whatever
+  CwF configures. `install.bash`, `cwf-manage update` and
+  `cwf-claude-settings-merge` check this before changing anything and refuse,
+  naming the paths. Run them from your own terminal, outside Claude Code.
 - **Platform.** The Linux backend needs `bubblewrap` (`bwrap`) and `socat`; CWF
   warns (never blocks) if they are missing while sandboxing is on. macOS uses
   Seatbelt and needs neither. Native Windows / WSL1 have no sandbox — with
