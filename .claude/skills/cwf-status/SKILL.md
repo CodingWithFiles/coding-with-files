@@ -46,9 +46,9 @@ allowed flags
 - If none: show all tasks from implementation-guide/ root
 
 ### 2. Calculate Progress
-- **With argument**: `workflow-manager status [task-num]` (auto-enables --workflow)
-- **Without argument**: `workflow-manager status` (auto-enables --sort=modified --limit=5)
-- Override defaults with explicit flags (--workflow, --no-workflow, --limit=N)
+- **With argument**: `workflow-manager status [task-num]` (per-phase view by default)
+- **Without argument**: `workflow-manager status` (all tasks, numeric order)
+- Override defaults with explicit flags (--no-workflow, --sort=modified, --limit=N)
 
 ### 3. Display Visual Tree
 Format with indicators: check Finished (100%), gear In Progress (1-99%), circle Not Started (0%)

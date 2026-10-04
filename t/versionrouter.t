@@ -13,6 +13,7 @@ use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 
 BEGIN { use_ok('CWF::VersionRouter', qw(detect_version get_script_dir)) }
 
@@ -209,6 +210,47 @@ subtest 'residual: an explicitly named v2.0 task with an unsupported type still 
     my $default = status_json($tmp);
     ok(eval { JSON::PP->new->decode($default); 1 },
        'and the default path handles the same directory correctly');
+};
+
+#==============================================================================
+# Task 293 FR3: a named task shows its phases without --workflow
+#==============================================================================
+
+# Exit code and stderr of the routed helper, for the unknown-id case.
+sub status_rc_err {
+    my ($tmp, @args) = @_;
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ cwd => $tmp }, $WM, 'status', @args);
+    return ($rc, $err);
+}
+
+subtest 'TC-3.1..3.6: single-task status defaults to the per-phase view' => sub {
+    plan tests => 7;
+
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = "$tmp/implementation-guide/1-bugfix-thing";
+    make_path($dir);
+    write_stub("$dir/$_") for qw(a-task-plan.md f-implementation-exec.md);
+    make_path("$tmp/implementation-guide/2-chore-other");
+    write_stub("$tmp/implementation-guide/2-chore-other/a-task-plan.md");
+
+    my $named = status_text($tmp, '1');
+    like($named, qr/^\s*[*-] a-task-plan\.md\s/m,
+         'TC-3.1: a named task prints per-phase lines') or diag($named);
+    unlike(status_text($tmp, '1', '--no-workflow'), qr/a-task-plan\.md/,
+           'TC-3.2: --no-workflow still wins');
+    is(status_text($tmp), status_text($tmp, '--no-workflow'),
+       'TC-3.3: no-argument output is unchanged');
+    unlike(status_text($tmp), qr/a-task-plan\.md/,
+           'TC-3.3: and carries no per-phase lines');
+
+    my $data = eval { JSON::PP->new->decode(status_json($tmp, '1')) };
+    ok($data && ref $data->{tasks}[0]{workflow_files} eq 'ARRAY',
+       'TC-3.4: single-task JSON carries workflow_files');
+
+    my ($rc, $err) = status_rc_err($tmp, '99');
+    my ($rc0, $err0) = status_rc_err($tmp, '99', '--no-workflow');
+    is($rc, $rc0, 'TC-3.6: an unknown id exits as it did without --workflow');
+    is($err, $err0, 'TC-3.6: with the same diagnostic');
 };
 
 #==============================================================================

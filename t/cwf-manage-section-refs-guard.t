@@ -246,4 +246,85 @@ subtest 'TC-30b: validate reports tasks with no recorded phase set' => sub {
        'nor does the OK verdict');
 };
 
+#==============================================================================
+# TC-2.5..2.10 (Task 293 FR2): validate says when the review-evidence gate is
+# off because the project's tasks sit below CwF's default cutover. Hosted here
+# for the same reason as TC-30b.
+#==============================================================================
+subtest 'TC-2.5..2.10: the disengaged-gate note' => sub {
+    my $NOTE = qr/review-evidence preservation gate is OFF/;
+    my $default = do {
+        require lib; lib->import("$REPO/.cwf/lib");
+        require CWF::TaskState;
+        CWF::TaskState::REVIEW_PRESERVE_CUTOVER();
+    };
+
+    # $config: the cwf-project.json body, or undef for none; @tasks: numbers.
+    my $run = sub {
+        my ($config, @tasks) = @_;
+        my ($root) = fixture(undef);
+        _write("$root/.cwf/security/script-hashes.json", manifest_with(sha_of("$root/$READER")));
+        _write("$root/implementation-guide/cwf-project.json", $config) if defined $config;
+        for my $n (@tasks) {
+            _write("$root/implementation-guide/$n-chore-t$n/a-task-plan.md",
+                   "# x\n\n## Status\n**Status**: Finished\n");
+        }
+        system('git', '-C', $root, 'add', '-A') == 0 or die 'git add failed';
+        return run_validate($root);
+    };
+
+    my ($out, $st) = $run->(undef);
+    like($out, $NOTE, 'TC-2.5: no tasks, key unset: note present');
+    like($out, qr/workflow\.closure\.preserve-cutover-task/, 'TC-2.5: names the key');
+    like($out, qr/Set it to 1 /, 'TC-2.5: suggests task 1');
+
+    my ($o6) = $run->(q({"workflow":{"closure":{"preserve-cutover-task":"abc"}}}), 40);
+    like($o6, $NOTE, 'TC-2.6: malformed key: note present');
+    like($o6, qr/Set it to 41 /, 'TC-2.6: suggests the next task number');
+
+    my ($o7, $s7) = $run->(q({"workflow":{"closure":true}}), 40);
+    like($o7, $NOTE, 'TC-2.7: closure not an object: note present');
+    unlike($o7, qr/Not a HASH reference/, 'TC-2.7: and validate does not die');
+    like($o7, qr/validate: OK|\d+ violation\(s\) found/, 'TC-2.7: validate completes')
+        or diag $o7;
+
+    my ($o8, $s8) = $run->(q({"workflow":{"closure":{"preserve-cutover-task":30}}}), 40);
+    unlike($o8, $NOTE, 'TC-2.8: valid key: no note');
+
+    my ($o9) = $run->(undef, $default);
+    unlike($o9, $NOTE, 'TC-2.9: highest task at the default: no note');
+
+    my ($o10, $s10) = $run->(q({"workflow":{"closure":{}}}), 40);
+    like($o10, $NOTE, 'TC-2.10: note present for task 40');
+    is($s10, $s8, 'TC-2.10: exit status is the same as without the note');
+
+    # TC-2.12: a task root whose entries hold no parseable task is a failed scan,
+    # not "no tasks": no guessed number.
+    {
+        my ($root) = fixture(undef);
+        _write("$root/.cwf/security/script-hashes.json", manifest_with(sha_of("$root/$READER")));
+        _write("$root/implementation-guide/notes/a.md", "# x\n");
+        system('git', '-C', $root, 'add', '-A') == 0 or die 'git add failed';
+        my ($o12) = run_validate($root);
+        unlike($o12, $NOTE, 'TC-2.12: no note (and so no guessed number) from a failed scan');
+        like($o12, qr/validate: OK|\d+ violation\(s\) found/, 'TC-2.12: validate completes')
+            or diag $o12;
+    }
+
+    # TC-2.11: an unsearchable task root makes next_task_num die; the note is
+    # advisory, so validate still completes with the walker's own violation.
+  SKIP: {
+        skip 'mode bits do not bind root', 2 if $> == 0;
+        my ($root) = fixture(undef);
+        _write("$root/.cwf/security/script-hashes.json", manifest_with(sha_of("$root/$READER")));
+        _write("$root/implementation-guide/40-chore-t/a-task-plan.md", "# x\n\n## Status\n**Status**: Finished\n");
+        system('git', '-C', $root, 'add', '-A') == 0 or die 'git add failed';
+        chmod 0000, "$root/implementation-guide" or die "chmod: $!";
+        my ($o11, $s11) = run_validate($root);
+        chmod 0700, "$root/implementation-guide";
+        is($s11 >> 8, 1, 'TC-2.11: unsearchable root: validate exits 1, not a crash') or diag $o11;
+        like($o11, qr/\d+ violation\(s\) found/, 'TC-2.11: and completes');
+    }
+};
+
 done_testing();

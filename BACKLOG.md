@@ -1411,14 +1411,6 @@ None. The two variants this would join are already shipped by Task 140.
 
 `cwf-manage`'s `create_skill_symlinks` (existing) does not have the conflict-check / warn-on-stray behaviour that Task 143 added to `create_agent_symlinks`. Same logic applies in both directories â `cwf-*` is CWF's namespace in `.claude/skills/` as much as in `.claude/agents/`. A user-dropped `cwf-mything` regular file should emit the same warning; a user-dropped file colliding with a CWF skill name should die. Lift the warn/die block into a shared helper sub (e.g. `_check_namespace_conflicts($source_dir, $target_dir, $glob, $kind)`) and call it from both `create_skill_symlinks` and `create_agent_symlinks`. Task 143's d-implementation-plan.md explicitly flagged this as a deliberate-asymmetry deferral.
 
-## Task: Session-restart smoke-test helper for newly installed agents
-
-### Task-Type: feature
-### Priority: Low
-### Identified in: Task 143 retrospective (j-retrospective.md)
-
-Claude Code's agent registry is loaded at session start. Newly installed `.claude/agents/cwf-*.md` files (via `install.bash` or `cwf-manage update`) are not discoverable until session restart. Task 143's TC-AC3b, TC-AC5a, TC-AC5b were classified BLOCKED-ENV for this reason. Options: (a) post-install helper that prints `"Restart Claude Code to load X new agent(s)"` and exits; (b) auto-re-exec of `claude` after install (probably too invasive); (c) document the constraint in `.cwf/docs/skills/cwf-agent-shared-rules.md` and `cwf-new-task` so authors know upfront. (a)+(c) is the minimal-risk path.
-
 ## Task: Naming convention for throwaway test branches
 
 ### Task-Type: chore
@@ -3313,34 +3305,6 @@ exec MAP, permanently. Both reviewers independently flagged the sizing. Re-asses
 
 Identified in Task 239 g-testing-exec changeset review (security + best-practice).
 
-## Task: Exec skills suggest a Next Action the task type has no phase for
-
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 239 (retrospective)
-
-`g-testing-exec.md` recorded `**Next Action**: /cwf-rollout 239`, but the `bugfix` task
-type's symlink set has no `h-rollout.md` — the real next phase was `/cwf-retrospective`.
-The wrong pointer came from `cwf-testing-exec/SKILL.md` Step 10, whose **Primary** next
-step is the fixed string `/cwf-rollout <task-path>` regardless of which files the task
-type actually gets.
-
-This is quiet rather than harmful: the retrospective's own status sweep catches the
-resulting gap, and Task 233's retrospective records the same class of bookkeeping snag
-from the other direction. But a wf file that names a phase which cannot exist is a small
-false statement in the durable record, and an agent that follows it invokes a skill with
-nothing to write.
-
-Scope:
-- Derive each exec skill's Primary next step from the task's resolved symlink set (the
-  same source `workflow-manager status --workflow` already enumerates) rather than from
-  fixed prose.
-- Audit the other phase skills for the same fixed-string assumption — `f-`'s
-  `/cwf-testing-exec` is safe only because every type happens to have an `e`/`g` pair.
-- Cheapest acceptable fallback if derivation is unwanted: have the skill name the next
-  phase conditionally ("`/cwf-rollout` if this type has an `h-` phase, otherwise
-  `/cwf-retrospective`").
-
 ## Task: Live-mutable hook scripts: record as a threat property, not a convenience
 
 ### Task-Type: chore
@@ -4594,64 +4558,6 @@ home would collapse both into one implementation of the `-z` idiom
 
 Identified by the improvements reviewer in Task 248's implementation-exec MAP (findings 2,
 3 and 4).
-
-## Task: Section-citation checker does not scan skills in an adopter repository
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 248 (h-rollout)
-
-`CWF::Validate::SectionRefs` enumerates its scan set with `git ls-files` over the fixed
-pathspec list at `SectionRefs.pm:176-178`, which includes `.claude/skills/cwf-*/*.md`. In
-this repository those are real directories, so the three sites Task 248 converted are
-scanned. In an **adopter's** repository they are not: `INSTALL.md:166` symlinks each skill
-*directory* into `.claude/skills/`, git records a directory symlink as a single
-mode-`120000` blob rather than a tree, and the pathspec therefore matches nothing.
-
-Reproduced in a throwaway repo built to the documented adopter layout, using the module's
-pathspecs **verbatim** (plain, no `:(glob)` magic — this matters, see below):
-
-```
-=== tracked ===
-.claude/agents/cwf-a.md
-.claude/rules/cwf-r.md
-.claude/skills/cwf-implementation-exec        <- 120000, ONE entry, not a tree
-.cwf-agents/cwf-a.md
-.cwf-rules/cwf-r.md
-.cwf-skills/cwf-implementation-exec/SKILL.md  <- the real file
-.cwf/docs/skills/deep.md
-
-=== what the module's pathspecs select ===
-.claude/agents/cwf-a.md
-.claude/rules/cwf-r.md
-.cwf/docs/skills/deep.md
-```
-
-The skill body is absent from the selection. Rules and agents are unaffected: those are
-per-*file* symlinks, which git tracks as ordinary entries and which `_resolve` follows
-correctly (the realpath stays inside the repo, so `path_contained` holds).
-
-Note for whoever fixes this: the pathspecs carry **no** `:(glob)` magic, so `*` crosses `/`
-and `.cwf/*.md` is recursive — `.cwf/docs/skills/deep.md` matches. That is load-bearing (it
-is why the live scan covers 89 citations rather than the ~30 at depth 1) and must not be
-"tidied" into `:(top,glob)` while widening the list.
-
-Impact is silent narrowing, not breakage. `cwf-manage validate` still passes downstream; it
-just never checks the skill bodies — including the three sites this feature exists to
-protect. `unscanned_files` does not report them either, because they are never in scope to
-begin with, so the coverage gap is invisible at exactly the tier that was built to make
-coverage gaps visible.
-
-Root cause is an unchecked assumption in Task 248's NFR-6, which reasoned about "paths CwF
-owns downstream" without checking the on-disk *shape* those paths take after install.
-
-Fix direction (a scope decision, not just a glob edit): add the staging prefixes
-(`.cwf-skills/cwf-*/*.md`, and consider `.cwf-rules/`, `.cwf-agents/`) to the list. Adding
-the rules/agents prefixes would double-scan them in an adopter repo — once via the
-`.claude/` symlink and once via the prefix — so either dedupe on realpath (the memoisation
-key already computes it) or add only the skills prefix. A regression test needs a fixture
-that builds the symlinked adopter layout; `t/validate-section-refs.t`'s `git_fixture` is
-the place to grow it.
 
 ## Task: Document which files script-hashes.json tracks, and add a register path
 
@@ -9399,49 +9305,6 @@ Identified by the best-practice reviewer, Task 273 testing-exec round (finding 2
 
 Identified in Task 273, on hitting the gap while folding a finding into an existing entry — and the UID half was added by a second direct `Edit` of this file, which is the gap demonstrating itself.
 
-## Task: The preserved-evidence gate keys on CwF's task number but is tested against the consumer's
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 274 (changeset review: security 1, robustness 5)
-
-Task 274 gave the exec phases a report-preservation step and gated the review
-anchor on its output, but the gate has to know whether a given wf file's phase was
-run by a CwF that *had* the step. It answers that by comparing the wf file's task
-number against a cutover — CwF's own task 274 — and task numbering is per-project.
-
-`.cwf/lib/` ships, so a project that adopts this version at its own task 40 reads
-40 < 274, treats every phase as pre-cutover, and runs with the gate off. The
-failure direction is permissive and silent: nothing prints when the gate declines
-to engage. Task 274 mitigated it by making the cutover overridable at
-`workflow.closure.preserve-cutover-task`, which is a working lever but still asks
-each project to know and record its own history.
-
-The discriminator that would not ask that is a **CwF version stamped into each wf
-file by code at MAP launch** — `cwf-record-reviewers` already writes the
-`**Reviewers launched**` line at exactly that moment, from code rather than from
-the model, so the hook exists. The gate would then read "was this round run by a
-CwF that had the step", which is the question it actually means, and every project
-would get the same answer without configuring anything.
-
-Why it was not done in Task 274: it is a workflow-file format addition (a new
-recorded field, its parser, its migration story for files that lack it) and the
-task's subject was the preservation step, not the wf format.
-
-Candidate shapes, in rough order of appeal:
-
-1. Extend the roster line, or add a sibling line, carrying the CwF version
-   (`git describe`) at MAP launch. Absent = pre-stamp = the old rule, so no
-   migration is forced.
-2. Record it at checkpoint time instead, in `cwf-checkpoint-commit`, which already
-   writes the next phase's Review Anchor.
-3. Leave the number-based cutover and make the *unconfigured* case emit a
-   diagnostic, so a downstream project at least learns the gate is not engaged.
-   Cheapest, and strictly better than silence, but not a fix.
-
-Note that (3) is worth doing regardless of which of (1)/(2) is chosen: the current
-state's real defect is that a project cannot tell the gate is off.
-
 ## Task: Three second spellings around the preserve helper: tracked-path, docs-artefact name, write-once
 
 ### Task-Type: chore
@@ -11271,20 +11134,6 @@ re-deriving it.
 raising the cap for the probe session and comparing captured lengths against it. This entry is
 the general fix, on shipped hooks that are not 279's subject.
 
-## Task: workflow-manager status <num> does not auto-enable --workflow as /cwf-status documents
-
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 279 retrospective (j-retrospective.md, Future Work)
-
-The `/cwf-status` skill says `workflow-manager status [task-path]` auto-enables
-`--workflow` when a task path is given. It does not. `workflow-manager status 279` printed
-only the one-line summary (`* 279 (bugfix): … - 100%`), and the per-phase view needed
-`--workflow` passed explicitly (observed 2026-09-22).
-
-Either the helper or the skill text is wrong. The skill's behaviour is the useful one: a
-per-phase view is what a single-task query is for.
-
 ## Task: Phase Finished stamps mask an unmet goal, and a phase cannot dissent from its own closure
 
 ### Task-Type: bugfix
@@ -12035,3 +11884,56 @@ Do:
 - Tests: an unreadable file, an unsearchable directory and an unsearchable parent of a scan root each give one violation, and no warning escapes.
 
 Identified in Task 289.5 f- (a TC-6 fixture under `.cwf/scripts/hooks` drew the source walk's warning).
+
+## Task: Preserved-evidence gate: replace the task-number cutover with a CwF version stamp
+
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 274; residual of Task 293
+
+The review-evidence preservation gate decides whether a wf file's phase was run by a CwF
+that had the preservation step by comparing the task number against a cutover (CwF's own
+task 274, overridable at `workflow.closure.preserve-cutover-task`). Task numbering is
+per-project, so an adopter below 274 that has not set the key runs with the gate off.
+
+Task 293 took the cheap half (option 3 of the retired entry "The preserved-evidence gate
+keys on CwF's task number but is tested against the consumer's"): `cwf-manage validate`
+now reports when the gate is off for an unconfigured project whose tasks are below the
+default. The project still has to know and record its own history, and an adopter with
+non-sequential task IDs (an external tracker) can be misjudged by the "highest task" test.
+
+The fix that asks nothing of the project is a **CwF version stamped into each wf file by
+code at MAP launch**. `cwf-record-reviewers` already writes the `**Reviewers launched**`
+line at that moment, from code, so the hook exists. The gate would then ask "was this round
+run by a CwF that had the step", which is the question it means.
+
+Candidate shapes:
+
+1. Extend the roster line, or add a sibling line, carrying the CwF version (`git describe`)
+   at MAP launch. Absent = pre-stamp = the old rule, so no migration is forced.
+2. Record it at checkpoint time instead, in `cwf-checkpoint-commit`, which already writes
+   the next phase's Review Anchor.
+
+It is a workflow-file format addition: a new recorded field, its parser, and its story for
+files that lack it.
+
+## Task: A follow-up review round has no route: hooks file it under the live phase marker
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 293 retrospective (j-retrospective.md)
+
+An exec phase's review fixes are committed in that phase's own checkpoint, after its
+round. The next phase anchors at that checkpoint, so nothing reviews them. Task 293 hit
+this: the f- fixes, including the one for f-'s security finding, were tested but unread.
+
+The owner asked for a re-review, so the five lenses were launched by hand over a rebuilt
+fix delta (the f- changeset artefact applied to its anchor, diffed against the checkpoint).
+The capture hooks know only the live round marker, which was g-'s. They wrote the reports as
+`*-testing-exec.out` and preserved one (robustness, a lens g- never launched) into g-'s
+committed run directory, under an `Author Response` heading. The misfiled report was
+moved out by hand, and the verdicts were recorded as prose in g-.
+
+Wanted: a code-owned "follow-up round" for a phase: its own marker and run key, a changeset
+from the reviewed tree to the checkpoint, and sections the closure gate can read. Or close
+the gap at source: run the round again over the post-fix tree before the checkpoint.

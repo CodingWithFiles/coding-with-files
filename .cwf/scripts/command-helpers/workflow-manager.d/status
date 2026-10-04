@@ -6,7 +6,8 @@
 #
 # <task-id> is any accepted identifier (task-num, slug, branch, or task-path;
 # see .cwf/docs/glossary.md). CWF::Options takes values only as --opt=value, so
-# the first argument not starting with '-' is the task-id.
+# the first argument not starting with '-' is the task-id. Naming a task turns
+# on --workflow.
 #
 
 use strict;
@@ -19,5 +20,8 @@ use CWF::VersionRouter qw(detect_version route_to_version);
 
 check_perl5opt();
 my ($id) = grep { !/\A-/ } @ARGV;
+# A named task defaults to its per-phase view. Both aggregators apply
+# `workflow && !no-workflow`, so an explicit --no-workflow still wins.
+push @ARGV, '--workflow' if defined $id;
 my $version = detect_version($id // '');
 route_to_version("status-aggregator", $version, @ARGV);

@@ -181,6 +181,17 @@ subtest 'TC-4 (item 2): settings-merge applied on a fresh install (no /cwf-init)
         'env.PERL5OPT merged without a /cwf-init or cwf-manage update caller');
     like($settings // '', qr/Bash\(\.cwf\/scripts\/cwf-manage/,
         'Bash allowlist entries merged');
+
+    # Task 293 TC-5.1: the restart notice is the last line read.
+    my ($last) = grep { length } reverse split /\n/, $out;
+    like($last // '', qr/\Q[CWF] Next: restart Claude Code\E.*then run \/cwf-init\z/,
+         'TC-5.1: the last line says restart, then /cwf-init');
+
+    # TC-5.2: under cwf-manage update (CWF_UPDATE) the installer stays quiet.
+    local $ENV{CWF_UPDATE} = '1';
+    my ($rc2, $out2) = do_install($consumer, $upstream, method => 'read-tree', force => 1);
+    is($rc2, 0, 'forced re-install with CWF_UPDATE succeeds') or diag $out2;
+    unlike($out2, qr/restart Claude Code|\/cwf-init/i, 'TC-5.2: no restart or /cwf-init line');
 };
 
 # Task 256. The seeder's exit 3 ("already armed") is the ORDINARY status on every
@@ -333,6 +344,7 @@ subtest 'TC-5 (item 2, failure path): merge failure aborts before version write'
     like($out, qr/\[CWF\] ERROR:.*cwf-claude-settings-merge failed/, 'merge failure diagnosed');
     ok(! -e "$consumer/.cwf/version", '.cwf/version NOT written on merge-failure abort');
     unlike($out, qr/installed successfully/, 'success not logged on abort');
+    unlike($out, qr/restart Claude Code/i, 'TC-5.3: no restart notice on abort');
 };
 
 subtest 'TC-6 (item 2, guard): missing merge helper is tolerated' => sub {

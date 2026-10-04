@@ -15,6 +15,8 @@
 #   CWF_REF      latest (default), tag, branch, or commit SHA
 #   CWF_SOURCE   CWF repo URL (default: GitHub)
 #   CWF_FORCE    set to 1 to overwrite existing install
+#   CWF_UPDATE   internal: set by `cwf-manage update`, which prints its own
+#                restart notice, to suppress this script's closing line
 #
 set -euo pipefail
 
@@ -447,7 +449,12 @@ main() {
         log "  agent-scope: NOT armed on this host — bounded subagents are unbounded."
         log "  Run '.cwf/scripts/hooks/pretooluse-bash-tool-check --check' to see why."
     fi
-    log "Next: run /cwf-init in Claude Code to generate project config"
+    # Skills, agents, hooks and rules load at session start, so without a restart the
+    # new install is invisible. `cwf-manage update` sets CWF_UPDATE and prints its
+    # own notice once the whole update has succeeded; /cwf-init is wrong there.
+    if [[ -z "${CWF_UPDATE:-}" ]]; then
+        log "Next: restart Claude Code (or start a new session) so it loads CWF's skills, agents, hooks and rules, then run /cwf-init"
+    fi
 }
 
 main "$@"

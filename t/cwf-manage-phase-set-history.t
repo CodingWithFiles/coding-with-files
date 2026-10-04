@@ -44,6 +44,16 @@ sub fixture {
     make_path("$tmp/implementation-guide");
     system('cp', '-p', "$REPO/implementation-guide/cwf-project.json",
            "$tmp/implementation-guide/cwf-project.json") == 0 or die 'cp config';
+    # The shipped-default cutover, set explicitly: these low-numbered tasks would
+    # otherwise draw validate's "gate is OFF" note (Task 293) above the blocks
+    # phase_set_violations splits on.
+    {
+        my $p = "$tmp/implementation-guide/cwf-project.json";
+        my $c = JSON::PP::decode_json(read_file($p));
+        require CWF::TaskState;
+        $c->{workflow}{closure}{'preserve-cutover-task'} = CWF::TaskState::REVIEW_PRESERVE_CUTOVER();
+        write_file($p, JSON::PP->new->canonical->pretty->encode($c));
+    }
     system('git', '-C', $tmp, 'init', '-q') == 0 or die 'git init';
     system('git', '-C', $tmp, 'config', 'user.email', 't@example.com') == 0 or die;
     system('git', '-C', $tmp, 'config', 'user.name', 'T') == 0 or die;

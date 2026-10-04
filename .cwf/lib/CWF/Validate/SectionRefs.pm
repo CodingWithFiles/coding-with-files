@@ -22,8 +22,8 @@ package CWF::Validate::SectionRefs;
 # an exact match would break the live citations that rely on it. Zero matches
 # is a violation; so is two or more, because the fetch would return all of them.
 #
-# Scope is CWF-owned documentation only (.cwf/, .claude/, docs/, plus the
-# top-level equivalents). `path.md#anchor` is ordinary Markdown, so scanning a
+# Scope is CWF-owned documentation only (.cwf/, the cwf- entries of .claude/,
+# and an adopter's .cwf-skills/ staging copies). `path.md#anchor` is ordinary Markdown, so scanning a
 # using project's own prose would fail their validate on text this convention
 # never bound.
 #
@@ -46,7 +46,9 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Cwd ();
+use Encode ();
 use JSON::PP ();
+use List::Util ();
 use CWF::Common ();
 use CWF::MarkdownParser qw(fence_map);
 
@@ -57,8 +59,10 @@ our @EXPORT_OK = qw(validate skipped_count unscanned_files);
 # neither is a broken citation - and modules here never print.
 #
 #   $SKIPPED   - citations whose TARGET did not resolve inside the repository.
-#   @UNSCANNED - citing FILES that could not be fully scanned: unreadable, or
-#                carrying an unclosed fence that blanks to end-of-file.
+#   @UNSCANNED - citing FILES that could not be fully scanned: unreadable,
+#                resolving outside the repository or to a non-regular file,
+#                carrying an unclosed fence that blanks to end-of-file, or a
+#                skill link whose body was not scanned.
 #
 # One number for both would send an operator hunting for a citation in the
 # cases where the gap is a whole file, and would name no path to look at.
@@ -89,14 +93,32 @@ sub validate {
     $SKIPPED = 0;
     @UNSCANNED = ();
 
-    my ($files, $why) = _scoped_files($git_root);
+    my ($files, $links, $why) = _scoped_files($git_root);
     return _unavailable('(scan)', 'file enumeration', $why) if !$files;
 
+    my (%seen, @scanned);
     for my $rel (@$files) {
-        my $src = _slurp("$git_root/$rel");
+        # An adopter's skills are tracked symlinks, so a citing file may resolve
+        # anywhere: it must stay inside the repository. The resolved path is the
+        # containment check, the dedupe key and the path opened; read_regular
+        # opens it no-follow and non-blocking and tests the HANDLE, so a final
+        # component swapped for a link or a FIFO after the check is refused, not
+        # followed or waited on. A directory component swapped in that window is
+        # the residual, and needs write access to the repository.
+        my $real = Cwd::abs_path("$git_root/$rel");
+        if (!defined $real || !CWF::Common::path_contained($real, $git_root)) {
+            push @UNSCANNED, $rel;
+            next;
+        }
+        next if $seen{$real}++;   # one file, two tracked paths: report it once
+
+        my ($octets) = CWF::Common::read_regular($real);
         # An in-scope document that cannot be read is coverage collapse on the
         # CITING side. Named, not just counted, so the report says what to look at.
-        if (!defined $src) { push @UNSCANNED, $rel; next }
+        if (!defined $octets) { push @UNSCANNED, $rel; next }
+        # Decoded: the heading match folds case and the slugger is Unicode-aware.
+        my $src = Encode::decode('UTF-8', $octets);
+        push @scanned, $rel;
 
         my ($lines, $unclosed) = _blank_fenced_lines($src);
         # An unclosed fence blanks to end-of-file, so every citation after it
@@ -152,6 +174,15 @@ sub validate {
         }
     }
 
+    # An adopter's skill link whose body was never scanned is a whole skill of
+    # citations unchecked. Matched by name, not by resolving the link: under
+    # core.symlinks=false the link is a plain file and resolves nowhere.
+    for my $link (@$links) {
+        my ($name) = $link =~ m{([^/]+)\z};
+        push @UNSCANNED, $link
+            unless List::Util::any { m{\A\.cwf-skills/\Q$name\E/SKILL\.md\z} } @scanned;
+    }
+
     return @violations;
 }
 
@@ -164,49 +195,51 @@ sub validate {
 # bound, and a chronically red integrity gate is how sha256 and permission
 # signals get trained into noise.
 #
+# In an adopter's repository the skills are tracked under .cwf-skills/ and
+# reached through tracked symlinks .claude/skills/cwf-<name>, which git lists as
+# one entry and never descends; so the staging copies are scanned directly and
+# each link entry is returned for a coverage check. A link is recognised by the
+# shape of the tracked path (nothing after the name), never by -l, so a
+# core.symlinks=false checkout is covered too.
+#
+# No :(glob) magic: without it `*` crosses `/`, which `.claude/skills/cwf-*`
+# relies on to list both the link entries and the files of real skill dirs.
+#
 # List-form invocation (no shell); -z because ls-files emits paths.
 #
-# Returns (\@files, undef) on success, or (undef, $why) when the enumeration
-# could not be trusted. An empty list from a FAILED git is indistinguishable
-# from a clean tree, so the exit status is the whole contract here exactly as
-# it is in _headings - a short list would report `validate: OK` over a scan
-# that never happened.
+# Returns (\@files, \@links, undef) on success, or (undef, undef, $why) when
+# the enumeration could not be trusted. An empty list from a FAILED git is
+# indistinguishable from a clean tree, so the exit status is the whole contract
+# here exactly as it is in _headings - a short list would report `validate: OK`
+# over a scan that never happened.
 sub _scoped_files {
     my ($git_root) = @_;
     my $pid = open my $fh, '-|', 'git', '-C', $git_root, 'ls-files', '-z', '--',
         '.cwf/*.md', '.cwf/*.md.template',
         '.claude/agents/cwf-*.md', '.claude/rules/cwf-*.md',
-        '.claude/skills/cwf-*/*.md', '.claude/skills/cwf-*.md';
+        '.claude/skills/cwf-*/*.md', '.claude/skills/cwf-*.md',
+        '.cwf-skills/cwf-*/*.md', '.cwf-skills/cwf-*.md',
+        '.claude/skills/cwf-*';
     # A list-form open '-|' returns a pid as soon as the FORK succeeds; an
     # execvp failure happens afterwards, in the child. So this only catches
     # fork failure, and the close below catches everything else.
-    return (undef, "cannot run 'git ls-files': $!") unless $pid;
+    return (undef, undef, "cannot run 'git ls-files': $!") unless $pid;
 
     local $/ = "\0";
-    my @files;
+    my (@files, @links);
     while (my $path = <$fh>) {
         chomp $path;                 # drop the trailing NUL ($/)
-        push @files, $path if length $path;
+        if    ($path =~ /\.md(?:\.template)?\z/)          { push @files, $path }
+        elsif ($path =~ m{\A\.claude/skills/cwf-[^/]+\z}) { push @links, $path }
+        # else: a non-Markdown file of a real skill directory - not scanned.
     }
     close $fh;
     my $status = $?;
-    return (undef, sprintf("'git ls-files' died on signal %d", $status & 127))
+    return (undef, undef, sprintf("'git ls-files' died on signal %d", $status & 127))
         if $status & 127;
-    return (undef, sprintf("'git ls-files' exited %d", $status >> 8))
+    return (undef, undef, sprintf("'git ls-files' exited %d", $status >> 8))
         if $status >> 8;
-    return (\@files, undef);
-}
-
-# Decoded text: the heading match folds case and the slugger is Unicode-aware,
-# so bytes are not good enough here (TemplateRefs slurps <:raw; it only needs
-# ASCII tokens).
-sub _slurp {
-    my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or return;
-    local $/;
-    my $c = <$fh>;
-    close $fh;
-    return $c;
+    return (\@files, \@links, undef);
 }
 
 # Split into lines with fenced-block lines BLANKED, never deleted: violations

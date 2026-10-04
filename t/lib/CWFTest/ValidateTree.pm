@@ -19,7 +19,12 @@ require CWF::WorkflowFiles::V21;
 
 our @EXPORT_OK = qw(TREES build_tree observe);
 
-my $CONFIG = qq({"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}\n);
+# The cutover is set to its shipped default: same gate, but no Task 293 "gate is
+# OFF" note, which would perturb the pre-289.4 literals these trees are held to.
+require CWF::TaskState;
+my $CONFIG = qq({"supported-task-types":["feature","bugfix","hotfix","chore","discovery"],)
+           . qq("workflow":{"closure":{"preserve-cutover-task":)
+           . CWF::TaskState::REVIEW_PRESERVE_CUTOVER() . qq(}}}\n);
 
 # name => sub ($base): what to add to `valid`. No tree carries a Consistency
 # violation: its `file` and `fix` change by design (289.4 c- S4).

@@ -25,6 +25,7 @@ use FindBin;
 use Cwd qw(cwd);
 use File::Spec;
 use POSIX ();
+use JSON::PP ();
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(sealed_disposition);
@@ -587,6 +588,39 @@ subtest 'TC9d: the cutover is overridable per project' => sub {
         CWF::TaskState::_reset_cutover_cache();
         ok(!review_complete($f, $d, 'f'),
            'and with the project\'s own cutover set, the gate engages');
+        CWF::TaskState::_reset_cutover_cache();
+    }
+};
+
+# ---------------------------------------------------------------------------
+# TC-2.1..2.4 (Task 293) — preserve_cutover_unconfigured: the shipped default
+# when no valid value is configured, so validate can say the gate is off; and a
+# config of the wrong SHAPE reads as unset rather than dying.
+# ---------------------------------------------------------------------------
+subtest 'TC-2.1..2.4: preserve_cutover_unconfigured and config shape' => sub {
+    my $default = CWF::TaskState::REVIEW_PRESERVE_CUTOVER();
+    my @cases = (
+        [ 'unset',               {},                                                     $default ],
+        [ "leaf 'abc'",          { workflow => { closure => { 'preserve-cutover-task' => 'abc' } } }, $default ],
+        [ 'leaf -1',             { workflow => { closure => { 'preserve-cutover-task' => -1 } } },    $default ],
+        [ 'leaf []',             { workflow => { closure => { 'preserve-cutover-task' => [] } } },    $default ],
+        [ 'closure true',        { workflow => { closure => JSON::PP::true() } },        $default ],
+        [ 'closure []',          { workflow => { closure => [] } },                      $default ],
+        [ 'workflow []',         { workflow => [] },                                     $default ],
+        [ 'valid 30',            { workflow => { closure => { 'preserve-cutover-task' => 30 } } },    undef ],
+    );
+    plan tests => 3 * @cases;
+    no warnings 'redefine';
+    for my $c (@cases) {
+        my ($name, $config, $want) = @$c;
+        local *CWF::TaskState::load_config = sub { return $config };
+        CWF::TaskState::_reset_cutover_cache();
+        my $got = eval { CWF::TaskState::preserve_cutover_unconfigured() };
+        is($@, '', "$name: no die");
+        is($got, $want, "$name: unconfigured => " . ($want // 'undef'));
+        CWF::TaskState::_reset_cutover_cache();
+        is(eval { CWF::TaskState::_preserve_cutover() }, $want // 30,
+           "$name: the gate's cutover is " . ($want // 30));
         CWF::TaskState::_reset_cutover_cache();
     }
 };

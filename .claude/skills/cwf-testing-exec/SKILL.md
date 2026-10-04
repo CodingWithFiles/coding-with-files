@@ -177,10 +177,10 @@ Do NOT block on `findings` from either reviewer. Surface them; the user decides 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`
 
 **Step 10 (Next Steps)**:
-- **Primary**: Move to rollout → `/cwf-rollout <task-num>`
+- **Primary**: Run the skill `workflow-manager control` names (`Next workflow step: …`) with `<task-num>`; if it names none, report its line to the user — do not guess a successor
 - **Alt**: Return to `/cwf-implementation-exec` to fix bugs
 - **Alt**: Return to `/cwf-testing-plan` to add tests
-- **Alt**: Return to `/cwf-design-plan` if tests reveal design flaws
+- **Alt**: Return to `/cwf-design-plan` if tests reveal design flaws, if this task type has a design phase
 
 ## Success Criteria
 - [ ] Task directory resolved, test plan reviewed

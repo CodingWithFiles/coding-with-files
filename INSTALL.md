@@ -86,6 +86,9 @@ After install, use the management script for ongoing operations:
 .cwf/scripts/cwf-manage rollback v1.0.0 # revert to previous version
 ```
 
+After an update or rollback, restart Claude Code (or start a new session) so it loads the
+updated skills, agents, hooks and rules.
+
 ### Recovering an install stuck on an old `cwf-manage`
 
 **An update that stops part-way is finished by re-running it.** Before
