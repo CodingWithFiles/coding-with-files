@@ -16,6 +16,31 @@ reaches the terminal and agent context. Render subjects the way `delete` renders
 paths (`_diag_path`, public as `diag_path` from Task 289.2). Out of 289.2's
 scope: it predates that task and is outside parent Task 289's FR6 list.
 
+## Task: Task 292 review findings held for the owner
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Follow-up from Task 292
+### Identified in: Task 292 retrospective (j-retrospective.md)
+
+Advisory findings from the f-/g- rounds under
+`implementation-guide/292-bugfix-install-and-upgrade-release-blockers/changeset-reviews/`,
+held rather than applied:
+
+- **Untested**: the failed `git add -f -- .cwf/version` branch of `cmd_update`; the TTY
+  preflight branch (`keep` override, `prompt` read as unset); a real chmod failure
+  inside `fix-security` (TC-27 stubs it).
+- **Duplication**: the e2e test's local `write_file`/`slurp`; the `.claude` target-list
+  copies; `tasks_named`; `upgrade_recommended`; the copier test's hand copy; the
+  snapshot walker; the Task 156 subtest's hand commits; the four-dir literals in the
+  tamper message.
+- **History docs**: `§` citations in f- prose (misalignment 3).
+- **Review gap**: the g- Pass 3 "do not start Claude Code" wording in `$refuse_tampered`
+  was applied at g- without a five-reviewer f- round.
+
+Open decision alongside: retire `directory-structure.base-path` entirely (the copier now
+refuses any non-default value).
+
 ## Task: Task 283.2 review findings left open
 
 ### Task-Type: chore
@@ -342,14 +367,13 @@ task via the normal workflow. Ordered impact-desc, effort-asc:
   - **Runbook: partial.** `INSTALL.md` has the update commands and "Recovering an install
     stuck on an old `cwf-manage`", which covers the installed-tool point. There is no
     consolidated upgrade runbook.
-  - **`.cwf/version` restage: open.** `scripts/install.bash` clears `.cwf/` from the index
-    before laydown (`git rm -r --cached`) and then rewrites `.cwf/version` without
-    staging it. The source tree does not track that file, so an upgrade still leaves it
-    staged-deleted and untracked.
+  - **`.cwf/version` restage: ✅ delivered by Task 292.** Both `install.bash` (read-tree)
+    and `cwf-manage update` now `git add -f` the rewritten file.
   - **Lock before clean-tree: fixed.** The update lock is excluded from
     `check_clean_tree` (`cwf-manage`, `$UPDATE_LOCK_REL`).
-  - **Sandbox-off requirement: open.** It is not documented in `INSTALL.md`, `README.md`
-    or `.cwf/docs/migration.md`.
+  - **Sandbox-off requirement: ✅ delivered by Task 292.** `INSTALL.md` and
+    `.cwf/docs/sandboxing.md` § Limitations state it, and install/update refuse inside
+    the sandbox before changing anything.
   - **Perm drift: largely moot.** `cwf-manage update` now clamps permissions itself
     (`apply_exact_perms_or_die`), and `fix-security` is documented in `README.md` and
     `COMMANDS.md`. There is no upgrade-specific note.
@@ -507,33 +531,6 @@ must be maintained deliberately, not guessed. Scope: extend `CWF::Validate::Agen
 allow-list check + fixtures; decide the list's source of truth and update cadence. Related
 but distinct from the *"effort/model values carry security weight"* item above (that concerns
 the *value* of a known key; this concerns *unknown keys*).
-
-## Task: Decide whether fresh install.bash should clamp perms to the recorded ceiling
-
-### Task-Type: chore
-### Priority: Low
-### Status: Follow-up from Task 185 (j-retrospective.md §Future Work)
-### Identified in: Task 185 f-implementation-exec.md §Blockers, j-retrospective.md
-
-A raw `curl|bash` fresh install (BOTH `read-tree` and `copy`) leaves laid-down files at
-umask-derived perms (e.g. a 0500-recorded script materialised 0700), so `cwf-manage
-validate` reports recorded-ceiling violations until the first `cwf-manage fix-security`
-or `cwf-manage update` (which runs `apply_exact_perms_or_die`). This is **pre-existing and
-method-independent** — Task 185 confirmed `copy` produces the identical 42 violations, so
-read-tree is no regression. b-requirements **AC1** ("fresh install … validate clean") is
-stricter than this established behaviour. Decide whether `install.bash` `post_install`
-should invoke `cwf-manage fix-security` to clamp (making a raw fresh install validate-clean
-for both methods), weighing the benefit against a new installer→cwf-manage coupling at
-bootstrap (a new failure surface in the curl|bash path). If adopted, update AC framing and
-add a fresh-install validate-clean test; if declined, record AC1's scope as the
-update/migration path. No `cwf-detect-merges`/laydown change is implied.
-
-**New evidence, Task 268** (assessed there and deliberately kept as an open decision rather
-than folded into it): a bare clone is **not** `validate`-clean under *either* umask —
-`umask 0077` and `umask 0022` arms both report violations on a raw checkout — and exactly
-one `cwf-manage fix-security` makes both clean, converging on identical modes. So the
-choice here is purely about whether the installer should run that one clamp, not about
-whether clamping is sufficient: it is. See `g-testing-exec.md` § "The headline result".
 
 ## Task: Add a lost-uncommitted-work recovery runbook
 
@@ -1686,45 +1683,6 @@ Concrete evidence (found during Task 213): CHANGELOG.md already carries an orpha
 
 BACKLOG-000 has two documented fail-open boundaries (pinned by TC-8/TC-9, see cwf-backlog-manager.md): (1) an unterminated leading ``` fence masks all following foreign content to EOF, so foreign structure hidden under a never-closed fence is not flagged; (2) a preamble of pure prose with no headings/lists, and foreign content placed AFTER a genuine entry, are not detected. These are coverage gaps in a defensive check (fail-open grants no new capability), acceptable for v1 but worth tightening: e.g. treat an unterminated leading fence in a zero-entry file as itself a BACKLOG-000 signal. Low priority — no correctness or security impact, only completeness of the manageability assertion.
 
-## Task: Embedded-block first-insert treated as conflict when CLAUDE.md lacks preamble markers
-
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: downstream v1.1.189 upgrade report
-
-The install manifest ships a `claude-md-preamble` embedded-block artefact
-(`install-manifest.json:25-33`) sourced from
-`.cwf/templates/install/claude-md-preamble.md`, delimited by the
-`CWF-PREAMBLE-START` / `CWF-PREAMBLE-END` HTML-comment markers in the
-consumer's root `CLAUDE.md`. On a v1.1.189 upgrade of an install whose
-`CLAUDE.md` lacked those markers, `apply_embedded_block` treated the absent
-block as a **conflict** requiring `CWF_UPGRADE_RESOLVE=new`, rather than as a
-clean first-time insert.
-
-Arguable behaviour: the first introduction of an embedded block into a
-marker-less container is unambiguous — there is nothing to overwrite, so it
-should insert without demanding conflict resolution. Reserve the conflict path
-for the case where markers exist and the enclosed content differs.
-
-Investigate before changing: confirm exactly how `apply_embedded_block`
-classifies a marker-less container (genuine conflict vs. defensive prompt), and
-whether an auto-insert risks clobbering a hand-authored preamble that uses
-different/no markers. If auto-insert is safe, gate it on "no start marker
-present" and keep `CWF_UPGRADE_RESOLVE` for the markers-present-but-differ case.
-
-Dog-fooding note: this source repo's own root `CLAUDE.md` carries no
-`CWF-PREAMBLE` markers — we ship the block but do not consume it. Either adopt
-the preamble here or document why the source is exempt; the current state means
-the artefact's update path is never exercised against our own tree.
-
-Related but distinct: `BACKLOG.md` already logs a `prompt_resolve` keep/new
-*test-coverage* gap (Task: "Restore CWF_UPGRADE_RESOLVE keep/new coverage
-without rules-inject"). That entry is about test fixtures; this one is about the
-default classification of a first insert. Lower severity than the lock bug — a
-documented env-var escape hatch exists.
-
-Surfaced by a downstream v1.1.189 upgrade (reported as issue 2 of 2).
-
 ## Task: Confirm sandbox sets TMPDIR=/tmp/claude and verify denial (Task 199 FR7/D2)
 
 ### Task-Type: chore
@@ -1884,14 +1842,6 @@ Keep the `active-tags` union escape hatch for users who genuinely want a tag alw
 ### Identified in: Task 222 retrospective (j-retrospective.md)
 
 With phases a–i all Finished and only j outstanding, `workflow-manager status <n> --workflow` reported the task aggregate as 25%. The per-phase percentages are correct (each 100%) but the roll-up weighting is unintuitive and could mislead a status sweep into thinking a near-complete task is barely started. Investigate the aggregation in the status roll-up (likely primary-path weighting), confirm intended semantics, and either fix the weighting or document why it reads this way. Correctness-of-display only; no functional impact. Identified in Task 222 retrospective.
-
-## Task: template-copier reads snake_case directory_structure.base_path (latent bug)
-
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 223
-
-template-copier-v2.1:194 reads $config->{directory_structure}{base_path}, but the config key is the kebab-case directory-structure.base-path. It never matches, so a project with a non-default base-path silently gets the implementation-guide default. Task 223 added doc_pathspec() which reads the correct kebab key; the copier remains on the wrong one. Fix: read the kebab key (and consider a shared accessor).
 
 ## Task: Shared cached config read in security-review-changeset
 
@@ -3660,41 +3610,6 @@ Until that run happens, do not cite V1 as "the TTL is not settable" without its 
 verdict covers `cache_control` and nothing wider.
 
 Reference: `implementation-guide/240-discovery-subagent-cache-write-ttl-and-prefix-sharing/f-implementation-exec.md:305-368` (V1).
-
-## Task: cwf-claude-settings-merge fails under the Bash-tool sandbox (EBUSY renaming onto a bind-mounted settings.json)
-
-### Task-Type: bugfix
-### Priority: High
-### Identified in: Task 241 implementation-exec (2026-08-16), while registering the payload-capture hook
-
-`cwf-claude-settings-merge` writes `.claude/settings.json` via the atomic temp-file +
-`rename` idiom every CWF writer uses. Under Claude Code's Bash-tool sandbox on Linux,
-`.claude/settings.json` is a **bind mount**, and `rename(2)` onto a mountpoint fails with
-`EBUSY`. The helper therefore aborts with:
-
-    [CWF] ERROR: cannot rename .claude/.settings.json.XXXXXX -> .claude/settings.json:
-    Device or resource busy
-
-Re-running the identical command with the sandbox disabled succeeds. Confirmed 2026-08-16
-during Task 241, on a tracked, non-symlink `.claude/settings.json` with one entry in
-`mount`.
-
-**Why it matters more than it looks.** This is the single sanctioned writer for hook
-registrations, so a user on a sandboxed session cannot register or de-register any CWF
-hook through the supported path — including the security-relevant ones. The failure is
-loud (non-zero exit, named cause), which is the good half; the bad half is that the
-documented remedy is currently "turn the sandbox off", which is exactly the reflex CWF
-tells people not to reach for.
-
-**Options, none yet chosen.** Detect the `EBUSY`-on-rename case and fall back to an
-in-place rewrite (loses atomicity — a truncated settings.json is a broken session, so this
-needs a durability argument, not just a code path); or detect and emit an actionable
-message naming the sandbox as the cause and the one command to re-run; or write through a
-path that is not the mountpoint. The middle option is the smallest honest fix and does not
-weaken the atomicity guarantee for the ordinary case.
-
-Note this is not specific to the Task 241 payload-capture knob — that is merely how it was
-found. Any hook gate flip hits it.
 
 ## Task: Decide what a checked-in tool-check layer may do: deny-everything regex and surgical enabled:false
 
@@ -11164,47 +11079,6 @@ visible-and-stuck. Decide whether `in-flight` at closure gets a discharge route 
 re-run. Note also that `ledger-absent` is the guaranteed state of the first round after
 the hook is registered or its settings change, so the first one costs a discharge — which
 is arguably exactly when it should be noticed.
-
-## Task: Two helpers are pinned to template version 2.0 and wrong for every v2.1 task
-
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 278 requirements review 2026-09-20 (measured)
-
-Two shipped helpers are pinned to template version `2.0` and have been wrong for
-every v2.1 task in the tree since v2.1 landed. Both were found by the misalignment
-lens during Task 278's requirements review and then verified by running them.
-
-- `.cwf/scripts/command-helpers/context-manager.d/version:30-31` hardcodes
-  `$CIG_SOFTWARE_VERSION = "2.0"` and `$EXPECTED_TEMPLATE_VERSION = "2.0"`. For any
-  `2.1` header it prints a `Warning: Version Discrepancies` block, sets
-  `upgrade_recommended: true` and exits **3**. Measured against task 277's
-  `a-task-plan.md`, it advises "This workflow file uses template version 2.1. Consider
-  upgrading to version 2.0 for latest features" — that is, it recommends downgrading to
-  the version the project left behind, and calls it the latest.
-- `.cwf/scripts/validate-migration.sh:46` requires `Template Version.*2\.0` somewhere in
-  the task directory and exits 2 with "Template Version 2.0 not found in any file"
-  otherwise. Measured against task 277: it fails.
-
-**Why this surfaced now.** Task 278 aligns the stale `2.0` headers in tasks 27–29 to
-`2.1`. Those three directories were the last in the tree that these two helpers still
-passed, so afterwards both are uniformly wrong instead of wrong-except-for-three. Task
-278 deliberately did not fix them (the owner's framing was a quick header-only bugfix)
-and scoped its own FR2 to exclude them, with the exclusion recorded rather than left
-implicit.
-
-**The judgement call this entry is really asking for** is not "update 2.0 to 2.1".
-`$CIG_SOFTWARE_VERSION` and `$EXPECTED_TEMPLATE_VERSION` are a software-version
-expectation, so bumping the literal just moves the same staleness one version along and
-guarantees a repeat at 2.2. The question is whether that expectation should be derived
-(from the template pool, which is the thing that defines what the current template
-version *is*) or whether the check earns its place at all: `context-manager version`'s
-"upgrade recommended" advice has no upgrade path behind it, and `validate-migration.sh`
-validates a v1→v2 migration that finished long ago and may simply be dead. Check
-`.cwf/docs/dead-code-audit.md` before repairing either.
-
-Identified in Task 278 requirements review, 2026-09-20 (measured, both helpers run
-against task 277).
 
 ## Task: Task 30 d-implementation-plan.md has its Before/After blocks both reading 2.1
 

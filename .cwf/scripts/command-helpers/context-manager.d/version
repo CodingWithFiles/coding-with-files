@@ -11,7 +11,7 @@
 #
 # Exit codes:
 #   0 - Success
-#   1 - Invalid arguments
+#   1 - Invalid arguments, or the current template version cannot be read
 #   2 - File not found
 #   3 - Version mismatch detected
 
@@ -24,11 +24,16 @@ use CWF::Common qw(check_perl5opt);
 
 check_perl5opt();
 
-use CWF::WorkflowFiles qw(get_template_version);
+use CWF::WorkflowFiles qw(get_template_version template_version);
 
-# Embedded versions
-my $CIG_SOFTWARE_VERSION = "2.0";
-my $EXPECTED_TEMPLATE_VERSION = "2.0";
+# The current version is whatever the shipped pool template carries, so a
+# template bump needs no code change here.
+my $POOL_TEMPLATE = "$FindBin::Bin/../../../templates/pool/a-task-plan.md.template";
+my $CURRENT = template_version($POOL_TEMPLATE);
+unless (defined $CURRENT) {
+    print STDERR "Error: cannot read the current template version from $POOL_TEMPLATE\n";
+    exit 1;
+}
 
 # Parse arguments
 if (@ARGV < 2) {
@@ -62,21 +67,18 @@ my @missing_fields;
 my $version_mismatch = 0;
 my @discrepancies;
 
-if ($template_version ne $CIG_SOFTWARE_VERSION) {
+if ($template_version ne $CURRENT) {
     $version_mismatch = 1;
-    push @discrepancies, "Template version ($template_version) does not match CIG software expectation ($CIG_SOFTWARE_VERSION)";
+    push @discrepancies, "Template version ($template_version) does not match the current template version ($CURRENT)";
 }
 
-# Check for required fields in v2.0 files
-if ($template_version eq "2.0") {
-    open(my $fh, '<', $full_path) or die "Cannot open $full_path: $!";
-    my $content = do { local $/; <$fh> };
-    close($fh);
+open(my $fh, '<', $full_path) or die "Cannot open $full_path: $!";
+my $content = do { local $/; <$fh> };
+close($fh);
 
-    push @missing_fields, "Template Version" unless $content =~ /^\- \*\*Template Version\*\*:/m;
-    push @missing_fields, "Task Reference section" unless $content =~ /^## Task Reference/m;
-    push @missing_fields, "Status marker" unless $content =~ /^## Status/m || $content =~ /^\*\*Status\*\*:/m;
-}
+push @missing_fields, "Template Version" unless $content =~ /^\- \*\*Template Version\*\*:/m;
+push @missing_fields, "Task Reference section" unless $content =~ /^## Task Reference/m;
+push @missing_fields, "Status marker" unless $content =~ /^## Status/m || $content =~ /^\*\*Status\*\*:/m;
 
 # Determine exit code
 my $exit_code = 0;
@@ -89,13 +91,12 @@ if ($format eq "json") {
     my $missing_json = "[" . join(",", map { qq("$_") } @missing_fields) . "]";
     my $discrepancies_json = "[" . join(",", map { qq("$_") } @discrepancies) . "]";
     my $version_match = $version_mismatch ? "false" : "true";
-    my $upgrade_recommended = ($template_version ne $EXPECTED_TEMPLATE_VERSION) ? "true" : "false";
+    my $upgrade_recommended = $version_mismatch ? "true" : "false";
 
     print qq({
   "file": "$full_path",
   "template_version": "$template_version",
-  "cig_software_version": "$CIG_SOFTWARE_VERSION",
-  "expected_version": "$EXPECTED_TEMPLATE_VERSION",
+  "expected_version": "$CURRENT",
   "version_match": $version_match,
   "missing_fields": $missing_json,
   "discrepancies": $discrepancies_json,
@@ -105,7 +106,7 @@ if ($format eq "json") {
 } else {
     print "File: $workflow_file\n";
     print "Template Version: $template_version\n";
-    print "CIG Software Version: $CIG_SOFTWARE_VERSION\n";
+    print "Current Template Version: $CURRENT\n";
     print "\n";
 
     if ($version_mismatch) {
@@ -124,14 +125,14 @@ if ($format eq "json") {
         print "\n";
     }
 
-    if ($template_version ne $EXPECTED_TEMPLATE_VERSION) {
+    if ($version_mismatch) {
         print "Upgrade Recommended:\n";
         print "  This workflow file uses template version $template_version.\n";
-        print "  Consider upgrading to version $EXPECTED_TEMPLATE_VERSION for latest features.\n";
+        print "  Consider upgrading to version $CURRENT for latest features.\n";
         print "\n";
         print "  Would you like to:\n";
         print "  1. Continue with current version (backward compatible)\n";
-        print "  2. Upgrade to version $EXPECTED_TEMPLATE_VERSION\n";
+        print "  2. Upgrade to version $CURRENT\n";
         print "  3. Learn more about version differences\n";
     } else {
         print "Template version is up to date\n";

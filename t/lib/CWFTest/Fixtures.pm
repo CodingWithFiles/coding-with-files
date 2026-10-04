@@ -27,7 +27,7 @@ our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_con
                     whitespace_class_bases mode_guard permissions_enforced
                     sealed_disposition add_phase_set_record commit_all
                     provision_manifest_paths repo_with validate_repo install_cwf
-                    isolate_git write_file read_file file_mode run_cmd repo_root);
+                    isolate_git write_file read_file file_mode run_cmd repo_root reseal);
 
 # The CwF checkout the tests run from.
 sub repo_root {
@@ -73,6 +73,29 @@ sub read_file {
 }
 
 sub file_mode { my @st = lstat $_[0]; return @st ? $st[2] & 07777 : undef }
+
+# Re-record $rel's sha256 in $root's script-hashes.json after a fixture changed it
+# (or drop the entry when the fixture removed the file), so the laid-down tree
+# still passes its own integrity check.
+sub reseal {
+    my ($root, $rel) = @_;
+    require JSON::PP;
+    require CWF::ArtefactHelpers;
+    my $mf  = "$root/.cwf/security/script-hashes.json";
+    my $doc = JSON::PP->new->decode(read_file($mf) // die "reseal: cannot read $mf\n");
+    for my $section (grep { ref eq 'HASH' } values %$doc) {   # scripts, lib, data, agents
+        for my $k (keys %$section) {
+            next unless ref $section->{$k} eq 'HASH' && ($section->{$k}{path} // '') eq $rel;
+            if (-e "$root/$rel") {
+                $section->{$k}{sha256} = CWF::ArtefactHelpers::compute_file_sha256("$root/$rel");
+            } else {
+                delete $section->{$k};
+            }
+        }
+    }
+    write_file($mf, JSON::PP->new->pretty->canonical->encode($doc));
+    return;
+}
 
 # run_cmd(\%opt, @cmd) -> ($exit, $stdout, $stderr), no shell. $exit is -1 for
 # a child killed by a signal. %opt: stdin => bytes (default: /dev/null),

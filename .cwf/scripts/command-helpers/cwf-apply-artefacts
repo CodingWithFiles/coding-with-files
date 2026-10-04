@@ -37,6 +37,7 @@ use Fcntl qw(:DEFAULT);
 use File::Basename qw(dirname basename);
 use File::Path qw(make_path);
 use File::Spec ();
+use JSON::PP ();
 use CWF::ArtefactHelpers qw(
     read_json_file
     atomic_write_text
@@ -45,6 +46,7 @@ use CWF::ArtefactHelpers qw(
     read_file_raw
 );
 use CWF::Common ();
+use CWF::CommittedStore ();
 use CWF::TaskPath qw(diag_path);
 use CWF::GitHooks qw(
     hook_kind dispatched_hooks is_cwf_part_name has_stub_marker
@@ -248,8 +250,8 @@ sub load_manifests {
         return (undef, undef, $EXIT_BOOTSTRAP_NOMAN);
     }
 
-    my $inst;
-    $inst = read_json_file($inst_path) if -f $inst_path;
+    my $inst = $opts->{bootstrap_init} ? undef : committed_manifest($opts->{git_root});
+    $inst //= read_json_file($inst_path) if -f $inst_path;
 
     # Schema-version check (D11).
     my $sv = $src->{schema_version} // 0;
@@ -300,6 +302,30 @@ sub load_manifests {
         }
     }
     return ($src, $inst, $EXIT_OK);
+}
+
+# The installed baseline as committed at HEAD, or undef when there is none to read
+# (not a git work tree, an unborn HEAD, or a .cwf/ that is not tracked). By the
+# time an update runs this helper the laydown has already replaced the on-disk
+# manifest with the target's, so the on-disk copy would make an untouched old block
+# read as a user edit. HEAD still holds the pre-update one: the update required
+# .cwf/ to match HEAD before laydown, and a resumed update runs only while HEAD has
+# not moved. A copy that is there but cannot be read is fatal, never a fallback to
+# the on-disk one.
+sub committed_manifest {
+    my ($git_root) = @_;
+    my $rel = '.cwf/install-manifest.json';
+    my (undef, $repo_rc) = CWF::Common::pinned_git($git_root, 'rev-parse', '--git-dir');
+    return undef if $repo_rc == 128;   # not a git repository: the tests' bare roots
+    my $got = CWF::CommittedStore::load($git_root, $rel, sub {
+        my $doc = eval { JSON::PP->new->decode($_[0]) };
+        return ref $doc eq 'HASH' ? ([$doc]) : (undef, 'does not parse as json');
+    });
+    return $got->{entries}[0] if $got->{state} eq 'ok';
+    return undef if $got->{state} eq 'none';
+    log_error("cannot read $rel as committed at HEAD ($got->{why}), which is the record of "
+            . "what was installed; nothing was applied. Repair the committed copy, then re-run");
+    exit $EXIT_ABORT;
 }
 
 # The strategy @INVENTORY hands an id to, or '' for an id it does not know.
@@ -620,7 +646,7 @@ sub apply_tree_replace {
         log_warn("$id: source directory missing at $entry->{source}; skipping");
         return $EXIT_OK;
     }
-    make_path($dest_dir) unless -d $dest_dir;
+    make_path($dest_dir) unless -d $dest_dir || $opts->{dry_run};
 
     my $installed_entry = find_entry($manifests->{installed}, $id);
     my $installed_files = ($installed_entry && ref $installed_entry->{files} eq 'HASH')
@@ -704,6 +730,27 @@ sub apply_embedded_block {
 
     my $current = -f $container ? read_file_raw($container) : '';
 
+    # A lone or repeated marker would make _split_block pick an arbitrary span
+    # of the user's file; refuse rather than guess.
+    my $n_s = () = $current =~ /\Q$marker_s\E/g;
+    my $n_e = () = $current =~ /\Q$marker_e\E/g;
+    my @current_lines = split /^/, $current;
+    unless (($n_s == 0 && $n_e == 0)
+         || ($n_s == 1 && $n_e == 1 && index($current, $marker_s) < index($current, $marker_e))) {
+        my $lines_of = sub {
+            my ($m) = @_;
+            my @at = grep { index($current_lines[$_ - 1], $m) >= 0 } 1 .. @current_lines;
+            return @at ? 'line' . (@at > 1 ? 's ' : ' ') . join(', ', @at) : 'absent';
+        };
+        log_error("$id: $entry->{container} has $n_s start / $n_e end CwF markers; repair by hand:\n"
+            . "  $marker_s: " . $lines_of->($marker_s) . "\n"
+            . "  $marker_e: " . $lines_of->($marker_e) . "\n"
+            . "  CwF needs one of each with the start first, or neither (CwF then inserts its block).\n"
+            . "  Remove the extra marker lines (a marker quoted as an example counts), then re-run.\n"
+            . "  $entry->{container} was not changed.");
+        return $EXIT_ABORT;
+    }
+
     # Locate existing CWF block: prefer sentinels; else legacy heuristic.
     my ($pre, $on_disk_block, $post, $had_sentinels) = _split_block($current, $marker_s, $marker_e);
 
@@ -712,6 +759,23 @@ sub apply_embedded_block {
         # line containing /CWF.*is installed/.
         ($pre, $on_disk_block, $post) = _wrap_legacy_block($current);
         $had_sentinels = 0;
+    }
+
+    # No CwF block on disk at all (Task 292). With a verified source there is
+    # nothing to conflict with, so insert; an installed entry means the user may
+    # have removed the block on purpose, so say so and honour
+    # CWF_UPGRADE_RESOLVE=keep. Without a sha, fall through to the prompt: no
+    # unverified, unprompted write of agent instructions.
+    my $installed_entry = find_entry($manifests->{installed}, $id);
+    if (!defined $on_disk_block && defined $expected_src_sha && length $expected_src_sha) {
+        if ($installed_entry && ($ENV{CWF_UPGRADE_RESOLVE} // '') eq 'keep') {
+            log_info("$id: no CwF block in $entry->{container}; kept marker-less");
+            return $EXIT_OK;
+        }
+        my $wc = _write_container($opts, $id, $container, $entry->{container}, $pre, $marker_s, $new_block, $marker_e, $post);
+        log_info("$id: no CwF block in $entry->{container}; inserted (set CWF_UPGRADE_RESOLVE=keep to leave it out)")
+            if $installed_entry && $wc == $EXIT_OK && !$opts->{dry_run};
+        return $wc;
     }
 
     my $on_disk_for_compare = $on_disk_block // '';
@@ -725,7 +789,6 @@ sub apply_embedded_block {
     }
 
     # FR9 bootstrap: treat on-disk as baseline if installed manifest absent.
-    my $installed_entry = find_entry($manifests->{installed}, $id);
     my $baseline_block;
     if ($installed_entry && defined $installed_entry->{sha256} && length $installed_entry->{sha256}) {
         # We don't store baseline content — only its SHA. Compare on-disk's
@@ -736,9 +799,9 @@ sub apply_embedded_block {
         }
         $baseline_block = undef;  # known-divergent — fall through to prompt
     } else {
-        # Bootstrap: treat on-disk as baseline. If on-disk block is empty
-        # (no prior CWF block found at all), install silently.
-        if (!defined $on_disk_block || $on_disk_block eq '') {
+        # Bootstrap: treat on-disk as baseline. An empty marked block installs
+        # silently; an absent one was settled above (verified) or prompts below.
+        if (defined $on_disk_block && $on_disk_block eq '') {
             return _write_container($opts, $id, $container, $entry->{container}, $pre, $marker_s, $new_block, $marker_e, $post);
         }
         $baseline_block = $on_disk_block;
@@ -858,14 +921,14 @@ sub apply_regenerate_symlinks {
     my $rules_dir   = "$opts->{git_root}/.cwf-rules";
     my $target_dir  = "$opts->{git_root}/.claude/rules";
 
-    make_path($target_dir) unless -d $target_dir;
+    make_path($target_dir) unless -d $target_dir || $opts->{dry_run};
 
     # Step (a): remove broken cwf-*.md symlinks (orphans from removed-upstream rules).
     my $removed = 0;
     for my $link (list_cwf_rule_files($target_dir)) {
         next unless -l $link;
         unless (-e $link) {
-            unlink $link;
+            unlink $link unless $opts->{dry_run};
             $removed++;
         }
     }
@@ -894,7 +957,7 @@ sub apply_regenerate_symlinks {
         if (-l $link) {
             my $current = readlink($link);
             if (defined $current && $current eq $want) { $kept++; next }
-            unlink $link;
+            unlink $link unless $opts->{dry_run};
         } elsif (-e $link) {
             # User-owned regular file — leave alone (D7/3e: non-symlink files left alone).
             $kept++;

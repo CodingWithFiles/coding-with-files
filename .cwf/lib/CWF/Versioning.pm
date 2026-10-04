@@ -106,11 +106,9 @@ sub wf_step_setting {
 # validation in a module whose own path resolution ignores base-path. The
 # config file's location is not the task-doc tree's, but it is a fact.)
 #
-# Two other readings of this key exist and are DELIBERATELY unchanged:
-#   template-copier-v2.1 reads {directory_structure}{base_path} in snake_case,
-#     which never matches and falls through to 'implementation-guide' — a known
-#     latent bug whose fix changes where tasks are created, with its own blast
-#     radius and its own task;
+# Two other readings of this key exist:
+#   template-copier-v2.1 refuses any non-default value without reading it
+#     further: the task tree is fixed at implementation-guide/ (Task 292);
 #   CWF::TaskPath::find_base_dir consults no config and probes for the tree,
 #     which answers a different question from "is this configured value safe to
 #     write into a git control file".

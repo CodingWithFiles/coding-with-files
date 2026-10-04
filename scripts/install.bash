@@ -81,6 +81,46 @@ check_prerequisites() {
         exit 3
     fi
 
+    # Refuse before anything changes when a .claude/ target is read-only to this
+    # process (Claude Code's Bash-tool sandbox bind-mounts settings.json,
+    # skills/ and agents/ read-only), so re-running outside the sandbox starts
+    # from an untouched tree. Twin of CWF::ArtefactHelpers::claude_targets_unwritable
+    # and claude_targets_message: rules, order and text must stay identical
+    # (t/install-bash-read-tree.t checks).
+    local t a
+    local -a bad=()
+    for t in .claude .claude/settings.json .claude/skills .claude/rules .claude/agents; do
+        if [[ -L "$t" ]]; then
+            bad+=("'$t' (is a symlink)")
+        elif [[ -e "$t" ]]; then
+            if [[ "$t" == */settings.json ]]; then
+                [[ -f "$t" ]] || { bad+=("'$t' (is not a regular file)"); continue; }
+            else
+                [[ -d "$t" ]] || { bad+=("'$t' (is not a directory)"); continue; }
+            fi
+            [[ -w "$t" ]] || bad+=("'$t' (not writable)")
+        else
+            a="$(dirname -- "$t")"
+            while [[ ! -e "$a" && "$a" != "." ]]; do a="$(dirname -- "$a")"; done
+            [[ -d "$a" && -w "$a" ]] || bad+=("'$t' (cannot be created)")
+        fi
+    done
+    if (( ${#bad[@]} )); then
+        local all="${bad[*]}"
+        {
+            echo "[CWF] ERROR: cannot write under .claude/:"
+            printf '  %s\n' "${bad[@]}"
+            [[ "$all" == *"(is a symlink)"* ]] \
+                && echo "A symlink: replace it with the real file or directory; CwF does not write through links."
+            [[ "$all" == *"(is not a "* ]] \
+                && echo "Wrong kind: move it aside (settings.json must be a file; skills, rules and agents directories)."
+            [[ "$all" == *"(not writable)"* || "$all" == *"(cannot be created)"* ]] \
+                && echo "Read-only: if Claude Code's Bash-tool sandbox protects it, re-run this same command from your own terminal, outside Claude Code; otherwise make it writable and re-run."
+            echo "Nothing was changed."
+        } >&2
+        exit 1
+    fi
+
     # Validate method. subtree is deprecated and refused: it forces a merge
     # commit into the consumer's history. read-tree (default) is merge-free;
     # copy is the fallback for environments where read-tree cannot run.
@@ -266,7 +306,8 @@ install_copy() {
         [[ -d "$src" ]] && { cp -r "$src" "${p##*:}"; log "Copied ${p##*:}/"; }
     done
 
-    # Fix permissions
+    # Fix permissions. Raise-then-clamp: cp -r may drop the exec bit; post_install's
+    # fix-security then clamps every recorded file down to its ceiling.
     find .cwf/scripts -type f -exec chmod u+rx {} \;
     log "Fixed script permissions"
 }
@@ -281,6 +322,24 @@ post_install() {
     create_cwf_symlinks .cwf-skills .claude/skills "cwf-*"    -d skill
     create_cwf_symlinks .cwf-rules  .claude/rules  "cwf-*.md" -f rule
     create_cwf_symlinks .cwf-agents .claude/agents "cwf-*.md" -f agent
+
+    # Clamp every recorded file to its recorded ceiling, so a fresh install
+    # validates clean under any umask. It also checks each file against the
+    # manifest, which records the links above, so it runs here: before any hook,
+    # setting or agent-scope is registered, and on failure the links go too.
+    local fs_rc=0
+    .cwf/scripts/cwf-manage fix-security || fs_rc=$?
+    if (( fs_rc != 0 )); then
+        local link
+        for link in .claude/skills/cwf-* .claude/rules/cwf-*.md .claude/agents/cwf-*.md; do
+            if [[ -L "$link" ]]; then rm -- "$link"; fi
+        done
+        if (( fs_rc != 3 )); then
+            die "cwf-manage fix-security failed (exit $fs_rc) without finding a changed file: see above. This run registered no skills, settings or agent-scope. Fix the cause and re-run"
+        fi
+        echo "[CWF] ERROR: cwf-manage fix-security failed: the laid-down tree fails its own manifest (.cwf/security/script-hashes.json; unfixable files listed above). This run registered no skills, settings or agent-scope, but the tree stays on disk, and any hooks an earlier install registered in .claude/settings.json run scripts from it: do not start Claude Code in this repo until it is reinstalled (CWF_FORCE=1) from a source you have checked ($CWF_SOURCE at $ref)" >&2
+        exit 4   # cwf-manage update reads 4 as "the release fails its own manifest"
+    fi
 
     # Merge .claude/settings.json (PERL5OPT + Bash allowlist + Stop hooks).
     # install.bash is otherwise laydown-only; this mirrors cwf-manage's
@@ -339,6 +398,12 @@ cwf_installed=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 cwf_source=$CWF_SOURCE
 VEOF
     log "Post-install: wrote .cwf/version"
+
+    # The remove-then-add laydown left .cwf/version staged-deleted; stage the new
+    # one. -f: a consumer may have it in .gitignore.
+    if [[ "$CWF_METHOD" == "read-tree" ]]; then
+        git add -f -- .cwf/version || die "failed to stage .cwf/version"
+    fi
 }
 
 # --- Main ---------------------------------------------------------------------

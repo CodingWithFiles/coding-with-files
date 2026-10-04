@@ -22,6 +22,8 @@ use CWF::ArtefactHelpers qw(
     compute_file_sha256
     read_file_raw
     begin_review_run
+    claude_targets_unwritable
+    claude_targets_message
 );
 use CWF::Common ();
 
@@ -658,6 +660,82 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
         like($err, qr/cannot read scratch dir/,
              'a boundary that could not sweep says so, rather than marking the run');
     }
+}
+
+# claude_targets_unwritable (Task 292) ----------------------------------------
+{
+    my @T = qw(.claude .claude/settings.json .claude/skills .claude/rules .claude/agents);
+    my $tree = sub {
+        my $r = tempdir(CLEANUP => 1);
+        make_path("$r/.claude/skills", "$r/.claude/rules", "$r/.claude/agents");
+        open my $fh, '>', "$r/.claude/settings.json" or die $!;
+        print {$fh} "{}\n";
+        close $fh or die $!;
+        return $r;
+    };
+    my $reasons = sub { join ',', map { "$_->[0]=$_->[1]" } @_ };
+
+    is($reasons->(claude_targets_unwritable($tree->(), @T)), '',
+       'a writable .claude tree yields no refusal');
+    is($reasons->(claude_targets_unwritable(tempdir(CLEANUP => 1), @T)), '',
+       'a repo with no .claude at all yields no refusal (fresh install)');
+
+    {
+        my $r = $tree->();
+        unlink "$r/.claude/settings.json";
+        make_path("$r/.claude/settings.json");
+        is($reasons->(claude_targets_unwritable($r, @T)),
+           '.claude/settings.json=is not a regular file',
+           'a directory where settings.json should be is refused by kind');
+    }
+    {
+        my $r = $tree->();
+        rmdir "$r/.claude/skills";
+        my $elsewhere = tempdir(CLEANUP => 1);
+        symlink $elsewhere, "$r/.claude/skills" or die $!;
+        is($reasons->(claude_targets_unwritable($r, @T)), '.claude/skills=is a symlink',
+           'a symlinked skills dir is refused, not written through');
+    }
+    {
+        my $r = $tree->();
+        unlink "$r/.claude/settings.json";
+        symlink "$r/elsewhere.json", "$r/.claude/settings.json" or die $!;
+        is($reasons->(claude_targets_unwritable($r, @T)),
+           '.claude/settings.json=is a symlink', 'a symlinked settings.json is refused');
+    }
+
+    SKIP: {
+        skip 'mode bits do not bind root', 2 if $> == 0;
+        {
+            my $r = $tree->();
+            chmod 0400, "$r/.claude/settings.json";
+            is($reasons->(claude_targets_unwritable($r, @T)),
+               '.claude/settings.json=not writable', 'a 0400 settings.json is refused');
+        }
+        {
+            my $r = $tree->();
+            rmdir "$r/.claude/agents";
+            chmod 0500, "$r/.claude";
+            is($reasons->(claude_targets_unwritable($r, @T)),
+               '.claude=not writable,.claude/agents=cannot be created',
+               'an absent target under a read-only .claude is refused');
+            chmod 0700, "$r/.claude";
+        }
+    }
+
+    my $msg = claude_targets_message(['.claude/settings.json', 'not writable']);
+    like($msg, qr/'\.claude\/settings\.json' \(not writable\)/, 'message names the path and reason');
+    like($msg, qr/sandbox.*outside Claude Code.*make it writable/,
+         'a read-only target gets the sandbox and the file-mode remedy');
+    unlike($msg, qr/symlink|Wrong kind/, 'no remedy for a cause not present');
+    unlike($msg, qr/disable|dangerouslyDisableSandbox|allow/i,
+           'message gives no sandbox-bypass advice');
+
+    $msg = claude_targets_message(['.claude/skills', 'is a symlink'],
+        ['.claude/rules', 'is not a directory'], ['.claude/agents', 'is not a directory']);
+    like($msg, qr/A symlink: replace it/, 'a symlink gets its own remedy');
+    is(scalar(() = $msg =~ /Wrong kind/g), 1, 'one remedy line per cause, however many paths share it');
+    unlike($msg, qr/outside Claude Code/, 'no sandbox remedy where a re-run would fail the same way');
 }
 
 done_testing();

@@ -176,7 +176,7 @@
     "helper-reference-cwf-markdown-reader" : {
       "path" : ".cwf/docs/reference/cwf-markdown-reader.md",
       "permissions" : "0400",
-      "sha256" : "5b873964899c5483e7374c92297a9e4cfbc1689d5d7b31da061ef348f2b3a516"
+      "sha256" : "f677b1226af3d9bb231ad762e7bd132e4733ccb65a33bbfbb86f3504d99ea980"
     },
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
@@ -186,7 +186,7 @@
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
       "permissions" : "0400",
-      "sha256" : "41694decbc6b3b14d94205db15e765273f7b7d3e367ff9e1583fc2eaafe5b043"
+      "sha256" : "c9e5befd322c5547ed6d9cc79cb5268ce3ab078c4f7daa8b788c375d4161562a"
     },
     "tool-check-rules-doc" : {
       "path" : ".cwf/docs/tool-check-rules.md",
@@ -211,7 +211,7 @@
     "CWF::ArtefactHelpers" : {
       "path" : ".cwf/lib/CWF/ArtefactHelpers.pm",
       "permissions" : "0400",
-      "sha256" : "a0c19f159a8dc57769c3dbf2849a976bca28c38e5760233699d0be65096f1721"
+      "sha256" : "f00819da1a6693eb24a2a44f59f0718ff50f5430aa06766b0f0339fe7b9f8ac2"
     },
     "CWF::Backlog" : {
       "path" : ".cwf/lib/CWF/Backlog.pm",
@@ -351,7 +351,7 @@
     },
     "CWF::Versioning" : {
       "path" : ".cwf/lib/CWF/Versioning.pm",
-      "sha256" : "a982c5b93a494b65ddcde09acf1f35a485bde79f76ad0c83b0441cfea3888944"
+      "sha256" : "2cd1065a9911105df9b1e6532e9aba32b061c117da055c01a36830bd2752f97d"
     },
     "CWF::WarningBaseline" : {
       "path" : ".cwf/lib/CWF/WarningBaseline.pm",
@@ -439,12 +439,12 @@
     "context-manager.d/version" : {
       "path" : ".cwf/scripts/command-helpers/context-manager.d/version",
       "permissions" : "0500",
-      "sha256" : "cbf75898372ab2a63579cfa2cd1e5988ed6cc75f195675254d6d5a3291478473"
+      "sha256" : "1cf5c2cd201e3b8b255d256730718a17e0214116e2de3b3fd12b477d83c60955"
     },
     "cwf-apply-artefacts" : {
       "path" : ".cwf/scripts/command-helpers/cwf-apply-artefacts",
       "permissions" : "0500",
-      "sha256" : "f33fcaca50abd307bd193755dca1c798f7f08517f83b4a61edcc1f9ab8f72863"
+      "sha256" : "d03a106f7a669d60bed687f0ee29c225c12ef94f6b127bcdb3d85ee733f28e33"
     },
     "cwf-git-hook-dispatch" : {
       "path" : ".cwf/scripts/command-helpers/cwf-git-hook-dispatch",
@@ -499,12 +499,12 @@
     "cwf-claude-settings-merge" : {
       "path" : ".cwf/scripts/command-helpers/cwf-claude-settings-merge",
       "permissions" : "0500",
-      "sha256" : "e3986d4562856f31e40d0fe0063d570dcdcd42969ccba945abd4dfd3825e9cc9"
+      "sha256" : "37aaac292f239aec9a876eb21e6207b566dcefcedd19d35d35a0c5f3a6429bcc"
     },
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "63b523bab7d50cf64ec9ff6acc5a95badc760312b7a398f7c7674ff45ac5d7b3"
+      "sha256" : "007b61f91c330e808d1a60ba937124b08a34c02d085528264935d50487d15a90"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
@@ -529,7 +529,7 @@
     "migrate-v1-to-v2.sh" : {
       "path" : ".cwf/scripts/migrate-v1-to-v2.sh",
       "permissions" : "0700",
-      "sha256" : "b2f682e59e968971eff99a3b216fd6d8bbbb29e86c5d178f44e0930d8ba0b1c1"
+      "sha256" : "1c6035f547c511116052bc0f3ef10bd37d96785bd812941d92fdf245a4193078"
     },
     "migrate-v2.1-file-order" : {
       "path" : ".cwf/scripts/migrations/migrate-v2.1-file-order",
@@ -649,17 +649,12 @@
     "template-copier-v2.1" : {
       "path" : ".cwf/scripts/command-helpers/template-copier-v2.1",
       "permissions" : "0700",
-      "sha256" : "d80c0456f6ff569ab1a539c4e364cf8a799a6921fb721866c240c8cfe964b473"
+      "sha256" : "2a04888116373a36a6ced06368f1fdb9d76856df45076ea75fe2a4ba45daefd1"
     },
     "userpromptsubmit-context-inject" : {
       "path" : ".cwf/scripts/hooks/userpromptsubmit-context-inject",
       "permissions" : "0500",
       "sha256" : "f2cb5563d432ffe2a106cfe161b3000f569aa652a7bca5043fe61aa6d0baa7e6"
-    },
-    "validate-migration.sh" : {
-      "path" : ".cwf/scripts/validate-migration.sh",
-      "permissions" : "0700",
-      "sha256" : "90c2933399266a98dd3cf96db874d48deccaae3cb4f8b47412c1b29fb077b76a"
     },
     "workflow-manager" : {
       "path" : ".cwf/scripts/command-helpers/workflow-manager",
