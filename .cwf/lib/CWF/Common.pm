@@ -15,7 +15,12 @@ use File::Basename ();
 use POSIX ();
 
 our @EXPORT_OK = qw(capture_git git_failed printable pinned_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block capture_record_path capture_record_line capture_record_admits run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
-                    @REVIEW_FAMILIES);
+                    @REVIEW_FAMILIES read_free_text_file free_text_refusal_is_content $LINE_BREAKING);
+
+# A value that reaches an output line or a wf file must not carry a line break:
+# it could forge a line, or a field. \p{Cc} covers C1 as well as C0, since ARGV
+# is decoded under -CA; Zl/Zp (U+2028/9) are line breaks to a Unicode reader.
+our $LINE_BREAKING = qr/[\p{Cc}\p{Zl}\p{Zp}]/;
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -30,6 +35,10 @@ our @EXPORT_OK = qw(capture_git git_failed printable pinned_git check_perl5opt f
 # is under /var/folders, so this fails closed (documented known limitation; see
 # .cwf/docs/conventions/tmp-paths.md and the BACKLOG platform-specific-base item).
 our $SCRATCH_BASE = "/tmp/claude-$>";   # $> = effective UID
+
+# The <num> of a scratch leaf `task-<num>`: one definition for the writer
+# (scratch_dir) and the free-text reader's leaf check.
+my $SCRATCH_TASK_NUM = qr/[0-9]+(?:\.[0-9]+)*/aa;
 
 # Check PERL5OPT environment configuration
 # Args: none
@@ -145,7 +154,7 @@ sub scratch_dir {
     my ($num) = @_;
     # Anchored \A…\z (not ^…$) + /aa: reject a trailing newline and any
     # non-ASCII digit before any filesystem work (mirrors CWF::TaskPath::validate).
-    return (undef, 'bad_num') unless defined $num && $num =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
+    return (undef, 'bad_num') unless defined $num && $num =~ /\A$SCRATCH_TASK_NUM\z/;
     # The base-before-parent triad lives in _scratch_levels (Task 273), shared
     # with the marker and ledger readers, which need the same ordering with
     # creation OFF. Two copies of it would be two chances to get the order wrong.
@@ -1236,6 +1245,82 @@ sub _read_bounded_text {
     require Encode;
     my $text = eval { Encode::decode('UTF-8', $octets, Encode::FB_CROAK()) };
     return defined $text ? ($text, undef) : (undef, 'unreadable');
+}
+
+# read_free_text_file($path, flag => '--x-file', single_line => 0|1) -> $text
+#
+# The one reader for free text a model hands a helper through a file (Task 299):
+# the Bash tool has one shell string, so a value written there is shell-parsed,
+# and a file is the only form that reaches the helper verbatim. Dies with a
+# message starting "$flag: "; the caller adds its own prefix.
+#
+# Bound to a task-<num> leaf of the CwF scratch parent, never the repository: a file under the repo
+# could be any tracked or secret file, and its content would land in a committed
+# artefact. The levels are checked for owner and no group/other WRITE, not with
+# owned_and_private: `mkdir -m 0700 -p` sets only the leaf's mode, so under umask
+# 022 the base and parent are 0755, and refusing those would refuse every read
+# on a default host. What matters is that no other uid can swap a file there.
+sub read_free_text_file {
+    my ($path, %opt) = @_;
+    my $flag = $opt{flag} // '--file';
+    die "$flag: no path given\n" unless defined $path && length $path;
+    my ($parent, $kind) = _scratch_levels(create => 0);
+    unless (defined $parent) {
+        die "$flag: not inside a git repository\n" if $kind eq 'not_a_repo';
+        die "$flag: a scratch level is a symlink (under $SCRATCH_BASE); refusing to read through it\n"
+            if $kind eq 'symlink_parent';
+        die "$flag: the CwF scratch directory does not exist; create it with "
+          . "`mkdir -m 0700 -p` and Write the file there\n";
+    }
+    my $level_ok = sub {
+        my ($level) = @_;
+        my @st = lstat $level;
+        die "$flag: scratch level " . printable($level) . " is not a directory owned by you, "
+          . "or is group- or other-writable; run `chmod go-w` on it, or remove it if it is not yours\n"
+            unless @st && ($st[2] & 0170000) == 0040000 && $st[4] == $> && !($st[2] & 022);
+    };
+    $level_ok->($_) for $SCRATCH_BASE, $parent;
+    die "$flag: " . printable($path) . ": no such file (did the Write land?)\n"
+        unless -e $path || -l $path;
+    die "$flag: " . printable($path) . ": not under the CwF scratch directory " . printable($parent) . "\n"
+        unless path_contained($path, $parent);
+    # Directly in a task leaf, never the parent itself: the parent holds CwF's own
+    # review state (run markers, the ledger, capture records), which a wrong path
+    # would otherwise copy into a commit and then delete.
+    require Cwd;
+    my $rparent = Cwd::abs_path($parent);
+    my $leaf    = File::Basename::dirname(Cwd::abs_path($path));
+    die "$flag: " . printable($path) . ": must be directly in a task-<num> directory under "
+      . printable($parent) . "\n"
+        unless $leaf =~ m{\A\Q$rparent\E/task-$SCRATCH_TASK_NUM\z};
+    $level_ok->($leaf);
+    my ($octets, $why, $st, $detail) = read_regular($path, max => 65536);
+    die "$flag: too large: " . printable($path) . " ($detail)\n"
+        if !defined $octets && $why eq 'oversize';
+    die "$flag: " . printable($path) . ": $why ($detail)\n" unless defined $octets;
+    die "$flag: " . printable($path) . ": not owned by you\n" unless $st->[4] == $>;
+    require Encode;
+    my $s;
+    eval { $s = Encode::decode('UTF-8', $octets, Encode::FB_CROAK()); 1 }
+        or die "$flag: not valid UTF-8: " . printable($path) . "\n";
+    $s =~ s/\n\z//;
+    if ($opt{single_line}) {
+        die "$flag: must be one line, with no control characters\n" if $s =~ $LINE_BREAKING;
+    } else {
+        die "$flag: control characters other than tab and newline are not allowed\n"
+            if $s =~ /(?![\t\n])$LINE_BREAKING/;
+    }
+    die "$flag: empty: " . printable($path) . "\n" unless $s =~ /\S/;
+    return $s;
+}
+
+# Is this read_free_text_file refusal about what the file HOLDS (an argument
+# error) rather than where it is? Beside the reader so the wording and its
+# classification change together. Every content refusal names its reason
+# straight after the flag, before any path, so a path cannot decide the answer.
+sub free_text_refusal_is_content {
+    my ($msg) = @_;
+    return $msg =~ /\A--[\w-]+: (?:must be one line|control characters|not valid UTF-8|empty|too large)\b/ ? 1 : 0;
 }
 
 # --- The capture record (Task 281) -------------------------------------------

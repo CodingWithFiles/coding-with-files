@@ -10,12 +10,16 @@ that the commit will silently exclude. Stage any non-wf files changed in this
 phase, then run:
 
 ```bash
-.cwf/scripts/command-helpers/cwf-checkpoint-commit {task-num} {phase-letter} '{why-message}' --co-developed-by='<AI-Model-Name> <model-id>'
+mkdir -m 0700 -p <scratch>/task-{task-num}
+# Write the why-message to <scratch>/task-{task-num}/why.txt with the Write tool, then:
+.cwf/scripts/command-helpers/cwf-checkpoint-commit {task-num} {phase-letter} --message-file=<scratch>/task-{task-num}/why.txt --co-developed-by='<AI-Model-Name> <model-id>'
 ```
 
-The message is free text: single quotes, per "Single-quote free text" under
+`<scratch>` is the `scratch` path in the `CWF PATHS` block. The message is free
+text, so it goes in a file, per "Free text goes in a file" under
 [Prompt-free, portable command idioms](../conventions/shell-hygiene.md#prompt-free-portable-command-idioms).
-The script wraps it at 72 characters, keeping your line breaks.
+The script reads it before any other step, removes it once the commit lands, and
+wraps it at 72 characters, keeping your line breaks.
 
 ### Attribution
 
@@ -32,7 +36,9 @@ If `validate` reports a **permission** violation, fix it on sight by running `cw
 Example:
 ```bash
 git add .cwf/scripts/command-helpers/new-script   # stage non-wf files first
-.cwf/scripts/command-helpers/cwf-checkpoint-commit 102 f 'Implement the checkpoint commit helper script' \
+# why.txt written with the Write tool: "Implement the checkpoint commit helper script"
+.cwf/scripts/command-helpers/cwf-checkpoint-commit 102 f \
+  --message-file=<scratch>/task-102/why.txt \
   --co-developed-by='<AI-Model-Name> <model-id>'
 ```
 
@@ -170,13 +176,19 @@ If the script is unavailable or you need finer control:
    git add implementation-guide/{task-dir}/{workflow-file}.md
    ```
 
-3. **Commit** with a "why"-focused message:
-   ```bash
-   git commit -m "Task {N}: Complete {phase} phase
+3. **Commit** with a "why"-focused message. Write it with the Write tool to
+   `<scratch>/task-{N}/commit-msg.txt`, never on the command line (see "Free text
+   goes in a file" in `.cwf/docs/conventions/shell-hygiene.md`):
+   ```
+   Task {N}: Complete {phase} phase
 
    <Brief explanation of why — what problem does this solve>
 
-   Co-developed-by: <AI-Model-Name> <model-id>"
+   Co-developed-by: <AI-Model-Name> <model-id>
+   ```
+   then:
+   ```bash
+   git commit -F <scratch>/task-{N}/commit-msg.txt && rm -f <scratch>/task-{N}/commit-msg.txt
    ```
 
 4. **Validate** (post-commit guard):

@@ -16,6 +16,8 @@ use File::Temp qw(tempdir);
 use File::Copy qw(copy);
 use Cwd qw(getcwd);
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(scratch_leaf $FREE_TEXT_PROBE);
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $SCRIPT    = File::Spec->catfile($REPO_ROOT, '.cwf', 'scripts', 'command-helpers', 'backlog-manager');
@@ -63,6 +65,15 @@ sub _shell_quote {
     return $s;
 }
 
+sub _spit {
+    my ($path, $text) = @_;
+    require Encode;
+    open(my $fh, '>:raw', $path) or die "$path: $!";
+    print {$fh} Encode::encode('UTF-8', $text);
+    close $fh or die "$path: $!";
+    return $path;
+}
+
 sub _slurp {
     open(my $fh, '<:encoding(UTF-8)', $_[0]) or die "$_[0]: $!";
     local $/;
@@ -96,7 +107,6 @@ my $VALID_BACKLOG_MIN = <<'END';
 # CWF System Backlog
 
 Future tasks for the CWF system.
-
 
 ## Task: Sample Active Entry
 
@@ -173,7 +183,6 @@ subtest 'AC2e: BACKLOG-005 struck-through title rejected' => sub {
 
 Intro.
 
-
 ## Task: ~~Old~~ ✓ COMPLETED
 
 ### Task-Type: chore
@@ -193,7 +202,6 @@ subtest 'AC2f: #### in body now allowed (BACKLOG-006 retired in Task 132)' => su
 # CWF System Backlog
 
 Intro.
-
 
 ## Task: Has Subhead
 
@@ -315,7 +323,6 @@ Intro.
 ### Notable
 - bar
 
-
 ## Task 2: No duration
 
 ### Status: Complete (2026-01-02)
@@ -323,7 +330,6 @@ Intro.
 
 ### Changes
 - foo
-
 
 ## Task 3: No changes section
 
@@ -333,7 +339,6 @@ Intro.
 ### Notable
 - bar
 
-
 ## Task 4: No notable section
 
 ### Status: Complete (2026-01-04)
@@ -342,12 +347,10 @@ Intro.
 ### Changes
 - foo
 
-
 ## Task 5: Bare metadata
 
 ### Status: Complete (2026-01-05)
 ### Impact: chore
-
 
 ## Task 6: With Retired
 
@@ -358,7 +361,6 @@ Intro.
 - foo
 
 ### Retired Backlog Items
-
 #### Some Retired Item
 
 Body of the retired item.
@@ -379,14 +381,12 @@ subtest 'AC5: list groups by priority' => sub {
 
 Intro.
 
-
 ## Task: Very High Item
 
 ### Task-Type: chore
 ### Priority: Very High
 
 Body.
-
 
 ## Task: High Item
 
@@ -395,14 +395,12 @@ Body.
 
 Body.
 
-
 ## Task: Medium Item
 
 ### Task-Type: chore
 ### Priority: Medium
 
 Body.
-
 
 ## Task: Low Item
 
@@ -506,62 +504,45 @@ subtest 'AC8c: add allows body containing #### (BACKLOG-006 retired in Task 132)
     is($rc2, 0, "validate after add (err: $err2)");
 };
 
-# Task 140 — --body-file now accepts any readable file (validate_read_path_allowlist)
-subtest 'Task140-pos: add accepts --body-file under /tmp' => sub {
-    plan tests => 2;
+# Task 140 let --body-file read any readable file; Task 299 reverses that (OD2):
+# what is read lands in a committed artefact, so only the CwF scratch directory
+# is a source.
+subtest 'TC-B6 (Task 140 reversed): --body-file outside scratch is refused' => sub {
+    plan tests => 3;
     my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
-    my $body_dir = tempdir(CLEANUP => 1);
-    my $body_path = File::Spec->catfile($body_dir, 'body.md');
-    open(my $fh, '>:raw', $body_path) or die "$body_path: $!";
-    print {$fh} "Smoke 140 body\n";
-    close $fh;
+    scratch_leaf($dir);
+    my $body_path = File::Spec->catfile(tempdir(CLEANUP => 1), 'body.md');
+    _spit($body_path, "Smoke 140 body\n");
     my ($rc, $out, $err) = run_bm($dir, 'add',
-        '--priority=Low', '--task-type=chore', '--title=Smoke140',
-        "--body-file=$body_path",
-    );
+        '--priority=Low', '--task-type=chore', '--title=Smoke140', "--body-file=$body_path");
+    is($rc, 2, 'exit 2 (path)');
+    like($err, qr/--body-file: .*not under the CwF scratch directory/, 'says why');
+    unlike(_slurp("$dir/BACKLOG.md"), qr/Smoke 140 body/, 'nothing written');
+};
+
+subtest 'TC-B6: --body-file under scratch is accepted and removed' => sub {
+    plan tests => 3;
+    my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $body_path = _spit(scratch_leaf($dir) . '/body.txt', "Smoke 140 body\n");
+    my ($rc, $out, $err) = run_bm($dir, 'add',
+        '--priority=Low', '--task-type=chore', '--title=Smoke140', "--body-file=$body_path");
     is($rc, 0, "add exit 0 (err: $err)");
-    my $backlog = _slurp(File::Spec->catfile($dir, 'BACKLOG.md'));
-    like($backlog, qr/Smoke 140 body/, 'body content reached BACKLOG.md');
+    like(_slurp("$dir/BACKLOG.md"), qr/Smoke 140 body/, 'body content reached BACKLOG.md');
+    ok(!-e $body_path, 'the file was removed');
 };
 
-subtest 'Task140-neg: add rejects non-existent --body-file' => sub {
-    plan tests => 2;
+subtest 'Task140-neg: add rejects a missing or empty --body-file' => sub {
+    plan tests => 4;
     my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $leaf = scratch_leaf($dir);
     my ($rc, $out, $err) = run_bm($dir, 'add',
-        '--priority=Low', '--task-type=chore', '--title=NoFile',
-        '--body-file=/nonexistent/path-140',
-    );
-    isnt($rc, 0, 'non-zero exit');
-    like($err, qr/does not exist/, 'stderr mentions does not exist');
-};
-
-subtest 'Task140-neg: add rejects unreadable --body-file' => sub {
-    if ($> == 0) { plan skip_all => 'root effective uid bypasses -r'; }
-    plan tests => 2;
-    my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
-    my $body_dir = tempdir(CLEANUP => 1);
-    my $body_path = File::Spec->catfile($body_dir, 'unreadable.md');
-    open(my $fh, '>:raw', $body_path) or die "$body_path: $!";
-    close $fh;
-    chmod 0000, $body_path or die "chmod: $!";
-    my ($rc, $out, $err) = run_bm($dir, 'add',
-        '--priority=Low', '--task-type=chore', '--title=NoRead',
-        "--body-file=$body_path",
-    );
-    chmod 0600, $body_path;  # restore so CLEANUP can unlink
-    isnt($rc, 0, 'non-zero exit');
-    like($err, qr/not readable/, 'stderr mentions not readable');
-};
-
-subtest 'Task140-neg: add rejects empty --body-file value' => sub {
-    plan tests => 2;
-    my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
-    my ($rc, $out, $err) = run_bm($dir, 'add',
-        '--priority=Low', '--task-type=chore', '--title=Empty',
-        '--body-file=',
-    );
-    isnt($rc, 0, 'non-zero exit');
-    like($err, qr/empty/, 'stderr mentions empty');
+        '--priority=Low', '--task-type=chore', '--title=NoFile', "--body-file=$leaf/nope.txt");
+    isnt($rc, 0, 'missing: non-zero exit');
+    like($err, qr/no such file/, 'missing: says so');
+    ($rc, $out, $err) = run_bm($dir, 'add',
+        '--priority=Low', '--task-type=chore', '--title=Empty', '--body-file=');
+    isnt($rc, 0, 'empty value: non-zero exit');
+    like($err, qr/no path given/, 'empty value: says so');
 };
 
 #==============================================================================
@@ -574,7 +555,6 @@ subtest 'AC9: modify priority preserves Status field byte-for-byte' => sub {
 # CWF System Backlog
 
 Intro.
-
 
 ## Task: Test Mod
 
@@ -603,14 +583,12 @@ subtest 'AC10: ambiguous slug rejected' => sub {
 
 Intro.
 
-
 ## Task: Same Slug
 
 ### Task-Type: chore
 ### Priority: Low
 
 Body.
-
 
 ## Task: Same  Slug
 
@@ -779,7 +757,6 @@ Intro.
 - A.
 
 ### Retired Backlog Items
-
 #### Sample Active Entry
 
 This is a sample entry body.
@@ -1204,8 +1181,8 @@ subtest '275.3: add refuses a body that would parse as a stray heading' => sub {
 subtest '275.3 D15: retiring an entry with subsections keeps Retired Backlog Items whole' => sub {
     plan tests => 5;
     my $bl = $VALID_BACKLOG_MIN
-           . "\n### Background\n\nwhy\n\n#### Detail four\n\ntext\n"
-           . "\n### Options\n\n##### Detail five\n\nmore\n";
+           . "\n### Background\nwhy\n\n#### Detail four\n\ntext\n"
+           . "\n### Options\n##### Detail five\n\nmore\n";
     my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
     my ($rc, undef, $err) = run_bm($dir, 'retire', '--id=sample-active-entry', '--task=131');
     is($rc, 0, "retire exit 0 (err: $err)");
@@ -1224,6 +1201,236 @@ subtest '275.3 D15: retiring an entry with subsections keeps Retired Backlog Ite
     is_deeply([ map { $_->{rule} } @$errs ], [], 'with no parse error');
     my ($rcv, undef, $errv) = run_bm($dir, 'validate');
     is($rcv, 0, "and validate passes (err: $errv)");
+};
+
+#==============================================================================
+# Task 299 — free text by file, and the canonical-form rule (GLOBAL-003)
+#==============================================================================
+
+my $PROBE = $FREE_TEXT_PROBE;
+my ($PROBE1) = split /\n/, $PROBE;
+
+my $SECOND = "\n## Task: Second\n\n### Task-Type: chore\n### Priority: Low\n\nSecond body.\n";
+# A blank line after a subsection heading: line 13 should be `why`.
+my $NONCANON = $VALID_BACKLOG_MIN . "\n### Background\n\nwhy\n" . $SECOND;
+
+sub bm_ok { my ($dir, @a) = @_; my ($rc, undef, $err) = run_bm($dir, @a); return ($rc, $err) }
+
+subtest 'TC-B1: add --<key>-file forms store the text literally' => sub {
+    plan tests => 6;
+    my $dir  = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $leaf = scratch_leaf($dir);
+    my @f = (_spit("$leaf/title.txt", "$PROBE1\n"), _spit("$leaf/body.txt", $PROBE),
+             _spit("$leaf/status.txt", "$PROBE1\n"), _spit("$leaf/ii.txt", "$PROBE1\n"));
+    my ($rc, $err) = bm_ok($dir, 'add', '--task-type=chore', '--priority=Low',
+        "--title-file=$f[0]", "--body-file=$f[1]", "--status-file=$f[2]", "--identified-in-file=$f[3]");
+    is($rc, 0, "exit 0 (err: $err)");
+    require CWF::Backlog;
+    my ($tree) = CWF::Backlog::parse_backlog_tree("$dir/BACKLOG.md");
+    my $e = $tree->{entries}[-1];
+    is($e->{title}, $PROBE1, 'title literal');
+    is(CWF::Backlog::metadata_get($e, 'Status'), $PROBE1, 'status literal');
+    is(CWF::Backlog::metadata_get($e, 'Identified in'), $PROBE1, 'identified-in literal');
+    is(join('', @{$e->{body_raw}}), $PROBE, 'body literal');
+    ok(!grep({ -e } @f), 'every file removed');
+};
+
+subtest 'TC-B2..B5: the --<key>-file option grammar' => sub {
+    plan tests => 8;
+    my $dir  = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $f    = _spit(scratch_leaf($dir) . '/t.txt', "x\n");
+    my ($rc, $err) = bm_ok($dir, 'add', "--titel-file=$f");
+    is($rc, 1, 'unknown key refused');
+    like($err, qr/unknown option '--titel-file'/, 'naming it');
+    ($rc, $err) = bm_ok($dir, 'add', '--title=x', "--title-file=$f");
+    is($rc, 1, 'both forms refused');
+    like($err, qr/give --title or --title-file, not both/, 'saying so');
+    ($rc, $err) = bm_ok($dir, 'delete', '--id=x', '--confirm', "--body-file=$f");
+    is($rc, 1, 'a key the subcommand does not take is refused');
+    like($err, qr/delete does not take --body-file/, 'naming it');
+    my ($hrc, $out) = run_bm($dir, 'add', '--help', '--note-file=/nonexistent');
+    is($hrc, 0, '--help reads no file');
+    like($out, qr/--title-file=PATH/, 'and prints usage');
+};
+
+subtest 'exit codes: content is 1, location is 2, quoted text never decides' => sub {
+    plan tests => 4;
+    my $dir  = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $leaf = scratch_leaf($dir);
+    my ($rc) = bm_ok($dir, 'add', '--task-type=chore', '--priority=Low', '--body=b',
+                     '--title-file=' . _spit("$leaf/t.txt", "a\nb\n"));
+    is($rc, 1, 'a two-line title file is an argument error');
+    ($rc) = bm_ok($dir, 'add', '--task-type=chore', '--priority=Low', '--body=b',
+                  "--title-file=$leaf/absent.txt");
+    is($rc, 2, 'a missing file is a path error');
+    (my $bl = $NONCANON) =~ s/^why$/see path: here/m;
+    $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $err;
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=second', '--priority=High');
+    like($err, qr/GLOBAL-003.*path: here/, 'the refusal quotes the line');
+    is($rc, 1, 'and still exits 1');
+};
+
+subtest 'TC-B7 (FR5): a body with a ### subsection is accepted and canonical' => sub {
+    plan tests => 4;
+    my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'add', '--title=Subs', '--task-type=chore', '--priority=Low',
+        "--body=Intro line.\n\n### Sub one\n\nText under sub one.\n");
+    is($rc, 0, "exit 0 (err: $err)");
+    require CWF::Backlog;
+    my ($tree) = CWF::Backlog::parse_backlog_tree("$dir/BACKLOG.md");
+    my ($sub) = @{ $tree->{entries}[-1]{subsections} };
+    is($sub->{name}, 'Sub one', 'subsection stored');
+    is(join('', @{$sub->{body_raw}}), "Text under sub one.\n", 'with its text');
+    ok(!CWF::Backlog::canonical_diff($tree), 'the file is canonical (the live round-trip holds)');
+};
+
+subtest 'TC-B8 (D7): add refuses what would not read back, naming where' => sub {
+    my $dir  = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $leaf = scratch_leaf($dir);
+    my $before = _slurp("$dir/BACKLOG.md");
+    my @base = ('add', '--title=T', '--task-type=chore', '--priority=Low');
+    for my $case (
+        ['## heading in body', ["--body=first\n\n## Heading\n\nmore"], qr/body line 3: \[BACKLOG-008\]/],
+        ['body opens metadata-shaped', ["--body=### Key: v\n\ntext"], qr/body line 1 would be read as metadata/],
+        ['status with outer space', ['--body=b', '--status-file=' . _spit("$leaf/s.txt", "x \n")],
+            qr/--status would be stored as 'x'/],
+        ['CRLF inline body', ["--body=a\r\nb"], qr/--body: \[GLOBAL-001\]/],
+    ) {
+        my ($label, $args, $re) = @$case;
+        my ($rc, $err) = bm_ok($dir, @base, @$args);
+        is($rc, 1, "$label: refused");
+        like($err, $re, "$label: names where");
+        is(_slurp("$dir/BACKLOG.md"), $before, "$label: file unchanged");
+    }
+    done_testing();
+};
+
+subtest 'TC-B9 (FR6): validate reports GLOBAL-003 at the line, with the repair' => sub {
+    plan tests => 4;
+    my $dir = make_isolated('BACKLOG.md' => $NONCANON, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'validate');
+    is($rc, 1, 'exit 1');
+    like($err, qr/BACKLOG\.md:13 \[GLOBAL-003\] .*expected 'why', found ''.*backlog-manager normalise/,
+         'line, expected and found, and normalise');
+    $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN . $SECOND, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    ($rc, $err) = bm_ok($dir, 'validate');
+    is($rc, 0, 'a canonical file passes');
+    is($err, '', 'silently');
+};
+
+subtest 'TC-B10 (FR7): normalise repairs it and touches no other entry' => sub {
+    plan tests => 3;
+    my $dir = make_isolated('BACKLOG.md' => $NONCANON, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'normalise');
+    is($rc, 0, "exit 0 (err: $err)");
+    ($rc, $err) = bm_ok($dir, 'validate');
+    is($rc, 0, "validate now silent (err: $err)");
+    like(_slurp("$dir/BACKLOG.md"), qr/\Q$SECOND\E\z/, 'the other entry is byte-identical');
+};
+
+subtest 'TC-B11: when normalise could not run, the message gives the edit' => sub {
+    plan tests => 2;
+    (my $bl = $NONCANON) =~ s/^### Priority: Medium\n//m;
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'validate', '--all');
+    like($err, qr/\[GLOBAL-003\] .*edit line 12 to match/, 'edit line N');
+    unlike($err, qr/\[GLOBAL-003\] .*normalise/, 'not normalise');
+};
+
+subtest 'TC-B12: a parse error gates GLOBAL-003' => sub {
+    plan tests => 3;
+    (my $crlf = $NONCANON) =~ s/\n/\r\n/g;
+    my $dir = make_isolated('BACKLOG.md' => $crlf, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'validate', '--all');
+    like($err, qr/GLOBAL-001/, 'GLOBAL-001 reported');
+    unlike($err, qr/GLOBAL-003/, 'GLOBAL-003 not');
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=second', '--priority=High');
+    like($err, qr/GLOBAL-001/, 'a mutator names GLOBAL-001');
+};
+
+subtest 'TC-B13 (FR9): mutators refuse a non-canonical file' => sub {
+    plan tests => 6;
+    my $dir = make_isolated('BACKLOG.md' => $NONCANON, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $before = _slurp("$dir/BACKLOG.md");
+    for my $args (['add', '--title=N', '--task-type=chore', '--priority=Low', '--body=b'],
+                  ['modify', '--id=second', '--priority=High']) {
+        my ($rc, $err) = bm_ok($dir, @$args);
+        is($rc, 1, "$args->[0] refused");
+        like($err, qr/:13: \[GLOBAL-003\] .*normalise/, "$args->[0] gives the GLOBAL-003 message");
+        is(_slurp("$dir/BACKLOG.md"), $before, "$args->[0] wrote nothing");
+    }
+};
+
+subtest 'TC-B14 (FR8): normalise leaves heading-tree body lines alone' => sub {
+    plan tests => 2;
+    my $bl = $VALID_BACKLOG_MIN . "\n**Repro**: x\n\n---\n\nafter\n";
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'normalise');
+    like($err, qr/BACKLOG\.md: already canonical/, 'already canonical');
+    is(_slurp("$dir/BACKLOG.md"), $bl, 'bytes unchanged');
+};
+
+subtest 'TC-B15 (FR8): a legacy file converts; counts and sizes are exact' => sub {
+    plan tests => 3;
+    (my $bl = $LEGACY_BACKLOG) =~ s/Second body content\./Second body \x{2014} content./;
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $pre = -s "$dir/BACKLOG.md";
+    my ($rc, $err) = bm_ok($dir, 'normalise');
+    is($rc, 0, "exit 0 (err: $err)");
+    my $post = -s "$dir/BACKLOG.md";
+    like($err, qr/BACKLOG\.md: normalised 2 of 2 entries, and the intro \($pre -> $post bytes\)/,
+         'every entry, the intro, encoded sizes');
+    like(_slurp("$dir/BACKLOG.md"), qr/^### Priority: High$/m, 'converted');
+};
+
+subtest 'TC-B16..B17: the count is per entry; the intro is reported apart' => sub {
+    plan tests => 2;
+    (my $bl = $VALID_BACKLOG_MIN . $SECOND) =~ s/\n## Task: Second/\n\n## Task: Second/;
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'normalise', '--dry-run');
+    like($err, qr/would normalise 1 of 2 entries \(/, 'a doubled separator is one entry');
+    ($bl = $VALID_BACKLOG_MIN) =~ s/\n\n## Task/\n\n\n## Task/;
+    $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    ($rc, $err) = bm_ok($dir, 'normalise', '--dry-run');
+    like($err, qr/would normalise 0 of 1 entries, and the intro/, 'an intro-only change says so');
+};
+
+subtest 'TC-B18: a missing final newline is visible' => sub {
+    plan tests => 2;
+    (my $bl = $VALID_BACKLOG_MIN) =~ s/\n\z//;
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'validate');
+    like($err, qr/expected 'This is a sample entry body\.', found 'This is a sample entry body\.' \(no final newline\)/,
+         'the found side is marked');
+    is($rc, 1, 'exit 1');
+};
+
+subtest 'TC-B19: control bytes are escaped in GLOBAL-003 and the dry run' => sub {
+    plan tests => 4;
+    (my $bl = $NONCANON) =~ s/^why$/\e[31mwhy/m;
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my ($rc, $err) = bm_ok($dir, 'validate');
+    like($err, qr/\\x\{1b\}\[31mwhy/, 'validate escapes');
+    unlike($err, qr/\e/, 'no raw ESC');
+    ($rc, $err) = bm_ok($dir, 'normalise', '--dry-run');
+    like($err, qr/'Sample Active Entry' line 13: expected '\\x\{1b\}\[31mwhy'/, 'dry run lists the entry, escaped');
+    unlike($err, qr/\e/, 'no raw ESC');
+};
+
+subtest 'TC-B20: usage lists the --<key>-file forms' => sub {
+    plan tests => 6;
+    my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my %want = (add => [qw(--title-file --body-file --status-file --identified-in-file)],
+                modify => ['--exact-title-file'], delete => ['--exact-title-file'],
+                retire => [qw(--exact-title-file --note-file)]);
+    for my $sub (sort keys %want) {
+        my (undef, $out) = run_bm($dir, $sub, '--help');
+        ok(!grep({ index($out, "$_=PATH") < 0 } @{ $want{$sub} }), "$sub lists its file forms");
+    }
+    my (undef, $out) = run_bm($dir, 'add', '--help');
+    like($out, qr/canonicalised/, 'add says it canonicalises blank-line placement');
+    like($out, qr/scratch directory/, 'and where files must live');
 };
 
 subtest '275.3 D13: retire --task takes a canonical subtask number' => sub {

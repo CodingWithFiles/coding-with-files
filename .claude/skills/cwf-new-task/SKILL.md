@@ -94,7 +94,7 @@ checkout in either failure path.
 - Verify `description` is provided
 
 ### 2. Generate Slug and Directory Path
-- Slug: pass `--description` raw to the script; the script slugifies (lowercase, spaces to hyphens, remove special chars) and rejects overlong descriptions (>50 chars) with `[CWF] ERROR:`. Do not pre-truncate.
+- Slug: the script slugifies the description file's text verbatim (lowercase, spaces to hyphens, remove special chars) and rejects overlong descriptions (>50 chars) with `[CWF] ERROR:`. Do not pre-truncate.
 - The script builds the directory; do not compose it yourself:
   - Top-level: `implementation-guide/<num>-<type>-<slug>/`
   - Subtask: nested inside parent directory (e.g. task 48.1 → `implementation-guide/48-feature-parent/48.1-bugfix-slug/`)
@@ -106,12 +106,31 @@ recorded **Baseline Commit** is whatever `HEAD` points to at this moment, and th
 security-review-changeset helper uses it as the anchor for diffing. Detached HEAD or
 branching off another task's branch is allowed but the user owns that decision.
 
+The description is free text, so it goes in a file, never on the command line — see
+"Free text goes in a file" under
+[Prompt-free, portable command idioms](../../../.cwf/docs/conventions/shell-hygiene.md#prompt-free-portable-command-idioms).
+First create this task's scratch leaf, the per-task home for one-off scripts, captured
+output and free-text files from the first phase on. The `CWF PATHS` block injected
+into context each turn carries the **scratch** parent for this repo — do not derive
+it. Append `task-<num>` as a literal, in an **all-literal** command (no
+`$`/substitution, so it does not prompt):
+
+```bash
+mkdir -m 0700 -p <injected-scratch-parent>/task-<num>
+```
+
+If it fails, STOP and report the error: the description cannot be passed any other
+safe way. Consumers re-create the leaf on demand if a reaper later removes it.
+
+Write the description, as one line, to `<injected-scratch-parent>/task-<num>/description.txt`
+with the Write tool, then:
+
 ```bash
 .cwf/scripts/command-helpers/task-workflow create \
-  --task-type='{type}' --task-num='{num}' --description='{description}'
+  --task-type='{type}' --task-num='{num}' \
+  --description-file=<injected-scratch-parent>/task-<num>/description.txt
 ```
-**Single quotes, always**, writing each `'` in the description as `'\''` — see "Single-quote free text" under
-[Prompt-free, portable command idioms](../../../.cwf/docs/conventions/shell-hygiene.md#prompt-free-portable-command-idioms).
+The script removes the file once the task is created.
 
 Creates directory automatically, copies templates, substitutes variables (including
 `{{baselineCommit}}` in `a-task-plan.md`, resolved to current HEAD by the helper),
@@ -144,31 +163,14 @@ Step 3 exits 4 when the task stack refuses the new task (a top-level task needs 
 empty stack): report its message; see `.cwf/docs/context/state-tracking.md` § "The
 Task Stack".
 
-### 5. Provision the Scratch Directory
-Create this task's per-project scratch parent and leaf so one-off scripts and
-captured output have a home from the first phase. The `CWF PATHS` block injected
-into context each turn already carries the **scratch** parent for this repo — do
-not derive it. Append `task-<num>` as a literal and create it, substituting the
-injected scratch path and this task's `<num>` into an **all-literal** command
-(no `$`/substitution, so it does not prompt):
-
-```bash
-mkdir -m 0700 -p <injected-scratch-parent>/task-<num>
-```
-
-**Non-fatal**: a failed `mkdir` must NOT block directory or branch creation
-(task creation does not need scratch). On failure, do **not** print the path as
-if it exists — say it will be created on first use. Consumers re-create on
-demand if a reaper later removes it.
-
-### 6. Provide Next Steps
+### 5. Provide Next Steps
 - Directory created, files listed, branch checked out
-- Scratch dir provisioned (or noted as deferred to first use) — surface the path
+- Scratch dir provisioned — surface the path
 - Next action: `/cwf-task-plan <num>`
 
 ## Success Criteria
 - [ ] Arguments parsed and validated
 - [ ] Task directory created with template files
 - [ ] Git branch created and checked out
-- [ ] Scratch dir provisioned (non-fatal) and path surfaced
+- [ ] Scratch dir provisioned before create, description passed by file, path surfaced
 - [ ] Next steps suggested

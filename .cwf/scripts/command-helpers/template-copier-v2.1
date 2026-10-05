@@ -2,7 +2,7 @@
 #
 # template-copier-v2.1 - Copy and populate template files for CIG tasks (v2.1 format)
 #
-# Usage: template-copier-v2.1 --task-type=TYPE --task-num=NUM --description=DESC [--destination=PATH] [--baseline-commit=SHA] [--format=json]
+# Usage: template-copier-v2.1 --task-type=TYPE --task-num=NUM (--description=DESC | --description-file=PATH) [--destination=PATH] [--baseline-commit=SHA] [--format=json]
 #
 # v2.1 changes:
 #   - Uses 10-phase workflow (a-j) with explicit execution phases
@@ -15,6 +15,9 @@
 #                        being the one --description makes; anything else is refused.
 #   --task-num=NUM       Task-num (e.g., "17", "1.2.3")
 #   --description=DESC   Task description (slugified)
+#   --description-file=PATH  The description, from a one-line file under the CwF
+#                        scratch directory (CWF::Common::read_free_text_file);
+#                        removed on success. Exactly one of the two forms.
 #   --baseline-commit=SHA Optional; defaults to HEAD (resolved internally). 40-char git SHA
 #                        recorded in a-task-plan.md as the anchor for security-review
 #                        changeset construction. Explicit values pass through verbatim.
@@ -58,7 +61,8 @@ use JSON::PP ();
 use CWF::TaskPath qw(validate get_parent resolve_any format_branch format_dirname
                      enumerate_tasks trap_unreadable diag_path);
 use CWF::WorkflowFiles qw(load_config phase_entry_name phase_stem_of duplicate_phase_letters);
-use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section);
+use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section
+                   read_free_text_file printable $LINE_BREAKING);
 # classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
 # CWF::Validate::Templates exports one of its own.
 use CWF::Validate::Templates qw(classify_entry);
@@ -82,11 +86,6 @@ sub warn_msg {
 
 use constant SLUG_MAX_LEN => 50;
 
-# A value that reaches an output line or a wf file must not carry a line break:
-# it could forge a line, or a field. \p{Cc} covers C1 as well as C0, since ARGV
-# is decoded under -CA; Zl/Zp (U+2028/9) are line breaks to a Unicode reader.
-my $LINE_BREAKING = qr/[\p{Cc}\p{Zl}\p{Zp}]/;
-
 # Parse command-line parameters
 sub parse_parameters {
     my @args = @_;
@@ -106,6 +105,8 @@ sub parse_parameters {
             $params{task_num} = $1;
         } elsif ($arg =~ /\A--description=(.+)\z/s) {
             $params{description} = $1;
+        } elsif ($arg =~ /\A--description-file=(.+)\z/s) {
+            $params{description_file} = $1;
         } elsif ($arg =~ /\A--baseline-commit=(.+)\z/s) {
             $params{baseline_commit} = $1;
         } elsif ($arg =~ /\A--format=(.+)\z/s) {
@@ -125,6 +126,19 @@ sub parse_parameters {
         task_num => 'task-num',
         description => 'description'
     );
+
+    die_msg("give exactly one of --description and --description-file")
+        if exists $params{description} && exists $params{description_file};
+    if (exists $params{description_file}) {
+        $params{description} = eval {
+            read_free_text_file($params{description_file},
+                                flag => '--description-file', single_line => 1);
+        };
+        unless (defined $params{description}) {
+            (my $err = $@) =~ s/\n\z//;
+            die_msg($err);
+        }
+    }
 
     for my $required (qw(task_type task_num description)) {
         unless (exists $params{$required}) {
@@ -182,7 +196,7 @@ sub print_usage {
     print <<'USAGE';
 template-copier-v2.1 - Copy and populate template files for CIG tasks (v2.1 format)
 
-Usage: template-copier-v2.1 --task-type=TYPE --task-num=NUM --description=DESC [--destination=PATH] [--baseline-commit=SHA] [--format=json]
+Usage: template-copier-v2.1 --task-type=TYPE --task-num=NUM (--description=DESC | --description-file=PATH) [--destination=PATH] [--baseline-commit=SHA] [--format=json]
 
 Parameters:
   --task-type=TYPE     Task type (feature, bugfix, hotfix, chore, discovery)
@@ -190,6 +204,8 @@ Parameters:
                        Its last element must be <task-num>-<task-type>-<slug>.
   --task-num=NUM       Task-num (e.g., "17", "1.2.3")
   --description=DESC   Task description (slugified)
+  --description-file=PATH  The description, read verbatim from a one-line UTF-8
+                       file under the CwF scratch directory; removed on success
   --baseline-commit=SHA Optional; defaults to HEAD (resolved internally). 40-char git SHA
                        recorded in a-task-plan.md as the anchor for security-review
                        changeset construction. Explicit values pass through verbatim.
@@ -954,6 +970,10 @@ sub main {
     my $standing = standing_requirements_preflight(\@templates, $templates_dir);
     my ($created, $overwritten) = copy_templates(\@templates, $params{destination}, \%variables, $standing);
     output_results(\%params, $created, $overwritten, $variables{branchName});
+    # One-shot: a left-over file would be the next task's description.
+    if (exists $params{description_file} && !unlink $params{description_file}) {
+        warn_msg("template-copier: could not remove " . printable($params{description_file}) . ": $!");
+    }
     return;
 }
 

@@ -53,8 +53,15 @@ repo_root=$(cd "$(dirname "$(git rev-parse --path-format=absolute --git-common-d
 num=145
 parent="${base}/cwf${repo_root//\//-}"   # stable per-project parent (cwf abuts leading dash)
 scratch="${parent}/task-${num}"          # per-task leaf
-mkdir -m 0700 -p "$scratch"              # -p creates base, parent, then leaf, 0700 on all
+mkdir -m 0700 -p "$scratch"              # -m sets the leaf only; base and parent get the umask
 ```
+
+`-m` applies to the last directory alone: a base or parent that `-p` creates gets
+the umask's mode, so 0755 under umask 022. That is enough. What a reader of scratch
+needs is that no other uid can write a level and swap a file in, so
+`CWF::Common::read_free_text_file` checks each level for your ownership and no
+group or other **write** bit, and refuses a level that fails, naming
+`chmod go-w`.
 
 **Single source of truth (Task 206)**: agents do not run the snippet above. The
 `userpromptsubmit-context-inject` hook injects the scratch **parent** into

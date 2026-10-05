@@ -18,7 +18,6 @@ use CWF::ArtefactHelpers qw(
     atomic_write_json
     atomic_write_text
     validate_write_path_allowlist
-    validate_read_path_allowlist
     compute_file_sha256
     read_file_raw
     begin_review_run
@@ -289,42 +288,6 @@ SKIP: {
 
     eval { validate_write_path_allowlist('', \@prefixes) };
     like($@, qr/empty/, 'write: rejects empty');
-}
-
-# validate_read_path_allowlist -----------------------------------------------
-{
-    my $tmp  = tempdir(CLEANUP => 1);
-    my $path = "$tmp/body.md";
-    open my $fh, '>:raw', $path or die $!;
-    print $fh "body\n";
-    close $fh;
-
-    ok(eval { validate_read_path_allowlist($path) },
-       "read: accepts existing readable file at $path");
-}
-
-{
-    eval { validate_read_path_allowlist(undef) };
-    like($@, qr/undef/, 'read: rejects undef');
-
-    eval { validate_read_path_allowlist('') };
-    like($@, qr/empty/, 'read: rejects empty');
-
-    my $tmp = tempdir(CLEANUP => 1);
-    eval { validate_read_path_allowlist("$tmp/never-created") };
-    like($@, qr/does not exist/, 'read: rejects non-existent path');
-}
-
-SKIP: {
-    skip 'root effective uid bypasses -r', 1 if $> == 0;
-    my $tmp  = tempdir(CLEANUP => 1);
-    my $path = "$tmp/unreadable";
-    open my $fh, '>:raw', $path or die $!;
-    close $fh;
-    chmod 0000, $path or die "chmod: $!";
-    eval { validate_read_path_allowlist($path) };
-    like($@, qr/not readable/, 'read: rejects unreadable file');
-    chmod 0600, $path;  # restore so CLEANUP can unlink
 }
 
 # compute_file_sha256 ---------------------------------------------------------

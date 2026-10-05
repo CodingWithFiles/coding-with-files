@@ -24,7 +24,6 @@ our @EXPORT_OK = qw(
     atomic_write_json
     atomic_write_text
     validate_write_path_allowlist
-    validate_read_path_allowlist
     compute_file_sha256
     read_file_raw
     begin_review_run
@@ -224,21 +223,6 @@ sub validate_write_path_allowlist {
         return 1 if index($path, $prefix) == 0;
     }
     die "[CWF] ERROR: path does not match any allowed prefix: $path\n";
-}
-
-# validate_read_path_allowlist($path) -> dies on rejection.
-# Use when the caller reads from a path the invoker has directly chosen
-# (e.g. backlog-manager --body-file). The invoker already has shell access;
-# restricting which files may be read defends against nothing the
-# filesystem doesn't already enforce. Only checks: defined, non-empty,
-# exists, readable.
-sub validate_read_path_allowlist {
-    my ($path) = @_;
-    die "[CWF] ERROR: path is undef\n" unless defined $path;
-    die "[CWF] ERROR: path is empty\n" unless length $path;
-    die "[CWF] ERROR: file does not exist: $path\n" unless -f $path;
-    die "[CWF] ERROR: file is not readable: $path\n" unless -r _;
-    return 1;
 }
 
 # compute_file_sha256($path) -> hex string, or '' if file unreadable.

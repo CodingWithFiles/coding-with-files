@@ -98,7 +98,6 @@ my $BACKLOG_WITH_OLD = <<'END';
 
 Future tasks.
 
-
 ## Task: Old Item
 
 ### Task-Type: chore
@@ -252,14 +251,12 @@ subtest 'TC-AC3: second retire reuses bootstrapped entry, single heading' => sub
 
 Future tasks.
 
-
 ## Task: Old Item
 
 ### Task-Type: chore
 ### Priority: Low
 
 body 1
-
 
 ## Task: Other Item
 
