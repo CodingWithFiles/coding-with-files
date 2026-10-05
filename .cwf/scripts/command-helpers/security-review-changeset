@@ -19,10 +19,10 @@
 #      the PREVIOUS phase's cwf-checkpoint-commit. Validated before use (below).
 #   2. `**Baseline Commit**: <sha>` in a-task-plan.md (the pre-anchor behaviour;
 #      what in-flight tasks with no recorded anchor still get).
-#   3. git merge-base HEAD <trunk>, where trunk is resolved from
-#      cwf-project.json's optional top-level `trunk` field, or
-#      git symbolic-ref refs/remotes/origin/HEAD, or hardcoded 'main'.
-#      The resolved trunk name is validated by `git check-ref-format --branch`.
+#   3. git merge-base HEAD refs/heads/<trunk>, where trunk is
+#      versioning.main_branch in cwf-project.json, default 'main'. A config
+#      that is present but unusable, an invalid name or a missing branch
+#      refuses (CWF::Versioning::trunk_ref).
 #
 #   A recorded anchor NARROWS, so resolvability is not a sufficient check. Three
 #   guards, and the third is the one a plausible implementation omits: ANCESTRY IS
@@ -112,7 +112,7 @@
 # Exit:
 #   0 ok (changeset may be empty — a 0-line .out file is still written)
 #   1 error (missing/invalid --wf-step, unparseable branch, task not found,
-#     malformed trunk, invalid --max-lines, uncreatable scratch dir, .out
+#     unusable trunk, invalid --max-lines, uncreatable scratch dir, .out
 #     write failure, malformed exclusion pattern git rejects, etc.)
 #   2 production-weighted (code) line count exceeds --max-lines. The full .out
 #     and its confirmation are already written, so the caller can recover the
@@ -1591,48 +1591,34 @@ sub resolve_anchor_from_baseline {
 }
 
 # ---------------------------------------------------------------------------
-# Fallback: resolve a trunk name (config / symbolic-ref / hardcoded), then
-# anchor = merge-base HEAD <trunk>. Validates the trunk via
-# `git check-ref-format --branch` to reject `..`, `.`, control chars, etc.
-# Dies on unrecoverable failure.
+# Fallback: anchor = merge-base HEAD refs/heads/<trunk>, the trunk from
+# CWF::Versioning::trunk_ref, which refuses a present-but-unusable config, an
+# invalid name or a missing branch. Exits 1 on any failure.
+#
+# config_path(), not the task tree's own file as task-workflow delete reads:
+# this script reads only implementation-guide/cwf-project.json (see
+# declared_rules), and the task tree is fixed there (Task 292), so under the
+# enforced default base path the two are the same file.
+#
+# Not this script's capture_git wrapper: it echoes `git @_` raw on failure, and
+# the trunk name is untrusted.
 # ---------------------------------------------------------------------------
 sub resolve_anchor_from_fallback {
-    my $trunk;
-
-    # Tier 1: top-level "trunk" field in cwf-project.json (if readable).
-    my $cfg = eval {
+    my ($ref, $shown) = eval {
         require CWF::Versioning;
-        CWF::Versioning::read_config();
+        CWF::Versioning::trunk_ref(CWF::Versioning::config_path());
     };
-    if ($cfg && ref $cfg eq 'HASH' && defined $cfg->{trunk}) {
-        $trunk = $cfg->{trunk};
-    }
-
-    # Tier 2: git's notion of the remote default branch.
-    unless (defined $trunk) {
-        my $rc = git_check('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD');
-        if ($rc == 0) {
-            my $name = capture_git('symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD');
-            chomp $name;
-            $name =~ s{^refs/remotes/origin/}{};
-            $trunk = $name if length $name;
-        }
-    }
-
-    # Tier 3: hardcoded.
-    $trunk //= 'main';
-
-    # Validate via git itself — better than a hand-rolled regex.
-    my $rc = git_check('check-ref-format', '--branch', $trunk);
-    unless ($rc == 0) {
-        warn "$PROG: trunk name '$trunk' is not a valid git branch reference\n";
+    unless (defined $ref) {
+        warn "$PROG: " . ($@ =~ s/\n\z//r) . "\n";
         exit 1;
     }
-
-    my $base = capture_git('merge-base', 'HEAD', $trunk);
+    my ($base, $code, $detail) =
+        CWF::Common::capture_git({ stderr => 'discard' }, 'merge-base', 'HEAD', $ref);
     chomp $base;
-    unless ($base =~ /^[0-9a-f]{40}$/) {
-        warn "$PROG: merge-base HEAD $trunk did not return a SHA\n";
+    if ($code != 0 || $base !~ /\A[0-9a-f]{40}\z/) {
+        warn "$PROG: cannot find the merge-base of HEAD and trunk '$shown' ("
+           . ($code == 0 ? 'no SHA returned' : CWF::Common::git_failed('merge-base', $code, $detail))
+           . ")\n";
         exit 1;
     }
     return $base;

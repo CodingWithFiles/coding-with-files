@@ -518,16 +518,11 @@ subtest 'TC-NF1: trunk name with `..` is rejected by check-ref-format' => sub {
     print $a "# Plan\n";
     close $a;
 
-    # cwf-project.json with malicious trunk. We need versioning.major_minor
-    # so read_config doesn't die — but eval-wrap means even a bare-bones
-    # config that fails read_config will just fall through to symbolic-ref.
-    # To force the trunk-tier-1 hit we need read_config to succeed.
     my $cfg_dir = "$repo/implementation-guide";
     open my $c, '>', "$cfg_dir/cwf-project.json" or die;
     print $c <<'JSON';
 {
-  "versioning": {"major_minor": "v1.0"},
-  "trunk": ".."
+  "versioning": {"major_minor": "v1.0", "main_branch": ".."}
 }
 JSON
     close $c;
@@ -537,7 +532,62 @@ JSON
 
     my ($out, $err, $rc) = run_helper($repo);
     isnt($rc, 0, 'helper exits non-zero on malicious trunk');
-    like($err, qr{not a valid git branch reference}, 'diagnostic names the validation failure');
+    like($err, qr{versioning\.main_branch '\.\.' is not a valid branch name},
+         'diagnostic names the key and the validation failure');
+};
+
+# ---------------------------------------------------------------------------
+# TC-19..TC-24: the step-3 fallback follows versioning.main_branch only, as
+# refs/heads/<name>, and refuses rather than defaulting. The task branch forks
+# from main's tip; `seed` is the commit before it, so an anchor at seed proves
+# the trunk was a branch forked there rather than main.
+# ---------------------------------------------------------------------------
+sub fallback_run {
+    my ($cfg, $setup) = @_;
+    my ($repo, $seed) = make_synthetic_repo();
+    if (defined $cfg) {
+        open my $c, '>', "$repo/implementation-guide/cwf-project.json" or die;
+        print $c $cfg;
+        close $c;
+    }
+    $setup->($repo, $seed) if $setup;
+    my $main = git_out($repo, 'rev-parse', 'refs/heads/main');
+    return (run_helper($repo), $seed, $main);
+}
+
+sub anchor_of { block_of($_[0]) =~ /^# anchor ([0-9a-f]+) step 3 /m ? $1 : '' }
+
+subtest 'TC-19..22: the fallback anchors on refs/heads/<versioning.main_branch>' => sub {
+    my $trunk_at_seed = sub { git_in($_[0], 'branch', 'trunk', $_[1]) };
+
+    my ($out, $err, $rc, $seed, $main) =
+        fallback_run('{"versioning":{"main_branch":"trunk"}}', $trunk_at_seed);
+    is($rc, 0, 'TC-19 exit 0');
+    ok(length anchor_of($out) && index($seed, anchor_of($out)) == 0, 'TC-19 anchor is merge-base with trunk');
+
+    ($out, $err, $rc, $seed, $main) = fallback_run('{"trunk":"trunk"}', $trunk_at_seed);
+    ok(length anchor_of($out) && index($main, anchor_of($out)) == 0, 'TC-20 retired key ignored: anchor from main');
+
+    ($out, $err, $rc, $seed, $main) = fallback_run(undef, sub { git_in($_[0], 'tag', 'main', $_[1]) });
+    is($rc, 0, 'TC-21 exit 0');
+    ok(length anchor_of($out) && index($main, anchor_of($out)) == 0, 'TC-21 the branch, not the tag');
+
+    ($out, $err, $rc, $seed, $main) =
+        fallback_run('{"supported-task-types":["bugfix"],"versioning":{"main_branch":"trunk"}}', $trunk_at_seed);
+    ok(length anchor_of($out) && index($seed, anchor_of($out)) == 0,
+       'TC-22 no major_minor: still the configured branch');
+};
+
+subtest 'TC-23/24: an unusable config or a missing trunk refuses' => sub {
+    my ($out, $err, $rc) = fallback_run("{nope\n");
+    isnt($rc, 0, 'TC-23 invalid JSON exits non-zero');
+    like($err, qr/cannot parse \S*cwf-project\.json/, 'TC-23 names the file');
+    is(out_path($out), undef, 'TC-23 no changeset written');
+
+    ($out, $err, $rc) = fallback_run(undef, sub { git_in($_[0], 'branch', '-m', 'main', 'other') });
+    isnt($rc, 0, 'TC-24 no main exits non-zero');
+    like($err, qr/there is no branch 'main'; the trunk is versioning\.main_branch .*\(default main\)/,
+         'TC-24 names the key and the default');
 };
 
 # ---------------------------------------------------------------------------
@@ -3020,9 +3070,13 @@ subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
     # helper so cwf-apply-artefacts could stop copying it. It is admitted here
     # because it reads config THROUGH read_config — asserted below — so the
     # invariant this case protects (one resolved path, no overlay merge) is
-    # unchanged. Any other symbol is still a second reader and still fails.
-    is_deeply([sort keys %seen], ['base_path_checked', 'read_config'],
-              'every config read goes through read_config — no second reader');
+    # unchanged. trunk_ref (Task 296) reads the file it is given, and the helper
+    # gives it config_path() — the same one path — asserted below. Any other
+    # symbol is still a second reader and still fails.
+    is_deeply([sort keys %seen], ['base_path_checked', 'config_path', 'read_config', 'trunk_ref'],
+              'every config read goes through read_config or trunk_ref(config_path()) — no second reader');
+    like($src, qr/CWF::Versioning::trunk_ref\(CWF::Versioning::config_path\(\)\)/,
+         'trunk_ref is given config_path(), not a path of its own');
 
     # And read_config itself resolves one path with no overlay merge.
     my $vpath = "$FindBin::Bin/../.cwf/lib/CWF/Versioning.pm";
@@ -3039,6 +3093,9 @@ subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
          'base_path_checked reads through read_config, not a second path');
     unlike($body, qr/config\.local|local\.json|overlay/i,
            'and does not introduce an overlay read of its own');
+    my ($tbody) = $vsrc =~ /^sub trunk_ref\b(.*?)^\}/ms;
+    ok(defined $tbody, 'trunk_ref body located');
+    like($tbody, qr/read_json_file\(\$path\)/, 'trunk_ref reads only the path it is given');
     like($vsrc, qr{sub config_path.*?implementation-guide/cwf-project\.json}s,
          'config_path resolves the committed project config');
     unlike($vsrc, qr/config\.local|local\.json|overlay/i,

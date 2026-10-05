@@ -14,7 +14,7 @@ use Carp ();
 use File::Basename ();
 use POSIX ();
 
-our @EXPORT_OK = qw(capture_git pinned_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block capture_record_path capture_record_line capture_record_admits run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
+our @EXPORT_OK = qw(capture_git git_failed printable pinned_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block capture_record_path capture_record_line capture_record_admits run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
                     @REVIEW_FAMILIES);
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
@@ -435,6 +435,26 @@ sub capture_git {
     return ($out, -2, undef) if !$closed && $status == -1;
     return ($out, -2, undef) unless POSIX::WIFEXITED($status);
     return ($out, POSIX::WEXITSTATUS($status), undef);
+}
+
+# The cause of a failed capture_git, from its three return values.
+sub git_failed {
+    my ($what, $code, $detail) = @_;
+    return "could not run git ($detail)" if $code == -1;
+    return 'git did not exit normally' . (defined $detail ? " (signal $detail)" : '')
+        if $code == -2;
+    return "git $what exited $code";
+}
+
+# Config-derived text, made safe to echo: a refusal is read by an agent, and a
+# value that failed validation is exactly the one that may carry control bytes.
+# Every byte outside printable ASCII is escaped, C1 controls included, and so
+# are ' and \, so a value cannot close the quotes a message puts round it or
+# forge an escape. No length cap: callers echo config values, not free text.
+sub printable {
+    my ($s) = @_;
+    $s =~ s/([^\x20-\x7e]|['\\])/sprintf('\\x{%x}', ord $1)/ge;
+    return $s;
 }
 
 # pinned_git($git_root, @args) - capture_git, run so that git reports history as

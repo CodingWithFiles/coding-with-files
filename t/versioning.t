@@ -11,7 +11,7 @@ use Cwd qw(cwd);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 
-BEGIN { use_ok('CWF::Versioning', qw(read_config wf_step_setting next_version current_version bump_to tag_at config_path is_subtask_num)) }
+BEGIN { use_ok('CWF::Versioning', qw(read_config wf_step_setting next_version current_version bump_to tag_at config_path is_subtask_num trunk_ref)) }
 
 # ---------------------------------------------------------------------------
 # Test fixture: chdir into a tempdir holding a fresh git repo with
@@ -308,6 +308,150 @@ subtest 'TC-V17 tag_at: creates annotated tag on success' => sub {
     my $type = `git cat-file -t v1.0.114`;
     chomp $type;
     is($type, 'tag', 'tag is annotated (object type "tag", not "commit")');
+    chdir $orig_cwd;
+};
+
+subtest 'TC-28 tag_at: follows versioning.main_branch' => sub {
+    plan tests => 3;
+    make_repo_with_main('"wf_step_config": { "retrospective": { "tag_version": true } }');
+    open my $fh, '>', 'implementation-guide/cwf-project.json' or die $!;
+    print $fh '{ "versioning": { "major_minor": "v1.0", "main_branch": "trunk" },
+                 "wf_step_config": { "retrospective": { "tag_version": true } } }';
+    close $fh;
+    my $r = tag_at('v1.0.114');
+    is($r->{status}, 'error', 'refuses on main when the trunk is trunk');
+    like($r->{message}, qr/expected trunk/, 'names the configured trunk');
+    system("git checkout -q -b trunk") == 0 or die;
+    is(tag_at('v1.0.114')->{status}, 'tagged', 'tags on the configured trunk');
+    chdir $orig_cwd;
+};
+
+#==============================================================================
+# trunk_ref()
+#==============================================================================
+
+# A repo on main with one commit; the config at cfg.json holds $json (none if undef).
+sub trunk_repo {
+    my ($json) = @_;
+    my $dir = make_repo_with_main();
+    if (defined $json) {
+        open my $fh, '>', 'cfg.json' or die $!;
+        print $fh $json;
+        close $fh;
+    }
+    return $dir;
+}
+
+# trunk_ref's error, or '' when it returned.
+sub trunk_err { eval { trunk_ref('cfg.json'); 1 } ? '' : $@ }
+
+subtest 'TC-1..5 trunk_ref: resolves' => sub {
+    plan tests => 5;
+    trunk_repo(undef);
+    is_deeply([trunk_ref('cfg.json')], ['refs/heads/main', 'main'], 'TC-1 no config: main');
+    chdir $orig_cwd;
+
+    trunk_repo('{"versioning":{"main_branch":"trunk"}}');
+    system('git branch trunk') == 0 or die;
+    is((trunk_ref('cfg.json'))[0], 'refs/heads/trunk', 'TC-2/3 key set, no major_minor: trunk');
+    chdir $orig_cwd;
+
+    trunk_repo('{"trunk":"trunk"}');
+    system('git branch trunk') == 0 or die;
+    is((trunk_ref('cfg.json'))[0], 'refs/heads/main', 'TC-4 retired key alone is not read');
+    chdir $orig_cwd;
+
+    trunk_repo('{"trunk":"other","versioning":{"major_minor":"v1.0","main_branch":"trunk"}}');
+    system('git branch trunk && git branch other') == 0 or die;
+    is((trunk_ref('cfg.json'))[0], 'refs/heads/trunk', 'TC-5 both keys: main_branch governs');
+    is(trunk_err(), '', 'no error');
+    chdir $orig_cwd;
+};
+
+subtest 'TC-6..12 trunk_ref: unusable config or name refuses' => sub {
+    plan tests => 11;
+    trunk_repo("{nope\n");
+    my $e = trunk_err();
+    like($e, qr/\Acannot parse \S*cfg\.json: /, 'TC-6 invalid JSON, prefix stripped');
+    unlike($e, qr/\n./, 'TC-6 one line');
+    chdir $orig_cwd;
+
+    SKIP: {
+        skip 'running as root', 1 if $> == 0;
+        trunk_repo('{}');
+        chmod 0000, 'cfg.json';
+        like(trunk_err(), qr/\Acannot open \S*cfg\.json/, 'TC-7 unreadable');
+        chdir $orig_cwd;
+    }
+
+    trunk_repo(undef);
+    symlink('absent.json', 'cfg.json') or die $!;
+    like(trunk_err(), qr/\Acannot open \S*cfg\.json/, 'TC-8 dangling symlink is not absent');
+    chdir $orig_cwd;
+
+    trunk_repo('[]');
+    like(trunk_err(), qr/cfg\.json is not a JSON object/, 'TC-9 array');
+    chdir $orig_cwd;
+
+    trunk_repo('{"versioning":"main"}');
+    like(trunk_err(), qr/project config \(versioning is not an object\)/, 'TC-10 versioning');
+    chdir $orig_cwd;
+
+    trunk_repo('{"versioning":{"main_branch":[1]}}');
+    like(trunk_err(), qr/versioning\.main_branch is not a string/, 'TC-10 main_branch');
+    chdir $orig_cwd;
+
+    trunk_repo('{"versioning":{"main_branch":"a..b"}}');
+    like(trunk_err(), qr/\Aversioning\.main_branch 'a\.\.b' is not a valid branch name\n\z/,
+         'TC-12 invalid name');
+    chdir $orig_cwd;
+
+    trunk_repo('{"versioning":{"main_branch":"--output=x"}}');
+    like(trunk_err(), qr/'--output=x' is not a valid branch name/, 'TC-11 option-shaped');
+    ok(!-e 'x', 'TC-11 no file created by an option-shaped name');
+    chdir $orig_cwd;
+
+    trunk_repo(q({"versioning":{"main_branch":"a' is fine; x '"}}));
+    like(trunk_err(), qr/\Aversioning\.main_branch 'a\\x\{27\} is fine; x \\x\{27\}' is not/,
+         'a quote in the value cannot close the message quotes');
+    chdir $orig_cwd;
+};
+
+subtest 'TC-13..17 trunk_ref: guards' => sub {
+    plan tests => 7;
+    trunk_repo('{"versioning":{"main_branch":"@{-1}"}}');
+    system('git checkout -q -b other && git checkout -q main') == 0 or die;
+    like(trunk_err(), qr/\Athere is no branch '\@\{-1\}'/, 'TC-13 @{-1} is taken literally');
+    chdir $orig_cwd;
+
+    trunk_repo('{"versioning":{"main_branch":"release"}}');
+    system('git tag release') == 0 or die;
+    like(trunk_err(),
+         qr/\Athere is no branch 'release'; the trunk is versioning\.main_branch in cwf-project\.json \(default main\)/,
+         'TC-14 a tag does not stand in for the branch');
+    chdir $orig_cwd;
+
+    trunk_repo(undef);
+    system('git branch -q -m main other') == 0 or die;
+    like(trunk_err(), qr/\Athere is no branch 'main';.*\(default main\)/, 'TC-15 no main, no key');
+    chdir $orig_cwd;
+
+    trunk_repo(qq({"versioning":{"main_branch":"a\\u001bb"}}));
+    my $e = trunk_err();
+    like($e, qr/'a\\x\{1b\}b' is not a valid branch name/, 'TC-16 ESC escaped (invalid name)');
+    unlike($e, qr/\x1b/, 'TC-16 no raw ESC');
+    chdir $orig_cwd;
+
+    trunk_repo(qq({"versioning":{"main_branch":"a\\u009bb"}}));
+    $e = trunk_err();
+    like($e, qr/\Athere is no branch 'a\\x\{9b\}b'/, 'TC-16 U+009B escaped (missing branch)');
+    chdir $orig_cwd;
+
+    my $notrepo = tempdir(CLEANUP => 1);
+    trunk_repo(undef);
+    $e = eval { trunk_ref('cfg.json', chdir => $notrepo); 1 } ? '' : $@;
+    like($e, qr/\Acannot check the trunk branch 'main' \(git show-ref exited \d+\)/,
+         'TC-17 a git failure is not "no branch"');
     chdir $orig_cwd;
 };
 

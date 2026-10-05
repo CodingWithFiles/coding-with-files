@@ -59,6 +59,28 @@ subtest 'validate_config_hash() - retired source-management is reported, not a v
     is(scalar(obsolete_keys()), 0, 'the report resets on each call');
 };
 
+subtest 'validate_config_hash() - retired trunk is reported with its replacement (Task 296)' => sub {
+    plan tests => 13;
+    for my $value ('SENTINEL-trunk', undef, ['SENTINEL']) {
+        my @v = validate_config_hash({ %{ base_cfg() }, trunk => $value }, '/fake/cwf-project.json');
+        is(scalar @v, 0, 'TC-25 not a violation');
+        my @o = obsolete_keys();
+        is(scalar @o, 1, 'TC-25 one entry');
+        is_deeply([@{ $o[0] }{qw(key fix)}], ['trunk', "set 'versioning.main_branch' instead"],
+                  'TC-25 key and replacement');
+        unlike(join(' ', map { ref $_ ? @$_ : $_ // '' } values %{ $o[0] }), qr/SENTINEL/,
+               'TC-25 the value is never kept');
+    }
+    validate_config_hash(base_cfg(), '/fake/cwf-project.json');
+    is(scalar(grep { $_->{key} eq 'trunk' } obsolete_keys()), 0, 'TC-26 absent: no entry');
+};
+
+subtest 'validate_config_hash() - source-management fix text (Task 296)' => sub {
+    plan tests => 1;
+    validate_config_hash({ %{ base_cfg() }, 'source-management' => {} }, '/fake/cwf-project.json');
+    is((obsolete_keys())[0]{fix}, 'remove the block', 'TC-27 no replacement: remove the block');
+};
+
 subtest 'validate_config_hash() - violation has required keys' => sub {
     plan tests => 1;
 

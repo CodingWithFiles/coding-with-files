@@ -24,17 +24,20 @@ our @EXPORT_OK = qw(validate validate_config_hash obsolete_keys);
 
 my $CONFIG_PATH = 'implementation-guide/cwf-project.json';
 
-# Top-level keys CwF no longer reads. source-management held only
-# branch-naming-convention, which filled the Branch text field; the branch now
-# has one fixed-shape producer (CWF::TaskPath::format_branch), Task 282.
-my @RETIRED_KEYS = ('source-management');
+# Top-level keys CwF no longer reads, each with the key that replaces it (undef
+# for none). source-management held only branch-naming-convention, which filled
+# the Branch text field; the branch now has one fixed-shape producer
+# (CWF::TaskPath::format_branch), Task 282. trunk was a second name for the
+# trunk branch, read only by the changeset-review fallback, Task 296.
+my @RETIRED_KEYS = (['source-management', undef], ['trunk', 'versioning.main_branch']);
 
 # Retired keys seen by the last validate_config_hash() call. REPORTED, NEVER
 # BLOCKING, on the CWF::Validate::Workflow::off_set_files model: an adopter's
 # config that still carries a block is not damaged, it is just ignored, and a
 # violation would turn every existing install red on upgrade.
 #
-# Each entry is { file => <path>, key => <key path> } — the value is never kept.
+# Each entry is { file => <path>, key => <key path>, fix => <what to do> } — the
+# value is never kept.
 my @OBSOLETE;
 sub obsolete_keys { return @OBSOLETE }
 
@@ -117,8 +120,11 @@ sub validate_config_hash {
 
     # Retired keys are reported, not violations (see obsolete_keys). Only the
     # key path is recorded, never its value.
-    push @OBSOLETE, { file => $file, key => $_ }
-        for grep { exists $config->{$_} } @RETIRED_KEYS;
+    for (grep { exists $config->{$_->[0]} } @RETIRED_KEYS) {
+        my ($key, $by) = @$_;
+        push @OBSOLETE, { file => $file, key => $key,
+                          fix  => defined $by ? "set '$by' instead" : 'remove the block' };
+    }
 
     push @violations, _validate_versioning_block($config, $file);
     push @violations, _validate_wf_step_config_block($config, $file);

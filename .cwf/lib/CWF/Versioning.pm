@@ -7,7 +7,8 @@ use Exporter 'import';
 use JSON::PP;
 use File::Basename qw(dirname);
 use File::Temp ();
-use CWF::Common qw(capture_git find_git_root);
+use CWF::Common qw(capture_git find_git_root git_failed printable);
+use CWF::ArtefactHelpers ();
 
 our @EXPORT_OK = qw(
     read_config
@@ -20,6 +21,7 @@ our @EXPORT_OK = qw(
     is_subtask_num
     base_path_checked
     main_branch
+    trunk_ref
 );
 
 our $VERSION = '1.0.0';
@@ -84,6 +86,48 @@ sub main_branch {
     return 'main' unless defined $name;
     die "versioning.main_branch is not a string\n" if ref $name;
     return $name;
+}
+
+# trunk_ref($config_path, %git_opts) -> ($ref, $shown): the trunk as
+# refs/heads/<name>, checked to exist as a branch, and its name escaped for
+# messages. Dies with one escaped line; the caller strips its newline and
+# appends its own consequence. Callers that hand the trunk to git use this, never
+# main_branch directly: the name is untrusted, and this is the one place it is
+# validated.
+#
+# The config is {} only when the file does not exist (ENOENT; a dangling link or
+# an unreadable file is present, and refuses). Not read_config, which also
+# demands versioning.major_minor, so a config without it would silently default
+# the trunk. A guessed trunk can name a branch the project does not merge to.
+#
+# Validated with check-ref-format, then looked up literally: `@{-1}` passes
+# check-ref-format (it expands), and a bare name would resolve a tag first.
+#
+# %git_opts: chdir - directory to run show-ref in; git - leading git arguments
+# (e.g. --git-dir/--work-tree).
+sub trunk_ref {
+    my ($path, %o) = @_;
+    my $cfg = {};
+    if (lstat($path) || !$!{ENOENT}) {
+        eval { $cfg = CWF::ArtefactHelpers::read_json_file($path); 1 }
+            or die printable($@ =~ s/\A\[CWF\] ERROR: //r =~ s/\n.*//sr) . "\n";
+        die printable($path) . " is not a JSON object\n" unless ref $cfg eq 'HASH';
+    }
+    my $name = eval { main_branch($cfg) };
+    die "cannot read the trunk name from the project config ("
+        . printable($@ =~ s/\s+\z//r) . ")\n" unless defined $name;
+    my $shown = printable($name);
+    my (undef, $fc, $fd) = capture_git({ stderr => 'discard' }, 'check-ref-format', '--branch', $name);
+    die "cannot check the trunk name (" . git_failed('check-ref-format', $fc, $fd) . ")\n" if $fc < 0;
+    die "versioning.main_branch '$shown' is not a valid branch name\n" if $fc != 0;
+    my $ref = "refs/heads/$name";
+    my (undef, $sc, $sd) = capture_git({ (defined $o{chdir} ? (chdir => $o{chdir}) : ()) },
+                                       @{ $o{git} || [] }, 'show-ref', '--verify', '--quiet', $ref);
+    die "there is no branch '$shown'; the trunk is versioning.main_branch in "
+      . "cwf-project.json (default main)\n" if $sc == 1;
+    die "cannot check the trunk branch '$shown' (" . git_failed('show-ref', $sc, $sd) . ")\n"
+        if $sc != 0;
+    return ($ref, $shown);
 }
 
 # Look up wf_step_config.<step>.<key>, returning $default if absent.
