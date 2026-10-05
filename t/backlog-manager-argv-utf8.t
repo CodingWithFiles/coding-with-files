@@ -29,8 +29,6 @@ my $VALID_BACKLOG_MIN = <<'END';
 # CWF System Backlog
 
 Intro.
-
-
 END
 
 my $VALID_CHANGELOG = <<'END';
@@ -142,7 +140,6 @@ subtest 'TC-F2: normalise preserves existing non-ASCII bytes' => sub {
 # CWF System Backlog
 
 Intro with $ARROW and $SECTION and $EMDASH.
-
 
 ## Task: Existing $ARROW $SECTION $EMDASH
 

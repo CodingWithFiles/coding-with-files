@@ -57,12 +57,20 @@ that already cover the rest rather than restating them.
     If a command has no way to trim routine output without also hiding warnings,
     keep it verbose — and never reach for a pipe or redirect to do what the flag
     would not.
-- **Single-quote free text.** A value a model composes into a command line from
-  prose — a task description, a commit message — goes in single quotes, with each
-  `'` in it written as `'\''`. Inside double quotes the shell still runs `$(…)`,
-  backticks and `$VAR`, and a `"` ends the string, all before the script sees it.
-  The escaping is still the model's to get right, so prefer a flag that reads the
-  value from a file where the script has one.
+- **Free text goes in a file.** A value a model composes from prose (a task
+  description, a commit message, a backlog title or body) never goes on the
+  command line. The Bash tool runs one shell string, so there is no argument
+  array to pass it as: inside double quotes the shell runs `$(…)`, backticks and
+  `$VAR`, and any quoting is the model's to get right on text it did not choose.
+  Instead:
+  1. `mkdir -m 0700 -p <scratch>/task-<N>`, with `<scratch>` from the `CWF PATHS`
+     block;
+  2. Write the text to a fixed name in that directory with the Write tool;
+  3. run the helper's file form: `--description-file=`, `--message-file=`,
+     `--<key>-file=`, or `git commit -F <path> && rm -f <path>`.
+
+  The helpers read such a file only from the CwF scratch directory, and remove it
+  once they succeed, so a stale file is never read as the next value.
 - **NUL-separate git path output.** When a `git` subcommand emits paths for
   downstream parsing, pass `-z` and split on `\0` — filenames may contain
   spaces or newlines. (The full maintainer rationale lives outside the shipped

@@ -22,11 +22,12 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Spec;
-use CWF::Common qw(find_git_root);
-use CWF::ArtefactHelpers qw(validate_read_path_allowlist);
+use Encode qw(encode);
+use CWF::Common qw(find_git_root read_free_text_file free_text_refusal_is_content printable);
 use CWF::Backlog qw(
-    parse_backlog_tree parse_changelog_tree canonical_task_num
+    parse_backlog_tree parse_changelog_tree parse_tree_string canonical_task_num
     write_tree serialize_tree
+    canonical_diff canonical_error entry_diff
     validate_backlog_tree validate_changelog_tree
     backlog_structure_errors
     metadata_get set_metadata_field
@@ -69,20 +70,59 @@ sub assert_structure {
     for my $e (@$errs) {
         die_user("$path: [$e->{rule}] $e->{message}") if $STRUCTURE_RULE{ $e->{rule} };
     }
-    return unless ($tree->{_kind} // '') eq 'backlog';
-    my $bl = backlog_structure_errors($tree, $path);
-    die_user($bl->[0]{message}) if @$bl;
+    if (($tree->{_kind} // '') eq 'backlog') {
+        my $bl = backlog_structure_errors($tree, $path);
+        die_user($bl->[0]{message}) if @$bl;
+    }
+    # A write re-serialises the whole file, so on a non-canonical file it would
+    # silently re-space entries the caller never named.
+    my $c = canonical_refusal($errs, $tree, $path);
+    die_user("$path:$c->{line}: [$c->{rule}] $c->{message}") if $c;
+}
+
+# GLOBAL-003 for a parsed file, or undef. Only on a clean parse: a tree with
+# errors has dropped or reshaped text, and those errors are reported first.
+# "Normalisable" is decided as normalise decides it: the validators, run on the
+# tree after its legacy entries are converted.
+sub canonical_refusal {
+    my ($errs, $tree, $path) = @_;
+    return if @$errs || !canonical_diff($tree);
+    my ($copy) = parse_tree_string(encode('UTF-8', join '', @{$tree->{_source_lines}}),
+                                   $tree->{_kind}, $path);
+    _convert_legacy($copy);
+    my $v = $copy->{_kind} eq 'backlog' ? validate_backlog_tree($copy, $path)
+                                        : validate_changelog_tree($copy, $path);
+    my $normalisable = !grep { ($_->{severity} // 'error') eq 'error' } @$v;
+    return canonical_error($tree, $path, normalisable => $normalisable);
 }
 
 #==============================================================================
 # Argument parsing
 #==============================================================================
 
+# Free-text values that may arrive as `--<key>-file=PATH` (Task 299): the Bash
+# tool has one shell string, so free text written into it is shell-parsed, and
+# only a file reaches the helper verbatim. `single`: the value must be one line.
+# `subs`: the subcommands that take the key, so a file is never read for one
+# that would ignore it.
+my %FREE_TEXT_KEYS = (
+    'title'         => { single => 1, subs => [qw(add)] },
+    'body'          => { single => 0, subs => [qw(add)] },
+    'status'        => { single => 1, subs => [qw(add)] },
+    'identified-in' => { single => 1, subs => [qw(add)] },
+    'note'          => { single => 1, subs => [qw(retire)] },
+    'exact-title'   => { single => 1, subs => [qw(modify delete retire)] },
+);
+
 sub parse_args {
     my @args = @_;
     my %opts;
     for my $arg (@args) {
-        if ($arg =~ /^--([\w-]+)=(.*)$/s) {
+        if ($arg =~ /^--([\w-]+)-file=(.*)$/s) {
+            die_user("unknown option '--$1-file'") unless $FREE_TEXT_KEYS{$1};
+            $opts{_files}{$1} = $2;
+        }
+        elsif ($arg =~ /^--([\w-]+)=(.*)$/s) {
             $opts{$1} = $2;
         }
         elsif ($arg =~ /^--([\w-]+)$/) {
@@ -95,7 +135,30 @@ sub parse_args {
             die_user("unknown argument '$arg'");
         }
     }
+    for my $k (sort keys %{ $opts{_files} // {} }) {
+        die_user("give --$k or --$k-file, not both") if exists $opts{$k};
+    }
     return %opts;
+}
+
+# Read each `--<key>-file` the subcommand takes into $opts->{<key>}. Returns the
+# paths, to be removed once the subcommand has succeeded.
+sub resolve_files {
+    my ($sub, $opts) = @_;
+    my $files = delete $opts->{_files} // {};
+    for my $k (sort keys %$files) {
+        die_user("$sub does not take --$k-file") unless grep { $_ eq $sub } @{ $FREE_TEXT_KEYS{$k}{subs} };
+        my $v = eval { read_free_text_file($files->{$k}, flag => "--$k-file",
+                                           single_line => $FREE_TEXT_KEYS{$k}{single}) };
+        unless (defined $v) {
+            (my $e = $@) =~ s/\n\z//;
+            # What the file holds is an argument error (1); where it is, a path one (2).
+            die_user($e) if free_text_refusal_is_content($e);
+            die_path($e);
+        }
+        $opts->{$k} = $v;
+    }
+    return values %$files;
 }
 
 #==============================================================================
@@ -123,7 +186,8 @@ sub usage_validate {
     return <<'END';
 Usage: backlog-manager validate [--all] [--strict]
 
-  Check BACKLOG.md and CHANGELOG.md against the format contract.
+  Check BACKLOG.md and CHANGELOG.md against the format contract, including
+  canonical form (GLOBAL-003): the bytes a write would produce.
   Default:    print first error and exit 1; warnings always printed.
   --all:      print every error and exit 1 if any.
   --strict:   escalate warnings to errors (also fails the exit code).
@@ -142,20 +206,27 @@ END
 
 sub usage_add {
     return <<'END';
-Usage: backlog-manager add --title=TITLE --task-type=TYPE --priority=PRI
+Usage: backlog-manager add (--title=TITLE | --title-file=PATH)
+                           --task-type=TYPE --priority=PRI
                            (--body=TEXT | --body-file=PATH)
-                           [--status=TEXT] [--identified-in=TEXT]
+                           [--status=TEXT | --status-file=PATH]
+                           [--identified-in=TEXT | --identified-in-file=PATH]
 
-  Append a new active entry to BACKLOG.md.
+  Append a new active entry to BACKLOG.md. The entry is built by parsing the
+  text it will be written as: a body line that would read back as a heading or
+  as metadata is refused, naming the line. Blank-line placement is
+  canonicalised. A body `### Name` line starts a subsection.
   --task-type:    feature|bugfix|hotfix|chore|discovery
   --priority:     Very High|High|Medium|Low|Very Low
-  --body-file:    any readable file path (absolute or relative).
+  --<key>-file:   the value, read verbatim from a UTF-8 file under the CwF
+                  scratch directory and removed on success; one line except
+                  --body-file.
 END
 }
 
 sub usage_modify {
     return <<'END';
-Usage: backlog-manager modify (--id=SLUG | --exact-title=TITLE)
+Usage: backlog-manager modify (--id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
                               [--priority=PRI]
 
   Edit an existing entry. v1 supports --priority only;
@@ -165,7 +236,8 @@ END
 
 sub usage_delete {
     return <<'END';
-Usage: backlog-manager delete (--id=SLUG | --exact-title=TITLE) --confirm
+Usage: backlog-manager delete (--id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
+                              --confirm
 
   Remove an entry outright. Use retire instead unless this is a typo
   cleanup. Refuses on inactive (struck-through) entries.
@@ -177,10 +249,12 @@ sub usage_normalise {
 Usage: backlog-manager normalise [--dry-run]
 
   Convert legacy `**Field**:` paragraph metadata to `### Field: Value` headings
-  and drop `^---$` separators. Idempotent: a re-run on canonical files writes
-  nothing. Use after `cwf-manage update` to migrate BACKLOG.md / CHANGELOG.md
-  inherited from a Task-131-era install.
-  --dry-run:  report what would change; write nothing.
+  and drop `^---$` separators, in entries that have no `### Field:` metadata;
+  other entries change only in layout (blank lines). Idempotent: a re-run on
+  canonical files writes nothing. Use after `cwf-manage update` to migrate
+  BACKLOG.md / CHANGELOG.md inherited from a Task-131-era install, or to repair
+  a GLOBAL-003 (not canonical) report from validate.
+  --dry-run:  report what would change, entry by entry; write nothing.
 
   Per-entry gates run before any write: cardinality (entry count preserved),
   identity (titles preserved), required-metadata-keys present, and per-entry
@@ -190,8 +264,8 @@ END
 
 sub usage_retire {
     return <<'END';
-Usage: backlog-manager retire (--id=SLUG | --exact-title=TITLE)
-                              --task=N [--note=TEXT]
+Usage: backlog-manager retire (--id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
+                              --task=N [--note=TEXT | --note-file=PATH]
 
   Move an entry from BACKLOG to CHANGELOG. Deletes the BACKLOG entry and
   appends a `#### <title>` block (with the original body) under the
@@ -219,7 +293,9 @@ sub cmd_validate {
     my $bl_errs = validate_backlog_tree($bl_tree, $bl);
     my $cl_errs = validate_changelog_tree($cl_tree, $cl);
 
-    my @all = (@$bl_global, @$cl_global, @$bl_errs, @$cl_errs);
+    my @all = (@$bl_global, @$cl_global, @$bl_errs, @$cl_errs,
+               canonical_refusal($bl_global, $bl_tree, $bl),
+               canonical_refusal($cl_global, $cl_tree, $cl));
     return 0 unless @all;
 
     # Partition into errors and warnings; --strict promotes warnings.
@@ -310,8 +386,7 @@ sub cmd_add {
     for my $req (qw(title task-type priority)) {
         die_user("missing required --$req") unless defined $opts{$req};
     }
-    die_user("must provide --body or --body-file")
-        unless defined $opts{body} || defined $opts{'body-file'};
+    die_user("must provide --body or --body-file") unless defined $opts{body};
 
     my $title = $opts{title};
 
@@ -322,45 +397,12 @@ sub cmd_add {
     die_user("invalid --priority '$priority' (must be Very High|High|Medium|Low|Very Low)")
         unless $priority =~ $VALID_PRIORITIES;
 
-    my $body = '';
-    if (defined $opts{'body-file'}) {
-        my $path = $opts{'body-file'};
-        eval { validate_read_path_allowlist($path); };
-        die_path($@) if $@;
-        open(my $fh, '<:encoding(UTF-8)', $path) or die_path("cannot read $path: $!");
-        local $/;
-        $body = <$fh>;
-        close $fh;
-    } else {
-        $body = $opts{body};
-    }
-
-    my @metadata = (
-        { key => 'Task-Type', value => $type,     lineno => undef },
-        { key => 'Priority',  value => $priority, lineno => undef },
-    );
-    push @metadata, { key => 'Status', value => $opts{status}, lineno => undef }
-        if defined $opts{status};
-    push @metadata, { key => 'Identified in', value => $opts{'identified-in'}, lineno => undef }
+    my @metadata = (['Task-Type', $type, 'task-type'], ['Priority', $priority, 'priority']);
+    push @metadata, ['Status', $opts{status}, 'status'] if defined $opts{status};
+    push @metadata, ['Identified in', $opts{'identified-in'}, 'identified-in']
         if defined $opts{'identified-in'};
 
-    # `split /^/` keeps each line's terminator, so the `map { "$_\n" }` goes.
-    # Deleting it is NOT a no-op: it also APPENDED a terminator the final line
-    # may not have had, so restore that property explicitly rather than
-    # inheriting it from the split's old shape.
-    my @body_lines = split /^/, $body;
-    $body_lines[-1] .= "\n" if @body_lines && $body_lines[-1] !~ /\n\z/;
-    trim_blank_lines(\@body_lines);
-
-    my $new_entry = {
-        type             => 'Task',
-        task_num         => undef,
-        title            => $title,
-        header_lineno    => undef,
-        metadata         => \@metadata,
-        subsections      => [],
-        body_raw         => \@body_lines,
-    };
+    my $new_entry = entry_from_text($title, \@metadata, $opts{body});
 
     my ($bl_path, undef) = repo_paths();
     my ($tree, $errs) = parse_backlog_tree($bl_path);
@@ -368,6 +410,51 @@ sub cmd_add {
     add_entry($tree, $new_entry);
     write_tree($bl_path, $tree);
     return 0;
+}
+
+# The new entry, built by the parser from the text it will be written as (Task
+# 299, D7), so what is stored is what the next read sees. Anything the parse
+# does not read back as given — a body line that is a heading, a metadata value
+# with outer space — is refused, naming the option or the body line, rather
+# than stored in a shape the caller did not ask for. Blank-line placement is
+# canonicalised, as on every write.
+sub entry_from_text {
+    my ($title, $metadata, $body) = @_;
+    my $text = "## Task: $title\n\n"
+             . join('', map { "### $_->[0]: $_->[1]\n" } @$metadata)
+             . "\n$body\n";
+    my ($t, $errs) = parse_tree_string(encode('UTF-8', $text), 'backlog', '<add>');
+    my $body_from = 4 + @$metadata;    # heading, blank, metadata, blank
+    my $where = sub {
+        my ($line) = @_;
+        return '--title' if $line == 1;
+        return "--$metadata->[$line - 3][2]" if $line >= 3 && $line < 3 + @$metadata;
+        return 'body line ' . ($line - $body_from + 1);
+    };
+    if (@$errs) {
+        my $e = $errs->[0];
+        my $at = $e->{rule} eq 'GLOBAL-001' ? '--body' : $where->($e->{line});
+        die_user("$at: [$e->{rule}] $e->{message}");
+    }
+    my @entries = @{ $t->{entries} };
+    die_user($where->($entries[1]{header_lineno}) . ' would start a new entry')
+        if @entries > 1;
+    my $e = $entries[0];
+    die_user("--title would be stored as '" . printable($e->{title}) . "'; remove outer space")
+        unless $e->{title} eq $title;
+    my @got = @{ $e->{metadata} };
+    for my $i (0 .. $#got) {
+        my $m = $got[$i];
+        die_user($where->($m->{lineno}) . ' would be read as metadata; start the body with text')
+            if $i > $#$metadata;
+        die_user("--$metadata->[$i][2] would be stored as '" . printable($m->{value})
+               . "'; remove outer space") unless $m->{value} eq $metadata->[$i][1];
+    }
+    die_user("--$metadata->[@got][2] would not be read back as metadata; give it on one line")
+        if @got < @$metadata;
+    delete $e->{header_lineno};
+    delete $_->{lineno} for @{ $e->{metadata} }, @{ $e->{subsections} };
+    return $e;
 }
 
 #==============================================================================
@@ -603,6 +690,19 @@ sub _canonicalise_intro {
     return \@out;
 }
 
+# Convert the legacy entries (those with no `### Key:` metadata) and, when there
+# are any, the intro. A heading-tree entry is never touched: its `**Repro**: x`
+# or `---` body line is content, not legacy metadata.
+sub _convert_legacy {
+    my ($tree) = @_;
+    my @legacy = grep { !@{$_->{metadata}} } @{$tree->{entries}};
+    return unless @legacy;
+    my $changed = 0;
+    _canonicalise_entry_inplace($_, \$changed) for @legacy;
+    $tree->{intro} = _canonicalise_intro($tree->{intro}, \$changed);
+    return;
+}
+
 # Total entry byte count under canonical serialisation. Used for AC5d.
 sub _entry_byte_count {
     my ($entry) = @_;
@@ -635,11 +735,12 @@ sub _normalise_one {
                       0 .. $#{$tree->{entries}};
     my $pre_count   = scalar @{$tree->{entries}};
 
-    my $changed = 0;
-    _canonicalise_entry_inplace($_, \$changed) for @{$tree->{entries}};
-    $tree->{intro} = _canonicalise_intro($tree->{intro}, \$changed);
+    _convert_legacy($tree);
 
-    if (!$changed) {
+    # The source lines stay on the tree, so this is "would the write change the
+    # file", legacy conversion and layout alike.
+    my $diff = canonical_diff($tree);
+    if (!$diff) {
         info("$path: already canonical (no change)");
         return 0;
     }
@@ -682,11 +783,23 @@ sub _normalise_one {
         join('; ', map { "$_->{rule}: $_->{message}" } @hard[0..($#hard < 4 ? $#hard : 4)]))
         if @hard;
 
-    my $post_bytes = length(serialize_tree($tree));
+    my @changed = grep { $_->[1] } map { [$_, entry_diff($tree, $_)] } 0 .. $#{$tree->{entries}};
+    # The intro precedes every entry on both sides, so it differs exactly when
+    # the first difference lies before the first entry.
+    my $first = @{$tree->{entries}} ? $tree->{entries}[0]{header_lineno} : $diff->{line} + 1;
+    my $intro = $diff->{line} < $first ? ', and the intro' : '';
+    my $post_bytes = length(encode('UTF-8', serialize_tree($tree)));
     my $verb = $dry ? 'would normalise' : 'normalised';
-    info(sprintf("%s: %s %d entries (%d -> %d bytes)",
-        $path, $verb, $pre_count, -s $path, $post_bytes));
-    return 0 if $dry;
+    info(sprintf("%s: %s %d of %d entries%s (%d -> %d bytes)",
+        $path, $verb, scalar @changed, $pre_count, $intro, -s $path, $post_bytes));
+    if ($dry) {
+        for (@changed) {
+            my ($i, $d) = @$_;
+            info(sprintf("  '%s' line %d: expected %s, found %s",
+                printable($tree->{entries}[$i]{title}), $d->{line}, $d->{want}, $d->{got}));
+        }
+        return 0;
+    }
     write_tree($path, $tree);
     return 0;
 }
@@ -720,8 +833,10 @@ my %DISPATCH = (
 
 sub classify_exit_code {
     my ($msg) = @_;
-    return 2 if $msg =~ /\bpath:\s*/;
-    return 3 if $msg =~ /\binternal:\s*/;
+    # Anchored to the prefix die_path writes: a message may quote BACKLOG text or
+    # a caller's value, and a `path:` inside that must not change the exit code.
+    return 2 if $msg =~ /\A\[CWF\] ERROR: backlog-manager: path: /;
+    return 3 if $msg =~ /\A\[CWF\] ERROR: backlog-manager: internal: /;
     return 1;
 }
 
@@ -745,13 +860,25 @@ sub main {
             exit 1;
         };
 
+    my @consumed;
     my $rc = eval {
         my %opts = parse_args(@args);
+        # After --help, which reads nothing: a help request must not fail on a
+        # file it would never use.
+        @consumed = resolve_files($sub, \%opts) unless $opts{help} || $opts{h};
+        delete $opts{_files};
         return $handler->(%opts);
     };
     if ($@) {
         warn $@;
         exit classify_exit_code($@);
+    }
+    # One-shot: a file left behind would be read again by the next call.
+    if (($rc // 0) == 0) {
+        for my $p (@consumed) {
+            warn "[CWF] WARNING: backlog-manager: could not remove " . printable($p) . ": $!\n"
+                unless unlink $p;
+        }
     }
     exit ($rc // 0);
 }

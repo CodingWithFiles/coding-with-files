@@ -27,7 +27,35 @@ our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_con
                     whitespace_class_bases mode_guard permissions_enforced
                     sealed_disposition add_phase_set_record commit_all
                     provision_manifest_paths repo_with validate_repo install_cwf
-                    isolate_git write_file read_file file_mode run_cmd repo_root reseal);
+                    isolate_git write_file read_file file_mode run_cmd repo_root reseal
+                    scratch_leaf $FREE_TEXT_PROBE);
+
+# Free text that the shell would act on if it ever reached one: quotes, a
+# command substitution, backticks, a variable, a heredoc word, a leading dash
+# and non-ASCII (Task 299). Multi-line; single-line surfaces use its first line.
+our $FREE_TEXT_PROBE = "it's `echo A` \$(echo B) \$HOME won't\n"
+                     . "say \"hi\" \\ back\\slash\n"
+                     . "EOF\n"
+                     . "-leading dash \x{2014} em dash\n";
+
+# scratch_leaf($repo [, $num]) - create the CwF scratch leaf for a test repo, as
+# the templates prescribe (`mkdir -m 0700 -p <scratch>/task-<num>`), and remove
+# its scratch parent at exit. Returns the leaf's path.
+my @SCRATCH_PARENTS;
+END { File::Path::remove_tree($_) for @SCRATCH_PARENTS }
+sub scratch_leaf {
+    my ($repo, $num) = @_;
+    require Cwd;
+    # The parent is removed at exit, so a throwaway repo only: the checkout's own
+    # parent holds the live review markers, ledger and capture records.
+    die "scratch_leaf: refusing the CwF checkout itself\n"
+        if Cwd::abs_path($repo) eq Cwd::abs_path(repo_root());
+    my ($parent) = CWF::Common::scratch_parent(Cwd::abs_path($repo));
+    push @SCRATCH_PARENTS, $parent;
+    my $leaf = "$parent/task-" . ($num // 1);
+    make_path($leaf, { mode => 0700 });
+    return $leaf;
+}
 
 # The CwF checkout the tests run from.
 sub repo_root {

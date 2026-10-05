@@ -81,16 +81,25 @@ parent as Finished while a child is open, and a failed stamp must never be paper
 by a green commit (the Step-6 sweep runs *before* this and cannot backstop it; the
 `stop-stale-status-detector` hook is the remaining backstop).
 
+First Write the message to `<scratch>/task-{N}/commit-msg.txt` (`<scratch>` from the
+`CWF PATHS` block; free text never goes on the command line, see "Free text goes in a
+file" in `.cwf/docs/conventions/shell-hygiene.md`):
+
+```
+Task {N}: Complete retrospective — {one-line summary}
+
+<Why — what this task accomplished>
+
+Co-developed-by: <AI-Model-Name> <model-id>
+```
+
 ```bash
 .cwf/scripts/command-helpers/workflow-manager gate --task-num={N} --phase=j \
   && .cwf/scripts/command-helpers/cwf-set-status \
        implementation-guide/{task-dir}/j-retrospective.md Finished \
   && git add implementation-guide/{task-dir}/ \
-  && git commit -m "Task {N}: Complete retrospective — {one-line summary}
-
-<Why — what this task accomplished>
-
-Co-developed-by: <AI-Model-Name> <model-id>"
+  && git commit -F <scratch>/task-{N}/commit-msg.txt \
+  && rm -f <scratch>/task-{N}/commit-msg.txt
 ```
 
 The trailer names you; see [Attribution](checkpoint-commit.md#attribution) for where the
@@ -117,24 +126,37 @@ Then validate:
   - Problems addressed, key changes
   - BACKLOG items completed (if any)
 - Follow existing entry style
+- No `backlog-manager` subcommand writes this entry, so it is the one hand Edit here.
+  Then run `backlog-manager validate`. On a `GLOBAL-003` (not canonical) report, run
+  `backlog-manager normalise`, because the retire in 8.2 refuses a non-canonical file.
 
-### 8.2 Remove Completed BACKLOG Items
+BACKLOG.md is changed only through `backlog-manager` (the `/cwf-backlog-manager`
+skill), never with Edit. A hand edit can leave it out of canonical form, which
+`backlog-manager validate` reports and every later write refuses.
+Free text goes in a file under `<scratch>/task-{N}/`, Written with the Write tool.
 
-- Use Grep to find all task headers: `^## Task:`
-- Use Read with offset/limit to confirm completion
-- Use Edit to remove completed items
-- Note in CHANGELOG which items were addressed
+### 8.2 Retire Completed BACKLOG Items
+
+- Use Grep to find the task headers: `^## Task:`, and Read to confirm completion
+- Retire each one, by id where you can:
+  `backlog-manager retire --id=<slug> --task={N}`, adding
+  `--note-file=<scratch>/task-{N}/note.txt` when the implementation diverged
+- Use `--exact-title-file=<scratch>/task-{N}/title.txt` only when no id is unique
 
 ### 8.3 Add New BACKLOG Items
 
 - Read j-retrospective.md Recommendations/Future Work sections
-- Add items with standard format:
-  - `## Task: {descriptive-name}`
-  - `**Task-Type**: bugfix|chore|feature|hotfix|discovery`
-  - `**Priority**: High|Medium|Low`
-  - `**Status**: Follow-up from Task X`
-  - Description, scope, rationale
-  - `**Identified in**: Task X retrospective (j-retrospective.md)`
+- For each item, Write `title.txt`, `body.txt` (description, scope, rationale) and
+  `identified-in.txt`; each successful `add` removes all three, so they are written
+  afresh every time. Then run:
+  ```bash
+  .cwf/scripts/command-helpers/backlog-manager add \
+    --title-file=<scratch>/task-{N}/title.txt --body-file=<scratch>/task-{N}/body.txt \
+    --task-type=bugfix --priority=Medium --identified-in-file=<scratch>/task-{N}/identified-in.txt
+  ```
+  `--task-type` is one of bugfix|chore|feature|hotfix|discovery and `--priority` one
+  of Very High|High|Medium|Low|Very Low. `identified-in.txt` holds e.g.
+  `Task {N} retrospective (j-retrospective.md)`.
 
 ### 8.4 Stage Changes
 
@@ -163,12 +185,13 @@ subtask branch was cut from — stranding it on the pre-squash history.
 ```bash
 .cwf/scripts/command-helpers/checkpoints-branch-manager show-history  # Find base commit
 git reset --soft {base-commit-hash}      # Soft reset to base
-git commit -m "Task {N}: {brief title}     # New squashed commit
-
-{Why this change was needed}
-
-Co-developed-by: <AI-Model-Name> <model-id>"
+# New squashed commit; commit-msg.txt Written first:
+#   Task {N}: {brief title} / blank / {Why this change was needed} / blank / trailer
+git commit -F <scratch>/task-{N}/commit-msg.txt && rm -f <scratch>/task-{N}/commit-msg.txt
 ```
+
+The trailer is `Co-developed-by: <AI-Model-Name> <model-id>`, as the sole final
+paragraph.
 
 ### 10.3 Verify
 

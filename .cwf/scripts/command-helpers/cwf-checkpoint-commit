@@ -14,7 +14,7 @@ use CWF::TaskState qw(status_set status_get status_is_terminal
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles qw(phase_stem_of);
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
-use CWF::Common qw(find_git_root resolve_head_sha);
+use CWF::Common qw(find_git_root resolve_head_sha read_free_text_file printable);
 use CWF::TaskStack qw(end_guard);
 
 my $PROG = 'cwf-checkpoint-commit';
@@ -29,9 +29,11 @@ utf8::decode($_) for grep { !utf8::is_utf8($_) } @ARGV;
 # stays positional, while a misspelt `--` option is still refused by name.
 # permute explicitly: POSIXLY_CORRECT would otherwise switch it off.
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev', 'permute', 'prefix_pattern=--');
-my $attr;
-unless (Getopt::Long::GetOptions('co-developed-by=s' => \$attr) && @ARGV == 3) {
-    warn "Usage: $PROG <task-id> <phase-letter> <why-message> $ATTR_FORM\n";
+my ($attr, $msg_file);
+unless (Getopt::Long::GetOptions('co-developed-by=s' => \$attr, 'message-file=s' => \$msg_file)
+        && @ARGV == (defined $msg_file ? 2 : 3)) {
+    warn "Usage: $PROG <task-id> <phase-letter> --message-file=<path> $ATTR_FORM\n"
+       . "       $PROG <task-id> <phase-letter> <why-message> $ATTR_FORM\n";
     exit 1;
 }
 
@@ -48,6 +50,14 @@ unless (defined $attr && length $attr <= 100
 }
 
 my ($task_id, $letter, $why) = @ARGV;
+
+# Read before every gate and side effect, like the attribution above: a bad file
+# found after status_set would leave the phase Finished and staged but not
+# committed.
+if (defined $msg_file) {
+    eval { $why = read_free_text_file($msg_file, flag => '--message-file'); 1 }
+        or do { warn "$PROG: $@"; exit 1 };
+}
 
 # \A and \z, not ^ and $: `$` also matches before a trailing newline, so /^[a-j]$/
 # would accept "f\n" from @ARGV, and phase_is_gated would then report it ungated —
@@ -166,6 +176,12 @@ my $msg = "Task $task->{num}: Complete $phase_name phase\n\n" . wrap_why($why)
 # decoded (-CA) argument is not reliably UTF-8.
 system('git', 'commit', '-m', Encode::encode('UTF-8', $msg)) == 0
     or do { warn "$PROG: git commit failed\n"; exit 1 };
+
+# One-shot, and not tied to validate below, which is non-fatal: a file left
+# behind would be committed as the next phase's message.
+if (defined $msg_file && !unlink $msg_file) {
+    warn "[CWF] WARNING: $PROG: could not remove " . printable($msg_file) . ": $!\n";
+}
 
 record_review_anchor($task, $letter, $stem, $wf_file);
 

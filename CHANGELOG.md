@@ -2,6 +2,284 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 299: free-text quoting and backlog-manager round-trip
+
+### Status: Finished (2026-10-05)
+### Impact: Free text no longer passes through a shell string. `task-workflow create --description-file`, `cwf-checkpoint-commit --message-file`, `backlog-manager --<key>-file` (title, body, status, identified-in, note, exact-title) and `git commit -F` take it from a one-shot file, which the shared `CWF::Common::read_free_text_file` reads only from directly inside the task's `task-<num>` scratch leaf (owner and no group/other write on every level, no symlinks, regular file, 64 KiB, strict UTF-8, line rules) and removes after success. The shipped skills and docs now say "free text goes in a file" and no longer credit list-form arguments the Bash tool does not have. `backlog-manager` `validate`, `add` and `normalise` now share the round-trip test's canonical form: a non-canonical `BACKLOG.md`/`CHANGELOG.md` is a GLOBAL-003 error naming the first differing line and whether `normalise` repairs it; every mutator refuses such a file; `add` refuses an entry that would not read back as given, naming the field or body line; `normalise` converts legacy entries only and reports exact per-entry counts and encoded byte sizes. `validate_read_path_allowlist` is removed. The live files were already canonical and are unchanged. Active hours: 1.1 measured against 6.1 estimated. The fixes applied after the testing-exec review round have not been reviewed.
+
+### Retired Backlog Items
+#### backlog-manager add accepts a body that breaks the live round-trip test
+
+`backlog-manager add --body-file` writes the supplied body through verbatim. If that body
+uses a `### Subsection` heading followed by a blank line — the ordinary way anyone writes
+Markdown — the resulting BACKLOG.md is **not** what `CWF::Backlog::serialize_tree` would
+emit, because `_serialize_entry` writes a subsection as `### Name\n` with the body's leading
+blanks trimmed. `t/backlog-roundtrip-live.t` then fails on the live file.
+
+The failure surfaces at the next full `prove -r t/`, not at `add` time, and it names
+`byte-identical round-trip` rather than the entry that caused it. The entry was accepted;
+the gate that rejects it runs somewhere else, later, and points elsewhere.
+
+##### The two candidate fixes
+1. **Canonicalise on `add`** — run the body through the same trim the serializer applies, so
+   what lands is what a round-trip produces. Consistent with `trim_blank_lines` already being
+   public "so the helper script can use it from `cmd_add`" (`Backlog.pm:203-206`) — the hook
+   exists and is applied to entry-level body only, not to subsection bodies.
+2. **Reject on `add`** — refuse a body whose round-trip is not byte-identical, and say which
+   line. Stricter, but it puts the diagnosis at the point of the mistake.
+
+(1) is the smaller change and does not make a correct-looking body an error. Weigh whether
+silently rewriting a supplied body is acceptable — a `--body-file` caller may reasonably
+expect verbatim.
+
+##### A second, separate disagreement found alongside it
+With the live file round-tripping byte-identically, `backlog-manager normalise --dry-run`
+still reports `would normalise 198 entries (393381 -> 391876 bytes)`. Two code paths in the
+same module disagree about what canonical means, by ~1.5 KB. Whichever is right, one of them
+is wrong, and `normalise` is documented as "idempotent: a re-run on canonical files writes
+nothing" — which is not what it reports here. Establish which path is authoritative before
+fixing either; do not run `normalise` to make the message go away.
+
+**Identified in**: Task 252 — `h-rollout` pre-deployment `prove -r t/`, on an entry added by
+this task.
+
+#### Documented helper invocations interpolate free text into double quotes, and the stated mitigation names a mechanism the Bash tool does not have
+
+Three documented helper invocations interpolate free text into a **double-quoted**
+shell argument, and one of the three states a rule that names a protection mechanism
+that does not exist at the boundary where the command actually runs.
+
+**The boundary.** CWF helpers are invoked by an agent through the Bash tool. The only
+channel there is **one shell string** — there is no argv-array form. So every
+documented template is, at the point of execution, a shell command, and every `{...}`
+placeholder is text spliced into it. Inside double quotes, `` ` `` and `$(...)` are
+command substitution and `$foo` is a variable expansion. Single quotes are the only
+thing that makes the text literal.
+
+**The sites — six free-text slots across five locations:**
+
+- `.claude/skills/cwf-new-task/SKILL.md:108` — `--description="{description}"`. The
+  description is **user free text**, arriving at task creation. This is the one an
+  outside string reaches.
+- `.cwf/docs/skills/checkpoint-commit.md:13` — `"{why-message}"`, on **every phase
+  commit** of every task.
+- `.cwf/docs/skills/checkpoint-commit.md:41` — the *manual-procedure* form,
+  `git commit -m "Task {N}: Complete {phase} phase` with
+  `<Brief explanation of why…>` inside the same double-quoted string. A **second
+  site in a file this entry already cites at `:13`**, so even a fixer who opens the
+  right file can miss it.
+- `.cwf/docs/skills/retrospective-extras.md:52` —
+  `git commit -m "Task {N}: Complete retrospective — {one-line summary}` plus
+  `<Why — what this task accomplished>`. Two free-text slots in one string.
+- `.cwf/docs/skills/retrospective-extras.md:126` —
+  `git commit -m "Task {N}: {brief title}` plus `{Why this change was needed}`.
+- `.claude/skills/cwf-backlog-manager/SKILL.md` — see below.
+
+**The commit templates are the higher-exposure half**, not the afterthought.
+`{one-line summary}` and `{brief title}` derive from task titles, and CwF task
+titles routinely carry backticks — the entries added by the very task that filed
+this one do (`` `slurp` ``, `` `subtest` ``). The "backticks are not exotic in this
+repository's titles" argument below applies with more force here than to
+`--description`.
+
+**The `backlog-manager` case is the subtle one, and it is why this is filed as a
+bugfix rather than a docs tidy.** That file contains *both* the right reason and the
+wrong one:
+
+- Its worked example (`:42`) is single-quoted and **safe**, and `:47` states the
+  load-bearing reason **correctly**: "the title is a single Bash word
+  (single-quoted), not a shell expression".
+- But the **binding rule** (`:20`) and the **success criterion** (`:88`) attribute
+  that safety to *"list-form arguments (separate Bash array elements)"* — a mechanism
+  the Bash tool does not have.
+
+An agent that follows the stated rule faithfully — keeping the arguments "separate"
+while dropping the quotes — gets command substitution and a silently mis-recorded
+entry. **The defect is that the checkable criterion is the wrong property.** The
+criterion an agent can actually verify ("are the arguments separate?") is not the one
+that provides the safety ("are they single-quoted?"), so a conforming agent can still
+be wrong, and the success criterion will confirm it was right.
+
+**Why the corruption is silent.** The failure produces a well-formed entry with a
+mangled title. `backlog-manager validate` passes — the file is structurally valid. Any
+count-based reconciliation passes — the entry exists. Nothing surfaces it except
+re-reading the title byte-for-byte against what was intended, which nothing currently
+does. Backticks are not exotic in this repository's titles: several existing entries
+carry them, because CWF entries name Perl subs and file paths.
+
+**The fix. Single-quoting is the floor, not the remedy — and saying otherwise would
+reproduce this entry's own diagnosis one level down.** Single-quoting is safe only
+while the value contains no `'`, and free-text prose (`{why-message}`,
+`{one-line summary}`, `{description}`, `<Brief explanation of why…>`) is exactly where
+apostrophes live. Tested, not asserted:
+
+- **One apostrophe** → unterminated quote, a loud syntax error. Recoverable.
+- **Two apostrophes** → the quoting rebalances and the span between them becomes
+  *unquoted*. Probe: an intended literal `it doesn't $(echo SUBSTITUTED) won't parse`
+  emitted under naive single-quoting printed `it doesnt` then `SUBSTITUTED` — the
+  substitution ran and both apostrophes were silently eaten.
+
+So "is it single-quoted?" is *also* a checkable property that is not the property
+providing the safety. The sufficient route is **not to put free text on the command
+line at all**, and the mechanism already exists in-tree: `backlog-manager add` takes
+`--body-file=PATH` (`.claude/skills/cwf-backlog-manager/SKILL.md:36`), and
+`git commit -F <file>` is the equivalent for the three commit templates. Where a value
+must stay inline, the rule is single-quoted **and** checked for `'` — rejected or
+requoted, not merely wrapped.
+
+Alongside that, correct the wrong-mechanism rule: `:20` and `:88` should state the
+property that is load-bearing, matching `:47`, which already has it right.
+
+**Consider `--title-file`, and record the decision either way.** `backlog-manager`
+already has `--body-file` (`backlog-manager:137`, `:301`, `:313`) and no `--title-file`.
+So the large, metacharacter-rich field was taken off the shell long ago, and the
+**title** — the field this entry identifies as the one that gets silently mangled — is
+the only one still forced through a single shell string. A restated rule in five
+markdown templates is the intervention least likely to survive: guidance that is
+documented rather than mechanised tends to persist as a smell rather than get removed.
+An argument that cannot be mangled is a stronger fix than a rule saying not to mangle
+it. Not prescribed here — the three `git commit` sites need `-F` regardless, so the
+rule is needed either way — but it should be weighed rather than skipped.
+
+**Scope.** One entry across all six slots plus the wrong-mechanism rule: one defect
+class, one fix. Not scoped to `backlog-manager` alone — the double-quoted templates are
+the ones that can actually execute something.
+
+**The invariant that currently limits the blast radius, stated so it can be checked
+later.** All six slots take a task *title* or a commit *message* — short fields the agent
+composes. **Nothing in CwF interpolates `BACKLOG.md` or wf-file *body* text into a shell
+string**: every git invocation in the tree is list-form, and `backlog-manager` spawns no
+subprocess. That is why the impact here is a mangled record rather than arbitrary
+execution over a large corpus of free text. The rule that must travel with this entry:
+**body text from these files is argv data, never command text.** The shape to watch for
+is any future helper or skill that extracts free text from `BACKLOG.md` or a wf file and
+interpolates the result into a Bash command — a summariser building
+`git commit -m "<extracted line>"` is one step from the `git commit -m` templates named
+above, and would turn a bounded defect into an unbounded one.
+
+**Sequence this after `Verify harness auto-approval of redirection/substitution under
+Bash prefix allow rules`** (Task 227). That entry records as *undocumented and
+unverified* whether `$(...)` and backticks auto-approve or prompt under a prefix allow
+rule — i.e. whether this corruption is silent or interrupted. The claim "the corruption
+is silent" below is the assumption that discovery settles. Claude Code also ships
+command-injection detection that can force approval for suspicious Bash even when
+previously allowlisted; whether it fires on a backticked entry title is **unverified
+here and not asserted either way**, and it is part of what that discovery should
+establish. The priority below assumes silence; if the platform control fires, High is
+too high.
+`.cwf/docs/conventions/shell-hygiene.md:38-42` already carries the opposite-direction
+observation (a substitution can trigger a *blocking* permission check even when the
+outer command is harmless), and is the natural home for the restated rule — one bullet
+there plus the template edits is the whole fix.
+
+**Priority High**, not Very High: it is latent in templates agents follow literally,
+the corruption is silent, and `--description` reaches it from user-supplied text — but
+it is same-uid and self-inflicted, not a privilege boundary.
+
+**How it was found.** Not from clustering. Task 259's own plan review raised it: the
+security and robustness lenses converged on it independently, from opposite directions
+— the `add` titles and the `delete` target. The plan fixed its own invocations with a
+task-local quoting rule; this entry is that finding turned on the repository, where the
+templates that will be followed by every future task live.
+
+#### backlog-manager validate passes on a BACKLOG.md that fails the round-trip test
+
+##### Problem
+`backlog-manager add` copies `--body-file` content verbatim, and
+`backlog-manager validate` then reports OK on a `BACKLOG.md` that
+`t/backlog-roundtrip-live.t` fails.
+
+Observed in Task 265 `h-rollout`. A body whose `###` prose subsections were
+followed by a blank line was appended, `validate` returned clean, and the suite
+went red on `TC-ROUNDTRIP-LIVE-BACKLOG: parse → serialize byte-identical` — four
+lines, one per subsection heading. The canonical serialisation puts no blank line
+between a `###` heading and its first body line; nothing on the `add` path
+normalises to that, and nothing on the `validate` path notices the difference.
+
+##### Why it matters
+`validate` is the check a person runs before committing; the round-trip test is
+the check CI runs after. They disagree, and the one that is cheap to run is the
+one that is wrong. The failure surfaces later, in an unrelated `prove -r t/`,
+attributed to whatever else that commit touched.
+
+It is also the exact shape the round-trip property exists to catch: a file that
+parses without error, serialises to something different, and so cannot be
+mechanically edited without silently reflowing a neighbour's entry.
+
+##### Decision needed
+Two independent fixes, and both look right:
+
+1. **`add` should normalise the body it is given** — strip the blank line after a
+   subsection heading, since it already knows the heading tree it is appending to.
+2. **`validate` should assert the round-trip property** — parse, serialise,
+   compare. It is the same three calls the live test makes, and it would have
+   caught this at the point of the edit rather than 80 seconds into a suite run.
+
+(2) is the one that generalises: it closes every future divergence between the
+two checks, not just this one.
+
+##### Provenance
+Task 265 `h-rollout`, adding the `context-manager inheritance` entry above.
+Reproduced by reverting the four blank-line deletions in that entry.
+
+#### Pass free-text descriptions by file, not on the command line
+
+`/cwf-new-task` and `/cwf-new-subtask` pass the free-text description on a command line
+as `--description='…'`. The model must rewrite each `'` as `'\''` (Task 282,
+`shell-hygiene.md` § "Single-quote free text"). That escaping is deterministic work left
+to a model. A description containing `'` that is not rewritten either breaks the command
+or, if crafted (for example pasted from an issue title), ends the quoted string and runs
+the remainder as shell.
+
+Add `--description-file=<path>` to `template-copier-v2.1` and `task-workflow create`.
+The skill Writes the description to the task's scratch directory and passes the path,
+so no free text reaches the command line. Apply the same control-character refusal the
+copier now makes for `--description`. The same route would suit the
+`cwf-checkpoint-commit` why-message.
+
+Raised by Task 282's round-3 security and robustness reviews.
+
+#### t/backlog-roundtrip-live.t CHANGELOG round-trip fails
+
+`t/backlog-roundtrip-live.t` TC-ROUNDTRIP-LIVE-CHANGELOG fails on the current tree.
+
+Attribution evidence gathered during Task 239 (not re-verified since): `CHANGELOG.md` is
+byte-identical to HEAD (`git diff HEAD` empty), and neither the test file nor `CWF::Backlog`
+is modified by that task. So this is very probably **not** Task 239's defect.
+
+It is recorded here because "not ours" is not "green", and until this entry existed the single
+record that a suite was red lived only in `239-.../f-implementation-exec.md` — a task file
+marked Finished, after which nothing tracked it. Task 239's Deferral Check had ticked "all
+success criteria met" while `e-testing-plan.md` required "`prove -r t/` green overall".
+
+Scope: reproduce, attribute properly (a live CHANGELOG round-trip touching the real file is
+the obvious suspect for environment sensitivity), and either fix or record why it is expected
+to fail outside a specific setup. Do not close by relaxing the test.
+
+Identified in Task 239 f-implementation-exec changeset review (robustness, round 4).
+
+**Attribution update — Task 247 (2026-08-21).** Measured, not inferred: the CHANGELOG at
+`dc16f55` (the pre-247 baseline) round-trips **byte-identical**. So the Task 239 failure
+does **not** reproduce on the current tree from the file alone, and the environment-
+sensitivity hypothesis is not supported by this evidence.
+
+What Task 247 *did* reproduce is a different, deterministic cause, hit by writing a normal
+CHANGELOG entry: **`serialize_tree` normalises away a blank line between a `### Heading`
+and its first body line.** The house style in `CHANGELOG.md` puts body text on the line
+immediately after the heading, and every existing subsection happens to follow it, so the
+constraint has never bitten. A new `### Closing out` section written with a blank line
+after the heading — valid Markdown, and the prevailing style in `BACKLOG.md` — made the
+live round-trip fail immediately.
+
+That reframes the item. The interesting question is no longer "why is it red here"; it is
+**an undocumented, unenforced formatting constraint on a file humans edit by hand**, where
+the only feedback is a test failure in an unrelated-looking file. Worth weighing: make the
+serializer preserve the blank line (round-trip fidelity is the property the test asserts,
+so normalising *anything* is arguably the bug), or state the constraint where an author
+will meet it. Do not close by relaxing the test.
+
+<!-- Note: Resolved by enforcing the constraint where an author meets it, not by changing the serializer: backlog-manager validate reports a non-canonical file as GLOBAL-003 at the first differing line and says whether normalise repairs it; the retrospective's hand CHANGELOG edit is followed by validate. -->
+
 ## Task 298: plan-mechanical-check path:line false positives
 
 ### Status: Finished (2026-10-05)

@@ -77,7 +77,7 @@ checkout in either failure path.
 ### 3. Validate and Create Subtask
 - Verify `num` follows hierarchical pattern from parent
 - Check subtask doesn't already exist
-- Slug: pass `--description` raw to the script (same handling as `/cwf-new-task` — script slugifies and rejects descriptions whose slug exceeds 50 chars with `[CWF] ERROR:`)
+- Slug: the script slugifies the description file's text verbatim (same handling as `/cwf-new-task`) and rejects a description whose slug exceeds 50 chars with `[CWF] ERROR:`; do not pre-truncate
 - Subtask directory is nested inside parent (e.g. task 48.1 → `implementation-guide/48-feature-parent/48.1-bugfix-slug/`); the script builds it
 - Verify you are on the intended base branch before running — the recorded
   **Baseline Commit** is resolved by `task-workflow create` to whatever `HEAD`
@@ -85,13 +85,27 @@ checkout in either failure path.
   `--baseline-commit=<40-char-sha>` explicitly; otherwise omit the flag.
 - Copy templates — **do not pass `--destination`**; the script builds the directory
   (subtask nesting included) from the task-num, type and slug, and refuses a
-  hand-built one that disagrees:
+  hand-built one that disagrees. The description is free text, so it goes in a
+  file — see "Free text goes in a file" under
+  [Prompt-free, portable command idioms](../../../.cwf/docs/conventions/shell-hygiene.md#prompt-free-portable-command-idioms).
+  1. Create this subtask's scratch leaf. It reuses the same per-project parent as
+     every other task, from the `CWF PATHS` block (do not derive it), with this
+     subtask's full decimal `<num>` (e.g. `48.1`) appended as a literal, in an
+     all-literal command (no `$`/substitution, so it does not prompt):
+     ```bash
+     mkdir -m 0700 -p <injected-scratch-parent>/task-<num>
+     ```
+     If it fails, STOP and report the error: the description cannot be passed any
+     other safe way.
+  2. Write the description, as one line, to
+     `<injected-scratch-parent>/task-<num>/description.txt` with the Write tool.
+  3. Run:
   ```bash
   .cwf/scripts/command-helpers/task-workflow create \
-    --task-type='{type}' --task-num='{num}' --description='{description}'
+    --task-type='{type}' --task-num='{num}' \
+    --description-file=<injected-scratch-parent>/task-<num>/description.txt
   ```
-  **Single quotes, always**, writing each `'` in the description as `'\''` — see "Single-quote free text" under
-  [Prompt-free, portable command idioms](../../../.cwf/docs/conventions/shell-hygiene.md#prompt-free-portable-command-idioms).
+  The script removes the file once the subtask is created.
 - The script sets `{{parentTask}}` to the parent task number, and prints the task's
   branch on a `Branch:` line
 - **If the command exits non-zero, or prints no `Branch:` line, STOP**: report its
@@ -120,26 +134,10 @@ Step 3 exits 4 when the task stack refuses the subtask (its parent must be the
 stack's top): report its message; see `.cwf/docs/context/state-tracking.md` § "The
 Task Stack".
 
-### 5. Provision the Scratch Directory
-Create this subtask's scratch leaf. It reuses the **same per-project parent**
-as every other task in this repo, with its own `task-<subnum>/` leaf. The
-`CWF PATHS` block injected into context each turn already carries that scratch
-parent — do not derive it. Append `task-<num>` (this subtask's full decimal
-`<num>`, e.g. `48.1`) as a literal and create it, substituting the injected
-scratch path into an **all-literal** command (no `$`/substitution, so it does
-not prompt):
-
-```bash
-mkdir -m 0700 -p <injected-scratch-parent>/task-<num>
-```
-
-**Non-fatal**: a failed `mkdir` must NOT block subtask creation; do not print
-the path as if it exists on failure.
-
-### 6. Provide Next Steps
+### 5. Provide Next Steps
 - Subtask directory, parent link, structural map shown
 - Branch created and checked out — surface the branch name
-- Scratch dir provisioned (or noted as deferred to first use) — surface the path
+- Scratch dir provisioned — surface the path
 - Next action: `/cwf-task-plan <num>`
 
 ## Success Criteria
@@ -147,5 +145,5 @@ the path as if it exists on failure.
 - [ ] Arguments parsed and validated
 - [ ] Subtask directory created with template files
 - [ ] Git branch created and checked out
-- [ ] Scratch dir provisioned (non-fatal) and path surfaced
+- [ ] Scratch dir provisioned before create, description passed by file, path surfaced
 - [ ] Next steps suggested

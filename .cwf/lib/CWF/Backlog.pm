@@ -25,7 +25,7 @@ use Exporter 'import';
 use Encode qw(decode encode FB_CROAK LEAVE_SRC);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use CWF::Common qw(generate_slug find_git_root);
+use CWF::Common qw(generate_slug find_git_root printable);
 use CWF::ArtefactHelpers qw(atomic_write_text);
 use CWF::MarkdownParser qw(fence_map heading_of heading_text);
 use File::Basename ();
@@ -58,6 +58,9 @@ our @EXPORT_OK = qw(
     validate_changelog_tree
     backlog_structure_errors
     trim_blank_lines
+    canonical_diff
+    canonical_error
+    entry_diff
     $VALID_PRIORITIES
     $METADATA_KEY_RE
     @CANONICAL_SUBSECTIONS
@@ -99,6 +102,11 @@ sub _read_bytes {
 # The GLOBAL-001 checks and the line split, over bytes from anywhere: a file, or
 # a writer's own serialisation re-parsed before it is written. One route, so a
 # re-parse keeps the BOM, CRLF and control-character checks.
+# The one line producer (docs/conventions/perl.md): each line keeps its
+# terminator. The parser's line numbers and the canonical-form check's must come
+# from the same split, or GLOBAL-003 would point at the wrong line.
+sub _lines_of { return [split /^/, $_[0]] }
+
 sub _check_and_split {
     my ($bytes, $path) = @_;
 
@@ -128,12 +136,7 @@ sub _check_and_split {
     # Decode UTF-8 (after stripping BOM)
     my $text = decode('UTF-8', $bytes, FB_CROAK | LEAVE_SRC);
 
-    # Split into lines preserving trailing newlines
-    my @lines = ($text =~ /[^\n]*\n?/g);
-    # Drop trailing empty match from the regex
-    pop @lines while @lines && $lines[-1] eq '';
-
-    return (\@lines, \@global_errors);
+    return (_lines_of($text), \@global_errors);
 }
 
 #==============================================================================
@@ -212,9 +215,8 @@ sub parse_tree_string {
     return ($tree, $global_errors);
 }
 
-# Trim leading and trailing blank lines in place. Public: the helper script
-# uses this from `cmd_add` and the canonicaliser to keep blank-handling
-# consistent with the parser.
+# Trim leading and trailing blank lines in place. Public: the helper script's
+# canonicaliser uses it to keep blank-handling consistent with the parser.
 sub trim_blank_lines {
     my ($arr) = @_;
     return unless ref $arr eq 'ARRAY';
@@ -450,6 +452,77 @@ sub _serialize_entry {
     return $out;
 }
 
+#==============================================================================
+# Canonical form (Task 299)
+#==============================================================================
+#
+# A file is canonical when its bytes are serialize_tree(parse(file)). The live
+# round-trip test asserts exactly that; validate and the mutators now say so
+# first, at the line, instead of the next write silently re-spacing the file.
+
+# The one "first differing line" locator, over two line lists that keep their
+# terminators. Returns {line, got, want} (1-based) for display — escaped with
+# printable, quoted, a missing terminator made visible so the two sides never
+# print alike, and a side that has run out shown as end of file — or undef.
+sub _first_line_diff {
+    my ($got, $want) = @_;
+    my $show = sub {
+        my ($l) = @_;
+        return 'end of file' unless defined $l;
+        (my $t = $l) =~ s/\n\z//;
+        # ASCII quotes: printable escapes every ' inside, so the pair is unambiguous.
+        return "'" . printable($t) . "'" . ($l =~ /\n\z/ ? '' : ' (no final newline)');
+    };
+    my $n = @$got > @$want ? scalar @$got : scalar @$want;
+    for my $i (0 .. $n - 1) {
+        my ($g, $w) = ($got->[$i], $want->[$i]);
+        next if defined $g && defined $w && $g eq $w;
+        return { line => $i + 1, got => $show->($g), want => $show->($w) };
+    }
+    return;
+}
+
+
+# canonical_diff($tree) -> {line, got, want} | undef, for a parsed tree.
+sub canonical_diff {
+    my ($tree) = @_;
+    return _first_line_diff($tree->{_source_lines} // [], _lines_of(serialize_tree($tree)));
+}
+
+# The per-entry form of the same comparison, for normalise's count and listing:
+# the entry's source lines (header up to the next header) against its
+# serialisation plus the separator. Line numbers are the file's.
+sub entry_diff {
+    my ($tree, $i) = @_;
+    my $entries = $tree->{entries};
+    my $src  = $tree->{_source_lines} // [];
+    my $from = $entries->[$i]{header_lineno} - 1;
+    my $to   = $i < $#$entries ? $entries->[$i + 1]{header_lineno} - 2 : $#$src;
+    my $want = _serialize_entry($entries->[$i]) . ($i < $#$entries ? "\n" : '');
+    my $d = _first_line_diff([@$src[$from .. $to]], _lines_of($want));
+    $d->{line} += $from if $d;
+    return $d;
+}
+
+# canonical_error($tree, $path, normalisable => bool) -> GLOBAL-003 record | undef
+#
+# The single builder, as every rule record is built in this module. Only
+# meaningful on a clean parse: a tree with errors has dropped or reshaped text.
+# The repair depends on whether normalise could run: when another error would
+# stop it, the message gives the edit instead.
+sub canonical_error {
+    my ($tree, $path, %opt) = @_;
+    my $d = canonical_diff($tree) or return;
+    my $fix = $opt{normalisable}
+        ? 'run `backlog-manager normalise`, which rewrites the layout only'
+        : "edit line $d->{line} to match the expected text, then fix the other errors reported";
+    return {
+        file => $path, line => $d->{line}, rule => 'GLOBAL-003', severity => 'error',
+        message => "not in canonical form at line $d->{line}: expected $d->{want}, "
+                 . "found $d->{got}; $fix",
+    };
+}
+
 sub write_tree {
     my ($path, $tree) = @_;
     die "[CWF] ERROR: refusing symlink at $path\n" if -l $path;
@@ -638,9 +711,8 @@ sub _file_lines_and_fence {
     my ($tree) = @_;
     return ($tree->{_source_lines}, $tree->{_source_fence})
         if $tree->{_source_lines} && $tree->{_source_fence};
-    my @lines = (serialize_tree($tree) =~ /[^\n]*\n?/g);
-    pop @lines while @lines && $lines[-1] eq '';
-    return (\@lines, scalar fence_map(\@lines));
+    my $lines = _lines_of(serialize_tree($tree));
+    return ($lines, scalar fence_map($lines));
 }
 
 sub _check_required_keys {
