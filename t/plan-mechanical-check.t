@@ -28,7 +28,7 @@ use POSIX ();
 # should abort the run, not surface as one failing assertion 450 lines in, and a
 # `lib->import` inside a subtest changes @INC process-wide while reading as if it
 # were scoped to that block.
-use CWF::MarkdownParser qw(extract_path_tokens);
+use CWF::MarkdownParser qw(extract_path_tokens cited_path);
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/plan-mechanical-check";
 
@@ -521,6 +521,181 @@ subtest 'TC-274: the run marker carries the plan file\'s identity as rev' => sub
         "$repo/implementation-guide/${num}-chore-demo/d-implementation-plan.md");
     chomp $expect;
     is($rev, $expect, 'and it is git hash-object over the plan file, not a commit sha');
+};
+
+# ===========================================================================
+# Task 298 — `path:line` citations, basename classification, out-of-tree
+# citations and bare `file.ext:N` shorthand.
+# ===========================================================================
+
+subtest 'TC-298-1: cited_path edge-case table' => sub {
+    my %case = ('p:12#a' => 'p', 'p#a:12' => 'p', 'p:0' => 'p', 'p:30-12' => 'p',
+                'p:' => 'p:', 'p:12:3' => 'p:12', 'x/y.md:12-30' => 'x/y.md',
+                'x/y.md' => 'x/y.md');
+    plan tests => scalar keys %case;
+    is(scalar cited_path($_), $case{$_}, "$_ -> $case{$_}") for sort keys %case;
+};
+
+subtest 'TC-298-2: cited_path strips only an ASCII, end-anchored suffix' => sub {
+    plan tests => 3;
+    is(scalar cited_path("p:\x{0661}\x{0662}"), "p:\x{0661}\x{0662}", 'Unicode digits are not a suffix');
+    is(scalar cited_path("p:12\n"), "p:12\n", 'a trailing newline is not end of string');
+    ok(!defined scalar cited_path(undef), 'undef in, undef out');
+};
+
+subtest 'TC-298-3: an anchor-only token has an empty cited path' => sub {
+    plan tests => 1;
+    is(scalar cited_path('#x/y'), '', 'empty');
+};
+
+# Plan body citing each token on its own line.
+sub cites { return "# Plan\n" . join('', map { "See `$_`.\n" } @_) }
+
+sub path_findings { my ($f) = @_; return scalar(() = $f =~ /^- \[path-/mg) }
+
+subtest 'TC-298-10: line-suffixed citations of an existing file are silent' => sub {
+    plan tests => 2;
+    my ($repo, $num) = new_repo(plan  => cites('x/y.md:12', 'x/y.md:12-30'),
+                                files => { 'x/y.md' => "y\n" });
+    my (undef, $err, $rc, $f) = scan($repo, $num);
+    is($rc, 0, 'exit 0') or diag($err);
+    is(path_findings($f), 0, 'no path finding') or diag($f);
+};
+
+subtest 'TC-298-11: a filename really ending in a line suffix is probed literally first' => sub {
+    plan tests => 1;
+    my ($repo, $num) = new_repo(plan  => cites('a/b:7'), files => { 'a/b:7' => "x\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    is(path_findings($f), 0, 'no path finding') or diag($f);
+};
+
+subtest 'TC-298-12: two suffixed citations of one missing file give one finding' => sub {
+    plan tests => 1;
+    my ($repo, $num) = new_repo(plan => cites('q/r.md:3', 'q/r.md:9'));
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    is(path_findings($f), 1, 'one finding') or diag($f);
+};
+
+subtest 'TC-298-13: a missing suffixed path with a unique basename is high-signal' => sub {
+    plan tests => 2;
+    my ($repo, $num) = new_repo(plan  => cites('wrong/dir/TaskState.pm:99'),
+                                files => { 'lib/TaskState.pm' => "1;\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    like($f, qr/\[path-high\].*wrong\/dir\/TaskState\.pm:99/, 'path-high') or diag($f);
+    like($f, qr{`lib/TaskState\.pm`}, 'naming the one tracked file');
+};
+
+subtest 'TC-298-14: a shared basename names no arbitrary file' => sub {
+    plan tests => 3;
+    my ($repo, $num) = new_repo(plan  => cites('nope/SKILL.md'),
+                                files => { 's1/SKILL.md' => "a\n", 's2/SKILL.md' => "b\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    like($f, qr/\[path-advisory\].*nope\/SKILL\.md/, 'advisory') or diag($f);
+    unlike($f, qr/\[path-high\]/, 'not high-signal');
+    unlike($f, qr{s[12]/SKILL\.md}, 'names neither tracked SKILL.md');
+};
+
+subtest 'TC-298-15: a `..` citation of a real file outside the repo is not probed' => sub {
+    plan tests => 2;
+    my ($repo, $num) = new_repo(plan => cites('../outside.md'));
+    (my $outside = $repo) =~ s{/repo\z}{/outside.md};
+    write_raw($outside, "outside\n");
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    # Before Task 298 the probe followed `..`, found the file and stayed silent —
+    # which is the existence leak. Silence here would mean it was probed.
+    is(path_findings($f), 1, 'reported, so it was not probed') or diag($f);
+    like($f, qr/`\.\.\/outside\.md` is not a path inside the repository/, 'as out-of-tree');
+};
+
+subtest 'TC-298-16: other out-of-tree forms' => sub {
+    my @toks = ('a/../../b.md', 'x#/../../outside.md', 'a//b.md');
+    plan tests => scalar @toks;
+    my ($repo, $num) = new_repo(plan => cites(@toks), files => { 'a/b.md' => "b\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    for my $t (@toks) {
+        like($f, qr/`\Q$t\E` is not a path inside the repository/, "out-of-tree: $t");
+    }
+};
+
+subtest 'TC-298-19: a citation through a symlink out of the repo is not probed' => sub {
+    plan tests => 4;
+    my ($repo, $num) = new_repo(plan  => cites('link/f.md', 'dlink/x.md', 'ilink/b.md'),
+                                files => { 'a/b.md' => "b\n" });
+    (my $out_dir = $repo) =~ s{/repo\z}{/outsidedir};
+    write_raw("$out_dir/f.md", "outside\n");
+    # Untracked on purpose: the probe follows any working-tree symlink.
+    symlink($out_dir, "$repo/link")              or die "symlink: $!";
+    symlink("$out_dir/nope", "$repo/dlink")      or die "symlink: $!";
+    symlink('a', "$repo/ilink")                  or die "symlink: $!";
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    # Existing and missing targets outside the repo get the SAME finding, so the
+    # output reveals nothing about what is out there.
+    like($f, qr/`link\/f\.md` is not a path inside the repository/, 'escaping link: out-of-tree');
+    like($f, qr/`dlink\/x\.md` is not a path inside the repository/, 'dangling outside link: same');
+    unlike($f, qr/ilink/, 'a link that stays inside the repo is an ordinary citation');
+    is(path_findings($f), 2, 'two findings') or diag($f);
+};
+
+subtest 'TC-298-17: `.` segments and a trailing `/` stay ordinary citations' => sub {
+    plan tests => 1;
+    my ($repo, $num) = new_repo(plan  => cites('./t/x.sh', 'a/./b.md', 'a/'),
+                                files => { 't/x.sh' => "x\n", 'a/b.md' => "b\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    is(path_findings($f), 0, 'no path finding') or diag($f);
+};
+
+subtest 'TC-298-18: an anchor-only citation is skipped' => sub {
+    plan tests => 1;
+    my ($repo, $num) = new_repo(plan => cites('#x/y'));
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    is(path_findings($f), 0, 'no path finding') or diag($f);
+};
+
+subtest 'TC-298-20: bare file.ext:N — shorthand silent, missing reported' => sub {
+    plan tests => 2;
+    my ($repo, $num) = new_repo(plan  => cites('TaskState.pm:99', 'NoSuchFile.pm:3'),
+                                files => { 'lib/TaskState.pm' => "1;\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    is(path_findings($f), 1, 'one finding') or diag($f);
+    like($f, qr/\[path-advisory\].*`NoSuchFile\.pm:3`/, 'for the missing bare file');
+};
+
+subtest 'TC-298-21: non-path literals are not bare candidates' => sub {
+    plan tests => 1;
+    my ($repo, $num) = new_repo(
+        plan  => cites('example.com:443', 'localhost.localdomain:8080', 'v1.1:3', '1.2:3', 'n/a'),
+        files => { 'lib/A.pm' => "1;\n", 'doc/b.md' => "b\n", 'n/a' => "na\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    is(path_findings($f), 0, 'no path finding') or diag($f);
+};
+
+subtest 'TC-298-22: a dotfile gives no extension' => sub {
+    plan tests => 1;
+    my ($repo, $num) = new_repo(plan => cites('x.gitignore:3'), files => { '.gitignore' => "*.o\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    is(path_findings($f), 0, 'no path finding') or diag($f);
+};
+
+subtest 'TC-298-23: an unavailable index skips bare candidates and names no target' => sub {
+    plan tests => 5;
+    my ($repo, $num) = new_repo(plan  => cites('NoSuchFile.pm:3', 'wrong/dir/TaskState.pm'),
+                                files => { 'lib/TaskState.pm' => "1;\n" });
+    # The FIXTURE repo's index — never the working repository's.
+    write_raw("$repo/.git/index", "not an index\n");
+    my (undef, $err, $rc, $f) = scan($repo, $num);
+    is($rc, 0, 'still exits 0') or diag($err);
+    is(path_findings($f), 1, 'one finding') or diag($f);
+    unlike($f, qr/NoSuchFile/, 'no bare candidate reported');
+    like($f, qr/\[path-advisory\].*wrong\/dir\/TaskState\.pm/, 'the main-pass miss is advisory');
+    unlike($f, qr{lib/TaskState\.pm}, 'and names no target');
+};
+
+subtest 'TC-298-24: one dedup set across both passes' => sub {
+    plan tests => 1;
+    my ($repo, $num) = new_repo(plan  => cites('README9.md#a/b', 'README9.md:2'),
+                                files => { 'doc/b.md' => "b\n" });
+    my (undef, undef, undef, $f) = scan($repo, $num);
+    is(path_findings($f), 1, 'one finding') or diag($f);
 };
 
 done_testing();
