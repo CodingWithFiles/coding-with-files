@@ -165,7 +165,7 @@ sub disposition {
 }
 
 # ---------------------------------------------------------------------------
-plan tests => 50;
+plan tests => 51;
 
 # --- TC-1/TC-2: argument bounds are rejected, never degraded -----------------
 subtest 'TC-1: --plan-type outside the enum is exit 2' => sub {
@@ -1491,4 +1491,20 @@ subtest 'TC-48: a failed capture degrades that path only, never the round' => su
     like($out, qr/^- prior_lens_review\[/m,     'and every other input is still resolved');
     like($out, qr/^- plan_source_(?:paths|history\[.*?\]): (?:not supplied|none)/m,
          'while the source input declares its own failure');
+};
+
+subtest 'TC-298-30: line-suffixed citations of one file share one history slot' => sub {
+    plan tests => 4;
+    # `path:line` is the sanctioned citation form; before Task 298 only the
+    # anchor was stripped, so `src/a.pl:3` was looked up as a path that does not
+    # exist and the file's history was silently missing.
+    my ($repo) = source_repo(tracked => [ 'src/a.pl' ],
+                             cited   => [ 'src/a.pl:3', 'src/a.pl:9' ]);
+    my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--plan-type=design');
+    is($rc, 0, 'exit 0');
+    my %d = source_dispositions($out);
+    like($d{'src/a.pl'} // '', qr{/plan-source-design-\d+\.out},
+         'the cited file\'s history is captured under its cited path');
+    is(scalar keys %d, 1, 'two suffixed citations of one file use one slot');
+    ok(!grep({ /:/ } keys %d), 'no disposition carries a line suffix');
 };

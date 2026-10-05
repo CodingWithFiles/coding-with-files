@@ -262,7 +262,7 @@ use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint
                    changeset_reviewers path_contained preserved_report_path
                    $RUN_KEY_RE);
-use CWF::MarkdownParser qw(extract_path_tokens);
+use CWF::MarkdownParser qw(extract_path_tokens cited_path);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(reviewers_launched_get plan_review_header_get
                       plan_review_states_get);
@@ -872,8 +872,9 @@ sub derive_source_history {
     # Document order, duplicates collapsed at first occurrence.
     my (%seen, @cited);
     for my $tok (extract_path_tokens($text)) {
-        # A trailing markdown anchor (`path.md#section`) is not part of the path.
-        (my $p = $tok) =~ s/#.*\z//;
+        # The cited path: anchor and `:line` suffix removed (Task 298). Still
+        # refused by source_path_refusal below before any filesystem or git call.
+        my $p = cited_path($tok);
         next unless length $p;
         next if $seen{$p}++;
         push @cited, $p;

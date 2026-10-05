@@ -2,6 +2,187 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 298: plan-mechanical-check path:line false positives
+
+### Status: Finished (2026-10-05)
+### Impact: `plan-mechanical-check` no longer reports conforming `path:line` and `path:line-range` citations as missing paths. These were 93–100% of its path findings on measured runs. A new `CWF::MarkdownParser::cited_path` strips the anchor and one ASCII line suffix, textually. A missing path is classified on its real basename: `path-high` names a target only when exactly one tracked file shares the basename, and a shared basename (`SKILL.md`) no longer names an arbitrary one. Bare `file.ext:N` citations are checked against the tracked-file index, but not when the extension matches no tracked file (`host.tld:port`) or is not letter-led (`v1.1:3`). A citation that could leave the repository, by `..`, an interior `//` or any working-tree symlink resolving outside it (tracked or not, dangling included), is reported without being probed; the existence probe was previously an oracle for outside files. `plan-round-resolve` uses the same cited-path rule, so `path:line` citations get their history and share one slot of the path cap. Active hours: 0.7 measured against 2.25 estimated.
+
+### Retired Backlog Items
+#### plan-mechanical-check false-positives on path:line references
+
+`plan-mechanical-check` flags valid `path:line` references as broken paths.
+
+Two independent defects in the path check, both confirmed against source:
+
+1. **No `:NN` strip before the existence test.** `path_check()` strips a trailing
+   markdown anchor (`plan-mechanical-check:193`, `s/#.*$//`) but never strips a
+   trailing line-number suffix. The token `docs/conventions/design-alignment.md:46`
+   is therefore probed verbatim with `-e`, always fails, and is reported as
+   `path-advisory` even though both the file and the cited line exist.
+
+2. **Selector silently skips bare `file.ext:NN` tokens.** `extract_path_tokens()`
+   requires a `/` in the token (`plan-mechanical-check:226`,
+   `next unless $t =~ m{/}`). So `TaskState.pm:99` is never checked at all, while
+   `docs/conventions/design-alignment.md:46` is checked and false-positives. The
+   two defects mask each other: only *some* line-anchored references misfire, which
+   is why this has gone unnoticed.
+
+This matters because `path:line` is CWF's own documented cross-doc convention
+(`docs/conventions/cross-doc-references.md`) and the clickable form the harness
+expects. The checker systematically false-positives on the most idiomatic way to
+cite a location, and systematically under-checks the other idiomatic form.
+
+**Severity was bounded, deliberately — and Task 240 re-argued it upward.** The finding
+is emitted in the `path-advisory` tier, the helper's own preamble says findings are "a
+net, not a proof", and the gate never blocks. It is misfiring *inside* its stated
+contract, not breaking it. That argument set this Low.
+
+Task 240 raised it to **Medium** on evidence of rate rather than severity: across its
+design and implementation plan reviews the class produced **six findings, six of them
+false positives, zero true**. When an advisory class is ~100% false on conformant
+references, a reviewer learns to skim past it — and the class exists to catch genuinely
+wrong paths. A gate that cries wolf is worse than no gate, because it reads as coverage.
+That is a different argument from "the advisory tier bounds the blast radius", and it
+survives the bound.
+
+**Task 240 also pulls the opposite way from defect 2 above, and that tension is the
+open decision.** Defect 2 proposes *widening* the selector so bare `file.ext:NN` becomes
+a candidate. Task 240 observed the backticked literal `` `n/a` `` reported as a missing
+path, and proposes *narrowing* — a token with no `/` and no `.` is unlikely to be a path.
+Both cannot be adopted verbatim. Resolve as one rule: widen to admit `file.ext:NN`
+(has a `.`), while excluding tokens carrying neither `/` nor `.`.
+
+**Correction to a claim Task 240 originally filed here**: it asserted the
+`path:line-range` form was unsanctioned. It is sanctioned —
+`docs/conventions/cross-doc-references.md:19` lists `path:line-range` among the preferred
+intra-repo forms and `:34` names it explicitly. So the "and arguably `:\d+-\d+`" hedge in
+defect 1's fix should be **unhedged**: the range form is the convention's own and must be
+stripped before the existence test, not merely considered.
+
+**Likely fix**: strip `/:\d+$/` from the probe token alongside the existing anchor
+strip, and widen the selector so bare `file.ext:NN` references are candidates too.
+Guard against the obvious over-strip — a real path may legitimately end in a colon
+and digits — by only stripping when the residue resolves.
+
+Observed during Task 225's design-phase plan review, where the design plan's
+reference to `docs/conventions/design-alignment.md:46` was reported as a
+non-existent path. Out of scope for Task 225, which should not absorb it.
+
+#### plan-mechanical-check basename fallback names an arbitrary file for shared basenames
+
+When `plan-mechanical-check`'s path probe fails, it falls back to a basename lookup and
+reports the **first** repo-relative path sharing that basename
+(`.cwf/scripts/command-helpers/plan-mechanical-check:282-285`, via `basename_index()`).
+For a basename that many files share, "first match wins" names an arbitrary and usually
+unrelated file — and it does so in the `path-high` tier, the helper's stronger signal.
+
+Observed on Task 248's implementation plan:
+
+> `[path-high] referenced path 'cwf-retrospective/SKILL.md' does not exist, but a file with
+> the same name exists at '.claude/skills/cwf-backlog-manager/SKILL.md' - likely a wrong path.`
+
+The repo has one `SKILL.md` per skill directory, so the basename carries no identifying
+information whatsoever; the suggestion points at an unrelated skill. The same applies to
+any repeated basename (`SKILL.md`, `README.md`, and the `[a-j]-*.md` workflow files once
+`implementation-guide/` is in a plan's scope).
+
+**Suggested fix**: suppress the basename fallback when the basename resolves to more than
+one tracked path, and report only that the path does not resolve. A single-candidate
+basename keeps the current helpful suggestion.
+
+**Distinct from** the `path:line` normalisation defect recorded under
+"plan-mechanical-check false-positives on path:line references" (Task 225): different code
+path, different tier, different fix. That item remains open and its two defects were
+re-confirmed live during Task 248 — at `:277` (anchor strip, still no `:NN` strip) and
+`:282-285`, i.e. the line numbers in the Task 225 entry have drifted but the defects have
+not been fixed.
+
+**Combined impact measured on one run** (Task 248 implementation plan): 14 findings, of
+which 12 were `path:line` false positives and the single `path-high` was this
+basename defect — a 93% false-positive rate. The helper's output is explicitly "a net, not
+a proof", but at this rate the net stops being read, which is the failure mode that matters.
+
+#### plan-mechanical-check flags every conforming `path:line` citation as a missing path
+
+`path_check` (`.cwf/scripts/command-helpers/plan-mechanical-check:274-299`) strips a trailing markdown `#anchor` before probing but does not strip a trailing `:<line>` or `:<line>-<line>` suffix, so every citation written in the form `docs/conventions/cross-doc-references.md` mandates for wf files is probed as a literal filename, fails `-e`, and is reported as `path-advisory`.
+
+Task 254 hit this on both plan reviews: `t/checkpoint-anchor.t:313`, `t/checkpoint-anchor.t:345`, `t/checkpoint-anchor.t:393`, `.cwf/security/script-hashes.json:374-378` and `.cwf/security/script-hashes.json:376` were all flagged, and every one of them resolves.
+
+The gate never blocks, so nothing broke. The cost is that the convention CWF requires and the gate CWF runs disagree, and a reviewer learns to discount `path-advisory` — which is how a real wrong-path finding gets read as noise.
+
+Fix: strip a trailing `:\d+(-\d+)?` alongside the `#` strip at `:277`, and re-probe. Consider reporting a line number past end-of-file as its own finding class rather than silently accepting it.
+
+#### plan-mechanical-check flags every path:line citation, and downgrades real typos written that way
+
+`plan-mechanical-check`'s path check strips a trailing markdown anchor before probing the
+filesystem (`.cwf/scripts/command-helpers/plan-mechanical-check:284-291`) but does not strip
+a trailing `:<line>`. CWF's own citation convention is `path:line` — it is used throughout
+the skills, the conventions and every plan file — so each such citation resolves to nothing
+and is reported.
+
+**Measured.** Task 269's `c-design-plan.md` produced 13 findings, **all 13 false positives**:
+11 were well-formed `path:line` citations to files that exist (`.cwf/docs/skills/plan-review.md:113`,
+`.cwf/lib/CWF/TaskState.pm:1727-1746`, and so on), and the other two were a diff fragment
+(`-beta/+BETA-REWRITTEN`) and diff-label prefixes (`a/`, `b/`). Signal-to-noise for that run
+was zero.
+
+**The harm is not only noise — it downgrades the high-signal class.** The classifier looks
+up the token's basename in a repo-wide basename index to decide between `path-high`
+("a file with the same name exists at X — likely a wrong path") and `path-advisory`
+("confirm it is a new file"). For `some/wrong/path.md:113` the basename is the literal
+`path.md:113`, which matches no index entry, so a genuinely mistyped path written in the
+project's normal citation form is reported in the *weaker* wording — exactly inverting the
+check's purpose. A reviewer trained by a run of all-false-positive advisories is also
+primed to skim the one that matters.
+
+**Fix.** Strip a trailing `:<line>` or `:<line>-<line>` alongside the existing `#anchor`
+strip, before both the `-e` probe and the basename lookup. Consider also skipping tokens
+that cannot be paths at all (a leading `-`, or a bare one-segment `a/` / `b/`), which would
+have removed the remaining two findings in the measured run.
+
+**Identified in**: Task 269, adjudicating the design-phase mechanical check.
+
+#### plan-mechanical-check flags a correct path citation carrying a line-number suffix
+
+`plan-mechanical-check` probes backtick-quoted path tokens against the repo root and reports
+any that fails to resolve. At `:277` it strips a **fragment anchor** and nothing else:
+
+```perl
+(my $probe = $tok) =~ s/#.*$//;
+next unless length $probe;
+next if -e "$ROOT/$probe";  # resolves -> fine
+```
+
+There is no line-suffix strip, so a citation of the form `path/to/file.md:347` — the
+`file:line` form used throughout CwF's docs and plans — is probed literally as
+`$ROOT/path/to/file.md:347`, does not exist, and is reported.
+
+Measured twice on Task 275.2 (2026-09-16), both files present and tracked:
+
+```
+- [path-advisory] referenced path `t/lib/CWFTest/Fixtures.pm:50-51` does not exist …
+- [path-advisory] referenced path `.cwf/docs/reference/cwf-markdown-reader.md:347` does not exist …
+```
+
+(`cwf-markdown-reader.md` is 493 lines, so `:347` is in range.)
+
+**Correction to this entry's first revision**, recorded rather than silently fixed: it
+claimed the check strips a single-line suffix and fails only on a *range*, citing
+`MarkdownParser.pm:513` as resolving fine. That was wrong on both counts — nothing is
+stripped, and bare basenames like `MarkdownParser.pm:513` escape the finding earlier, in
+`extract_path_tokens`' non-path-shape filter (no directory separator), not at the probe.
+The diagnosis was written from two observations without reading the helper.
+
+**Why it matters, beyond the noise**: the class is advisory and a reviewer adjudicates, so
+nothing broke. But a gate that fires a false positive on the project's own conventional
+citation form teaches its readers to skim the class — which is how a real `path-high`
+finding gets waved through.
+
+**Scope**: strip an optional `:\d+(?:-\d+)?` alongside the existing anchor strip, before the
+existence probe. `plan-mechanical-check` is hash-registered, so the manifest is refreshed in
+the same commit. Tests: a plan citing an existing path with `:N` and with `:N-M` produces no
+`path-advisory`; a plan citing a genuinely absent path with `:N` still does.
+
 ## Task 297: agent-scope bounds only cwf subagents
 
 ### Status: Finished (2026-10-05)

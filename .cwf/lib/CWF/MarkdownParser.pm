@@ -17,7 +17,7 @@ our @EXPORT_OK = qw(extract_field find_field_line find_field_line_lines
                     has_section section_bounds
                     heading_of heading_text headings heading_extent
                     fence_map fence_unclosed fence_opener
-                    extract_path_tokens);
+                    extract_path_tokens cited_path);
 
 # --- Path tokens -------------------------------------------------------------
 #
@@ -76,6 +76,24 @@ sub extract_path_tokens {
         push @tokens, $t;
     }
     return @tokens;
+}
+
+# cited_path($token) -> $path
+#
+# The path a citation names: the token cut at its first `#`, then with one
+# trailing `:N` or `:N-M` line suffix removed. Purely textual, so both callers of
+# extract_path_tokens agree on what a `path:line` citation points at (Task 298).
+# `index`/`substr` for the cut so a newline cannot end it early; `[0-9]` and `\z`
+# for the suffix so neither a Unicode digit nor a trailing newline counts.
+# Literal-first probing of a filename that really ends in `:N` is the gate's
+# concern (plan-mechanical-check); this rule is purely textual.
+sub cited_path {
+    my ($tok) = @_;
+    return unless defined $tok;
+    my $hash = index $tok, '#';
+    my $p = $hash < 0 ? $tok : substr $tok, 0, $hash;
+    $p =~ s/:[0-9]+(?:-[0-9]+)?\z//;
+    return $p;
 }
 
 # --- The fence rule ----------------------------------------------------------
@@ -589,6 +607,14 @@ B<Audit any new use of these subs on a path where the file set is not
 size-bounded.>
 
 =head1 SUBROUTINES
+
+=head2 cited_path($token)
+
+Returns the path a backtick citation names: C<$token> cut at its first C<#>,
+then with one trailing C<:N> or C<:N-M> (ASCII digits, end of string) removed.
+Textual only -- no filesystem access. The result may be empty (C<#x/y>
+gives C<''>). Call it in scalar context: C<undef> in returns C<undef>, which in
+list context is an empty list.
 
 =head2 fence_map(\@lines)
 

@@ -50,15 +50,24 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
-                   standing_requirements_path md_section $REV_RE);
+                   standing_requirements_path md_section path_contained $REV_RE);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::ArtefactHelpers qw(atomic_write_text begin_review_run);
-use CWF::MarkdownParser qw(extract_path_tokens);
+use CWF::MarkdownParser qw(extract_path_tokens cited_path);
 use Encode ();
+use List::Util qw(any);
 
 check_perl5opt();
 
 my $PROG = 'plan-mechanical-check';
+
+# A file extension, as the bare pass understands one: letter-led, so version
+# strings (`v1.1:3`) have none. Shared by $BARE_RE and the tracked-extension set.
+my $EXT_RE = qr{[A-Za-z][A-Za-z0-9]*};
+
+# A bare `name.ext:N` citation (no `/`). The caller also requires some tracked
+# file to share the extension, which excludes `host.tld:port`.
+my $BARE_RE = qr{\A[A-Za-z0-9_][A-Za-z0-9_.+~-]*\.(?<ext>$EXT_RE):[0-9]+(?:-[0-9]+)?\z};
 
 # --plan-type allowlist -> the plan file it scans. Validated before any use.
 my %PLAN_FILE = (
@@ -262,61 +271,128 @@ sub read_file {
 # ---------------------------------------------------------------------------
 # Path check
 # ---------------------------------------------------------------------------
-# Extract backtick-quoted repo-relative path tokens, skip non-path shapes, and
-# classify each token that does not resolve against the repo root.
+# Extract backtick-quoted path citations and classify each one whose cited path
+# (anchor and `:line` suffix removed — CWF::MarkdownParser::cited_path) does not
+# resolve against the repo root. A second pass checks bare `name.ext:N`
+# shorthand, which the shared extractor deliberately refuses (it has no `/`).
+# One dedup set, keyed on the cited path, covers both passes.
 sub path_check {
     my ($text) = @_;
     my @out;
+    my %reported;
 
-    my %seen;
-    my @tokens = grep { !$seen{$_}++ } extract_path_tokens($text);
-    return @out unless @tokens;
+    my $index = basename_index();   # basename => [paths]; undef if unavailable
 
-    my $index = basename_index();   # basename => first repo-relative path
+    for my $tok (extract_path_tokens($text)) {
+        my $c = cited_path($tok);
+        next unless length $c;
+        if (out_of_tree($c) || out_of_tree($tok)
+            || escapes_via_symlink($c) || escapes_via_symlink($tok)) {
+            next if $reported{$c}++;
+            push @out, {
+                kind => 'path-advisory',
+                text => "referenced path `$tok` is not a path inside the repository "
+                      . "- not checked.",
+            };
+            next;
+        }
+        # Literal first: a filename can genuinely end in `:<digits>`.
+        next if -e "$ROOT/$tok" || -e "$ROOT/$c";
+        next if $reported{$c}++;
 
-    for my $tok (@tokens) {
-        # Strip a trailing markdown anchor (`path.md#section`) before probing:
-        # the anchor is not part of the filesystem path.
-        (my $probe = $tok) =~ s/#.*$//;
-        next unless length $probe;
-        next if -e "$ROOT/$probe";  # resolves -> fine
-
-        (my $bare = $probe) =~ s{/+$}{};
-        my ($base) = $bare =~ m{([^/]+)$};
-        $base = '' unless defined $base;
-
-        if (length $base && $index->{$base}) {
+        my ($base) = ($c =~ s{/+\z}{}r) =~ m{([^/]+)\z};
+        my $hits = $index && defined $base ? $index->{$base} : undef;
+        # Only an unambiguous basename names a target; with several, any one
+        # named would be arbitrary.
+        if ($hits && @$hits == 1) {
             push @out, {
                 kind => 'path-high',
                 text => "referenced path `$tok` does not exist, but a file with "
-                      . "the same name exists at `$index->{$base}` - likely a "
+                      . "the same name exists at `$hits->[0]` - likely a "
                       . "wrong path.",
             };
         } else {
-            push @out, {
-                kind => 'path-advisory',
-                text => "referenced path `$tok` does not exist - confirm it is a "
-                      . "new file this task creates, not a typo.",
-            };
+            push @out, advisory_missing($tok);
+        }
+    }
+
+    # Bare pass. Skipped without an index: an empty one would report every
+    # shorthand citation as missing.
+    if ($index) {
+        # `.+` before the last dot: a dotfile (`.gitignore`) or `Makefile` has no
+        # extension.
+        my %ext = map { /\A.+\.($EXT_RE)\z/s ? ($1 => 1) : () } keys %$index;
+        # Same span walk as CWF::MarkdownParser::extract_path_tokens; only the
+        # admission predicate differs.
+        while ($text =~ /`([^`]+)`/g) {
+            my $t = $1;
+            next if $t =~ m{/};
+            next unless $t =~ $BARE_RE && $ext{ $+{ext} };
+            my $c = cited_path($t);
+            next if $index->{$c} || $reported{$c}++;
+            push @out, advisory_missing($t);
         }
     }
     return @out;
+}
+
+sub advisory_missing {
+    my ($tok) = @_;
+    return {
+        kind => 'path-advisory',
+        text => "referenced path `$tok` does not exist - confirm it is a "
+              . "new file this task creates, not a typo.",
+    };
+}
+
+# A citation that could leave the tree is reported, never probed: following `..`
+# would reveal whether a file outside the repository exists. Deliberately
+# narrower than plan-round-resolve's source_path_refusal, which is a gate: a `.`
+# segment and a trailing `/` cannot leave the tree and are ordinary citations
+# (`./t/x.sh`, `implementation-guide/`). Lexical; escapes_via_symlink covers the
+# rest (Task 298, NFR4).
+sub out_of_tree {
+    my ($p) = @_;
+    my $dotdot   = any { $_ eq '..' } split m{/}, $p;
+    my $interior = $p =~ m{[^/]//};
+    return $dotdot || $interior;
+}
+
+# True when a prefix of $p is a symlink resolving outside the repository — any
+# working-tree symlink, tracked or not. Walked component by component with
+# lstat, so nothing past an escaping link is ever touched, and a dangling link
+# counts as escaping (path_contained cannot resolve it), so an existing and a
+# missing outside target get the same finding. Stops at the first missing
+# component: nothing beyond it exists to follow.
+sub escapes_via_symlink {
+    my ($p) = @_;
+    my $prefix = '';
+    for my $seg (grep { length } split m{/}, $p) {
+        $prefix = length $prefix ? "$prefix/$seg" : $seg;
+        my $abs = "$ROOT/$prefix";
+        lstat $abs or return 0;
+        next unless -l _;
+        return 1 unless path_contained($abs, $ROOT);
+    }
+    return 0;
 }
 
 # extract_path_tokens now lives in CWF::MarkdownParser (Task 270), which gained a
 # second caller in plan-round-resolve. Imported above; the behaviour is
 # unchanged, and t/plan-mechanical-check.t is what says so.
 
-# basename => first repo-relative tracked path, from `git ls-files -z`.
+# basename => [repo-relative tracked paths], from `git ls-files -z`. A bare
+# return when the listing is unavailable, so callers can tell "no such basename"
+# from "no index".
 sub basename_index {
     my ($blob, $exit, $detail) = capture_git({ stderr => 'inherit' }, 'ls-files', '-z');
     warn "$PROG: cannot run git ls-files" . (defined $detail ? ": $detail" : '') . "\n" if $exit == -1;
+    return unless $exit == 0 && defined $blob;
     my %index;
-    return \%index unless $exit == 0 && defined $blob;
     for my $path (split /\0/, $blob) {
         next unless length $path;
-        my ($base) = $path =~ m{([^/]+)$};
-        $index{$base} //= $path if defined $base && length $base;
+        my ($base) = $path =~ m{([^/]+)\z};
+        push @{ $index{$base} }, $path if defined $base && length $base;
     }
     return \%index;
 }

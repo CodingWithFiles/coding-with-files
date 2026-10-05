@@ -239,7 +239,7 @@
     },
     "CWF::MarkdownParser" : {
       "path" : ".cwf/lib/CWF/MarkdownParser.pm",
-      "sha256" : "0cb9b52be3b2a5684bdf5d5dfdac6ea9529dcbd9d9ffa0ef2c9882767ae9444f"
+      "sha256" : "f072e2efde04bb81cf9158c43d1972a4ca8eb03ba13a2db21ba6446f26989029"
     },
     "CWF::Options" : {
       "path" : ".cwf/lib/CWF/Options.pm",
@@ -394,12 +394,12 @@
     "plan-mechanical-check" : {
       "path" : ".cwf/scripts/command-helpers/plan-mechanical-check",
       "permissions" : "0500",
-      "sha256" : "9cf81d87d458ecdbeefb4b4fc8857c39073ed8e35357ff95c31577b5c65da1e5"
+      "sha256" : "1e9e3b7fd0adeade9f9787464b440565948617fc129e54a14afa3d0c90362a36"
     },
     "plan-round-resolve" : {
       "path" : ".cwf/scripts/command-helpers/plan-round-resolve",
       "permissions" : "0500",
-      "sha256" : "389d0daea8e13be02796cc03456269b7e835a25b7a156bb2b3f8fda9c66a24c4"
+      "sha256" : "ab2273d5aabf4ecb4fc7e8ff258fec8fcd7cdba0eed0da8d9f8a2aef1fc987a8"
     },
     "checkpoints-branch-manager" : {
       "path" : ".cwf/scripts/command-helpers/checkpoints-branch-manager",
