@@ -2,6 +2,16 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 296: collapse trunk branch config keys
+
+### Status: Finished (2026-10-05)
+### Impact: The trunk is named by one key, `versioning.main_branch` (default `main`). `CWF::Versioning::trunk_ref` resolves it for task deletion and the changeset-review fallback. Neither reads the top-level `trunk` key or `origin/HEAD` any more. When `cwf-project.json` is present but unusable, the name is invalid, or the branch is missing, both refuse with an escaped message; before, the changeset-review fallback silently fell back to `main`. `cwf-manage validate` reports a leftover `trunk` key and names its replacement (not a violation). `printable` and `git_failed` moved to `CWF::Common`. Active hours: 0.6 measured against 3.2 estimated.
+
+### Retired Backlog Items
+#### Two config keys name the trunk branch: versioning.main_branch and trunk
+
+The trunk branch is named by two different `cwf-project.json` keys. `CWF::Versioning::main_branch` (used by `tag_at` and, since Task 284, `.cwf/scripts/command-helpers/task-workflow.d/delete`) reads `versioning.main_branch`, default `main`. `.cwf/scripts/command-helpers/security-review-changeset` reads a top-level `trunk` key, then `origin/HEAD`, then `main`. A project that sets one and not the other gets tagging and deletion against one branch and changeset review against another. Decide which key names the trunk, move `security-review-changeset` onto the `CWF::Versioning` accessor (or the reverse), and have `cwf-manage validate` flag the retired key.
+
 ## Task 295: staging leak validate containment num collisions
 
 ### Status: Finished (2026-10-04)

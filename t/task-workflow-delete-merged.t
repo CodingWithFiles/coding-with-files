@@ -188,7 +188,7 @@ subtest 'TC-8: no refs/heads/main: refused' => sub {
     git($repo, 'branch', '-m', 'main', 'trunk');
     my ($rc, undef, $err) = delete_task($repo);
     refused_intact('no main', $repo, $dir, $rc, $err,
-                   qr/there is no branch 'main' to check the task against; the trunk is versioning\.main_branch/);
+                   qr/there is no branch 'main'; the trunk is versioning\.main_branch/);
 };
 
 subtest 'TC-9: Check 9\'s read fails: refused' => sub {

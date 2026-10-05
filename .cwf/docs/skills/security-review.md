@@ -76,10 +76,10 @@ so **every** failure over-includes:
    (written by `cwf-new-task` / `cwf-new-subtask` at branch creation). This is
    the pre-anchor behaviour, and it is what in-flight tasks with no recorded
    anchor still get.
-3. `git merge-base HEAD <trunk>`, where `<trunk>` is the optional top-level
-   `trunk` field of `cwf-project.json`, or `git symbolic-ref
-   refs/remotes/origin/HEAD`, or hardcoded `main`. The resolved trunk name is
-   validated via `git check-ref-format --branch` before reaching `git merge-base`.
+3. `git merge-base HEAD refs/heads/<trunk>`, where `<trunk>` is
+   `versioning.main_branch` in `cwf-project.json`, default `main`. The name is
+   validated via `git check-ref-format --branch` before use. A config that is
+   present but unusable, an invalid name, or a missing branch refuses.
 
 **A recorded anchor narrows, so it is validated before it is trusted.**
 Resolvability is not sufficient:

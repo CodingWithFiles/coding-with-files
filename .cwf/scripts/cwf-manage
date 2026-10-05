@@ -1162,7 +1162,7 @@ sub _validate_tree {
     # reason. The key path and file only — never the configured value.
     for my $r ($validator_ok{Config} ? CWF::Validate::Config::obsolete_keys() : ()) {
         log_msg("validate: CONFIG - $r->{file} sets '$r->{key}', which CwF no longer "
-              . "reads (reported, not a violation); remove the block");
+              . "reads (reported, not a violation); $r->{fix}");
     }
 
     # Restrictive drift: reported, never blocking. A file BELOW its recorded

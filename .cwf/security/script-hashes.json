@@ -86,7 +86,7 @@
     "skill-doc-security-review" : {
       "path" : ".cwf/docs/skills/security-review.md",
       "permissions" : "0400",
-      "sha256" : "11322e47a32d4bb83862704a8a407d6d701d658755ae875019d0f13bfb3c5715"
+      "sha256" : "fa03a97f34b42a6314a84698f4b452c03b543e648f25f07a10ebb7ce4199e6ce"
     },
     "skill-doc-checkpoint-commit" : {
       "path" : ".cwf/docs/skills/checkpoint-commit.md",
@@ -219,7 +219,7 @@
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
-      "sha256" : "04d25505d7c347f48f1b0bb5cddf724588a88bbab529fa3e8ca7d81c94d2a13b"
+      "sha256" : "7a6c38f7fa21ab86af5d19fb8f3a578b424af70da6f22f3507d0e0c60878bfa9"
     },
     "CWF::CommittedStore" : {
       "path" : ".cwf/lib/CWF/CommittedStore.pm",
@@ -311,7 +311,7 @@
     },
     "CWF::Validate::Config" : {
       "path" : ".cwf/lib/CWF/Validate/Config.pm",
-      "sha256" : "d2efa1d10c829babbedffc55d141947e551ac4b315d83a07e7fee643e2b826e4"
+      "sha256" : "b155fac5a644ef0d26f812d8817ecd4cb4f2cd96462ebe1ac03c0ba7e820cb21"
     },
     "CWF::Validate::Consistency" : {
       "path" : ".cwf/lib/CWF/Validate/Consistency.pm",
@@ -351,7 +351,7 @@
     },
     "CWF::Versioning" : {
       "path" : ".cwf/lib/CWF/Versioning.pm",
-      "sha256" : "2cd1065a9911105df9b1e6532e9aba32b061c117da055c01a36830bd2752f97d"
+      "sha256" : "e7ae3b4c6663253cb5a1b1ccb43edce94e04011ea60ab8906e21857e63560141"
     },
     "CWF::WarningBaseline" : {
       "path" : ".cwf/lib/CWF/WarningBaseline.pm",
@@ -504,7 +504,7 @@
     "cwf-manage" : {
       "path" : ".cwf/scripts/cwf-manage",
       "permissions" : "0700",
-      "sha256" : "99348ef38282eb24b5b6fa1eff26dc2ac4afc2cdc07d5fa3c840b4556888dcb0"
+      "sha256" : "b7721052e506b3414057baaf8fca445d3ca94cf15029fa51eefce2d95cf44352"
     },
     "cwf-set-status" : {
       "path" : ".cwf/scripts/command-helpers/cwf-set-status",
@@ -629,7 +629,7 @@
     "task-workflow.d/delete" : {
       "path" : ".cwf/scripts/command-helpers/task-workflow.d/delete",
       "permissions" : "0500",
-      "sha256" : "ead411480b9cf484b0b8e325401cae0886d7a76d5469b8391f997f4f994660ad"
+      "sha256" : "2077982f5bbbebe498e87974f547e6665b5f42b26bfb5b18e02fbf4e9f33b1c5"
     },
     "tool-check-seed" : {
       "path" : ".cwf/scripts/command-helpers/tool-check-seed",
@@ -639,7 +639,7 @@
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",
       "permissions" : "0500",
-      "sha256" : "db6895a6e82b1147e004a6472e7a09c799d528dec474f673b13ef1b33b636f8a"
+      "sha256" : "c7be1419ebbc764e7dd595346722af5dc1de4332d5f90017ee381958254bff77"
     },
     "security-review-classify" : {
       "path" : ".cwf/scripts/command-helpers/security-review-classify",

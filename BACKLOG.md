@@ -11306,14 +11306,6 @@ Rationale: waivers are becoming routine for every parent task, which hides the o
 
 In `.cwf/scripts/command-helpers/task-workflow.d/delete`, Check 9 (unmerged work) runs only when the task branch exists, but cleanup step C runs `git branch -D` on the checkpoints branch whenever it exists. With the task branch deleted by hand and the checkpoints branch surviving, an unmerged task is deleted and its checkpoints branch force-removed without the unmerged-work check and without `--force`. Not reachable through the delete itself: step C removes the checkpoints branch before step D removes the task branch, so an interrupted delete leaves the opposite state. Fix: when the task branch is absent and the checkpoints branch present, apply the unmerged-work check to the checkpoints branch (or refuse).
 
-## Task: Two config keys name the trunk branch: versioning.main_branch and trunk
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 284 exec review (improvements, misalignment), 2026-09-25
-
-The trunk branch is named by two different `cwf-project.json` keys. `CWF::Versioning::main_branch` (used by `tag_at` and, since Task 284, `.cwf/scripts/command-helpers/task-workflow.d/delete`) reads `versioning.main_branch`, default `main`. `.cwf/scripts/command-helpers/security-review-changeset` reads a top-level `trunk` key, then `origin/HEAD`, then `main`. A project that sets one and not the other gets tagging and deletion against one branch and changeset review against another. Decide which key names the trunk, move `security-review-changeset` onto the `CWF::Versioning` accessor (or the reverse), and have `cwf-manage validate` flag the retired key.
-
 ## Task: cwf-delete-task Check 7 mistakes a separate git dir for a worktree holding the task branch
 
 ### Task-Type: bugfix

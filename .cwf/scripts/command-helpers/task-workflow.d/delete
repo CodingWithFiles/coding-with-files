@@ -27,8 +27,7 @@ use lib "$FindBin::Bin/../../../lib";
 use Cwd qw(abs_path);
 use Encode ();
 use File::Basename qw(basename);
-use CWF::Common  qw(capture_git check_perl5opt path_contained run_quiet);
-use CWF::ArtefactHelpers ();
+use CWF::Common  qw(capture_git check_perl5opt git_failed path_contained printable run_quiet);
 use CWF::TaskLayout ();
 use CWF::TaskPath qw(
     resolve_arg resolve_num find_base_dir find_siblings find_children
@@ -166,39 +165,6 @@ for my $b ($task_branch, $checkpoints_branch) {
     }
 }
 
-# The cause of a failed capture_git, from its three return values.
-sub git_failed {
-    my ($what, $code, $detail) = @_;
-    return "could not run git ($detail)" if $code == -1;
-    return 'git did not exit normally' . (defined $detail ? " (signal $detail)" : '')
-        if $code == -2;
-    return "git $what exited $code";
-}
-
-# Config-derived text, made safe to echo: the refusal is read by an agent, and a
-# value that failed validation is exactly the one that may carry control bytes.
-sub printable {
-    my ($s) = @_;
-    $s =~ s/([^\x20-\x7e])/sprintf('\\x{%x}', ord $1)/ge;
-    return $s;
-}
-
-# The project config as a hashref: {} only when the file does not exist (ENOENT;
-# a dangling link or an unreadable file is present, and refuses). Not
-# CWF::Versioning::read_config, which also demands versioning.major_minor — a key
-# the spec makes optional and delete never uses; not
-# CWF::WorkflowFiles::load_config, which skips an unparseable file and tries other
-# candidates, turning a broken config into a fallback trunk rather than a
-# refusal. Guessing the trunk could name a branch the project does not merge to.
-sub project_config {
-    my ($path) = @_;
-    return {} if !lstat($path) && $!{ENOENT};
-    my $cfg = eval { CWF::ArtefactHelpers::read_json_file($path) };
-    die_err(printable($@ =~ s/\A\[CWF\] ERROR: //r =~ s/\s+\z//r) . ' — refusing to delete') if $@;
-    die_err(printable($path) . " is not a JSON object — refusing to delete") unless ref $cfg eq 'HASH';
-    return $cfg;
-}
-
 # The top of this worktree, realpath'd, for Check 7.
 my $top_rp;
 {
@@ -281,25 +247,13 @@ my ($rel, $main_rp, @git);   # also used by the content check
     my $tree_rel = $rbase eq $main_rp ? '' : substr($rbase, length($main_rp) + 1);
 
     # The trunk, from the config of the task tree actually in use (not a guessed
-    # location, which could be absent and so default the trunk).
-    my $cfg = project_config("$rbase/cwf-project.json");
-    $trunk = eval { CWF::Versioning::main_branch($cfg) }
-        // die_err("cannot read the trunk name from the project config ("
-                 . printable($@ =~ s/\s+\z//r) . ") — refusing to delete");
-    my $trunk_ref = "refs/heads/$trunk";   # the raw name reaches git only as this
-    $trunk = printable($trunk);            # and only escaped in any message
-    my (undef, $fc, $fd) = capture_git({ stderr => 'discard' }, 'check-ref-format', '--branch',
-                                       substr($trunk_ref, length 'refs/heads/'));
-    die_err("cannot check the trunk name (" . git_failed('check-ref-format', $fc, $fd)
-          . ") — refusing to delete") if $fc < 0;
-    die_err("versioning.main_branch '$trunk' is not a valid branch name — refusing to delete")
-        if $fc != 0;
-    my (undef, $sc, $sd) = capture_git({ chdir => $main_rp }, @git, 'show-ref', '--verify',
-                                       '--quiet', $trunk_ref);
-    die_err("there is no branch '$trunk' to check the task against; the trunk is "
-          . "versioning.main_branch in cwf-project.json (default main) — refusing to delete")
-        if $sc == 1;
-    $cannot->(git_failed('show-ref', $sc, $sd)) if $sc != 0;
+    # location, which could be absent and so default the trunk). $trunk is the
+    # escaped name, for messages only.
+    my $trunk_ref;
+    ($trunk_ref, $trunk) = eval {
+        CWF::Versioning::trunk_ref("$rbase/cwf-project.json", chdir => $main_rp, git => \@git)
+    };
+    die_err(($@ =~ s/\n\z//r) . ' — refusing to delete') unless defined $trunk_ref;
 
     # 0: the name resolves; 1 (--quiet): it does not (absent, or unreadable);
     # anything else: git failed.
