@@ -79,7 +79,7 @@ sub payload {
     $p{session_id} = $o{session_id} if exists $o{session_id};
     if ($o{agent}) {
         $p{agent_id}   = 'probe-agent-1';
-        $p{agent_type} = 'general-purpose';
+        $p{agent_type} = 'cwf-plan-reviewer-security';
     }
     return JSON::PP->new->encode(\%p);
 }
@@ -481,7 +481,7 @@ subtest 'TC-S5: --check emits no tool_input and no captured payload content' => 
 # REWRITTEN (Task 253). This subtest previously asserted that an unparseable
 # trusted layer denied an ALLOWLISTED command — which was the behaviour, and was
 # a defect: the hook discards a fail-closed plugin's verdict when a layer
-# errored, so is_subagent_call's abstain never ran and one unparseable trusted
+# errored, so is_cwf_subagent_call's abstain never ran and one unparseable trusted
 # layer denied every Bash call in the session, the MAIN agent's included, with no
 # repeat-bypass hatch. That destroyed the narrow-scope guarantee this plugin's
 # whole no-bypass posture rests on, and the route to `unparseable` is a typo in

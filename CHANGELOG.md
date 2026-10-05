@@ -2,6 +2,11 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 297: agent-scope bounds only cwf subagents
+
+### Status: Finished (2026-10-05)
+### Impact: **Security posture change.** The agent-scope tool-check plugin now bounds only subagent calls whose `agent_type` begins `cwf-`, matched in any case (`CWF-…` is bounded too). Every other subagent, including a repo's own `.claude/agents/*.md`, abstains and runs with the main agent's Bash reach, as it did before agent-scope existed; the harness permission layer and the other tool-check plugins still apply. This is a stopgap until per-agent scoping lands, which must restore bounding of non-CwF subagents (BACKLOG slug-directory entry, amended). Tests pin that no shipped CwF agent holds a dispatch tool and that dispatched agent types equal the shipped roster. Load failures still deny every call. Active hours: 0.8 measured against 2.3 estimated.
+
 ## Task 296: collapse trunk branch config keys
 
 ### Status: Finished (2026-10-05)

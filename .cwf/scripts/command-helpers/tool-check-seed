@@ -592,7 +592,7 @@ sub print_arm_notice {
     # first would walk the reader straight past both.
     print <<"END";
 $PROG:
-$PROG: BEHAVIOUR CHANGE — bounded subagents (CWF reviewers and the like) are now
+$PROG: BEHAVIOUR CHANGE — bounded subagents (CwF's own `cwf-*` agents) are now
 $PROG: confined to an allowlist for the Bash tool. A command that is not on the
 $PROG: list is denied. Before this run they were not confined at all.
 $PROG:

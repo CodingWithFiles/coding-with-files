@@ -23,7 +23,7 @@ deny?). Two ship:
 
 Everything below describes `bash-rules` unless it says otherwise.
 
-**`agent-scope` bounds subagents to a read-only Bash allowlist, and installing
+**`agent-scope` bounds CwF's own `cwf-*` subagents to a read-only Bash allowlist, and installing
 CwF arms it.** `install.bash` writes
 `~/.cwf/tool-check/agent-scope/settings.json` in `post_install`, so a fresh
 install and every `cwf-manage update` leave the plugin enforcing rather than
@@ -63,10 +63,13 @@ the new set, compare yours against `DEFAULT_RULES` in
 the file aside and re-seed, which is the resurrection create-once exists to
 prevent, performed by hand and with no diff of what came back.
 
-**Every subagent is bounded, with no exemption path in this release** — including
-`general-purpose`, `Explore` and `Plan`, which compose ad-hoc commands and will
-be denied against a reviewer-shaped allowlist. Per-agent scoping is a recorded
-follow-up.
+**Only subagents whose `agent_type` begins `cwf-` are bounded.** Every other
+subagent — `general-purpose`, `Explore`, `Plan`, and any agent your project
+defines — is out of scope and runs Bash unbounded by this plugin. That is a
+stopgap: one reviewer-shaped allowlist cannot fit an agent that composes ad-hoc
+commands, so bounding those agents waits on per-agent scoping (a slug directory
+per agent), which is a recorded follow-up. See [Safety posture](#safety-posture)
+for what this trades away.
 
 **If you hit an unwanted refusal, reach for `observe` before `off`.** It is the
 graduated response, and it exists for exactly this:
@@ -436,11 +439,22 @@ it must be scoped so the means of repairing its configuration lies outside what
 it can deny, and its deny reason names the repair path. That is what makes it
 safe for it to have no repeat-bypass hatch.
 
-`agent-scope` realises this by acting on **subagent calls only**. A Bash
+`agent-scope` realises this by acting on **CwF subagent calls only**. A Bash
 PreToolUse payload from a subagent carries `agent_id` and `agent_type`; the same
 payload from the main agent carries neither (measured against a live build, not
-assumed). So the main agent's Bash is never denied and the repair path is always
-open, whatever the allowlist says.
+assumed). The plugin acts only when `agent_type` begins `cwf-`, matched in any
+case so that a `CWF-…` dispatch cannot run a CwF agent unbounded. So the main
+agent's Bash is never denied and the repair path is always open, whatever the
+allowlist says.
+
+**What the narrow scope trades away.** A non-CwF subagent is not bounded, so a
+prompt injection reaching `general-purpose`, `Explore`, `Plan` or a project
+agent meets no allowlist from this plugin. The controls left for those agents
+are the harness's own permission rules and any other tool-check plugin you arm
+(such as `bash-rules`). The bound on CwF agents holds only while none of them can
+dispatch another agent: every shipped `.claude/agents/cwf-*.md` holds only
+`Read`, `Grep`, `Glob`, `LSP` and `Bash`, and `t/agent-scope-lint.t` fails if one
+gains anything else.
 
 > **Limitation, stated because it bounds what this plugin can promise.** Those
 > two fields are undocumented harness surface. If a future Claude Code build
@@ -458,4 +472,5 @@ entry is matched against, `agent_type`, is defined by `.claude/agents/*.md`, whi
 is repo-authored and clone-travelling. A hostile repo cannot grant itself an
 entry; it can ship an agent definition whose type matches an entry your trusted
 layer already grants. Prefer entries naming agents you control over broad or
-generic type names.
+generic type names. Forging a `cwf-` name, by contrast, gains nothing: it only
+moves the forging agent into the bound.

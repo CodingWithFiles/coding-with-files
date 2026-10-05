@@ -36,6 +36,7 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use JSON::PP ();
+use CWF::Validate::Security qw(verified_paths);
 
 binmode(Test::More->builder->$_, ':encoding(UTF-8)')
     for qw(output failure_output todo_output);
@@ -63,9 +64,30 @@ sub state_of {
 sub verdict_for {
     my ($state, $cmd, %opt) = @_;
     my $payload = { tool_name => 'Bash', tool_input => { command => $cmd } };
-    $payload->{agent_type} = 'cwf-plan-reviewer-security' unless $opt{main};
+    $payload->{agent_type} = $opt{agent_type} // 'cwf-plan-reviewer-security'
+        unless $opt{main};
     return $P->can('verdict')->($state, $payload, {});
 }
+
+# The shipped agent definitions: the manifest entries validate() verifies, so
+# "shipped" means "verified". Feeds both FR3 subtests.
+my @SHIPPED_AGENTS = do {
+    open my $fh, '<:raw', "$ROOT/.cwf/security/script-hashes.json"
+        or die "cannot read script-hashes.json: $!";
+    my $manifest = JSON::PP->new->decode(do { local $/; <$fh> });
+    close $fh;
+    map {
+        open my $af, '<:encoding(UTF-8)', "$ROOT/$_" or die "cannot read $_: $!";
+        my $txt = do { local $/; <$af> };
+        close $af;
+        my $fm = $txt =~ /\A---\n(.*?)\n---\n/s ? $1 : '';
+        my ($name)  = $fm =~ /^name:[ \t]*(\S+)[ \t]*$/m;
+        my ($tools) = $fm =~ /^tools:[ \t]*(.+?)[ \t]*$/m;
+        +{ path => $_, name => $name,
+          tools => defined $tools ? [ split /\s*,\s*/, $tools ] : undef };
+    } sort grep { m{\A\.claude/agents/[^/]+\.md\z} }
+        keys %{ verified_paths($manifest) };
+};
 
 # ----- L2-L6: one violation case per rule -----------------------------------
 subtest 'the lint rejects one case per rule, and names the rule' => sub {
@@ -330,7 +352,7 @@ subtest 'the gate order is pinned — one assertion per ordering claim' => sub {
     # 1 before 2: scope outranks the broken-config deny. A broken allowlist must
     # never reach the main agent, or the repair path closes.
     is(verdict_for($broken, 'ls', main => 1)->{outcome}, 'abstain',
-       'is_subagent_call runs BEFORE the drop-to-empty deny');
+       'is_cwf_subagent_call runs BEFORE the drop-to-empty deny');
 
     # 2 before 3: the drop-to-empty deny outranks the lockout guard, or a lint
     # that emptied the set would be indistinguishable from having no set.
@@ -631,22 +653,82 @@ subtest 'FR1/FR2: the mutation routes a reviewer must not have' => sub {
     is(verdict_for($state, $_->[0])->{outcome}, 'deny', $_->[1]) for @denied;
 };
 
-subtest 'AC8: every subagent is bounded, and the main agent never is' => sub {
-    plan tests => 4;
-    # Owner-ruled for this release: per-agent scoping is deferred, so there is
-    # no exemption path. `general-purpose`, `Explore` and `Plan` are bounded too,
-    # and that is asserted rather than left to be discovered on upgrade.
+subtest 'AC8: only CwF subagents are bounded, and the main agent never is' => sub {
+    plan tests => 11;
+    # A stopgap until per-agent scoping: one allowlist cannot fit an arbitrary
+    # subagent, so only CwF's own `cwf-*` agents are bounded. One state and one
+    # command for every type, so the CwF deny proves each abstain is gate 1's.
     my $rules = $P->can('DEFAULT_RULES')->();
     my $state = state_of(map { { id => $_->{id}, regex => $_->{regex},
                                  guidance => $_->{guidance} } } @$rules);
-    for my $t (qw(general-purpose Explore Plan)) {
-        my $v = $P->can('verdict')->($state,
-            { tool_name => 'Bash', agent_type => $t,
-              tool_input => { command => 'rm -rf /' } }, {});
-        is($v->{outcome}, 'deny', "$t is bounded — no exemption path exists");
+    my $as = sub { verdict_for($state, 'rm -rf /', agent_type => $_[0])->{outcome} };
+    for my $t ('general-purpose', 'Explore', 'Plan', 'my-agent',
+               'plugin:cwf-x', 'cwf-', "cwf-x\n", 'cwf-has space') {
+        (my $shown = $t) =~ s/\n/\\n/g;
+        is($as->($t), 'abstain', "'$shown' is out of scope");
     }
+    # Case-insensitive: should the harness resolve a `CWF-…` dispatch to a CwF
+    # agent, it stays bounded. Bounding an unintended match costs nothing.
+    is($as->('CWF-plan-reviewer-security'), 'deny', 'a case variant is bounded');
+    is($as->('cwf-plan-reviewer-security'), 'deny', 'a CwF subagent is bounded');
     is(verdict_for($state, 'rm -rf /', main => 1)->{outcome}, 'abstain',
        'the main agent is never bounded — the repair path stays open');
+};
+
+subtest 'FR3: every shipped agent definition is in scope, and none can dispatch' => sub {
+    ok(scalar @SHIPPED_AGENTS, scalar(@SHIPPED_AGENTS) . ' shipped agent definitions');
+    # A dispatch-capable tool (Agent, Task, Agent(<type>)) would let a bounded
+    # agent hand work to an unbounded one. Widening this set needs a reason.
+    my %allowed = map { $_ => 1 } qw(Read Grep Glob LSP Bash);
+    for my $a (@SHIPPED_AGENTS) {
+        ok(defined $a->{name}, "$a->{path} has name:") or next;
+        ok($P->can('is_cwf_subagent_call')->({ agent_type => $a->{name} }),
+           "$a->{name} is in scope");
+        # A missing tools: inherits every tool, Agent included.
+        ok(defined $a->{tools}, "$a->{name} has tools:") or next;
+        my @extra = grep { !$allowed{$_} } @{ $a->{tools} };
+        ok(!@extra, "$a->{name} holds only allowlisted tools")
+            or diag("not allowlisted: @extra");
+    }
+};
+
+subtest 'FR3: dispatched types equal shipped names, both ways' => sub {
+    # Limits: a prose fallback naming no subagent_type is not seen, nor is a
+    # dispatch outside these globs. A shipped name losing its dispatch still fails.
+    my @skills = glob("$ROOT/.claude/skills/*/SKILL.md");
+    my @docs   = glob("$ROOT/.cwf/docs/skills/*.md");
+    ok(@skills && @docs, 'both corpus globs are non-empty');
+    my (%q, %u, %t);
+    for my $f (@skills, @docs) {
+        open my $fh, '<:encoding(UTF-8)', $f or die "cannot read $f: $!";
+        my $txt = do { local $/; <$fh> };
+        close $fh;
+        $q{$_} = 1 for $txt =~ /subagent_type="([^"]+)"/g;
+        $u{$_} = 1 for $txt =~ /subagent_type=([^\s"`,)]+)/g;
+        # The Agent tool's own parameter shape; none today, so no floor.
+        $q{$_} = 1 for $txt =~ /"?subagent_type"?\s*:\s*"([^"]+)"/g;
+        next unless $f =~ m{/plan-review\.md\z};
+        my @lines = split /\n/, $txt;
+        for my $i (0 .. $#lines) {
+            next unless $lines[$i] =~ /^\|[^|]*\|\s*`subagent_type`\s*\|/;
+            for my $row (@lines[$i + 2 .. $#lines]) {
+                last unless $row =~ /^\|/;
+                $t{$1} = 1 if $row =~ /^\|[^|]*\|\s*`([^`]+)`/;
+            }
+            last;
+        }
+    }
+    ok(scalar keys %q, 'form Q (quoted) yields values');
+    ok(scalar keys %u, 'form U (unquoted) yields values');
+    ok(scalar keys %t, 'form T (plan-review table) yields values');
+    my %dispatched = (%q, %u, %t);
+    my %shipped = map { defined $_->{name} ? ($_->{name} => 1) : () } @SHIPPED_AGENTS;
+    my @not_shipped    = sort grep { !$shipped{$_} } keys %dispatched;
+    my @not_dispatched = sort grep { !$dispatched{$_} } keys %shipped;
+    ok(!@not_shipped, 'every dispatched type is a shipped agent')
+        or diag("dispatched, not shipped: @not_shipped");
+    ok(!@not_dispatched, 'every shipped agent is dispatched')
+        or diag("shipped, not dispatched: @not_dispatched");
 };
 
 subtest 'D2/FR1: the no-match denial is self-correcting, on the path it is emitted' => sub {
