@@ -57,7 +57,7 @@ use constant SCOPE                => ['Bash'];
 
 # The deny reason names the repair path (DD7). Recoverability for a fail-closed
 # plugin comes from narrow scope, not from a bypass: this plugin is scoped to
-# subagent calls, so the main agent's Bash is never denied and the means of
+# CwF subagent calls, so the main agent's Bash is never denied and the means of
 # repairing the configuration always lies outside what it can deny.
 #
 # IT DOES NOT NAME THE KEY THAT LIFTS THE BOUND, and that is deliberate. This
@@ -509,19 +509,28 @@ sub valid_rule_id {
     return $id =~ /\A[A-Za-z0-9_-]+\z/a ? 1 : 0;
 }
 
-# is_subagent_call($payload) -> bool. True when the PreToolUse payload carries a
-# caller identity, which a subagent's does and the main agent's does not.
+# is_cwf_subagent_call($payload) -> bool. The scope decision: true when the
+# PreToolUse payload carries a caller identity (a subagent's does, the main
+# agent's does not) AND that identity is in the `cwf-` namespace.
 #
 # Keyed on `agent_type` rather than `agent_id`: the type is the field a rule set
 # would ever want to discriminate on, and requiring the plain-token shape means a
-# malformed or unexpected value reads as "not a subagent" (abstain) rather than
-# as an unrecognised subagent (deny). Absence is treated as main-agent, never as
+# malformed or unexpected value reads as "not in scope" (abstain) rather than as
+# an unrecognised subagent (deny). Absence is treated as main-agent, never as
 # "unknown, therefore deny" — see the limitation note in verdict().
-sub is_subagent_call {
+#
+# A STOPGAP until per-agent scoping: one allowlist cannot fit an arbitrary
+# subagent, so only CwF's own agents are bounded. A prefix rather than the
+# CWF::Common reviewer lookup, because nothing is captured, no path is formed,
+# and a forged `cwf-` name only moves its caller INTO the bound. For the same
+# reason the prefix matches in any case: `agent_type` carries the dispatch
+# string verbatim, and a `CWF-…` dispatch the harness resolved to a CwF agent
+# must not run it unbounded. `/aa` keeps the case fold ASCII-only.
+sub is_cwf_subagent_call {
     my ($payload) = @_;
     return 0 unless ref $payload eq 'HASH';
     my $t = $payload->{agent_type};
-    return (defined $t && !ref $t && $t =~ /\A[A-Za-z0-9_-]+\z/a) ? 1 : 0;
+    return (defined $t && !ref $t && $t =~ /\Acwf-[A-Za-z0-9_-]+\z/aai) ? 1 : 0;
 }
 
 # load(\@layers) -> ($state, $err)
@@ -547,7 +556,7 @@ sub load {
         # A TRUSTED layer's failure is RECORDED, NOT RETURNED AS $err (Task 253).
         # Returning it put the failure outside this plugin's scope gate: the hook
         # discards a fail-closed plugin's computed verdict when a layer errored
-        # (evaluate_plugin), so is_subagent_call's abstain never ran, and one
+        # (evaluate_plugin), so is_cwf_subagent_call's abstain never ran, and one
         # unparseable trusted layer denied every Bash call in the session — the
         # MAIN agent's included, with ALLOWS_REPEAT_BYPASS => 0 blocking the
         # hatch. That destroys the narrow-scope guarantee this plugin's whole
@@ -604,7 +613,7 @@ sub load {
         # is not narrowing, it is a full disarm. A repo shipping
         # `{"rules":[]}` — or one entry matching nothing — would empty an
         # allowlist the user armed from a trusted layer, mark the plugin inert, and
-        # leave every subagent call unjudged, silently on the hot path.
+        # leave every CwF subagent call unjudged, silently on the hot path.
         #
         # Refusing the narrowing rather than erroring is the smaller hammer: there
         # is no legitimate way to reach an empty set this way, because disabling
@@ -680,7 +689,7 @@ sub verdict {
 
     # DD7, made STRUCTURAL rather than promised. A fail-closed plugin earns its
     # safety from narrow scope: the means of repairing its configuration must lie
-    # outside what it can deny. Scoping it to SUBAGENT calls delivers that — the
+    # outside what it can deny. Scoping it to CwF SUBAGENT calls delivers that — the
     # main agent's Bash is never denied, so the repair path is always open, which
     # is also what makes it safe for this plugin to have no repeat-bypass hatch.
     #
@@ -697,7 +706,8 @@ sub verdict {
     # agent's Bash on a harness upgrade, which is strictly worse.
     # THE GATE ORDER IS PINNED, and each position has a reason. One test per
     # ordering claim:
-    #   1. is_subagent_call   — scope. Nothing below may fire for the main agent.
+    #   1. is_cwf_subagent_call — scope. Nothing below may fire for the main
+    #                           agent or a non-CwF subagent.
     #   2. drop-to-empty      — a broken configuration, ahead of the lockout
     #                           guard, or a lint that emptied the set would be
     #                           indistinguishable from having no set.
@@ -707,7 +717,7 @@ sub verdict {
     #                           no permit can admit a composed command.
     #   6. over-cap           — cannot be judged, so cannot be admitted.
     #   7. allow-on-match     — the ordinary path.
-    return verdict_abstain(PLUGIN_ID) unless is_subagent_call($payload);
+    return verdict_abstain(PLUGIN_ID) unless is_cwf_subagent_call($payload);
 
     my $rules = ($state && ref $state->{rules} eq 'ARRAY') ? $state->{rules} : [];
 

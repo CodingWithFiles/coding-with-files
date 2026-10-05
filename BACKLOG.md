@@ -5259,7 +5259,7 @@ CwF treats a doc that BINDS AGENT BEHAVIOUR as in effect a script, and requires 
 ### Priority: High
 ### Identified in: Task 253 (owner deferral)
 
-Task 253 shipped the agent-scope bound with NO exemption path, so under activation enforce EVERY subagent is bounded — general-purpose, Explore and Plan included, all of which compose ad-hoc commands and will be denied against a reviewer-shaped allowlist. That is the release headline consequence, and THIS ENTRY IS ITS REMEDY. Owner ruling: match rules against an agent slug directory, ~/.cwf/tool-check/{slug}/ and <root>/.cwf/tool-check/{slug}/. The slug directory subsumes exemption — an agent with no rules for its slug has nothing to match, and that IS the exemption — which is why no one-off exempt-agents key was built. What the successor inherits and should not re-derive: trusted_layers (.cwf/lib/CWF/ToolCheck.pm) is a fixed project-local/user-global slice, so no synthetic provenance is readable through it; a bare agent token is repo-authored and clone-travelling, so a forged match is a real threat on this axis; and replace-versus-union plus the failed-layer direction were reasoned through in Task 253 d-implementation-plan.md Step 5, retained there as the starting analysis.
+Task 253 shipped the agent-scope bound with NO exemption path, so under activation enforce every subagent was bounded — general-purpose, Explore and Plan included, all of which compose ad-hoc commands and were denied against a reviewer-shaped allowlist. Task 297 shipped a stopgap: the scope gate (is_cwf_subagent_call) now bounds only agents whose agent_type begins cwf-, so every non-CwF subagent runs Bash unbounded by agent-scope. THIS ENTRY MUST RESTORE BOUNDING OF NON-CwF SUBAGENTS — per-agent rules are what make that possible without breaking them — and then remove or generalise the cwf- prefix gate. Owner ruling: match rules against an agent slug directory, ~/.cwf/tool-check/{slug}/ and <root>/.cwf/tool-check/{slug}/. The slug directory subsumes exemption — an agent with no rules for its slug has nothing to match, and that IS the exemption — which is why no one-off exempt-agents key was built. What the successor inherits and should not re-derive: trusted_layers (.cwf/lib/CWF/ToolCheck.pm) is a fixed project-local/user-global slice, so no synthetic provenance is readable through it; a bare agent token is repo-authored and clone-travelling, so a forged match is a real threat on this axis; and replace-versus-union plus the failed-layer direction were reasoned through in Task 253 d-implementation-plan.md Step 5, retained there as the starting analysis.
 
 ## Task: A design-decision reversal has no dependency check
 
@@ -5974,7 +5974,8 @@ whether it is a fixed +0/-1 accounting quirk or a rate.
 - **The record was written but lost** — `append_diagnostic` is best-effort and its
   failures are deliberately swallowed. Least likely at this volume, but it is the
   one explanation that would generalise to a *rate* rather than a quirk.
-- **`is_subagent_call` returned false for one call**, which would be the worst
+- **The scope gate (`is_subagent_call`, since Task 297 `is_cwf_subagent_call`)
+  returned false for one call**, which would be the worst
   case: it would mean the bound itself is intermittently absent, not merely the
   accounting.
 

@@ -181,7 +181,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "a131068e1dc5408e1d4151d2cbcaa8be65d000283cfab8982187c4a5ef9cba33"
+      "sha256" : "3c9bf6e4e67621d5efe27d2b1912b94d4ebdbc87d75afb350d99a0fce4691985"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -191,7 +191,7 @@
     "tool-check-rules-doc" : {
       "path" : ".cwf/docs/tool-check-rules.md",
       "permissions" : "0400",
-      "sha256" : "9fd470eb0f35ac9f3760c78ae2ab31a9fdf802bb6415e123d640ac9f072854f3"
+      "sha256" : "9484b168138d0ce35a633e904ae1ba594b6c98080b28127cc76bc02ca993d1e6"
     },
     "alignment-system-metaphor-task-nesting" : {
       "path" : ".cwf/docs/system-metaphors/task-nesting.md",
@@ -299,7 +299,7 @@
     },
     "CWF::ToolCheck::Plugin::AgentScope" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/AgentScope.pm",
-      "sha256" : "7ee19043c94d2485dce7b3b3f0967cb90ed0a9843e0cac320c4315d597465906"
+      "sha256" : "082c0e188e89b1df93987ab392478e2666204f40b29027ddfca839ad23468c18"
     },
     "CWF::ToolCheck::Plugin::BashRules" : {
       "path" : ".cwf/lib/CWF/ToolCheck/Plugin/BashRules.pm",
@@ -634,7 +634,7 @@
     "tool-check-seed" : {
       "path" : ".cwf/scripts/command-helpers/tool-check-seed",
       "permissions" : "0500",
-      "sha256" : "1f40b0575e4553a24b137de9b6f33f19f3c2340dabab0fd1162fc716dd2a0c41"
+      "sha256" : "f725a3e79b6f43f9c05a4da5449233d0b358cf9e7ca2acbf125f2a3a84bccfed"
     },
     "security-review-changeset" : {
       "path" : ".cwf/scripts/command-helpers/security-review-changeset",

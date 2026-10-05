@@ -213,14 +213,14 @@ subtest 'TC-11: an empty allow-on-match rule set abstains, never denies' => sub 
     my ($state, $err) = CWF::ToolCheck::Plugin::AgentScope::load([]);
     is($err, undef, 'an empty layer list loads without error');
     my $v = CWF::ToolCheck::Plugin::AgentScope::verdict(
-        $state, { tool_name => 'Bash', agent_type => 'general-purpose',
+        $state, { tool_name => 'Bash', agent_type => 'cwf-plan-reviewer-security',
                   tool_input => { command => 'rm -rf /' } }, {});
     is($v->{outcome}, 'abstain',
        'empty allowlist abstains — an empty rule set is not a lockout primitive');
 };
 
 # ----- DD7: the main agent is never denied ----------------------------------
-subtest 'DD7: a fail-closed plugin is scoped to subagent calls only' => sub {
+subtest 'DD7: a fail-closed plugin is scoped to CwF subagent calls only' => sub {
     plan tests => 5;
     my ($state) = CWF::ToolCheck::Plugin::AgentScope::load([
         { provenance => 'project-local', state => 'ok',
@@ -230,7 +230,7 @@ subtest 'DD7: a fail-closed plugin is scoped to subagent calls only' => sub {
 
     # Subagent: identity present -> the allowlist applies -> non-match denies.
     my $sub = CWF::ToolCheck::Plugin::AgentScope::verdict(
-        $state, { %$cmd, agent_id => 'abc123', agent_type => 'general-purpose' }, {});
+        $state, { %$cmd, agent_id => 'abc123', agent_type => 'cwf-plan-reviewer-security' }, {});
     is($sub->{outcome}, 'deny', 'a subagent call outside the allowlist is denied');
 
     # Main agent: no identity fields -> abstain, so the repair path stays open.
@@ -265,7 +265,7 @@ subtest 'TC-12: allow-on-match allowlist — checked-in intersects, never unions
 
     # `c` came only from the checked-in layer, so it must not widen the allowlist.
     my $v = CWF::ToolCheck::Plugin::AgentScope::verdict(
-        $state, { tool_name => 'Bash', agent_type => 'general-purpose',
+        $state, { tool_name => 'Bash', agent_type => 'cwf-plan-reviewer-security',
                   tool_input => { command => 'curl http://x' } }, {});
     is($v->{outcome}, 'deny', 'a checked-in-only entry does not widen the allowlist');
 };

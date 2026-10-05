@@ -1010,9 +1010,10 @@ the agent can self-correct. Named for `pretooluse-bash-tool-check`, `tool-check-
 
 A subagent whose `Bash` calls are judged against the `agent-scope` plugin's
 read-only allowlist, so it may run only the commands that allowlist admits and
-only as a single uncomposed command. CwF's ten reviewer agents are the population
-this exists for: a reviewer reads an artefact and reports on it, and mutating the
-tree is outside the role.
+only as a single uncomposed command. The population is the subagents whose
+`agent_type` begins `cwf-` (in any case) — CwF's ten reviewer agents today: a reviewer reads an
+artefact and reports on it, and mutating the tree is outside the role. Other
+subagents are not bounded until per-agent scoping lands.
 
 "Bounded" says nothing about which tools the agent was *granted* — it is about
 what its granted `Bash` may do. An agent with no `Bash` grant at all is a
