@@ -53,10 +53,11 @@ type exposes its file set through symlinks. Those symlinks *are* the authoritati
 per-type set: `CWF::WorkflowFiles::template_phase_entries` reads them, so there is no
 hand-maintained second list to fall out of step with the templates. This is the Rule of
 Three applied to templates: one definition, many consumers. It removes *maintenance*
-drift, not *reader* drift — the copiers still apply their own, looser, filter when they
-lay a task down, so what is written and what is enumerated can still disagree on a
-malformed entry name. `CWF::Validate::Templates` reports that; reconciling the readers is
-backlog work.
+drift, and since Tasks 262–263 most *reader* drift too: the copier refuses any entry
+`CWF::Validate::Templates::classify_entry` rejects and holds no filter of its own. Some
+readers are still looser than the copier, by design; the
+[central template pool abstraction](.cwf/docs/abstractions/central-template-pool.md)
+names them under "Where it leaks".
 
 ### Token-efficient context inheritance via structural maps
 A subtask does not inherit its parents by reading their files in full. Instead it

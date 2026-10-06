@@ -66,8 +66,8 @@ phases come first, then their execution counterparts.
 | `/cwf-requirements-plan <task-num>` | `b-requirements-plan.md` | Functional/non-functional requirements, acceptance criteria |
 | `/cwf-design-plan <task-num>` | `c-design-plan.md` | Architecture, components, interfaces |
 | `/cwf-implementation-plan <task-num>` | `d-implementation-plan.md` | Files to change, steps, validation criteria |
-| `/cwf-implementation-exec <task-num>` | `f-implementation-exec.md` | Write the code; record actual results |
 | `/cwf-testing-plan <task-num>` | `e-testing-plan.md` | Test strategy, test cases |
+| `/cwf-implementation-exec <task-num>` | `f-implementation-exec.md` | Write the code; record actual results |
 | `/cwf-testing-exec <task-num>` | `g-testing-exec.md` | Run the verifications, record results |
 | `/cwf-rollout <task-num>` | `h-rollout.md` | Deployment, monitoring, rollback plan |
 | `/cwf-maintenance <task-num>` | `i-maintenance.md` | Ongoing support and optimisation |
@@ -102,7 +102,10 @@ installed CWF version:
 | `list-releases [--all]` | List available tagged releases from the CWF remote |
 | `update [ref]` | Update to a ref (default: latest tag) |
 | `rollback <ref>` | Revert to a previous version |
-| `validate` | Validate config and workflow files; non-zero exit on violations |
+| `check-merges` | Report merge commits on this branch, and which came from old CWF subtree installs (read-only, advisory) |
+| `validate [--verbose]` | Validate config and workflow files; non-zero exit on violations. `--verbose` adds report lines and shows the warnings the phase baseline covers |
+| `approve-phase-set <task-path>` | **Owner only, in a terminal.** Approve a task's recorded phase set where it differs from history; commit `implementation-guide/phase-set-approvals.json` to apply it |
+| `update-phase-baseline` | **Owner only, in a terminal.** Make the phase baseline match `validate`'s current off-set and history warnings; commit `implementation-guide/phase-baseline.json` to apply it |
 | `fix-security [--dry-run]` | Restore expected permissions **only when the recorded sha256 still matches**; exits non-zero on tampering. Not a way to clear a warning |
 | `help` | Show usage |
 
@@ -110,6 +113,6 @@ installed CWF version:
 
 1. **Set up**: `/cwf-init`
 2. **Create a task**: `/cwf-new-task 1 feature "major feature"`
-3. **Decompose** (if the decomposition signals fire): `/cwf-new-subtask 1-feature-major-feature 1.1 "first component"`
+3. **Decompose** (if the decomposition signals fire): `/cwf-new-subtask 1 1.1 "first component"`
 4. **Work the phases** in order: `/cwf-task-plan 1` → `/cwf-requirements-plan 1` → … → `/cwf-retrospective 1`
 5. **Track progress**: `/cwf-status` and `/cwf-extract` as needed

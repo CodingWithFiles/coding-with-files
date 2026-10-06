@@ -3,7 +3,7 @@
 This rubric guides the `cwf-new-task` and `cwf-new-subtask` skills when `<type>`
 is omitted from the argument list. The skills read this file at invocation
 time and use it to (1) infer which wf steps the described work needs, then
-(2) pick the supported task type whose canonical step set is the closest fit.
+(2) pick the supported task type whose default phase set is the closest fit.
 
 The rubric is also the human-readable documentation for what each task type
 means. No code parses this file; the LLM reads and reasons over it directly.
@@ -97,14 +97,14 @@ Skip `i` when:
 - The change is self-contained and complete at merge.
 - No future-dated obligation is created by the work.
 
-## Canonical Step Sets
+## Default Phase Sets
 
 The five supported task types are exhaustive over the practically relevant
 `(c, h, i)` combinations. The mapping is fixed and version-controlled here.
 
 `bugfix` and `discovery` share a signature; the tiebreaker above separates them.
 
-| Type | (c,h,i) | Step letters |
+| Type | (c,h,i) | Phase letters |
 |---|---|---|
 | chore | (0,0,0) | a,b,d,e,f,g,j |
 | hotfix | (0,1,0) | a,b,d,e,f,g,h,j |
@@ -116,16 +116,16 @@ The five supported task types are exhaustive over the practically relevant
 
 1. Read this rubric.
 2. Apply the discriminating questions to the task description to produce a
-   step set `S ⊆ {a..j}`, always including the seven always-required steps.
-3. For each candidate type `T` in the canonical table above, compute the
-   symmetric-difference distance `d(T) = |S Δ C_T|` where `C_T` is the step
+   phase set `S ⊆ {a..j}`, always including the seven always-required steps.
+3. For each candidate type `T` in the default table above, compute the
+   symmetric-difference distance `d(T) = |S Δ C_T|` where `C_T` is the phase
    set listed for `T`.
-4. If exactly one type has `d(T) == 0`, select it silently. Proceed to
-   `task-workflow create` with that type as the resolved `<type>`.
-   `bugfix` and `discovery` have identical step sets, so both reach `d == 0`
+4. If exactly one type has `d(T) == 0`, select it silently as the resolved
+   `<type>` and return to the calling skill's flow.
+   `bugfix` and `discovery` have identical phase sets, so both reach `d == 0`
    together: break that tie with the *is the correct end state known at the
    outset?* question, and select silently on its answer rather than prompting.
-5. Otherwise, show the user the ambiguity prompt (next section). Do not
+5. Otherwise, unless step 6 applies, show the user the ambiguity prompt (next section). Do not
    pick a type silently when `min d(T) > 0`.
 6. If `min d(T) >= 3` across all types, treat the inference as degenerate:
    show the inferred set, all distances, and the 3-arg-form fallback hint.
@@ -149,8 +149,8 @@ Pick a type (1/2/3), or rerun with explicit type (e.g. /cwf-new-task <num> featu
 ```
 
 Response handling:
-- Numeric pick in `1..N` → use that candidate, proceed to
-  `task-workflow create`.
+- Numeric pick in `1..N` → use that candidate as the resolved `<type>` and
+  return to the calling skill's flow.
 - Any other input (empty, `q`, out-of-range) → cancel. Print the 3-arg
   form fallback and exit. No directory created, no branch checked out.
 
@@ -168,11 +168,11 @@ edits. All three are needed before the type is selectable:
    copier does not.
 2. Add `<new-type>` to `cwf-project.json:supported-task-types`. The
    `template-copier-v2.1::validate_task_type` gate enforces this list.
-3. Add a row to the canonical-step-set table above:
-   `<new-type> | (c,h,i tuple) | <step letters>`.
+3. Add a row to the default-phase-set table above:
+   `<new-type> | (c,h,i tuple) | <phase letters>`.
 4. Add `<new-type>` to `@SUPPORTED_TYPES` in
-   `.cwf/lib/CWF/WorkflowFiles.pm`. There is no second step list to write:
-   since Task 261 the step set is *derived* from the symlinks created in
+   `.cwf/lib/CWF/WorkflowFiles.pm`. There is no second phase list to write:
+   since Task 261 the phase set is *derived* from the symlinks created in
    step 1. This list only says which type names are real — a well-formed
    type absent from it resolves to the feature set.
 

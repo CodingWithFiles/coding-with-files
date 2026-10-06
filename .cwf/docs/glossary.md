@@ -10,7 +10,6 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - Status values (Backlog, Finished, Skipped, …) → `.cwf/docs/workflow/workflow-steps.md#status-values`
 - Task type → `workflow-preamble.md`
 - Decomposition / subtask / parent context → `workflow-overview.md`
-- Workflow steps / phases → `workflow-overview.md`
 
 ## Index
 
@@ -46,6 +45,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [section citation](#section-citation)
 - [skill](#skill)
 - [slug](#slug)
+- [phase](#phase)
 - [phase set](#phase-set)
 - [layout](#layout)
 - [recorded phase set](#recorded-phase-set)
@@ -78,6 +78,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [broken task tree](#broken-task-tree)
 - [tracker id](#tracker-id)
 - [wf](#wf)
+- [workflow](#workflow)
 
 ---
 
@@ -1021,9 +1022,26 @@ different case, and for both, `Read`/`Grep` are the primary and correct path
 rather than a degraded fallback. See
 [Tiers 3](../conventions/subagent-tool-selection.md#tiers-35-under-a-bounded-bash).
 
+## phase
+
+One of the ten lettered units, a–j, of a task's [workflow](#workflow), defined in
+`.cwf/docs/abstractions/wf-phase.md`. Its **phase file** is its file in the task
+directory (e.g. `c-design-plan.md`). Which phases a task has is its
+[phase set](#phase-set).
+
+"Phase" is the canonical term, following the SDLC norm (ISO/IEC 12207, IEEE, ISTQB),
+which calls the structural divisions of a lifecycle phases. **"Workflow step" and
+"wf step" are deprecated synonyms** for a phase: do not use them in new text. A
+numbered "Step N" inside a skill or a procedure is a different thing, an instruction
+in a sequence, and is unaffected.
+
+**See**: [phase set](#phase-set), [workflow](#workflow).
+
+---
+
 ## phase set
 
-The ordered set of lettered [wf](#wf) step files a task is expected to hold —
+The ordered set of lettered [phase](#phase) files a task is expected to hold —
 `a-task-plan.md`, `b-requirements-plan.md`, and so on. A task's
 [recorded phase set](#recorded-phase-set), when well-formed, **takes
 precedence**. Otherwise it is the type's **default**: a function of task type
@@ -1291,10 +1309,20 @@ bits and can never raise one. The paired expression to the [ceiling](#ceiling) t
 
 ## wf
 
-**Abbrev**: wf = workflow
-Short form of "workflow", used in filenames (e.g. `wf step files`) and inline prose.
-`wf step files` refers to the lettered workflow files in a task directory
-(a-task-plan.md, d-implementation-plan.md, etc.).
+**Abbrev**: wf = [workflow](#workflow)
+Short form of "workflow", used in names and inline prose. The lettered files in a task
+directory (`a-task-plan.md`, `d-implementation-plan.md`, …) are **phase files**; see
+[phase](#phase). `wf step files` is the deprecated name for them.
+
+---
+
+## workflow
+
+The [phases](#phase) a task's type includes and the outcome-dependent transitions
+between them: a state machine, not a fixed a-to-j pipeline (see
+`.cwf/docs/abstractions/wf-phase.md`). The word also covers a procedure *within* a phase, such as the numbered
+steps a skill follows. It is not a synonym for a phase: a task has one workflow and
+several phases. **See**: `.cwf/docs/workflow/workflow-overview.md`.
 
 ---
 

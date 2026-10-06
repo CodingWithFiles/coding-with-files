@@ -49,6 +49,14 @@ file as "nothing to check", not an error.
 - **`major_minor`** (optional): string matching `/^v\d+\.\d+$/`, e.g. `"v1.1"`.
 - **`last_released`** (optional): string matching `/^v\d+\.\d+\.\d+$/`, e.g. `"v1.1.232"`.
 - Either sub-key may be present independently; each is validated only if present.
+- **`main_branch`** (optional): string, the trunk's branch name. Absent ⇒ `"main"`. Read
+  by `CWF::Versioning::main_branch`, which refuses a non-string value; `cwf-manage
+  validate` does not check it.
+
+### Retired: `trunk`
+- No longer read. A config that still carries it is reported by `cwf-manage validate` as
+  obsolete, naming its replacement `versioning.main_branch`, not as a violation; move the
+  value there.
 
 ### `wf_step_config` (optional)
 - **Type**: Object keyed by workflow-step name. Absent ⇒ no check.

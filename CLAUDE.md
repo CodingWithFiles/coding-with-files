@@ -12,7 +12,7 @@ mechanisms.
 
 ### CWF System Commands
 - **Build**: Not applicable (documentation system)
-- **Test**: Manual validation through command execution
+- **Test**: `prove -rQ t/`
 - **Lint**: File integrity via `/cwf-security-check`
 
 ### Available CWF Skills

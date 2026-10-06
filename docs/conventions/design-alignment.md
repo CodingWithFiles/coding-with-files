@@ -195,13 +195,12 @@ Phase-skill ↔ phase-letter table that must stay in sync on rename:
 
 Helper scripts using version-suffix dispatch:
 - `.cwf/scripts/command-helpers/status-aggregator-v2.0` / `-v2.1`
-- `.cwf/scripts/command-helpers/template-copier-v2.1`
 - `.cwf/scripts/command-helpers/context-inheritance-v2.0` / `-v2.1`
 
 Helper scripts using the `<name>.d/` subcommand pattern:
 - `context-manager` + `context-manager.d/{location,hierarchy,inheritance,version}`
-- `task-workflow` + `task-workflow.d/create`
-- `workflow-manager` + `workflow-manager.d/control`
+- `task-workflow` + `task-workflow.d/{create,delete,next-num}`
+- `workflow-manager` + `workflow-manager.d/{control,gate,status}`
 
 Conventions doc style this file follows:
 - `docs/conventions/perl.md`

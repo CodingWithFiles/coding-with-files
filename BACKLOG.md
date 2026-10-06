@@ -1124,19 +1124,6 @@ List scenarios where action MIGHT be required (IF/THEN format):
 
 Create reusable documentation for the secure argument parsing pattern developed in Task 11. This pattern (LLM validates format → extracts arguments → invokes bash with literals) prevents command injection and handles arbitrary user input safely. Should be documented in `.cwf/docs/` for use in future CWF commands or similar systems. Include: (1) Security model explanation, (2) Format validation regex patterns, (3) Example implementation, (4) Test scenarios.
 
-## Task: Standardize Exit Codes to errno-Style Values
-
-### Task-Type: chore
-### Priority: Low
-
-Consolidate exit codes across all CWF helper scripts to use errno-compatible values for better semantic meaning and consistency. Currently, exit codes are inconsistent across scripts (e.g., exit 3 means "Missing required argument" in hierarchy-resolver but "No parent tasks" in context-inheritance). Proposed standard:
-- 0 = Success
-- 2 = ENOENT (No such file or directory) - for "not found" errors
-- 13 = EACCES (Permission denied) - for permission errors
-- 22 = EINVAL (Invalid argument) - for validation errors
-
-Scripts to update: hierarchy-resolver, context-inheritance, status-aggregator, format-detector, template-version-parser, and any future helper scripts. Update documentation in script headers and `.cwf/docs/` to reflect standard.
-
 ## Task: Surface Task-Level Status Label in Status Summary Line
 
 ### Task-Type: feature
@@ -1154,50 +1141,6 @@ The status-aggregator summary line shows only the percentage (e.g., `- 11 (bugfi
 ### Priority: Low
 
 Improve error message in `status-aggregator` to clarify that it expects a task number (e.g., "17", "1.2.3"), not a full file path. Current error "Invalid task path format: 17-feature-new-helper-script-to-setup-templates-for-new-task" is confusing because users might provide the directory name or full path. Updated error should say something like "Error: Invalid task number format. Expected decimal notation (e.g., '17', '1.2', '1.2.3'), not a file path or directory name." This improves usability by helping users understand the correct input format immediately.
-
-## Task: Implement Interface-Based Version Dispatch for status-aggregator
-
-### Task-Type: refactor
-### Priority: Medium
-### Status: Discovered in Task 26 (TC-F11 test failure)
-### Identified in: Task 26 testing execution (TC-F11) on a mixed v2.0/v2.1 project
-
-### Problem
-`status-aggregator --workflow` does not show the per-task workflow breakdown for all tasks in mixed-version (v2.0 + v2.1) projects. The trampoline detects a version globally and routes to a single version-specific aggregator; that aggregator then fails to find the wf-files of any task in the other version. TC-F11 from Task 26's testing plan captures the failure mode and is currently marked "KNOWN LIMITATION".
-
-### Approach
-Move version detection per-task rather than per-process. Define a small interface (list_wf_steps, get_task_progress, format_output) and a dispatch table keyed by version. Each `CWF::WorkflowFiles::V20` / `V21` module implements the interface; a single unified `status-aggregator` script iterates tasks, looks up the per-task version, and calls through the dispatch. The trampoline simplifies or goes away.
-
-### Success Criteria
-- [ ] TC-F11 passes: `status-aggregator --workflow` shows workflow files for every task on a mixed-version corpus
-- [ ] All existing tests continue passing
-- [ ] One unified status-aggregator script; no v2.0 / v2.1 split
-- [ ] Interface compliance validated at module-load time
-- [ ] Net code reduction relative to baseline
-
-### Files affected
-- Create: `.cwf/lib/CWF/WorkflowFiles/Dispatch.pm`
-- Modify: `.cwf/lib/CWF/WorkflowFiles/V20.pm`, `V21.pm` (implement the interface)
-- Modify or unify: `.cwf/scripts/command-helpers/status-aggregator{,-v2.0,-v2.1}`
-
-### Scope note
-Significant refactor touching the status-aggregation core. Workaround exists (task-specific queries via `/cwf-status <num>`); the gap is only the workflow-overview path. Detailed dispatch-table and Perl code design belongs in the eventual task's c-design / d-implementation phases, not in BACKLOG.
-
-### Update (2026-08-29, from Task 258 clustering)
-This entry is **one instance of a pattern**, and the pattern now has its own entry:
-"Versioned command-helpers duplicate their Core module: template-copier,
-status-aggregator and context-inheritance all carry three implementations". All three
-families have the identical Core-plus-two-copies shape, so a dispatch design built for
-`status-aggregator` alone will be rebuilt twice.
-
-**These two entries are not duplicates and neither retires the other.** This one carries
-a correctness bug — TC-F11, per-process rather than per-task version detection, which
-makes `--workflow` wrong on a mixed-version corpus — that is independent of the code
-duplication. Taking the pattern entry does not fix TC-F11; taking this one does not fix
-the other two families. Sequence them: this entry establishes the dispatch shape, the
-pattern entry applies it. Whoever takes the second should confirm the first's interface
-survived contact with `template-copier`'s and `context-inheritance`'s needs before
-generalising it.
 
 ## Task: Audit CWF Skills for Hardcoded Data
 
@@ -1291,21 +1234,6 @@ Task 118 added a tool-selection rubric for CWF subagents (canonical doc + brief 
 - **B**: Gap exists, scope is project-specific — add a one-line reference to `.cwf/docs/conventions/subagent-tool-selection.md` from the project's CLAUDE.md
 - **C**: Gap exists, scope is user-wide — add a CWF install-time hook that writes a tool-selection block into `~/.claude/CLAUDE.md` (with user opt-in)
 
-## Task: Resolve symlinks in validate_path_allowlist
-
-### Task-Type: chore
-### Priority: Low
-### Status: Follow-up from Task 131
-### Scope: 
-### Risk: low — the only known production callers operate on hard-coded repo paths, not user-supplied ones. The exposure is via `backlog-manager add --body-file` which is not yet wired into automation.
-### Identified in: Task 131 c-design-plan plan-review (security agent)
-
-`validate_path_allowlist` in `CWF::ArtefactHelpers` rejects absolute paths and `..` traversal but does not resolve symlinks before checking the allowlist. A symlink inside the repo pointing outside the allowed prefixes (e.g. `t/fixtures/escape -> /etc/passwd`) would slip through, allowing `--body-file=t/fixtures/escape` in `backlog-manager add` (and analogous flows in any other helper using `validate_path_allowlist`) to read arbitrary files.
-
-- Modify `validate_path_allowlist` to call `Cwd::realpath()` on the input and on each allowed prefix; reject if the resolved path doesn't begin with a resolved allowed prefix.
-- Audit existing callers (`cwf-apply-artefacts`, `cwf-claude-settings-merge`, `backlog-manager`) to confirm none rely on symlink-not-resolved behaviour.
-- Update `t/artefacthelpers.t` (or equivalent) with a symlink-escape regression test.
-
 ## Task: Roll intent-CTA description convention to remaining skills
 
 ### Task-Type: chore
@@ -1323,53 +1251,6 @@ Task 134 established the skill-reference-doc convention at .cwf/docs/skills/skil
 
 Let `/cwf-delete-task` default to the topmost entry on `.cwf/task-stack` when invoked with no `<task-path>` argument — the common case is "undo what I just did", which is by definition the topmost stack entry. Would need its own FR set covering: (a) empty-stack behaviour (refuse with a useful message), (b) interaction with the existing positional `<task-path>` (no-arg form is distinct, not an alias), (c) `--force` semantics (unchanged). Out of scope for Task 136 which deliberately required an explicit task path.
 
-## Task: Make path-allowlists overridable in cwf-project.json
-
-### Task-Type: chore
-### Priority: Low
-### Status: Open
-### Identified in: Task 137 implementation-exec (2026-05-13)
-
-Once `validate_path_allowlist` is split into `validate_write_path_allowlist`, `validate_read_path_allowlist`, and `validate_temp_path_allowlist` (see the "Very High" backlog item from Task 137), make each list overridable in `implementation-guide/cwf-project.json` so adopters can extend or replace the defaults without forking the helper modules.
-
-### Why
-The three allowlists encode CWF's opinions about safe project paths. Reasonable defaults will not fit every adopter:
-
-- An adopter with a non-default `implementation-guide/` base-path needs to relocate the write allowlist.
-- An adopter who wants `--body-file` to *only* accept paths under a curated location can tighten the read list.
-- An adopter on a platform with non-standard temp roots (CI runners using `$RUNNER_TEMP`) needs to extend the temp list.
-
-Today the lists are hardcoded inside `CWF::ArtefactHelpers.pm`. Forking is the only override path.
-
-### Proposed shape
-Add a `path-allowlists` block to `cwf-project.json`:
-
-```json
-{
-  "path-allowlists" : {
-    "write" : [".cwf/", ".claude/", "docs/", "implementation-guide/", "t/"],
-    "read"  : [],
-    "temp"  : ["/tmp/", "$TMPDIR/"]
-  }
-}
-```
-
-Semantics:
-
-- Each list is **optional**. Absent keys inherit the module default.
-- `"read": []` means "no prefix constraint" (matches the proposed default after the split — read sources should be unrestricted).
-- Each helper function reads its list at call time via the existing `cwf-project.json` loader, falling back to the hardcoded default when the file or the key is absent.
-- Environment-variable expansion (`$TMPDIR`, `$HOME`) handled in the loader, not in the validator.
-
-### Work to do
-- After the validator-split task lands: extend the `cwf-project.json` loader to parse the new block.
-- Thread the loaded lists through each helper's call sites; remove the hardcoded defaults from `CWF::ArtefactHelpers` (or keep them as a fallback).
-- Document the block in `docs/conventions/design-alignment.md` or a new config doc.
-- Update tests to cover override + fallback behaviour.
-
-### Dependencies
-Strictly downstream of the "Split validate_path_allowlist into write/read/temp variants" task. No point landing this without that one first.
-
 ## Task: Investigate whether cwf-init GIT_ROOT capture is redundant
 
 ### Task-Type: discovery
@@ -1378,30 +1259,6 @@ Strictly downstream of the "Split validate_path_allowlist into write/read/temp v
 ### Identified in: Task 138 j-retrospective.md
 
 Task 138 removed the `cd "$(git rev-parse --show-toplevel)" && ` prefix from `cwf-backlog-manager`'s SKILL.md examples on the basis that the relative path `.cwf/scripts/command-helpers/backlog-manager` is self-anchoring via kernel ENOENT. The Task-138 scope explicitly excluded `.claude/skills/cwf-init/SKILL.md:87` because its use is *different* — it captures `GIT_ROOT` into a shell variable and passes it as an *argument* to `cwf-apply-artefacts`. Investigate whether that argument is actually load-bearing: most CWF helpers resolve the git root internally via `find_git_root()` in `CWF::Common`. If `cwf-apply-artefacts` already does so (or can trivially be changed to), the `GIT_ROOT=$(...)` capture and the two-argument call form can be dropped, leaving a bare `.cwf/scripts/command-helpers/cwf-apply-artefacts --bootstrap-init`. ~30 min investigation; the resolution may be "no change" if the helper genuinely needs the argument distinct from its internal git root resolution (e.g. for cross-repo bootstrap scenarios).
-
-## Task: Add validate_temp_path_allowlist for transient-file callers
-
-### Task-Type: chore
-### Priority: Low
-### Status: Follow-up from Task 140
-### Identified in: Task 140 retrospective (j-retrospective.md)
-
-Add `validate_temp_path_allowlist($path)` to `CWF::ArtefactHelpers` when a Perl-side temp-file caller appears that justifies its existence.
-
-### Background
-Task 140 (`split-path-allowlist-by-access-mode`) implemented two of the three variants proposed in the original Task 137 BACKLOG entry: `validate_write_path_allowlist` (verbatim copy of the prior `validate_path_allowlist` behaviour) and `validate_read_path_allowlist` (defined / non-empty / `-f` / `-r`). The third variant (`validate_temp_path_allowlist`) was deferred at d-implementation-plan time after grep against the two candidate callers named in the original BACKLOG entry (`cwf-checkpoint-commit`, `security-review-changeset`) confirmed neither writes Perl-side temp files today. Adding the function with zero callers would be dead code.
-
-### Proposed semantics (unchanged from Task 137 BACKLOG entry)
-Accept `/tmp/`, `$TMPDIR/`, and the system temp dir. Reject paths under `.cwf/`, `.claude/`, `docs/`, `implementation-guide/`, `t/`, or anything else inside the git tree. Used when a caller needs to write a transient file that must not be tracked.
-
-### Trigger
-Add the function only when a Perl-side caller appears that genuinely writes a temp file the project should not track. Most likely candidate: a future refactor of `security-review-changeset` that emits intermediate state to a temp file rather than stdout. When that happens, write the function on the same pattern as the existing two variants in `CWF::ArtefactHelpers`, then wire the caller to it in the same task.
-
-### Resolution-as-no-action
-This entry may legitimately stay open indefinitely. If a year passes with no caller appearing, close it as "obviated — convention is that Perl-side temp writes go via `File::Temp` directly, no allowlist wrapper needed."
-
-### Dependencies
-None. The two variants this would join are already shipped by Task 140.
 
 ## Task: Retrofit create_skill_symlinks with warn-on-stray + die-on-collision
 
@@ -1639,14 +1496,6 @@ Identified in: Task 169 retrospective (j-retrospective.md).
 ### Identified in: Task 188 (j-retrospective.md §Future Work)
 
 Task 188 retired the top-level `version` field strictly-narrow. The identical vestigial-version pattern remains: the template still ships `cwf-version` + `_cwf-version-note`, and the live config still carries `security.version-tracking`. Before retiring, run the same bare-string + spec sweep Task 188 used (Step 1) — note `CWF-PROJECT-SPEC.md` documents `cwf-version` as a *required* field, so retiring it means updating the spec too; confirm zero code readers first. `cwf-version` may be load-bearing in a way `version` was not (it states the targeted CWF system version), so verify before deleting. Update template, live config, and spec together; add/extend the guard test.
-
-## Task: Prune vestigial blocks from the live implementation-guide/cwf-project.json
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 189 d-implementation-plan.md (Deferred to BACKLOG)
-
-The live implementation-guide/cwf-project.json carries dead schema. Its templates block lists old plan.md and implementation.md filenames that are unused, since template-copier sources per-type file sets from CWF::WorkflowFiles::V21 %WORKFLOW_FILES rather than the config. Its security.canonical-source holds OWNER/REPO placeholders. Prune or correct these blocks so the live config no longer advertises schema the system ignores. Found during Task 189 docs-sync planning while grounding CWF-PROJECT-SPEC.md against the real schema.
 
 ## Task: Extend BACKLOG-000 structural contract to CHANGELOG.md (KD5 parity)
 
@@ -5853,78 +5702,6 @@ what Task 256 shipped.
 ### Identified in
 Task 256 retrospective, live AC3 observation re-scored by intent.
 
-## Task: Versioned command-helpers duplicate their Core module: template-copier, status-aggregator and context-inheritance all carry three implementations
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 258
-
-Every versioned command-helper family carries a full implementation in each version
-*and* a Core module, rather than the versioned files being thin trampolines over one
-implementation:
-
-- `CWF::TemplateCopier::Core` (273 lines) alongside `template-copier-v2.0` (399) and
-  `template-copier-v2.1` (577) — `copy_templates`, `substitute_variables` and
-  `compute_variables` all exist in all three.
-- `CWF::StatusAggregator::Core` (125 lines) alongside `status-aggregator-v2.0` (409)
-  and `status-aggregator-v2.1` (432) — `get_workflow_status` and `aggregate` /
-  `calculate_progress` exist in all three.
-- `CWF::ContextInheritance::Core` alongside `context-inheritance-v2.0` and
-  `-v2.1` — `extract_headers` and `calculate_boundaries` exist in all three.
-
-A fix applied to one version does not reach the other, and neither necessarily reaches
-Core.
-
-**Update (Task 282): the template-copier family is gone.** `CWF::TemplateCopier::Core`,
-`t/templatecopier.t` and `template-copier-v2.0` were deleted (none had a production
-caller), leaving `template-copier-v2.1` as the one implementation. The
-`status-aggregator` and `context-inheritance` families are unchanged, and the cluster
-figures below predate the deletion.
-
-**Update (2026-08-29): the third family, and the cost is not hypothetical.** The
-original entry named two families because Task 258's report stopped at its twelve
-highest-scoring clusters. Re-ranking the same run with test-only clusters filtered
-showed `context-inheritance` has the identical shape, and that **five of the ten
-highest-scoring non-test clusters in the repository are this one defect**:
-`substitute_variables` (3 units / 3 files, mean cosine 0.942, shingle Jaccard **0.841** —
-near-literal copies), `compute_variables` (0.944 / 0.714), `atomic_write_text` /
-`copy_templates` (0.858 / 0.428), `extract_headers` / `calculate_boundaries`, and
-`aggregate` / `calculate_progress` (0.867 / 0.436). It accounts for roughly half of all
-non-test duplication the clustering could measure.
-
-The `context-inheritance` copies already have a **known live defect** that the
-duplication is why nobody fixed once: the entry "`CWF::MarkdownParser` mis-parses nested
-fences" records `Core.pm:40,79` as having *no fence awareness at all*, "copy-pasted into
-`context-inheritance-v2.0:89,116` and `v2.1:93,120`" — three sites, one bug, and its
-per-scanner disposition table already says "the copies stop being copies". That is this
-entry's fix, arrived at from the other direction.
-
-**How it was found.** Task 258 clustered every Perl sub in the repository with HDBSCAN
-over all-MiniLM-L6-v2 embeddings. Evidence:
-`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`
-(top twelve overall); the non-test re-ranking is reproducible from the committed
-`evidence/report.py` by filtering `t/` members out of `rank()`'s output.
-
-**Relationship to existing entries.** "Implement Interface-Based Version Dispatch for
-status-aggregator" covers the status-aggregator half and additionally carries a real
-correctness bug (TC-F11, mixed-version dispatch) that is *not* duplication — it is not
-subsumed by this entry and must not be retired against it. This entry is the pattern:
-the dispatch question belongs to the versioned-helper mechanism, not to one helper, and
-fixing one family leaves the others as live counter-examples.
-
-**Not in scope here**: which version becomes canonical, or whether the version-router
-mechanism should survive at all. This entry records the duplication and its measured
-extent.
-
-**But settle that question before doing the trampoline work, because it can invalidate
-it.** If the router does not survive — and a mechanism whose interface has one real
-implementation is a candidate for inlining rather than generalising — then thinning the
-versioned files into trampolines over a Core module is work paid for and then discarded.
-The deferral above is deliberate; the sequencing is the part that is easy to get wrong.
-The sibling status-aggregator entry states the same discipline from the other side:
-confirm the first interface survived contact with a second consumer before generalising
-it.
-
 ## Task: Convention Applies-to globs fail the superset test: tmp-paths.md withheld itself from the changeset that then violated it
 
 ### Task-Type: bugfix
@@ -6069,90 +5846,6 @@ return undef or die, not `''`.
 **How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
 embeddings: `compute_file_sha256` at rank 19, 6 units across 6 files, mean cosine
 0.795. Evidence:
-`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
-
-## Task: CWF::Common has run_quiet but no run_capture, so five git-capture helpers exist with four contracts
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence)
-
-`CWF::Common` exports `run_quiet` — fork, list-form `exec`, `POSIX::_exit` in the
-failed-exec child, **stdout and stderr discarded**. There is no capturing
-sibling. Every caller that needs git's *output* therefore rolled its own, and
-six now exist in production code with no two contracts alike:
-
-| Site | Sub | Process shape | On failure | Returns |
-|------|-----|---------------|-----------|---------|
-| `cwf-detect-merges:41` | `capture_git` | fork + `exec` | `('', -1)` | `($string, $?)` — raw, unshifted |
-| `cwf-manage:78` | `git_capture` | fork + `exec` | `die_msg` | `(\@lines, $? >> 8)` — chomped |
-| `security-review-changeset:731` | `capture_git` | LIST-form `open '-|'` | `warn` + `exit 1` | `$string` |
-| `security-review-changeset:760` | `capture_git_soft` | LIST-form `open '-|'` | `('', 0)` | `($out, 1)` / `('', 0)` — success as a boolean |
-| `plan-mechanical-check:391` | `capture_git_z` | LIST-form `open '-|'` | `warn` + `(undef, -1)` | `($blob, $? >> 8)` |
-| `alignment-resolve:610` | `capture_git` | LIST-form `open '-\|'` | `('', -1)` | `($out, $? == 0 ? 0 : (($? >> 8) \|\| 1))` |
-
-Five failure contracts (silent sentinel / die / exit 1 / warn-and-sentinel /
-coerce-to-1), five return shapes, and an exit-code convention split (`$?` raw vs
-`$? >> 8` vs a success boolean vs `($? >> 8) || 1`). A caller moving between them
-cannot reason about any of it from the name — and two of the six are in the *same
-file* with different contracts.
-
-`alignment-resolve:610` is the sharpest of the set: `(($? >> 8) || 1)` coerces a
-non-zero `$?` whose high byte is zero — a signal death — into a plain `1`, so a
-killed child is indistinguishable from an ordinary failure. No other member does
-this. A refactor that converts "the five" named before it was found leaves it
-behind, which is why the count matters as much as the analysis.
-
-In fairness to that site, it is also **the only member that documents its own
-contract**: `alignment-resolve:607-609` records both the list-form reasoning and the
-non-fatal intent ("every caller here treats a failure as 'disable filtering', not as an
-abort"). So "a caller cannot reason about any of it from the name" holds for the other
-five and not for this one — and the comment it carries is a fair model for what the
-consolidated helper should state.
-
-**Name the safety property correctly, because the obvious label is the wrong one.**
-`open(my $fh, '-|', 'git', @args)` is safe because it is the **LIST form** — four or
-more arguments, with the command and its arguments passed as separate list elements so
-no shell is involved. It is *not* safe because it is "3-arg": a literal three-argument
-`open my $fh, '-|', $cmd` hands `$cmd` **to the shell**, which is the injection case.
-An earlier revision of this entry labelled these rows "3-arg", which names the argument
-count that marks the unsafe form as though it were the guarantee. That is the same
-defect shape the entry three positions below files against
-`.claude/skills/cwf-backlog-manager/SKILL.md:20` — a checkable criterion that is not the
-property providing the safety — and it must not be committed here while being filed
-there. Corrected 2026-08-29.
-
-**For whoever builds a detector**: match the three-argument piped `open` **structurally**
-— by argument count — not by looking for shell metacharacters in the command string.
-Whether a shell is actually reached is decided by runtime data a static detector cannot
-see, so a metacharacter-triggered detector reports clean on exactly the call sites whose
-payload is user-supplied, which are the ones that matter.
-
-**Three of them are missing a discipline the other two have.** The list-form
-`open '-|'` sites have no explicit child branch — so they never perform the
-child-side `open STDERR, '>', '/dev/null'` that `cwf-detect-merges` and
-`cwf-manage` do (git's stderr lands on the helper's own stderr, and in
-`security-review-changeset`'s case into the review capture), and it cannot apply
-the Task-159 `POSIX::_exit` discipline that `CWF::Common`'s comment on `run_quiet`
-records the reason for.
-
-**Proposed shape**: `run_capture(@cmd) -> ($output, $exit)` in `CWF::Common`,
-sharing `run_quiet`'s fork/`exec`/`POSIX::_exit` body and differing only in what
-it does with the child's handles, with the NUL-delimited, line-split and
-soft-failure forms as thin callers rather than separate implementations.
-`docs/conventions/git-path-output.md` already mandates `git … -z` for path
-output, so the `-z` variant is the one with a convention behind it. Each caller's
-*failure policy* stays at the call site — that is the part that legitimately
-differs; the process handling is what should not.
-
-**Also in the corpus**: `implementation-guide/258-.../evidence/Corpus.pm:104`
-`run_capture` — Task 258's own throwaway pipeline, now committed and therefore a
-sixth member of this cluster on any future run. Not a refactoring target; noted
-so a later reader does not chase it.
-
-**How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
-embeddings: 8 units across 7 files, mean cosine 0.812, only two of them tests.
-Evidence:
 `implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
 
 ## Task: The three cwf-version-* helpers duplicate their task-num parsing and state the subtask no-op rule four times
@@ -8227,22 +7920,6 @@ instruction, or restating `plan-review.md`'s position with the drift cost priced
 Do not do it piecemeal — the reason five copies exist is a stated design position,
 and overturning it silently is worse than either outcome.
 
-## Task: Five task-tree enumerators still hand-roll opendir/readdir instead of the shared CWF::TaskPath functions
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 271
-
-Task 271 converted every glob() site and two hand-rolled readdir sites (CWF::Validate::Consistency, migrate-v2.1-file-order) onto CWF::TaskPath::list_task_dirs / list_md_files. A re-run of the census at close found five task-tree enumerators still hand-rolled, each dispositioned out of scope with its own reason at the time: CWF::Validate::Workflow.pm:49 and :55 (the sibling validator, including its own -d pre-gate, which has the ENOENT/EACCES conflation Task 271 removed everywhere else); CWF::Backlog.pm:747; CWF::TaskContextInference.pm:509 and :548; CWF::TaskLayout.pm:231. None is a whitespace bug — readdir has no metacharacter semantics — so this is NFR3 deduplication and the removal of five places the absent-vs-unreadable distinction can be got wrong independently. The opendir sites outside the task-tree domain (template pools, scratch dirs, plugin and agent directories) are deliberately NOT in scope: they are not enumerating tasks and borrowing a task enumerator for them would be reuse by implementation rather than by meaning.
-
-## Task: resolve_num now dies on an unreadable ancestor directory; audit the helper top levels that call it
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 271
-
-Task 271 made CWF::TaskPath enumeration croak on a non-ENOENT opendir failure rather than returning a silent empty list, which is the whole point of the task. The consequence is that resolve_num, enumerate_tasks, find_children, find_siblings, find_first_free and detect_format can now die where they previously returned undef or (). Step 6 of the plan set the rule — helper top levels trap and exit non-zero with a diagnostic, never an uncaught die — and CWF::Validate::Consistency and migrate-v2.1-file-order were brought into line as part of the conversion. The remaining command-helper top levels were not audited against that rule, because none of them changed in Task 271 and an unreadable implementation-guide/ is a condition none of them could report before either. What they would do today is print a raw [CWF] TaskPath: croak with a Perl location suffix instead of their own ERROR: line. Worth one pass over .cwf/scripts/command-helpers to decide, per helper, whether that is acceptable.
-
 ## Task: parse_dirname and resolve_num anchor with ^...$, which admits a directory name ending in a newline
 
 ### Task-Type: chore
@@ -8644,88 +8321,6 @@ That gap is not theoretical. Task 273's own implementation-exec review found a r
 2. Better, because it does not decay: a table-driven case over `@CWF::Common::EXPORT_OK` (or an explicit list with an exemption table, in the shape `%LINE_MODEL_EXEMPT` already uses) so a *newly added* sub that does not follow the contract fails the suite rather than waiting for a reviewer to notice.
 
 Identified by the best-practice reviewer, Task 273 testing-exec round (finding 2), which correctly called the "both call contexts for every new library sub" coverage claim unsupported. Task 273's `g-testing-exec.md` narrowed the claim rather than back-filling the cases.
-
-## Task: Expand backlog-manager modify beyond --priority
-
-### Task-Type: feature
-### Priority: Medium
-### Identified in: Task 273 (hit while folding a finding into an existing entry)
-
-`backlog-manager modify` accepts `--priority` and nothing else. Its own usage says so:
-
-```
-  Edit an existing entry. v1 supports --priority only;
-  other fields can be edited manually until follow-up tasks add them.
-```
-
-"Edited manually" means editing `BACKLOG.md` with the Edit tool — which the `cwf-backlog-manager` skill explicitly routes away from, on the grounds that the helper enforces the heading-tree contract and a direct edit skips validation. So the two instructions collide, and the collision is reached by the most ordinary operation there is: adding a paragraph to an existing entry.
-
-**How it was reached (Task 273).** A measurement belonged in the existing "Once a task breaches the review cap…" entry as a second worked example rather than in a new entry of its own. `modify` cannot append to a body, so the choice was a direct `Edit` (skipping the helper's validation) or `delete` + `add` (which discards the entry's position and forces its title and `Identified in` to be retyped). The direct edit was taken and `backlog-manager validate --all` run afterwards by hand — which restores the check, but only because someone remembered to.
-
-**What is actually missing, in order of how often it bites:**
-
-- **`--append-body` / `--body` / `--body-file`.** The common case, and the one with no workaround: entries accrete updates as later tasks learn things. Append is the safer default; a wholesale `--body` replacement should probably require a confirmation flag the way `delete` does.
-- **`--task-type`**, validated against the same enum `add` uses.
-- **`--status`** and **`--identified-in`**, both plain metadata.
-- **`--title`.** The awkward one, and the reason for the UID proposal below: the slug derived from the title is the `--id` other invocations resolve by, so a rename silently invalidates every existing reference to that entry — including ones in committed wf files.
-
-**Give each entry a stable opaque UID, CalDAV/CardDAV style** (owner's proposal, and it is the right shape). iCalendar and vCard both carry a required `UID` property whose whole job is to survive every change to the human-readable fields; `SUMMARY`/`FN` is what people read, `UID` is what references resolve through. The same split applies here: a new `### UID:` metadata field beside `Task-Type` and `Priority`, holding a short random token.
-
-**The case is stronger than "renames break references", because the slug is already not an identifier:**
-
-- `resolve_entry` dies with *"ambiguous match … use --exact-title to disambiguate"* when two entries slugify the same. `find_all_entries_by_slug` returns a **list** for exactly that reason. So `--id` is already unreliable independent of any rename, and the workaround it points at (`--exact-title`) is the very string a rename changes.
-- **`retire` loses the identity entirely.** `append_retired_block_tree` writes `#### <title>` plus the body into CHANGELOG and carries **no metadata at all** — so the moment an entry is implemented, every reference to it dangles. A UID plumbed into the retired block is what lets a wf file written today still resolve to the entry it cited after that entry ships. This is where the property earns its keep, more than renaming does.
-
-**Shape (owner-specified, and measured against the real corpus below):**
-
-**UID = base64url( first 16 bytes of sha256(title) )** — half the digest kept, half discarded. Verified: `Digest::SHA` and `MIME::Base64` are both core, `encode_base64url` yields **22 characters** for 128 bits (hex would be 32). Write the rule as *the first 16 bytes of the digest*: `>> 16` reads as dropping 16 **bits** and leaving 240, which is not what is meant.
-
-**128 bits is far more than enough, and the collision rule below is not about that.** Two different failure modes get called "collision" and only one of them is real here:
-
-- **Probabilistic** — two *different* titles hashing alike. At 128 bits over a few hundred entries the birthday probability is around 10⁻³⁴. Ignore it; it will never happen, and no amount of extra width changes that judgement.
-- **Deterministic** — two *identical* titles hashing alike, with probability **1**. This is not a hash-strength question at all, and widening the digest cannot help. It is measured below, and it is the only reason the backfill needs a disambiguation rule.
-
-**The UID is minted ONCE and never recomputed. Renaming the title does not change it.** That is the whole contract, and everything below depends on it:
-
-- **The derivation is a mint rule, not an invariant.** After a rename the stored UID no longer equals the hash of the current title, and that is correct and expected — not drift to be repaired.
-- **The mismatch is therefore a free rename *diagnostic***, which a random token could not give: recompute, compare, and a difference means the entry was renamed at some point. `validate` may **report** it. Nothing may ever **fix** it. A tool that "helpfully" re-mints the UID to silence the mismatch destroys every reference — the precise shape of `.cwf/docs/conventions/hash-updates.md` § "What NOT to build" and of the standing rule that an integrity signal must never acquire a one-button fix.
-- Because it is deterministic, the **backfill is reproducible and auditable**: anyone can re-derive the whole table from the recorded titles and check it, which no random scheme allows.
-
-**Two constraints, both measured rather than assumed** (probe over the current `BACKLOG.md` + `CHANGELOG.md`, 385 distinct titles):
-
-1. **Exact-title collisions already exist, so uniqueness is not free.** One today: `Reviewer writes its own report — review-report-write helper and two-line return contract` appears twice in `CHANGELOG.md`, because `## Task 243:` itself has two complete sections (lines 3988 and 4080). A title-derived UID mints one id for both. `validate` should gain a duplicate-UID check, since nothing currently reports duplicate task headings at all.
-
-   **Qualifying the hash with a task number was considered and does not work.** `sha256("$task_num: $title")` is the obvious fix and fails on timing: **a backlog entry has no task number until it is retired.** `add` has no such option, no entry in `BACKLOG.md` carries one, and the number attaches only at `retire --task=N` — by which point the UID is years too late to be useful, since the references it exists to serve are written while the entry is *live*. It would not even repair the measured collision, because both duplicates sit under the same `## Task 243:` heading with the same title, so the qualifier is identical on both sides.
-
-   **The collision policy — the two paths differ, and neither one rehashes:**
-
-   - **`add` (a new, live entry): REFUSE**, pending an explicit `--allow-duplicate-title`. A duplicate title is caught at the moment it is cheapest to fix, and the fix — choose a distinguishing title — improves the backlog whether or not UIDs ever ship, because the title is the human index. Two live entries with byte-identical titles almost always means someone is filing something that already exists.
-   - **Backfill (historical, both files): ORDINAL SUFFIX**, using the pattern this repo already has. The [run key](.cwf/docs/glossary.md#run-key) solves the same problem — a content-derived identifier that is legitimately not unique — with `<rev12>`, `<rev12>-2`, `<rev12>-3`, and its reasoning transfers directly: *"the ordinal suffix is what makes 'written once, never rewritten' true."* Refusal is the wrong answer here: the corpus already contains a collision, so refusing would block the migration on a pre-existing data defect, and `CHANGELOG.md` is history that should not have to be rewritten for a backfill to run. **Tie-break on document order** — first occurrence takes the bare UID, second takes `-2` — which is what makes the backfill idempotent, and therefore auditable by re-running it.
-   - **Never rehash on collision** (`sha256(sha256(...))`, or a salt bumped until it is unique), on either path. It is the option that makes the collision *invisible*, and the collision is the signal: a duplicate filing in the live case, and in the measured case a duplicated `CHANGELOG` section that is probably a defect. It also destroys the two properties the scheme is chosen for — the UID stops being derivable from the recorded title, so the backfill is no longer reproducible and the rename diagnostic no longer works. Surface, never smooth.
-
-   **The mint-time scan must cover `BACKLOG.md` *and* `CHANGELOG.md`.** A new entry can collide with an already-retired one, and a scan that looks only at the live file will not see it — which is exactly the case the `retire`-carries-the-UID change above makes reachable.
-2. **Pin the input bytes.** The digest is over exact bytes: a trailing space and a case change each produce a different UID (both confirmed). So an innocuous whitespace tidy-up later reads as a rename. Either normalise before hashing (trim, then NFC) and record that as part of the mint rule, or state that the input is the exact recorded title and accept tidy-ups as renames. Silence here means the two readings diverge the first time someone reformats a heading.
-
-**The rest of the shape:**
-
-- **Both resolvers, not one replacing the other.** `--uid` for durable references (wf files, cross-entry citations); `--id` slug kept for humans typing at a terminal, where `--id=fix-foo` is self-documenting and a 22-character token is not. CalDAV keeps `UID` and `SUMMARY` for exactly this reason.
-- **Base64url, not base64**: `+` and `/` are awkward in a markdown table and on a command line. Note that base64url is **case-sensitive**, so nothing downstream may lower-case a UID; if that risk is judged real, hex at 32 chars removes it.
-- **Never reused**, on the same reasoning as task numbers: a freed id must not be handed out again, because references outlive the entry.
-- **`add` mints one automatically.** If a UID is optional at creation it will be absent exactly where it is later wanted.
-- **Backfill both files in one pass**, with `--id` still resolving throughout, or the change breaks every caller on the day it lands. `CHANGELOG.md` is backfilled from the title **as recorded there** — which is the retirement-time title, not necessarily the entry's original one. That is a fine definition; it just has to be written down, because it means a CHANGELOG UID is not guaranteed to equal the UID the entry carried while it was live.
-
-**Carrying the UID into `CHANGELOG.md` needs a code change, and it is the highest-value part.** `append_retired_block_tree` currently writes `#### <title>` plus the body and **no metadata at all**, so retirement is where identity is lost today. The retired block needs to carry the UID — as a metadata line or an HTML comment, whichever survives the parser — so a reference written while an entry was live still resolves after it ships.
-
-**Most of the machinery already exists.** `CWF::Backlog::set_metadata_field($entry, $key, $value)` is fully generic — `cmd_modify` simply calls it once, for `Priority`, and the restriction lives in the option handling rather than in the model. The metadata fields are a flat `{key, value}` list on the entry, so `--task-type`, `--status` and `--identified-in` are close to one line each. Body is the one that needs a new primitive: the entry carries `body_raw` (and `subsections`, each with their own `body_raw`), and appending has to decide which of the two a new paragraph lands in.
-
-**Two things worth getting right rather than fast:**
-
-1. **Validate before writing, as `add` does.** The whole reason the skill forbids direct edits is that they skip the heading-tree checks; a `modify` that widens its surface without matching `add`'s gates would inherit the same defect it exists to remove.
-2. **Body content arrives from a file or from an argument that may carry shell metacharacters.** `add` already has `--body-file` for exactly this, and the skill documents the list-form argument rule; `modify` should reuse both rather than growing its own convention.
-
-**Scope note**: the UID is a bigger change than the missing `modify` flags and could reasonably be split out — but it is recorded here rather than separately because `--title` cannot be designed without deciding it first, and deciding it separately would mean designing `--title` twice.
-
-Identified in Task 273, on hitting the gap while folding a finding into an existing entry — and the UID half was added by a second direct `Edit` of this file, which is the gap demonstrating itself.
 
 ## Task: Three second spellings around the preserve helper: tracked-path, docs-artefact name, write-once
 
@@ -9404,39 +8999,6 @@ must not fail closed into blocking a review — but there is no signal that esca
 long the entry has been in that state.
 
 Identified across Task 275's requirements rounds 1-3 and its design round.
-
-## Task: CWF::ContextInheritance::Core has no production caller and is a candidate for deletion, not convergence
-
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 275 implementation plan round 2 (measured)
-
-`CWF::ContextInheritance::Core` is loaded by nothing that ships. Grepping the tree for
-`ContextInheritance` yields the module itself, `t/contextinheritance.t`, its manifest entry at
-`.cwf/security/script-hashes.json:201`, and one roster row in
-`.cwf/docs/reference/cwf-markdown-reader.md:355`. Neither consumer script loads it:
-`context-inheritance-v2.1` and `context-inheritance-v2.0` each `use lib` and pull
-`CWF::TaskPath`, `CWF::TaskLayout` and `CWF::TaskState`, and each carries its **own verbatim
-copy** of `extract_headers`/`calculate_boundaries` rather than calling the library's. So the
-module's only consumer is its own test.
-
-Task 275 converges all three copies of that pair onto one shared function, Core.pm included.
-That is the right call inside a bugfix — leaving one fence-unaware copy behind would
-contradict the step that declares the defect fixed, and the roster row names Core.pm
-explicitly. But converging a module nothing runs buys no behaviour, and the better long-term
-answer is subtraction: delete `Core.pm`, its manifest entry and its test, which removes a
-parser by removing code rather than by rewriting it.
-
-**Why this is not done in Task 275**: a deletion argument needs `.cwf/docs/dead-code-audit.md`
-§§ 2-4 run properly — an identifier grep does not see a reflective or install-time loader, and
-this repo's own audit doc records `context-inheritance-v2.0` as the canonical case where a
-library-only grep missed a live script caller. A bugfix task is the wrong place to spend that
-argument, and converging first leaves the deletion strictly easier.
-
-**Fix**: run the dead-code audit against `CWF::ContextInheritance::Core`. If it confirms no
-loader, delete the module, its `script-hashes.json` entry and `t/contextinheritance.t`, and
-amend the roster row in `.cwf/docs/reference/cwf-markdown-reader.md` to name only the two
-script sites.
 
 ## Task: closure_refusal does not refuse ROUND_NONE, so an unrecordable over-cap halt would close
 
@@ -10457,61 +10019,6 @@ is in the loop regardless.
 
 **Identified in**: Task 279 retrospective (`j-retrospective.md`, § Process Learnings).
 
-## Task: Payload-capture caps conflate sink bounding with measurement fidelity
-
-### Task-Type: bugfix
-### Priority: Medium
-### Identified in: Task 279 implementation-plan review
-
-The two payload-capture hooks bound their records with a single whole-blob character cap, and
-that one number is doing two different jobs: bounding sink growth (a real need) and deciding
-how much of the measurement survives (which it should never decide). The second job is done
-badly enough to return confident wrong answers.
-
-**The divergence, measured.** `pretooluse-payload-capture` caps at `CAPTURE_RECORD_MAX_CHARS
-=> 8192`; `subagentstop-payload-capture` caps at `262144` **and** records a separate, uncapped
-`keys => key_shapes($data)` field. The SubagentStop sibling carries the reasoning in its own
-header: `JSON::PP` `canonical` serialises alphabetically, so a whole-blob truncation "amputates
-the alphabetically-LAST keys — names and all", which are "exactly the unknown keys the probe
-exists to find". That lesson was learned during Task 279 and applied only to the file it was
-found on. The PreToolUse sibling still has the original shape.
-
-**How it bit.** Task 279 scheduled an observation — "does the hand-back payload carry `message`
-whole?" — on the 8192-capped hook. Measured reviewer reports run 6928-8713 bytes, i.e. the cap
-sits *inside* the range, so some reports would be clipped by our own instrument and some not.
-The observation would have reported harness truncation where there was none, and the failure
-mode it was checking for (truncation removes the verdict block first, because it is last) is
-the bug the task exists to fix. An instrument that clips exactly the thing being measured
-returns a wrong answer confidently.
-
-**Why neither "bigger" nor "smaller" nor "delete" is the fix.** Smaller is strictly worse.
-Bigger is a guess with a shelf life — 8192 was sized for `Bash` `{command, description}` and is
-wrong the moment a matcher widens; 262144 is wrong the moment a payload exceeds it. Deleting it
-leaves an unbounded plaintext file in a world-writable `/tmp` holding untrusted reviewer text,
-which is a disk-fill vector and a growing residue.
-
-**The structural fix: separate shape from content, and declare every truncation.**
-
-1. Record **shape uncapped** — key set, per-key type, and critically **per-key original
-   length**. Small, and bounded by key count rather than payload size.
-2. Cap **values individually**, each carrying `truncated: true` and `original_length: N` rather
-   than a silent clip.
-3. Bound the **sink** by file size and record count — which both hooks already do via a size
-   ceiling and a stale-sentinel reset — not by mutilating individual records.
-
-The property this buys: **"was the value whole?" becomes answerable from the record itself**, by
-comparing `original_length` against the artefact, *even when the value was capped*. The bound
-stops being able to silence the question it sits next to. That is the same principle CwF
-already applies elsewhere — hitting a bound is a reported condition, never a silent partial.
-
-**Scope**: both hooks, plus whatever `cap_text`'s other callers need to keep working. Worth
-checking whether `cap_text` itself should return the original length rather than each caller
-re-deriving it.
-
-**Not urgent, and deliberately not folded into Task 279**: 279's probe steps work around it by
-raising the cap for the probe session and comparing captured lengths against it. This entry is
-the general fix, on shipped hooks that are not 279's subject.
-
 ## Task: Phase Finished stamps mask an unmet goal, and a phase cannot dissent from its own closure
 
 ### Task-Type: bugfix
@@ -10839,54 +10346,6 @@ In a repository created with `git init --separate-git-dir`, `git worktree list -
 ### Identified in: Task 284 retrospective (j-retrospective.md)
 
 When an exec phase applies fixes after its final changeset review round and then closes, `cwf-checkpoint-commit` records the next Review Anchor at the new checkpoint, so the following phase's changeset starts past those edits and no reviewer ever sees them. Task 284 closed implementation exec after round 4 with hardening edits applied; testing exec's changeset held only its own wf file, and an owner-requested supplementary review of the committed code then found a real fail-open (a merged task with a symlinked directory was deleted). Options: have the checkpoint refuse (or warn) when code changed after the last recorded round's changeset, or anchor the next phase at the last reviewed state rather than the checkpoint. Record which, and make the check mechanical.
-
-## Task: Settle "phase" vs "workflow step" terminology on the industry norm (glossary, docs, code)
-
-### Task-Type: chore
-### Priority: Medium
-### Identified in: Task 285
-
-CwF names one concept — a lettered a–j unit of a task (letter, file, skill; `.cwf/docs/abstractions/wf-phase.md`) — with two vocabularies, "phase" and "workflow step" / "wf step", and the glossary picks neither. Settle on the industry norm and make the glossary, docs and code agree.
-
-**Industry norm (owner-researched, 2026-09-26):** SDLC literature (ISO/IEC 12207, IEEE, ISTQB, the classic models) calls the structural divisions of the lifecycle **phases**. "Workflow" names a process or sequence of actions/states at any granularity — within a phase, or the whole a–j sequence taken collectively — not a synonym for a phase. So: **phase** for the unit; **workflow** for the sequence of phases (and for intra-phase procedures); "workflow step" retired as a name for the unit.
-
-**Spread at Task 285 (census, tracked files, word-bounded):**
-- "phase(s)" leads in every bucket by ~3–8×: code 1404, installed docs 397, skills/agents 78, top-level docs 1245 — against "wf/workflow step" 161 / 142 (83 are the `workflow-steps/` path) / 36 / 127.
-- Library API is already "phase": `phase_set`, `next_phase`, `phases_before`, `phase_stem_of`, `%PHASE_LENS_OVERRIDE`, `--phase` (506 mentions).
-- "wf step" survives mainly in outward surfaces: flags `--wf-step` (security-review-changeset) and `--current-step` (workflow-manager control); the user-edited config key `wf_step_config` (`cwf-project.json`, `CWF::Versioning`); the `workflow_step` output field (TaskContextInference); the `.cwf/docs/workflow/workflow-steps/` path; the glossary's `wf` entry ("wf step files").
-- Glossary: line 13 "Workflow steps / phases → workflow-overview.md" (one concept, no canonical term); no entry for "phase" or "wf step" alone; "phase set" is defined as "the ordered set of lettered wf step files". `workflow-overview.md` says "Ten Workflow Steps" and "Canonical Step Sets" for what the glossary calls a phase set.
-- Mixed in one place: `security-review-changeset:522` `phase => $opt{wf_step}`; workflow-manager `control` ("workflow step name") vs `gate` ("workflow phase letter"); `PlanningGuard.pm:107` `is_exec_phase($workflow_step)`.
-
-**Also resolve while there (same ambiguity class):**
-- "phase" used for a phase *family* (`alignment-resolve`'s `plan` / `implementation-exec` / `testing-exec`, `plan` covering b–d) and for a plan type ("$phase is the workflow step or plan type", `Common.pm:778`). Name the family distinctly.
-- `--phase` takes a letter in `workflow-manager gate` but a stem elsewhere; pick one value domain or document both.
-- Numbered procedure "Step N" in skills next to "workflow step" (e.g. `cwf-task-plan/SKILL.md:29`); retiring "workflow step" for the unit removes most of this.
-- Rollout "Phase 1: Limited Release" in `h-rollout.md.template` is a different sense; leave, or rename to "stage".
-
-**Scope:**
-1. Glossary: one canonical `## phase` entry (the unit; "wf step"/"workflow step" as deprecated synonyms), a `## workflow` entry (the sequence), and the family term; fix `phase set`, `wf`, line 13.
-2. Installed docs, skills, agents, templates, top-level docs: prose to "phase" / "workflow".
-3. Code comments, messages and internal identifiers.
-4. Public surfaces — breaking, so a major-version decision: `--wf-step`, `--current-step`, `wf_step_config`, `workflow_step`, the `workflow-steps/` path. Keep old names as accepted aliases with a deprecation warning for a release, or rename outright; the owner decides.
-5. `implementation-guide/` task history is **not** rewritten (~5.7k historical mentions): it records what was said at the time.
-
-**Done when:** the glossary names "phase" canonical; a re-run of the census shows "workflow step" / "wf step" only in deprecated-alias handling and task history; `prove -r t/` and `cwf-manage validate` green; hash entries refreshed for every edited recorded file.
-
-## Task: Delete the never-used CWF::StatusAggregator::Core and its test
-
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 285 (d- D-B)
-
-`CWF::StatusAggregator::Core` (`.cwf/lib/CWF/StatusAggregator/Core.pm`) has never had a production caller. Task 25 (91b02024) created it as the shared core both `status-aggregator-v2.0` and `-v2.1` were designed to call (that task's c-design.md:85-113), but neither script ever `use`d it: at that commit no file under `.cig/scripts` mentions `StatusAggregator`. Every later touch was a rename (Task 59), the hash manifest, its own test, or a repo-wide sweep.
-
-It duplicates the score and the per-phase view and still gives the pre-Task-285 answer: a task missing a phase file reads 100%. Its only references today are its `script-hashes.json` entry and `t/statusaggregator.t`. Dead code carrying a known-wrong answer is a trap for whoever finds it next and reuses it.
-
-Scope:
-- Delete `.cwf/lib/CWF/StatusAggregator/Core.pm` (and the directory if empty) and `t/statusaggregator.t`.
-- Remove the `CWF::StatusAggregator::Core` entry from `.cwf/security/script-hashes.json`.
-- Check the install manifest and any doc naming it (`git grep StatusAggregator`), excluding `implementation-guide/` history.
-- `prove -r t/` and `cwf-manage validate` green.
 
 ## Task: Fixes made after an exec changeset review reach the checkpoint unreviewed
 
@@ -11238,3 +10697,388 @@ Scope to settle in the task:
 Observed in the Task 299 retrospective: `backlog-manager retire --id=… --task=299 --dry-run` retired the entry. `--dry-run` belongs to `normalise` only; `retire` ignored it and wrote both files. A caller who believes they are previewing a mutation gets the mutation.
 
 Scope: give each subcommand its allowed option set and refuse anything else with exit 1, naming the option and the subcommand. A misspelt optional flag (`retire --ntoe=…`, silently dropping the note) is the same defect and gets the same fix.
+
+## Task: Make path-allowlists overridable in cwf-project.json
+
+### Task-Type: chore
+### Priority: Low
+### Status: Open
+### Identified in: Task 137 implementation-exec (2026-05-13)
+
+Let an adopter narrow the write-path allowlists in `implementation-guide/cwf-project.json` without forking the helpers that hold them.
+
+### Current state (2026-10-05)
+The validator split this entry originally waited on happened only on the write side. `CWF::ArtefactHelpers::validate_write_path_allowlist` is the one allowlist check; it takes its prefix list from the caller:
+
+- `cwf-apply-artefacts` holds `@ALLOWED_SOURCE_PREFIXES` and `@ALLOWED_DEST_PREFIXES`;
+- `cwf-claude-settings-merge` holds `@ALLOWED_MANIFEST_PATH_PREFIXES` (`.cwf/scripts/`).
+
+There is no read or temp list to override. Task 299 moved every `--<key>-file` read onto `CWF::Common::read_free_text_file`, which is bound to the task scratch directory, and Task 229 fixed transient files to `CWF::Common::scratch_dir`. Both are deliberately not configurable.
+
+### Proposed shape
+An optional `path-allowlists.write` block, keyed by caller and list, read at call time and falling back to the built-in list when the file or key is absent.
+
+Constraints, all required:
+
+- **Narrow-only.** A configured list may only remove prefixes from, or tighten prefixes of, the built-in list; any prefix the built-in list does not already cover is refused. The lists guard paths read from CwF-owned, hash-recorded manifests, and `cwf-project.json` is not hash-recorded, so widening from it would let an unrecorded file decide what a recorded manifest may write.
+- **The absolute-path and `..` refusals are not overridable.** They run before any prefix check, whatever the configuration says.
+- An invalid block is an error, never a silent fallback to the defaults.
+
+### Work to do
+- Extend the `cwf-project.json` loader and `CWF::Validate::Config` for the new block.
+- Thread the loaded lists through both callers.
+- Document the block in `CWF-PROJECT-SPEC.md`.
+- Test override, fallback, and refusal of a widening entry.
+
+### Related
+"Resolve symlinks in validate_write_path_allowlist" and "Artefact dest allowlist is a prefix match where its comment claims exact" change the same check; land either before this one so the configured lists inherit the fixed matching.
+
+## Task: Resolve symlinks in validate_write_path_allowlist
+
+### Task-Type: chore
+### Priority: Low
+### Status: Follow-up from Task 131
+### Identified in: Task 131 c-design-plan plan-review (security agent)
+
+`CWF::ArtefactHelpers::validate_write_path_allowlist` (`.cwf/lib/CWF/ArtefactHelpers.pm:213`) refuses absolute paths and `..` segments, then accepts any path whose text begins with an allowed prefix. It does not resolve symlinks, so a symlink inside the repo, under an allowed prefix, that points outside it passes the check, and the caller then reads or writes through it.
+
+Callers (2026-10-05):
+- `cwf-apply-artefacts:288` validates every install-manifest artefact `source` and `dest`. `atomic_write_text` renames over the final path component, so a symlink at the destination itself is replaced rather than written through; a symlinked ancestor directory is followed, and a symlinked `source` is read through.
+- `cwf-claude-settings-merge:232` validates each `script-hashes.json` path against `.cwf/scripts/`. `read_hook_directives` refuses a symlinked hook (`-f && !-l`), but the `-e` existence check and the `Bash(<path>)` allow entry it writes do not, so a symlink under `.cwf/scripts/` would be registered and its target run.
+- `CWF::TaskState` (`:2922`) names the function only to record why it was rejected for `cwf-set-status`; it is not a caller.
+
+The read side this entry was first filed for, `backlog-manager add --body-file`, no longer uses this function: Task 299 moved every `--<key>-file` read onto `CWF::Common::read_free_text_file`, which is bound to the task scratch directory and opens with `O_NOFOLLOW`.
+
+Risk is low: both callers take paths from CwF-owned, hash-recorded manifests, not from user input.
+- Resolve the input (or its deepest existing ancestor, for a destination not yet created) and each allowed prefix with `Cwd::realpath()`; refuse a path whose resolved form leaves its prefix.
+- Confirm neither caller relies on following a symlink. The `claude-rules-symlinks` artefact creates `.claude/rules/` links itself but carries no `source`/`dest`, so it does not pass through this check today.
+- Add a symlink-escape regression test to `t/artefacthelpers.t` covering both a symlinked final component and a symlinked ancestor.
+- Related: "Artefact dest allowlist is a prefix match where its comment claims exact" covers the prefix-versus-exact looseness in the same check.
+
+## Task: Standardize Exit Codes to errno-Style Values
+
+### Task-Type: chore
+### Priority: Low
+
+Consolidate exit codes across all CWF helper scripts to use errno-compatible values for better semantic meaning and consistency. Currently, exit codes are inconsistent across scripts (e.g., exit 3 means "No parent tasks" in context-inheritance-v2.1 but "part of the tree could not be read" in status-aggregator, while context-manager version uses exit 2 for "File not found"). Proposed standard:
+- 0 = Success
+- 2 = ENOENT (No such file or directory) - for "not found" errors
+- 13 = EACCES (Permission denied) - for permission errors
+- 22 = EINVAL (Invalid argument) - for validation errors
+
+Scripts to update: context-manager (its hierarchy, inheritance, location and version modules, which replaced hierarchy-resolver, format-detector and template-version-parser), context-inheritance-v2.0/-v2.1, status-aggregator-v2.0/-v2.1, and any future helper scripts. Update documentation in script headers and `.cwf/docs/` to reflect standard.
+
+## Task: Prune vestigial blocks from the live implementation-guide/cwf-project.json
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 189 d-implementation-plan.md (Deferred to BACKLOG)
+
+The live implementation-guide/cwf-project.json carries dead schema. Its templates block was removed in Task 260, and the per-type phase set now comes from the .cwf/templates/<type>/ symlinks (Task 261). What remains is security.canonical-source, which holds OWNER/REPO placeholders and is read by no code under .cwf/ (only CWF-PROJECT-SPEC.md documents it). Prune or correct these blocks so the live config no longer advertises schema the system ignores. Found during Task 189 docs-sync planning while grounding CWF-PROJECT-SPEC.md against the real schema.
+
+## Task: Versioned status-aggregator carries its logic twice
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 258
+
+`status-aggregator-v2.0` (362 lines) and `status-aggregator-v2.1` (582) each carry a full implementation of the same logic, rather than being thin trampolines over one: `calculate_progress`, `get_workflow_status`, `get_task_timestamps`, `task_row` and `_git_line` exist in both. A fix applied to one version does not reach the other.
+
+**What changed since this entry was filed.** It first named three families, each with a Core module beside two versioned scripts:
+
+- template-copier is gone: Task 282 deleted `CWF::TemplateCopier::Core`, `t/templatecopier.t` and `template-copier-v2.0`, leaving `template-copier-v2.1` as the one implementation.
+- context-inheritance converged: Task 275 moved both versioned scripts onto `CWF::ContextInheritance::Core::extract_headers` and `calculate_boundaries`.
+- `CWF::StatusAggregator::Core` (242 lines) is now shared, but only for `view_scope`, `unreadable_text` and `EX_UNREADABLE` (Task 289.3). Its own `aggregate` and `get_workflow_status` are dead; deleting them is "Delete the never-used aggregate and get_workflow_status from CWF::StatusAggregator::Core", not this entry.
+
+**How it was found.** Task 258 clustered every Perl sub in the repository with HDBSCAN over all-MiniLM-L6-v2 embeddings. The `aggregate` / `calculate_progress` cluster measured mean cosine 0.867 and shingle Jaccard 0.436. Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`. The figures predate Tasks 275, 282 and 289.
+
+**Relationship to existing entries.** "Implement Interface-Based Version Dispatch for status-aggregator" carries a real correctness bug (TC-F11, mixed-version dispatch) that is *not* duplication; it is not subsumed by this entry and must not be retired against it. "Remove the v2.0 workflow-file format and its aggregator" would remove one of the two copies outright, which is the cheapest resolution of this entry.
+
+**Not in scope here**: which version becomes canonical, or whether the version-router mechanism should survive at all. This entry records the duplication and its measured extent.
+
+**But settle that question before doing the trampoline work, because it can invalidate it.** If the router does not survive — and a mechanism whose interface has one real implementation is a candidate for inlining rather than generalising — then thinning the versioned files into trampolines over a Core module is work paid for and then discarded. The deferral above is deliberate; the sequencing is the part that is easy to get wrong.
+
+## Task: resolve_num now dies on an unreadable ancestor directory; audit the helper top levels that call it
+
+### Task-Type: chore
+### Priority: Medium
+### Identified in: Task 271
+
+Task 271 made CWF::TaskPath enumeration croak on a non-ENOENT opendir failure rather than returning a silent empty list, which is the whole point of the task. The consequence is that resolve_num, enumerate_tasks, find_children, find_siblings, find_first_free and detect_format can now die where they previously returned undef or (). Step 6 of the plan set the rule — helper top levels trap and exit non-zero with a diagnostic, never an uncaught die — and CWF::Validate::Consistency and migrate-v2.1-file-order were brought into line as part of the conversion. The remaining command-helper top levels were not audited against that rule, because none of them changed in Task 271 and an unreadable implementation-guide/ is a condition none of them could report before either. What they would do today is die with an uncaught CWF::TaskPath::Unreadable (typed since Task 290), printing "[CWF] TaskPath: unreadable directory: <detail>" with a Perl location suffix instead of their own ERROR: line; CWF::TaskPath::trap_unreadable is the one trap to adopt. Untrapped top-level calls found 2026-10-05 include security-review-changeset:344, cwf-active-hours:65, context-inheritance-v2.0/-v2.1 (resolve_num_first, resolve) and migrate-v2.1-file-order:54. Worth one pass over .cwf/scripts/command-helpers to decide, per helper, whether that is acceptable.
+
+## Task: Expand backlog-manager modify beyond --priority
+
+### Task-Type: feature
+### Priority: Medium
+### Identified in: Task 273 (hit while folding a finding into an existing entry)
+
+`backlog-manager modify` accepts `--priority` and nothing else. Its own usage says so:
+
+```
+  Edit an existing entry. v1 supports --priority only;
+  other fields can be edited manually until follow-up tasks add them.
+```
+
+"Edited manually" means editing `BACKLOG.md` with the Edit tool — which the `cwf-backlog-manager` skill explicitly routes away from, on the grounds that the helper enforces the heading-tree contract and a direct edit skips validation. So the two instructions collide, and the collision is reached by the most ordinary operation there is: adding a paragraph to an existing entry. Whatever ships here, that sentence leaves `usage_modify`: it contradicts the no-hand-edit rule even before any flag is added. Task 300 hit the same gap across nine entries and took `delete` + `add` throughout. "Extend backlog-manager modify to amend entry bodies, not just priority" records the body half separately.
+
+**How it was reached (Task 273).** A measurement belonged in the existing "Once a task breaches the review cap…" entry as a second worked example rather than in a new entry of its own. `modify` cannot append to a body, so the choice was a direct `Edit` (skipping the helper's validation) or `delete` + `add` (which discards the entry's position and forces its title and `Identified in` to be retyped). The direct edit was taken and `backlog-manager validate --all` run afterwards by hand — which restores the check, but only because someone remembered to.
+
+**What is actually missing, in order of how often it bites:**
+
+- **`--append-body` / `--body` / `--body-file`.** The common case, and the one with no workaround: entries accrete updates as later tasks learn things. Append is the safer default; a wholesale `--body` replacement should probably require a confirmation flag the way `delete` does.
+- **`--task-type`**, validated against the same enum `add` uses.
+- **`--status`** and **`--identified-in`**, both plain metadata.
+- **`--title`.** The awkward one, and the reason for the UID proposal below: the slug derived from the title is the `--id` other invocations resolve by, so a rename silently invalidates every existing reference to that entry — including ones in committed wf files.
+
+**Give each entry a stable opaque UID, CalDAV/CardDAV style** (owner's proposal, and it is the right shape). iCalendar and vCard both carry a required `UID` property whose whole job is to survive every change to the human-readable fields; `SUMMARY`/`FN` is what people read, `UID` is what references resolve through. The same split applies here: a new `### UID:` metadata field beside `Task-Type` and `Priority`, holding a short random token.
+
+**The case is stronger than "renames break references", because the slug is already not an identifier:**
+
+- `resolve_entry` dies with *"ambiguous match … use --exact-title to disambiguate"* when two entries slugify the same. `find_all_entries_by_slug` returns a **list** for exactly that reason. So `--id` is already unreliable independent of any rename, and the workaround it points at (`--exact-title`) is the very string a rename changes.
+- **`retire` loses the identity entirely.** `append_retired_block_tree` writes `#### <title>` plus the body into CHANGELOG and carries **no metadata at all** — so the moment an entry is implemented, every reference to it dangles. A UID plumbed into the retired block is what lets a wf file written today still resolve to the entry it cited after that entry ships. This is where the property earns its keep, more than renaming does.
+
+**Shape (owner-specified, and measured against the real corpus below):**
+
+**UID = base64url( first 16 bytes of sha256(title) )** — half the digest kept, half discarded. Verified: `Digest::SHA` and `MIME::Base64` are both core, `encode_base64url` yields **22 characters** for 128 bits (hex would be 32). Write the rule as *the first 16 bytes of the digest*: `>> 16` reads as dropping 16 **bits** and leaving 240, which is not what is meant.
+
+**128 bits is far more than enough, and the collision rule below is not about that.** Two different failure modes get called "collision" and only one of them is real here:
+
+- **Probabilistic** — two *different* titles hashing alike. At 128 bits over a few hundred entries the birthday probability is around 10⁻³⁴. Ignore it; it will never happen, and no amount of extra width changes that judgement.
+- **Deterministic** — two *identical* titles hashing alike, with probability **1**. This is not a hash-strength question at all, and widening the digest cannot help. It is measured below, and it is the only reason the backfill needs a disambiguation rule.
+
+**The UID is minted ONCE and never recomputed. Renaming the title does not change it.** That is the whole contract, and everything below depends on it:
+
+- **The derivation is a mint rule, not an invariant.** After a rename the stored UID no longer equals the hash of the current title, and that is correct and expected — not drift to be repaired.
+- **The mismatch is therefore a free rename *diagnostic***, which a random token could not give: recompute, compare, and a difference means the entry was renamed at some point. `validate` may **report** it. Nothing may ever **fix** it. A tool that "helpfully" re-mints the UID to silence the mismatch destroys every reference — the precise shape of `.cwf/docs/conventions/hash-updates.md` § "What NOT to build" and of the standing rule that an integrity signal must never acquire a one-button fix.
+- Because it is deterministic, the **backfill is reproducible and auditable**: anyone can re-derive the whole table from the recorded titles and check it, which no random scheme allows.
+
+**Two constraints, both measured rather than assumed** (probe over the current `BACKLOG.md` + `CHANGELOG.md`, 385 distinct titles):
+
+1. **Exact-title collisions already exist, so uniqueness is not free.** One today: `Reviewer writes its own report — review-report-write helper and two-line return contract` appears twice in `CHANGELOG.md`, because `## Task 243:` itself has two complete sections (`grep -n '^## Task 243:' CHANGELOG.md`). A title-derived UID mints one id for both. `validate` should gain a duplicate-UID check, since nothing currently reports duplicate task headings at all.
+
+   **Qualifying the hash with a task number was considered and does not work.** `sha256("$task_num: $title")` is the obvious fix and fails on timing: **a backlog entry has no task number until it is retired.** `add` has no such option, no entry in `BACKLOG.md` carries one, and the number attaches only at `retire --task=N` — by which point the UID is years too late to be useful, since the references it exists to serve are written while the entry is *live*. It would not even repair the measured collision, because both duplicates sit under the same `## Task 243:` heading with the same title, so the qualifier is identical on both sides.
+
+   **The collision policy — the two paths differ, and neither one rehashes:**
+
+   - **`add` (a new, live entry): REFUSE**, pending an explicit `--allow-duplicate-title`. A duplicate title is caught at the moment it is cheapest to fix, and the fix — choose a distinguishing title — improves the backlog whether or not UIDs ever ship, because the title is the human index. Two live entries with byte-identical titles almost always means someone is filing something that already exists.
+   - **Backfill (historical, both files): ORDINAL SUFFIX**, using the pattern this repo already has. The [run key](.cwf/docs/glossary.md#run-key) solves the same problem — a content-derived identifier that is legitimately not unique — with `<rev12>`, `<rev12>-2`, `<rev12>-3`, and its reasoning transfers directly: *"the ordinal suffix is what makes 'written once, never rewritten' true."* Refusal is the wrong answer here: the corpus already contains a collision, so refusing would block the migration on a pre-existing data defect, and `CHANGELOG.md` is history that should not have to be rewritten for a backfill to run. **Tie-break on document order** — first occurrence takes the bare UID, second takes `-2` — which is what makes the backfill idempotent, and therefore auditable by re-running it.
+   - **Never rehash on collision** (`sha256(sha256(...))`, or a salt bumped until it is unique), on either path. It is the option that makes the collision *invisible*, and the collision is the signal: a duplicate filing in the live case, and in the measured case a duplicated `CHANGELOG` section that is probably a defect. It also destroys the two properties the scheme is chosen for — the UID stops being derivable from the recorded title, so the backfill is no longer reproducible and the rename diagnostic no longer works. Surface, never smooth.
+
+   **The mint-time scan must cover `BACKLOG.md` *and* `CHANGELOG.md`.** A new entry can collide with an already-retired one, and a scan that looks only at the live file will not see it — which is exactly the case the `retire`-carries-the-UID change above makes reachable.
+2. **Pin the input bytes.** The digest is over exact bytes: a trailing space and a case change each produce a different UID (both confirmed). So an innocuous whitespace tidy-up later reads as a rename. Either normalise before hashing (trim, then NFC) and record that as part of the mint rule, or state that the input is the exact recorded title and accept tidy-ups as renames. Silence here means the two readings diverge the first time someone reformats a heading.
+
+**The rest of the shape:**
+
+- **Both resolvers, not one replacing the other.** `--uid` for durable references (wf files, cross-entry citations); `--id` slug kept for humans typing at a terminal, where `--id=fix-foo` is self-documenting and a 22-character token is not. CalDAV keeps `UID` and `SUMMARY` for exactly this reason.
+- **Base64url, not base64**: `+` and `/` are awkward in a markdown table and on a command line. Note that base64url is **case-sensitive**, so nothing downstream may lower-case a UID; if that risk is judged real, hex at 32 chars removes it.
+- **Never reused**, on the same reasoning as task numbers: a freed id must not be handed out again, because references outlive the entry.
+- **`add` mints one automatically.** If a UID is optional at creation it will be absent exactly where it is later wanted.
+- **Backfill both files in one pass**, with `--id` still resolving throughout, or the change breaks every caller on the day it lands. `CHANGELOG.md` is backfilled from the title **as recorded there** — which is the retirement-time title, not necessarily the entry's original one. That is a fine definition; it just has to be written down, because it means a CHANGELOG UID is not guaranteed to equal the UID the entry carried while it was live.
+
+**Carrying the UID into `CHANGELOG.md` needs a code change, and it is the highest-value part.** `append_retired_block_tree` currently writes `#### <title>` plus the body and **no metadata at all**, so retirement is where identity is lost today. The retired block needs to carry the UID — as a metadata line or an HTML comment, whichever survives the parser — so a reference written while an entry was live still resolves after it ships.
+
+**Most of the machinery already exists.** `CWF::Backlog::set_metadata_field($entry, $key, $value)` is fully generic — `cmd_modify` simply calls it once, for `Priority`, and the restriction lives in the option handling rather than in the model. The metadata fields are a flat `{key, value}` list on the entry, so `--task-type`, `--status` and `--identified-in` are close to one line each. Body is the one that needs a new primitive: the entry carries `body_raw` (and `subsections`, each with their own `body_raw`), and appending has to decide which of the two a new paragraph lands in.
+
+**Two things worth getting right rather than fast:**
+
+1. **Validate before writing, as `add` does.** The whole reason the skill forbids direct edits is that they skip the heading-tree checks; a `modify` that widens its surface without matching `add`'s gates would inherit the same defect it exists to remove.
+2. **Body content arrives from a file or from an argument that may carry shell metacharacters.** `add` already takes every free-text value as a `--<key>-file`, read through `CWF::Common::read_free_text_file` (Task 299); `modify` should reuse that rather than growing its own convention.
+
+**Scope note**: the UID is a bigger change than the missing `modify` flags and could reasonably be split out — but it is recorded here rather than separately because `--title` cannot be designed without deciding it first, and deciding it separately would mean designing `--title` twice.
+
+Identified in Task 273, on hitting the gap while folding a finding into an existing entry — and the UID half was added by a second direct `Edit` of this file, which is the gap demonstrating itself.
+
+## Task: Payload-capture caps conflate sink bounding with measurement fidelity
+
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: Task 279 implementation-plan review
+
+The payload-capture hook bounds its records with a single whole-blob character cap, and
+that one number is doing two different jobs: bounding sink growth (a real need) and deciding
+how much of the measurement survives (which it should never decide). The second job is done
+badly enough to return confident wrong answers.
+
+**The divergence, measured.** `pretooluse-payload-capture` caps at `CAPTURE_RECORD_MAX_CHARS
+=> 8192`. Its former SubagentStop sibling, removed at Task 279's retrospective, capped at
+`262144` **and** recorded a separate, uncapped `keys => key_shapes($data)` field, with the
+reasoning in its own header: `JSON::PP` `canonical` serialises alphabetically, so a whole-blob
+truncation "amputates the alphabetically-LAST keys — names and all", which are "exactly the
+unknown keys the probe exists to find". That lesson was learned during Task 279 and applied
+only to the file now gone. The surviving PreToolUse hook still has the original shape.
+
+**How it bit.** Task 279 scheduled an observation — "does the hand-back payload carry `message`
+whole?" — on the 8192-capped hook. Measured reviewer reports run 6928-8713 bytes, i.e. the cap
+sits *inside* the range, so some reports would be clipped by our own instrument and some not.
+The observation would have reported harness truncation where there was none, and the failure
+mode it was checking for (truncation removes the verdict block first, because it is last) is
+the bug the task exists to fix. An instrument that clips exactly the thing being measured
+returns a wrong answer confidently.
+
+**Why neither "bigger" nor "smaller" nor "delete" is the fix.** Smaller is strictly worse.
+Bigger is a guess with a shelf life — 8192 was sized for `Bash` `{command, description}` and is
+wrong the moment a matcher widens; 262144 is wrong the moment a payload exceeds it. Deleting it
+leaves unbounded plaintext records in the `${TMPDIR:-/tmp}` tool-check state directory holding untrusted payload text,
+which is a disk-fill vector and a growing residue.
+
+**The structural fix: separate shape from content, and declare every truncation.**
+
+1. Record **shape uncapped** — key set, per-key type, and critically **per-key original
+   length**. Small, and bounded by key count rather than payload size.
+2. Cap **values individually**, each carrying `truncated: true` and `original_length: N` rather
+   than a silent clip.
+3. Bound the **sink** by file size and record count — which the hook already does via a size
+   ceiling and a stale-sentinel reset — not by mutilating individual records.
+
+The property this buys: **"was the value whole?" becomes answerable from the record itself**, by
+comparing `original_length` against the artefact, *even when the value was capped*. The bound
+stops being able to silence the question it sits next to. That is the same principle CwF
+already applies elsewhere — hitting a bound is a reported condition, never a silent partial.
+
+**Scope**: `pretooluse-payload-capture`, plus whatever `cap_text`'s other caller (`CWF::ToolCheck`'s reason capping) needs to keep working. Worth
+checking whether `cap_text` itself should return the original length rather than each caller
+re-deriving it.
+
+**Not urgent, and deliberately not folded into Task 279**: 279's probe steps work around it by
+raising the cap for the probe session and comparing captured lengths against it. This entry is
+the general fix, on a shipped hook that is not 279's subject.
+
+## Task: Delete the never-used aggregate and get_workflow_status from CWF::StatusAggregator::Core
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 285 (d- D-B)
+
+`CWF::StatusAggregator::Core::aggregate` and `CWF::StatusAggregator::Core::get_workflow_status` (`.cwf/lib/CWF/StatusAggregator/Core.pm`) have never had a production caller. Task 25 (91b02024) created the module as the shared core both `status-aggregator-v2.0` and `-v2.1` were designed to call (that task's c-design.md:85-113), but neither script ever `use`d it: at that commit no file under `.cig/scripts` mentions `StatusAggregator`. Every later touch to those two functions was a rename (Task 59), the hash manifest, its own test, or a repo-wide sweep.
+
+The module itself is no longer dead. Since Task 289.3 both aggregators import `view_scope`, `unreadable_text` and `EX_UNREADABLE` from it, so it stays; only the two original functions go.
+
+They duplicate the score and the per-phase view that each aggregator carries as `calculate_progress` and `get_workflow_status`, and still give the pre-Task-285 answer: a task missing a phase file reads 100%. Their only references today are `t/statusaggregator.t`. Dead code carrying a known-wrong answer is a trap for whoever finds it next and reuses it.
+
+This entry owns their deletion; "Versioned status-aggregator carries its logic twice" cross-references it rather than restating it.
+
+Scope:
+- Delete `aggregate` and `get_workflow_status` from `.cwf/lib/CWF/StatusAggregator/Core.pm`, with their exports, and their subtests in `t/statusaggregator.t`.
+- Refresh the module's `sha256` in `.cwf/security/script-hashes.json` in the same commit.
+- Check any doc naming them (`git grep StatusAggregator`), excluding `implementation-guide/` history.
+- `prove -r t/` and `cwf-manage validate` green.
+
+## Task: Implement Interface-Based Version Dispatch for status-aggregator
+
+### Task-Type: chore
+### Priority: Medium
+### Status: Discovered in Task 26 (TC-F11 test failure)
+### Identified in: Task 26 testing execution (TC-F11) on a mixed v2.0/v2.1 project
+
+### Problem
+`status-aggregator --workflow` does not show the per-task workflow breakdown for all tasks in mixed-version (v2.0 + v2.1) projects. The trampoline detects a version globally and routes to a single version-specific aggregator; that aggregator then fails to find the wf-files of any task in the other version. TC-F11 from Task 26's testing plan captures the failure mode and is currently marked "KNOWN LIMITATION".
+
+### Approach
+Move version detection per-task rather than per-process. Define a small interface (list_wf_steps, get_task_progress, format_output) and a dispatch table keyed by version. Each `CWF::WorkflowFiles::V20` / `V21` module implements the interface; a single unified `status-aggregator` script iterates tasks, looks up the per-task version, and calls through the dispatch. The trampoline simplifies or goes away.
+
+### Success Criteria
+- [ ] TC-F11 passes: `status-aggregator --workflow` shows workflow files for every task on a mixed-version corpus
+- [ ] All existing tests continue passing
+- [ ] One unified status-aggregator script; no v2.0 / v2.1 split
+- [ ] Interface compliance validated at module-load time
+- [ ] Net code reduction relative to baseline
+
+### Files affected
+- Create: `.cwf/lib/CWF/WorkflowFiles/Dispatch.pm`
+- Modify: `.cwf/lib/CWF/WorkflowFiles/V20.pm`, `V21.pm` (implement the interface)
+- Modify or unify: `.cwf/scripts/command-helpers/status-aggregator{,-v2.0,-v2.1}`
+
+### Scope note
+Significant refactor touching the status-aggregation core. Workaround exists (task-specific queries via `/cwf-status <num>`); the gap is only the workflow-overview path. Detailed dispatch-table and Perl code design belongs in the eventual task's c-design / d-implementation phases, not in BACKLOG.
+
+### Update (2026-08-29, from Task 258 clustering)
+The duplication half has its own entry: "Versioned status-aggregator carries its logic
+twice". It was filed against three families; since then Task 282 deleted the
+template-copier copies and Task 275 converged context-inheritance, so `status-aggregator`
+is the one family left with the Core-plus-two-copies shape.
+
+**These two entries are not duplicates and neither retires the other.** This one carries
+a correctness bug — TC-F11, per-process rather than per-task version detection, which
+makes `--workflow` wrong on a mixed-version corpus — that is independent of the code
+duplication. Taking the duplication entry does not fix TC-F11; taking this one does not remove
+the second copy. Sequence them: this entry establishes the dispatch shape, the
+duplication entry applies it.
+
+## Task: `.cwf/autoload.yaml` and `/cwf-config` describe a config layer nothing reads
+
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 300 implementation plan (README autoload.yaml removal)
+
+`.cwf/autoload.yaml` describes a configuration layer that nothing reads. No code under `.cwf/lib` or `.cwf/scripts` opens it, and its contents point at things that do not exist: its `utils:` block maps four `utils/*.md` files under a `.cwf/utils/` directory that is absent, and its per-skill map names a `cwf-substep` skill that is not installed.
+
+Two shipped files still present it as live:
+- `.claude/skills/cwf-config/SKILL.md` `cat`s `.cwf/autoload.yaml`, describes user (`~/.cwf/autoload.yaml`) and project layers with a priority order, and offers to generate one.
+- `.cwf/docs/skills/best-practice-review.md:183` says the best-practice config "coexists with the YAML `~/.cwf/autoload.yaml`". That doc is recorded in `.cwf/security/script-hashes.json`, so changing it needs an in-task hash refresh.
+
+The real configuration is `implementation-guide/cwf-project.json` (spec in `CWF-PROJECT-SPEC.md`). Task 300 removed the README's `autoload.yaml` mentions and left the file and both citers unchanged.
+
+Decide between:
+- **Delete** `.cwf/autoload.yaml`, rewrite or retire `/cwf-config` around `cwf-project.json`, and drop the sentence from `best-practice-review.md`; or
+- **Implement** the layer, if a user-level config is still wanted, in which case it should be JSON beside `cwf-project.json` rather than a second format.
+
+Either way, check the install manifest for the file and the skill.
+
+## Task: Settle "phase" vs "workflow step" terminology on the industry norm (glossary, docs, code)
+
+### Task-Type: chore
+### Priority: Very High
+### Identified in: Task 285
+
+CwF names one concept — a lettered a–j unit of a task (letter, file, skill; `.cwf/docs/abstractions/wf-phase.md`) — with two vocabularies, "phase" and "workflow step" / "wf step", and the glossary picks neither. Settle on the industry norm and make the glossary, docs and code agree.
+
+**Industry norm (owner-researched, 2026-09-26):** SDLC literature (ISO/IEC 12207, IEEE, ISTQB, the classic models) calls the structural divisions of the lifecycle **phases**. "Workflow" names a process or sequence of actions/states at any granularity — within a phase, or the whole a–j sequence taken collectively — not a synonym for a phase. So: **phase** for the unit; **workflow** for the sequence of phases (and for intra-phase procedures); "workflow step" retired as a name for the unit.
+
+**Spread at Task 285 (census, tracked files, word-bounded):**
+- "phase(s)" leads in every bucket by ~3–8×: code 1404, installed docs 397, skills/agents 78, top-level docs 1245 — against "wf/workflow step" 161 / 142 (83 are the `workflow-steps/` path) / 36 / 127.
+- Library API is already "phase": `phase_set`, `next_phase`, `phases_before`, `phase_stem_of`, `%PHASE_LENS_OVERRIDE`, `--phase` (506 mentions).
+- "wf step" survives mainly in outward surfaces: flags `--wf-step` (security-review-changeset) and `--current-step` (workflow-manager control); the user-edited config key `wf_step_config` (`cwf-project.json`, `CWF::Versioning`); the `workflow_step` output field (TaskContextInference); the `.cwf/docs/workflow/workflow-steps/` path; the glossary's `wf` entry ("wf step files").
+- Glossary: line 13 "Workflow steps / phases → workflow-overview.md" (one concept, no canonical term); no entry for "phase" or "wf step" alone; "phase set" is defined as "the ordered set of lettered wf step files". `workflow-overview.md` says "Ten Workflow Steps" and "Canonical Step Sets" for what the glossary calls a phase set.
+- Mixed in one place: `security-review-changeset:522` `phase => $opt{wf_step}`; workflow-manager `control` ("workflow step name") vs `gate` ("workflow phase letter"); `PlanningGuard.pm:107` `is_exec_phase($workflow_step)`.
+
+**Also resolve while there (same ambiguity class):**
+- "phase" used for a phase *family* (`alignment-resolve`'s `plan` / `implementation-exec` / `testing-exec`, `plan` covering b–d) and for a plan type ("$phase is the workflow step or plan type", `Common.pm:778`). Name the family distinctly.
+- `--phase` takes a letter in `workflow-manager gate` but a stem elsewhere; pick one value domain or document both.
+- Numbered procedure "Step N" in skills next to "workflow step" (e.g. `cwf-task-plan/SKILL.md:29`); retiring "workflow step" for the unit removes most of this.
+- Rollout "Phase 1: Limited Release" in `h-rollout.md.template` is a different sense; leave, or rename to "stage".
+
+**Done in Task 300 (2026-10-05, owner-chosen slice):**
+- The glossary root: `## phase` (canonical, with "wf step" / "workflow step" as deprecated synonyms) and `## workflow` entries; `phase set` and `wf` now say "phase files"; line 13 is gone.
+- Every "step set" in shipped docs: the rubric heading is now `## Default Phase Sets` (anchor `#default-phase-sets`, with its links and `t/task-type-inference-rubric.t` updated), and the "Canonical Step Sets" bullet above is resolved.
+- `.claude/rules/cwf-workflow-files.md` and `.cwf/rules-inject.txt` say "phase file(s)".
+
+Priority raised to Very High by the owner: finish before the next release.
+
+**Scope (remaining):**
+1. Glossary: the phase-*family* term (see "Also resolve" below).
+2. Installed docs, skills, agents, templates, top-level docs: prose to "phase" / "workflow". Includes the rubric's own `## Step Semantics` and `## Always-Required Steps` headings (both pinned by `t/task-type-inference-rubric.t`), and `workflow-overview.md`'s "Ten Workflow Steps".
+3. Code comments, messages and internal identifiers.
+4. Public surfaces — breaking, so a major-version decision: `--wf-step`, `--current-step`, `wf_step_config`, `workflow_step`, the `workflow-steps/` path. Keep old names as accepted aliases with a deprecation warning for a release, or rename outright; the owner decides.
+5. `implementation-guide/` task history is **not** rewritten (~5.7k historical mentions): it records what was said at the time.
+
+**Done when:** the glossary names "phase" canonical; a re-run of the census shows "workflow step" / "wf step" only in deprecated-alias handling and task history; `prove -r t/` and `cwf-manage validate` green; hash entries refreshed for every edited recorded file.
+
+## Task: cwf-check-tree-symlinks misses chained links and passes a missing root
+
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 300 implementation exec (Pass 3 security and robustness reviews)
+
+`cwf-check-tree-symlinks` is the guard `install.bash` runs, and INSTALL's manual methods now run, before laying down an upstream source tree. It has two gaps, both confirmed in the code.
+
+**Chained links escape.** `_escapes_src` collapses each link target's `..` segments as text (`_collapse_dotdot`) and never follows another symlink. Its comment assumes the source is "trusted not to embed symlinks-in-paths", but the check exists because the upstream is not trusted. Example: `root/a/b/up -> ..` is in-tree, and `root/a/b/z -> up/../../x` collapses as text to `root/a/x`, also in-tree. On disk `up` is `root/a`, so `z` resolves to the parent of `root`. Both links pass, and `checkout-index` or `cp -r` installs them.
+
+**A missing root passes.** `main` skips any root that is not a directory (`next unless -d $src  # caller filters`). `install.bash` builds its roots from `CWF_PAIRS`, so nothing breaks there, but the manual INSTALL steps have a person type the roots. A typo or an unsubstituted `<cwf-source-path>` placeholder exits 0, and the user goes on to `cp -r`.
+
+**Fix:**
+- Resolve each target against the real filesystem (or refuse any target whose `..` passes through a symlinked component), and keep the check fail-closed.
+- Refuse a root that was named but does not exist. Have `install.bash` keep filtering absent roots itself, as it already does, so older tags without a root still install.
+- Add both cases to the helper's tests. This is a hash-recorded script, so refresh its entry in the same commit.
+
+**Impact is limited.** A malicious source already controls the code that runs at install, and INSTALL says a pass shows the copy is intact, not that the source is genuine. The gap is that the guard promises more than it checks. INSTALL now notes that a chain of links is not caught; drop that caveat when this ships.

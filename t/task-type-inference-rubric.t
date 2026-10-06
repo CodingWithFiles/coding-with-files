@@ -7,7 +7,7 @@
 # smoke-test matrix in e-testing-plan.md). It enforces static invariants:
 #   1. The rubric file exists and is readable.
 #   2. The rubric contains the required section headings.
-#   3. The canonical-step-set table in the rubric matches the actual step
+#   3. The default-phase-set table in the rubric matches the actual phase
 #      letters present in each .cwf/templates/<type>/ directory listed in
 #      cwf-project.json:supported-task-types.
 #   4. Neither cwf-new-task/SKILL.md nor cwf-new-subtask/SKILL.md inlines
@@ -52,16 +52,16 @@ sub slurp {
     return $content;
 }
 
-# Parse the rubric's canonical-step-set table. Returns a hash:
-#   { type_name => [ sorted step-letter list ], ... }
+# Parse the rubric's default-phase-set table. Returns a hash:
+#   { type_name => [ sorted phase-letter list ], ... }
 sub parse_rubric_table {
     my ($content) = @_;
     my %table;
 
-    # The table lives under "## Canonical Step Sets". Find that section
+    # The table lives under "## Default Phase Sets". Find that section
     # and grab the table rows until the next heading.
-    my ($section) = $content =~ /^##\s+Canonical Step Sets\s*\n(.*?)(?=^##\s)/sm;
-    die "Could not locate '## Canonical Step Sets' section in rubric"
+    my ($section) = $content =~ /^##\s+Default Phase Sets\s*\n(.*?)(?=^##\s)/sm;
+    die "Could not locate '## Default Phase Sets' section in rubric"
         unless defined $section;
 
     for my $line (split /\n/, $section) {
@@ -130,8 +130,9 @@ my @required_headings = (
     qr/^#\s+Task Type Inference\s*$/m,
     qr/^##\s+Step Semantics\s*$/m,
     qr/^##\s+Discriminating Questions\s*$/m,
-    qr/^##\s+Canonical Step Sets\s*$/m,
+    qr/^##\s+Default Phase Sets\s*$/m,
     qr/^##\s+Resolution Algorithm\s*$/m,
+    qr/^##\s+Ambiguity Prompt Format\s*$/m,  # both new-task skills name it
     qr/^##\s+Adding A New Task Type\s*$/m,
 );
 for my $re (@required_headings) {
@@ -149,14 +150,14 @@ is(scalar(@$types), scalar(keys %$table),
    "rubric table has one row per supported task type");
 
 for my $type (@$types) {
-    subtest "type=$type step-set matches templates" => sub {
+    subtest "type=$type phase-set matches templates" => sub {
         ok(exists $table->{$type}, "rubric has a row for '$type'");
         my $discovered = discover_steps($type);
         ok(defined $discovered, ".cwf/templates/$type/ exists");
 
         if (defined $discovered && exists $table->{$type}) {
             is_deeply($table->{$type}, $discovered,
-                "rubric step set for '$type' matches files in .cwf/templates/$type/");
+                "rubric phase set for '$type' matches files in .cwf/templates/$type/");
         }
     };
 }
@@ -165,7 +166,7 @@ for my $type (@$types) {
 # Assertion 3b: RETIRED at Task 261
 #==============================================================================
 # It asserted that %WORKFLOW_FILES in CWF::WorkflowFiles::V21 agreed with the
-# .cwf/templates/<type>/ symlinks — the two encodings of the per-type step set,
+# .cwf/templates/<type>/ symlinks — the two encodings of the per-type phase set,
 # which nothing else reconciled. Task 261 deleted the hash and derives the set
 # from the symlinks, so the assertion now compares the symlinks with themselves:
 # it cannot fail, and a test that cannot fail is not evidence.
@@ -189,13 +190,13 @@ unlike($skill_task, qr/\(c\s*,\s*h\s*,\s*i\)/,
 unlike($skill_subtask, qr/\(c\s*,\s*h\s*,\s*i\)/,
        "cwf-new-subtask/SKILL.md does not duplicate the (c,h,i) tuple");
 
-# Grep negative for canonical-table rows like "| feature ", "| chore ", etc.
+# Grep negative for default-phase-set table rows like "| feature ", "| chore ", etc.
 for my $type (@$types) {
     my $re = qr/^\|\s*\Q$type\E\s*\|/m;
     unlike($skill_task, $re,
-        "cwf-new-task/SKILL.md does not inline a '$type' canonical-table row");
+        "cwf-new-task/SKILL.md does not inline a '$type' default-phase-set table row");
     unlike($skill_subtask, $re,
-        "cwf-new-subtask/SKILL.md does not inline a '$type' canonical-table row");
+        "cwf-new-subtask/SKILL.md does not inline a '$type' default-phase-set table row");
 }
 
 #==============================================================================

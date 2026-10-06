@@ -17,7 +17,7 @@ hides the convention silently and permanently".
 Every workflow-file template lives once, in `.cwf/templates/pool/`. A task type
 is a **selection** over that pool, expressed as a directory of symlinks. For
 which files each type selects, see
-[Canonical Step Sets](../skills/task-type-inference.md#canonical-step-sets) —
+[Default Phase Sets](../skills/task-type-inference.md#default-phase-sets) —
 the copy under test. Do not restate the counts here.
 
 The abstraction is *selection, not specialisation*. A task type answers "which

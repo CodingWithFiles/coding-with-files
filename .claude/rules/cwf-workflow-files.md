@@ -1,5 +1,5 @@
 ---
-description: Workflow step files must be edited via CWF skills, not directly
+description: Phase files must be edited via CWF skills, not directly
 paths:
   # Anchored on the task directory (<num>-<type>-<slug>) rather than on
   # implementation-guide/, because the task tree is relocatable via
@@ -8,7 +8,7 @@ paths:
   - "**/[0-9]*-*/{a,b,c,d,e,f,g,h,i,j}-*.md"
 ---
 
-Do not edit a CWF workflow step file directly. Use the corresponding skill:
+Do not edit a CWF phase file directly. Use the corresponding skill:
 
 - `a-` → `/cwf-task-plan`
 - `b-` → `/cwf-requirements-plan`
