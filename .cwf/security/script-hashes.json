@@ -56,7 +56,7 @@
     "install-manifest" : {
       "path" : ".cwf/install-manifest.json",
       "permissions" : "0400",
-      "sha256" : "7cf00058949bf4155603712f80f77eb159793ab5552dbf6be5fd959a83a707e0"
+      "sha256" : "a5449a24735393b7e9b83a67d45a91e6499f4b2e8f0dbb1e9655684a51cc94b4"
     },
     "git-hook-stub-template" : {
       "path" : ".cwf/templates/install/githooks/hook-stub",
@@ -121,7 +121,7 @@
     "alignment-abstraction-central-template-pool" : {
       "path" : ".cwf/docs/abstractions/central-template-pool.md",
       "permissions" : "0400",
-      "sha256" : "5a2a74ceceb23a3583145c5e17c01d06b2737e3c22995d2893618ec3da8dde99"
+      "sha256" : "db6ed928b01d88d9e67ebcab5a0197964498e78edb79254dede37daa55c97cec"
     },
     "alignment-abstraction-decimal-hierarchical-numbering" : {
       "path" : ".cwf/docs/abstractions/decimal-hierarchical-numbering.md",
@@ -151,7 +151,7 @@
     "alignment-convention-shell-hygiene" : {
       "path" : ".cwf/docs/conventions/shell-hygiene.md",
       "permissions" : "0400",
-      "sha256" : "856a29c448ccd0d7ab915220eb1839d9ad0cafebd9280b61069d7f94d0a2c88f"
+      "sha256" : "dc13aadf39dc8533793f6a3bc0fedb63cb462d63b89acde0489d10202cf8789b"
     },
     "alignment-convention-standing-requirements" : {
       "path" : ".cwf/docs/conventions/standing-requirements.md",
@@ -181,7 +181,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "3c9bf6e4e67621d5efe27d2b1912b94d4ebdbc87d75afb350d99a0fce4691985"
+      "sha256" : "fd08786759ebb8963b91fb94cbf94be0fe8345cfa2c534d0e4922c9014c265d2"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",

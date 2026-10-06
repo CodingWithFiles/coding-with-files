@@ -176,6 +176,15 @@ coexist with any you already have.
 git clone <cwf-repository-url> /tmp/cwf-source
 cd /tmp/cwf-source && git checkout <tag-or-branch>
 
+# Refuse a source tree holding a symlink whose target path leads outside it (targets
+# are compared as text, so a chain of links through another link is not caught)
+.cwf/scripts/command-helpers/cwf-check-tree-symlinks .cwf .claude/skills .claude/rules .claude/agents
+```
+
+If the check exits non-zero, stop here. It skips a root that does not exist, so copy the
+four paths exactly. Then:
+
+```bash
 # Switch to your project repo
 cd /path/to/your/repo
 
@@ -198,9 +207,20 @@ for d in .cwf-skills/cwf-*/;  do ln -s "../../.cwf-skills/$(basename "$d")"  ".c
 for f in .cwf-rules/cwf-*.md;  do ln -s "../../.cwf-rules/$(basename "$f")"  ".claude/rules/$(basename "$f")";  done
 for f in .cwf-agents/cwf-*.md; do ln -s "../../.cwf-agents/$(basename "$f")" ".claude/agents/$(basename "$f")"; done
 
-# Commit — an ordinary single-parent commit, no merge
-git commit -m "Add CWF"
+# Clamp every recorded file to its recorded permission ceiling (checkout-index
+# applies git's modes, which exceed it) and check each recorded file's sha256;
+# commit only if it passes — an ordinary single-parent commit, no merge
+.cwf/scripts/cwf-manage fix-security && git commit -m "Add CWF"
 ```
+
+If `fix-security` exits non-zero, stop: remove the `cwf-*` links under `.claude/`, unstage
+and delete the laid-down trees (`git rm -r -f -q .cwf .cwf-skills .cwf-rules .cwf-agents`),
+and do not start Claude Code in this repo until it is reinstalled from a source you have
+checked. It checks only the files its manifest records: most of `.cwf/` and the
+`.claude/agents/` links. Unrecorded files under `.cwf/`, extra files, skills and rules are
+not checked. The manifest and both checks ship with the source, so a pass shows the
+recorded files are intact, not that the source is genuine: install from a tag or commit
+you trust.
 
 This installs:
 - `.cwf/` — scripts, templates, documentation, Perl libraries, security hashes
@@ -230,57 +250,59 @@ Copy the CWF files directly into your repo. This gives you full control over whe
 ### Install
 
 ```bash
-# From the CWF source repository, copy the two directory trees:
+# Refuse a source tree holding a symlink whose target path leads outside it (cp -r
+# would copy it verbatim); as in Method 1, a chain of links is not caught
+<cwf-source-path>/.cwf/scripts/command-helpers/cwf-check-tree-symlinks \
+    <cwf-source-path>/.cwf <cwf-source-path>/.claude/skills \
+    <cwf-source-path>/.claude/rules <cwf-source-path>/.claude/agents
+```
 
-# 1. Core system (scripts, templates, docs, libraries)
-cp -r <cwf-source-path>/.cwf .cwf
+If the check exits non-zero, stop here. As in Method 1, it skips a root that does not
+exist. Then:
 
-# 2. Skills to staging prefix
-cp -r <cwf-source-path>/.claude/skills .cwf-skills
+```bash
+# Copy the four directory trees:
+cp -r <cwf-source-path>/.cwf .cwf                     # scripts, templates, docs, libraries
+cp -r <cwf-source-path>/.claude/skills .cwf-skills    # skills, to their staging prefix
+cp -r <cwf-source-path>/.claude/rules  .cwf-rules     # rules
+cp -r <cwf-source-path>/.claude/agents .cwf-agents    # agents
 
-# 3. Fix permissions
+# Raise the exec bit cp -r may have dropped; fix-security clamps it back below
 find .cwf/scripts -type f -exec chmod u+rx {} \;
 
-# 4. Create symlinks into .claude/skills/
-mkdir -p .claude/skills
-for d in .cwf-skills/cwf-*/; do
-    ln -s "../../.cwf-skills/$(basename "$d")" ".claude/skills/$(basename "$d")"
-done
+# Create symlinks into .claude/ (skills, rules, agents)
+mkdir -p .claude/skills .claude/rules .claude/agents
+for d in .cwf-skills/cwf-*/;  do ln -s "../../.cwf-skills/$(basename "$d")"  ".claude/skills/$(basename "$d")"; done
+for f in .cwf-rules/cwf-*.md;  do ln -s "../../.cwf-rules/$(basename "$f")"  ".claude/rules/$(basename "$f")";  done
+for f in .cwf-agents/cwf-*.md; do ln -s "../../.cwf-agents/$(basename "$f")" ".claude/agents/$(basename "$f")"; done
+
+# Clamp every recorded file to its recorded permission ceiling and check each
+# recorded file's sha256
+.cwf/scripts/cwf-manage fix-security
 ```
+
+If `fix-security` exits non-zero, stop: remove the `cwf-*` links under `.claude/` and the
+four copied trees, and do not start Claude Code in this repo until it is reinstalled from
+a source you have checked. As in Method 1, it checks only the recorded files, and a pass
+shows they are intact, not that the source is genuine.
 
 This copies:
 - `.cwf/` — the complete tree: scripts, templates, documentation, Perl libraries, security hashes
-- `.cwf-skills/cwf-*` — one SKILL.md per installed `cwf-*` skill
-- `.claude/skills/cwf-*` — symlinks to `.cwf-skills/cwf-*`
+- `.cwf-skills/cwf-*`, `.cwf-rules/cwf-*.md`, `.cwf-agents/cwf-*.md` — skills, rules, agents
+- `.claude/{skills,rules,agents}/cwf-*` — symlinks into the staging prefixes
 
 ### Update
 
-To upgrade to a newer CWF release, repeat the copy from the newer source:
-
-```bash
-# Replace .cwf/ and .cwf-skills/ with the newer version
-rm -rf .cwf .cwf-skills
-cp -r <cwf-source-path>/.cwf .cwf
-cp -r <cwf-source-path>/.claude/skills .cwf-skills
-
-# Fix permissions
-find .cwf/scripts -type f -exec chmod u+rx {} \;
-
-# Recreate symlinks
-rm -f .claude/skills/cwf-*
-mkdir -p .claude/skills
-for d in .cwf-skills/cwf-*/; do
-    ln -s "../../.cwf-skills/$(basename "$d")" ".claude/skills/$(basename "$d")"
-done
-```
-
-Review the CWF CHANGELOG for breaking changes before upgrading.
+Run the symlink check from [Install](#install-1) against the newer source first; if it
+passes, run [Remove](#remove-1), then the rest of Install. Removing first would leave no
+working install if the new source fails the check. Review the CWF CHANGELOG for breaking
+changes before upgrading.
 
 ### Remove
 
 ```bash
-rm -rf .cwf .cwf-skills
-rm -f .claude/skills/cwf-*  # remove symlinks
+rm -rf .cwf .cwf-skills .cwf-rules .cwf-agents
+rm -f .claude/skills/cwf-* .claude/rules/cwf-*.md .claude/agents/cwf-*.md  # remove symlinks
 # Also remove implementation-guide/ if you no longer need task history
 ```
 

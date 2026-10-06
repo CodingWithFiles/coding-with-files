@@ -75,6 +75,6 @@ Use `/cwf-new-subtask <parent-num> <num> <type> "description"`:
 
 Each subtask gets the workflow files its task type expects, with an explicit parent
 reference for context inheritance. For which files that is, see
-[Canonical Step Sets](../skills/task-type-inference.md#canonical-step-sets) — the table
+[Default Phase Sets](../skills/task-type-inference.md#default-phase-sets) — the table
 under test, rather than a count restated here that goes stale the next time a type
 changes shape.

@@ -138,37 +138,26 @@ implementation and testing — planning and execution are split into separate st
 ### Installation Management (`cwf-manage`)
 
 `cwf-manage` is a script (not a `/`-skill), run as `.cwf/scripts/cwf-manage <command>`,
-that manages the installed CWF version:
-
-- `status` - Show installed version, method, and source
-- `list-releases [--all]` - List available tagged releases from the CWF remote
-- `update [ref]` - Update to a ref (default: latest tag)
-- `rollback <ref>` - Revert to a previous version
-- `validate` - Validate config and workflow files; non-zero exit on violations
-- `fix-security [--dry-run]` - Narrow integrity repair: restores expected permissions **only when the recorded sha256 still matches**, and exits non-zero on tampering or missing files. It is not a way to clear a warning — content changes must still be surfaced and resolved.
-- `help` - Show usage
+that manages the installed CWF version. Its commands are listed in
+[Installation Management](COMMANDS.md#installation-management-cwf-manage).
 
 ## Task Types
 
-Each task type runs a subset of the 10 available workflow phases, matched to its scope.
-Phases are split into a planning step and a separate execution step where applicable.
+Each task type runs a subset of the 10 workflow phases, in this order:
 
-### Feature Tasks (10 phases)
-Full development lifecycle:
-plan → requirements → design → implementation plan → implementation exec → testing plan → testing exec → rollout → maintenance → retrospective
+a plan → b requirements → c design → d implementation plan → e testing plan →
+f implementation exec → g testing exec → h rollout → i maintenance → j retrospective
 
-### Bugfix Tasks (7 phases)
-plan → design → implementation plan → implementation exec → testing plan → testing exec → retrospective
+| Type | Skips |
+|---|---|
+| feature | nothing |
+| bugfix | h, i |
+| discovery | h, i |
+| hotfix | c, i |
+| chore | c, h, i |
 
-### Hotfix Tasks (7 phases)
-plan → implementation plan → implementation exec → testing plan → testing exec → rollout → retrospective
-
-### Chore Tasks (6 phases)
-plan → implementation plan → implementation exec → testing plan → testing exec → retrospective
-
-### Discovery Tasks (8 phases)
-Investigation/spike work, no rollout or maintenance:
-plan → requirements → design → implementation plan → implementation exec → testing plan → testing exec → retrospective
+The symlinks under `.cwf/templates/<type>/` are authoritative: each type gets exactly the
+phase files linked there.
 
 ## Project Structure
 
@@ -185,7 +174,6 @@ implementation-guide/
 └── 2-bugfix-another-task/
 
 .cwf/
-├── autoload.yaml
 ├── lib/
 │   └── CWF/                 # Perl library modules
 ├── scripts/
@@ -198,11 +186,7 @@ implementation-guide/
 
 ## Configuration
 
-The system uses hierarchical configuration:
-
-1. **Global**: `~/.cwf/autoload.yaml`
-2. **Project**: `.cwf/autoload.yaml`
-3. **Implementation Guide**: `implementation-guide/cwf-project.json`
+Project configuration lives in `implementation-guide/cwf-project.json`.
 
 Minimal `cwf-project.json` in the validated schema (see `CWF-PROJECT-SPEC.md` for the full contract):
 ```json
@@ -232,8 +216,13 @@ CWF uses `v{major}.{minor}.{task_num}` semver tags:
 - **minor**: new user-visible features (new skills, workflow phases, helper scripts)
 - **patch**: CWF task number of the most recently completed task at time of tagging
 
-Run `cwf-manage list-releases` to see available upgrades from the configured source.
-Run `git describe --tags --always` for the current working-tree version.
+**Workflow-file format v2.0 is deprecated.** New tasks use format v2.1, the ten phase
+files `a-task-plan.md` … `j-retrospective.md`. CwF still reads task directories in the
+older eight-file v2.0 format (`a-plan.md` … `h-retrospective.md`) in this release, and
+the next release removes that support.
+
+[Installation Management](COMMANDS.md#installation-management-cwf-manage) covers listing
+and installing upgrades. Run `git describe --tags --always` for the current working-tree version.
 
 ## Contributing
 

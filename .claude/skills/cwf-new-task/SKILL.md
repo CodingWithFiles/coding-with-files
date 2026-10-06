@@ -68,23 +68,13 @@ When `<type>` is not supplied, infer it before validation:
 
 1. Read the rubric at the literal path
    `.cwf/docs/skills/task-type-inference.md` using the Read tool.
-2. Apply the rubric's Discriminating Questions to the description to
-   produce an inferred step set `S`, always including the
-   always-required steps the rubric names.
-3. For each candidate type `T` listed in the rubric's Canonical Step
-   Sets table, compute the symmetric-difference distance
-   `|S Δ C_T|` between `S` and the canonical step set `C_T` of `T`.
-4. If exactly one type has distance `0`, use it silently as the
-   resolved `<type>` and continue to step 1 of the normal flow.
-   Otherwise show the rubric's Ambiguity Prompt Format with the top
-   candidates, let the user pick, and use the picked type. Cancel
-   (no directory, no branch) on any non-numeric or out-of-range
-   response.
+2. Follow its Resolution Algorithm and Ambiguity Prompt Format to
+   resolve `<type>`, then continue to step 1 of the normal flow.
 
-If the rubric file is unreadable, or the minimum distance across all
-candidate types is `>= 3`, refuse the 2-arg form and tell the user to
-rerun with explicit `<type>`. No directory creation, no branch
-checkout in either failure path.
+If the rubric file is unreadable, refuse the 2-arg form and tell the
+user to rerun with explicit `<type>`. Whenever inference ends without
+a type (unreadable rubric, degenerate distance, cancelled prompt),
+create no directory and check out no branch.
 
 ### 1. Validate Arguments
 - Verify `num` is valid decimal notation (numbers and dots only), or was obtained

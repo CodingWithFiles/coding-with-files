@@ -5,7 +5,7 @@ If anything below contradicts the canonical doc, the canonical doc wins.
 
 This file does **not** ship to CWF consumers. Symbol names in the
 recipes are operator-supplied at audit time, not interpolated from any
-automated source. Worked examples use list-form invocations.
+automated source.
 
 ## Per-category greps
 

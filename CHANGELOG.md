@@ -2,6 +2,152 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 300: release docs refresh
+
+### Status: Finished (2026-10-06)
+### Impact: Release-readiness sweep of the docs against Tasks 258–299. README, COMMANDS, DESIGN, CWF-PROJECT-SPEC, CLAUDE.md, INSTALL and the conventions no longer name removed commands, keys or helpers; the README type table and the `cwf-manage` command table match the templates and `cwf-manage help`. Workflow-file format v2.0 is documented as deprecated, to be removed next release. "Step set" is renamed "phase set" at its roots (glossary, central template pool, the type-inference rubric); the rest of the terminology work is a Very High BACKLOG entry. The new-task skills now point at the rubric instead of restating it. The documented test command is `prove -rQ t/`. INSTALL states what its symlink and manifest checks do and do not prove. Stale BACKLOG entries were rewritten through `backlog-manager` and four delivered ones retired; a new Low entry records that `cwf-check-tree-symlinks` misses chained links. Active hours: 1.5 measured against 3.0 estimated.
+
+### Retired Backlog Items
+#### Add validate_temp_path_allowlist for transient-file callers
+
+Add `validate_temp_path_allowlist($path)` to `CWF::ArtefactHelpers` when a Perl-side temp-file caller appears that justifies its existence.
+
+##### Background
+Task 140 (`split-path-allowlist-by-access-mode`) implemented two of the three variants proposed in the original Task 137 BACKLOG entry: `validate_write_path_allowlist` (verbatim copy of the prior `validate_path_allowlist` behaviour) and `validate_read_path_allowlist` (defined / non-empty / `-f` / `-r`). The third variant (`validate_temp_path_allowlist`) was deferred at d-implementation-plan time after grep against the two candidate callers named in the original BACKLOG entry (`cwf-checkpoint-commit`, `security-review-changeset`) confirmed neither writes Perl-side temp files today. Adding the function with zero callers would be dead code.
+
+##### Proposed semantics (unchanged from Task 137 BACKLOG entry)
+Accept `/tmp/`, `$TMPDIR/`, and the system temp dir. Reject paths under `.cwf/`, `.claude/`, `docs/`, `implementation-guide/`, `t/`, or anything else inside the git tree. Used when a caller needs to write a transient file that must not be tracked.
+
+##### Trigger
+Add the function only when a Perl-side caller appears that genuinely writes a temp file the project should not track. Most likely candidate: a future refactor of `security-review-changeset` that emits intermediate state to a temp file rather than stdout. When that happens, write the function on the same pattern as the existing two variants in `CWF::ArtefactHelpers`, then wire the caller to it in the same task.
+
+##### Resolution-as-no-action
+This entry may legitimately stay open indefinitely. If a year passes with no caller appearing, close it as "obviated — convention is that Perl-side temp writes go via `File::Temp` directly, no allowlist wrapper needed."
+
+##### Dependencies
+None. The two variants this would join are already shipped by Task 140.
+
+<!-- Note: Obviated: Task 229 fixed transient files to CWF::Common::scratch_dir (tmp-paths convention) and Task 299 moved every --<key>-file read onto CWF::Common::read_free_text_file, so no temp-path allowlist is needed. -->
+
+#### CWF::Common has run_quiet but no run_capture, so five git-capture helpers exist with four contracts
+
+`CWF::Common` exports `run_quiet` — fork, list-form `exec`, `POSIX::_exit` in the
+failed-exec child, **stdout and stderr discarded**. There is no capturing
+sibling. Every caller that needs git's *output* therefore rolled its own, and
+six now exist in production code with no two contracts alike:
+
+| Site | Sub | Process shape | On failure | Returns |
+|------|-----|---------------|-----------|---------|
+| `cwf-detect-merges:41` | `capture_git` | fork + `exec` | `('', -1)` | `($string, $?)` — raw, unshifted |
+| `cwf-manage:78` | `git_capture` | fork + `exec` | `die_msg` | `(\@lines, $? >> 8)` — chomped |
+| `security-review-changeset:731` | `capture_git` | LIST-form `open '-|'` | `warn` + `exit 1` | `$string` |
+| `security-review-changeset:760` | `capture_git_soft` | LIST-form `open '-|'` | `('', 0)` | `($out, 1)` / `('', 0)` — success as a boolean |
+| `plan-mechanical-check:391` | `capture_git_z` | LIST-form `open '-|'` | `warn` + `(undef, -1)` | `($blob, $? >> 8)` |
+| `alignment-resolve:610` | `capture_git` | LIST-form `open '-\|'` | `('', -1)` | `($out, $? == 0 ? 0 : (($? >> 8) \|\| 1))` |
+
+Five failure contracts (silent sentinel / die / exit 1 / warn-and-sentinel /
+coerce-to-1), five return shapes, and an exit-code convention split (`$?` raw vs
+`$? >> 8` vs a success boolean vs `($? >> 8) || 1`). A caller moving between them
+cannot reason about any of it from the name — and two of the six are in the *same
+file* with different contracts.
+
+`alignment-resolve:610` is the sharpest of the set: `(($? >> 8) || 1)` coerces a
+non-zero `$?` whose high byte is zero — a signal death — into a plain `1`, so a
+killed child is indistinguishable from an ordinary failure. No other member does
+this. A refactor that converts "the five" named before it was found leaves it
+behind, which is why the count matters as much as the analysis.
+
+In fairness to that site, it is also **the only member that documents its own
+contract**: `alignment-resolve:607-609` records both the list-form reasoning and the
+non-fatal intent ("every caller here treats a failure as 'disable filtering', not as an
+abort"). So "a caller cannot reason about any of it from the name" holds for the other
+five and not for this one — and the comment it carries is a fair model for what the
+consolidated helper should state.
+
+**Name the safety property correctly, because the obvious label is the wrong one.**
+`open(my $fh, '-|', 'git', @args)` is safe because it is the **LIST form** — four or
+more arguments, with the command and its arguments passed as separate list elements so
+no shell is involved. It is *not* safe because it is "3-arg": a literal three-argument
+`open my $fh, '-|', $cmd` hands `$cmd` **to the shell**, which is the injection case.
+An earlier revision of this entry labelled these rows "3-arg", which names the argument
+count that marks the unsafe form as though it were the guarantee. That is the same
+defect shape the entry three positions below files against
+`.claude/skills/cwf-backlog-manager/SKILL.md:20` — a checkable criterion that is not the
+property providing the safety — and it must not be committed here while being filed
+there. Corrected 2026-08-29.
+
+**For whoever builds a detector**: match the three-argument piped `open` **structurally**
+— by argument count — not by looking for shell metacharacters in the command string.
+Whether a shell is actually reached is decided by runtime data a static detector cannot
+see, so a metacharacter-triggered detector reports clean on exactly the call sites whose
+payload is user-supplied, which are the ones that matter.
+
+**Three of them are missing a discipline the other two have.** The list-form
+`open '-|'` sites have no explicit child branch — so they never perform the
+child-side `open STDERR, '>', '/dev/null'` that `cwf-detect-merges` and
+`cwf-manage` do (git's stderr lands on the helper's own stderr, and in
+`security-review-changeset`'s case into the review capture), and it cannot apply
+the Task-159 `POSIX::_exit` discipline that `CWF::Common`'s comment on `run_quiet`
+records the reason for.
+
+**Proposed shape**: `run_capture(@cmd) -> ($output, $exit)` in `CWF::Common`,
+sharing `run_quiet`'s fork/`exec`/`POSIX::_exit` body and differing only in what
+it does with the child's handles, with the NUL-delimited, line-split and
+soft-failure forms as thin callers rather than separate implementations.
+`docs/conventions/git-path-output.md` already mandates `git … -z` for path
+output, so the `-z` variant is the one with a convention behind it. Each caller's
+*failure policy* stays at the call site — that is the part that legitimately
+differs; the process handling is what should not.
+
+**Also in the corpus**: `implementation-guide/258-.../evidence/Corpus.pm:104`
+`run_capture` — Task 258's own throwaway pipeline, now committed and therefore a
+sixth member of this cluster on any future run. Not a refactoring target; noted
+so a later reader does not chase it.
+
+**How it was found.** Task 258's HDBSCAN clustering over all-MiniLM-L6-v2
+embeddings: 8 units across 7 files, mean cosine 0.812, only two of them tests.
+Evidence:
+`implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-refactor-targets/evidence/report.md`.
+
+<!-- Note: Delivered by Task 272 (CWF::Common::capture_git); retired here during the Task 300 backlog audit. -->
+
+#### Five task-tree enumerators still hand-roll opendir/readdir instead of the shared CWF::TaskPath functions
+
+Task 271 converted every glob() site and two hand-rolled readdir sites (CWF::Validate::Consistency, migrate-v2.1-file-order) onto CWF::TaskPath::list_task_dirs / list_md_files. A re-run of the census at close found five task-tree enumerators still hand-rolled, each dispositioned out of scope with its own reason at the time: CWF::Validate::Workflow.pm:49 and :55 (the sibling validator, including its own -d pre-gate, which has the ENOENT/EACCES conflation Task 271 removed everywhere else); CWF::Backlog.pm:747; CWF::TaskContextInference.pm:509 and :548; CWF::TaskLayout.pm:231. None is a whitespace bug — readdir has no metacharacter semantics — so this is NFR3 deduplication and the removal of five places the absent-vs-unreadable distinction can be got wrong independently. The opendir sites outside the task-tree domain (template pools, scratch dirs, plugin and agent directories) are deliberately NOT in scope: they are not enumerating tasks and borrowing a task enumerator for them would be reuse by implementation rather than by meaning.
+
+<!-- Note: Delivered by Task 289 (CWF::TaskPath::walk_task_tree); TaskLayout::compare's remaining opendir lists one task dir, not the tree. Retired here during the Task 300 backlog audit. -->
+
+#### CWF::ContextInheritance::Core has no production caller and is a candidate for deletion, not convergence
+
+`CWF::ContextInheritance::Core` is loaded by nothing that ships. Grepping the tree for
+`ContextInheritance` yields the module itself, `t/contextinheritance.t`, its manifest entry at
+`.cwf/security/script-hashes.json:201`, and one roster row in
+`.cwf/docs/reference/cwf-markdown-reader.md:355`. Neither consumer script loads it:
+`context-inheritance-v2.1` and `context-inheritance-v2.0` each `use lib` and pull
+`CWF::TaskPath`, `CWF::TaskLayout` and `CWF::TaskState`, and each carries its **own verbatim
+copy** of `extract_headers`/`calculate_boundaries` rather than calling the library's. So the
+module's only consumer is its own test.
+
+Task 275 converges all three copies of that pair onto one shared function, Core.pm included.
+That is the right call inside a bugfix — leaving one fence-unaware copy behind would
+contradict the step that declares the defect fixed, and the roster row names Core.pm
+explicitly. But converging a module nothing runs buys no behaviour, and the better long-term
+answer is subtraction: delete `Core.pm`, its manifest entry and its test, which removes a
+parser by removing code rather than by rewriting it.
+
+**Why this is not done in Task 275**: a deletion argument needs `.cwf/docs/dead-code-audit.md`
+§§ 2-4 run properly — an identifier grep does not see a reflective or install-time loader, and
+this repo's own audit doc records `context-inheritance-v2.0` as the canonical case where a
+library-only grep missed a live script caller. A bugfix task is the wrong place to spend that
+argument, and converging first leaves the deletion strictly easier.
+
+**Fix**: run the dead-code audit against `CWF::ContextInheritance::Core`. If it confirms no
+loader, delete the module, its `script-hashes.json` entry and `t/contextinheritance.t`, and
+amend the roster row in `.cwf/docs/reference/cwf-markdown-reader.md` to name only the two
+script sites.
+
+<!-- Note: Obviated by Task 275, which moved context-inheritance-v2.0 and -v2.1 onto CWF::ContextInheritance::Core, giving it production callers. -->
+
 ## Task 299: free-text quoting and backlog-manager round-trip
 
 ### Status: Finished (2026-10-05)
