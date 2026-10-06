@@ -1,0 +1,5 @@
+backlog entries: 330
+changelog task entries: 273
+retired blocks: 161
+uid_index entries: 0
+lenient raw-byte UID-shaped lines: 0

@@ -88,7 +88,8 @@ full check; `report` summarises current status.
 
 ### `/cwf-backlog-manager`
 Show or manipulate the project backlog and changelog — `list`, `add`, `modify`,
-`retire`, `validate`, `normalise` — via `.cwf/scripts/command-helpers/backlog-manager`.
+`delete`, `retire`, `changelog`, `validate`, `normalise` — via
+`.cwf/scripts/command-helpers/backlog-manager`.
 Do not edit `BACKLOG.md` / `CHANGELOG.md` directly; the helper enforces the format.
 
 ## Installation Management (`cwf-manage`)

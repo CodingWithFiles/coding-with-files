@@ -1,0 +1,14 @@
+# check 6: counts after backfill (uid_index: 491 distinct = 330 + 161)
+backlog entries: 330
+changelog task entries: 273
+retired blocks: 161
+uid_index entries: 491
+# check 5: diff lines that are not a bare UID line or a blank
+0
+# check 7: suffixed UIDs
+0
+# check 8: second normalise
+[CWF] INFO: backlog-manager: /home/matt/repo/coding-with-files/BACKLOG.md: already canonical (no change)
+[CWF] INFO: backlog-manager: /home/matt/repo/coding-with-files/CHANGELOG.md: already canonical (no change)
+# check 9: validate --all --strict
+exit 0

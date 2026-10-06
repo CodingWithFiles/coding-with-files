@@ -294,8 +294,9 @@ END
     like($err, qr/CHANGELOG-005/, 'warning names CHANGELOG-005');
     like($err, qr/WARN/, 'printed as a WARN line');
 
-    # --strict: promoted to error, non-zero exit.
-    my ($rc_s, $out_s, $err_s) = run_bm($dir, 'validate', '--strict');
+    # --strict: promoted to error, non-zero exit. --all: the fixture's missing
+    # UID (BACKLOG-010) is escalated too, and would otherwise be the one shown.
+    my ($rc_s, $out_s, $err_s) = run_bm($dir, 'validate', '--strict', '--all');
     is($rc_s, 1, "exit 1 — --strict escalates CHANGELOG-005 to error (err: $err_s)");
     like($err_s, qr/CHANGELOG-005/, 'strict error names CHANGELOG-005');
 };
@@ -1189,13 +1190,14 @@ subtest '275.3 D15: retiring an entry with subsections keeps Retired Backlog Ite
 
     require CWF::Backlog;
     my ($tree, $errs) = CWF::Backlog::parse_changelog_tree("$dir/CHANGELOG.md");
-    my ($e) = CWF::Backlog::find_changelog_entry_by_task_num($tree, '131');
+    my ($e) = map { $_->[0] } CWF::Backlog::find_changelog_entry_by_task_num($tree, '131');
     is_deeply([ map { $_->{name} } @{$e->{subsections}} ],
               ['Changes', 'Notable', 'Retired Backlog Items'],
               'the CHANGELOG entry gains no subsection');
     my ($retired) = grep { $_->{name} eq 'Retired Backlog Items' } @{$e->{subsections}};
     my $text = join '', @{$retired->{body_raw}};
-    like($text, qr/^##### Background\n.*^#### Detail four\n.*^##### Options\n.*^##### Detail five\n/ms,
+    # Task 301 D3: a body `####` is demoted, or it would read as a block of its own.
+    like($text, qr/^##### Background\n.*^##### Detail four\n.*^##### Options\n.*^##### Detail five\n/ms,
          'the retired block holds every subsection and its body headings')
         or diag($text);
     is_deeply([ map { $_->{rule} } @$errs ], [], 'with no parse error');
@@ -1215,6 +1217,17 @@ my $SECOND = "\n## Task: Second\n\n### Task-Type: chore\n### Priority: Low\n\nSe
 my $NONCANON = $VALID_BACKLOG_MIN . "\n### Background\n\nwhy\n" . $SECOND;
 
 sub bm_ok { my ($dir, @a) = @_; my ($rc, undef, $err) = run_bm($dir, @a); return ($rc, $err) }
+
+# A BACKLOG fixture as it reads after the Task 301 backfill: each entry gets its
+# UID first in its metadata, so a layout test sees only layout.
+sub with_uids {
+    my ($text) = @_;
+    require CWF::Backlog;
+    my %taken;
+    $text =~ s{^(## (?:Task|Bug): (.+)\n\n)}
+              {$1 . '### UID: ' . CWF::Backlog::mint_uid($2, \%taken) . "\n"}gme;
+    return $text;
+}
 
 subtest 'TC-B1: add --<key>-file forms store the text literally' => sub {
     plan tests => 6;
@@ -1241,7 +1254,7 @@ subtest 'TC-B2..B5: the --<key>-file option grammar' => sub {
     my $f    = _spit(scratch_leaf($dir) . '/t.txt', "x\n");
     my ($rc, $err) = bm_ok($dir, 'add', "--titel-file=$f");
     is($rc, 1, 'unknown key refused');
-    like($err, qr/unknown option '--titel-file'/, 'naming it');
+    like($err, qr/add does not take --titel-file/, 'naming it');
     ($rc, $err) = bm_ok($dir, 'add', '--title=x', "--title-file=$f");
     is($rc, 1, 'both forms refused');
     like($err, qr/give --title or --title-file, not both/, 'saying so');
@@ -1295,7 +1308,8 @@ subtest 'TC-B8 (D7): add refuses what would not read back, naming where' => sub 
         ['body opens metadata-shaped', ["--body=### Key: v\n\ntext"], qr/body line 1 would be read as metadata/],
         ['status with outer space', ['--body=b', '--status-file=' . _spit("$leaf/s.txt", "x \n")],
             qr/--status would be stored as 'x'/],
-        ['CRLF inline body', ["--body=a\r\nb"], qr/--body: \[GLOBAL-001\]/],
+        # Task 301: the inline form is held to the file form's control-character rule.
+        ['CRLF inline body', ["--body=a\r\nb"], qr/--body must hold no control characters other than tab and newline/],
     ) {
         my ($label, $args, $re) = @$case;
         my ($rc, $err) = bm_ok($dir, @base, @$args);
@@ -1313,7 +1327,8 @@ subtest 'TC-B9 (FR6): validate reports GLOBAL-003 at the line, with the repair' 
     is($rc, 1, 'exit 1');
     like($err, qr/BACKLOG\.md:13 \[GLOBAL-003\] .*expected 'why', found ''.*backlog-manager normalise/,
          'line, expected and found, and normalise');
-    $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN . $SECOND, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    $dir = make_isolated('BACKLOG.md' => with_uids($VALID_BACKLOG_MIN . $SECOND),
+                         'CHANGELOG.md' => $VALID_CHANGELOG);
     ($rc, $err) = bm_ok($dir, 'validate');
     is($rc, 0, 'a canonical file passes');
     is($err, '', 'silently');
@@ -1321,12 +1336,13 @@ subtest 'TC-B9 (FR6): validate reports GLOBAL-003 at the line, with the repair' 
 
 subtest 'TC-B10 (FR7): normalise repairs it and touches no other entry' => sub {
     plan tests => 3;
-    my $dir = make_isolated('BACKLOG.md' => $NONCANON, 'CHANGELOG.md' => $VALID_CHANGELOG);
+    my $dir = make_isolated('BACKLOG.md' => with_uids($NONCANON), 'CHANGELOG.md' => $VALID_CHANGELOG);
     my ($rc, $err) = bm_ok($dir, 'normalise');
     is($rc, 0, "exit 0 (err: $err)");
     ($rc, $err) = bm_ok($dir, 'validate');
     is($rc, 0, "validate now silent (err: $err)");
-    like(_slurp("$dir/BACKLOG.md"), qr/\Q$SECOND\E\z/, 'the other entry is byte-identical');
+    my $second = with_uids($SECOND);
+    like(_slurp("$dir/BACKLOG.md"), qr/\Q$second\E\z/, 'the other entry is byte-identical');
 };
 
 subtest 'TC-B11: when normalise could not run, the message gives the edit' => sub {
@@ -1364,7 +1380,7 @@ subtest 'TC-B13 (FR9): mutators refuse a non-canonical file' => sub {
 
 subtest 'TC-B14 (FR8): normalise leaves heading-tree body lines alone' => sub {
     plan tests => 2;
-    my $bl = $VALID_BACKLOG_MIN . "\n**Repro**: x\n\n---\n\nafter\n";
+    my $bl = with_uids($VALID_BACKLOG_MIN . "\n**Repro**: x\n\n---\n\nafter\n");
     my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
     my ($rc, $err) = bm_ok($dir, 'normalise');
     like($err, qr/BACKLOG\.md: already canonical/, 'already canonical');
@@ -1386,11 +1402,11 @@ subtest 'TC-B15 (FR8): a legacy file converts; counts and sizes are exact' => su
 
 subtest 'TC-B16..B17: the count is per entry; the intro is reported apart' => sub {
     plan tests => 2;
-    (my $bl = $VALID_BACKLOG_MIN . $SECOND) =~ s/\n## Task: Second/\n\n## Task: Second/;
+    (my $bl = with_uids($VALID_BACKLOG_MIN . $SECOND)) =~ s/\n## Task: Second/\n\n## Task: Second/;
     my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
     my ($rc, $err) = bm_ok($dir, 'normalise', '--dry-run');
     like($err, qr/would normalise 1 of 2 entries \(/, 'a doubled separator is one entry');
-    ($bl = $VALID_BACKLOG_MIN) =~ s/\n\n## Task/\n\n\n## Task/;
+    ($bl = with_uids($VALID_BACKLOG_MIN)) =~ s/\n\n## Task/\n\n\n## Task/;
     $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $VALID_CHANGELOG);
     ($rc, $err) = bm_ok($dir, 'normalise', '--dry-run');
     like($err, qr/would normalise 0 of 1 entries, and the intro/, 'an intro-only change says so');
@@ -1413,8 +1429,10 @@ subtest 'TC-B19: control bytes are escaped in GLOBAL-003 and the dry run' => sub
     my ($rc, $err) = bm_ok($dir, 'validate');
     like($err, qr/\\x\{1b\}\[31mwhy/, 'validate escapes');
     unlike($err, qr/\e/, 'no raw ESC');
+    # Line 14 here: the fixture as backfilled, so the dry run lists layout only.
+    $dir = make_isolated('BACKLOG.md' => with_uids($bl), 'CHANGELOG.md' => $VALID_CHANGELOG);
     ($rc, $err) = bm_ok($dir, 'normalise', '--dry-run');
-    like($err, qr/'Sample Active Entry' line 13: expected '\\x\{1b\}\[31mwhy'/, 'dry run lists the entry, escaped');
+    like($err, qr/'Sample Active Entry' line 14: expected '\\x\{1b\}\[31mwhy'/, 'dry run lists the entry, escaped');
     unlike($err, qr/\e/, 'no raw ESC');
 };
 
@@ -1447,11 +1465,629 @@ subtest '275.3 D13: retire --task takes a canonical subtask number' => sub {
     my $before = _slurp("$boot/CHANGELOG.md");
     my ($rc2, undef, $err2) = run_bm($boot, 'retire', '--id=sample-active-entry', '--task=275.3');
     is($rc2, 1, 'with no entry, a subtask number is not bootstrapped');
-    like($err2, qr/top-level tasks only/, 'and the refusal says why');
+    like($err2, qr/subtask's title cannot be derived; create it first with `backlog-manager changelog --task=275\.3/,
+         'and the refusal says why, and what to run');
     is(_slurp("$boot/CHANGELOG.md"), $before, 'CHANGELOG byte-unchanged');
 
     my ($rc3) = run_bm($boot, 'retire', '--id=sample-active-entry', '--task=0131');
     is($rc3, 1, 'a leading-zero number is refused');
+};
+
+#==============================================================================
+# Task 301 — modify, UIDs, retire, changelog, normalise
+#==============================================================================
+
+sub uid_of { require CWF::Backlog; return CWF::Backlog::mint_uid($_[0], {}) }
+
+# A BACKLOG entry; `uid => undef` leaves it without one.
+sub bl_entry {
+    my ($title, %o) = @_;
+    my $uid = exists $o{uid} ? $o{uid} : uid_of($title);
+    return "## Task: $title\n\n" . (defined $uid ? "### UID: $uid\n" : '')
+         . "### Task-Type: chore\n### Priority: " . ($o{priority} // 'Low') . "\n"
+         . ($o{status} ? "### Status: $o{status}\n" : '') . "\n" . ($o{body} // "Body of $title.") . "\n";
+}
+sub backlog_of   { return "# Backlog\n\n" . join("\n", @_) }
+
+# A CHANGELOG with Task $task holding the given retired blocks [title, uid|undef, body].
+sub changelog_of {
+    my ($task, @blocks) = @_;
+    my $cl = "# Changelog\n\nIntro.\n\n## Task $task: Some task\n\n### Status: Complete\n### Impact: x\n";
+    return $cl unless @blocks;
+    $cl .= "\n### Retired Backlog Items\n" . join("\n", map {
+        my ($t, $u, $b) = @$_;
+        "#### $t\n" . (defined $u ? "\n<!-- UID: $u -->\n" : '') . "\n" . ($b // "Body of $t.") . "\n"
+    } @blocks);
+    return $cl;
+}
+
+sub files_of { my ($dir) = @_; return (_slurp("$dir/BACKLOG.md"), _slurp("$dir/CHANGELOG.md")) }
+
+sub task_dir {
+    my ($dir, $name) = @_;
+    make_path("$dir/implementation-guide/$name");
+    _spit("$dir/implementation-guide/cwf-project.json",
+          '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}');
+}
+
+subtest 'T301 TC-9: every declared option is in its help, and every option in the synopsis is declared' => sub {
+    no warnings 'once';
+    local @ARGV;
+    do $SCRIPT;
+    die $@ if $@;
+    for my $sub (qw(validate list add modify delete retire changelog normalise)) {
+        my $decl = main::declared_options($sub);
+        my $usage = main->can("usage_$sub")->();
+        my @missing = grep { index($usage, "--$_") < 0 } sort keys %$decl;
+        is_deeply(\@missing, [], "$sub: every declared option is in its help");
+        my ($synopsis) = split /\n\n/, $usage;
+        my @undeclared = grep { !$decl->{$_} } $synopsis =~ /--([a-z][a-z-]*)/g;
+        is_deeply(\@undeclared, [], "$sub: every option in its synopsis is declared");
+    }
+    done_testing();
+};
+
+subtest 'T301 TC-9: every documented example parses and runs against a fixture' => sub {
+    require Text::ParseWords;
+    my @docs = map { File::Spec->catfile($REPO_ROOT, @$_) }
+               ['.claude', 'skills', 'cwf-backlog-manager', 'SKILL.md'],
+               ['.cwf', 'docs', 'skills', 'reference', 'cwf-backlog-manager.md'];
+    my @examples;
+    for my $doc (@docs) {
+        my @blocks = _slurp($doc) =~ /^```bash\n(.*?)^```$/msg;
+        for my $block (@blocks) {
+            (my $joined = $block) =~ s/\\\n\s*/ /g;
+            push @examples, grep { /backlog-manager/ } split /\n/, $joined;
+        }
+    }
+    cmp_ok(scalar @examples, '>=', 8, 'the docs carry the worked examples');
+
+    my $bl = with_uids(backlog_of(bl_entry('Add delete task skill', uid => undef),
+                                  bl_entry('Bogus entry', uid => undef), bl_entry('Fix foo', uid => undef),
+                                  bl_entry('Expand backlog-manager modify beyond --priority', uid => undef)));
+    my $dir  = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => changelog_of(132));
+    my $leaf = scratch_leaf($dir, 132);
+    (my $scratch = $leaf) =~ s{/task-132\z}{};
+    my %text = (status => "Complete\n", impact => "Done.\n", note => "Deviated.\n", title => "A new entry\n");
+    for my $ex (@examples) {
+        (my $cmd = $ex) =~ s/<N>/132/g;
+        $cmd =~ s/<scratch>/$scratch/g;
+        ok($cmd !~ /[\$`;|&<>(]/, "no shell metacharacter: $ex") or next;
+        my @argv = Text::ParseWords::shellwords($cmd);
+        ok(@argv && $argv[0] =~ m{(?:\A|/)backlog-manager\z}, "names the helper: $ex") or next;
+        shift @argv;
+        for (grep { /-file=/ } @argv) {
+            my ($key, $path) = /\A--([\w-]+)-file=(.*)\z/;
+            # Only ever into the throwaway repo's scratch: a doc example naming a
+            # literal path must not have `prove` write over it.
+            ok(index($path, "$scratch/") == 0 && $path !~ m{(?:\A|/)\.\.(?:/|\z)},
+               "file under the fixture scratch: $path") or next;
+            _spit($path, $text{$key} // "Some text.\n");
+        }
+        my ($rc, $err) = bm_ok($dir, @argv);
+        is($rc, 0, "runs: $ex (err: $err)");
+    }
+    done_testing();
+};
+
+subtest 'T301 TC-9: options are strict; inline one-line values hold one line' => sub {
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('A')), 'CHANGELOG.md' => changelog_of(1));
+    my ($bl0) = files_of($dir);
+    for my $case ([['modify', '--id=a', '--priorty=High'], qr/modify does not take --priorty/],
+                  [['modify', '--id=a', '--confirm=yes', '--priority=High'], qr/--confirm takes no value/],
+                  [['modify', '--id=a', '--priority'], qr/--priority needs a value/],
+                  [['modify', '--id=a', "--status=two\nlines"], qr/--status must be one line/],
+                  [['modify', '--id=a', "--status=\e[31mred"], qr/--status must be one line/],
+                  [['modify', '--id=a', "--status=a\x{2028}b"], qr/--status must be one line/],
+                  [['modify', '--id=a', "--append-body=a\e[31mb"], qr/--append-body must hold no control/],
+                  [['modify', "--\x{200d}id=a", '--priority=High'], qr/unknown argument '--(?!\x{200d})/],
+                  [['add', "--title=a\nb", '--task-type=chore', '--priority=Low', '--body=b'],
+                   qr/--title must be one line/]) {
+        my ($rc, $err) = bm_ok($dir, @{ $case->[0] });
+        is($rc, 1, "refused: @{ $case->[0] }[0..1]");
+        like($err, $case->[1], 'saying why');
+        unlike($err, qr/\e/, 'with no raw escape');
+    }
+    is((files_of($dir))[0], $bl0, 'nothing written');
+    done_testing();
+};
+
+subtest 'T301 TC-3/TC-4: add mints a UID first, refuses a duplicate title, and suffixes when allowed' => sub {
+    plan tests => 10;
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Live')),
+                            'CHANGELOG.md' => changelog_of(5, ['Gone', uid_of('Gone')]));
+    my @add = ('add', '--task-type=chore', '--priority=Low', '--body=b');
+    my ($rc, $err) = bm_ok($dir, @add, '--title=New one');
+    is($rc, 0, "add exit 0 (err: $err)");
+    like(_slurp("$dir/BACKLOG.md"), qr/^## Task: New one\n\n### UID: \Q${\ uid_of('New one')}\E\n### Task-Type: chore\n/m,
+         'the UID is minted from the title, first in the metadata');
+    for my $t ('Live', 'Gone') {
+        my ($bl0) = files_of($dir);
+        ($rc, $err) = bm_ok($dir, @add, "--title=$t");
+        is($rc, 1, "a title used by a " . ($t eq 'Live' ? 'live entry' : 'retired block') . ' is refused');
+        like($err, qr/already used by .*--allow-duplicate-title/, 'naming the override');
+        is((files_of($dir))[0], $bl0, 'and nothing is written');
+    }
+    ($rc, $err) = bm_ok($dir, @add, '--title=Live', '--allow-duplicate-title');
+    is($rc, 0, "allowed (err: $err)");
+    like(_slurp("$dir/BACKLOG.md"), qr/### UID: \Q${\ uid_of('Live')}\E-2\n/, 'with a suffixed UID');
+};
+
+subtest 'T301 TC-4: a supplied line that would read back as a UID is refused' => sub {
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('A')), 'CHANGELOG.md' => changelog_of(1));
+    my @add = ('add', '--title=T', '--task-type=chore', '--priority=Low');
+    for my $case (["text\n\n<!-- UID: AAAAAAAAAAAAAAAAAAAAAA -->\n", qr/--body line 3 would be read as a UID/],
+                  ["text\n\n### UID: x\n\nmore\n", qr/--body line 3 would be read as a UID/],
+                  ["text\n<!--uid:x-->\n", qr/--body line 2 would be read as a UID/],
+                  ["text\n<!-- x -->\n", qr/--body line 2: \[BACKLOG-004\]/]) {
+        my ($rc, $err) = bm_ok($dir, @add, "--body=$case->[0]");
+        is($rc, 1, 'refused');
+        like($err, $case->[1], 'naming the line');
+    }
+    my ($rc, $err) = bm_ok($dir, 'modify', '--id=a', "--append-body=x\n<!-- UID: y -->");
+    like($err, qr/--append-body line 2 would be read as a UID/, 'modify too, naming its option');
+    done_testing();
+};
+
+subtest 'T301 TC-1: modify sets and adds each field in place; a bad value writes nothing' => sub {
+    my $bl = backlog_of(bl_entry('First'), bl_entry('Target', status => 'Old'), bl_entry('Last'));
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => changelog_of(1));
+    my @sel = ('modify', '--id=target');
+    for my $set (['--task-type=feature', qr/^### Task-Type: feature$/m],
+                 ['--priority=High', qr/^### Priority: High$/m],
+                 ['--status=New status', qr/^### Status: New status$/m],
+                 ['--identified-in=Task 301', qr/^### Identified in: Task 301$/m]) {
+        my ($rc, $err) = bm_ok($dir, @sel, $set->[0]);
+        is($rc, 0, "$set->[0] (err: $err)");
+        my ($tree) = CWF::Backlog::parse_backlog_tree("$dir/BACKLOG.md");
+        my $text = CWF::Backlog::serialize_tree({ intro => [], entries => [ $tree->{entries}[1] ] });
+        like($text, $set->[1], 'set on the entry, which keeps its index');
+    }
+    like(_slurp("$dir/BACKLOG.md"), qr/### Status: New status\n### Identified in: Task 301\n/,
+         'an absent field is appended to the metadata');
+    my ($rcv, $errv) = bm_ok($dir, 'validate');
+    is($rcv, 0, "validate passes (err: $errv)");
+    my ($bl0) = files_of($dir);
+    for my $bad (['--priority=Urgent'], ['--task-type=epic'], ['--status=ok', '--priority=Urgent']) {
+        my ($rc, $err) = bm_ok($dir, @sel, @$bad);
+        is($rc, 1, "refused: @$bad");
+        is((files_of($dir))[0], $bl0, 'bytes unchanged');
+    }
+    my ($rc, $err) = bm_ok($dir, @sel, '--priority=Medium', '--status=New status');
+    is($rc, 0, "a value that is already set is accepted alongside a change (err: $err)");
+    ($rc, $err) = bm_ok($dir, @sel, '--status=New status');
+    is($rc, 1, 'a call that changes nothing is refused');
+    like($err, qr/no change/, 'saying so');
+    ($rc, $err) = bm_ok($dir, @sel);
+    like($err, qr/nothing to change/, 'a call with no change option is refused');
+    done_testing();
+};
+
+subtest 'T301 TC-2: append, and replace only with --confirm' => sub {
+    my $bl = backlog_of(bl_entry('Target', body => "Intro.\n\n### Sub\nSub text."), bl_entry('Last'));
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => changelog_of(1));
+    my $f = _spit(scratch_leaf($dir) . '/app.txt', "Appended.\n\n### New sub\n\nNew text.\n");
+    my ($rc, $err) = bm_ok($dir, 'modify', '--id=target', "--append-body-file=$f");
+    is($rc, 0, "append exit 0 (err: $err)");
+    like(_slurp("$dir/BACKLOG.md"),
+         qr/### Sub\nSub text\.\n\nAppended\.\n\n### New sub\nNew text\.\n\n## Task: Last/,
+         'lands at the end of the entry, as a subsection');
+    ok(!-e $f, 'the file is removed');
+    my ($bl0) = files_of($dir);
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=target', '--body=Replaced.');
+    is($rc, 1, 'replace without --confirm is refused');
+    like($err, qr/--confirm/, 'naming --confirm');
+    is((files_of($dir))[0], $bl0, 'nothing written');
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=target', "--body=Replaced.\n\n## Heading", '--confirm');
+    is($rc, 1, 'a heading-shaped body line is refused');
+    like($err, qr/--body line 3: \[BACKLOG-008\]/, 'naming the line');
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=target', '--body=Replaced.', '--confirm');
+    is($rc, 0, "replace with --confirm (err: $err)");
+    like(_slurp("$dir/BACKLOG.md"), qr/### Priority: Low\n\nReplaced\.\n\n## Task: Last/,
+         'the whole body, subsections included, is replaced');
+    like(_slurp("$dir/BACKLOG.md"), qr/### UID: \Q${\ uid_of('Target')}\E\n/, 'the UID is kept');
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=target', '--body=x', '--append-body=y', '--confirm');
+    like($err, qr/not both/, '--body with --append-body is refused');
+    done_testing();
+};
+
+subtest 'T301 TC-3: rename keeps the UID; the old title can then be added, suffixed' => sub {
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('X'), bl_entry('Z'), bl_entry('Bare', uid => undef)),
+                            'CHANGELOG.md' => changelog_of(5, ['R', uid_of('R')]));
+    my ($rc, $err) = bm_ok($dir, 'modify', '--id=x', '--title=Y');
+    is($rc, 0, "rename exit 0 (err: $err)");
+    like(_slurp("$dir/BACKLOG.md"), qr/^## Task: Y\n\n### UID: \Q${\ uid_of('X')}\E\n/m, 'Y keeps X\'s UID');
+    ($rc, $err) = bm_ok($dir, 'add', '--title=X', '--task-type=chore', '--priority=Low', '--body=b');
+    is($rc, 0, "add X (err: $err)");
+    like(_slurp("$dir/BACKLOG.md"), qr/^## Task: X\n\n### UID: \Q${\ uid_of('X')}\E-2\n/m,
+         'the new X takes a suffixed UID, not a duplicate');
+    my ($bl0) = files_of($dir);
+    for my $to ('R', 'Y') {
+        ($rc, $err) = bm_ok($dir, 'modify', '--id=z', "--title=$to");
+        is($rc, 1, "rename to the used title '$to' is refused");
+        is((files_of($dir))[0], $bl0, 'nothing written');
+    }
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=z', '--title=R', '--allow-duplicate-title');
+    is($rc, 0, "allowed (err: $err)");
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=bare', '--title=R', '--allow-duplicate-title');
+    is($rc, 1, '--allow-duplicate-title on an entry with no UID is refused');
+    like($err, qr/needs an entry with a UID.*normalise/, 'naming normalise');
+    my ($rcv, $errv) = bm_ok($dir, 'validate', '--all');
+    unlike($errv, qr/GLOBAL-004/, 'no UID is stored twice');
+    done_testing();
+};
+
+subtest 'T301 TC-5: selection by --uid; retired and ambiguous selections' => sub {
+    my $bl = backlog_of(bl_entry('Same name'), bl_entry('Same-name', uid => undef), bl_entry('Live one'));
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => changelog_of(9, ['Gone', uid_of('Gone')]));
+    my ($rc, $err) = bm_ok($dir, 'modify', '--uid=' . uid_of('Live one'), '--priority=High');
+    is($rc, 0, "--uid selects (err: $err)");
+    for my $sub (['modify', '--priority=High'], ['delete', '--confirm']) {
+        ($rc, $err) = bm_ok($dir, $sub->[0], '--uid=' . uid_of('Gone'), $sub->[1]);
+        is($rc, 1, "$sub->[0] of a retired UID is refused");
+        like($err, qr/retired under Task 9/, 'naming the task');
+    }
+    ($rc, $err) = bm_ok($dir, 'retire', '--uid=' . uid_of('Gone'), '--task=9');
+    is($rc, 0, 'retire of a retired UID is done already');
+    like($err, qr/already retired under Task 9/, 'naming the task');
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=same-name', '--priority=High');
+    is($rc, 1, 'an ambiguous slug is refused');
+    like($err, qr/--uid=\Q${\ uid_of('Same name')}\E.*no UID — run normalise/, 'listing each candidate\'s UID');
+    ($rc, $err) = bm_ok($dir, 'modify', "--uid=\e[31m;rm", '--priority=High');
+    like($err, qr/--uid: not a UID/, 'a malformed --uid is refused');
+    unlike($err, qr/rm|\e/, 'and not echoed');
+    ($rc, $err) = bm_ok($dir, 'modify', "--id=\e[31mnope", '--priority=High');
+    like($err, qr/entry not found: slug='\\x\{1b\}\[31mnope'/, 'an --id is echoed escaped');
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=a', '--uid=' . uid_of('Live one'), '--priority=High');
+    like($err, qr/give one of/, 'two selectors are refused');
+
+    my $twice = backlog_of(bl_entry('One'), bl_entry('Two', uid => uid_of('One')));
+    $dir = make_isolated('BACKLOG.md' => $twice, 'CHANGELOG.md' => changelog_of(1));
+    ($rc, $err) = bm_ok($dir, 'retire', '--uid=' . uid_of('One'), '--task=1');
+    is($rc, 1, 'a UID held by two live entries is refused');
+    like($err, qr/ambiguous match.*'One'.*'Two'/, 'listing both');
+    done_testing();
+};
+
+subtest 'T301 TC-5/D12: modify and delete refuse when the CHANGELOG they read is broken' => sub {
+    my $broken = changelog_of(1) . "\n# Stray top heading\n";
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('A')), 'CHANGELOG.md' => $broken);
+    my ($bl0) = files_of($dir);
+    for my $args (['modify', '--id=a', '--priority=High'], ['delete', '--id=a', '--confirm'],
+                  ['add', '--title=N', '--task-type=chore', '--priority=Low', '--body=b']) {
+        my ($rc, $err) = bm_ok($dir, @$args);
+        is($rc, 1, "$args->[0] refused");
+        like($err, qr/CHANGELOG-006/, 'naming the structure rule');
+        is((files_of($dir))[0], $bl0, 'BACKLOG unchanged');
+    }
+    done_testing();
+};
+
+subtest 'T301 TC-5: retire carries or mints the UID' => sub {
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Has one'), bl_entry('Has none', uid => undef)),
+                            'CHANGELOG.md' => changelog_of(3));
+    for my $t ('Has one', 'Has none') {
+        my ($rc, $err) = bm_ok($dir, 'retire', "--exact-title=$t", '--task=3');
+        is($rc, 0, "retire '$t' (err: $err)");
+        like(_slurp("$dir/CHANGELOG.md"), qr/^#### \Q$t\E\n\n<!-- UID: \Q${\ uid_of($t)}\E -->\n\nBody/m,
+             'the block carries the UID first');
+    }
+    my ($rcv, $errv) = bm_ok($dir, 'validate', '--strict');
+    is($rcv, 0, "validate --strict is clean (err: $errv)");
+    done_testing();
+};
+
+subtest 'T301 TC-5: two same-titled entries under one task; the pre-upgrade guard' => sub {
+    my $bl = backlog_of(bl_entry('Twin'), bl_entry('Twin', uid => uid_of('Twin') . '-2', body => 'Second.'));
+    my $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => changelog_of(4));
+    my ($rc, $err) = bm_ok($dir, 'retire', '--uid=' . uid_of('Twin'), '--task=4');
+    is($rc, 0, "first retire (err: $err)");
+    my @before = files_of($dir);
+    ($rc, $err) = bm_ok($dir, 'retire', '--uid=' . uid_of('Twin') . '-2', '--task=4');
+    is($rc, 1, 'the second is refused by the guard');
+    like($err, qr/delete --uid=\Q${\ uid_of('Twin')}\E-2 --confirm.*--allow-duplicate-title/,
+         'naming both repairs');
+    is_deeply([files_of($dir)], \@before, 'and nothing is written');
+    ($rc, $err) = bm_ok($dir, 'retire', '--uid=' . uid_of('Twin') . '-2', '--task=4', '--allow-duplicate-title');
+    is($rc, 0, "with --allow-duplicate-title (err: $err)");
+    my $cl = _slurp("$dir/CHANGELOG.md");
+    is(scalar(() = $cl =~ /^#### Twin$/mg), 2, 'each entry has its own block');
+
+    # The realistic pre-upgrade crash: a block written before UIDs existed, then
+    # normalise gave the live entry X and the block X-2.
+    my $x = uid_of('Crashed');
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Crashed')),
+                         'CHANGELOG.md' => changelog_of(6, ['Crashed', "$x-2", 'Body of Crashed.']));
+    @before = files_of($dir);
+    ($rc, $err) = bm_ok($dir, 'retire', "--uid=$x", '--task=6');
+    is($rc, 1, 'the pre-upgrade crash state is refused');
+    like($err, qr/delete --uid=$x --confirm.*--allow-duplicate-title/, 'naming both repairs');
+    is_deeply([files_of($dir)], \@before, 'and nothing is written');
+    ($rc, $err) = bm_ok($dir, 'delete', "--uid=$x", '--confirm');
+    is($rc, 0, "delete finishes it (err: $err)");
+    my ($rcv, $errv) = bm_ok($dir, 'validate', '--strict');
+    is($rcv, 0, "validate clean (err: $errv)");
+    is(scalar(() = _slurp("$dir/CHANGELOG.md") =~ /^#### Crashed$/mg), 1, 'exactly one block');
+    done_testing();
+};
+
+subtest 'T301 TC-5: crash recovery, with and without a UID' => sub {
+    for my $case (['with a UID', bl_entry('Crash'), uid_of('Crash')],
+                  ['minted by the crashed run', bl_entry('Crash', uid => undef), uid_of('Crash')]) {
+        my ($label, $entry, $uid) = @$case;
+        my $dir = make_isolated('BACKLOG.md' => backlog_of($entry, bl_entry('Other')),
+                                'CHANGELOG.md' => changelog_of(8, ['Crash', $uid, 'Body of Crash.']));
+        my $cl0 = _slurp("$dir/CHANGELOG.md");
+        my ($rc, $err) = bm_ok($dir, 'retire', '--id=crash', '--task=8');
+        is($rc, 0, "$label: re-run exit 0 (err: $err)");
+        is(_slurp("$dir/CHANGELOG.md"), $cl0, "$label: CHANGELOG byte-identical, no second block");
+        unlike(_slurp("$dir/BACKLOG.md"), qr/^## Task: Crash$/m, "$label: the BACKLOG entry is gone");
+        my ($rcv, $errv) = bm_ok($dir, 'validate', '--strict');
+        is($rcv, 0, "$label: validate clean (err: $errv)");
+    }
+
+    # Crash, then normalise, then the re-run: normalise refuses to mint for it.
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Crash', uid => undef)),
+                            'CHANGELOG.md' => changelog_of(8, ['Crash', uid_of('Crash'), 'Body of Crash.']));
+    my @before = files_of($dir);
+    my ($rc, $err) = bm_ok($dir, 'normalise');
+    is($rc, 1, 'normalise refuses to mint for a crashed retire');
+    like($err, qr/already retired under Task 8 with a UID; finish that retire with `backlog-manager retire/,
+         'naming retire');
+    is_deeply([files_of($dir)], \@before, 'writing nothing');
+    ($rc, $err) = bm_ok($dir, 'retire', '--id=crash', '--task=8');
+    is($rc, 0, "the re-run completes (err: $err)");
+    is(scalar(() = _slurp("$dir/CHANGELOG.md") =~ /^#### Crash$/mg), 1, 'with exactly one block');
+    done_testing();
+};
+
+subtest 'T301 TC-5: a malformed file UID, a UID-shaped note, a same-title different entry' => sub {
+    # A BACKLOG UID is file text: retire refuses a malformed one before echoing it.
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Bad', uid => '$(touch pwned)')),
+                            'CHANGELOG.md' => changelog_of(2));
+    my @before = files_of($dir);
+    my ($rc, $err) = bm_ok($dir, 'retire', '--id=bad', '--task=2');
+    is($rc, 1, 'a malformed UID is refused');
+    like($err, qr/malformed UID \(BACKLOG-011\)/, 'naming BACKLOG-011');
+    unlike($err, qr/touch|pwned/, 'without echoing the value');
+    is_deeply([files_of($dir)], \@before, 'nothing written');
+    ($rc, $err) = bm_ok($dir, 'modify', '--id=bad', '--priority=High');
+    like($err, qr/BACKLOG-011/, 'modify refuses it too');
+    # The ambiguous-match candidate list is meant to be pasted: never the raw value.
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Bad', uid => '$(touch pwned)'), bl_entry('bad')),
+                         'CHANGELOG.md' => changelog_of(2));
+    for my $sub (['delete', '--confirm'], ['modify', '--priority=High']) {
+        ($rc, $err) = bm_ok($dir, $sub->[0], '--id=bad', $sub->[1]);
+        like($err, qr/ambiguous match.*malformed UID \(BACKLOG-011\)/, "$sub->[0]: the candidate is flagged");
+        unlike($err, qr/touch|pwned/, "$sub->[0]: its value is not echoed");
+    }
+
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('A')), 'CHANGELOG.md' => changelog_of(2));
+    ($rc, $err) = bm_ok($dir, 'retire', '--id=a', '--task=2', '--note=see <!-- UID: x');
+    like($err, qr/--note must not contain a UID comment/, 'a UID comment in --note is refused');
+
+    # A UID-less entry whose title a different, earlier block holds: never a
+    # silent delete.
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Same', uid => undef, body => 'New text.')),
+                         'CHANGELOG.md' => changelog_of(2, ['Same', uid_of('Same'), 'Old text.']));
+    @before = files_of($dir);
+    ($rc, $err) = bm_ok($dir, 'retire', '--id=same', '--task=2');
+    is($rc, 1, 'a same-title block with a different body is refused');
+    like($err, qr/different body, so it is a different entry.*--allow-duplicate-title/, 'naming the ways on');
+    is_deeply([files_of($dir)], \@before, 'and the entry is not deleted');
+    ($rc, $err) = bm_ok($dir, 'retire', '--id=same', '--task=2', '--allow-duplicate-title');
+    is($rc, 0, "with --allow-duplicate-title it is retired beside the other (err: $err)");
+    like(_slurp("$dir/CHANGELOG.md"), qr/<!-- UID: \Q${\ uid_of('Same')}\E-2 -->\n\nNew text\./,
+         'its body recorded under a suffixed UID');
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Same', uid => undef)),
+                         'CHANGELOG.md' => changelog_of(2, ['Same', uid_of('Same'), 'Old text.']));
+    ($rc, $err) = bm_ok($dir, 'normalise');
+    like($err, qr/if it is a different entry, rename it/, 'normalise names the different-entry case');
+    done_testing();
+};
+
+subtest 'T301 TC-5: retire refusals' => sub {
+    my $u = uid_of('Moved');
+    # The same UID under another task.
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Moved')),
+                            'CHANGELOG.md' => changelog_of(2, ['Moved', $u]));
+    task_dir($dir, '3-chore-third');
+    my ($rc, $err) = bm_ok($dir, 'retire', '--id=moved', '--task=3');
+    like($err, qr/already retired under Task 2/, 'the same UID under another task is refused');
+    # A UID match whose title differs.
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Moved')),
+                         'CHANGELOG.md' => changelog_of(2, ['Renamed', $u]));
+    ($rc, $err) = bm_ok($dir, 'retire', '--id=moved', '--task=2');
+    like($err, qr/different title.*by hand/, 'a UID match with a different title is refused');
+    # The exact-title fallback: Foo does not match foo's block.
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Foo', uid => undef)),
+                         'CHANGELOG.md' => changelog_of(2, ['foo', undef]));
+    ($rc, $err) = bm_ok($dir, 'retire', '--exact-title=Foo', '--task=2');
+    is($rc, 0, "Foo retires (err: $err)");
+    is(scalar(() = _slurp("$dir/CHANGELOG.md") =~ /^#### Foo$/mg), 1, 'into its own block, not foo\'s');
+    # Two UID-less entries with one title.
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Dup', uid => undef), bl_entry('Dup', uid => undef)),
+                         'CHANGELOG.md' => changelog_of(2));
+    ($rc, $err) = bm_ok($dir, 'retire', '--exact-title=Dup', '--task=2');
+    is($rc, 1, 'two UID-less entries with one title are refused');
+    like($err, qr/ambiguous match|normalise/, 'naming the way out');
+    # Echoed values are escaped.
+    ($rc, $err) = bm_ok($dir, 'retire', "--id=\e[31mx", '--task=2');
+    like($err, qr/\\x\{1b\}/, 'retire escapes an echoed --id');
+    unlike($err, qr/\e/, 'with no raw escape');
+    done_testing();
+};
+
+my $DUP_CL = "# Changelog\n\n## Task 243: Stub\n\n### Status: In Progress\n### Impact: Task in progress.\n\n"
+           . "### Retired Backlog Items\n#### Old\n\nOld body.\n\n"
+           . "## Task 100: Other\n\n### Status: Complete\n### Impact: y\n\n"
+           . "## Task 243: Full\n\n### Status: Complete\n### Impact: z\n";
+
+subtest 'T301 TC-5/TC-7: a duplicated task number refuses retire and changelog, nothing else' => sub {
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('A'), bl_entry('B')), 'CHANGELOG.md' => $DUP_CL);
+    my $f = _spit(scratch_leaf($dir) . '/s.txt', "Complete\n");
+    my @before = files_of($dir);
+    for my $args (['retire', '--id=a', '--task=243'], ['changelog', '--task=243', "--status-file=$f"]) {
+        my ($rc, $err) = bm_ok($dir, @$args);
+        is($rc, 1, "$args->[0] for Task 243 is refused");
+        like($err, qr/Task 243 has 2 CHANGELOG entries \(lines 3, 18\).*human-mediated/, 'naming the lines and the merge');
+        is_deeply([files_of($dir)], \@before, 'both files byte-identical');
+    }
+    my ($rc, $err) = bm_ok($dir, 'normalise');
+    is($rc, 1, 'normalise refuses the whole run');
+    like($err, qr/CHANGELOG-010/, 'naming CHANGELOG-010');
+    is_deeply([files_of($dir)], \@before, 'both files byte-identical');
+    for my $args (['add', '--title=C', '--task-type=chore', '--priority=Low', '--body=b'],
+                  ['modify', '--id=a', '--priority=High'], ['retire', '--id=b', '--task=100']) {
+        ($rc, $err) = bm_ok($dir, @$args);
+        is($rc, 0, "$args->[0] not touching Task 243 still works (err: $err)");
+    }
+    ($rc, $err) = bm_ok($dir, 'validate', '--all');
+    like($err, qr/\[CHANGELOG-010\]/, 'validate reports it');
+    done_testing();
+};
+
+subtest 'T301 TC-6: normalise backfills both files, in order, once' => sub {
+    my $legacy = "# Backlog\n\n## Task: Legacy one\n\n**Task-Type**: chore\n**Priority**: Low\n\nBody.\n";
+    my $cl = changelog_of(5, ['Dup', undef], ['Dup', undef, "Body.\n```\n#### fenced\n```"])
+           . "\n## Task 4: Old style\n\n### Status: Complete\n### Impact: x\n\n"
+           . "### BACKLOG Task: legacy item\n\n#### Background\n\ntext\n";
+    my $dir = make_isolated('BACKLOG.md' => $legacy, 'CHANGELOG.md' => $cl);
+    my ($rc, $err) = bm_ok($dir, 'normalise', '--dry-run');
+    like($err, qr/BACKLOG\.md: would normalise .*1 UIDs to add/, 'the dry run counts BACKLOG UIDs');
+    like($err, qr/CHANGELOG\.md: would normalise .*2 UIDs to add/, 'and CHANGELOG UIDs');
+    ($rc, $err) = bm_ok($dir, 'normalise');
+    is($rc, 0, "normalise (err: $err)");
+    my ($bl1, $cl1) = files_of($dir);
+    like($bl1, qr/^## Task: Legacy one\n\n### UID: \Q${\ uid_of('Legacy one')}\E\n### Task-Type: chore\n### Priority: Low\n/m,
+         'legacy metadata is converted, then the UID put first');
+    my $d = uid_of('Dup');
+    like($cl1, qr/#### Dup\n\n<!-- UID: $d -->\n\nBody of Dup\.\n\n#### Dup\n\n<!-- UID: $d-2 -->\n/,
+         'a duplicate retired title takes -2, in document order');
+    is(scalar(() = $cl1 =~ /<!-- UID:/g), 2, 'fenced and legacy #### lines get none');
+    ($rc, $err) = bm_ok($dir, 'normalise');
+    like($err, qr/BACKLOG\.md: already canonical.*CHANGELOG\.md: already canonical/s, 'a second run writes nothing');
+    is_deeply([files_of($dir)], [$bl1, $cl1], 'byte-identical');
+    ($rc, $err) = bm_ok($dir, 'validate', '--strict');
+    is($rc, 0, "validate --strict is clean (err: $err)");
+
+    # Interrupted after BACKLOG: the re-run mints what a clean run did.
+    my $bl = backlog_of(bl_entry('Dup', uid => undef));
+    my $clean = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $cl);
+    bm_ok($clean, 'normalise');
+    my ($clean_bl, $clean_cl) = files_of($clean);
+    my $part = make_isolated('BACKLOG.md' => $clean_bl, 'CHANGELOG.md' => $cl);
+    ($rc, $err) = bm_ok($part, 'normalise');
+    is($rc, 0, "the re-run (err: $err)");
+    is_deeply([files_of($part)], [$clean_bl, $clean_cl], 'gives the same UIDs as a clean run');
+    like($clean_cl, qr/<!-- UID: $d-2 -->.*<!-- UID: $d-3 -->/s, 'BACKLOG minted first, so the blocks follow it');
+
+    # A CHANGELOG that fails the gate leaves BACKLOG byte-identical.
+    my $bad = $cl =~ s/#### Dup\n\n/#### Dup\n\nx\n<!-- UID: $d -->\n\n/r;
+    $dir = make_isolated('BACKLOG.md' => $bl, 'CHANGELOG.md' => $bad);
+    my @before = files_of($dir);
+    ($rc, $err) = bm_ok($dir, 'normalise');
+    is($rc, 1, 'a CHANGELOG gate failure refuses');
+    is_deeply([files_of($dir)], \@before, 'and BACKLOG is byte-identical');
+
+    # A pre-upgrade title reused by a live entry is minted normally.
+    $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Reused', uid => undef)),
+                         'CHANGELOG.md' => changelog_of(5, ['Reused', undef]));
+    ($rc, $err) = bm_ok($dir, 'normalise');
+    is($rc, 0, "a UID-less block of the same title does not block the mint (err: $err)");
+    like(_slurp("$dir/CHANGELOG.md"), qr/<!-- UID: \Q${\ uid_of('Reused')}\E-2 -->/, 'BACKLOG took the bare UID');
+    done_testing();
+};
+
+subtest 'T301 TC-4: no subcommand changes an existing UID' => sub {
+    my $u = uid_of('Old title');
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Old title'), bl_entry('Keep')),
+                            'CHANGELOG.md' => changelog_of(2, ['Retired', uid_of('Retired')]));
+    bm_ok($dir, 'modify', '--uid=' . $u, '--title=New title');
+    bm_ok($dir, 'modify', '--uid=' . $u, '--body=Fresh.', '--confirm');
+    bm_ok($dir, 'normalise');
+    bm_ok($dir, 'validate');
+    like(_slurp("$dir/BACKLOG.md"), qr/^## Task: New title\n\n### UID: $u\n/m, 'rename, replace, normalise, validate');
+    bm_ok($dir, 'retire', "--uid=$u", '--task=2');
+    like(_slurp("$dir/CHANGELOG.md"), qr/^#### New title\n\n<!-- UID: $u -->\n\nFresh\./m, 'and retire');
+    like(_slurp("$dir/CHANGELOG.md"), qr/<!-- UID: \Q${\ uid_of('Retired')}\E -->/, 'other UIDs untouched');
+    done_testing();
+};
+
+subtest 'T301 TC-8: changelog creates, updates and is order independent' => sub {
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Item')), 'CHANGELOG.md' => changelog_of(1));
+    task_dir($dir, '9-chore-some-work');
+    my $leaf = scratch_leaf($dir);
+    my %f = (status => "Complete (2026-10-06)\n", impact => "Something changed.\n",
+             changes => "- One.\n- Two.\n", notable => "- Odd.\n");
+    my @args = map { my $k = $_; "--$k-file=" . _spit("$leaf/$k.txt", $f{$k}) } sort keys %f;
+    my $respit = sub { _spit("$leaf/$_.txt", $f{$_}) for keys %f };
+
+    my ($rc, $err) = bm_ok($dir, 'changelog', '--task=9', @args);
+    is($rc, 0, "create a top-level entry, title derived (err: $err)");
+    like(_slurp("$dir/CHANGELOG.md"),
+         qr/^## Task 9: some work\n\n### Status: Complete \(2026-10-06\)\n### Impact: Something changed\.\n\n### Changes\n- One\.\n- Two\.\n\n### Notable\n- Odd\.\n/m,
+         'Status, Impact and the subsections in canonical order');
+    my ($rcv, $errv) = bm_ok($dir, 'validate', '--strict');
+    is($rcv, 0, "validates (err: $errv)");
+    $respit->();
+    my $cl0 = _slurp("$dir/CHANGELOG.md");
+    ($rc, $err) = bm_ok($dir, 'changelog', '--task=9', @args);
+    is($rc, 0, 'a re-run exits 0');
+    is(_slurp("$dir/CHANGELOG.md"), $cl0, 'and writes nothing');
+
+    # Order independence: writer then retire, and retire then writer.
+    my @out;
+    for my $order (['changelog', 'retire'], ['retire', 'changelog']) {
+        my $d = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Item')), 'CHANGELOG.md' => changelog_of(1));
+        task_dir($d, '9-chore-some-work');
+        my $l = scratch_leaf($d);
+        for my $step (@$order) {
+            my @a = $step eq 'retire' ? ('retire', '--id=item', '--task=9')
+                  : ('changelog', '--task=9', map { "--$_-file=" . _spit("$l/$_.txt", $f{$_}) } sort keys %f);
+            my ($r, $e) = bm_ok($d, @a);
+            is($r, 0, "@$order: $step (err: $e)");
+        }
+        push @out, _slurp("$d/CHANGELOG.md");
+    }
+    is($out[0], $out[1], 'writer-then-retire and retire-then-writer are byte-identical');
+    like($out[0], qr/### Notable\n- Odd\.\n\n### Retired Backlog Items\n#### Item\n/, 'retired items after Notable');
+
+    # Updating a bootstrapped stub keeps its retired items.
+    my $d = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Item')), 'CHANGELOG.md' => changelog_of(1));
+    task_dir($d, '9-chore-some-work');
+    bm_ok($d, 'retire', '--id=item', '--task=9');
+    like(_slurp("$d/CHANGELOG.md"), qr/### Status: In Progress/, 'retire bootstrapped the stub');
+    ($rc, $err) = bm_ok($d, 'changelog', '--task=9', '--status=Complete', '--impact=Done.');
+    is($rc, 0, "update the stub (err: $err)");
+    like(_slurp("$d/CHANGELOG.md"), qr/### Status: Complete\n### Impact: Done\.\n\n### Retired Backlog Items\n#### Item\n/,
+         'Status and Impact replaced, retired items kept');
+    done_testing();
+};
+
+subtest 'T301 TC-8: changelog refusals' => sub {
+    my $dir = make_isolated('BACKLOG.md' => backlog_of(bl_entry('Item')), 'CHANGELOG.md' => changelog_of(1));
+    task_dir($dir, '9-chore-some-work');
+    my $leaf = scratch_leaf($dir);
+    my @before = files_of($dir);
+    for my $case ([['--task=9', '--status=Done'], qr/give --status and --impact to create it/],
+                  [['--task=9.1', '--status=Done', '--impact=x'], qr/subtask's title cannot be derived/],
+                  [['--task=09', '--status=Done', '--impact=x'], qr/invalid --task/],
+                  [['--task=9'], qr/nothing to write/],
+                  [['--task=9', '--status=Done', '--impact=x', "--changes=- a\n### Sneaky\n- b"],
+                   qr/--changes line 2 would start a subsection/],
+                  [['--task=9', '--status=Done', "--impact=two\nlines"], qr/--impact must be one line/],
+                  [['--task=9', '--status=Done', '--impact=x',
+                    '--title-file=' . _spit("$leaf/t.txt", "two\nlines\n")], qr/one line|single line/]) {
+        my ($rc, $err) = bm_ok($dir, 'changelog', @{ $case->[0] });
+        is($rc, 1, "refused: @{ $case->[0] }");
+        like($err, $case->[1], 'saying why');
+        is_deeply([files_of($dir)], \@before, 'nothing written');
+    }
+    my ($rc, $err) = bm_ok($dir, 'changelog', '--task=9.1', '--title=A subtask', '--status=Done', '--impact=x');
+    is($rc, 0, "a subtask with a title is created (err: $err)");
+    like(_slurp("$dir/CHANGELOG.md"), qr/^## Task 9\.1: A subtask\n/m, 'under its number');
+    done_testing();
 };
 
 done_testing();

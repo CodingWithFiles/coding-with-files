@@ -1,0 +1,1151 @@
+diff --git a/BACKLOG.md b/BACKLOG.md
+index b32fa780..fa9ebd51 100644
+--- a/BACKLOG.md
++++ b/BACKLOG.md
+@@ -6,0 +7 @@ Future tasks and improvements for the Coding with Files system.
++### UID: 8xnWb99V5KOCeVfK_qb6Vw
+@@ -20,0 +22 @@ scope: it predates that task and is outside parent Task 289's FR6 list.
++### UID: GDUWZJSG7p25e1LL45_deA
+@@ -45,0 +48 @@ refuses any non-default value).
++### UID: 1s6kUdDPasfr2Q44GXG8_Q
+@@ -73,0 +77 @@ raised more than the six findings fixed in f Step 10. These were left as reporte
++### UID: qqdyjlD7CX0aP6vSS-8U9Q
+@@ -110,0 +115 @@ disagreement was visible rather than reassuring. That orientation was luck.
++### UID: 1QFICZsOyxJFOyJE-XvTqA
+@@ -143,0 +149 @@ happened. This item asks why the breach was not predicted.
++### UID: 9ErdwrOR8XBPQip86b7-vw
+@@ -163,0 +170 @@ whether repeating it is worth anything.
++### UID: pjiQoUzUJDdpb95P7rNPrA
+@@ -187,0 +195 @@ CWF Library Modules" (that item's own scope is unaffected).
++### UID: 5KEr19AiDOl6uO8xsr-KGg
+@@ -215,0 +224 @@ Task 247 is a fourth sighting of the same thing, not a fourth item.
++### UID: jOwAXk_22yKjxOhNsofvtw
+@@ -259,0 +269 @@ the `capture-absent` detector.
++### UID: pUeLmdwJGmg5xzwWHY9RFg
+@@ -297,0 +308 @@ stands, and note that the marker — not `tool_input` — is now the path's sole
++### UID: jMKSvdh-bylnkpRonYBbaA
+@@ -323,0 +335 @@ purely a robustness/quality gain.
++### UID: 275zy9OMbwASarxUftiJZw
+@@ -411,0 +424 @@ task via the normal workflow. Ordered impact-desc, effort-asc:
++### UID: fAeeIQqNRSZw-f69BhQjgQ
+@@ -433,0 +447 @@ in the same commit.
++### UID: OvXHRrvuzIrraK6G0CiGNw
+@@ -456,0 +471 @@ Purely a consistency gain; do not weaken the tool-check writer to achieve it.
++### UID: o_lNIguC69rWQq6rqjgYcg
+@@ -481,0 +497 @@ entry, so the no-prompt property is preserved. Update both exec skills and the t
++### UID: wtD3Y_mfiXUQshAsN7tDxA
+@@ -500,0 +517 @@ addition (candidate home: a short note under `.cwf/docs/conventions/` or the des
++### UID: 0V8zHvxjFcryHsIbBUcz4w
+@@ -517,0 +535 @@ insight is not lost. No code change implied.
++### UID: ugCuHsLGFZbdaTL9H_tHBg
+@@ -536,0 +555 @@ the *value* of a known key; this concerns *unknown keys*).
++### UID: 7hwsZe7yUIv2eVhpKWFUyQ
+@@ -545,0 +565 @@ Document that never-committed work leaves **no HEAD-reflog trace** — it surviv
++### UID: RQi6kPXvds08camhgwoBGQ
+@@ -554,0 +575 @@ The new model reasoned from **remembered tool-rule semantics** and was wrong: ph
++### UID: BCy_5ffagIQgzO8YC-s4CQ
+@@ -563,0 +585 @@ The harness reserves "workflow" for its multi-agent `Workflow` orchestration too
++### UID: GYkCowSTlnLgeJT82SbQ2Q
+@@ -572,0 +595 @@ The `[[feedback_no_echo_exit]]` memory entry exists, but the bash-habit leak sti
++### UID: pIvkb48WL5wBydlCqj6uJQ
+@@ -581,0 +605 @@ Task 132 used a file-wide `grep -cE '^\*\*[A-Z][\w\- ]*\*\*:' BACKLOG.md CHANGEL
++### UID: PetvpnycpU7-nR-b8rZt7w
+@@ -590,0 +615 @@ Task 132 used a file-wide `grep -cE '^\*\*[A-Z][\w\- ]*\*\*:' BACKLOG.md CHANGEL
++### UID: TT8pJZyS963kalkhHb7LPw
+@@ -599,0 +625 @@ Task 132 used a file-wide `grep -cE '^\*\*[A-Z][\w\- ]*\*\*:' BACKLOG.md CHANGEL
++### UID: lXwRGWvCXCeX1W3tvdblsg
+@@ -608,0 +635 @@ Tasks created before Task 129 landed have no `**Baseline Commit**:` line in thei
++### UID: Eh99hclCOyWGr5kXaSW1wQ
+@@ -617,0 +645 @@ The v1 anchored interpreter regex covers `perl|bash|sh|ksh|zsh|fish|python\d?|ru
++### UID: sYjwA55jGAbGUktPGtUFXg
+@@ -626,0 +655 @@ The v1 anchored interpreter regex covers `perl|bash|sh|ksh|zsh|fish|python\d?|ru
++### UID: 0A_70_5KgtDu67uOHdj8yw
+@@ -646,0 +676 @@ whether a deliberate style-guide entry would be clearer.
++### UID: GZ6NDskexxAFj9HM83f_7Q
+@@ -659,0 +690 @@ Expose `generate_slug` from `template-copier-v2.1` as a standalone helper so cal
++### UID: j9H8pt6ZFR2ETVjFSracXA
+@@ -679,0 +711 @@ Carried over from the sister "Migrate Remaining `print STDERR + exit` Blocks in
++### UID: 0xJot6bjXuWXJQh73K2gug
+@@ -692,0 +725 @@ Task 119's plan-review caught that `template-copier-v2.1`'s top-level execution
++### UID: d9dsu67fqg669cnmvqWBBQ
+@@ -705,0 +739 @@ The entire cwf-extract skill is deterministic end-to-end: input type detection (
++### UID: 2uj8DdhQSzq0nqAAhVbBTQ
+@@ -725,0 +760 @@ Carried over from the sister "Consider `internal-feature` template variant for s
++### UID: TMvuFE4r8uM_MA0neDgbuA
+@@ -745,0 +781 @@ Run comprehensive dead code audit across all `.cwf/lib/*.pm` files using improve
++### UID: gsDySnHxHDpy10njx31wlA
+@@ -766,0 +803 @@ Create `.cwf/docs/conventions/perl-idioms.md` documenting common idiomatic Perl
++### UID: 2WBmIOC0apAGcQrjXK-IFA
+@@ -794,0 +832 @@ Template-copier automatically marks non-applicable phases as "Skipped" during ta
++### UID: 4BdNteONAUi9wT6_AaF-7A
+@@ -810,0 +849 @@ Create integration test harness that manipulates git state to produce real signa
++### UID: J8EZeRykaZDwAFLgONivuQ
+@@ -836,0 +876 @@ Create reusable grep/diff verification patterns for multi-file update tasks.
++### UID: 5NA9PzjsX4sjiR0T7lxoqQ
+@@ -878,0 +919 @@ Root cause: Exclusive focus on implementation-guide/ documentation files caused
++### UID: lskKtVNoEucjPvgwjX_AzA
+@@ -916,0 +958 @@ Add explicit baseline verification step to implementation planning phase for tas
++### UID: IwNx6LaXAicJhxigCndaEA
+@@ -1021,0 +1064 @@ Execute three edge case tests for the task context inference system (Task 32) th
++### UID: czf3mjPV3o3_NMf4PCdCkQ
+@@ -1071,0 +1115 @@ Task completion percentage is calculated by aggregating the `## Status` field fr
++### UID: CdZddH5x99cJ2VG3E79hhg
+@@ -1120,0 +1165 @@ List scenarios where action MIGHT be required (IF/THEN format):
++### UID: mqkVZG1m1WtT88hvODbTlQ
+@@ -1128,0 +1174 @@ Create reusable documentation for the secure argument parsing pattern developed
++### UID: Csd7T9bi8w8ez7aCC3CCOg
+@@ -1139,0 +1186 @@ The status-aggregator summary line shows only the percentage (e.g., `- 11 (bugfi
++### UID: cQyZGWcpkwAzII64NJntiQ
+@@ -1146,0 +1194 @@ Improve error message in `status-aggregator` to clarify that it expects a task n
++### UID: 9yk4EPwuKiMA9BGzG3G1qg
+@@ -1161,0 +1210 @@ Audit all CWF skill files to identify and eliminate hardcoded data that should b
++### UID: Pkit4RholZxGjoLLaxuFKw
+@@ -1184,0 +1234 @@ Carried over from the sister "Document Bugfix Workflow Differences" entry (retir
++### UID: 7JwXF_N74WoZH20htS6aLA
+@@ -1201,0 +1252 @@ Add a small regression test that exercises the `stop-uncommitted-changes-warning
++### UID: DilHfOhMukhj6DCY7Tjf_A
+@@ -1219,0 +1271 @@ Add a small regression test that exercises the `stop-uncommitted-changes-warning
++### UID: CHznDd5FieawzdomkIkm0g
+@@ -1238,0 +1291 @@ Task 118 added a tool-selection rubric for CWF subagents (canonical doc + brief
++### UID: vPrgsZyrFL2QrsGAv_KxiA
+@@ -1246,0 +1300 @@ Task 134 established the skill-reference-doc convention at .cwf/docs/skills/skil
++### UID: eiTc2ZmFAg_myfeuENUcRw
+@@ -1255,0 +1310 @@ Let `/cwf-delete-task` default to the topmost entry on `.cwf/task-stack` when in
++### UID: 2CWqciSZLxZGBEn_YUNL3A
+@@ -1264,0 +1320 @@ Task 138 removed the `cd "$(git rev-parse --show-toplevel)" && ` prefix from `cw
++### UID: fj4QnpPqc3S3C8Hex4vuJg
+@@ -1272,0 +1329 @@ Task 138 removed the `cd "$(git rev-parse --show-toplevel)" && ` prefix from `cw
++### UID: a0XzG0BLurp48EUrYIVKwg
+@@ -1280,0 +1338 @@ Task 143 needed a synthetic upstream commit (renamed agent file) to exercise TC-
++### UID: jNYmBRpCfCQAb4Uq4uuN5Q
+@@ -1304,0 +1363 @@ Evidence: `implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-
++### UID: suMZXzQezpYHZyCjsnaxmg
+@@ -1318,0 +1378 @@ Identified in Task 147 retrospective (j-retrospective.md § Recommendations).
++### UID: XU_FpvZh9e_VyN2IEzfJwg
+@@ -1368,0 +1429 @@ Audit script preserved at: `implementation-guide/151-discovery-consolidate-cross
++### UID: AasA1KrBJGNbZ2sY_qkf5g
+@@ -1377,0 +1439 @@ Promote the `sleep 1 && git` prefix convention from MEMORY.md/global CLAUDE.md (
++### UID: PO-d-qRLSg9qd1hqV1MXFw
+@@ -1387,0 +1450 @@ Consider a single source of truth — e.g. the helper constant becomes the autho
++### UID: RafMzr9N__LSUlmNwl39wA
+@@ -1401,0 +1465 @@ Two edits:
++### UID: t58yHDZHKmEm-ZC6dhwF9A
+@@ -1409,0 +1474 @@ Task 160 replaced sed-based section-extraction guidance in COMMANDS.md and DESIG
++### UID: EC9uyf1A5wSwFEGiKIJ5GQ
+@@ -1419,0 +1485 @@ Additional evidence (Task 163): both exec-phase reviews (f-implementation-exec.m
++### UID: SbQzjucs-LZy6LPsye-IIw
+@@ -1441,0 +1508 @@ Reclassify `.cwf/rules-inject.txt` as **consumer-owned, seeded-once**:
++### UID: neDS2REdd7JQ8NVakm2BAg
+@@ -1478,0 +1546 @@ impact.
++### UID: Bt6JSOppcCjjGi_dNY_dGA
+@@ -1493,0 +1562 @@ Identified in: Task 169 retrospective (j-retrospective.md).
++### UID: LN-OdKLWtygbykfsNdYgsA
+@@ -1501,0 +1571 @@ Task 188 retired the top-level `version` field strictly-narrow. The identical ve
++### UID: Z-_G_sIgB2bi8A4fYMp8lA
+@@ -1511,0 +1582 @@ Concrete evidence (found during Task 213): CHANGELOG.md already carries an orpha
++### UID: 9s0TpQRRF7kZ5KBpEHn_eQ
+@@ -1519,0 +1591 @@ BACKLOG-000 has two documented fail-open boundaries (pinned by TC-8/TC-9, see cw
++### UID: D1uEGFOYwvv-_wykSguSVA
+@@ -1533,0 +1606 @@ Resolution rule (from Task 199 FR4 AC(ii)/(iii)): if `TMPDIR` is **set** (expect
++### UID: Hm55RzGoG2mfflthMPqLqg
+@@ -1548,0 +1622 @@ Use `--check` to preview the merged effective set before committing the pack.
++### UID: KxlgHbDkMX8RiUMQkgJv7A
+@@ -1584,0 +1659 @@ it; whichever way this is settled, that comment is the thing to keep true.
++### UID: TQnA1hzhpLFnC_Gqs9Iodg
+@@ -1592,0 +1668 @@ When a design introduces a new reviewer/agent, the design phase must explicitly
++### UID: ybrFf9PP3Pyb-e3yJH8hxg
+@@ -1627,0 +1704 @@ settled. Low risk — findings are advisory and never gate the workflow.
++### UID: tdA-IQp73uWYBct05R3CIQ
+@@ -1653,0 +1731 @@ task docs, retired CHANGELOG entries).
++### UID: s6_568lrWLFbgusaNvgWIw
+@@ -1671,0 +1750 @@ Keep the `active-tags` union escape hatch for users who genuinely want a tag alw
++### UID: AKIzsyAi1SZ0KEnEdgp7PQ
+@@ -1679,0 +1759 @@ With phases a–i all Finished and only j outstanding, `workflow-manager status
++### UID: o7hHpW_kn3DhbyY28-UC6A
+@@ -1687,0 +1768 @@ The helper now has three independent CWF::Versioning::read_config() sites (max_l
++### UID: AIyh4f2XMd6ZY9ZugDy5Tw
+@@ -1729,0 +1811 @@ Scope to settle at kickoff:
++### UID: F3gyCfBWySgR6gty5wMmGQ
+@@ -1761,0 +1844 @@ doc teaches a shape that code elsewhere enforces.
++### UID: Urvsy_vW6rVet3vDNCO2sA
+@@ -1778,0 +1862 @@ Rationale for deferral: the Task 225 gate is a *status* invariant, testable pure
++### UID: 7KrnRQBPUj0gudYFKedD5A
+@@ -1812,0 +1897 @@ Refactor how CwF derives and uses per-task scratch / working directories so the
++### UID: JnVfCxcieX4anSvn8ceQDw
+@@ -1820,0 +1906 @@ Claude Code documents that a `Bash(<prefix>:*)` allow rule matches each subcomma
++### UID: 6yAPrBGfjGaNnrgNAX1dxw
+@@ -1828,0 +1915 @@ Task 229 hardcodes the scratch base to /tmp/claude-<euid>, which is the writable
++### UID: htiTpd3bIH2STNhqdyVssw
+@@ -1869,0 +1957 @@ entry stays **active** until it does.
++### UID: -aW34sqbvxfV03Da6PRLAQ
+@@ -1894,0 +1983 @@ extend/adjust per-helper tests. No behaviour change beyond parsing uniformity.
++### UID: CIEQImJg1DX3g3RmrNL4Sw
+@@ -1996,0 +2086 @@ so it is not a small task even though the text is short.
++### UID: LRkq-MHMa9qWruoZAWtBPQ
+@@ -2004,0 +2095 @@ Task 236 (F6/V9) established that main-loop and subagent traffic are separable i
++### UID: bxq4Mcv1HUYiEK7svVetGg
+@@ -2012,0 +2104 @@ Task 236 finding F1: no read-only role exists for the analysis database, so the
++### UID: Ekg7vA78hZb7FHMMUokxxg
+@@ -2060,0 +2153 @@ deliberately do not pin a model.
++### UID: 5GOK7xK0FTauPdjPFgu_NQ
+@@ -2091,0 +2185 @@ above stands on the community-attribution point alone.)*
++### UID: oHAAWYjOR9vPnVjI4i0maQ
+@@ -2118,0 +2213 @@ items only in mechanism, not in purpose.
++### UID: VosrGsYMtm-7hW61-P0lAw
+@@ -2152,0 +2248 @@ and a hard failure would make the resolver unusable. Warn.
++### UID: JMLzaU-O3tBCZ32BCexV8w
+@@ -2181,0 +2278 @@ plausible one.
++### UID: K8FN2TAIyMj2MlC-LKn-Zg
+@@ -2219,0 +2317 @@ the durability argument alone; the trust-label consequence went unnoticed by it.
++### UID: m_mlfJUph7ld_bbnCg0R_A
+@@ -2250,0 +2349 @@ stops it being made.
++### UID: naCRIOVDaM4yh8IM7Iu9_A
+@@ -2286,0 +2386 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
++### UID: hG4gX5uGFCJmQFgWqB91FA
+@@ -2324,0 +2425 @@ best-practice, round 2).
++### UID: nyav0HaoiLDEVbIimwneSQ
+@@ -2362,0 +2464 @@ misalignment).
++### UID: ekbMgTSltmRpgJ0ge8O93Q
+@@ -2402,0 +2505 @@ Identified in Task 239 f-implementation-exec changeset review (improvements + ro
++### UID: FrnqtFhWc4zU7I3dNz01Lg
+@@ -2436,0 +2540 @@ Identified in Task 239 f-implementation-exec changeset review (misalignment, rou
++### UID: kkBgZx3FD-asnX--kJuY6Q
+@@ -2496,0 +2601 @@ best-practice, rounds 1 and 2).
++### UID: scf8yNLVnZi66jXK2QOllQ
+@@ -2537,0 +2643 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
++### UID: d5PqqJrIlJnBzydkR_J3Ag
+@@ -2566,0 +2673 @@ owner-surfaced in round 2).
++### UID: XBQ2Dy47xEyVIts68x1EyA
+@@ -2599,0 +2707 @@ Identified in Task 239 f-implementation-exec changeset review (misalignment, rou
++### UID: Yv_KF2hGIzdCW3hxPSm6WA
+@@ -2626,0 +2735 @@ Identified in Task 239 f-implementation-exec changeset review (security, round 4
++### UID: hHtY_NoiWcSigbzPCx9eYg
+@@ -2663,0 +2773 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
++### UID: d2LI32ACVVmBwyxvQo2CtQ
+@@ -2695,0 +2806 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
++### UID: CRqOnJna_b7m-tlAK3Yv3Q
+@@ -2726,0 +2838 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
++### UID: Xks1RPSY8kga2smkgifFmw
+@@ -2748,0 +2861 @@ Identified in Task 239 f-implementation-exec changeset review (misalignment, rou
++### UID: A3e48shYcpCduyBxqVrz5w
+@@ -2777,0 +2891 @@ Identified in Task 239 f-implementation-exec changeset review (robustness, round
++### UID: XW0-iUhEOPjS8pWGhSNuvw
+@@ -2812,0 +2927 @@ Identified in Task 239 f-implementation-exec changeset review (improvements, rou
++### UID: xweM9E1karlc4qd1efzjYw
+@@ -2873,0 +2989 @@ line, no report file**, not a surviving block.
++### UID: etUbl2rU7fMvnmj8y8WKQw
+@@ -2934,0 +3051 @@ Identified in Task 239 g-testing-exec changeset review (security).
++### UID: QXXo20fjFxkzRg9bU_Ko1w
+@@ -2972,0 +3090 @@ Identified in Task 239 g-testing-exec changeset review (security).
++### UID: Hf8pSOX7vNh5Mgy_qNAFjw
+@@ -3014,0 +3133 @@ Identified in Task 239 g-testing-exec changeset review (security + best-practice
++### UID: qgDzLKhhIgyPEgjtDkaKdQ
+@@ -3053,0 +3173 @@ Identified in Task 239 g-testing-exec changeset review (security).
++### UID: SmrbcWp75qGlpn9TEzGuDg
+@@ -3218,0 +3339 @@ entry, which also records the one clause left unverified.
++### UID: XN55viU2sEOIqKdCucN6Vg
+@@ -3257,0 +3379 @@ future security review that cites it.
++### UID: cwtJs3xgutI3bovXIOc7Fw
+@@ -3284,0 +3407 @@ Reference: `implementation-guide/240-discovery-subagent-cache-write-ttl-and-pref
++### UID: Bxe0CyoVg6Cz_fp2alB-yQ
+@@ -3331,0 +3455 @@ Recorded rather than absorbed because Task 241 introduced neither.
++### UID: qi2ygxZBAuunQlDdHa-LfQ
+@@ -3376,0 +3501 @@ plugin raises the cost of discovering the premise was wrong.
++### UID: ZH2QAfdJyfAXrUxs0NrWhA
+@@ -3403,0 +3529 @@ DD7 for the reasoning, and the `j-retrospective.md` for what the replay measured
++### UID: rx2T1PFwaekTB6s7qo2LOA
+@@ -3428,0 +3555 @@ number this approach would have to beat.
++### UID: WO8r0tBm2-yH0tGpJ_5hzw
+@@ -3454,0 +3582 @@ position.
++### UID: JFv9Y_ea7IJXy1ibfKZQ_w
+@@ -3489,0 +3618 @@ fixture contains its own answer** before declaring a baseline valid.
++### UID: PbkSqYj_TUZTqhsL6MeiDA
+@@ -3526,0 +3656 @@ hand-rolled pattern while there.
++### UID: JkmB23s1kH-o41IAw5Ww7w
+@@ -3563,0 +3694 @@ its failure mode is an applicable source that silently did not load.
++### UID: KAhKBZ8m8A9EmLUeTKDnkA
+@@ -3581,0 +3713 @@ answer the abstraction question, then gloss.
++### UID: UHz6wiC4F17e-6WCDEUB4A
+@@ -3612,0 +3745 @@ Recorded as **unrun, not passed**. An unrun check reported as clean is the speci
++### UID: a4U4UZQaq08C4BjLm-ZYyA
+@@ -3637,0 +3771 @@ should say which it means. Task 249's figures use load-path.
++### UID: WYZnF98F3Htxtf-m1z2i7w
+@@ -3675,0 +3810 @@ clause is still justified; the ground-3 wording was not.
++### UID: kOPv56_2xLgHA7S_sor7EA
+@@ -3690,0 +3826 @@ separately they are two passes over one file by two people who each see half the
++### UID: K5QTATCL3Qhgl6KAf3kYIQ
+@@ -3728,0 +3865 @@ never bound — is the constraint that item's fixer needs in hand, not a separat
++### UID: yCm6SxMG0gIxjeD7pLf_Jg
+@@ -3767,0 +3905 @@ correct — a near-miss is the documented moment to add a deny rule.
++### UID: XaYxTb9UiCpCB2afb2yxpg
+@@ -3797,0 +3936 @@ argued.
++### UID: wX1a5wmxXMdm-7jH0e7ETw
+@@ -3854,0 +3994 @@ either turns this from a discipline problem into an external-input problem.
++### UID: YHevddgZAeW3tsaamRQlVQ
+@@ -3934,0 +4075 @@ generalisable lesson (attribute before hardening) is recorded in Task 243's
++### UID: ER1f2yY80vDeeo3QfsjHuA
+@@ -3978,0 +4120 @@ Identified in Task 243 `i-maintenance.md` §Known Gaps.
++### UID: ZbWZtnvzcr7yGvoZrNnTeA
+@@ -4024,0 +4167 @@ evidence now attached rather than a measurement.
++### UID: w5_RgbC0OJZer-x5ghV7ug
+@@ -4063,0 +4207 @@ capture-failure rates measurable at all.
++### UID: _jEeafYqFDN5C-k8ikgwww
+@@ -4119,0 +4264 @@ smoothing this project forbids.
++### UID: G9ixIGNJ5etvNjYNE0BfoA
+@@ -4160,0 +4306 @@ on.
++### UID: uA1J8sS0LTjivtx3jelJRw
+@@ -4188,0 +4335 @@ with its task and is not a durable record of deferred work.
++### UID: k7coUBgI8yG2fWaSn7-8ow
+@@ -4230,0 +4378 @@ Identified by the improvements reviewer in Task 248's implementation-exec MAP (f
++### UID: xLqk3cwEXSZENdJkmwQYMw
+@@ -4279,0 +4428 @@ Identified in Task 250 g-testing-exec, from a changeset security-review finding.
++### UID: PkWBZRPLGgHD2ZPCFa3u5w
+@@ -4304,0 +4454 @@ the 33 uniformly, and should say plainly which files it decided *not* to registe
++### UID: osIi7A0-HD5fFAN9RSBhrQ
+@@ -4353,0 +4504 @@ security and improvements changeset reviewers, Task 251 f-implementation-exec.
++### UID: nyXK3cAJcDqF6L5veWnYgg
+@@ -4446,0 +4598 @@ improvements and misalignment changeset reviewers, Task 251 f-implementation-exe
++### UID: WxO0AQUXA-D-4KhLz-jlrA
+@@ -4485,0 +4638 @@ changeset reviewer, Task 251 f-implementation-exec; re-rated by the same reviewe
++### UID: sZhiRPVbETej3I--P6AQZQ
+@@ -4508,0 +4662 @@ at session start and are not live in the session that edits them), not a config
++### UID: qe-WBRYW0bxrMTSmUa35YA
+@@ -4549,0 +4704 @@ entry is about what happens when detection fails, which is a different control.
++### UID: UHsQqFXWo62OhDBYQClpXQ
+@@ -4599,0 +4755 @@ the guard fired.
++### UID: Tr_1e-A8D2d8lQVX9X909Q
+@@ -4636,0 +4793 @@ mistake for a rule written about `.cwf/`.
++### UID: rMkM8Qtf3SPyUuevuIeBFg
+@@ -4672,0 +4830 @@ that shows why the shape needs a rule: it is equally true of the other case.
++### UID: YFgtYijhOB8R6-Zv-ayCnw
+@@ -4748,0 +4907 @@ looks like it met its requirement.
++### UID: JF2tugG6qAW1mF3jWnIFcQ
+@@ -4786,0 +4946 @@ the Task 252 retrospective.
++### UID: yH0EP_OiNXl7mJHf18bNaQ
+@@ -4800,0 +4961 @@ Cheap detection: the hook already knows the path; asking whether it is tracked i
++### UID: qe3EBbuoYbmhFPOK_E4yfg
+@@ -4808,0 +4970 @@ Cheap detection: the hook already knows the path; asking whether it is tracked i
++### UID: I9hooeZXTPRfX0p40T1vSg
+@@ -4865,0 +5028 @@ re-seeding possible).
++### UID: l0UP4aRaCH-PkNN7H2iOPg
+@@ -4915,0 +5079 @@ The heading text must survive the conversion: the link text is what a reader wit
++### UID: fuPsMLIuU4iT2nygcp21Rw
+@@ -4923,0 +5088 @@ CwF treats a doc that BINDS AGENT BEHAVIOUR as in effect a script, and requires
++### UID: k5IjXBtAX6bLr7FdiqhLQw
+@@ -4931,0 +5097 @@ Task 253 shipped the agent-scope bound with NO exemption path, so under activati
++### UID: yZ30evDwGsSDzcFm0rOiNQ
+@@ -4981,0 +5148 @@ is a bookkeeping problem, and bookkeeping problems are what deterministic helper
++### UID: zKht-xOxcqTL7G59pg42MA
+@@ -5017,0 +5185 @@ Small: one seam, two or three subtests. The seam is the only design question.
++### UID: UK7ub-TOqcKtNUrJz3nZOA
+@@ -5063,0 +5232 @@ set (TC-P1's git limb is denied), and the quoted-title narrowing is up for reass
++### UID: kerUeWQdUKgcC60hl5TpCw
+@@ -5088,0 +5258 @@ The entry "plan-mechanical-check flags every conforming `path:line` citation as
++### UID: EWlew67YzULb2QV26Xrw7w
+@@ -5108,0 +5279 @@ Identified by the security changeset reviewer during Task 254's implementation-e
++### UID: lJCpOogiIQ2bURRfapZU8g
+@@ -5133,0 +5305 @@ Raised by the robustness plan reviewer during Task 255's design review.
++### UID: kVVF4VpX5FKXDfoW9wS90w
+@@ -5191,0 +5364 @@ here: both readers pass their own tests today.
++### UID: Jzqxy77M3rppdBa3y2ja7A
+@@ -5226,0 +5400 @@ Identified in Task 255's implementation-exec changeset review, and recorded in t
++### UID: G0LgyWuvMrG3c_qsFEuPsg
+@@ -5280,0 +5455 @@ reviewer independently found the `settings.local.json` half.
++### UID: BajdE5pWe7zNx8K00-shWg
+@@ -5320,0 +5496 @@ Found while running the Task 256 implementation-exec gates.
++### UID: PsYQ7V-PhlPxa8fYYIen5A
+@@ -5359,0 +5536 @@ Found by the Task 256 testing-exec security reviewer.
++### UID: uiHpmKSvQJ_GY9yWDnq_9g
+@@ -5406,0 +5584 @@ Task 256 rollout robustness review; recorded in Task 256 `h-rollout.md`
++### UID: riPkRQIHPhli6wIIpgI1xA
+@@ -5442,0 +5621 @@ Task 256 rollout robustness review; recorded as population 6 in
++### UID: LMjzoNx6IFJ7rMcQDI8Y5Q
+@@ -5587,0 +5767 @@ answered.
++### UID: 5u2XbLi4AYz1VlHLirPgXw
+@@ -5649,0 +5830 @@ Task 256 retrospective, live AC3 observation.
++### UID: YxQPMGdE3lOORedfjrTFgA
+@@ -5706,0 +5888 @@ Task 256 retrospective, live AC3 observation re-scored by intent.
++### UID: raJ3J7acOQJdsHOUb0o8cA
+@@ -5748,0 +5931 @@ checked it by hand; nothing was missed, but only by luck.
++### UID: WxcYF6MImr2jNjYsM5u6ZA
+@@ -5799,0 +5983 @@ crowded it out. Evidence:
++### UID: ZYASrGgeQBCsEUGfbN2BeA
+@@ -5852,0 +6037 @@ embeddings: `compute_file_sha256` at rank 19, 6 units across 6 files, mean cosin
++### UID: PFQqWhH0oC6uGbOhVig2TA
+@@ -5893,0 +6079 @@ one of only eighteen clusters in the corpus with no test member at all. Evidence
++### UID: 4geZQTPffKjx1HtbpDvR9w
+@@ -5928,0 +6115 @@ open question. Evidence:
++### UID: GbaMPrMzzvxSyVG5lH7PLQ
+@@ -6013,0 +6201 @@ Evidence:
++### UID: NMD5zah79LI7KHoorO5Wcg
+@@ -6134,0 +6323 @@ Evidence:
++### UID: Ay9FZP-E4w8E6fcjnx672Q
+@@ -6207,0 +6397 @@ Evidence:
++### UID: -mUSp8lpzpLte2UDBdeBKA
+@@ -6265,0 +6456 @@ is what makes this a methodology finding rather than four separate corrections.
++### UID: 2g7PpR_1P3mKEV8UHBSB1w
+@@ -6314,0 +6506 @@ factoring the contract out first, and that factoring is the actual deliverable.
++### UID: Yt_5sLTFUpMgi1aBPoSrGA
+@@ -6390,0 +6583 @@ in both consumers, which is a constraint recorded in its design.
++### UID: VzJWss0L40vA3wyG1MFwcA
+@@ -6404,0 +6598 @@ Replacement wording, as applied to the two: "Shared rules: read `.cwf/docs/skill
++### UID: bBNaXOiMiRGLZcK3IbqxjQ
+@@ -6439,0 +6634 @@ never rewrite a verdict.
++### UID: EZwjHeAwexMG-BKOGvBMFg
+@@ -6508,0 +6704 @@ time.
++### UID: qlW7QZnFGJtG0A-sBx_uIw
+@@ -6582,0 +6779 @@ refactor changes no assertion, so any movement in the total is a defect in the c
++### UID: E16mlbgRyQZLtBi7zurRWg
+@@ -6636,0 +6834 @@ parser passes its own tests while delivering blanks.
++### UID: qSkXkkdXGO0uELm6DEEp9Q
+@@ -6676,0 +6875 @@ fixture must be planted in the *copied* tree and the *copied* helper invoked.
++### UID: mKdfjcEJtQiTkPaDtO6eAA
+@@ -6704,0 +6904 @@ boundary that a hotfix should not widen into.
++### UID: wjbrX3aeiMeN70GBnotvZA
+@@ -6795,0 +6996 @@ are still hand-rolled.
++### UID: RcWRGXIwEYD-oYBw4IQhFQ
+@@ -6824,0 +7026 @@ half-correct on CRLF input. Same root cause, same non-reachability, same fix.
++### UID: XAuIsYfJJoZycmBsDVfkLw
+@@ -6869,0 +7072 @@ is per-clone and cannot be shipped.
++### UID: Os81rAm-KOw18uv1KnzDJA
+@@ -6908,0 +7112 @@ raised independently by the improvements and robustness lenses.
++### UID: PXAmKa9XQ911ogXxq3Ho_Q
+@@ -6945,0 +7150 @@ security-critical parser to buy nothing").
++### UID: 5RpsUPNR-cZ1bnxelXQ4eQ
+@@ -6963,0 +7169 @@ Worth doing because the detector exists and is cheap, and because a double-encod
++### UID: PCNpa7kD6flLFq18A5QKTg
+@@ -7000,0 +7207 @@ v2.1 copy remain either way — but the sequencing is worth a moment's thought.
++### UID: tk911-69gm7ekP0F4jH9ZQ
+@@ -7037,0 +7245 @@ only made at `h-`, because nothing asked.
++### UID: bKbwEJFO8jj4-UTk_rzBnw
+@@ -7140,0 +7349 @@ question 2, but it is answering a different question.
++### UID: 9oQEwVje8CO-T4rUkhE-tw
+@@ -7252,0 +7462 @@ from a failed read rather than indistinguishable from one.
++### UID: ws9n7ok3CMZ0zAnbr5NjtA
+@@ -7309,0 +7520 @@ relying on the bad example and the corpus survey settled it.
++### UID: S0-bg5JuAQ_cbYn49IJCJw
+@@ -7359,0 +7571 @@ today, because the class is unregistered") but the class-wide gap is out of its
++### UID: vVga27g4SHrSTEDp0t4E5Q
+@@ -7400,0 +7613 @@ Identified by the robustness lens during Task 267's implementation-exec changese
++### UID: 5mA5ivRCbL2noOE2biAtHg
+@@ -7452,0 +7666 @@ Identified by the best-practice lens during Task 267's testing-exec changeset re
++### UID: 1PQjsL9hfQAL1fpcMu90ZA
+@@ -7481,0 +7696 @@ at that point would have rewritten the artefact the two changeset reviewers had
++### UID: kYV2BHwJSP6B02ngM3LLRQ
+@@ -7544,0 +7760 @@ permanently un-adjudicable entry.
++### UID: ivF_Z84lfz9sRhkQmcoGpQ
+@@ -7614,0 +7831 @@ adjudicating that finding.
++### UID: 0Azo-S_tQRB4_fwF1x_e5g
+@@ -7684,0 +7902 @@ may be the whole answer for that one.
++### UID: DdsKnDMd-SGhZrX-SzWwNQ
+@@ -7715,0 +7934 @@ D8 chose the duplication deliberately. Settle it, do not just deduplicate.
++### UID: DVloItwJjPDLX7ZjXM890w
+@@ -7768,0 +7988 @@ and what `prior_plan_files` already does for one lens.
++### UID: NTCvyc3VUFOxNsp4hHxulw
+@@ -7809,0 +8030 @@ The first is the CwF-side fix and is the one that also retires the interim prose
++### UID: d2u-xbCHATnatQ-MRSTNQg
+@@ -7856,0 +8078 @@ What a fix needs to settle, from that analysis:
++### UID: un5dOurWJOiNVE1NHg3C3w
+@@ -7889,0 +8112 @@ honest minimum and not a substitute for coverage.
++### UID: SC8QN2ZZuZc1uYBXpsF4oA
+@@ -7924,0 +8148 @@ and overturning it silently is worse than either outcome.
++### UID: 5W72ao-W_nTKc4RFRzwZAQ
+@@ -7936,0 +8161 @@ A POSIX filename may contain a newline — only "/" and NUL are excluded, as ali
++### UID: vW73iHfVGcef3S4LNOmqkw
+@@ -7957,0 +8183 @@ Do not add all three. The reason to record this as one entry rather than three i
++### UID: h_WCDBTih7IKY48YDZBWKw
+@@ -8004,0 +8231 @@ last-block-wins verdict parse.
++### UID: JVURyqUgwhOkp3ckcv1e1g
+@@ -8045,0 +8273 @@ Task 272's premise names.
++### UID: x70WO7JjlzK2hh_h9jtnRw
+@@ -8087,0 +8316 @@ the names already enumerated.
++### UID: LiUkMXoLm4lezgWmEtoknA
+@@ -8137,0 +8367 @@ live scratch dir" (this is the worked instance of that class).
++### UID: pri8Rgf_i-TiZLY2rH_i2g
+@@ -8158,0 +8389 @@ same file's `--list` glob defect is a separate standing entry, half-closed by Ta
++### UID: Z_d5SG8lLdwf0IynqZ5dOA
+@@ -8184,0 +8416 @@ or similar) removes a standing trap for the cost of touching 12 call sites in on
++### UID: g2cpi5jfnfU1LFob4vQ_rQ
+@@ -8201,0 +8434 @@ Two smaller items from the same reviewer, both in `begin_review_run`'s neighbour
++### UID: hegLSMPmVMGmy9HvvQaopg
+@@ -8219,0 +8453 @@ Identified by the improvements and security reviewers, Task 273 exec round.
++### UID: oMKCwNkgV8zNqUK1xGyorg
+@@ -8233,0 +8468 @@ Identified by the security reviewer, Task 273 exec round (finding 7, raised as m
++### UID: 4dbee4QfyNIBGiRiuVcIRw
+@@ -8251,0 +8487 @@ Also from the same round, cheap and unrelated to the above: **`e-testing-plan.md
++### UID: d6Hv8wDqD6uAwhbDv-fE4Q
+@@ -8268,0 +8505 @@ Identified by the best-practice reviewer, Task 273 exec round.
++### UID: S5E_QRuMbSmtUnf3OhkjKw
+@@ -8284,0 +8522 @@ Identified by the security reviewer, Task 273 testing-exec round (finding 2, rai
++### UID: LCwQj6PBdMhjpmJNG2VopQ
+@@ -8307,0 +8546 @@ Identified by the security reviewer, Task 273 testing-exec round (finding 6).
++### UID: BYqm_e2_ndsrtqeA-4H_KA
+@@ -8326,0 +8566 @@ Identified by the best-practice reviewer, Task 273 testing-exec round (finding 2
++### UID: Yo8ec2_HZ-FkAnuvriM7gQ
+@@ -8367,0 +8608 @@ reader resolves in the wrong direction.
++### UID: qrY2A-oKiCuBovBciia-ew
+@@ -8412,0 +8654 @@ weighed and rejected that; it suppresses exactly the class of finding that is la
++### UID: RgZ3jyKDDXv5mZ829rwBvw
+@@ -8455,0 +8698 @@ replacement for the service profile.
++### UID: v6nclJIS8xkSmkgfrUk0vw
+@@ -8510,0 +8754 @@ judgement; the gate only enforces that the judgement was closed before design.
++### UID: NgORNvIeeFFAKwoa2-6Zjw
+@@ -8561,0 +8806 @@ goes in the installed tree, not `docs/`.
++### UID: oz8gASnUC1kPzij8Al_6bw
+@@ -8613,0 +8859 @@ an adopter can run the same assessment over their own skills.
++### UID: e3-iewCEi46zLjo7ft3WZA
+@@ -8656,0 +8903 @@ absence for old tasks as `source: lmm-only`, not as zero.
++### UID: 2bSXU7XUDsObvmzQ2ULhMw
+@@ -8691,0 +8939 @@ implementation.
++### UID: xg77bMxC3Us27sNJFhw0uQ
+@@ -8733,0 +8982 @@ phases hit the same parser.
++### UID: 3xroBt2prbaXELZulF_HeA
+@@ -8774,0 +9024 @@ same shape.
++### UID: Rs3GkkFStHWQBy7BSD9KVQ
+@@ -8807,0 +9058 @@ way.
++### UID: elmI1HhIUI13aRmFJo5LWQ
+@@ -8867,0 +9119 @@ sandbox, so caller discrimination is not available either.
++### UID: tV--U5nD6VdbP9YIOhlg9Q
+@@ -8912,0 +9165 @@ binds every adopter, which is why Task 275 excluded it and shipped detection onl
++### UID: ncq0LKmms2fBUDi-4jjwdg
+@@ -8968,0 +9222 @@ Three carried-over items fold in here, all part of the same gap:
++### UID: IjN-4WhoxxCHuItNDHHEaw
+@@ -9004,0 +9259 @@ Identified across Task 275's requirements rounds 1-3 and its design round.
++### UID: 2AILRQmFf-cTUN6k6JqYZg
+@@ -9036,0 +9292 @@ first what that does to `a`/`e`/`j` and to the no-false-refusal matrix in
++### UID: eQQag8Xk7xcd297M5wDXEQ
+@@ -9073,0 +9330 @@ findings 3 and 4).
++### UID: 1yTimVni4tNIoaRC7_bM6A
+@@ -9128,0 +9386 @@ Identified in Task 275.1, `g-testing-exec`.
++### UID: EVSNuZTmxCLAq15WW3_tpw
+@@ -9163,0 +9422 @@ S1 and B1 each touch hash-recorded files and so need a hash refresh in the same
++### UID: 6KJaKEjhvT-xWChqh00pOQ
+@@ -9182,0 +9442 @@ record logic. Hash-registered files, so refresh the manifest in the same commit.
++### UID: bcFrocvwqVn5C4rsDQ1_MQ
+@@ -9198,0 +9459 @@ copying it again.
++### UID: K7AG8kh8N9IxIUHQeIwPUw
+@@ -9219,0 +9481 @@ both paths. The pointers are hash-registered docs.
++### UID: 8tgxRBnuMk3eInztYJjJmg
+@@ -9238,0 +9501 @@ absent one.
++### UID: ZjGLlet5PWZ1HDkZqDvh2A
+@@ -9251,0 +9515 @@ avoids this with a wrapper that repoints `$SCRATCH_BASE`.
++### UID: PTXIfTU8y35RkJ7Yt4EUWw
+@@ -9281,0 +9546 @@ Task 275.3 exec changeset review, round 2 (robustness).
++### UID: l2A24S_WYNUqslY8zLGUng
+@@ -9312,0 +9578 @@ Task 275.3 exec changeset review, round 2 (misalignment).
++### UID: vM8tC-lyKvvNmc4QwChdfA
+@@ -9355,0 +9622 @@ producer, recorded ends", and this entry stays **active** until it does.
++### UID: Fz86rWUmYSwOS6x09Cu2TQ
+@@ -9396,0 +9664 @@ one that leaves nothing behind.
++### UID: M8tBNRm2hN-SP6f7f_nhGQ
+@@ -9480,0 +9749 @@ the "already reviewed" fact is allowed to live, with the narrow fixes reconsider
++### UID: u3_UxDjr8JnMNGdWUForAw
+@@ -9525,0 +9795 @@ MET with the probe output.
++### UID: hcd6RDBmjgh2ql0RxXbsZA
+@@ -9673,0 +9944 @@ disposition route is a **change of security posture** and requires its own decis
++### UID: Fl2jCYbACL-HYTKGt7jMJA
+@@ -9741,0 +10013 @@ closed identity set exists, and the design's invariant was reworded so nothing d
++### UID: lte3m1d3Wmkd7BNj6wbW9Q
+@@ -9779,0 +10052 @@ that detects a hand-edited record.
++### UID: ab0ax6BnGBWWidwS0HOJ7A
+@@ -9816,0 +10090 @@ fixing" section).
++### UID: L5EbpWUXQiIbLgnP6CHHJg
+@@ -9887,0 +10162 @@ is arguably exactly when it should be noticed.
++### UID: TMbWo6Htfs9F6Rws32U9CA
+@@ -9899,0 +10175 @@ Fixing it means reconstructing the intended "Before" block from the surrounding
++### UID: 0uY6bQs8cegWgS2mYW3H3w
+@@ -9915,0 +10192 @@ Rule of Three is now met, which is the trigger for doing it.
++### UID: ZCY-lr1C2d96IkUHb8mvxQ
+@@ -9929,0 +10207 @@ Task 278 declined it in-phase only because it moves the subtest's assertion inve
++### UID: HWsGAmvNnU95y4wxefWCfQ
+@@ -9976,0 +10255 @@ that entry.
++### UID: ZEX7aXDLXxJ9oUgzWJtAvg
+@@ -9990,0 +10270 @@ Fix belongs in the writer, not in any one task: have the exec-phase skills emit
++### UID: vcjVvu6mbzCs5WcZGHWjRg
+@@ -10023,0 +10304 @@ is in the loop regardless.
++### UID: rOJ4lZjSbxolHxX1XesP2Q
+@@ -10048,0 +10330 @@ checkpoint helper preserves rather than overwrites.
++### UID: XtlOqswte6r3TOdXd9dE8Q
+@@ -10072,0 +10355 @@ existing tests pass unchanged; a cut-short Task Reference is reported, not read
++### UID: pcQf_ntkcA4VoaUSxdCttQ
+@@ -10090,0 +10374 @@ Raised by the Task 280 f-phase misalignment review (finding 6, advisory). That t
++### UID: xuPYAwb_MIxG4DUx_-xIAQ
+@@ -10107,0 +10392 @@ hand-back).
++### UID: vZcBDmU3cgR_RbKCFrcoHg
+@@ -10124,0 +10410 @@ needed for its goal.
++### UID: jGu_-QPHQ4LFZ9GVjP8Lpg
+@@ -10144,0 +10431 @@ discounting from the cap is cap arithmetic and does not change what reviewers se
++### UID: FesuOXWeA-7nASvarMtOpA
+@@ -10172,0 +10460 @@ current scratch report in the helper's preserved-copy branch.
++### UID: bg1XUJmkXDA5Hf7rBBFhRw
+@@ -10195,0 +10484 @@ re-resolved after a swap follows the swap, so the check passes. Compare identiti
++### UID: ujOYFsaoqIOCLnv-QcZUiw
+@@ -10203,0 +10493 @@ The unsandboxed capture hook reads `cwf-project.json` through `Versioning::read_
++### UID: sYaZlVD0wFLd5H0RTYWtyQ
+@@ -10211,0 +10502 @@ When fixes follow an exec phase's last changeset review round, the checkpoint co
++### UID: P6lKFraVTyZtiJRPQWga1w
+@@ -10255,0 +10547 @@ covers the same main/linked split in scratch paths (Task 258).
++### UID: rpJDEZjKwhJWteMXIgvGdw
+@@ -10282,0 +10575 @@ skips it.
++### UID: LBo0m-NDRWXZenrB5KHcxw
+@@ -10304,0 +10598 @@ then pass `$out->filename`), or use a file inside the test's own `tempdir`.
++### UID: XcufVQZESqL2jcmrXWWOrw
+@@ -10319,0 +10614 @@ Rationale: waivers are becoming routine for every parent task, which hides the o
++### UID: YrqLOrwbNcOA4iMlcfrd0Q
+@@ -10327,0 +10623 @@ Rationale: waivers are becoming routine for every parent task, which hides the o
++### UID: 6mhQ8hRzAKvux37hfKMyLg
+@@ -10335,0 +10632 @@ In `.cwf/scripts/command-helpers/task-workflow.d/delete`, Check 9 (unmerged work
++### UID: eMsZMbzXGIarPlIDkM0QKQ
+@@ -10343,0 +10641 @@ In a repository created with `git init --separate-git-dir`, `git worktree list -
++### UID: y3G2sphql0mJRGU8rJqBDA
+@@ -10351,0 +10650 @@ When an exec phase applies fixes after its final changeset review round and then
++### UID: Zx8GRf2Ajcg8sbCmxzf-Zw
+@@ -10367,0 +10667 @@ Scope: pick the mechanism, implement it in the checkpoint/anchor path, add tests
++### UID: qB9J0T9P8gWwLp-ul7kyoA
+@@ -10379,0 +10680 @@ Scope: decide whether Consistency should read the line-2 header (reusing the Tas
++### UID: zMyrEcD7UnsuIpgGCGi0Sw
+@@ -10397,0 +10699 @@ Seed: Task 287's warning record (`{kind, task, detail}`) and its baseline module
++### UID: nuexFQGc5u4O9e7J9K-txQ
+@@ -10407,0 +10710 @@ Move the shared shape into `t/lib/CWFTest/Fixtures.pm` (which already holds `cre
++### UID: oOEcKJ2RxAuhTxSS8hfDQA
+@@ -10421,0 +10725 @@ The same top-level-only limit applies to the "unusable type header" count (`CWF:
++### UID: MGV4nkp1_9LcA-JtuN99dA
+@@ -10452,0 +10757 @@ the same commit.
++### UID: j-nliWUKi812qHCOe1PR0w
+@@ -10470,0 +10776 @@ is valid while history holds the collision.
++### UID: vv3Vzr7UJ_qYmfd7w9DMQQ
+@@ -10488,0 +10795 @@ Found in Task 289.2's implementation exec; not changed there.
++### UID: 15-Lr1sKF6W2vrI0g6qP5Q
+@@ -10499,0 +10807 @@ comment to match the assertion.
++### UID: ZflSWSyUCXx-1Dx2e7w1Iw
+@@ -10516,0 +10825 @@ one `new_repo` into `CWFTest::Fixtures` and give `create_task_chain` the options
++### UID: wNAB-DJEMcRBsND0hCr49w
+@@ -10535,0 +10845 @@ answer through `determined`.
++### UID: -ECKg6GQskV6FaiNgLCMkg
+@@ -10562,0 +10873 @@ Notes:
++### UID: dliCiarrNCqqlYfzKf8_rw
+@@ -10584,0 +10896 @@ Identified by the Task 289 f- misalignment review (chunk A).
++### UID: O6kf8eNe8Txd3R0M_B8DQg
+@@ -10597,0 +10910 @@ Identified by the Task 289 f- security review (chunk B).
++### UID: yJpazRdKYqX1apgGwuLgcA
+@@ -10617,0 +10931 @@ Identified in Task 289.5 f- (a TC-6 fixture under `.cwf/scripts/hooks` drew the
++### UID: D-bgH2gbSDErwoXSJoLzrg
+@@ -10649,0 +10964 @@ files that lack it.
++### UID: Nfh9RdYGmAfX0oKShQdlzw
+@@ -10670,0 +10986 @@ the gap at source: run the round again over the post-fix tree before the checkpo
++### UID: Hhn2DMgtTatysvPqBsf9Fw
+@@ -10690,0 +11007 @@ Scope to settle in the task:
++### UID: Nbx4rLrRvvoKGhxzsOK5dg
+@@ -10702,0 +11020 @@ Scope: give each subcommand its allowed option set and refuse anything else with
++### UID: RksrkoEY666wE1iiIACqdQ
+@@ -10737,0 +11056 @@ Constraints, all required:
++### UID: f514kYOTXZwn6WXq7OzU9g
+@@ -10759,0 +11079 @@ Risk is low: both callers take paths from CwF-owned, hash-recorded manifests, no
++### UID: IAkf-xZIt4rXPaSP1wgnXg
+@@ -10772,0 +11093 @@ Scripts to update: context-manager (its hierarchy, inheritance, location and ver
++### UID: N6nUW3xj8eeTBbDXyjB0uQ
+@@ -10780,0 +11102 @@ The live implementation-guide/cwf-project.json carries dead schema. Its template
++### UID: NFYnN4ugeKAttycRguRkWQ
+@@ -10803,0 +11126 @@ The live implementation-guide/cwf-project.json carries dead schema. Its template
++### UID: fumcF75WbV5rqdeQMjIDrA
+@@ -10811,0 +11135 @@ Task 271 made CWF::TaskPath enumeration croak on a non-ENOENT opendir failure ra
++### UID: Jf1CqkEnnzcFIi1ZluX7vg
+@@ -10893,0 +11218 @@ Identified in Task 273, on hitting the gap while folding a finding into an exist
++### UID: 4u1ZpnH9LDx2TofgUX43Fw
+@@ -10948,0 +11274 @@ the general fix, on a shipped hook that is not 279's subject.
++### UID: NzX93acLYAU0DnfHdFeNvA
+@@ -10968,0 +11295 @@ Scope:
++### UID: -ZkhVosudqDclSbkT_Ml4w
+@@ -11009,0 +11337 @@ duplication entry applies it.
++### UID: IewuyGVQY_uZdtmU33acbg
+@@ -11029,0 +11358 @@ Either way, check the install manifest for the file and the skill.
++### UID: dicXNNS3FFCte1EPER0dyA
+@@ -11068,0 +11398 @@ Priority raised to Very High by the owner: finish before the next release.
++### UID: AQQ2w3g1wV_u5Ry9cuHMKw
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 5756f2cd..91e42f48 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -12,0 +13,2 @@ All notable changes to the Coding with Files (CWF) project are documented in thi
++<!-- UID: ps3TTF7DbRl2ut0gMLGYmw -->
++
+@@ -33,0 +36,2 @@ None. The two variants this would join are already shipped by Task 140.
++<!-- UID: NrB1dF4SBuv6JwmJJaB3iA -->
++
+@@ -115,0 +120,2 @@ Evidence:
++<!-- UID: 0q1ASqMaMakNNW0Gt94gjg -->
++
+@@ -121,0 +128,2 @@ Task 271 converted every glob() site and two hand-rolled readdir sites (CWF::Val
++<!-- UID: xzWJTDrqGyBxVkQg4WCYVg -->
++
+@@ -158,0 +167,2 @@ script sites.
++<!-- UID: nZUciqKBelrwqVZyr3tVPA -->
++
+@@ -193,0 +204,2 @@ this task.
++<!-- UID: E7LHGhjgEfPLyhmyJLNxfw -->
++
+@@ -332,0 +345,2 @@ templates that will be followed by every future task live.
++<!-- UID: aPV58ziyBqi2HcdiEDEs3A -->
++
+@@ -372,0 +387,2 @@ Reproduced by reverting the four blank-line deletions in that entry.
++<!-- UID: 91JJ0HjFIp4z-ezEelVTYg -->
++
+@@ -389,0 +406,2 @@ Raised by Task 282's round-3 security and robustness reviews.
++<!-- UID: qiJvotXpm8HyqzJRxRaVYA -->
++
+@@ -436,0 +455,2 @@ will meet it. Do not close by relaxing the test.
++<!-- UID: VBh4xg1-ZaICWM3aDzzeTw -->
++
+@@ -496,0 +517,2 @@ non-existent path. Out of scope for Task 225, which should not absorb it.
++<!-- UID: zaMRDvgBQrUmzimoLKy11g -->
++
+@@ -530,0 +553,2 @@ a proof", but at this rate the net stops being read, which is the failure mode t
++<!-- UID: T44qnCDe59zqTxFOJBz8uw -->
++
+@@ -540,0 +565,2 @@ Fix: strip a trailing `:\d+(-\d+)?` alongside the `#` strip at `:277`, and re-pr
++<!-- UID: ok-7rAmcfMSvtn0WOX97xw -->
++
+@@ -570,0 +597,2 @@ have removed the remaining two findings in the measured run.
++<!-- UID: a6ap1y6AY0L0OVa3Mf0mYQ -->
++
+@@ -622,0 +651,2 @@ the same commit. Tests: a plan citing an existing path with `:N` and with `:N-M`
++<!-- UID: sErOlzJa7nPs1veEJC6IzQ -->
++
+@@ -638,0 +669,2 @@ The trunk branch is named by two different `cwf-project.json` keys. `CWF::Versio
++<!-- UID: XApHOrD3vWe-4ET3FywwqA -->
++
+@@ -652,0 +685,2 @@ reset) if it still cannot restore.
++<!-- UID: QrKMdfVXqORjRLiq3CWVwQ -->
++
+@@ -686,0 +721,2 @@ Raised by the security reviewer during Task 263's testing-exec review.
++<!-- UID: HUVbRO070JHIwnxgzc41qw -->
++
+@@ -730,0 +767,2 @@ For the task to settle:
++<!-- UID: 5ejYHCwCWmukp6GLFiimag -->
++
+@@ -756,0 +795,2 @@ Wrap the why-text at 72 columns in the same change.
++<!-- UID: YJ3OefDV7ui3Dsb0mINdQw -->
++
+@@ -780,0 +821,2 @@ Identified in Task 239 f-implementation-exec changeset review (robustness, round
++<!-- UID: 2sPtLoGOtzEztLjeS5QGUg -->
++
+@@ -802,0 +845,2 @@ Identified during Task 254's implementation-exec phase (observed in `git status`
++<!-- UID: QOW29vzHkTcmQZLAIAHVSg -->
++
+@@ -812,0 +857,2 @@ Two candidate resolutions, and the choice is the point of the task: (a) audit an
++<!-- UID: aLfKk6sm580pgGVjVF3VJg -->
++
+@@ -858,0 +905,2 @@ quite. Evidence:
++<!-- UID: recCdkyDtEDxjuzIKxGS2w -->
++
+@@ -876,0 +925,2 @@ The planning-phase skill templates (cwf-task-plan, cwf-implementation-plan, cwf-
++<!-- UID: vyVM06tlawhBLvVbJ6gTvw -->
++
+@@ -930,0 +981,2 @@ the place to grow it.
++<!-- UID: RXC_P1vY7FfkCl8M-1SW1A -->
++
+@@ -942,0 +995,2 @@ per-phase view is what a single-task query is for.
++<!-- UID: zLr9MAdPGO-VVYvlwa7CaA -->
++
+@@ -968,0 +1023,2 @@ Scope:
++<!-- UID: X0RnR7OVIZBg2dd13iiA_g -->
++
+@@ -1009,0 +1066,2 @@ state's real defect is that a project cannot tell the gate is off.
++<!-- UID: 0k4GOasz2hB3uhekPoDiUQ -->
++
+@@ -1030,0 +1089,2 @@ Estimated 8.5 h; measured **3.0 active hours** (advisory). `validate` OK; `prove
++<!-- UID: kEnLHKyFP0mwfd06XmAdcg -->
++
+@@ -1052,0 +1113,2 @@ whether clamping is sufficient: it is. See `g-testing-exec.md` § "The headline
++<!-- UID: h7oeH_Q99Q3g3j8S8Lp-oA -->
++
+@@ -1087,0 +1150,2 @@ Surfaced by a downstream v1.1.189 upgrade (reported as issue 2 of 2).
++<!-- UID: MEk33e0myr6OaVSHMg-bqQ -->
++
+@@ -1093,0 +1158,2 @@ template-copier-v2.1:194 reads $config->{directory_structure}{base_path}, but th
++<!-- UID: fS52eqeqtlvzxdRNQlELtA -->
++
+@@ -1126,0 +1193,2 @@ found. Any hook gate flip hits it.
++<!-- UID: Hq5nlUOQeQuMfIkAbNeDyA -->
++
+@@ -1178,0 +1247,2 @@ Estimated 4.2 h; measured **1.1 active hours** (advisory). `validate` OK; `prove
++<!-- UID: NCuJP_tWyh2ZUgJEun108g -->
++
+@@ -1213,0 +1284,2 @@ Estimated 7 h; measured **0.7 active hours** (advisory). `validate` OK; `prove -
++<!-- UID: ABrrYykZjOk1MJp503XDCQ -->
++
+@@ -1244,0 +1317,2 @@ passes unchanged apart from tests that assert on the prefix string.
++<!-- UID: Cx2lK9uEOeFzZU7Qd-lQpg -->
++
+@@ -1349,0 +1424,2 @@ Estimated 7.3 h; measured **1.6 active hours**. `validate` OK; `prove -r t/` PAS
++<!-- UID: rAtnZmht6exxjBzbVWkjlA -->
++
+@@ -1424,0 +1501,2 @@ Estimated 5.75 h; measured **1.7 active hours**. The owner widened the scope in
++<!-- UID: cO6DJJT5AZ9FhkAY8lVShg -->
++
+@@ -1439,0 +1518,2 @@ withheld) and clamps or withholds the Status value.
++<!-- UID: v8Nvq1AsIOwZEqRhRGSVMA -->
++
+@@ -1454,0 +1535,2 @@ signal.
++<!-- UID: B_uAyyYxsNgY5r7uyI0Vhg -->
++
+@@ -1493,0 +1576,2 @@ Estimated 2.8 h; measured **2.1 active hours**. The owner asked for extra exec p
++<!-- UID: CdkkvjwksThpkAgafJ9PAg -->
++
+@@ -1528,0 +1613,2 @@ Estimated 9 h; measured **1.9 active hours** across three planning rounds. The e
++<!-- UID: -TwltJqWKpWG187JXmJd5w -->
++
+@@ -1567,0 +1654,2 @@ Estimated 6 h; measured **2.0 active hours** across three planning rounds (two o
++<!-- UID: 7vRCRM_4CJHDXy0x3GqM-A -->
++
+@@ -1700,0 +1789,2 @@ precisely because a missing phase leaves the denominator too.
++<!-- UID: KXpyQEP3rbpEQZPXUIxOng -->
++
+@@ -1744,0 +1835,2 @@ Estimated 2.3 h; measured **1.8 active hours** across seven changeset review rou
++<!-- UID: F5ttD5fLbVqVY7jMYOGXNw -->
++
+@@ -1799,0 +1892,2 @@ Estimated 4.5 h for the parent; measured **4.7 active hours**, 2.9 of them unatt
++<!-- UID: X57640eeN_GC4wcBLbYUZw -->
++
+@@ -1954,0 +2049,2 @@ Estimated 9.5 h; measured **2.4 active hours**, which looks under-counted.
++<!-- UID: sKJ81BmlESNf8wUUfvvTPw -->
++
+@@ -2008,0 +2105,2 @@ derivation exposed on the way.
++<!-- UID: FRr2WwEZ_RZJpKNo7hU1iA -->
++
+@@ -2055,0 +2154,2 @@ skip lives.
++<!-- UID: 8DzGgBroT40RLUyUuvQxVw -->
++
+@@ -2105,0 +2206,2 @@ permissive fallback.
++<!-- UID: PWyjx7BwLIX0jFG5VewDAQ -->
++
+@@ -2127,0 +2230,2 @@ optional-positional semantics of `status-aggregator` (no positional = aggregate
++<!-- UID: 70TRoCo5lVbAtSESd9iPYg -->
++
+@@ -2153,0 +2258,2 @@ The `/cwf-new-task` and `/cwf-new-subtask` SKILL.md examples show `--destination
++<!-- UID: 5jazAPyqVABwuXT2kLtxBQ -->
++
+@@ -2218,0 +2325,2 @@ The plan-family capture from Task 279 is now proven by test. By owner decision t
++<!-- UID: OfvTMj7z1mdby01LsEkBHg -->
++
+@@ -2306,0 +2415,2 @@ re-emit block rather than a captured summary.
++<!-- UID: bquWaag0p8BP97TyJ6Q08g -->
++
+@@ -2365,0 +2476,2 @@ session that simply skips the step.
++<!-- UID: Ct40vwLjL8JXEoA9JnybEw -->
++
+@@ -2502,0 +2615,2 @@ pre-emptive plant were observed while acting on that finding. Evidence preserved
++<!-- UID: fUMRWu0zP0tGx4T0aXqh2w -->
++
+@@ -2536,0 +2651,2 @@ fixed in that task.)
++<!-- UID: -F9uM8R2Zkc_9p9_gwtMtA -->
++
+@@ -2665,0 +2782,2 @@ does not happen, the fold was sufficient and this entry stays closed.
++<!-- UID: DE2QrhIqDDIMc4tGgcNk_w -->
++
+@@ -2799,0 +2918,2 @@ scope. Read this entry as being about capture and preservation only.
++<!-- UID: ptuHCc8U6sQTmR7_jZrPtw -->
++
+@@ -2852,0 +2973,2 @@ knowingly-inconsistent is the point of this entry.
++<!-- UID: kJ4neNX6Tv5w3nI7VNUX6w -->
++
+@@ -2987,0 +3110,2 @@ own entry if pursued, not folded in here.
++<!-- UID: NOfTNxyxtz5ty8YpQ53Rxg -->
++
+@@ -3008,0 +3133,2 @@ is the loss.
++<!-- UID: amQVMpQIqJuYfKYXExAwDw -->
++
+@@ -3092,0 +3219,2 @@ to defer this entry — the defect predates that change and survives it.
++<!-- UID: iU1ADpJxXiH8KKJl1_QLaQ -->
++
+@@ -3159,0 +3288,2 @@ occurrence demonstrably caused by the first.
++<!-- UID: uHaXsvGtidYlwN9DsKI_Qw -->
++
+@@ -3306,0 +3437,2 @@ after both exec phases deferred).
++<!-- UID: 2pT9x758QQ2ocJxxRH8JUw -->
++
+@@ -3399,0 +3532,2 @@ number as a string.
++<!-- UID: jeIOlnwVzO5wN7CKtYXABw -->
++
+@@ -3403,0 +3538,2 @@ Identified in Task 273. Every item the entry named is delivered: the header is e
++<!-- UID: 2V6nvVrvtiqwhib1YHgO_A -->
++
+@@ -3432,0 +3569,2 @@ Identified in Task 251. **Narrowed, not retired** — the write is now a hash-re
++<!-- UID: pxxsvXZWbNa8YV5SUTlH0A -->
++
+@@ -3494,0 +3633,2 @@ Identified in Task 239 f-implementation-exec changeset review (robustness + secu
++<!-- UID: GEu-a-4v5ysm-4urQzTkzQ -->
++
+@@ -3533,0 +3674,2 @@ depend on remembering a list at each call site.
++<!-- UID: zERcJU3OhXnkNQnsm866jg -->
++
+@@ -3572,0 +3715,2 @@ Scope notes for whoever takes this: double quotes inside the backtick are not a
++<!-- UID: ddqayQCVnWdu9pEHRCopPQ -->
++
+@@ -3601,0 +3746,2 @@ this is the same failure mode reached through a different call.
++<!-- UID: tZWE-axP0mM9zLHfjmREmg -->
++
+@@ -3623,0 +3770,2 @@ Identified during Task 254's testing-exec phase, while attempting to write the e
++<!-- UID: 8DalA6bA4aup96pNHAMLvA -->
++
+@@ -3715,0 +3864,2 @@ procedure requires (Medium).
++<!-- UID: IodpV23mjzZqbpV5IWYjhQ -->
++
+@@ -4050,0 +4201,2 @@ omission.
++<!-- UID: DL1FaX-WaOYmPbqKMu3DBw -->
++
+@@ -4232,0 +4385,2 @@ retrospective.
++<!-- UID: 3PYIjNpbrNcUMy3YleeVwA -->
++
+@@ -4238,0 +4393,2 @@ retrospective.
++<!-- UID: Wz80MHaGW1TwgPINE7iLPQ -->
++
+@@ -4244,0 +4401,2 @@ and today the test fails.
++<!-- UID: lag9BYHUO0_DQfs72w3sOg -->
++
+@@ -4281,0 +4440,2 @@ file under `.claude/agents/`.
++<!-- UID: v37Q-MD69c_cViiPkEvsNw -->
++
+@@ -4315,0 +4476,2 @@ widens permissions — which is the shape most likely to be applied without argu
++<!-- UID: fr3upVMGBHDMfk_je5ta0A -->
++
+@@ -4331,0 +4494,2 @@ fifth's title says so.
++<!-- UID: t9DqxR8ARtKp6ZTolXKxCg -->
++
+@@ -4395,0 +4560,2 @@ next edit of any `0444`-recorded file. A test over the clamp's behaviour on a `0
++<!-- UID: zFElawe1mIPclv6naATpBQ -->
++
+@@ -4401,0 +4568,2 @@ next edit of any `0444`-recorded file. A test over the clamp's behaviour on a `0
++<!-- UID: ssqtal_L0mFqxmfYC2dsiA -->
++
+@@ -4407,0 +4576,2 @@ Fresh `install.bash` runs leave the `data` and `agents` sections at 0600 (whatev
++<!-- UID: otZpqf_mpsCQ0OJd_m3I2w -->
++
+@@ -4844,0 +5015,2 @@ with both residuals folded in.
++<!-- UID: dZZReLrnhHp4kIrzRpmAHg -->
++
+@@ -4940,0 +5113,2 @@ both halves are individually expressible today.
++<!-- UID: EmqOK_BpPgoS1ANatoJVhg -->
++
+@@ -5192,0 +5367,2 @@ Both by *using* it to record a finding, not by reading it. `context-manager inhe
++<!-- UID: v7MY-gK0jda5i9REqwX2Qw -->
++
+@@ -5381,0 +5558,2 @@ C1–C5 and all twelve dispositions are asserted **by inspection**. The first dr
++<!-- UID: 3zGLvaSbZitWtUNqbZF9iw -->
++
+@@ -5417,0 +5596,2 @@ One case gets stricter: a template directory with two entries claiming the same
++<!-- UID: g6SqSdCacYWoyihkrVYPVg -->
++
+@@ -5570,0 +5751,2 @@ Once the validator began printing untrusted filesystem input into agent-read out
++<!-- UID: DXQKuxokdAbTzLXUxZYzfQ -->
++
+@@ -5650,0 +5833,2 @@ Its first live run — against this task's own requirements file — found a par
++<!-- UID: srll9NnsG9KBadRNdKSRNg -->
++
+@@ -5789,0 +5974,2 @@ The owner armed the real host at `activation: observe` by hand and restarted the
++<!-- UID: oW-r2d-ue1t-VFOiKUqjtw -->
++
+@@ -5879,0 +6066,2 @@ Four of five changeset reviewers independently found that both new scans were fe
++<!-- UID: JsEG69JwLdxHvmirmV_VXw -->
++
+@@ -5965,0 +6154,2 @@ Five of six were found by running or reading. The suite caught the one it was wr
++<!-- UID: ThMBVzJAkXuCiD_bfBzn6Q -->
++
+@@ -6088,0 +6279,2 @@ Task 252's own rollout predicted this failure mode — *"Nothing will go wrong.
++<!-- UID: yoH4eLkmowzYCdHK7v_qsw -->
++
+@@ -6194,0 +6387,2 @@ The `f-` checkpoint carried `f2b150e` forward rather than advancing, because `f-
++<!-- UID: 0wzuvc5OOzSnbXrqUQl7rg -->
++
+@@ -6228,0 +6423,2 @@ already owns the question of what a reviewer should not have to read.
++<!-- UID: 9nzvg7JCh6OraKpI9OfvBw -->
++
+@@ -6247,0 +6444,2 @@ single checkpoint commit.
++<!-- UID: y2zQW2lmWS9yPfkzaN-R7w -->
++
+@@ -6653,0 +6852,2 @@ The retired backlog item enumerated **four** sites and instructed "fix all four
++<!-- UID: tLkf_ro9wt29sn-FYfvsuA -->
++
+@@ -6783,0 +6984,2 @@ excludes them deliberately for that reason — so it is filed as a decision, not
++<!-- UID: iB08ii6hVQQPjn3IKlk0kA -->
++
+@@ -6821,0 +7024,2 @@ to repeat:
++<!-- UID: kxP2kwcdkh12wbpZP_9mgQ -->
++
+@@ -7267,0 +7472,2 @@ class, and raising ten files to `0444` would be changing permissions to make a c
++<!-- UID: sbXd0MO-h0aj5HPOdoZZ_Q -->
++
+@@ -7281,0 +7488,2 @@ So the headline benefit of the feature is **unproven at n=1 worst case**, agains
++<!-- UID: LL_6YxyoJV5g9ibpQAyMaw -->
++
+@@ -7424,0 +7633,2 @@ finding.
++<!-- UID: HX5AMi4-Ng4B6gM8VkuZRA -->
++
+@@ -7543,0 +7754,2 @@ was read. Filed as a separate measurement item rather than claimed here.
++<!-- UID: XEbJ4SSyQLfGBW4HiODx9g -->
++
+@@ -7651,0 +7864,2 @@ only the author's synthesis. That is a separate item.
++<!-- UID: s0riQQQVlEYjTHE67k9r1g -->
++
+@@ -7664,0 +7879,2 @@ Task 236 findings F11/F12 — the largest CwF-controllable inefficiency the disc
++<!-- UID: lFENKGJegav5QVOxhU4rHg -->
++
+@@ -7729,0 +7946,2 @@ Filed High from Task 238's implementation-exec MAP, where all five async reviewe
++<!-- UID: Wweb2Xyp6q-daY3DP7Ntqg -->
++
+@@ -7785,0 +8004,2 @@ or `tmp_base()` takes an optional probe argument. Decide at design time. Refresh
++<!-- UID: qYroNqUaOy4ek1l5rtpI9w -->
++
+@@ -7871,0 +8092,2 @@ prompt itself.
++<!-- UID: wb2kIAbRvDQqg3cMUu2JXA -->
++
+@@ -7877,0 +8100,2 @@ Add a plan-review pass (or a small helper invoked from the plan-review skill) th
++<!-- UID: nha8JboCl7JQdhxseLIUPw -->
++
+@@ -7898,0 +8123,2 @@ deletion, `grep` each across the repo, list references. Cheap; mechanical.
++<!-- UID: L1IRJ95-YjjDhq7QygudCw -->
++
+@@ -7936,0 +8163,2 @@ Add instruction to include security integrity checks as a standard part of the t
++<!-- UID: V49FmiOTNNq0h7zI-z85tg -->
++
+@@ -7977,0 +8206,2 @@ live-repo integrity assertion vs a fixture one. No production-code change to
++<!-- UID: 7lSbbkMug0ZQGz-Q_gf-2w -->
++
+@@ -8053,0 +8284,2 @@ advisory, read-only feature, documented in
++<!-- UID: 2tBvRp6L5pSfdbsUXmh4kA -->
++
+@@ -8179,0 +8412,2 @@ Goal: anchor reliably to the project root with ZERO permission prompts for routi
++<!-- UID: m1OSY1NkgMnc05Brzm_b8w -->
++
+@@ -8198,0 +8433,2 @@ The .cwf/utils/{config-loader,template-engine,task-validator}.md docs still desc
++<!-- UID: wxRexxNB6x3xErKLyiLRLg -->
++
+@@ -8217,0 +8454,2 @@ The install template .cwf/templates/cwf-project.json.template still ships cwf-ve
++<!-- UID: bk3BW_8yXe3kGXha3uZdrQ -->
++
+@@ -8244,0 +8483,2 @@ Touch points: SKILL.md step 6c JSON block + the surrounding idempotency prose (l
++<!-- UID: btKamFUOQMks65OJ0r4SOA -->
++
+@@ -8262,0 +8503,2 @@ Fix direction: union the diff output with untracked-but-not-ignored paths, e.g.
++<!-- UID: Siut0dpBK2qeLjoz8fF5BQ -->
++
+@@ -8277,0 +8520,2 @@ Task 186 found that `allowed-tools:` is the *Skills* frontmatter schema and is s
++<!-- UID: P1RooUqkCENTY8uwB2Vb8w -->
++
+@@ -8295,0 +8540,2 @@ The Task 186 `allowed-tools:`→`tools: Read, Grep, Glob, LSP, Bash` grant chang
++<!-- UID: nDRgannLQikr_V0kC72AmA -->
++
+@@ -8341,0 +8588,2 @@ Surfaced by a downstream v1.1.189 upgrade (reported as issue 1 of 2).
++<!-- UID: EFzot2HW8fIB8AH3RnGmlw -->
++
+@@ -8409,0 +8658,2 @@ cases.
++<!-- UID: m3AyUc2iETiaBP6z33RkAg -->
++
+@@ -8483,0 +8734,2 @@ After `cwf-manage update`, `.cwf/version` was bumped to `v1.0.114` but `cwf-proj
++<!-- UID: qktUcBqaEzgv1-5cb1uGCQ -->
++
+@@ -8512,0 +8765,2 @@ are a ceiling as of Task 170).
++<!-- UID: 7YghBQCjBHZkc9OvTpnx5A -->
++
+@@ -8534,0 +8789,2 @@ are a ceiling as of Task 170).
++<!-- UID: HdAfkYBQ6EROzLyzIZElVw -->
++
+@@ -8562,0 +8819,2 @@ Define a robust, guarded CWF worktree process built on the harness's `EnterWorkt
++<!-- UID: zInULbCs73d4H1txE_LsdA -->
++
+@@ -8605,0 +8864,2 @@ Scope this subtask must carry that 179 deliberately did not:
++<!-- UID: OGWtztHl-ooN0bjz0x2JtQ -->
++
+@@ -8707,0 +8968,2 @@ None — user-initiated from a discovered shipped defect, not from the backlog.
++<!-- UID: DJG_FUxPFLKf3DC7OVD1Ew -->
++
+@@ -8779,0 +9042,2 @@ None — this task was maintainer-initiated, not from the backlog.
++<!-- UID: o8P9ZfKql1z6UdRE0fMIDA -->
++
+@@ -8793,0 +9058,2 @@ Identified in: task 166 (bugfix/166-task-inference-not-subtask-aware), f-impleme
++<!-- UID: PLJSfJ2N-uNxOKGxwwTmQg -->
++
+@@ -8807,0 +9074,2 @@ Identified in Task 147 retrospective (j-retrospective.md § Recommendations).
++<!-- UID: 2PKb7trL3xsFPyxaRo-Rtg -->
++
+@@ -8842,0 +9111,2 @@ None retired (the High-priority bugfix entry for this task was created and retir
++<!-- UID: aPd1nhuQj28AMC2QdDhKCA -->
++
+@@ -8877,0 +9148,2 @@ Bonus (post-fix): the correlator needs an "ancestry-collapse" rule so that `{bra
++<!-- UID: Tr2xkbrbRce3N2jF3-NG2g -->
++
+@@ -8944,0 +9217,2 @@ Create automated linter to detect hardcoded template filename references and ver
++<!-- UID: 4YiZOuXzYjEeUJVjFIB_Mw -->
++
+@@ -8986,0 +9261,2 @@ Review" sections both record `State: error` with verbatim clean reviews.
++<!-- UID: __sD7nmAyOR3Ien--pa7sw -->
++
+@@ -9017,0 +9294,2 @@ Task 155 converged only the subtree update method onto install.bash delegation;
++<!-- UID: XdrJOnoPuBxUdK64pjsVfA -->
++
+@@ -9031,0 +9310,2 @@ Notes: dog-food repo, so the fix goes through the CWF workflow. `cwf-manage` is
++<!-- UID: Sr0Hf8qEFM1wulGnJ_YIfw -->
++
+@@ -9042,0 +9323,2 @@ Notes: dog-food repo, so the fix goes through the CWF workflow. `cwf-manage` is
++<!-- UID: yfSzPh9qm21RGM3M45Xbkg -->
++
+@@ -9076,0 +9359,2 @@ Replace backtick operators in `.cwf/scripts/cwf-manage` with `IPC::Open3` calls
++<!-- UID: E0RS783q979e9NTn9ZGtmg -->
++
+@@ -9115,0 +9400,2 @@ The `_score_progress` function in `TaskContextInference.pm` uses a linear ramp (
++<!-- UID: 16AWNWiHiFS2Kr3X_oX74A -->
++
+@@ -9156,0 +9443,2 @@ Consolidates three prior Low-priority entries: install-lifecycle dedup (Task 143
++<!-- UID: 6ucE9YX0ttsfk386ZlwTgQ -->
++
+@@ -9217,0 +9506,2 @@ None — this task was triggered by an external user bug report, not by an exist
++<!-- UID: VZUiJMoOdlfJwwMfeAFvQg -->
++
+@@ -9235,0 +9526,2 @@ Original ask: "Analyse and standardise cross-document reference patterns used th
++<!-- UID: X8VSsSH44lKnhXdfq3jAmw -->
++
+@@ -9269,0 +9562,2 @@ None — Task 149 was added as urgent very-high-priority directly from the Task
++<!-- UID: dMQF-5JtakNXswia3ySVPA -->
++
+@@ -9313,0 +9608,2 @@ Create `.cwf/docs/maintenance/dead-code-audit-checklist.md` documenting comprehe
++<!-- UID: zrrsI2sBjJmMLSIotqaWVA -->
++
+@@ -9323,0 +9620,2 @@ Add a `/cwf-delete-task <num>` skill that cleanly removes a task: deletes the ta
++<!-- UID: pVLtjzXgXn2oeljU6IEkrQ -->
++
+@@ -9379,0 +9678,2 @@ Create automated migration tools to upgrade existing v2.0 tasks (a-plan.md throu
++<!-- UID: NMn9a5gL3jXUlzynyPLGNg -->
++
+@@ -9383,0 +9684,2 @@ The exec-phase security-review subagent (cwf-implementation-exec, cwf-testing-ex
++<!-- UID: OxbH9TxcFb6wioW5hv6qNQ -->
++
+@@ -9387,0 +9690,2 @@ When `security-review-changeset --phase=<phase>` returns empty because all phase
++<!-- UID: zG-46yw8oNhVq6c6AXTihQ -->
++
+@@ -9395,0 +9700,2 @@ Task 119 added a `die_msg` helper to `template-copier-v2.1` and used it for the
++<!-- UID: TBhkyEPGgl8J-YZGrufRIQ -->
++
+@@ -9423,0 +9730,2 @@ Clarify that bugfix workflows skip h-rollout.md and use checkpoint commits for r
++<!-- UID: os_IbXekwuHt5ykg9dlCoA -->
++
+@@ -9473,0 +9782,2 @@ None directly retired — this task did not target a pre-existing backlog item;
++<!-- UID: qmBNwjjEhgtY0H7JdjSl0w -->
++
+@@ -9536,0 +9847,2 @@ None directly retired — none of the prior backlog items were specifically addr
++<!-- UID: mYnbmS4gffNZ_7TZP9pKSA -->
++
+@@ -9592,0 +9905,2 @@ Every `/cwf-new-task` and `/cwf-new-subtask` invocation hits this prompt. With ~
++<!-- UID: PYYPJ13WNMD8GIFyni2NAg -->
++
+@@ -9645,0 +9960,2 @@ Option (a) or (b) is preferred; (c) trains every future agent to remember a non-
++<!-- UID: hj--2NsyGcbHtyToITWPxg -->
++
+@@ -9730,0 +10047,2 @@ Independent of the Perl-convention re-alignment item; can be done in parallel. S
++<!-- UID: MdbqHu7sd0ouBx-0YrgS3w -->
++
+@@ -9832,0 +10151,2 @@ Task A is a prerequisite for Task B because the new validator should cite the ne
++<!-- UID: DLKFwiEvA5zOzhHjGk2CPQ -->
++
+@@ -9938,0 +10259,2 @@ None.
++<!-- UID: q19508FIgpsxmukLojcR5Q -->
++

@@ -2,6 +2,150 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 301: expand backlog manager modify beyond priority
+
+### Status: Complete (2026-10-06)
+### Impact: BACKLOG and CHANGELOG entries can now be edited, identified and recorded entirely through backlog-manager: modify covers every field and the body, every entry carries a stable UID that survives rename and retire, and the retrospective writes its CHANGELOG entry with a subcommand instead of a hand edit.
+
+### Changes
+- `modify` sets --task-type, --status, --identified-in, --title, and appends or (with --confirm) replaces the body; a no-op is refused.
+- Stable UIDs: base64url of the first 16 bytes of sha256(title), `-N` suffix on collision, minted once and never recomputed; `--uid` selects an entry in every subcommand; retire carries the UID into the CHANGELOG block.
+- New `changelog` subcommand writes or updates a task's CHANGELOG entry from files; retrospective Step 8.1 now uses it.
+- `normalise` backfills UIDs into both files (491 added live); validate gains BACKLOG-011, CHANGELOG-008/009/010 and GLOBAL-004. CHANGELOG-010 (duplicated task entry) is an error needing a human merge; `retire --allow-duplicate-title` added.
+- The duplicated Task 243 CHANGELOG entry was merged by hand-reviewed script.
+- Duration: 1.8 active hours measured vs 15.5 estimated (measurement advisory).
+
+### Notable
+f's review fixes landed after its review round, so g's anchor excluded them; an owner-directed code-only re-review (over the cap, Review route) and a g Pass 2 closed the code gap. The glossary-link doc fix was never independently reviewed.
+
+### Retired Backlog Items
+#### Expand backlog-manager modify beyond --priority
+
+<!-- UID: Jf1CqkEnnzcFIi1ZluX7vg -->
+
+`backlog-manager modify` accepts `--priority` and nothing else. Its own usage says so:
+
+```
+  Edit an existing entry. v1 supports --priority only;
+  other fields can be edited manually until follow-up tasks add them.
+```
+
+"Edited manually" means editing `BACKLOG.md` with the Edit tool — which the `cwf-backlog-manager` skill explicitly routes away from, on the grounds that the helper enforces the heading-tree contract and a direct edit skips validation. So the two instructions collide, and the collision is reached by the most ordinary operation there is: adding a paragraph to an existing entry. Whatever ships here, that sentence leaves `usage_modify`: it contradicts the no-hand-edit rule even before any flag is added. Task 300 hit the same gap across nine entries and took `delete` + `add` throughout. "Extend backlog-manager modify to amend entry bodies, not just priority" records the body half separately.
+
+**How it was reached (Task 273).** A measurement belonged in the existing "Once a task breaches the review cap…" entry as a second worked example rather than in a new entry of its own. `modify` cannot append to a body, so the choice was a direct `Edit` (skipping the helper's validation) or `delete` + `add` (which discards the entry's position and forces its title and `Identified in` to be retyped). The direct edit was taken and `backlog-manager validate --all` run afterwards by hand — which restores the check, but only because someone remembered to.
+
+**What is actually missing, in order of how often it bites:**
+
+- **`--append-body` / `--body` / `--body-file`.** The common case, and the one with no workaround: entries accrete updates as later tasks learn things. Append is the safer default; a wholesale `--body` replacement should probably require a confirmation flag the way `delete` does.
+- **`--task-type`**, validated against the same enum `add` uses.
+- **`--status`** and **`--identified-in`**, both plain metadata.
+- **`--title`.** The awkward one, and the reason for the UID proposal below: the slug derived from the title is the `--id` other invocations resolve by, so a rename silently invalidates every existing reference to that entry — including ones in committed wf files.
+
+**Give each entry a stable opaque UID, CalDAV/CardDAV style** (owner's proposal, and it is the right shape). iCalendar and vCard both carry a required `UID` property whose whole job is to survive every change to the human-readable fields; `SUMMARY`/`FN` is what people read, `UID` is what references resolve through. The same split applies here: a new `### UID:` metadata field beside `Task-Type` and `Priority`, holding a short random token.
+
+**The case is stronger than "renames break references", because the slug is already not an identifier:**
+
+- `resolve_entry` dies with *"ambiguous match … use --exact-title to disambiguate"* when two entries slugify the same. `find_all_entries_by_slug` returns a **list** for exactly that reason. So `--id` is already unreliable independent of any rename, and the workaround it points at (`--exact-title`) is the very string a rename changes.
+- **`retire` loses the identity entirely.** `append_retired_block_tree` writes `#### <title>` plus the body into CHANGELOG and carries **no metadata at all** — so the moment an entry is implemented, every reference to it dangles. A UID plumbed into the retired block is what lets a wf file written today still resolve to the entry it cited after that entry ships. This is where the property earns its keep, more than renaming does.
+
+**Shape (owner-specified, and measured against the real corpus below):**
+
+**UID = base64url( first 16 bytes of sha256(title) )** — half the digest kept, half discarded. Verified: `Digest::SHA` and `MIME::Base64` are both core, `encode_base64url` yields **22 characters** for 128 bits (hex would be 32). Write the rule as *the first 16 bytes of the digest*: `>> 16` reads as dropping 16 **bits** and leaving 240, which is not what is meant.
+
+**128 bits is far more than enough, and the collision rule below is not about that.** Two different failure modes get called "collision" and only one of them is real here:
+
+- **Probabilistic** — two *different* titles hashing alike. At 128 bits over a few hundred entries the birthday probability is around 10⁻³⁴. Ignore it; it will never happen, and no amount of extra width changes that judgement.
+- **Deterministic** — two *identical* titles hashing alike, with probability **1**. This is not a hash-strength question at all, and widening the digest cannot help. It is measured below, and it is the only reason the backfill needs a disambiguation rule.
+
+**The UID is minted ONCE and never recomputed. Renaming the title does not change it.** That is the whole contract, and everything below depends on it:
+
+- **The derivation is a mint rule, not an invariant.** After a rename the stored UID no longer equals the hash of the current title, and that is correct and expected — not drift to be repaired.
+- **The mismatch is therefore a free rename *diagnostic***, which a random token could not give: recompute, compare, and a difference means the entry was renamed at some point. `validate` may **report** it. Nothing may ever **fix** it. A tool that "helpfully" re-mints the UID to silence the mismatch destroys every reference — the precise shape of `.cwf/docs/conventions/hash-updates.md` § "What NOT to build" and of the standing rule that an integrity signal must never acquire a one-button fix.
+- Because it is deterministic, the **backfill is reproducible and auditable**: anyone can re-derive the whole table from the recorded titles and check it, which no random scheme allows.
+
+**Two constraints, both measured rather than assumed** (probe over the current `BACKLOG.md` + `CHANGELOG.md`, 385 distinct titles):
+
+1. **Exact-title collisions already exist, so uniqueness is not free.** One today: `Reviewer writes its own report — review-report-write helper and two-line return contract` appears twice in `CHANGELOG.md`, because `## Task 243:` itself has two complete sections (`grep -n '^## Task 243:' CHANGELOG.md`). A title-derived UID mints one id for both. `validate` should gain a duplicate-UID check, since nothing currently reports duplicate task headings at all.
+
+   **Qualifying the hash with a task number was considered and does not work.** `sha256("$task_num: $title")` is the obvious fix and fails on timing: **a backlog entry has no task number until it is retired.** `add` has no such option, no entry in `BACKLOG.md` carries one, and the number attaches only at `retire --task=N` — by which point the UID is years too late to be useful, since the references it exists to serve are written while the entry is *live*. It would not even repair the measured collision, because both duplicates sit under the same `## Task 243:` heading with the same title, so the qualifier is identical on both sides.
+
+   **The collision policy — the two paths differ, and neither one rehashes:**
+
+   - **`add` (a new, live entry): REFUSE**, pending an explicit `--allow-duplicate-title`. A duplicate title is caught at the moment it is cheapest to fix, and the fix — choose a distinguishing title — improves the backlog whether or not UIDs ever ship, because the title is the human index. Two live entries with byte-identical titles almost always means someone is filing something that already exists.
+   - **Backfill (historical, both files): ORDINAL SUFFIX**, using the pattern this repo already has. The [run key](.cwf/docs/glossary.md#run-key) solves the same problem — a content-derived identifier that is legitimately not unique — with `<rev12>`, `<rev12>-2`, `<rev12>-3`, and its reasoning transfers directly: *"the ordinal suffix is what makes 'written once, never rewritten' true."* Refusal is the wrong answer here: the corpus already contains a collision, so refusing would block the migration on a pre-existing data defect, and `CHANGELOG.md` is history that should not have to be rewritten for a backfill to run. **Tie-break on document order** — first occurrence takes the bare UID, second takes `-2` — which is what makes the backfill idempotent, and therefore auditable by re-running it.
+   - **Never rehash on collision** (`sha256(sha256(...))`, or a salt bumped until it is unique), on either path. It is the option that makes the collision *invisible*, and the collision is the signal: a duplicate filing in the live case, and in the measured case a duplicated `CHANGELOG` section that is probably a defect. It also destroys the two properties the scheme is chosen for — the UID stops being derivable from the recorded title, so the backfill is no longer reproducible and the rename diagnostic no longer works. Surface, never smooth.
+
+   **The mint-time scan must cover `BACKLOG.md` *and* `CHANGELOG.md`.** A new entry can collide with an already-retired one, and a scan that looks only at the live file will not see it — which is exactly the case the `retire`-carries-the-UID change above makes reachable.
+2. **Pin the input bytes.** The digest is over exact bytes: a trailing space and a case change each produce a different UID (both confirmed). So an innocuous whitespace tidy-up later reads as a rename. Either normalise before hashing (trim, then NFC) and record that as part of the mint rule, or state that the input is the exact recorded title and accept tidy-ups as renames. Silence here means the two readings diverge the first time someone reformats a heading.
+
+**The rest of the shape:**
+
+- **Both resolvers, not one replacing the other.** `--uid` for durable references (wf files, cross-entry citations); `--id` slug kept for humans typing at a terminal, where `--id=fix-foo` is self-documenting and a 22-character token is not. CalDAV keeps `UID` and `SUMMARY` for exactly this reason.
+- **Base64url, not base64**: `+` and `/` are awkward in a markdown table and on a command line. Note that base64url is **case-sensitive**, so nothing downstream may lower-case a UID; if that risk is judged real, hex at 32 chars removes it.
+- **Never reused**, on the same reasoning as task numbers: a freed id must not be handed out again, because references outlive the entry.
+- **`add` mints one automatically.** If a UID is optional at creation it will be absent exactly where it is later wanted.
+- **Backfill both files in one pass**, with `--id` still resolving throughout, or the change breaks every caller on the day it lands. `CHANGELOG.md` is backfilled from the title **as recorded there** — which is the retirement-time title, not necessarily the entry's original one. That is a fine definition; it just has to be written down, because it means a CHANGELOG UID is not guaranteed to equal the UID the entry carried while it was live.
+
+**Carrying the UID into `CHANGELOG.md` needs a code change, and it is the highest-value part.** `append_retired_block_tree` currently writes `#### <title>` plus the body and **no metadata at all**, so retirement is where identity is lost today. The retired block needs to carry the UID — as a metadata line or an HTML comment, whichever survives the parser — so a reference written while an entry was live still resolves after it ships.
+
+**Most of the machinery already exists.** `CWF::Backlog::set_metadata_field($entry, $key, $value)` is fully generic — `cmd_modify` simply calls it once, for `Priority`, and the restriction lives in the option handling rather than in the model. The metadata fields are a flat `{key, value}` list on the entry, so `--task-type`, `--status` and `--identified-in` are close to one line each. Body is the one that needs a new primitive: the entry carries `body_raw` (and `subsections`, each with their own `body_raw`), and appending has to decide which of the two a new paragraph lands in.
+
+**Two things worth getting right rather than fast:**
+
+1. **Validate before writing, as `add` does.** The whole reason the skill forbids direct edits is that they skip the heading-tree checks; a `modify` that widens its surface without matching `add`'s gates would inherit the same defect it exists to remove.
+2. **Body content arrives from a file or from an argument that may carry shell metacharacters.** `add` already takes every free-text value as a `--<key>-file`, read through `CWF::Common::read_free_text_file` (Task 299); `modify` should reuse that rather than growing its own convention.
+
+**Scope note**: the UID is a bigger change than the missing `modify` flags and could reasonably be split out — but it is recorded here rather than separately because `--title` cannot be designed without deciding it first, and deciding it separately would mean designing `--title` twice.
+
+Identified in Task 273, on hitting the gap while folding a finding into an existing entry — and the UID half was added by a second direct `Edit` of this file, which is the gap demonstrating itself.
+
+#### Extend backlog-manager modify to amend entry bodies, not just priority
+
+<!-- UID: 2g7PpR_1P3mKEV8UHBSB1w -->
+
+`backlog-manager modify` supports `--priority` and nothing else. Its own `usage_modify`
+says so: "other fields can be edited manually until follow-up tasks add them". Amending an
+entry's **body** therefore has no helper path, and the documented workaround is a direct
+edit of `BACKLOG.md` — which the `cwf-backlog-manager` skill's Scope & Boundaries section
+explicitly names as not-this-step, because direct edits bypass the heading-tree contract
+the helper exists to enforce.
+
+**Three tasks in a row have now routed around this.**
+
+| Task | What it needed | What it did |
+|---|---|---|
+| 258 | Record corroborations against existing entries | Gave up and wrote them into `evidence/report.md` instead, where nothing routes a reader to them |
+| 248 | Amend an entry derived from body text | Entry landed with no `Identified in:` field at all |
+| 259 | Amend four entries (U1–U4) plus twelve drifted line numbers | Guarded hand-edit, `validate --all --strict` after every write |
+
+Task 258's response is the instructive one: faced with no helper path, it put the finding
+somewhere the backlog does not reach. That is the failure mode — not corruption, but
+findings quietly landing outside the file that schedules work. Task 259 exists largely to
+undo it.
+
+**The guard is weaker than it looks.** Task 259's hand-edits were validated after every
+write and `validate --all --strict` returned 0 every time. It would have returned 0 just as
+cleanly on every content defect the five changeset reviewers went on to find — a wrong
+constructor count, a wrong safety criterion, an insufficient fix, an unbalanced coverage
+table. `validate` checks the heading tree, not the claims. So "guarded hand-edit" buys
+format safety and nothing else, and the skill boundary it crosses is real.
+
+**Scope.** Extend `modify` to amend body content, preserving the heading-tree contract on
+write the way `add` already does. The shape worth considering first is `--body-file`,
+because `add` already takes it and because it is the form that sidesteps the argv quoting
+hazard recorded elsewhere in this backlog — body text arriving through a shell string is
+the same class of problem as a title arriving that way. Whether replacement, append, or
+both are needed is open: 259 wanted append (extend an existing body), 248 wanted a single
+absent field set, and a line-number refresh wants targeted replacement.
+
+**Not in scope**: `retire`, `delete`, or the consolidation path. Merging two entries into a
+union survivor inside `BACKLOG.md` is a distinct operation and 259 did it by hand for a
+different reason — `retire` would have falsely asserted the merged entries were delivered.
+
+**Bounded by**: whatever `add` already does to enforce the contract on write. If that
+enforcement is reusable, this is small; if `add` builds its output ad hoc, the real work is
+factoring the contract out first, and that factoring is the actual deliverable.
+
 ## Task 300: release docs refresh
 
 ### Status: Finished (2026-10-06)
@@ -9,6 +153,8 @@ All notable changes to the Coding with Files (CWF) project are documented in thi
 
 ### Retired Backlog Items
 #### Add validate_temp_path_allowlist for transient-file callers
+
+<!-- UID: ps3TTF7DbRl2ut0gMLGYmw -->
 
 Add `validate_temp_path_allowlist($path)` to `CWF::ArtefactHelpers` when a Perl-side temp-file caller appears that justifies its existence.
 
@@ -30,6 +176,8 @@ None. The two variants this would join are already shipped by Task 140.
 <!-- Note: Obviated: Task 229 fixed transient files to CWF::Common::scratch_dir (tmp-paths convention) and Task 299 moved every --<key>-file read onto CWF::Common::read_free_text_file, so no temp-path allowlist is needed. -->
 
 #### CWF::Common has run_quiet but no run_capture, so five git-capture helpers exist with four contracts
+
+<!-- UID: NrB1dF4SBuv6JwmJJaB3iA -->
 
 `CWF::Common` exports `run_quiet` — fork, list-form `exec`, `POSIX::_exit` in the
 failed-exec child, **stdout and stderr discarded**. There is no capturing
@@ -113,11 +261,15 @@ Evidence:
 
 #### Five task-tree enumerators still hand-roll opendir/readdir instead of the shared CWF::TaskPath functions
 
+<!-- UID: 0q1ASqMaMakNNW0Gt94gjg -->
+
 Task 271 converted every glob() site and two hand-rolled readdir sites (CWF::Validate::Consistency, migrate-v2.1-file-order) onto CWF::TaskPath::list_task_dirs / list_md_files. A re-run of the census at close found five task-tree enumerators still hand-rolled, each dispositioned out of scope with its own reason at the time: CWF::Validate::Workflow.pm:49 and :55 (the sibling validator, including its own -d pre-gate, which has the ENOENT/EACCES conflation Task 271 removed everywhere else); CWF::Backlog.pm:747; CWF::TaskContextInference.pm:509 and :548; CWF::TaskLayout.pm:231. None is a whitespace bug — readdir has no metacharacter semantics — so this is NFR3 deduplication and the removal of five places the absent-vs-unreadable distinction can be got wrong independently. The opendir sites outside the task-tree domain (template pools, scratch dirs, plugin and agent directories) are deliberately NOT in scope: they are not enumerating tasks and borrowing a task enumerator for them would be reuse by implementation rather than by meaning.
 
 <!-- Note: Delivered by Task 289 (CWF::TaskPath::walk_task_tree); TaskLayout::compare's remaining opendir lists one task dir, not the tree. Retired here during the Task 300 backlog audit. -->
 
 #### CWF::ContextInheritance::Core has no production caller and is a candidate for deletion, not convergence
+
+<!-- UID: xzWJTDrqGyBxVkQg4WCYVg -->
 
 `CWF::ContextInheritance::Core` is loaded by nothing that ships. Grepping the tree for
 `ContextInheritance` yields the module itself, `t/contextinheritance.t`, its manifest entry at
@@ -156,6 +308,8 @@ script sites.
 ### Retired Backlog Items
 #### backlog-manager add accepts a body that breaks the live round-trip test
 
+<!-- UID: nZUciqKBelrwqVZyr3tVPA -->
+
 `backlog-manager add --body-file` writes the supplied body through verbatim. If that body
 uses a `### Subsection` heading followed by a blank line — the ordinary way anyone writes
 Markdown — the resulting BACKLOG.md is **not** what `CWF::Backlog::serialize_tree` would
@@ -190,6 +344,8 @@ fixing either; do not run `normalise` to make the message go away.
 this task.
 
 #### Documented helper invocations interpolate free text into double quotes, and the stated mitigation names a mechanism the Bash tool does not have
+
+<!-- UID: E7LHGhjgEfPLyhmyJLNxfw -->
 
 Three documented helper invocations interpolate free text into a **double-quoted**
 shell argument, and one of the three states a rule that names a protection mechanism
@@ -330,6 +486,8 @@ templates that will be followed by every future task live.
 
 #### backlog-manager validate passes on a BACKLOG.md that fails the round-trip test
 
+<!-- UID: aPV58ziyBqi2HcdiEDEs3A -->
+
 ##### Problem
 `backlog-manager add` copies `--body-file` content verbatim, and
 `backlog-manager validate` then reports OK on a `BACKLOG.md` that
@@ -370,6 +528,8 @@ Reproduced by reverting the four blank-line deletions in that entry.
 
 #### Pass free-text descriptions by file, not on the command line
 
+<!-- UID: 91JJ0HjFIp4z-ezEelVTYg -->
+
 `/cwf-new-task` and `/cwf-new-subtask` pass the free-text description on a command line
 as `--description='…'`. The model must rewrite each `'` as `'\''` (Task 282,
 `shell-hygiene.md` § "Single-quote free text"). That escaping is deterministic work left
@@ -386,6 +546,8 @@ copier now makes for `--description`. The same route would suit the
 Raised by Task 282's round-3 security and robustness reviews.
 
 #### t/backlog-roundtrip-live.t CHANGELOG round-trip fails
+
+<!-- UID: qiJvotXpm8HyqzJRxRaVYA -->
 
 `t/backlog-roundtrip-live.t` TC-ROUNDTRIP-LIVE-CHANGELOG fails on the current tree.
 
@@ -433,6 +595,8 @@ will meet it. Do not close by relaxing the test.
 
 ### Retired Backlog Items
 #### plan-mechanical-check false-positives on path:line references
+
+<!-- UID: VBh4xg1-ZaICWM3aDzzeTw -->
 
 `plan-mechanical-check` flags valid `path:line` references as broken paths.
 
@@ -494,6 +658,8 @@ non-existent path. Out of scope for Task 225, which should not absorb it.
 
 #### plan-mechanical-check basename fallback names an arbitrary file for shared basenames
 
+<!-- UID: zaMRDvgBQrUmzimoLKy11g -->
+
 When `plan-mechanical-check`'s path probe fails, it falls back to a basename lookup and
 reports the **first** repo-relative path sharing that basename
 (`.cwf/scripts/command-helpers/plan-mechanical-check:282-285`, via `basename_index()`).
@@ -528,6 +694,8 @@ a proof", but at this rate the net stops being read, which is the failure mode t
 
 #### plan-mechanical-check flags every conforming `path:line` citation as a missing path
 
+<!-- UID: T44qnCDe59zqTxFOJBz8uw -->
+
 `path_check` (`.cwf/scripts/command-helpers/plan-mechanical-check:274-299`) strips a trailing markdown `#anchor` before probing but does not strip a trailing `:<line>` or `:<line>-<line>` suffix, so every citation written in the form `docs/conventions/cross-doc-references.md` mandates for wf files is probed as a literal filename, fails `-e`, and is reported as `path-advisory`.
 
 Task 254 hit this on both plan reviews: `t/checkpoint-anchor.t:313`, `t/checkpoint-anchor.t:345`, `t/checkpoint-anchor.t:393`, `.cwf/security/script-hashes.json:374-378` and `.cwf/security/script-hashes.json:376` were all flagged, and every one of them resolves.
@@ -537,6 +705,8 @@ The gate never blocks, so nothing broke. The cost is that the convention CWF req
 Fix: strip a trailing `:\d+(-\d+)?` alongside the `#` strip at `:277`, and re-probe. Consider reporting a line number past end-of-file as its own finding class rather than silently accepting it.
 
 #### plan-mechanical-check flags every path:line citation, and downgrades real typos written that way
+
+<!-- UID: ok-7rAmcfMSvtn0WOX97xw -->
 
 `plan-mechanical-check`'s path check strips a trailing markdown anchor before probing the
 filesystem (`.cwf/scripts/command-helpers/plan-mechanical-check:284-291`) but does not strip
@@ -567,6 +737,8 @@ have removed the remaining two findings in the measured run.
 **Identified in**: Task 269, adjudicating the design-phase mechanical check.
 
 #### plan-mechanical-check flags a correct path citation carrying a line-number suffix
+
+<!-- UID: a6ap1y6AY0L0OVa3Mf0mYQ -->
 
 `plan-mechanical-check` probes backtick-quoted path tokens against the repo root and reports
 any that fails to resolve. At `:277` it strips a **fragment anchor** and nothing else:
@@ -620,6 +792,8 @@ the same commit. Tests: a plan citing an existing path with `:N` and with `:N-M`
 ### Retired Backlog Items
 #### Two config keys name the trunk branch: versioning.main_branch and trunk
 
+<!-- UID: sErOlzJa7nPs1veEJC6IzQ -->
+
 The trunk branch is named by two different `cwf-project.json` keys. `CWF::Versioning::main_branch` (used by `tag_at` and, since Task 284, `.cwf/scripts/command-helpers/task-workflow.d/delete`) reads `versioning.main_branch`, default `main`. `.cwf/scripts/command-helpers/security-review-changeset` reads a top-level `trunk` key, then `origin/HEAD`, then `main`. A project that sets one and not the other gets tagging and deletion against one branch and changeset review against another. Decide which key names the trunk, move `security-review-changeset` onto the `CWF::Versioning` accessor (or the reverse), and have `cwf-manage validate` flag the retired key.
 
 ## Task 295: staging leak validate containment num collisions
@@ -636,6 +810,8 @@ The trunk branch is named by two different `cwf-project.json` keys. `CWF::Versio
 ### Retired Backlog Items
 #### security-review-changeset leaves intent-to-add entries staged when its restore hits index.lock
 
+<!-- UID: XApHOrD3vWe-4ET3FywwqA -->
+
 `security-review-changeset` makes untracked files diff-visible with a transient
 `git add -N` and undoes it in an END block (`:282-291`). At Task 289.1 g- the undo met
 a background git process's `index.lock`, printed only
@@ -649,6 +825,8 @@ reset) if it still cannot restore.
 <!-- Note: Fixed by never touching the live index: a private index copy in scratch. -->
 
 #### A die in any validator silences the whole cwf-manage report
+
+<!-- UID: QrKMdfVXqORjRLiq3CWVwQ -->
 
 `cwf-manage:636-647` assembles every validator's output into a single
 `my @all_violations = (...)` list expression with no `eval` on the path. A die
@@ -683,6 +861,8 @@ because it protects the report against every validator, present and future.
 Raised by the security reviewer during Task 263's testing-exec review.
 
 #### Task creation does not detect task-identifier collisions (task-num or slug)
+
+<!-- UID: HUVbRO070JHIwnxgzc41qw -->
 
 Task creation does not refuse an identifier that is already in use. `task-workflow
 next-num` allocates max+1 and never reuses a number, but `/cwf-new-task` also accepts an
@@ -728,6 +908,8 @@ For the task to settle:
 ### Retired Backlog Items
 #### cwf-checkpoint-commit hardcodes a stale model attribution and does not wrap the why-text
 
+<!-- UID: 5ejYHCwCWmukp6GLFiimag -->
+
 `cwf-checkpoint-commit:132` builds every checkpoint message with a fixed
 `Co-developed-by: Claude Opus 4.6 <noreply@anthropic.com>` trailer, whatever model is in
 use and in a different shape from `docs/conventions/commit-messages.md`'s
@@ -754,6 +936,8 @@ Wrap the why-text at 72 columns in the same change.
 
 #### g-testing-exec template ships a placeholder row reading PASS
 
+<!-- UID: YJ3OefDV7ui3Dsb0mINdQw -->
+
 `.cwf/templates/pool/g-testing-exec.md.template` ships a results-table placeholder row whose
 Status cell reads a literal **`PASS`**:
 
@@ -778,6 +962,8 @@ Identified in Task 239 f-implementation-exec changeset review (robustness, round
 
 #### Reviewer agents write experiment scaffolding into the project root
 
+<!-- UID: 2sPtLoGOtzEztLjeS5QGUg -->
+
 During Task 254's implementation-exec review MAP, the `cwf-security-reviewer-changeset` agent verified a `File::Glob` whitespace-splitting hypothesis by creating scaffolding **in the project root**: `t.pl`, `t2.pl`, `gt/my dir/`, and `g test/dir/`.
 
 The verification itself was good work — it turned an assumption into a measurement and produced the round's second-strongest finding. The problem is only where the scaffolding landed.
@@ -800,6 +986,8 @@ Identified during Task 254's implementation-exec phase (observed in `git status`
 
 #### Audit atomic_write_text callers for the bytes-vs-text contract
 
+<!-- UID: QOW29vzHkTcmQZLAIAHVSg -->
+
 `CWF::ArtefactHelpers::atomic_write_text` declares `binmode :raw` (ArtefactHelpers.pm:71), so its contract is BYTES and the caller owns the encoding. Task 260 hit this live: `plan-mechanical-check` passed a finding string containing an em-dash and Perl emitted `Wide character in print at ArtefactHelpers.pm line 73`, writing a mangled byte stream. Fixed at that one callsite by encoding with `Encode::encode("UTF-8", ...)` before the call.
 
 Eight other callers pass text to the same sub and were not audited: alignment-resolve, cwf-claude-settings-merge, cwf-apply-artefacts, subagentstop-changeset-review-capture, CWF::Backlog, security-review-changeset, best-practice-resolve, backlog-manager. Several interpolate repo-derived paths, task descriptions or model-generated report text, any of which can be non-ASCII, so the same defect is latent in each.
@@ -809,6 +997,8 @@ Two candidate resolutions, and the choice is the point of the task: (a) audit an
 <!-- Note: Also covered cwf-claude-settings-merge, found at review. -->
 
 #### status_percent and status_to_percent disagree on case handling; one silently reports 0%
+
+<!-- UID: aLfKk6sm580pgGVjVF3VJg -->
 
 Two modules implement the same status-string-to-percentage lookup, and they do
 **not** agree:
@@ -856,6 +1046,8 @@ quite. Evidence:
 
 #### Status value mismatch: planning-phase skill templates suggest 'Planning' but cwf-project.json doesn't include it
 
+<!-- UID: recCdkyDtEDxjuzIKxGS2w -->
+
 The planning-phase skill templates (cwf-task-plan, cwf-implementation-plan, cwf-testing-plan) consistently emit `**Status**: Planning` in their suggested wf-step-file body, but `Planning` is not in the canonical `status-values` map in `implementation-guide/cwf-project.json` (which currently enumerates Backlog/Blocked/Cancelled/Finished/In Progress/Skipped/Testing/To-Do). Every task using these skills hits a 3-violation validate-fail on first run and has to manually correct to a canonical value. Resolution options: (i) add `Planning` (and possibly `Testing-plan` etc.) to the canonical set with appropriate progress weights, or (ii) patch the skill templates to default to an existing value such as `In Progress`. Pick one. Identified in Task 144 retrospective (j-retrospective.md Â§ Recommendations).
 
 <!-- Note: Stale: no shipped template suggests Planning; retired without change. -->
@@ -873,6 +1065,8 @@ The planning-phase skill templates (cwf-task-plan, cwf-implementation-plan, cwf-
 
 ### Retired Backlog Items
 #### Section-citation checker does not scan skills in an adopter repository
+
+<!-- UID: vyVM06tlawhBLvVbJ6gTvw -->
 
 `CWF::Validate::SectionRefs` enumerates its scan set with `git ls-files` over the fixed
 pathspec list at `SectionRefs.pm:176-178`, which includes `.claude/skills/cwf-*/*.md`. In
@@ -928,6 +1122,8 @@ the place to grow it.
 
 #### workflow-manager status <num> does not auto-enable --workflow as /cwf-status documents
 
+<!-- UID: RXC_P1vY7FfkCl8M-1SW1A -->
+
 The `/cwf-status` skill says `workflow-manager status [task-path]` auto-enables
 `--workflow` when a task path is given. It does not. `workflow-manager status 279` printed
 only the one-line summary (`* 279 (bugfix): … - 100%`), and the per-phase view needed
@@ -939,6 +1135,8 @@ per-phase view is what a single-task query is for.
 <!-- Note: The /cwf-status no-argument text (sort=modified, limit=5) was also false; the skill text was corrected, the default is unchanged. -->
 
 #### Exec skills suggest a Next Action the task type has no phase for
+
+<!-- UID: zLr9MAdPGO-VVYvlwa7CaA -->
 
 `g-testing-exec.md` recorded `**Next Action**: /cwf-rollout 239`, but the `bugfix` task
 type's symlink set has no `h-rollout.md` — the real next phase was `/cwf-retrospective`.
@@ -965,6 +1163,8 @@ Scope:
 <!-- Note: Fixed by having workflow-manager control name the next skill from the task phase set; all nine phase skills defer to it. -->
 
 #### The preserved-evidence gate keys on CwF's task number but is tested against the consumer's
+
+<!-- UID: X0RnR7OVIZBg2dd13iiA_g -->
 
 Task 274 gave the exec phases a report-preservation step and gated the review
 anchor on its output, but the gate has to know whether a given wf file's phase was
@@ -1007,6 +1207,8 @@ state's real defect is that a project cannot tell the gate is off.
 
 #### Session-restart smoke-test helper for newly installed agents
 
+<!-- UID: 0k4GOasz2hB3uhekPoDiUQ -->
+
 Claude Code's agent registry is loaded at session start. Newly installed `.claude/agents/cwf-*.md` files (via `install.bash` or `cwf-manage update`) are not discoverable until session restart. Task 143's TC-AC3b, TC-AC5a, TC-AC5b were classified BLOCKED-ENV for this reason. Options: (a) post-install helper that prints `"Restart Claude Code to load X new agent(s)"` and exits; (b) auto-re-exec of `claude` after install (probably too invasive); (c) document the constraint in `.cwf/docs/skills/cwf-agent-shared-rules.md` and `cwf-new-task` so authors know upfront. (a)+(c) is the minimal-risk path.
 
 <!-- Note: Owner chose the printed restart notice plus an INSTALL.md line rather than a smoke-test helper: install.bash and cwf-manage update each end with a restart line. -->
@@ -1027,6 +1229,8 @@ Estimated 8.5 h; measured **3.0 active hours** (advisory). `validate` OK; `prove
 
 ### Retired Backlog Items
 #### Decide whether fresh install.bash should clamp perms to the recorded ceiling
+
+<!-- UID: kEnLHKyFP0mwfd06XmAdcg -->
 
 A raw `curl|bash` fresh install (BOTH `read-tree` and `copy`) leaves laid-down files at
 umask-derived perms (e.g. a 0500-recorded script materialised 0700), so `cwf-manage
@@ -1049,6 +1253,8 @@ choice here is purely about whether the installer should run that one clamp, not
 whether clamping is sufficient: it is. See `g-testing-exec.md` § "The headline result".
 
 #### Embedded-block first-insert treated as conflict when CLAUDE.md lacks preamble markers
+
+<!-- UID: h7oeH_Q99Q3g3j8S8Lp-oA -->
 
 The install manifest ships a `claude-md-preamble` embedded-block artefact
 (`install-manifest.json:25-33`) sourced from
@@ -1085,11 +1291,15 @@ Surfaced by a downstream v1.1.189 upgrade (reported as issue 2 of 2).
 
 #### template-copier reads snake_case directory_structure.base_path (latent bug)
 
+<!-- UID: MEk33e0myr6OaVSHMg-bqQ -->
+
 template-copier-v2.1:194 reads $config->{directory_structure}{base_path}, but the config key is the kebab-case directory-structure.base-path. It never matches, so a project with a non-default base-path silently gets the implementation-guide default. Task 223 added doc_pathspec() which reads the correct kebab key; the copier remains on the wrong one. Fix: read the kebab key (and consider a shared accessor).
 
 <!-- Note: Fixed by refusing: the task tree is fixed at implementation-guide (owner decision), so a non-default base-path is refused by name rather than honoured. -->
 
 #### cwf-claude-settings-merge fails under the Bash-tool sandbox (EBUSY renaming onto a bind-mounted settings.json)
+
+<!-- UID: fS52eqeqtlvzxdRNQlELtA -->
 
 `cwf-claude-settings-merge` writes `.claude/settings.json` via the atomic temp-file +
 `rename` idiom every CWF writer uses. Under Claude Code's Bash-tool sandbox on Linux,
@@ -1123,6 +1333,8 @@ found. Any hook gate flip hits it.
 <!-- Note: Fixed by a writability preflight that refuses before any change and directs the user to run outside Claude Code; no sandbox-bypass advice. -->
 
 #### Two helpers are pinned to template version 2.0 and wrong for every v2.1 task
+
+<!-- UID: Hq5nlUOQeQuMfIkAbNeDyA -->
 
 Two shipped helpers are pinned to template version `2.0` and have been wrong for
 every v2.1 task in the tree since v2.1 landed. Both were found by the misalignment
@@ -1176,6 +1388,8 @@ Estimated 4.2 h; measured **1.1 active hours** (advisory). `validate` OK; `prove
 ### Retired Backlog Items
 #### Repoint task-workflow.d/delete at CWF::Common::path_contained
 
+<!-- UID: NCuJP_tWyh2ZUgJEun108g -->
+
 Task 237 added `path_contained()` to `CWF::Common` but deliberately repointed no
 existing call site, to keep that task scoped to the alignment set.
 
@@ -1211,6 +1425,8 @@ Estimated 7 h; measured **0.7 active hours** (advisory). `validate` OK; `prove -
 ### Retired Backlog Items
 #### Simplify croak/carp error handling: structured unreadable-tree errors, less code
 
+<!-- UID: ABrrYykZjOk1MJp503XDCQ -->
+
 The unreadable-tree error path is croak-as-control-flow discriminated by string matching,
 and the scaffolding around it has grown past the logic it carries.
 
@@ -1241,6 +1457,8 @@ same: the same diagnostics on stderr, the same exit codes, and the existing `t/`
 passes unchanged apart from tests that assert on the prefix string.
 
 #### One unreadable-directory handler in TaskPath, not one per caller
+
+<!-- UID: Cx2lK9uEOeFzZU7Qd-lQpg -->
 
 Task 289 moved the task-tree walkers onto `CWF::TaskPath` and still came out at +273 net SLOC: about −78 from the consolidation and about +351 from new behaviour. About +102 of that is the call sites turning the walker's croak back into their own results.
 
@@ -1347,6 +1565,8 @@ Estimated 7.3 h; measured **1.6 active hours**. `validate` OK; `prove -r t/` PAS
 ### Retired Backlog Items
 #### A malformed subtask type makes the child invisible to the subtask gate
 
+<!-- UID: rAtnZmht6exxjBzbVWkjlA -->
+
 A subtask directory whose type does not match `[a-z]+` — `1.1-Bug_Fix-child` —
 is invisible to `CWF::SubtaskGate`. It neither blocks its parent nor appears in
 the refusal message.
@@ -1422,6 +1642,8 @@ Estimated 5.75 h; measured **1.7 active hours**. The owner widened the scope in 
 ### Retired Backlog Items
 #### WORKFLOW Status violation prints path and Status value unclamped
 
+<!-- UID: cO6DJJT5AZ9FhkAY8lVShg -->
+
 `CWF::Validate::Workflow::_check_file` builds its `WORKFLOW` Status violation from the
 raw file path and the raw `**Status**:` value (`actual`, and interpolated into `fix`).
 Neither is clamped. The top-level directory name is filtered only by `/^\d/`, and the
@@ -1437,6 +1659,8 @@ withheld) and clamps or withholds the Status value.
 
 #### Task inference recency signal ties are hash-random (Task 78 fix not applied)
 
+<!-- UID: v8Nvq1AsIOwZEqRhRGSVMA -->
+
 Task 78 (7d1a5736) filtered zero-score ties out of task inference's progress signal
 (`TaskContextInference.pm:449`), but not out of its recency signal. The recency signal
 (around `:412-413`) ranks by rounded score with no tie-break, over `keys %task_mtimes`.
@@ -1451,6 +1675,8 @@ signal.
 <!-- Note: progress tie fixed too -->
 
 #### Unreadable unparseable top-level task directory hides its subtree from validate
+
+<!-- UID: B_uAyyYxsNgY5r7uyI0Vhg -->
 
 `CWF::Validate::Workflow::validate` `next`s past a top-level task directory whose
 `opendir` fails (`Workflow.pm:93`). It records the directory only in
@@ -1491,6 +1717,8 @@ Estimated 2.8 h; measured **2.1 active hours**. The owner asked for extra exec p
 ### Retired Backlog Items
 #### Add cwf-manage update-phase-baseline to acknowledge known validate warnings
 
+<!-- UID: CdkkvjwksThpkAgafJ9PAg -->
+
 Add `.cwf/scripts/cwf-manage update-phase-baseline` to acknowledge known "past sins": reported (non-violation) `cwf-manage validate` warnings the owner already knows about, so a default run stops repeating them.
 
 Owner's requirements (Task 286 handover):
@@ -1525,6 +1753,8 @@ Estimated 9 h; measured **1.9 active hours** across three planning rounds. The e
 
 ### Retired Backlog Items
 #### Make recorded phase sets self-contained: drop the current-template membership rule, add a git-history check
+
+<!-- UID: -TwltJqWKpWG187JXmJd5w -->
 
 Task 285 made each task record its phase set at creation, but its well-formed rule (b- FR11, c- D2, `CWF::TaskLayout::_record_well_formed`) also requires every recorded name to be in the type's CURRENT template set. That ties a historical record to today's templates: removing a phase from a type later would make every record naming it malformed, fall back to the templates, and never be rewritten (c- D-D). The clause buys almost nothing. It refuses only WIDENING a record (e.g. `h-rollout.md` in a bugfix), which makes a task harder to finish (fail-closed), while narrowing, the dangerous direction, is allowed by design (b- D3).
 
@@ -1564,6 +1794,8 @@ Estimated 6 h; measured **2.0 active hours** across three planning rounds (two o
 
 ### Retired Backlog Items
 #### Task status silently drops phases from both numerator and denominator
+
+<!-- UID: 7vRCRM_4CJHDXy0x3GqM-A -->
 
 Task status is computed over an intersection, and both halves of the intersection can drop a
 phase without saying so.
@@ -1698,6 +1930,8 @@ precisely because a missing phase leaves the denominator too.
 
 #### workflow-manager status scores a deleted mandatory phase file as absent, not 0%
 
+<!-- UID: KXpyQEP3rbpEQZPXUIxOng -->
+
 `workflow-manager status <num> --workflow` computes progress over the phase files that
 exist, so a mandatory phase file that has been **deleted** drops out of the calculation
 instead of counting as 0%.
@@ -1741,6 +1975,8 @@ Estimated 2.3 h; measured **1.8 active hours** across seven changeset review rou
 
 ### Retired Backlog Items
 #### cwf-delete-task cannot delete a task that has no commits yet
+
+<!-- UID: F5ttD5fLbVqVY7jMYOGXNw -->
 
 Observed 2026-09-20 attempting `/cwf-delete-task 278` on a task created minutes
 earlier with no commits on its branch.
@@ -1796,6 +2032,8 @@ Estimated 4.5 h for the parent; measured **4.7 active hours**, 2.9 of them unatt
 
 ### Retired Backlog Items
 #### a finished task never leaves the task stack, and one stale entry makes task inference permanently inconclusive
+
+<!-- UID: X57640eeN_GC4wcBLbYUZw -->
 
 `.cwf/task-stack` has **readers but almost no writers**. Grepping every reference:
 
@@ -1952,6 +2190,8 @@ Estimated 9.5 h; measured **2.4 active hours**, which looks under-counted.
 ### Retired Backlog Items
 #### context-manager inheritance is documented as taking a path and accepts only a number
 
+<!-- UID: sKJ81BmlESNf8wUUfvvTPw -->
+
 ##### Problem
 Four documented call sites tell the caller to pass `context-manager inheritance`
 a **task path**; the helper accepts only a **task number** and rejects a path.
@@ -2006,6 +2246,8 @@ derivation exposed on the way.
 
 #### CWF::TemplateCopier::Core is dead production code with a live test suite
 
+<!-- UID: FRr2WwEZ_RZJpKNo7hU1iA -->
+
 `.cwf/lib/CWF/TemplateCopier/Core.pm` has no production caller. The only references in the
 tree are from `t/templatecopier.t`, which tests it directly. `template-copier-v2.1` — the
 script that actually creates tasks — does not `use` it (its imports are at `:32-43`); it
@@ -2052,6 +2294,8 @@ skip lives.
 <!-- Note: Deleted with t/templatecopier.t and template-copier-v2.0 (D14). -->
 
 #### TemplateCopier's slug extractor cannot parse a subtask number, so every subtask gets a malformed Branch field
+
+<!-- UID: 8DzGgBroT40RLUyUuvQxVw -->
 
 `CWF::TemplateCopier::Core::build_template_vars` derives the branch name for
 `{{branchName}}` by extracting the slug from the destination basename
@@ -2103,6 +2347,8 @@ permissive fallback.
 
 #### Extend flexible task identifiers to the version-router trampoline helpers
 
+<!-- UID: PWyjx7BwLIX0jFG5VewDAQ -->
+
 Task 235 added flexible identifier resolution (`CWF::TaskPath::resolve_any`/`resolve_arg`)
 and migrated the direct-resolver helpers (`workflow-manager.d/{gate,control}`,
 `context-manager.d/hierarchy`, `task-workflow.d/delete`, `best-practice-resolve`,
@@ -2124,6 +2370,8 @@ num and need no change. Add per-helper flexible-form + backward-compat tests. Pr
 optional-positional semantics of `status-aggregator` (no positional = aggregate all).
 
 #### Drop --destination from cwf-new-task SKILL example (helper auto-constructs)
+
+<!-- UID: 70TRoCo5lVbAtSESd9iPYg -->
 
 The `/cwf-new-task` and `/cwf-new-subtask` SKILL.md examples show `--destination="{task-dir}"` in the `task-workflow create` invocation block. This is misleading in two ways:
 
@@ -2150,6 +2398,8 @@ The `/cwf-new-task` and `/cwf-new-subtask` SKILL.md examples show `--destination
 <!-- Note: Both create skills omit --destination; the copier refuses a destination that disagrees with the one it builds. -->
 
 #### Audit cwf-new-task step 4 for the same unpinned-slug ambiguity as cwf-new-subtask
+
+<!-- UID: 5jazAPyqVABwuXT2kLtxBQ -->
 
 Task 230 added a branch-creation step to `cwf-new-subtask` and pinned its FR4(e) slug
 invariant inline: "reuse the slug from the directory Step 3 created — do not re-derive it",
@@ -2215,6 +2465,8 @@ The plan-family capture from Task 279 is now proven by test. By owner decision t
 
 ### Retired Backlog Items
 #### Plan-family review capture has no re-emit, so a summarising reviewer's report is lost with no recovery
+
+<!-- UID: OfvTMj7z1mdby01LsEkBHg -->
 
 The plan-review capture path loses a reviewer's report whenever that reviewer summarises
 instead of returning its report as its final message — and unlike the changeset family, it
@@ -2304,6 +2556,8 @@ re-emit block rather than a captured summary.
 
 #### Plan-review reviewer output is never persisted
 
+<!-- UID: bquWaag0p8BP97TyJ6Q08g -->
+
 Exec-phase changeset reviews are captured to `<scratch>/<reviewer>-review-output-<phase>.out`
 by two hooks (PostToolUse on the sync path, SubagentStop on the async path), classified by
 a deterministic helper, and referenced from the wf file by path — hash-verifiable, and in
@@ -2362,6 +2616,8 @@ session that simply skips the step.
 <!-- Note: Plan-family reports are persisted: a findings report is placed in the task tree at hand-back (Task 281), and every findings or error lens is preserved and staged at the REDUCE (Task 274). The preserved error copy now says in its header that it is not the reviewer report. -->
 
 #### Reviewer .out files are unprotected against post-stop overwrite (observed twice, once pre-emptive)
+
+<!-- UID: Ct40vwLjL8JXEoA9JnybEw -->
 
 A reviewer `.out` file is the artefact a security gate reads, and it is currently an
 ordinary mode-0600 file in the per-task scratch dir that anything running as the user may
@@ -2500,6 +2756,8 @@ pre-emptive plant were observed while acting on that finding. Evidence preserved
 
 #### reviewer reports sit in /tmp between capture and preserve; capture log has no timestamps
 
+<!-- UID: fUMRWu0zP0tGx4T0aXqh2w -->
+
 A reviewer's report lives in the per-task scratch dir under `/tmp/claude-<uid>/`
 from the moment the capture hook writes it until `review-report-preserve` copies
 it into the task directory, which the exec SKILLs run only after the whole round
@@ -2533,6 +2791,8 @@ fixed in that task.)
 <!-- Note: First item done: a findings report is preserved into the task tree at hand-back, cutting its /tmp window to the capture itself. An error lens is still preserved at the REDUCE (it must stay upgradeable), and one reaped before then records capture-absent: accepted by the owner. The capture-log item is split out as "Capture log has no timestamps and no rotation". -->
 
 #### Stop-hook backstop for reviewer-report preservation (deferred from Task 277)
+
+<!-- UID: -F9uM8R2Zkc_9p9_gwtMtA -->
 
 Task 277 makes reviewer-report preservation automatic by folding the Record step's
 `review-report-preserve` invocation into the REDUCE step's classify invocation, so a round
@@ -2662,6 +2922,8 @@ does not happen, the fold was sufficient and this entry stays closed.
 
 ### Retired Backlog Items
 #### the review capture hook stores a reviewer's post-hand-back acknowledgement instead of its report
+
+<!-- UID: DE2QrhIqDDIMc4tGgcNk_w -->
 
 All five plan reviewers of Task 275.1's requirements round delivered complete reports with
 well-formed ```` ```cwf-review ```` blocks to the parent session through the harness's
@@ -2797,6 +3059,8 @@ scope. Read this entry as being about capture and preservation only.
 ### Retired Backlog Items
 #### Version-reporting defects: stale 2.0 constants and tasks 27-29 header drift
 
+<!-- UID: ptuHCc8U6sQTmR7_jZrPtw -->
+
 Two related version-reporting defects, found during Task 238's helper-output audit and
 deliberately left unfixed there (both sit outside that task's recommendation set).
 
@@ -2849,6 +3113,8 @@ knowingly-inconsistent is the point of this entry.
 
 ### Retired Backlog Items
 #### Namespace reviewer captures per run instead of sweeping them
+
+<!-- UID: kJ4neNX6Tv5w3nI7VNUX6w -->
 
 Two helpers own a "run boundary" that deletes files: `plan-mechanical-check` (`:165-179`)
 and `security-review-changeset` (`:404-413`). Each `unlink`s the previous run's
@@ -2985,6 +3251,8 @@ own entry if pursued, not folded in here.
 
 #### security-review-changeset destroys the current phase reviewer .out files when re-run
 
+<!-- UID: NOfTNxyxtz5ty8YpQ53Rxg -->
+
 Observed directly in Task 253 g-testing-exec. Sequence: run the two testing-exec reviewers; security-review-classify reports both as findings; read the security report; edit cwf-project.json to add a review exclusion; re-run `security-review-changeset --wf-step=testing-exec` to confirm the exclusion took effect. Both `*-review-output-testing-exec.out` files were then GONE. The security findings had been read and were already acted on; the best-practice report was destroyed UNREAD, and its findings are unrecoverable except by re-running the reviewer.
 
 The mechanism is presumably the run marker being rewritten, resetting the phase scratch. Whatever the cause, the shape is: re-running the CHANGESET helper is a natural and encouraged thing to do mid-phase (to verify an exclusion, to re-scope after a cap breach), and it silently destroys evidence that the classify step has already blessed. Nothing warns, and the loss is invisible unless you happen to re-read a report you already classified.
@@ -3005,6 +3273,8 @@ is the loss.
 <!-- Note: Fixed for both families by the same change: begin_review_run no longer deletes anything, so neither security-review-changeset nor plan-mechanical-check can destroy a report on re-run. -->
 
 #### Author Response edits are left unstaged by the phase checkpoint
+
+<!-- UID: amQVMpQIqJuYfKYXExAwDw -->
 
 Observed in Task 277 phase b (2026-09-19). `review-report-preserve` copies each report
 into `<task_dir>/<family>-reviews/<phase>/<run-key>/<lens>.md` and `git add`s it, verifying
@@ -3090,6 +3360,8 @@ to defer this entry — the defect predates that change and survives it.
 ### Retired Backlog Items
 #### A cap deferral at one exec phase forces deferral at every later phase, so large tasks ship unreviewed code
 
+<!-- UID: iU1ADpJxXiH8KKJl1_QLaQ -->
+
 A changeset that breaches the review cap at one exec phase breaches it at every later
 phase too, so the cap's own stated remedy is unreachable and the production code of a
 large task can complete the workflow having been read by no reviewer.
@@ -3156,6 +3428,8 @@ occurrence demonstrably caused by the first.
 <!-- Note: Closed by the halt-plus-routes contract and the discharge/waiver anchor advance. The documented-remedy-is-unreachable point is answered by the halt firing at the phase with routes, not by retroactive decomposition. -->
 
 #### Once a task breaches the review cap it breaches in every later phase, and the code is never reviewed
+
+<!-- UID: uHaXsvGtidYlwN9DsKI_Qw -->
 
 Once a task's changeset breaches the production cap, **it breaches in every subsequent
 phase, and the code it defers is never reviewed by any phase of that task.**
@@ -3304,6 +3578,8 @@ after both exec phases deferred).
 ### Retired Backlog Items
 #### the CHANGELOG parser does not recognise subtask entries
 
+<!-- UID: 2pT9x758QQ2ocJxxRH8JUw -->
+
 `CWF::Backlog::_parse_tree` (`.cwf/lib/CWF/Backlog.pm:220-222`) matches a CHANGELOG entry
 with `qr/^## Task[ \t]+(\d+):/`. The pattern has no dot, so `## Task 275.2:` and
 `## Task 275.1:` are not entries. A probe of `parse_changelog_tree` on the current
@@ -3397,9 +3673,13 @@ number as a string.
 ### Retired Backlog Items
 #### Preserving reviewer reports is per-task scratch code, so a re-run loses the round-over-round record
 
+<!-- UID: jeIOlnwVzO5wN7CKtYXABw -->
+
 Identified in Task 273. Every item the entry named is delivered: the header is emitted by code rather than trusted to each task's remembering, bytes are verbatim, the phase comes from the same `--phase` the classify was given, the round dimension exists as the run key, and there is refusal rather than silence when there is nothing to preserve.
 
 #### Move the preserved-report write into plan-mechanical-check, and exclude review reports from doc review
+
+<!-- UID: 2V6nvVrvtiqwhib1YHgO_A -->
 
 Identified in Task 251. **Narrowed, not retired** — the write is now a hash-registered helper with `O_NOFOLLOW` and verified staging, and the doc-review exclusion shipped derived from `base-path`. The residual is that the two `Stop`-hook pathspecs and `cwf-checkpoint-commit`'s glob still do not match a lens filename under the reviews tree; it is re-recorded at **Low**, because the failure it guarded is now caught by the helper's own stage verification.
 
@@ -3429,6 +3709,8 @@ Identified in Task 251. **Narrowed, not retired** — the write is now a hash-re
 
 ### Retired Backlog Items
 #### Changeset-review run marker has no run identity or lifetime bound
+
+<!-- UID: pxxsvXZWbNa8YV5SUTlH0A -->
 
 The changeset-review run marker (`<scratch-parent>/changeset-review-run`, Task 239) records
 `task=` and `phase=` but carries **no run identity and no lifetime bound**. It persists in the
@@ -3492,6 +3774,8 @@ Identified in Task 239 f-implementation-exec changeset review (robustness + secu
 ### Retired Backlog Items
 #### Hoist the no-shell `capture_git` primitive — six copies of a security boundary
 
+<!-- UID: GEu-a-4v5ysm-4urQzTkzQ -->
+
 There are now **six** copies of the same git-invocation primitive:
 `.cwf/scripts/command-helpers/alignment-resolve:622`,
 `.cwf/scripts/command-helpers/cwf-detect-merges:41`,
@@ -3530,6 +3814,8 @@ precisely this reason, which is a worked example of the shape: a defence that do
 depend on remembering a list at each call site.
 
 #### Nothing detects the seventh interpolated backtick: no validator row for the class Task 271 fixed by hand
+
+<!-- UID: zERcJU3OhXnkNQnsm866jg -->
 
 Task 271 converted five interpolated-backtick `git log` sites in `status-aggregator-v2.0`/`-v2.1` and one in `CWF::Validate::Consistency` to list-form pipe opens, after the testing-exec security reviewer showed the aggregator sink was live: a task directory named `1-feature-a$(touch${IFS}PWNED)b` executed, and Task 271's own enumeration fix is what made it reachable. It also added a `glob_enumeration` row to `CWF::Validate::PerlConventions` so no new `glob()` enumeration can be introduced.
 
@@ -3570,6 +3856,8 @@ Scope notes for whoever takes this: double quotes inside the backtick are not a 
 ### Retired Backlog Items
 #### Sweep for glob() directory enumeration (csh word-splitting class)
 
+<!-- UID: ddqayQCVnWdu9pEHRCopPQ -->
+
 Perl's `glob()` applies csh-style word-splitting to its pattern. Any path containing a
 space is split into fragments, each expanded separately, and the caller receives a list
 that looks plausible and is wrong.
@@ -3599,6 +3887,8 @@ this is the same failure mode reached through a different call.
 
 #### CWF fails to resolve tasks under a repo path containing whitespace
 
+<!-- UID: tZWE-axP0mM9zLHfjmREmg -->
+
 CWF does not function in a repository whose path contains whitespace, and it fails at task resolution — early enough that every downstream helper is unreachable rather than merely degraded.
 
 **Measured**, three runs under an identical synthetic fixture differing only in the path (script preserved at `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-254/ws.pl`):
@@ -3620,6 +3910,8 @@ The second row is the serious one: nothing about the *task* contains whitespace.
 Identified during Task 254's testing-exec phase, while attempting to write the end-to-end test the best-practice reviewer asked for. The test could not be written, and this is why.
 
 #### Task timestamps and current-branch are read through backticks that interpolate a filesystem path
+
+<!-- UID: 8DalA6bA4aup96pNHAMLvA -->
 
 Task 271 TC-10 asserted that no path-derived string reaches a shell from any converted file. It does not hold, in four pre-existing sites the task did not touch: status-aggregator-v2.0:122,127 and status-aggregator-v2.1:200,205 run `git log ... -- "$task_dir"/*.md` in backticks, and CWF::Validate::Consistency:210 runs `git -C "$git_root" rev-parse --abbrev-ref HEAD`. The double quotes survive a space — which is why these did not show up as part of the whitespace bug — but not `$`, a backtick, or a backslash. Under a checkout at /home/u/my $repo/ the aggregator gets the wrong path and silently reports no timestamps; a checkout path containing a backtick executes. The `*.md` in the aggregators also sits outside the closing quote, so it is shell-expanded. All five want list-form: run_quiet cannot supply the captured output, so an open my $ph, "-|", LIST is the shape (the same one migrate-v2.1-file-order now uses). Note CWF::TaskPath::branch_exists:922 is the same class and already has its own entry.
 
@@ -3712,6 +4004,8 @@ procedure requires (Medium).
 
 ### Retired Backlog Items
 #### agent-scope denies reviewers two commands they are instructed to run, and git history with no substitute
+
+<!-- UID: IodpV23mjzZqbpV5IWYjhQ -->
 
 Task 256 armed `agent-scope` and then watched it against a live bounded reviewer
 for the first time. **The gap is now quantified**, which supersedes the "quantify
@@ -4048,6 +4342,8 @@ omission.
 ### Retired Backlog Items
 #### Plan reviewers are given a file path and no changeset; hand them the plan diffs as an input
 
+<!-- UID: DL1FaX-WaOYmPbqKMu3DBw -->
+
 A plan reviewer is handed `plan_file_path`, `plan_type`, and `prior_lens_review`
 — the previous phase's report **for its own lens**
 (`.cwf/docs/skills/plan-review.md:273-294`). It is handed no plan *content* beyond
@@ -4230,17 +4526,23 @@ retrospective.
 ### Retired Backlog Items
 #### fix-security TC-8 asserts a 0444 floor that contradicts the recorded-perms ceiling model
 
+<!-- UID: 3PYIjNpbrNcUMy3YleeVwA -->
+
 `t/cwf-manage-fix-security.t` TC-8 ("drift pin") asserts each `.claude/agents/*.md` satisfies a *floor* of 0444 (perms >= recorded). But Task 170 made recorded perms a *ceiling* (`cwf-manage validate` passes when actual ⊆ recorded), and git only tracks the executable bit, so on any clean checkout these files sit at 0400/umask — `validate` is content (0400 ⊆ 0444) yet TC-8 fails. Result: the full suite is not green on a fresh tree. Reconcile by asserting the ceiling (actual ⊆ recorded) rather than a floor, or by changing the expectation/recorded value. Entangled with the existing perm cluster: "Make cwf-plan-reviewer-misalignment.md enforced-permission survive git checkout" and "Enforce recorded permissions as upper bound" (Task 170). Pre-existing; not introduced by Task 188 (verified by stashing and re-running on baseline 13840c5).
 
 <!-- Note: Superseded: TC-8 now asserts the ceiling via a local assert_ceiling, with a standing bite assertion. Task 268 D2. -->
 
 #### Permission model contradiction: TC-8 asserts a floor, validate enforces a ceiling
 
+<!-- UID: Wz80MHaGW1TwgPINE7iLPQ -->
+
 `t/cwf-manage-fix-security.t` TC-8 asserts recorded permissions are a **floor**;
 `cwf-manage validate` and `fix-security` treat them as a **ceiling**. Both cannot be right,
 and today the test fails.
 
 #### cwf-manage-fix-security.t TC-8 asserts a permissions floor against ceiling semantics
+
+<!-- UID: lag9BYHUO0_DQfs72w3sOg -->
 
 `t/cwf-manage-fix-security.t` TC-8 ("fixture provisions non-`.cwf/` manifest paths (drift
 pin)") fails, and has been failing independently of the task that found it. It asserts:
@@ -4279,6 +4581,8 @@ file under `.claude/agents/`.
 
 #### Recorded permissions: validate says ceiling, cwf-manage-fix-security TC-8 says floor
 
+<!-- UID: v37Q-MD69c_cViiPkEvsNw -->
+
 `t/cwf-manage-fix-security.t` TC-8 asserts recorded permissions as a **floor** — its
 assertion text is literally "perms satisfy recorded floor 0444" — while `cwf-manage
 validate` treats them as a **ceiling** (Task 170: a file is flagged only when it is *more*
@@ -4313,6 +4617,8 @@ widens permissions — which is the shape most likely to be applied without argu
 
 #### Permission floor-vs-ceiling: five duplicate entries, and TC-8 is green for environmental reasons
 
+<!-- UID: fr3upVMGBHDMfk_je5ta0A -->
+
 Six active BACKLOG entries describe the same defect from slightly different angles:
 
 - "fix-security TC-8 asserts a 0444 floor that contradicts the recorded-perms ceiling model"
@@ -4328,6 +4634,8 @@ and may be worth keeping separate. The other five are one item written five time
 fifth's title says so.
 
 #### validate cannot see under-permissive drift (ceiling model has no floor)
+
+<!-- UID: t9DqxR8ARtKp6ZTolXKxCg -->
 
 `cwf-manage validate` treats recorded `permissions` as a **ceiling**: it flags a file only
 when it is *more* permissive than recorded, and `fix-security` repairs by clamping down
@@ -4393,17 +4701,23 @@ next edit of any `0444`-recorded file. A test over the clamp's behaviour on a `0
 
 #### Make `.claude/agents/cwf-plan-reviewer-misalignment.md` enforced-permission survive git checkout
 
+<!-- UID: zFElawe1mIPclv6naATpBQ -->
+
 `.cwf/security/script-hashes.json` requires permissions `0444` on `.claude/agents/cwf-plan-reviewer-misalignment.md`, but `cwf-manage validate` reports `Actual: 0600` and the violation persists after every fresh clone or branch switch. Root cause: git tracks only the executable bit, so `chmod 0444` doesn't survive `git checkout`. This is structural — separate from any source-edit drift the file might have. Resolution options: (a) change the expected permission in `script-hashes.json` to `0644` or `0664` (match what git can actually preserve), (b) move permission-enforcement out of `cwf-manage validate` for non-executable text files, (c) install a post-checkout hook that re-applies the recorded permission. (a) is the lowest-cost option but should be considered against whether the read-only invariant is actually load-bearing for this agent file. Task 149's a-plan explicitly excluded this from its scope; the convention doc on hash updates is intentionally orthogonal to the permission-bit question.
 
 <!-- Note: Resolved at source by Task 268 D1: the recorded mode is now 0400, which a checkout-then-clamp reaches exactly under any umask. -->
 
 #### Install-time chmod 0444 on data/agents files (avoid post-install fix-security)
 
+<!-- UID: ssqtal_L0mFqxmfYC2dsiA -->
+
 Fresh `install.bash` runs leave the `data` and `agents` sections at 0600 (whatever umask creates), and `cwf-manage validate` fires 10 permission violations until `cwf-manage fix-security` runs. The validator's check (`(actual & expected) == expected` for 0444) is correct; the install path doesn't enforce. Fix: have `install.bash`'s `copy_tree` / `post_install` set 0444 on every file whose ledger entry declares that permission. Or have install.bash invoke `cwf-manage fix-security` at the end of post_install. This is a pre-existing issue (not introduced by Task 143); Task 143's agent files just inherit the same path.
 
 <!-- Note: Its specific ask is obsolete: no 0444 entries remain after Task 268 D1. Its general half (should install.bash clamp at fresh-install time) is the still-open entry "Decide whether fresh install.bash should clamp perms to the recorded ceiling". -->
 
 #### Close the permission-model contradiction once and for all: ceiling semantics consistent across validate, fix-security, the suite and git checkout
+
+<!-- UID: otZpqf_mpsCQ0OJd_m3I2w -->
 
 Close the permission-model contradiction permanently: make the ceiling model
 self-consistent across validate, fix-security, the test suite and git checkout,
@@ -4842,6 +5156,8 @@ with both residuals folded in.
 ### Retired Backlog Items
 #### A phase can close with every reviewer capture-absent
 
+<!-- UID: dZZReLrnhHp4kIrzRpmAHg -->
+
 `capture-absent` is a State with no gate. Nothing in `.cwf/docs/skills/security-review.md`
 § Classification, nor either exec SKILL, stops a phase closing when **every** launched
 reviewer was uncaptured. Task 239 phases f closed Finished with 5-of-5 `capture-absent` in
@@ -4937,6 +5253,8 @@ both halves are individually expressible today.
 
 ### Retired Backlog Items
 #### `CWF::MarkdownParser` mis-parses nested fences — status extraction reads a decoy
+
+<!-- UID: EmqOK_BpPgoS1ANatoJVhg -->
 
 `.cwf/lib/CWF/MarkdownParser.pm` tracks fenced code blocks by **toggling on any line
 matching `/^```/`** (lines 33, 64). It tracks neither the fence character nor the fence
@@ -5190,6 +5508,8 @@ Both by *using* it to record a finding, not by reading it. `context-manager inhe
 ### Retired Backlog Items
 #### Aggregate the phase-set/task-directory cluster into one owned contract and step iterator
 
+<!-- UID: v7MY-gK0jda5i9REqwX2Qw -->
+
 Twelve open entries are all facets of one unowned question, asked in two halves:
 
 1. **What phase set does a task type have?** — derived from `.cwf/templates/{type}/`
@@ -5379,6 +5699,8 @@ C1–C5 and all twelve dispositions are asserted **by inspection**. The first dr
 ### Retired Backlog Items
 #### An empty expected_files set reads as 'terminal' and disarms the subtask gate
 
+<!-- UID: 3zGLvaSbZitWtUNqbZF9iw -->
+
 Closed by this task, via the entry's own option 1 — a distinct unusable-set signal that consumers treat as blocking — extended on the owner's instruction to **all** consumers rather than the gate alone. All three named triggers (template directory missing, unreadable, holding no phase entry) are exercised and each blocks the parent with a message naming the cause. The entry's general property is the one tested: an undeterminable phase set must not read as terminal.
 
 Two related conditions are **not** closed and remain open: `state_done` still answers a confident `0` for an undeterminable set (requirements pinned it for this task), and a malformed subtask type is invisible to the gate one layer above it.
@@ -5414,6 +5736,8 @@ One case gets stricter: a template directory with two entries claiming the same 
 
 ### Retired Backlog Items
 #### Task creation silently skips a non-symlink template entry
+
+<!-- UID: g6SqSdCacYWoyihkrVYPVg -->
 
 **Status after Task 262: step 1 is done, step 2 and the duplicate-letter check are not.**
 Task 262 made `discover_templates` refuse a non-symlink entry — it now delegates to
@@ -5568,6 +5892,8 @@ Once the validator began printing untrusted filesystem input into agent-read out
 ### Retired Backlog Items
 #### Derive %WORKFLOW_FILES from the template symlinks, deleting the second encoding
 
+<!-- UID: DXQKuxokdAbTzLXUxZYzfQ -->
+
 The per-type workflow file set is encoded twice, independently, with nothing detecting
 divergence between them:
 
@@ -5647,6 +5973,8 @@ Its first live run — against this task's own requirements file — found a par
 
 ### Retired Backlog Items
 #### Fix dangling challenge-requirements cross-reference for no-requirements-phase task types
+
+<!-- UID: srll9NnsG9KBadRNdKSRNg -->
 
 Task 226 fenced "best part is no part" to the means in planning.md, pointing to "the requirements and implementation phases" for the fuller challenge-every-requirement discipline. That discipline text lives only in requirements.md, which bugfix/hotfix/chore tasks lack (no b phase). The maxim itself is still stated inline in planning.md for all types, so this is a dangling cross-reference, not a broken path.
 
@@ -5787,6 +6115,8 @@ The owner armed the real host at `activation: observe` by hand and restarted the
 ### Retired Backlog Items
 #### Arm `agent-scope`: install or /cwf-init seeds the permitted set
 
+<!-- UID: oW-r2d-ue1t-VFOiKUqjtw -->
+
 **This is the unshipped half of Task 253**, re-filed rather than retired as done.
 
 `a-task-plan.md` records the owner's ruling verbatim: *"`ACTIVATION_DEFAULT` becomes `'on'`,
@@ -5877,6 +6207,8 @@ Four of five changeset reviewers independently found that both new scans were fe
 ### Retired Backlog Items
 #### Review-lens denominator is phase-blind, so review_complete is always false for testing-exec
 
+<!-- UID: JsEG69JwLdxHvmirmV_VXw -->
+
 `CWF::TaskState::review_complete` measures every phase against a fixed five-lens denominator (`TaskState.pm:442`): Security, Best-Practice, Improvements, Robustness, Misalignment. But `cwf-testing-exec` runs a **two-reviewer** MAP by design — its skill says so explicitly: "(This MAP runs only after **implementation-exec**; `cwf-testing-exec` keeps the narrower two-reviewer MAP.)"
 
 So a `g-` file records `## Security Review` and `## Best-Practice Review` and can never record the other three. `review_complete(g-…)` is **structurally false for every task, always**. The review anchor never advances past `g-`; `j-` inherits `g-`'s value and the retrospective's window re-ships the entire testing phase.
@@ -5962,6 +6294,8 @@ Five of six were found by running or reading. The suite caught the one it was wr
 
 ### Retired Backlog Items
 #### Review Anchor is never written: the tracked-file guard makes Task 252 a no-op
+
+<!-- UID: ThMBVzJAkXuCiD_bfBzn6Q -->
 
 Task 252 shipped `**Review Anchor**` so each phase's reviewers see only that phase's
 work. On Task 253 — the first task run entirely after 252 merged — **not one anchor was
@@ -6086,6 +6420,8 @@ Task 252's own rollout predicted this failure mode — *"Nothing will go wrong. 
 ### Retired Backlog Items
 #### Arm `agent-scope` with the reviewer allowlist it ships waiting for
 
+<!-- UID: yoH4eLkmowzYCdHK7v_qsw -->
+
 During the design review of Task 252, a plan reviewer verified a git-pathspec claim by
 building a scratch repository — and built it in the **repo root**. It ran `git init`,
 `git add` and `git commit -m init` in the working tree it was reviewing, producing commit
@@ -6192,6 +6528,8 @@ The `f-` checkpoint carried `f2b150e` forward rather than advancing, because `f-
 ### Retired Backlog Items
 #### Exclude unstarted later-lettered wf files from the exec changeset
 
+<!-- UID: 0wzuvc5OOzSnbXrqUQl7rg -->
+
 `security-review-changeset` already excludes *later*-lettered wf files from an exec
 changeset in one direction only. `wf_candidates` computes the current step's index into
 `expected_files()` and returns the strictly **earlier** slice:
@@ -6226,6 +6564,8 @@ already owns the question of what a reviewer should not have to read.
 
 #### Exec changesets supply template stubs and already-reviewed plan files
 
+<!-- UID: 9nzvg7JCh6OraKpI9OfvBw -->
+
 About 60% of a task's exec changeset can be content carrying no review surface: pristine
 template stubs and files a plan reviewer already read.
 
@@ -6244,6 +6584,8 @@ omissions); `a-` is supplied in full only because it happened to be created and 
 single checkpoint commit.
 
 #### Pin the single-commit template copy that changeset reduction depends on
+
+<!-- UID: y2zQW2lmWS9yPfkzaN-R7w -->
 
 Task 244's `|L(f)| == 2` rule reads as "created by the template copy, authored once". That
 holds only because `/cwf-new-task` copies all ten a–j templates in a **single** commit,
@@ -6651,6 +6993,8 @@ The retired backlog item enumerated **four** sites and instructed "fix all four 
 ### Retired Backlog Items
 #### Drop the stale vendor-stated-and-unverified cache-TTL label in session-hygiene.md
 
+<!-- UID: tLkf_ro9wt29sn-FYfvsuA -->
+
 `.cwf/docs/conventions/session-hygiene.md:62` states "Stated lifetimes are an hour on
 subscription plans and five minutes on API-key auth", carrying a
 `vendor-stated-and-unverified` label from Task 238.
@@ -6781,6 +7125,8 @@ excludes them deliberately for that reason — so it is filed as a decision, not
 ### Retired Backlog Items
 #### Hoist shared cwf-review verdict block into agent-shared-rules and de-dup the five changeset reviewers
 
+<!-- UID: iB08ii6hVQQPjn3IKlk0kA -->
+
 The `cwf-review` verdict block is now inlined byte-identically across five
 changeset reviewer agents (security, best-practice, improvements, robustness,
 misalignment). Agent `.md` files have no include mechanism, so the shared body
@@ -6818,6 +7164,8 @@ to repeat:
 <!-- Note: Verdict block hoisted by Task 243; withheld-Bash residual discharged by Task 249 (five agent-body copies deleted, one clause added to cwf-agent-shared-rules.md tier 2). Two corrections to the item's own framing: the population is the five BASH-LESS reviewers (four changeset lenses plus cwf-plan-reviewer-best-practice), not 'the five changeset reviewers' -- cwf-security-reviewer-changeset grants Bash and never carried the paragraph. And the copies were NOT byte-identical: line 2 varied three ways ('the codebase' / 'the listed docs' / 'the plan and the listed docs'), so match basis is reworded, not identical. Gated by t/reviewer-report-contract.t TC-C1a and TC-C2 (all ten definitions). -->
 
 #### Audit reviewer instruction growth for re-statement
+
+<!-- UID: kxP2kwcdkh12wbpZP_9mgQ -->
 
 Lever 3 of the retired "Reviewer token cost has crept up" item. Task 244 took levers 1
 and 2 and discharged lever 4 into its maintenance phase; this is the one lever with
@@ -7265,6 +7613,8 @@ class, and raising ten files to `0444` would be changing permissions to make a c
 ### Retired Backlog Items
 #### Measure the report-capture context saving on a run with clean reviewers
 
+<!-- UID: sbXd0MO-h0aj5HPOdoZZ_Q -->
+
 Task 243 built the capture path whose entire purpose is keeping reviewer reports out of
 parent context. Its own measurement came back **net ≈ zero, and confounded** — recorded as
 such in `g-testing-exec.md` rather than rounded up.
@@ -7278,6 +7628,8 @@ So the headline benefit of the feature is **unproven at n=1 worst case**, agains
 239's E3 baseline of 40–60k characters per MAP.
 
 #### Verify the plan-family report capture live in a fresh session
+
+<!-- UID: LL_6YxyoJV5g9ibpQAyMaw -->
 
 Task 243 extended the report-capture path to **both** reviewer families — the five
 changeset reviewers and the five plan reviewers — but only the changeset family has ever
@@ -7415,11 +7767,14 @@ finding.
 
 ## Task 243: reviewer writes its own report
 
-### Status: In Progress
-### Impact: Task in progress.
+### Status: Complete (2026-08-17)
+### Duration: feature phases a–j on 2026-08-17, 17 checkpoint commits in one working day against a 2–3 **day** estimate. **The variance is not a productivity signal and must not be fed back into estimation history**: the estimate priced three named deliverables — a `review-report-write` helper, its `.claude/settings.json` grant, and a two-line reviewer return contract — plus the `cwf-claude-settings-merge` sandbox friction the plan flagged as a constraint. None was built. The estimate was beaten by not building the thing that was estimated.
+### Impact: Kept reviewer reports out of parent context by **inverting the mechanism the request named**. The backlog entry asked for a helper the reviewer would call; the `SubagentStop` hook already holds the full report at stop time, so the reviewer never needed a write path at all. Delivered as **capture-then-block re-emit** (Alternative A): message 1 is the full report, which the hook captures to disk and blocks; message 2 is a short acknowledgement, which becomes the parent's tool result. **The dropped grant is the better security outcome, not a shortcut** — the plan's own risk register said "reviewer tool grants must widen before they narrow", and they never widened; the five Bash-less reviewer definitions stayed Bash-less and no reviewer gained any tool. 41 files, +4636/−810. **`posttooluse-changeset-review-capture` is deleted** — file, test, manifest entry and registration — because this build backgrounds **every** `Agent` call, so PostToolUse always fires on the `async_launched` stub and never sees a report; that answers the Task 234 spike permanently rather than intermittently, and confirms Task 237's incidental observation was the correct reading. Three tasks (234, 237, 239) fought this at the redaction layer; not putting the report on the transport is what worked. **One constraint absorbed four planned mechanisms**: *monotonic capture* — write only if the target is absent, or if on-disk classifies `error` and incoming does not — replaced the designed collision-avoidance, re-emit guard, tampering signal, and half of loop safety. **Loop safety is now two guarantees that must move together** (`stop_hook_active` **and** monotonic capture: the block only fires behind a write that happened); either alone looks sufficient and is not, and reverting to last-stop-wins while keeping block-on-capture-success makes the re-emit chain unbounded. Recorded in the hook header and in `i-maintenance.md`'s invariants list, which is the phase's real artefact — four of its five couplings exist nowhere as an enforced constraint, only as comments and tests. `read_existing` is deliberately **three-state** (present / definitely-absent via ENOENT / could-not-tell); only ENOENT licenses a write, and collapsing `ELOOP` under `O_NOFOLLOW` into "absent" would be exactly the overwrite the design prevents. Extended to both reviewer families via per-family run markers (`changeset-review-run`, `plan-review-run`) with distinct phase enums, and `security-review-classify --dir` was **promoted from documented fallback to the mandatory reduce on every run** — the opposite of the retirement its backlog entry had gated, because under this design the parent normally receives an acknowledgement, so a check that ran only "when the full report arrives" would silently retire the `capture-absent` detector. **The headline benefit is unproven and recorded as such**: measured **net ≈ zero and confounded**, because all five reviewers returned `findings` so all five reports were read anyway — n=1 worst case against Task 239's E3 baseline of 40–60k characters. **The most valuable finding was that a two-task security incident had no attacker.** The "unattributed forgery, observed twice, once pre-emptive" carried as High priority since Task 241 was **this repo's own test suite**: `run_hook` took an optional `$cwd` and, omitted, inherited the harness cwd inside the repo, so `find_git_root()` resolved the **real** scratch dir and `prove` wrote fixtures over real reports. Settled by one hash comparison — 91 bytes, sha256 `a1b2371f…dce934`, byte-identical to TC-H7's literal — after the owner challenged the threat model ("are we trying to run faster than the bear?"), which was correct: the residual attacker needs same-uid code execution, at which point they hold the source tree, `.git` hooks, `~/.ssh` and every token, so forging a developer-only verdict is a poor use of that access. **It was still live in a worse form** — TC-H1, TC-H3 and TC-H6 also ran without a cwd, and TC-H1's fixture is a *valid* `no findings` verdict, which under monotonic capture causes the genuine report to be **refused**; measured 55→58 log lines before the fix, 55→55 after, with all seven real reports verified intact and 110 `capture refused` lines showing monotonic capture had been absorbing the contamination all along. Fixed structurally (`isolated_repo()` default) so no test can reach the real scratch dir by forgetting an argument. **A design decision was withdrawn, not deferred**: D8's bounded read-back is un-implementable as specified — `c-design-plan.md:206` wants verdict-first, `cwf-agent-shared-rules.md:95` requires verdict-last, load-bearing for Task 162's classifier and last-block-wins — and that contradiction was readable at design time. **Two h-rollout checkboxes were left unticked with reasons attached** rather than smoothed: the security scan (reviewers returned `findings`, and the *code* was never agent-reviewed) and performance validation. **Both exec phases breached the review cap** (1331 then 1521 production lines vs 1000), so under the Task 223 contract docs were reviewed and code was **deferred**; a manual self-review closed the coverage gap but cannot close the independence gap, and this is the second consecutive task where the largest changesets get the least independent review — the cap is inverted with respect to risk. **A parallel-launch convention was violated and left uncorrected** (security launched alone, then the other four together). Owner-driven corrections shaped the shipped read rule: the exec skills now say **"dig into a report's detail only when there is a contradiction"** — two reviewers disagreeing, a finding contradicting the code or record, or a finding about to be rejected — with markdown-reader named as the navigation tool, because a report can legitimately contain a fenced `cwf-review` block that line-based tools mis-parse. Tests: nine cases added (TC-M1–M5 monotonic capture, TC-P1–P3 plan family, TC-H2b) plus a new `t/reviewer-report-contract.t` (TC-C1–C4); full suite **85 files, 1326 tests, PASS**; `cwf-manage validate` OK, no permission drift. Four backlog items filed, **one retired**, and all four entries the plan named as needing reconciliation were dispositioned — two amended in-task, the redaction spike marked RESOLVED–do-not-run, and the tool-grants entry left standing with a reason (its upward pressure is **dissolved**, since no grant was made). The plan family has never run live — its matcher is session-cached in `.claude/settings.json` — and is filed for a fresh session. Merge to main is human-only and outstanding.
 
 ### Retired Backlog Items
 #### Reviewer writes its own report — review-report-write helper and two-line return contract
+
+<!-- UID: HX5AMi4-Ng4B6gM8VkuZRA -->
 
 Depends on Task 241 (multi-check PreToolUse hook plugin architecture) and must not
 start before Task 241's dump check confirms `agent_id` / `agent_type` actually arrive
@@ -7503,17 +7858,6 @@ that the parent reads it deliberately and selectively instead of unconditionally
 **Identified in** session analysis 2026-08-16 following the Task 240 merge, prompted by
 `/usage` attribution (`/cwf-implementation-exec` 22%, `/cwf-testing-exec` 11% of spend).
 
-<!-- Note: Goal delivered by a different mechanism: no review-report-write helper, no settings grant, no two-line return contract. The SubagentStop hook already held the full report at stop time, so capture-then-block re-emit (Alternative A) achieves the same end with no new tool grant to any reviewer. -->
-
-## Task 243: reviewer writes its own report
-
-### Status: Complete (2026-08-17)
-### Duration: feature phases a–j on 2026-08-17, 17 checkpoint commits in one working day against a 2–3 **day** estimate. **The variance is not a productivity signal and must not be fed back into estimation history**: the estimate priced three named deliverables — a `review-report-write` helper, its `.claude/settings.json` grant, and a two-line reviewer return contract — plus the `cwf-claude-settings-merge` sandbox friction the plan flagged as a constraint. None was built. The estimate was beaten by not building the thing that was estimated.
-### Impact: Kept reviewer reports out of parent context by **inverting the mechanism the request named**. The backlog entry asked for a helper the reviewer would call; the `SubagentStop` hook already holds the full report at stop time, so the reviewer never needed a write path at all. Delivered as **capture-then-block re-emit** (Alternative A): message 1 is the full report, which the hook captures to disk and blocks; message 2 is a short acknowledgement, which becomes the parent's tool result. **The dropped grant is the better security outcome, not a shortcut** — the plan's own risk register said "reviewer tool grants must widen before they narrow", and they never widened; the five Bash-less reviewer definitions stayed Bash-less and no reviewer gained any tool. 41 files, +4636/−810. **`posttooluse-changeset-review-capture` is deleted** — file, test, manifest entry and registration — because this build backgrounds **every** `Agent` call, so PostToolUse always fires on the `async_launched` stub and never sees a report; that answers the Task 234 spike permanently rather than intermittently, and confirms Task 237's incidental observation was the correct reading. Three tasks (234, 237, 239) fought this at the redaction layer; not putting the report on the transport is what worked. **One constraint absorbed four planned mechanisms**: *monotonic capture* — write only if the target is absent, or if on-disk classifies `error` and incoming does not — replaced the designed collision-avoidance, re-emit guard, tampering signal, and half of loop safety. **Loop safety is now two guarantees that must move together** (`stop_hook_active` **and** monotonic capture: the block only fires behind a write that happened); either alone looks sufficient and is not, and reverting to last-stop-wins while keeping block-on-capture-success makes the re-emit chain unbounded. Recorded in the hook header and in `i-maintenance.md`'s invariants list, which is the phase's real artefact — four of its five couplings exist nowhere as an enforced constraint, only as comments and tests. `read_existing` is deliberately **three-state** (present / definitely-absent via ENOENT / could-not-tell); only ENOENT licenses a write, and collapsing `ELOOP` under `O_NOFOLLOW` into "absent" would be exactly the overwrite the design prevents. Extended to both reviewer families via per-family run markers (`changeset-review-run`, `plan-review-run`) with distinct phase enums, and `security-review-classify --dir` was **promoted from documented fallback to the mandatory reduce on every run** — the opposite of the retirement its backlog entry had gated, because under this design the parent normally receives an acknowledgement, so a check that ran only "when the full report arrives" would silently retire the `capture-absent` detector. **The headline benefit is unproven and recorded as such**: measured **net ≈ zero and confounded**, because all five reviewers returned `findings` so all five reports were read anyway — n=1 worst case against Task 239's E3 baseline of 40–60k characters. **The most valuable finding was that a two-task security incident had no attacker.** The "unattributed forgery, observed twice, once pre-emptive" carried as High priority since Task 241 was **this repo's own test suite**: `run_hook` took an optional `$cwd` and, omitted, inherited the harness cwd inside the repo, so `find_git_root()` resolved the **real** scratch dir and `prove` wrote fixtures over real reports. Settled by one hash comparison — 91 bytes, sha256 `a1b2371f…dce934`, byte-identical to TC-H7's literal — after the owner challenged the threat model ("are we trying to run faster than the bear?"), which was correct: the residual attacker needs same-uid code execution, at which point they hold the source tree, `.git` hooks, `~/.ssh` and every token, so forging a developer-only verdict is a poor use of that access. **It was still live in a worse form** — TC-H1, TC-H3 and TC-H6 also ran without a cwd, and TC-H1's fixture is a *valid* `no findings` verdict, which under monotonic capture causes the genuine report to be **refused**; measured 55→58 log lines before the fix, 55→55 after, with all seven real reports verified intact and 110 `capture refused` lines showing monotonic capture had been absorbing the contamination all along. Fixed structurally (`isolated_repo()` default) so no test can reach the real scratch dir by forgetting an argument. **A design decision was withdrawn, not deferred**: D8's bounded read-back is un-implementable as specified — `c-design-plan.md:206` wants verdict-first, `cwf-agent-shared-rules.md:95` requires verdict-last, load-bearing for Task 162's classifier and last-block-wins — and that contradiction was readable at design time. **Two h-rollout checkboxes were left unticked with reasons attached** rather than smoothed: the security scan (reviewers returned `findings`, and the *code* was never agent-reviewed) and performance validation. **Both exec phases breached the review cap** (1331 then 1521 production lines vs 1000), so under the Task 223 contract docs were reviewed and code was **deferred**; a manual self-review closed the coverage gap but cannot close the independence gap, and this is the second consecutive task where the largest changesets get the least independent review — the cap is inverted with respect to risk. **A parallel-launch convention was violated and left uncorrected** (security launched alone, then the other four together). Owner-driven corrections shaped the shipped read rule: the exec skills now say **"dig into a report's detail only when there is a contradiction"** — two reviewers disagreeing, a finding contradicting the code or record, or a finding about to be rejected — with markdown-reader named as the navigation tool, because a report can legitimately contain a fenced `cwf-review` block that line-based tools mis-parse. Tests: nine cases added (TC-M1–M5 monotonic capture, TC-P1–P3 plan family, TC-H2b) plus a new `t/reviewer-report-contract.t` (TC-C1–C4); full suite **85 files, 1326 tests, PASS**; `cwf-manage validate` OK, no permission drift. Four backlog items filed, **one retired**, and all four entries the plan named as needing reconciliation were dispositioned — two amended in-task, the redaction spike marked RESOLVED–do-not-run, and the tool-grants entry left standing with a reason (its upward pressure is **dissolved**, since no grant was made). The plan family has never run live — its matcher is session-cached in `.claude/settings.json` — and is filed for a fresh session. Merge to main is human-only and outstanding.
-
-### Retired Backlog Items
-#### Reviewer writes its own report — review-report-write helper and two-line return contract
-
 Retired by Task 243. The goal was delivered; the three named deliverables were not built,
 because none was needed.
 
@@ -7540,6 +7884,8 @@ standing, with its contradiction against this one dissolved rather than resolved
 ≈ zero and confounded at n=1, because every reviewer returned `findings` and every report
 was read. Filed as a separate measurement item rather than claimed here.
 
+<!-- Note: Goal delivered by a different mechanism: no review-report-write helper, no settings grant, no two-line return contract. The SubagentStop hook already held the full report at stop time, so capture-then-block re-emit (Alternative A) achieves the same end with no new tool grant to any reviewer. -->
+
 ## Task 242: simplicity reviewer questions the premise
 
 ### Status: Complete (2026-08-16)
@@ -7548,6 +7894,8 @@ was read. Filed as a separate measurement item rather than claimed here.
 
 ### Retired Backlog Items
 #### Simplicity reviewer never questions the premise — invite alternatives and give it the requirements
+
+<!-- UID: XEbJ4SSyQLfGBW4HiODx9g -->
 
 `cwf-plan-reviewer-improvements` has a two-part mandate. For `design` it is asked: *"Is the
 architecture as simple as possible? Are there unnecessary components, layers, or
@@ -7657,6 +8005,8 @@ only the author's synthesis. That is a separate item.
 ### Retired Backlog Items
 #### Investigate subagent cache-write TTL and prefix sharing
 
+<!-- UID: s0riQQQVlEYjTHE67k9r1g -->
+
 Task 236 findings F11/F12 — the largest CwF-controllable inefficiency the discovery found. Every subagent cache write uses the 5-minute TTL and every main-loop write uses the 1-hour TTL (100.0 percent versus 0.0 percent, and the same split appears in unrelated projects, so it is a harness property rather than a CwF one). CwF subagents re-read each cache write 3.1 times against the main loop 39.4 times, a 12.7-fold difference. Subagents are 16.8 percent of CwF tokens but write twice the cache the main loop writes, and reviewers are 94.1 percent of mapped subagent tokens. Investigate whether a longer TTL or a shared prompt prefix across a parallel reviewer MAP is settable. Note this is an offensive-margin saving only: it does not touch the weeks where the cap actually bound.
 
 <!-- Note: Answered. V1: TTL not settable by CwF (T1: TTL is a per-request cache_control parameter the harness sets, not CwF; T2: 4737 subagent records across 232 runs are 0.0% 1h without exception while the main loop is 100.0%). V2: cache-key identity not CwF-controlled. V3: prefixes divergent, at the tools segment. V4: partial sharing already occurs and is improvable - see the replacement chore. The 236 offensive-margin caveat carries. -->
@@ -7669,6 +8019,8 @@ Task 236 findings F11/F12 — the largest CwF-controllable inefficiency the disc
 
 ### Retired Backlog Items
 #### Changeset-review capture hook does not fire for async reviewers
+
+<!-- UID: lFENKGJegav5QVOxhU4rHg -->
 
 Filed High from Task 238's implementation-exec MAP, where all five async reviewers went uncaptured. Its three named losses are addressed: verbatim `.out` capture is restored on the async path via SubagentStop, the deterministic classifier is usable again on every completing path, and a launched-vs-captured shortfall is now loud (`--expect` → `missing:`) instead of silent. Its second loss — **redaction** — is the one that could not be recovered on Path B, since SubagentStop carries no `updatedToolOutput`; that residue is recorded as a stated cost in the contract and carried forward by two successor entries (the unsized context cost, re-assessed upward, and the injection-surface widening). The entry's own scope question — "either launch synchronously, or transcribe from returned results" — was answered by neither fallback: capture stayed in a hook, so the artefact remains a verbatim capture rather than a model transcription, and the parallel-MAP convention survived intact.
 
@@ -7735,6 +8087,8 @@ Filed High from Task 238's implementation-exec MAP, where all five async reviewe
 ### Retired Backlog Items
 #### Extract a shared CWF::Common::tmp_base() helper
 
+<!-- UID: Wweb2Xyp6q-daY3DP7Ntqg -->
+
 The `${TMPDIR:-/tmp}` base selection (Perl form:
 `(defined $ENV{TMPDIR} && length $ENV{TMPDIR}) ? $ENV{TMPDIR} : '/tmp'`) is now
 open-coded in four sites — `CWF::Common::scratch_parent`,
@@ -7790,6 +8144,8 @@ or `tmp_base()` takes an optional probe argument. Decide at design time. Refresh
 
 ### Retired Backlog Items
 #### Revisit the security-review line cap: quantitative basis and edit-lines counting
+
+<!-- UID: qYroNqUaOy4ek1l5rtpI9w -->
 
 Revisits the security-review line cap (500, set in Task 123, applied across
 `.cwf/docs/skills/security-review.md` and the exec-phase skills) on two entangled axes.
@@ -7877,11 +8233,15 @@ prompt itself.
 ### Retired Backlog Items
 #### Plan-time helper-path verification gate
 
+<!-- UID: wb2kIAbRvDQqg3cMUu2JXA -->
+
 Add a plan-review pass (or a small helper invoked from the plan-review skill) that resolves any `.cwf/scripts/...` path referenced in a d-implementation-plan against the filesystem at plan time. Task 150's d-plan referenced `.cwf/scripts/command-helpers/cwf-manage`, but the actual helper lives at `.cwf/scripts/cwf-manage` (one level up). The plan-review subagents reviewed plan *logic* and missed the path-existence defect because helper-path verification is a separate dimension. Scope: grep d-plan for path patterns matching `.cwf/scripts/[^ ]+` (or similar), `test -x` each one, surface mismatches as a plan-review finding. Cheap; mechanical; complementary to the existing 4-subagent map/reduce. Optionally extend to b/c/d plan phases uniformly.
 
 <!-- Note: Consolidated into Task 213 (one mechanical pass with the symbol-deletion sweep); generalised beyond the .cwf/scripts/ prefix. -->
 
 #### Plan-time symbol-deletion reference sweep
+
+<!-- UID: nha8JboCl7JQdhxseLIUPw -->
 
 When a plan proposes deleting a named symbol (sub, constant, package var), grep the
 whole repo for every reference and surface them as a plan-review finding. In Task 174
@@ -7903,6 +8263,8 @@ deletion, `grep` each across the repo, list references. Cheap; mechanical.
 
 ### Retired Backlog Items
 #### Add Security Verification to Testing Workflow
+
+<!-- UID: L1IRJ95-YjjDhq7QygudCw -->
 
 Add instruction to include security integrity checks as a standard part of the testing workflow (g-testing-exec) for all tasks that modify helper scripts or libraries.
 
@@ -7941,6 +8303,8 @@ Add instruction to include security integrity checks as a standard part of the t
 
 ### Retired Backlog Items
 #### Fix TC-VALIDATE structural false-failure for in-flight tasks
+
+<!-- UID: V49FmiOTNNq0h7zI-z85tg -->
 
 `t/security-review-changeset.t` contains a subtest (TC-VALIDATE) that asserts the **live**
 repo's `cwf-manage validate` exits 0. This assertion is red for **any** in-flight CWF task,
@@ -7982,6 +8346,8 @@ live-repo integrity assertion vs a fixture one. No production-code change to
 
 ### Retired Backlog Items
 #### normalise strands hard-wrapped legacy field continuation lines
+
+<!-- UID: 7lSbbkMug0ZQGz-Q_gf-2w -->
 
 `backlog-manager normalise` silently strands the continuation lines of any
 legacy `**Field**: value` metadata that was hard-wrapped across multiple
@@ -8058,6 +8424,8 @@ advisory, read-only feature, documented in
 
 ### Retired Backlog Items
 #### Eliminate per-call permission prompts from project-root path resolution
+
+<!-- UID: 2tBvRp6L5pSfdbsUXmh4kA -->
 
 Task 204 ("resolve .cwf paths from project root, not cwd") made skills and snippets anchor to the repo root using shell variable assignments with command substitutions — e.g. gcd=$(git rev-parse --path-format=absolute --git-common-dir); repo_root=$(cd "$(dirname "$gcd")" && pwd); scratch="${base}/cwf${repo_root//\//-}/task-N". Claude Code prompts for permission on nearly every such call (command substitution + parameter expansion), stopping work on almost every tool call and destroying flow.
 
@@ -8185,6 +8553,8 @@ Goal: anchor reliably to the project root with ZERO permission prompts for routi
 ### Retired Backlog Items
 #### Reconcile or retire the stale .cwf/utils/*.md spec docs against CWF-PROJECT-SPEC.md
 
+<!-- UID: m1OSY1NkgMnc05Brzm_b8w -->
+
 The .cwf/utils/{config-loader,template-engine,task-validator}.md docs still describe the pre-Task-189 cwf-project.json shape (project.name, source-management.type/url, task-management.type/url, branch-name-max-length). They are inert — no helper, lib, or skill references .cwf/utils (confirmed by grep during the Task 196 f-phase verification sweep) — so impact is low, but they mislead anyone reading them as current spec. Reconcile each against CWF-PROJECT-SPEC.md or retire the files. Sibling to "Prune vestigial blocks from the live implementation-guide/cwf-project.json".
 
 <!-- Note: Retired (deleted) all four inert docs rather than reconciling: config-loader.md, template-engine.md, task-validator.md, and hierarchy-manager.md (the last not named in the backlog body but equally stale: obsolete implementation-guide category dirs and find/sed numbering). CWF-PROJECT-SPEC.md and the live skills/helpers are the single source of truth. -->
@@ -8204,6 +8574,8 @@ The .cwf/utils/{config-loader,template-engine,task-validator}.md docs still desc
 ### Retired Backlog Items
 #### Reconcile cwf-project.json install template and /cwf-init output with the validator schema
 
+<!-- UID: wxRexxNB6x3xErKLyiLRLg -->
+
 The install template .cwf/templates/cwf-project.json.template still ships cwf-version, title, and task-management fields and omits the versioning, wf_step_config, and task-tracking blocks the system actually uses. A fresh /cwf-init therefore produces a config shaped unlike the dog-fooded implementation-guide/cwf-project.json and unlike what CWF::Validate::Config enforces. Reconcile the template and the /cwf-init output with the validator contract: required supported-task-types and source-management.branch-naming-convention; optional versioning, wf_step_config, sandbox. Note cwf-version was retired from the live config by Task 188 but still lingers in the template. This is a behaviour change (alters produced config), not a docs sync, so it was held out of Task 189.
 
 <!-- Note: Template reconciled to spec shape; live config + version-field retirement remain separate out-of-scope siblings. -->
@@ -8222,6 +8594,8 @@ The install template .cwf/templates/cwf-project.json.template still ships cwf-ve
 
 ### Retired Backlog Items
 #### cwf-init UserPromptSubmit hook registered as dead PreToolUse matcher
+
+<!-- UID: bk3BW_8yXe3kGXha3uZdrQ -->
 
 `/cwf-init` step 6c (`.claude/skills/cwf-init/SKILL.md`) registers the rules-inject re-injection hook (`cat .cwf/rules-inject.txt`, from Task 99) under `PreToolUse` with `"matcher": "UserPromptSubmit"`. This hook can never fire: `PreToolUse` matchers filter by tool name (`Bash`, `Edit`, …), and no tool is named `UserPromptSubmit`. Per the Claude Code hooks docs, `UserPromptSubmit` is a separate top-level hook event that does **not** support matchers.
 
@@ -8250,6 +8624,8 @@ Touch points: SKILL.md step 6c JSON block + the surrounding idempotency prose (l
 ### Retired Backlog Items
 #### security-review changeset omits untracked files from git diff
 
+<!-- UID: btKamFUOQMks65OJ0r4SOA -->
+
 `security-review-changeset` `list_changed_files()` (line ~432) builds the reviewed changeset with `git diff --name-only -z <anchor>`, which lists tracked staged+unstaged changes but **omits untracked (new, not-yet-`git add`ed) files**. During an exec phase, a brand-new source file created before the checkpoint commit stages it is therefore invisible to the security reviewer — it ships unreviewed. `count_production_lines()` (line ~495, `git diff --numstat`) has the same blind spot, so new files also escape the `--max-lines` gate.
 
 Fix direction: union the diff output with untracked-but-not-ignored paths, e.g. `git ls-files --others --exclude-standard -z`, deduplicated against the diff list, then feed the combined set through the same exclude-pathspec / numstat logic. Keep NUL-separated parsing (per git-path-output convention). Watch the anchor semantics: untracked files have no anchor-side blob, so numstat counts them as all-added (correct). Add a regression test: create an untracked file in a scratch tree and assert it appears in both the changeset and the production line count.
@@ -8268,6 +8644,8 @@ Fix direction: union the diff output with untracked-but-not-ignored paths, e.g. 
 ### Retired Backlog Items
 #### Lint `.claude/agents/*.md` for the silently-ignored `allowed-tools:` key
 
+<!-- UID: Siut0dpBK2qeLjoz8fF5BQ -->
+
 Task 186 found that `allowed-tools:` is the *Skills* frontmatter schema and is silently ignored on subagents — the failure mode is *more* permissive (all-tools inheritance), with no error or warning. Add a `cwf-manage validate` check (or a dedicated consistency rule) that flags `allowed-tools:` in any `.claude/agents/*.md` and recommends `tools:`. Task 186 fixed the five existing instances; this guard stops regressions and protects downstream installs that hand-author agents. Scope: one validator rule + test fixture. *(Delivered as `CWF::Validate::Agents`, scoped to the `cwf-*` namespace; a generalised unknown-key linter was deferred to a new backlog item.)*
 
 ## Task 192: fresh session reviewer grant acceptance tc 8910
@@ -8282,6 +8660,8 @@ Task 186 found that `allowed-tools:` is the *Skills* frontmatter schema and is s
 
 ### Retired Backlog Items
 #### Fresh-session acceptance of the Task 186 reviewer grant change (TC-8/9/10)
+
+<!-- UID: P1RooUqkCENTY8uwB2Vb8w -->
 
 The Task 186 `allowed-tools:`→`tools: Read, Grep, Glob, LSP, Bash` grant change on the five reviewer agents is only observable after the agent-definition cache refreshes (a `/clear` or a fresh session). In a new session on a branch carrying the change, confirm: **TC-8** the registry shows each reviewer with *exactly* `Read, Grep, Glob, LSP, Bash` (excludes Edit/Write) and `LSP` was accepted as a grant token (no load error); **TC-9** a plan reviewer (e.g. `cwf-plan-reviewer-misalignment`) runs on an existing plan and can invoke the markdown-reader skill (or run its script via Bash); **TC-10** `cwf-security-reviewer-changeset` still emits exactly one well-formed `cwf-review` block that `security-review-classify` parses. If markdown-reader is unreachable at runtime, the documented fallback is a `skills:` field — the core grant fix still holds. Verification only; no code change unless a discrepancy surfaces.
 
@@ -8300,6 +8680,8 @@ The Task 186 `allowed-tools:`→`tools: Read, Grep, Glob, LSP, Bash` grant chang
 
 ### Retired Backlog Items
 #### cwf-manage update self-blocks: .update.lock fails own clean-tree check when gitignore line absent
+
+<!-- UID: nDRgannLQikr_V0kC72AmA -->
 
 `cwf-manage update` acquires the update lock before the clean-tree check, and
 `acquire_update_lock` (`cwf-manage:254-267`) creates `.cwf/.update.lock` on disk
@@ -8346,6 +8728,8 @@ Surfaced by a downstream v1.1.189 upgrade (reported as issue 1 of 2).
 
 ### Retired Backlog Items
 #### Backlog validate must assert a minimum structural contract (manageability), not pass vacuously on foreign files
+
+<!-- UID: EFzot2HW8fIB8AH3RnGmlw -->
 
 An external project adopting CWF already had a `BACKLOG.md` of a different shape (not the
 heading-tree contract). `backlog-manager validate` reported success and `list` returned
@@ -8414,6 +8798,8 @@ cases.
 
 ### Retired Backlog Items
 #### Resolve cwf-project.json version drift vs .cwf/version
+
+<!-- UID: m3AyUc2iETiaBP6z33RkAg -->
 
 After `cwf-manage update`, `.cwf/version` was bumped to `v1.0.114` but `cwf-project.json` still recorded `"version": "v1.0.95"`. The external user deferred reconciling this on the basis that "`.cwf/version` is authoritative" — but it's unclear whether that's the design or just current behaviour.
 
@@ -8489,6 +8875,8 @@ After `cwf-manage update`, `.cwf/version` was bumped to `v1.0.114` but `cwf-proj
 ### Retired Backlog Items
 #### Restore Task-173 permission drift on three helper scripts
 
+<!-- UID: qktUcBqaEzgv1-5cb1uGCQ -->
+
 Three scripts content-modified in Task 173 (baseline `c886856`) sit at on-disk `0700`
 against their recorded `0500` ceiling, because Task 173 skipped restoring edited-script
 perms to recorded: `.cwf/scripts/command-helpers/context-manager.d/location`,
@@ -8518,6 +8906,8 @@ are a ceiling as of Task 170).
 ### Retired Backlog Items
 #### Close TOCTOU window in atomic_write_text via O_NOFOLLOW
 
+<!-- UID: 7YghBQCjBHZkc9OvTpnx5A -->
+
 `atomic_write_text` in `CWF::ArtefactHelpers` uses `rename($tmp, $path)` which writes through symlinks. Helpers that defend against this (e.g. `backlog-manager retire`, the `write_backlog_file` / `write_changelog_file` wrappers in `CWF::Backlog`) check `-l $path` before invoking `atomic_write_text`. There is a TOCTOU window between the check and the rename: an attacker who can rewrite the directory between the two calls could swap the regular file for a symlink and have the rename traverse it.
 
 - Modify `atomic_write_text` to use `sysopen` with `O_NOFOLLOW` on the destination, OR perform the `-l` check inside the helper immediately before the rename (narrows but does not eliminate the window).
@@ -8539,6 +8929,8 @@ are a ceiling as of Task 170).
 
 ### Retired Backlog Items
 #### Adopt guarded EnterWorktree/ExitWorktree as CWF's defined worktree process
+
+<!-- UID: HdAfkYBQ6EROzLyzIZElVw -->
 
 Define a robust, guarded CWF worktree process built on the harness's `EnterWorktree`/`ExitWorktree` tools. Task 177 re-grounded this item against the live tool schemas and a fresh code inventory; the original "guard CWF's raw worktree flows" framing rested on a false premise and is corrected here.
 
@@ -8567,6 +8959,8 @@ Define a robust, guarded CWF worktree process built on the harness's `EnterWorkt
 
 ### Retired Backlog Items
 #### R1: phase-scoped planning-write PreToolUse guard (CWF sandboxing 179.1)
+
+<!-- UID: zInULbCs73d4H1txE_LsdA -->
 
 Phase-scoped planning-write isolation (R1), split from Task 179 (c-design D7,
 b-AC4d). During planning phases (a–e) with sandboxing on, gate Edit/Write to
@@ -8610,6 +9004,8 @@ Scope this subtask must carry that 179 deliberately did not:
 
 ### Retired Backlog Items
 #### CWF-managed Claude Code sandboxing config (R2 credential deny-list, R1 phase-scoped writes, R3 violation logging)
+
+<!-- UID: OGWtztHl-ooN0bjz0x2JtQ -->
 
 Discovery Task 178 assessed CWF-managed Claude Code sandboxing for three operator asks and recommends BUILD, staged, decomposed at /cwf-new-task time. CWF *advises* config and *observes* via hooks; Claude Code + the OS enforce; the operator can widen/disable — CWF cannot guarantee any boundary (state "advises", never "enforces").
 
@@ -8713,6 +9109,8 @@ None — user-initiated from a discovered shipped defect, not from the backlog. 
 ### Retired Backlog Items
 #### Audit the 13 `git rev-parse --show-toplevel` call sites for worktree-safety
 
+<!-- UID: DJG_FUxPFLKf3DC7OVD1Ew -->
+
 `git rev-parse --show-toplevel` returns the *worktree* root when run inside a linked worktree, so the `cd "$(git rev-parse --show-toplevel)"` "go to repo root" idiom silently keeps you in a disposable tree (data-loss mechanism (b), reproduced first-hand in Task 172). The idiom appears in **13** files: `CWF/Common.pm`, `CWF/TaskPath.pm`, `CWF/WorkflowFiles.pm`, `command-helpers/task-stack`, `command-helpers/task-workflow.d/delete` (load-bearing — the self-worktree guard *inside* the deletion flow), `command-helpers/checkpoints-branch-manager`, `command-helpers/context-manager.d/location`, `command-helpers/template-copier-v2.0`, `command-helpers/template-copier-v2.1`, `scripts/update-cwf-skill-docs.sh`, `scripts/migrations/migrate-v2.1-file-order`, `skills/cwf-init/SKILL.md:87`, `tmp-paths.md`. Scope: for each site reachable while inside a worktree, replace with worktree-safe root resolution (e.g. `git rev-parse --git-common-dir`-derived main tree, or explicit paths). A fix scoped only to the `cwf-init` prose would under-remediate. Hash refresh for edited helpers.
 
 **Resolution**: Repointed the `CWF::Common::find_git_root` choke-point (+ `cwf-manage`'s twin) to the `--git-common-dir`-derived main tree; routed the 5 path-anchoring sites and the prose/shell sites; left the Class C delete guard and the two error-message-only captures unchanged with rationale. See the Task 173 Impact above and `j-retrospective.md`.
@@ -8785,6 +9183,8 @@ None — this task was maintainer-initiated, not from the backlog.
 ### Retired Backlog Items
 #### security-review-changeset cap should weight production code, not test scaffolding
 
+<!-- UID: o8P9ZfKql1z6UdRE0fMIDA -->
+
 The exec-phase security review caps the changeset at 500 lines of unified-diff output. The helper counts every diff line — code, tests, context — so any change carrying its own test suite inflates the count.
 
 In task 166 the substantive code change was ~197 lines (CWF::TaskContextInference.pm refactor); the cap was breached only because the diff also carried ~234 lines of new test subtests and ~40 lines of diff context/headers. The work was reviewed (maintainer authorised invoking the subagent despite the cap; verdict was no findings on the f-exec phase, byte-identical diff in g-exec), but the cap surfaced as friction rather than signal.
@@ -8799,6 +9199,8 @@ Identified in: task 166 (bugfix/166-task-inference-not-subtask-aware), f-impleme
 
 #### Tune 500-line security-review cap so test files do not dominate
 
+<!-- UID: PLJSfJ2N-uNxOKGxwwTmQg -->
+
 The 500-line cap on the security-review subagent's input (set in `.cwf/docs/skills/security-review.md` and applied by exec-phase SKILLs) is meant to keep the subagent's context window manageable. In practice the cap fires on test-heavy changes where the production delta is small — Task 147's production diff was ~120 lines (`Backlog.pm` helpers + 4-line `cmd_retire` branch), but the new test file `t/backlog-bootstrap-changelog.t` alone added 334 lines, pushing the total to 606. The exec SKILL classifies this as `error` and skips the subagent; the human is left to either split (often not viable for a single logical change) or perform manual review.
 
 Two reasonable options:
@@ -8812,6 +9214,8 @@ Identified in Task 147 retrospective (j-retrospective.md § Recommendations).
 <!-- Note: Superseded by Task 168: production-weighted cap with max-lines-exclude-paths (default t/**) so test files no longer dominate the count. -->
 
 #### Wire trunk-resolution fallback chain across retrospective-extras and security-review-changeset
+
+<!-- UID: 2PKb7trL3xsFPyxaRo-Rtg -->
 
 Wire the documented trunk-resolution fallback chain (`cwf-project.json:trunk` → `git symbolic-ref refs/remotes/origin/HEAD` → hardcoded `main`) across the two call sites that need it: `.cwf/docs/skills/retrospective-extras.md` `## Suggest Merge (Step 12)` (top-level-task branch of the derivation rule) and `.cwf/scripts/command-helpers/security-review-changeset` (already documents the chain at `.cwf/docs/skills/security-review.md:28` but does not yet wire it). Today both sites hardcode `main`. Today's behaviour is loud-failure for non-`main` adopters: a suggested `git checkout main` simply fails on paste (and `security-review-changeset` falls back to `git merge-base HEAD main`, which also fails loudly). Doing both call sites in one task ensures a single convention, single `cwf-project.json` schema bump, single test surface. Trigger: either a non-`main` adopter shows up, or `security-review-changeset` needs the chain wired first for an independent reason.
 
@@ -8848,6 +9252,8 @@ None retired (the High-priority bugfix entry for this task was created and retir
 ### Retired Backlog Items
 #### Task context inference not subtask-aware: inconclusive for active subtask
 
+<!-- UID: aPd1nhuQj28AMC2QdDhKCA -->
+
 Repro: in a session where subtask `28.2` is active (its wf step files are being edited and a recent commit is on the parent task's branch), `task-context-inference` returns:
 
 ```
@@ -8882,6 +9288,8 @@ Bonus (post-fix): the correlator needs an "ancestry-collapse" rule so that `{bra
 
 ### Retired Backlog Items
 #### Create Template Reference Linter for Pre-Commit Hook
+
+<!-- UID: Tr2xkbrbRce3N2jF3-NG2g -->
 
 Create automated linter to detect hardcoded template filename references and verify they point to current template names.
 
@@ -8950,6 +9358,8 @@ Create automated linter to detect hardcoded template filename references and ver
 ### Retired Backlog Items
 #### cwf-security-reviewer-changeset sentinel-first contract not honoured; clean reviews classify as error
 
+<!-- UID: 4YiZOuXzYjEeUJVjFIB_Mw -->
+
 The `cwf-security-reviewer-changeset` subagent (a reasoning model) consistently
 prefaces its verdict with analysis instead of emitting the sentinel on its very
 first line, despite the agent definition's explicit "Your VERY FIRST output line
@@ -8992,6 +9402,8 @@ Review" sections both record `State: error` with verbatim clean reviews.
 ### Retired Backlog Items
 #### Converge cwf-manage copy-method update onto install.bash
 
+<!-- UID: __sD7nmAyOR3Ien--pa7sw -->
+
 Task 155 converged only the subtree update method onto install.bash delegation; the copy method still uses cwf-manage update_copy (with copy_tree/_escapes_src symlink-escape guard). Converging copy too requires either porting the lexical symlink-escape check into install.bash install_copy (cp -r currently has none) or having install_copy shell out to a shared checker. Until then update_copy + copy_tree + _escapes_src + _collapse_dotdot remain in cwf-manage and FR1 (single laydown) is only fully met for subtree.
 
 <!-- Note: Implemented in Task 161: copy update now delegates to install.bash; guard extracted to cwf-check-tree-symlinks (integrity-covered) and extended to the fresh copy-install path. -->
@@ -9023,6 +9435,8 @@ Task 155 converged only the subtree update method onto install.bash delegation; 
 ### Retired Backlog Items
 #### cwf-manage records ref (HEAD/branch) in cwf_version instead of resolved semver
 
+<!-- UID: XdrJOnoPuBxUdK64pjsVfA -->
+
 Symptom: `cwf-manage status` shows `Version: HEAD` (a ref, not a version) when CWF was installed/updated from the `HEAD` ref or a branch. For a tagged commit the Version field should resolve to the semver, e.g. an install pinned to a SHA that is exactly `v1.1.155` should report `v1.1.155`.
 
 Root cause: `resolve_ref` (`.cwf/scripts/cwf-manage:159`) only maps `latest` to the highest semver tag; for any other ref (`HEAD`, branch, SHA) it verifies existence and returns the ref string verbatim (`:184`). `cmd_update` then writes that same verbatim string into BOTH `cwf_version` and `cwf_ref` (`:477-478`), so `cwf_version` records a ref rather than a version.
@@ -9037,6 +9451,8 @@ Notes: dog-food repo, so the fix goes through the CWF workflow. `cwf-manage` is 
 
 #### Add --dry-run flag to cwf-manage fix-security
 
+<!-- UID: Sr0Hf8qEFM1wulGnJ_YIfw -->
+
 `fix-security` currently has no preview mode. A `--dry-run` flag would print the chmod actions it *would* take and the unfixable entries it *would* surface, without mutating the filesystem. Useful for security-conscious users auditing the install before a repair.
 
 - Add `--dry-run` argument parsing in `cmd_fix_security`
@@ -9047,6 +9463,8 @@ Notes: dog-food repo, so the fix goes through the CWF workflow. `cwf-manage` is 
 <!-- Note: Implemented: --dry-run previews chmod actions/unfixables, mutates nothing; unknown args fail closed -->
 
 #### Replace Backtick Operators with IPC::Open3 in cwf-manage
+
+<!-- UID: yfSzPh9qm21RGM3M45Xbkg -->
 
 Replace backtick operators in `.cwf/scripts/cwf-manage` with `IPC::Open3` calls to satisfy perlcritic severity 3 (harsh). `IPC::Open3` is core since Perl 5.000. Currently 5 backtick usages for simple `git` commands — functional and readable as-is, but not PBP-compliant at level 3.
 
@@ -9081,6 +9499,8 @@ Replace backtick operators in `.cwf/scripts/cwf-manage` with `IPC::Open3` calls 
 
 ### Retired Backlog Items
 #### Progress Signal Scores Completed Tasks Highest in Task Context Inference
+
+<!-- UID: E0RS783q979e9NTn9ZGtmg -->
 
 The `_score_progress` function in `TaskContextInference.pm` uses a linear ramp (line 452: `int(($percentage / 100) * WEIGHT_PROGRESS_MAX)`) — a task at 100% gets score 60 (maximum), while a task at 10% gets score 6. This means **finished tasks dominate the progress signal**, which is backwards: a 100% task has no remaining work and shouldn't be a candidate for "current task."
 
@@ -9120,6 +9540,8 @@ The `_score_progress` function in `TaskContextInference.pm` uses a linear ramp (
 
 ### Retired Backlog Items
 #### Converge cwf-manage update onto install.bash (shared install-lifecycle library)
+
+<!-- UID: 16AWNWiHiFS2Kr3X_oX74A -->
 
 Two install paths exist — `scripts/install.bash` (bash) and `.cwf/scripts/cwf-manage` `update_subtree`/`update_copy` (perl) — and they duplicate subtree-split/add, copy-method, and create-symlinks logic per `.cwf-*` staging dir. They drift: `install.bash` lays down 4 subtrees (`.cwf`, `.cwf-skills`, `.cwf-rules`, `.cwf-agents`); `update` delivers core/skills/agents via subtree but rules via `cwf-apply-artefacts` (a divergent mechanism). Adding a staging dir needs symmetric edits in both scripts (Task 143's `.cwf-agents` work; TC-AC1-install caught a missed edit).
 
@@ -9161,6 +9583,8 @@ Consolidates three prior Low-priority entries: install-lifecycle dedup (Task 143
 
 ### Retired Backlog Items
 #### Fix t/cwf-manage-fix-security.t: build_fixture omits .claude/ manifest paths
+
+<!-- UID: 6ucE9YX0ttsfk386ZlwTgQ -->
 
 `t/cwf-manage-fix-security.t` fails (TC-1, TC-2, TC-7) on a clean tree. Confirmed pre-existing at baseline `b5b8739` during Task 153 (the failure reproduces identically before any Task 153 edit).
 
@@ -9223,6 +9647,8 @@ None — this task was triggered by an external user bug report, not by an exist
 ### Retired Backlog Items
 #### Research and Consolidate Cross-Document Reference Patterns
 
+<!-- UID: VZUiJMoOdlfJwwMfeAFvQg -->
+
 Original ask: "Analyse and standardise cross-document reference patterns used throughout CWF system documentation, templates, and command files. Define a clear, documented standard for cross-document references that follows DRY and progressive disclosure principles." Implemented as a discovery task — standard committed at `docs/conventions/cross-doc-references.md` with the audit baseline preserved at `implementation-guide/151-discovery-consolidate-cross-doc-reference-patterns/audit-appendix.md`. Migration to canonical style is filed separately as Low-priority BACKLOG entry "Migrate cross-doc references to canonical style" with ~7,964 divergent references and a staged-migration recommendation (convention docs → templates → individual wf files).
 
 ## Task 150: session hygiene guidance from past deviations
@@ -9240,6 +9666,8 @@ Original ask: "Analyse and standardise cross-document reference patterns used th
 
 ### Retired Backlog Items
 #### Add Session Hygiene Guidance to CWF Documentation
+
+<!-- UID: X8VSsSH44lKnhXdfq3jAmw -->
 
 Original ask: "Add guidance on Claude Code session management to CWF documentation, helping users maintain effective context across workflow phases." Implemented as the discovery-task workflow described above; canonical doc lives at `.cwf/docs/conventions/session-hygiene.md` with the always-reloaded CLAUDE.md preamble as the advertised consumer.
 
@@ -9274,6 +9702,8 @@ None — Task 149 was added as urgent very-high-priority directly from the Task 
 
 ### Retired Backlog Items
 #### Document Dead Code Audit Methodology
+
+<!-- UID: dMQF-5JtakNXswia3ySVPA -->
 
 Create `.cwf/docs/maintenance/dead-code-audit-checklist.md` documenting comprehensive audit methodology to prevent missing active usage patterns.
 
@@ -9319,6 +9749,8 @@ Create `.cwf/docs/maintenance/dead-code-audit-checklist.md` documenting comprehe
 ### Retired Backlog Items
 #### Add Delete Task Skill
 
+<!-- UID: zrrsI2sBjJmMLSIotqaWVA -->
+
 Add a `/cwf-delete-task <num>` skill that cleanly removes a task: deletes the task directory, removes the git branch (if it exists), and optionally cleans the task stack. Currently, deleting a misclassified or abandoned task requires manual `git rm -r`, branch deletion, and directory cleanup — error-prone and tedious.
 
 - Delete task directory under `implementation-guide/`
@@ -9328,6 +9760,8 @@ Add a `/cwf-delete-task <num>` skill that cleanly removes a task: deletes the ta
 - Support `--force` flag to skip confirmation
 
 #### Create v2.0 to v2.1 Workflow Migration Tools
+
+<!-- UID: pVLtjzXgXn2oeljU6IEkrQ -->
 
 Create automated migration tools to upgrade existing v2.0 tasks (a-plan.md through h-retrospective.md) to v2.1 format (a-task-plan.md through j-retrospective.md with sequential a-j lettering).
 
@@ -9385,13 +9819,19 @@ Create automated migration tools to upgrade existing v2.0 tasks (a-plan.md throu
 
 #### Enforce sentinel-first output in security-review subagent prompt
 
+<!-- UID: NMn9a5gL3jXUlzynyPLGNg -->
+
 The exec-phase security-review subagent (cwf-implementation-exec, cwf-testing-exec) is supposed to begin its response with the literal sentinel "findings:" / "no findings" / "error:" per .cwf/docs/skills/security-review.md, but the current prompt template does not enforce this strongly enough. In Task 134 both invocations produced substantively clean reviews ("no findings." in body) yet failed the primary classification, falling back to "error" (f-phase) and "findings" (g-phase, numbered-list fallback fired on the file enumeration). Strengthen the prompt with a hard "no preamble" instruction and consider extending the classifier with a "last-line `no findings.`" rule for substance-clear malformed responses. Out of scope for Task 134 because the convention task should not also rewrite the security-review prompt.
 
 #### Improve security-review-changeset feedback on empty-from-uncommitted changesets
 
+<!-- UID: OxbH9TxcFb6wioW5hv6qNQ -->
+
 When `security-review-changeset --phase=<phase>` returns empty because all phase work is still uncommitted at the time of the security review, the helper currently emits nothing — the workflow skill then records `no findings: empty changeset` even though there *is* a changeset, it just hasn't been committed yet. Improve the helper to detect this case (e.g., compare `anchor..HEAD` to `git status --porcelain` size) and emit a hint pointing to the `git add -N` + manual-diff workaround, or exit with a distinct status the skill can interpret as "uncommitted work — review postponed". Surfaced during Task 136 implementation-exec security review.
 
 #### Migrate Remaining `print STDERR + exit` Blocks in `template-copier-v2.1` to `die_msg`
+
+<!-- UID: zG-46yw8oNhVq6c6AXTihQ -->
 
 Task 119 added a `die_msg` helper to `template-copier-v2.1` and used it for the new slug-length validation. The script's existing error paths (unknown args, missing required params, invalid format, config load failure, template-dir-not-found, broken symlinks, copy failures) still use the older `print STDERR "Error: ..."` + `exit N` pattern. Migrating these to `die_msg` would unify the error-prefix convention (`[CWF] ERROR:`) across the whole script.
 
@@ -9400,6 +9840,8 @@ Task 119 added a `die_msg` helper to `template-copier-v2.1` and used it for the 
 - Refresh script hash
 
 #### Document Bugfix Workflow Differences
+
+<!-- UID: TBhkyEPGgl8J-YZGrufRIQ -->
 
 Clarify that bugfix workflows skip h-rollout.md and use checkpoint commits for rollout instead.
 
@@ -9428,6 +9870,8 @@ Clarify that bugfix workflows skip h-rollout.md and use checkpoint commits for r
 - [ ] Future tasks understand which phases apply to their type
 
 #### Consider `internal-feature` template variant for service-less CLI helpers
+
+<!-- UID: os_IbXekwuHt5ykg9dlCoA -->
 
 For tasks whose deliverable is a local CLI helper with no service surface, no users, and no telemetry, the v2.1 template's `h-rollout.md` and `i-maintenance.md` sections (monitoring, alerting, phased-rollout, scaling, SLOs) collapse to mostly-N/A. Consider a slimmer template variant — perhaps `internal-feature` or extending `chore` — that drops these vestigial sections. Optional; no functional gap, just a paperwork-reduction opportunity. Surfaced during Task 136 rollout + maintenance phases.
 
@@ -9478,6 +9922,8 @@ None directly retired — this task did not target a pre-existing backlog item; 
 - "Tighten security-subagent prompt for sentinel-line compliance" (Medium, Follow-up from Task 123) — retired via `backlog-manager retire`; this task is the fix.
 
 #### Tighten security-subagent prompt for sentinel-line compliance
+
+<!-- UID: qmBNwjjEhgtY0H7JdjSl0w -->
 
 The security subagent introduced in Task 123 returns three sentinel-prefixed states (`findings:` / `no findings` / `error:`) classified per a three-tier rule (primary sentinel → numbered-list fallback → conservative-default error). TC-AC8 in Task 123 demonstrated that subagents tend not to lead with the sentinel — the dogfood call returned ~70 lines of analysis before the closing `no findings` line, causing the fallback classifier to fire and produce a `**State**: findings` even though the substantive verdict was clean. The conservative-default behaviour is correct (loud false positive > silent false negative), but the false-positive rate could be reduced.
 
@@ -9542,6 +9988,8 @@ None directly retired — none of the prior backlog items were specifically addr
 
 #### Default task-workflow --baseline-commit to HEAD (drop shell substitution from SKILL examples)
 
+<!-- UID: mYnbmS4gffNZ_7TZP9pKSA -->
+
 The `/cwf-new-task` and `/cwf-new-subtask` SKILL.md examples currently instruct models to run:
 
     BASELINE_COMMIT=$(git rev-parse HEAD)
@@ -9598,6 +10046,8 @@ Every `/cwf-new-task` and `/cwf-new-subtask` invocation hits this prompt. With ~
 
 #### security-review-changeset blind to uncommitted work
 
+<!-- UID: PYYPJ13WNMD8GIFyni2NAg -->
+
 `.cwf/scripts/command-helpers/security-review-changeset` diffs `anchor..HEAD` only. When invoked by the f-implementation-exec or g-testing-exec skill before the phase's checkpoint commit lands, HEAD does not yet contain the phase's changes and the helper returns `reviewed 0 files, 0 lines`. The exec skill's "empty changeset -> no findings" fallback then silently skips a real security review.
 
 ### Evidence
@@ -9650,6 +10100,8 @@ Option (a) or (b) is preferred; (c) trains every future agent to remember a non-
 - "Split validate_path_allowlist into write/read/temp variants" (Very High) — retired via `backlog-manager retire`; see entry below for the implementation deviation note.
 
 #### Split validate_path_allowlist into write/read/temp variants
+
+<!-- UID: hj--2NsyGcbHtyToITWPxg -->
 
 Split `CWF::ArtefactHelpers::validate_path_allowlist` into three semantically-distinct functions, each with its own allowlist and rejection rules tailored to the actual threat model of the caller. Today's single function is cargo-culted across callers with different threat models, producing both over-restriction (rejecting legitimate `/tmp` use) and under-protection (no distinction between write and read paths).
 
@@ -9735,6 +10187,8 @@ Independent of the Perl-convention re-alignment item; can be done in parallel. S
 
 ### Retired Backlog Items
 #### Re-align Perl-Script Convention to Task-27 Form and Anchor in CLAUDE.md
+
+<!-- UID: MdbqHu7sd0ouBx-0YrgS3w -->
 
 Re-align CWF's Perl-script conventions to their original Task-27 form, and re-anchor the convention docs in CLAUDE.md so future drift is visible. Two intertwined concerns:
 
@@ -9837,6 +10291,8 @@ Task A is a prerequisite for Task B because the new validator should cite the ne
 
 ### Retired Backlog Items
 #### Investigate UTF-8 mangling in backlog-roundtrip-live test against live BACKLOG.md
+
+<!-- UID: DLKFwiEvA5zOzhHjGk2CPQ -->
 
 `t/backlog-roundtrip-live.t::TC-ROUNDTRIP-LIVE-BACKLOG` fails on the live BACKLOG.md with UTF-8 character mangling: characters like `—` (U+2014) and `§` (U+00A7) get rewritten as `â` and `Â§` on round-trip. Reproduced on `main` HEAD as of 2026-05-17, prior to any Task 147 changes. The test reads the file, parses with `parse_backlog_tree`, serialises with `serialize_tree`, encodes back to UTF-8, and compares to the original bytes. Output shows truncated multi-byte UTF-8 sequences — looks like serialize_tree is operating on byte strings (not codepoints) somewhere along the way, or the decode chain is single-byte under one code path.
 
@@ -9943,6 +10399,8 @@ None.
 
 ### Retired Backlog Items
 #### Infer Task Type When Not Specified in new-task and subtask Skills
+
+<!-- UID: q19508FIgpsxmukLojcR5Q -->
 
 When `/cwf-new-task` or `/cwf-new-subtask` is invoked without a task type, the agent should infer the appropriate type based on the task description and complexity rather than failing with a validation error. If the inference is ambiguous, ask the user to choose. This prevents misclassification — e.g., a task with unclear requirements being created as a chore (no design phase) when it should be a feature.
 

@@ -4,6 +4,7 @@ Future tasks and improvements for the Coding with Files system.
 
 ## Task: `delete` echoes commit subjects unrendered
 
+### UID: 8xnWb99V5KOCeVfK_qb6Vw
 ### Task-Type: bugfix
 ### Priority: Low
 ### Status: Identified
@@ -18,6 +19,7 @@ scope: it predates that task and is outside parent Task 289's FR6 list.
 
 ## Task: Task 292 review findings held for the owner
 
+### UID: GDUWZJSG7p25e1LL45_deA
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 292
@@ -43,6 +45,7 @@ refuses any non-default value).
 
 ## Task: Task 283.2 review findings left open
 
+### UID: 1s6kUdDPasfr2Q44GXG8_Q
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 283.2
@@ -71,6 +74,7 @@ raised more than the six findings fixed in f Step 10. These were left as reporte
 
 ## Task: Task 257's test plan closes falsified by its own execution
 
+### UID: qqdyjlD7CX0aP6vSS-8U9Q
 ### Task-Type: hotfix
 ### Priority: Medium
 ### Status: Follow-up from Task 257
@@ -108,6 +112,7 @@ disagreement was visible rather than reassuring. That orientation was luck.
 
 ## Task: Decomposition check has no reviewability signal
 
+### UID: 1QFICZsOyxJFOyJE-XvTqA
 ### Task-Type: chore
 ### Priority: High
 ### Status: Follow-up from Task 247
@@ -141,6 +146,7 @@ happened. This item asks why the breach was not predicted.
 
 ## Task: `Devel::Cover` as a discovery instrument for helper scripts
 
+### UID: 9ErdwrOR8XBPQip86b7-vw
 ### Task-Type: discovery
 ### Priority: Low
 ### Status: Follow-up from Task 247
@@ -161,6 +167,7 @@ whether repeating it is worth anything.
 
 ## Task: `Perl::Critic` under `xt/` with a security-focused theme
 
+### UID: pjiQoUzUJDdpb95P7rNPrA
 ### Task-Type: feature
 ### Priority: Low
 ### Status: Follow-up from Task 247
@@ -185,6 +192,7 @@ CWF Library Modules" (that item's own scope is unaffected).
 
 ## Task: Integrity demos should run against a throwaway clone, not the live tree
 
+### UID: 5KEr19AiDOl6uO8xsr-KGg
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 247
@@ -213,6 +221,7 @@ Task 247 is a fourth sighting of the same thing, not a fourth item.
 
 ## Task: Fresh-session exec-review-redaction spike and gated --dir retirement
 
+### UID: jOwAXk_22yKjxOhNsofvtw
 ### Task-Type: discovery
 ### Priority: Medium
 ### Status: Follow-up from Task 234
@@ -257,6 +266,7 @@ the `capture-absent` detector.
 
 ## Task: Make the exec-review capture path unique per concurrent run
 
+### UID: pUeLmdwJGmg5xzwWHY9RFg
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Status: Follow-up from Task 237
@@ -295,6 +305,7 @@ stands, and note that the marker — not `tool_input` — is now the path's sole
 
 ## Task: Add write-outcome checks at the two exec-review-capture write sites
 
+### UID: jMKSvdh-bylnkpRonYBbaA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 234
@@ -321,6 +332,7 @@ purely a robustness/quality gain.
 
 ## Task: Task 219 cross-project friction remediation (14 seeded follow-ups)
 
+### UID: 275zy9OMbwASarxUftiJZw
 ### Task-Type: feature (group — promote items individually)
 ### Priority: High (R1 delivered by Task 221, R2 by Task 222, R7 by Task 224; R3 by Tasks 220+224+227; R4 by Task 228; R6 by Task 280)
 ### Status: Follow-up from Task 219 (j-retrospective.md §Future Work)
@@ -409,6 +421,7 @@ task via the normal workflow. Ordered impact-desc, effort-asc:
 
 ## Task: plan-mechanical-check — warn on hashed path missing script-hashes.json disclosure
 
+### UID: fAeeIQqNRSZw-f69BhQjgQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 217 (j-retrospective.md §Future Work)
@@ -431,6 +444,7 @@ in the same commit.
 
 ## Task: Converge the three symlink-safe atomic settings-writers
 
+### UID: OvXHRrvuzIrraK6G0CiGNw
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 220 (j-retrospective.md §Future Work)
@@ -454,6 +468,7 @@ Purely a consistency gain; do not weaken the tool-check writer to achieve it.
 
 ## Task: Align security-review-classify discovery mode with its sibling helper's interface
 
+### UID: o_lNIguC69rWQq6rqjgYcg
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 214 (j-retrospective.md §Future Work)
@@ -479,6 +494,7 @@ entry, so the no-prompt property is preserved. Update both exec skills and the t
 
 ## Task: Path-resolution audits must cover generated artefacts and all path surfaces
 
+### UID: wtD3Y_mfiXUQshAsN7tDxA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 204 (j-retrospective.md §Recommendations)
@@ -498,6 +514,7 @@ addition (candidate home: a short note under `.cwf/docs/conventions/` or the des
 
 ## Task: Convention note — `effort`/`model` values on hash-tracked guard agents carry security weight
 
+### UID: 0V8zHvxjFcryHsIbBUcz4w
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 187 (j-retrospective.md §Future Work) — watch-item, may be a no-op
@@ -515,6 +532,7 @@ insight is not lost. No code change implied.
 
 ## Task: Generalised agent-frontmatter unknown-key linter
 
+### UID: ugCuHsLGFZbdaTL9H_tHBg
 ### Task-Type: feature
 ### Priority: Low
 ### Status: Follow-up from Task 193 (j-retrospective.md §Future Work)
@@ -534,6 +552,7 @@ the *value* of a known key; this concerns *unknown keys*).
 
 ## Task: Add a lost-uncommitted-work recovery runbook
 
+### UID: 7hwsZe7yUIv2eVhpKWFUyQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 172 (recommendation R3, P1)
@@ -543,6 +562,7 @@ Document that never-committed work leaves **no HEAD-reflog trace** — it surviv
 
 ## Task: Security-review convention — verify tool-rule semantics against live output
 
+### UID: RQi6kPXvds08camhgwoBGQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 172 (recommendation R4, P1)
@@ -552,6 +572,7 @@ The new model reasoned from **remembered tool-rule semantics** and was wrong: ph
 
 ## Task: Add a "workflow" keyword-disambiguation guard
 
+### UID: BCy_5ffagIQgzO8YC-s4CQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 172 (recommendation R5, P1)
@@ -561,6 +582,7 @@ The harness reserves "workflow" for its multi-agent `Workflow` orchestration too
 
 ## Task: Mechanical detection of `echo "EXIT: $?"` / `echo "exit=$?"` bash habit
 
+### UID: GYkCowSTlnLgeJT82SbQ2Q
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 150
@@ -570,6 +592,7 @@ The `[[feedback_no_echo_exit]]` memory entry exists, but the bash-habit leak sti
 
 ## Task: Tighten AC4-style grep gates to "metadata position only"
 
+### UID: pIvkb48WL5wBydlCqj6uJQ
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 132
@@ -579,6 +602,7 @@ Task 132 used a file-wide `grep -cE '^\*\*[A-Z][\w\- ]*\*\*:' BACKLOG.md CHANGEL
 
 ## Task: Adopt CWF::Options for backlog-manager argument parsing
 
+### UID: PetvpnycpU7-nR-b8rZt7w
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 132
@@ -588,6 +612,7 @@ Task 132 used a file-wide `grep -cE '^\*\*[A-Z][\w\- ]*\*\*:' BACKLOG.md CHANGEL
 
 ## Task: Collapse parse_backlog_tree/parse_changelog_tree into single parse_tree($path, $kind)
 
+### UID: TT8pJZyS963kalkhHb7LPw
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 132
@@ -597,6 +622,7 @@ Task 132 used a file-wide `grep -cE '^\*\*[A-Z][\w\- ]*\*\*:' BACKLOG.md CHANGEL
 
 ## Task: Backfill **Baseline Commit** field in in-flight tasks' a-task-plan.md
 
+### UID: lXwRGWvCXCeX1W3tvdblsg
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 129
@@ -606,6 +632,7 @@ Tasks created before Task 129 landed have no `**Baseline Commit**:` line in thei
 
 ## Task: Extend security-review-changeset shebang interpreter regex
 
+### UID: Eh99hclCOyWGr5kXaSW1wQ
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 129
@@ -615,6 +642,7 @@ The v1 anchored interpreter regex covers `perl|bash|sh|ksh|zsh|fish|python\d?|ru
 
 ## Task: Adopt `File::chdir` for test scaffolds that change directory
 
+### UID: sYjwA55jGAbGUktPGtUFXg
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 129
@@ -624,6 +652,7 @@ The v1 anchored interpreter regex covers `perl|bash|sh|ksh|zsh|fish|python\d?|ru
 
 ## Task: Standardise Placeholder Syntax in Remaining CLI Docs
 
+### UID: 0A_70_5KgtDu67uOHdj8yw
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 88
@@ -644,6 +673,7 @@ whether a deliberate style-guide entry would be clearer.
 
 ## Task: Add Slug Generation Helper Script (`cwf-slug`)
 
+### UID: GZ6NDskexxAFj9HM83f_7Q
 ### Task-Type: feature
 ### Priority: Low (downgraded post-Task-119)
 ### Scope: 
@@ -657,6 +687,7 @@ Expose `generate_slug` from `template-copier-v2.1` as a standalone helper so cal
 
 ## Task: Lift `die_msg` to a Shared `CWF::Common` Module
 
+### UID: j9H8pt6ZFR2ETVjFSracXA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 119
@@ -677,6 +708,7 @@ Carried over from the sister "Migrate Remaining `print STDERR + exit` Blocks in 
 
 ## Task: Codify the `main() unless caller();` Testability Convention
 
+### UID: 0xJot6bjXuWXJQh73K2gug
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 119
@@ -690,6 +722,7 @@ Task 119's plan-review caught that `template-copier-v2.1`'s top-level execution 
 
 ## Task: Replace cwf-extract Skill with Helper Script
 
+### UID: d9dsu67fqg669cnmvqWBBQ
 ### Task-Type: feature
 ### Priority: Low
 ### Scope: 
@@ -703,6 +736,7 @@ The entire cwf-extract skill is deterministic end-to-end: input type detection (
 
 ## Task: Lightweight Rollout/Maintenance Templates for Internal/Developer-Tool Tasks
 
+### UID: 2uj8DdhQSzq0nqAAhVbBTQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 57; reinforced by Task 114
@@ -723,6 +757,7 @@ Carried over from the sister "Consider `internal-feature` template variant for s
 
 ## Task: Comprehensive Dead Code Audit for CWF Library Modules
 
+### UID: TMvuFE4r8uM_MA0neDgbuA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 51
@@ -743,6 +778,7 @@ Run comprehensive dead code audit across all `.cwf/lib/*.pm` files using improve
 
 ## Task: Create Perl Idioms Documentation
 
+### UID: gsDySnHxHDpy10njx31wlA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 50
@@ -764,6 +800,7 @@ Create `.cwf/docs/conventions/perl-idioms.md` documenting common idiomatic Perl 
 
 ## Task: Add "Skipped-If" Conditional Logic to Workflow System
 
+### UID: 2WBmIOC0apAGcQrjXK-IFA
 ### Task-Type: feature
 ### Priority: Low
 ### Status: Follow-up from Task 50
@@ -792,6 +829,7 @@ Template-copier automatically marks non-applicable phases as "Skipped" during ta
 
 ## Task: Create Integration Test for Inconclusive Inference Scenarios
 
+### UID: 4BdNteONAUi9wT6_AaF-7A
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 37
@@ -808,6 +846,7 @@ Create integration test harness that manipulates git state to produce real signa
 
 ## Task: Create Verification Test Pattern Templates
 
+### UID: J8EZeRykaZDwAFLgONivuQ
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Identified from Task 36 retrospective
@@ -834,6 +873,7 @@ Create reusable grep/diff verification patterns for multi-file update tasks.
 
 ## Task: Add Material Changes Review to Phase Commit Checklists
 
+### UID: 5NA9PzjsX4sjiR0T7lxoqQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Identified from Task 35 retrospective
@@ -876,6 +916,7 @@ Root cause: Exclusive focus on implementation-guide/ documentation files caused 
 
 ## Task: Add Baseline Verification Step to Implementation Planning Templates
 
+### UID: lskKtVNoEucjPvgwjX_AzA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Identified from Task 35 retrospective
@@ -914,6 +955,7 @@ Add explicit baseline verification step to implementation planning phase for tas
 
 ## Task: Test Edge Cases for Task Context Inference System
 
+### UID: IwNx6LaXAicJhxigCndaEA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Deferred from Task 32 testing execution
@@ -1019,6 +1061,7 @@ Execute three edge case tests for the task context inference system (Task 32) th
 
 ## Task: Add Status Calculation Overview to Workflow Documentation
 
+### UID: czf3mjPV3o3_NMf4PCdCkQ
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Proposed (identified during Task 25 retrospective discussion)
@@ -1069,6 +1112,7 @@ Task completion percentage is calculated by aggregating the `## Status` field fr
 
 ## Task: Add Active Maintenance Cost Analysis to g-maintenance Template
 
+### UID: CdZddH5x99cJ2VG3E79hhg
 ### Task-Type: chore
 ### Priority: Medium
 ### Problem: Current g-maintenance.md template doesn't distinguish between:
@@ -1118,6 +1162,7 @@ List scenarios where action MIGHT be required (IF/THEN format):
 
 ## Task: Extract CWF Argument Validation Pattern to Documentation
 
+### UID: mqkVZG1m1WtT88hvODbTlQ
 ### Task-Type: feature
 ### Priority: Low
 ### Note: Task 11 was cancelled (commands→skills migration in Task 57 bypassed the underlying $ARGUMENTS bug). The pattern itself remains useful as a security-review reference, hence kept at Low rather than removed. Reclassified from `Needs-Triage` in Task 130.
@@ -1126,6 +1171,7 @@ Create reusable documentation for the secure argument parsing pattern developed 
 
 ## Task: Surface Task-Level Status Label in Status Summary Line
 
+### UID: Csd7T9bi8w8ez7aCC3CCOg
 ### Task-Type: feature
 ### Priority: Low
 ### Status: Follow-up from Task 58
@@ -1137,6 +1183,7 @@ The status-aggregator summary line shows only the percentage (e.g., `- 11 (bugfi
 
 ## Task: Improve status-aggregator Error Message Clarity
 
+### UID: cQyZGWcpkwAzII64NJntiQ
 ### Task-Type: chore
 ### Priority: Low
 
@@ -1144,6 +1191,7 @@ Improve error message in `status-aggregator` to clarify that it expects a task n
 
 ## Task: Audit CWF Skills for Hardcoded Data
 
+### UID: 9yk4EPwuKiMA9BGzG3G1qg
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 43
@@ -1159,6 +1207,7 @@ Audit all CWF skill files to identify and eliminate hardcoded data that should b
 
 ## Task: Document Workflow Phase Sequences by Task Type
 
+### UID: Pkit4RholZxGjoLLaxuFKw
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 43
@@ -1182,6 +1231,7 @@ Carried over from the sister "Document Bugfix Workflow Differences" entry (retir
 
 ## Task: Add Conflict-State Regression Test for stop-uncommitted-changes-warning
 
+### UID: 7JwXF_N74WoZH20htS6aLA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 113
@@ -1199,6 +1249,7 @@ Add a small regression test that exercises the `stop-uncommitted-changes-warning
 
 ## Task: Skill Cross-Reference Linter for SKILL.md / *-extras.md Step Numbers
 
+### UID: DilHfOhMukhj6DCY7Tjf_A
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 114
@@ -1217,6 +1268,7 @@ Add a small regression test that exercises the `stop-uncommitted-changes-warning
 
 ## Task: Consider parent-agent inline tool-selection rubric
 
+### UID: CHznDd5FieawzdomkIkm0g
 ### Task-Type: discovery
 ### Priority: Low
 ### Status: Follow-up from Task 118 retrospective
@@ -1236,6 +1288,7 @@ Task 118 added a tool-selection rubric for CWF subagents (canonical doc + brief 
 
 ## Task: Roll intent-CTA description convention to remaining skills
 
+### UID: vPrgsZyrFL2QrsGAv_KxiA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: 134
@@ -1244,6 +1297,7 @@ Task 134 established the skill-reference-doc convention at .cwf/docs/skills/skil
 
 ## Task: `/cwf-delete-task` no-arg form — default to topmost stack entry
 
+### UID: eiTc2ZmFAg_myfeuENUcRw
 ### Task-Type: feature
 ### Priority: Low
 ### Status: Follow-up from Task 136
@@ -1253,6 +1307,7 @@ Let `/cwf-delete-task` default to the topmost entry on `.cwf/task-stack` when in
 
 ## Task: Investigate whether cwf-init GIT_ROOT capture is redundant
 
+### UID: 2CWqciSZLxZGBEn_YUNL3A
 ### Task-Type: discovery
 ### Priority: Low
 ### Status: Follow-up from Task 138
@@ -1262,6 +1317,7 @@ Task 138 removed the `cd "$(git rev-parse --show-toplevel)" && ` prefix from `cw
 
 ## Task: Retrofit create_skill_symlinks with warn-on-stray + die-on-collision
 
+### UID: fj4QnpPqc3S3C8Hex4vuJg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 143 retrospective (j-retrospective.md)
@@ -1270,6 +1326,7 @@ Task 138 removed the `cd "$(git rev-parse --show-toplevel)" && ` prefix from `cw
 
 ## Task: Naming convention for throwaway test branches
 
+### UID: a0XzG0BLurp48EUrYIVKwg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 143 retrospective (j-retrospective.md)
@@ -1278,6 +1335,7 @@ Task 143 needed a synthetic upstream commit (renamed agent file) to exercise TC-
 
 ## Task: Unify implementation-guide directory-scan helpers across CWF::Backlog and CWF::TaskContextInference
 
+### UID: jNYmBRpCfCQAb4Uq4uuN5Q
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 147 c-design D1 (Out of Scope)
@@ -1302,6 +1360,7 @@ Evidence: `implementation-guide/258-discovery-cluster-code-with-hdbscan-to-find-
 
 ## Task: Plan-review or impl-plan should grep existing tests for contract-message strings being changed
 
+### UID: suMZXzQezpYHZyCjsnaxmg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 147 retrospective (j-retrospective.md)
@@ -1316,6 +1375,7 @@ Identified in Task 147 retrospective (j-retrospective.md § Recommendations).
 
 ## Task: Migrate cross-doc references to canonical style
 
+### UID: XU_FpvZh9e_VyN2IEzfJwg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 151 g-testing-exec.md
@@ -1366,6 +1426,7 @@ Audit script preserved at: `implementation-guide/151-discovery-consolidate-cross
 
 ## Task: Promote sleep 1 && git prefix to a referenced convention doc
 
+### UID: AasA1KrBJGNbZ2sY_qkf5g
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 152
@@ -1375,6 +1436,7 @@ Promote the `sleep 1 && git` prefix convention from MEMORY.md/global CLAUDE.md (
 
 ## Task: Single source of truth for the canonical PERL5OPT value (-CDSLA)
 
+### UID: PO-d-qRLSg9qd1hqV1MXFw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 153
@@ -1385,6 +1447,7 @@ Consider a single source of truth — e.g. the helper constant becomes the autho
 
 ## Task: Clarify _score_progress: rename misleading $percentage param and delete stale bell-curve comment
 
+### UID: RafMzr9N__LSUlmNwl39wA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 157 j-retrospective.md (Future Work)
@@ -1399,6 +1462,7 @@ Two edits:
 
 ## Task: Align cwf-extract skill and template-engine extraction guidance to grep+read
 
+### UID: t58yHDZHKmEm-ZC6dhwF9A
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 160
@@ -1407,6 +1471,7 @@ Task 160 replaced sed-based section-extraction guidance in COMMANDS.md and DESIG
 
 ## Task: Fresh-session end-to-end corroboration of the cwf-review verdict container
 
+### UID: EC9uyf1A5wSwFEGiKIJ5GQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 162 retrospective (j-retrospective.md)
@@ -1417,6 +1482,7 @@ Additional evidence (Task 163): both exec-phase reviews (f-implementation-exec.m
 
 ## Task: Reclassify rules-inject.txt as consumer-owned; add seed-once artefact strategy
 
+### UID: SbQzjucs-LZy6LPsye-IIw
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 167 (downstream bug report — manifest SHA drift discovered the underlying ownership-model confusion)
@@ -1439,6 +1505,7 @@ Reclassify `.cwf/rules-inject.txt` as **consumer-owned, seeded-once**:
 
 ## Task: Restore CWF_UPGRADE_RESOLVE keep/new coverage without rules-inject
 
+### UID: neDS2REdd7JQ8NVakm2BAg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: task-167
@@ -1476,6 +1543,7 @@ impact.
 
 ## Task: README skill-list drift guard (documented vs shipped /cwf-* set)
 
+### UID: Bt6JSOppcCjjGi_dNY_dGA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 169
@@ -1491,6 +1559,7 @@ Identified in: Task 169 retrospective (j-retrospective.md).
 
 ## Task: Retire remaining vestigial version fields (cwf-version, security.version-tracking)
 
+### UID: LN-OdKLWtygbykfsNdYgsA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 188 (j-retrospective.md §Future Work)
@@ -1499,6 +1568,7 @@ Task 188 retired the top-level `version` field strictly-narrow. The identical ve
 
 ## Task: Extend BACKLOG-000 structural contract to CHANGELOG.md (KD5 parity)
 
+### UID: Z-_G_sIgB2bi8A4fYMp8lA
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 190
@@ -1509,6 +1579,7 @@ Concrete evidence (found during Task 213): CHANGELOG.md already carries an orpha
 
 ## Task: BACKLOG-000 accepted-boundary gaps: unterminated-leading-fence masking and headerless-legacy
 
+### UID: 9s0TpQRRF7kZ5KBpEHn_eQ
 ### Task-Type: feature
 ### Priority: Low
 ### Identified in: Task 190
@@ -1517,6 +1588,7 @@ BACKLOG-000 has two documented fail-open boundaries (pinned by TC-8/TC-9, see cw
 
 ## Task: Confirm sandbox sets TMPDIR=/tmp/claude and verify denial (Task 199 FR7/D2)
 
+### UID: D1uEGFOYwvv-_wykSguSVA
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 199 (BLOCKED-ENV: unsandboxed dev session)
@@ -1531,6 +1603,7 @@ Resolution rule (from Task 199 FR4 AC(ii)/(iii)): if `TMPDIR` is **set** (expect
 
 ## Task: Seed CWF's own bash tool-check rules (checked-in layer)
 
+### UID: Hm55RzGoG2mfflthMPqLqg
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 201 (j-retrospective.md §Future Work)
@@ -1546,6 +1619,7 @@ Use `--check` to preview the merged effective set before committing the pack.
 
 ## Task: Migrate CWF::TaskPath::branch_exists off the --list glob to an exact-match rev-parse
 
+### UID: KxlgHbDkMX8RiUMQkgJv7A
 ### Task-Type: bugfix
 ### Priority: Low
 ### Status: Half closed by Task 272 — the glob half remains
@@ -1582,6 +1656,7 @@ it; whichever way this is settled, that comment is the thing to keep true.
 
 ## Task: Add reviewer-concurrency decision to the design-phase checklist
 
+### UID: TQnA1hzhpLFnC_Gqs9Iodg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 205 retrospective (j-retrospective.md)
@@ -1590,6 +1665,7 @@ When a design introduces a new reviewer/agent, the design phase must explicitly 
 
 ## Task: Best-practice resolver: relevance, output format, and live-agent verification
 
+### UID: ybrFf9PP3Pyb-e3yJH8hxg
 ### Task-Type: discovery
 ### Priority: Low
 ### Identified in: Tasks 205, 207, 208, 209 retrospectives; consolidated in Task 212 backlog audit
@@ -1625,6 +1701,7 @@ settled. Low risk — findings are advisory and never gate the workflow.
 
 ## Task: Branding cleanup: CWF to CwF rebrand and retire residual CIG naming
 
+### UID: tdA-IQp73uWYBct05R3CIQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Tasks 184, 189; consolidated in Task 212 backlog audit
@@ -1651,6 +1728,7 @@ task docs, retired CHANGELOG entries).
 
 ## Task: Best-practice tags should trigger on task content, not blanket active-tags
 
+### UID: s6_568lrWLFbgusaNvgWIw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 213 plan review (d-implementation-plan plan-review MAP)
@@ -1669,6 +1747,7 @@ Keep the `active-tags` union escape hatch for users who genuinely want a tag alw
 
 ## Task: workflow-manager status aggregate percentage weighting
 
+### UID: AKIzsyAi1SZ0KEnEdgp7PQ
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 222 retrospective (j-retrospective.md)
@@ -1677,6 +1756,7 @@ With phases a–i all Finished and only j outstanding, `workflow-manager status 
 
 ## Task: Shared cached config read in security-review-changeset
 
+### UID: o7hHpW_kn3DhbyY28-UC6A
 ### Task-Type: chore
 ### Priority: Very Low
 ### Identified in: Task 223
@@ -1685,6 +1765,7 @@ The helper now has three independent CWF::Versioning::read_config() sites (max_l
 
 ## Task: Make CwF aware that sandbox null-routing pollutes git status
 
+### UID: AIyh4f2XMd6ZY9ZugDy5Tw
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 224 kickoff
@@ -1727,6 +1808,7 @@ Scope to settle at kickoff:
 
 ## Task: Doc-drift check when a task changes an enforced shape
 
+### UID: F3gyCfBWySgR6gty5wMmGQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 224
@@ -1759,6 +1841,7 @@ doc teaches a shape that code elsewhere enforces.
 
 ## Task: Gate j-phase squash on child branch merged-ness (Finished does not imply merged)
 
+### UID: Urvsy_vW6rVet3vDNCO2sA
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Status: Follow-up from Task 225
@@ -1776,6 +1859,7 @@ Rationale for deferral: the Task 225 gate is a *status* invariant, testable pure
 
 ## Task: Refactor tmp/working-dir handling for Claude Code sandbox compatibility (inside and outside sandbox)
 
+### UID: 7KrnRQBPUj0gudYFKedD5A
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 225 tagging session
@@ -1810,6 +1894,7 @@ Refactor how CwF derives and uses per-task scratch / working directories so the 
 
 ## Task: Verify harness auto-approval of redirection/substitution under Bash prefix allow rules
 
+### UID: JnVfCxcieX4anSvn8ceQDw
 ### Task-Type: discovery
 ### Priority: Medium
 ### Identified in: Task 227
@@ -1818,6 +1903,7 @@ Claude Code documents that a `Bash(<prefix>:*)` allow rule matches each subcomma
 
 ## Task: Platform-specific scratch base (Linux/macOS/…)
 
+### UID: 6yAPrBGfjGaNnrgNAX1dxw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 229
@@ -1826,6 +1912,7 @@ Task 229 hardcodes the scratch base to /tmp/claude-<euid>, which is the writable
 
 ## Task: security-review-changeset --wf-step=testing-exec misses tracked-file changes on re-execution
 
+### UID: htiTpd3bIH2STNhqdyVssw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 231
@@ -1867,6 +1954,7 @@ entry stays **active** until it does.
 
 ## Task: Standardise command-helpers on CWF::Options for argument parsing
 
+### UID: -aW34sqbvxfV03Da6PRLAQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 235
@@ -1892,6 +1980,7 @@ extend/adjust per-helper tests. No behaviour change beyond parsing uniformity.
 
 ## Task: Discover a deterministic/stochastic work-allocation framework for CwF
 
+### UID: CIEQImJg1DX3g3RmrNL4Sw
 ### Task-Type: discovery
 ### Priority: Medium
 ### Identified in: Session analysis of tool-call logging and work-tier allocation
@@ -1994,6 +2083,7 @@ so it is not a small task even though the text is short.
 
 ## Task: Make LMM main-versus-subagent distinction explicit
 
+### UID: LRkq-MHMa9qWruoZAWtBPQ
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 236
@@ -2002,6 +2092,7 @@ Task 236 (F6/V9) established that main-loop and subagent traffic are separable i
 
 ## Task: Provision a read-only database role for analysis work
 
+### UID: bxq4Mcv1HUYiEK7svVetGg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 236
@@ -2010,6 +2101,7 @@ Task 236 finding F1: no read-only role exists for the analysis database, so the 
 
 ## Task: Reviewer subagent model pinning — evidence recorded, decision open
 
+### UID: Ekg7vA78hZb7FHMMUokxxg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 238 (AR12)
@@ -2058,6 +2150,7 @@ deliberately do not pin a model.
 
 ## Task: Corpus-sourced context levers outside Task 238's AR set (context: fork, /rewind, /btw)
 
+### UID: 5GOK7xK0FTauPdjPFgu_NQ
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 238
@@ -2089,6 +2182,7 @@ above stands on the community-attribution point alone.)*
 
 ## Task: PreToolUse hook for quiet-command enforcement
 
+### UID: oHAAWYjOR9vPnVjI4i0maQ
 ### Task-Type: feature
 ### Priority: Low
 ### Identified in: Task 238 (AR5a)
@@ -2116,6 +2210,7 @@ items only in mechanism, not in purpose.
 
 ## Task: best-practice-resolve cannot detect an incomplete corpus registration
 
+### UID: VosrGsYMtm-7hW61-P0lAw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 238
@@ -2150,6 +2245,7 @@ and a hard failure would make the resolver unusable. Warn.
 
 ## Task: Sweep for deterministic work still being done by the model
 
+### UID: JMLzaU-O3tBCZ32BCexV8w
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 238 retrospective (j-retrospective.md §Recommendations)
@@ -2179,6 +2275,7 @@ plausible one.
 
 ## Task: Alignment provenance 'cwf' is assigned by path, not by hash-recording
 
+### UID: K8FN2TAIyMj2MlC-LKn-Zg
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 239 (diagnosing a CWF user's metaphor placement)
@@ -2217,6 +2314,7 @@ the durability argument alone; the trust-label consequence went unnoticed by it.
 
 ## Task: CLAUDE.md names .cwf/docs paths for doc classes without the audience split
 
+### UID: m_mlfJUph7ld_bbnCg0R_A
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239 (diagnosing a CWF user's metaphor placement)
@@ -2248,6 +2346,7 @@ stops it being made.
 
 ## Task: security-review-classify does not check its own stdout
 
+### UID: naCRIOVDaM4yh8IM7Iu9_A
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2284,6 +2383,7 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
 
 ## Task: --expect is validated by pattern, not against the CWF::Common roster
 
+### UID: hG4gX5uGFCJmQFgWqB91FA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2322,6 +2422,7 @@ best-practice, round 2).
 
 ## Task: Dead-hook pruning should use the manifest, not an -e probe
 
+### UID: nyav0HaoiLDEVbIimwneSQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2360,6 +2461,7 @@ misalignment).
 
 ## Task: Two-capture-path protocol prose is duplicated across five files
 
+### UID: ekbMgTSltmRpgJ0ge8O93Q
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2400,6 +2502,7 @@ Identified in Task 239 f-implementation-exec changeset review (improvements + ro
 
 ## Task: tmp-paths.md does not admit the parent-level run marker
 
+### UID: FrnqtFhWc4zU7I3dNz01Lg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2434,6 +2537,7 @@ Identified in Task 239 f-implementation-exec changeset review (misalignment, rou
 
 ## Task: Changeset-review capture hardening (FIFO stall, marker parent, tampering signal)
 
+### UID: kkBgZx3FD-asnX--kJuY6Q
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2494,6 +2598,7 @@ best-practice, rounds 1 and 2).
 
 ## Task: Perl house style vs corpus: return undef, and undocumented public subs
 
+### UID: scf8yNLVnZi66jXK2QOllQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2535,6 +2640,7 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
 
 ## Task: Over-cap review defers the code a re-review exists to check
 
+### UID: d5PqqJrIlJnBzydkR_J3Ag
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2564,6 +2670,7 @@ owner-surfaced in round 2).
 
 ## Task: Hook registration vs script caching is unrecorded in any convention
 
+### UID: XBQ2Dy47xEyVIts68x1EyA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2597,6 +2704,7 @@ Identified in Task 239 f-implementation-exec changeset review (misalignment, rou
 
 ## Task: A manifest entry is a blanket permission grant, unstated
 
+### UID: Yv_KF2hGIzdCW3hxPSm6WA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2624,6 +2732,7 @@ Identified in Task 239 f-implementation-exec changeset review (security, round 4
 
 ## Task: Task 239 code vs Perl corpus: option parsing and error capture
 
+### UID: hHtY_NoiWcSigbzPCx9eYg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2661,6 +2770,7 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
 
 ## Task: Async review path context cost is unsized
 
+### UID: d2LI32ACVVmBwyxvQo2CtQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2693,6 +2803,7 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
 
 ## Task: Feed SubagentStop probe findings back to the best-practice corpus
 
+### UID: CRqOnJna_b7m-tlAK3Yv3Q
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2724,6 +2835,7 @@ Identified in Task 239 f-implementation-exec changeset review (best-practice, ro
 
 ## Task: design-alignment.md has no canonical-location row for hooks
 
+### UID: Xks1RPSY8kga2smkgifFmw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2746,6 +2858,7 @@ Identified in Task 239 f-implementation-exec changeset review (misalignment, rou
 
 ## Task: Plan and t/ file TC numbering schemes collide
 
+### UID: A3e48shYcpCduyBxqVrz5w
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2775,6 +2888,7 @@ Identified in Task 239 f-implementation-exec changeset review (robustness, round
 
 ## Task: Task-doc phases restate the same design three times
 
+### UID: XW0-iUhEOPjS8pWGhSNuvw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 239
@@ -2810,6 +2924,7 @@ Identified in Task 239 f-implementation-exec changeset review (improvements, rou
 
 ## Task: Test the capture hook's fail-open write-failure branch (planned TC-5, never implemented)
 
+### UID: xweM9E1karlc4qd1efzjYw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2871,6 +2986,7 @@ line, no report file**, not a surviving block.
 
 ## Task: Contract/skill prose is deferred by the review cap every round and has never been reviewed
 
+### UID: etUbl2rU7fMvnmj8y8WKQw
 ### Task-Type: chore
 ### Priority: High
 ### Identified in: Task 239
@@ -2932,6 +3048,7 @@ Identified in Task 239 g-testing-exec changeset review (security).
 
 ## Task: Correct D7's run-marker threat model — scratch_dir asserts 0700 only on creation
 
+### UID: QXXo20fjFxkzRg9bU_Ko1w
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
@@ -2970,6 +3087,7 @@ Identified in Task 239 g-testing-exec changeset review (security).
 
 ## Task: Path B redaction loss is an injection-surface widening, not only a context cost
 
+### UID: Hf8pSOX7vNh5Mgy_qNAFjw
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
@@ -3012,6 +3130,7 @@ Identified in Task 239 g-testing-exec changeset review (security + best-practice
 
 ## Task: Live-mutable hook scripts: record as a threat property, not a convenience
 
+### UID: qgDzLKhhIgyPEgjtDkaKdQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 239
@@ -3051,6 +3170,7 @@ Identified in Task 239 g-testing-exec changeset review (security).
 
 ## Task: Align reviewer tool grants within each MAP family so the tools prefix caches
 
+### UID: SmrbcWp75qGlpn9TEzGuDg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 240
@@ -3216,6 +3336,7 @@ entry, which also records the one clause left unverified.
 
 ## Task: security-review.md's path-canonicalisation guidance names rel2abs, which is lexical only
 
+### UID: XN55viU2sEOIqKdCucN6Vg
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 240
@@ -3255,6 +3376,7 @@ future security review that cites it.
 
 ## Task: Settle the ENABLE_PROMPT_CACHING_1H clause Task 240 V1 left unverified
 
+### UID: cwtJs3xgutI3bovXIOc7Fw
 ### Task-Type: discovery
 ### Priority: Medium
 ### Status: Follow-up from Task 240
@@ -3282,6 +3404,7 @@ Reference: `implementation-guide/240-discovery-subagent-cache-write-ttl-and-pref
 
 ## Task: Decide what a checked-in tool-check layer may do: deny-everything regex and surgical enabled:false
 
+### UID: Bxe0CyoVg6Cz_fp2alB-yQ
 ### Task-Type: discovery
 ### Priority: Medium
 ### Identified in: Task 241 security re-run (2026-08-16), scoped adversarial code review
@@ -3329,6 +3452,7 @@ Recorded rather than absorbed because Task 241 introduced neither.
 
 ## Task: Settle how the harness merges deny decisions from multiple PreToolUse hooks
 
+### UID: qi2ygxZBAuunQlDdHa-LfQ
 ### Task-Type: discovery
 ### Priority: High
 
@@ -3374,6 +3498,7 @@ plugin raises the cost of discovering the premise was wrong.
 
 ## Task: Give the exec-phase improvements reviewer the trade-off and ongoing-cost prior
 
+### UID: ZH2QAfdJyfAXrUxs0NrWhA
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 242
@@ -3401,6 +3526,7 @@ DD7 for the reasoning, and the `j-retrospective.md` for what the replay measured
 
 ## Task: Weigh inverting the improvements reviewer's input — generate the simplest design, then compare
 
+### UID: rx2T1PFwaekTB6s7qo2LOA
 ### Task-Type: discovery
 ### Priority: Medium
 ### Identified in: Task 242
@@ -3426,6 +3552,7 @@ number this approach would have to beat.
 
 ## Task: Bring the misalignment reviewer to the same data-not-instructions standard as improvements
 
+### UID: WO8r0tBm2-yH0tGpJ_5hzw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 242
@@ -3452,6 +3579,7 @@ position.
 
 ## Task: Pin replay fixtures to a commit — a later phase can write the answer into the artefact
 
+### UID: JFv9Y_ea7IJXy1ibfKZQ_w
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 242
@@ -3487,6 +3615,7 @@ fixture contains its own answer** before declaring a baseline valid.
 
 ## Task: status-aggregator emits hand-interpolated JSON with no escaping and exits 0 when degraded
 
+### UID: PbkSqYj_TUZTqhsL6MeiDA
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 242
@@ -3524,6 +3653,7 @@ hand-rolled pattern while there.
 
 ## Task: Elective-tier fetch levers for the alignment set (E1/E2/E3)
 
+### UID: JkmB23s1kH-o41IAw5Ww7w
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 249 (successor to the retired "Audit reviewer instruction growth for re-statement")
@@ -3561,6 +3691,7 @@ its failure mode is an applicable source that silently did not load.
 
 ## Task: The four-tier reviewer-context vocabulary is in circulation but unglossed
 
+### UID: KAhKBZ8m8A9EmLUeTKDnkA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 249 (misalignment review)
@@ -3579,6 +3710,7 @@ answer the abstraction question, then gloss.
 
 ## Task: Unrun — behavioural check that a narrow-grant reviewer neither requests Bash nor errors
 
+### UID: UHz6wiC4F17e-6WCDEUB4A
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 249 g-testing-exec (TC-8), carried as UNRUN
@@ -3610,6 +3742,7 @@ Recorded as **unrun, not passed**. An unrun check reported as clean is the speci
 
 ## Task: Hop-3 closure fails for the reviewer doc corpus
 
+### UID: a4U4UZQaq08C4BjLm-ZYyA
 ### Task-Type: discovery
 ### Priority: Low
 ### Identified in: Task 249 f-implementation-exec
@@ -3635,6 +3768,7 @@ should say which it means. Task 249's figures use load-path.
 
 ## Task: The withheld-Bash rule is stated at four sites beyond the five Task 249 removed
 
+### UID: WYZnF98F3Htxtf-m1z2i7w
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 249 f-implementation-exec
@@ -3673,6 +3807,7 @@ clause is still justified; the ground-3 wording was not.
 
 ## Task: `docs/conventions/design-alignment.md` has no canonical-location row for `.cwf/docs/skills/`
 
+### UID: kOPv56_2xLgHA7S_sor7EA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 249
@@ -3688,6 +3823,7 @@ separately they are two passes over one file by two people who each see half the
 
 ## Task: Section-citation checking does not reach `implementation-guide/**`
 
+### UID: K5QTATCL3Qhgl6KAf3kYIQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 249
@@ -3726,6 +3862,7 @@ never bound — is the constraint that item's fixer needs in hand, not a separat
 
 ## Task: Add a minimum deny baseline to settings.json, then re-weigh the five reviewer Bash grants
 
+### UID: yCm6SxMG0gIxjeD7pLf_Jg
 ### Task-Type: chore
 ### Priority: High
 ### Identified in: Task 243 implementation-exec (security + best-practice reviewers, independently)
@@ -3765,6 +3902,7 @@ correct — a near-miss is the documented moment to add a deny rule.
 
 ## Task: Weigh a per-agent model: for the ten reviewer definitions
 
+### UID: XaYxTb9UiCpCB2afb2yxpg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 243 implementation-exec (best-practice reviewer)
@@ -3795,6 +3933,7 @@ argued.
 
 ## Task: Verdict-forgery chain: last-block-wins composes with the implementation-guide contract-check exclusion
 
+### UID: wX1a5wmxXMdm-7jH0e7ETw
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 243 testing-exec (security reviewer)
@@ -3852,6 +3991,7 @@ either turns this from a discipline problem into an external-input problem.
 
 ## Task: Test isolation guard: a test must not be able to write into the live scratch dir
 
+### UID: YHevddgZAeW3tsaamRQlVQ
 ### Task-Type: bugfix
 ### Priority: High
 ### Status: Follow-up from Task 243
@@ -3932,6 +4072,7 @@ generalisable lesson (attribute before hardening) is recorded in Task 243's
 
 ## Task: changeset-review-capture.log is append-only and unbounded
 
+### UID: ER1f2yY80vDeeo3QfsjHuA
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 243
@@ -3976,6 +4117,7 @@ Identified in Task 243 `i-maintenance.md` §Known Gaps.
 
 ## Task: Stale 40-60k-per-report figure justifies the capture block gate
 
+### UID: ZbWZtnvzcr7yGvoZrNnTeA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 245 f-implementation-exec.md
@@ -4022,6 +4164,7 @@ evidence now attached rather than a measurement.
 
 ## Task: security-review-classify --expect has no valid retrospective use
 
+### UID: w5_RgbC0OJZer-x5ghV7ug
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 245 f-implementation-exec.md
@@ -4061,6 +4204,7 @@ capture-failure rates measurable at all.
 
 ## Task: Changeset review verdicts carry no information: 42 of 42 are findings
 
+### UID: _jEeafYqFDN5C-k8ikgwww
 ### Task-Type: discovery
 ### Priority: Medium
 ### Identified in: Task 246 f-implementation-exec.md (Steps 3-6, verdict census)
@@ -4117,6 +4261,7 @@ smoothing this project forbids.
 
 ## Task: Plan files can restate a shared agent rule more strictly and drop its qualifier
 
+### UID: G9ixIGNJ5etvNjYNE0BfoA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 246 g-testing-exec.md (TC-15, security changeset reviewer)
@@ -4158,6 +4303,7 @@ on.
 
 ## Task: Rename subagent-tool-selection.md once it binds main-loop callers
 
+### UID: uA1J8sS0LTjivtx3jelJRw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 248 (design)
@@ -4186,6 +4332,7 @@ with its task and is not a durable record of deferred work.
 
 ## Task: Lift the Markdown heading parser into CWF::Markdown so validators use it, not spawn it
 
+### UID: k7coUBgI8yG2fWaSn7-8ow
 ### Task-Type: feature
 ### Priority: High
 
@@ -4228,6 +4375,7 @@ Identified by the improvements reviewer in Task 248's implementation-exec MAP (f
 
 ## Task: Document which files script-hashes.json tracks, and add a register path
 
+### UID: xLqk3cwEXSZENdJkmwQYMw
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 250
@@ -4277,6 +4425,7 @@ Identified in Task 250 g-testing-exec, from a changeset security-review finding.
 
 ## Task: Register the remaining binding .cwf/docs files in script-hashes.json
 
+### UID: PkWBZRPLGgHD2ZPCFa3u5w
 ### Task-Type: chore
 ### Priority: Medium
 
@@ -4302,6 +4451,7 @@ the 33 uniformly, and should say plainly which files it decided *not* to registe
 
 ## Task: Single-source the review reading and recording rules across the three consumers
 
+### UID: osIi7A0-HD5fFAN9RSBhrQ
 ### Task-Type: chore
 ### Priority: Medium
 
@@ -4351,6 +4501,7 @@ security and improvements changeset reviewers, Task 251 f-implementation-exec.
 
 ## Task: Stop-hook pathspecs do not match a preserved report's filename
 
+### UID: nyXK3cAJcDqF6L5veWnYgg
 ### Task-Type: bugfix
 ### Priority: Low
 
@@ -4444,6 +4595,7 @@ improvements and misalignment changeset reviewers, Task 251 f-implementation-exe
 
 ## Task: Normalise absolute paths when preserving a review report
 
+### UID: WxO0AQUXA-D-4KhLz-jlrA
 ### Task-Type: chore
 ### Priority: Medium
 
@@ -4483,6 +4635,7 @@ changeset reviewer, Task 251 f-implementation-exec; re-rated by the same reviewe
 
 ## Task: Enforce the plan-review record with a Stop hook
 
+### UID: sZhiRPVbETej3I--P6AQZQ
 ### Task-Type: feature
 ### Priority: Medium
 
@@ -4506,6 +4659,7 @@ at session start and are not live in the session that edits them), not a config 
 
 ## Task: Give the FR5 instruction boundary a survivability control, not only detection
 
+### UID: qe-WBRYW0bxrMTSmUa35YA
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 251 f-implementation-exec pass 2
@@ -4547,6 +4701,7 @@ entry is about what happens when detection fails, which is a different control.
 
 ## Task: A quoted-back verdict block can hijack the last-block-wins parse via a preserved report
 
+### UID: UHsQqFXWo62OhDBYQClpXQ
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 251 g-testing-exec pass 2
@@ -4597,6 +4752,7 @@ the guard fired.
 
 ## Task: wf-phase Applies-to glob does not match the step files its Applies-when names
 
+### UID: Tr_1e-A8D2d8lQVX9X909Q
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 252 f-implementation-exec (misalignment changeset reviewer)
@@ -4634,6 +4790,7 @@ mistake for a rule written about `.cwf/`.
 
 ## Task: A script-hashes.json entry deletion must cite the file's removal in the same commit
 
+### UID: rMkM8Qtf3SPyUuevuIeBFg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 252 f-implementation-exec (security changeset reviewer)
@@ -4670,6 +4827,7 @@ that shows why the shape needs a rule: it is equally true of the other case.
 
 ## Task: An NFR may constrain the running system, not the size or shape of the artefact implementing it
 
+### UID: YFgtYijhOB8R6-Zv-ayCnw
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 252 g-testing-exec NFT1 failure, root-caused with the owner
@@ -4746,6 +4904,7 @@ looks like it met its requirement.
 
 ## Task: Consolidate the five wf-layout derivations in security-review-changeset
 
+### UID: JF2tugG6qAW1mF3jWnIFcQ
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 252
@@ -4784,6 +4943,7 @@ the Task 252 retrospective.
 
 ## Task: Project-local tool-check layer is trusted by path, with only .gitignore keeping it untracked
 
+### UID: yH0EP_OiNXl7mJHf18bNaQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 253 requirements plan review (security lens); premise partly rejected by owner
@@ -4798,6 +4958,7 @@ Cheap detection: the hook already knows the path; asking whether it is tracked i
 
 ## Task: Decide whether tool-check-rules.md belongs in the hash manifest
 
+### UID: qe3EBbuoYbmhFPOK_E4yfg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 253 (d- plan review, misalignment lens)
@@ -4806,6 +4967,7 @@ Cheap detection: the hook already knows the path; asking whether it is tracked i
 
 ## Task: Give agent-scope a user-editable layer surface, as tool-check-seed does for bash
 
+### UID: I9hooeZXTPRfX0p40T1vSg
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 253
@@ -4863,6 +5025,7 @@ re-seeding possible).
 
 ## Task: Purge the section-sign citation notation from the live surface
 
+### UID: l0UP4aRaCH-PkNN7H2iOPg
 ### Task-Type: chore
 ### Priority: High
 ### Identified in: Task 253 design review (round 5)
@@ -4913,6 +5076,7 @@ The heading text must survive the conversion: the link text is what a reader wit
 
 ## Task: Decide whether .cwf/docs/tool-check-rules.md belongs in the hash manifest
 
+### UID: fuPsMLIuU4iT2nygcp21Rw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 253 (d-implementation-plan Note 1)
@@ -4921,6 +5085,7 @@ CwF treats a doc that BINDS AGENT BEHAVIOUR as in effect a script, and requires 
 
 ## Task: Per-agent scoping for agent-scope via a slug directory (~/.cwf/tool-check/{slug}/)
 
+### UID: k5IjXBtAX6bLr7FdiqhLQw
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 253 (owner deferral)
@@ -4929,6 +5094,7 @@ Task 253 shipped the agent-scope bound with NO exemption path, so under activati
 
 ## Task: A design-decision reversal has no dependency check
 
+### UID: yZ30evDwGsSDzcFm0rOiNQ
 ### Task-Type: chore
 ### Priority: High
 ### Identified in: Task 253 retrospective (j-retrospective.md)
@@ -4979,6 +5145,7 @@ is a bookkeeping problem, and bookkeeping problems are what deterministic helper
 
 ## Task: TC-R1b: pin the owner-accepted session-wide deny
 
+### UID: zKht-xOxcqTL7G59pg42MA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 253 retrospective (j-retrospective.md)
@@ -5015,6 +5182,7 @@ Small: one seam, two or three subtests. The seam is the only design question.
 
 ## Task: The agent-scope permitted set's evidence base is prescriptive, not observed
 
+### UID: UK7ub-TOqcKtNUrJz3nZOA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 253 retrospective (j-retrospective.md)
@@ -5061,6 +5229,7 @@ set (TC-P1's git limb is denied), and the quoted-title narrowing is up for reass
 
 ## Task: Move markdown-target references to markdown links
 
+### UID: kerUeWQdUKgcC60hl5TpCw
 ### Task-Type: chore
 ### Priority: High
 ### Identified in: Task 254 plan review
@@ -5086,6 +5255,7 @@ The entry "plan-mechanical-check flags every conforming `path:line` citation as 
 
 ## Task: Review anchor can start a phase window after that phase's own committed content
 
+### UID: EWlew67YzULb2QV26Xrw7w
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 254 implementation-exec (security changeset review)
@@ -5106,6 +5276,7 @@ Identified by the security changeset reviewer during Task 254's implementation-e
 
 ## Task: Review-record shape is inferred from a heading, so a plan-phase file can evade Report: corroboration
 
+### UID: lJCpOogiIQ2bURRfapZU8g
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 255 design review (robustness lens)
@@ -5131,6 +5302,7 @@ Raised by the robustness plan reviewer during Task 255's design review.
 
 ## Task: Two independent readers of the same wf review record
 
+### UID: kVVF4VpX5FKXDfoW9wS90w
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 255, changeset review
@@ -5189,6 +5361,7 @@ here: both readers pass their own tests today.
 
 ## Task: Command-helper argument style has two shapes and no rule for choosing between them
 
+### UID: Jzqxy77M3rppdBa3y2ja7A
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 255 retrospective
@@ -5224,6 +5397,7 @@ Identified in Task 255's implementation-exec changeset review, and recorded in t
 
 ## Task: Trusted tool-check layer is never re-checked at the point of use, and the obvious fix disarms the plugin
 
+### UID: G0LgyWuvMrG3c_qsFEuPsg
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 256 (implementation-exec robustness + security reviewers)
@@ -5278,6 +5452,7 @@ reviewer independently found the `settings.local.json` half.
 
 ## Task: cwf-manage fix-security cannot clamp permissions on a file whose content also drifted
 
+### UID: BajdE5pWe7zNx8K00-shWg
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 256 (implementation-exec gates)
@@ -5318,6 +5493,7 @@ Found while running the Task 256 implementation-exec gates.
 
 ## Task: anchor-malformed reason token is unreachable; a hand-edited anchor reads as no anchor
 
+### UID: PsYQ7V-PhlPxa8fYYIen5A
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 256 (testing-exec security reviewer)
@@ -5357,6 +5533,7 @@ Found by the Task 256 testing-exec security reviewer.
 
 ## Task: agent-scope drift report never reports activation, so a disarmed host looks clean forever
 
+### UID: uiHpmKSvQJ_GY9yWDnq_9g
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Status: Follow-up from Task 256
@@ -5404,6 +5581,7 @@ Task 256 rollout robustness review; recorded in Task 256 `h-rollout.md`
 
 ## Task: Installer's seeder-absent path logs NOTE where the refusal path logs WARNING
 
+### UID: riPkRQIHPhli6wIIpgI1xA
 ### Task-Type: bugfix
 ### Priority: Low
 ### Status: Follow-up from Task 256
@@ -5440,6 +5618,7 @@ Task 256 rollout robustness review; recorded as population 6 in
 
 ## Task: Ship transcript-based attribution for observe runs, so payload-capture is not the answer
 
+### UID: LMjzoNx6IFJ7rMcQDI8Y5Q
 ### Task-Type: feature
 ### Priority: Medium
 ### Status: Follow-up from Task 256 — replaces a false-premise entry
@@ -5585,6 +5764,7 @@ answered.
 
 ## Task: Observe records undercount: 14 in-scope Bash calls produced 13 records, cause unknown
 
+### UID: 5u2XbLi4AYz1VlHLirPgXw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Status: Follow-up from Task 256
@@ -5647,6 +5827,7 @@ Task 256 retrospective, live AC3 observation.
 
 ## Task: Reviewers reach for Bash where a tool substitutes, so enforce costs a deny-and-retry per call
 
+### UID: YxQPMGdE3lOORedfjrTFgA
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 256
@@ -5704,6 +5885,7 @@ Task 256 retrospective, live AC3 observation re-scored by intent.
 
 ## Task: Convention Applies-to globs fail the superset test: tmp-paths.md withheld itself from the changeset that then violated it
 
+### UID: raJ3J7acOQJdsHOUb0o8cA
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 258
@@ -5746,6 +5928,7 @@ checked it by hand; nothing was missed, but only by luck.
 
 ## Task: Ten Validate modules each hand-roll the same violation-hashref constructor
 
+### UID: WxcYF6MImr2jNjYsM5u6ZA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 258 (named at rank 3 in that task's report; no entry was filed for it at the time — recorded 2026-08-29)
@@ -5797,6 +5980,7 @@ crowded it out. Evidence:
 
 ## Task: Six SHA-256 helpers for one job, and the verifier/producer carve-out is undecided
 
+### UID: ZYASrGgeQBCsEUGfbN2BeA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence)
@@ -5850,6 +6034,7 @@ embeddings: `compute_file_sha256` at rank 19, 6 units across 6 files, mean cosin
 
 ## Task: The three cwf-version-* helpers duplicate their task-num parsing and state the subtask no-op rule four times
 
+### UID: PFQqWhH0oC6uGbOhVig2TA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence)
@@ -5891,6 +6076,7 @@ one of only eighteen clusters in the corpus with no test member at all. Evidence
 
 ## Task: backlog-manager usage strings cluster, but the family is correct; only usage_main can drift
 
+### UID: 4geZQTPffKjx1HtbpDvR9w
 ### Task-Type: chore
 ### Priority: Very Low
 ### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence)
@@ -5926,6 +6112,7 @@ open question. Evidence:
 
 ## Task: Two `slurp` families across lib and tests, differing in IO layer, and they are not interchangeable
 
+### UID: GbaMPrMzzvxSyVG5lH7PLQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence; the two families came out as separate clusters)
@@ -6011,6 +6198,7 @@ Evidence:
 
 ## Task: Suite-wide shared test idioms: seven helpers reimplemented across the suite, plus a second fixture-builder family
 
+### UID: NMD5zah79LI7KHoorO5Wcg
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Union survivor of two entries merged by Task 259; neither was delivered
@@ -6132,6 +6320,7 @@ Evidence:
 
 ## Task: Repeated `subtest` bodies dominate several clusters — probably an extraction artefact, not a defect
 
+### UID: Ay9FZP-E4w8E6fcjnx672Q
 ### Task-Type: chore
 ### Priority: Very Low
 ### Identified in: Task 258 (recorded 2026-08-29 from the clustering evidence, with a verdict of correct as it stands)
@@ -6205,6 +6394,7 @@ Evidence:
 
 ## Task: Cluster-derived backlog entries under-enumerate their call sites: verify completeness, not just presence
 
+### UID: -mUSp8lpzpLte2UDBdeBKA
 ### Task-Type: chore
 ### Priority: High
 ### Identified in: Task 259 implementation-exec changeset review (robustness, misalignment, best-practice and improvements lenses converging); not from the Task 258 clustering itself
@@ -6261,57 +6451,9 @@ changeset review: the robustness, misalignment, best-practice and improvements l
 independently found a member the entries had missed. Four lenses converging on one shape
 is what makes this a methodology finding rather than four separate corrections.
 
-## Task: Extend backlog-manager modify to amend entry bodies, not just priority
-
-### Task-Type: feature
-### Priority: Medium
-### Identified in: Task 259 retrospective (j-retrospective.md); constraint recorded at Task 259 d-implementation-plan.md decision 3, hit by Tasks 248 and 258 before it
-
-`backlog-manager modify` supports `--priority` and nothing else. Its own `usage_modify`
-says so: "other fields can be edited manually until follow-up tasks add them". Amending an
-entry's **body** therefore has no helper path, and the documented workaround is a direct
-edit of `BACKLOG.md` — which the `cwf-backlog-manager` skill's Scope & Boundaries section
-explicitly names as not-this-step, because direct edits bypass the heading-tree contract
-the helper exists to enforce.
-
-**Three tasks in a row have now routed around this.**
-
-| Task | What it needed | What it did |
-|---|---|---|
-| 258 | Record corroborations against existing entries | Gave up and wrote them into `evidence/report.md` instead, where nothing routes a reader to them |
-| 248 | Amend an entry derived from body text | Entry landed with no `Identified in:` field at all |
-| 259 | Amend four entries (U1–U4) plus twelve drifted line numbers | Guarded hand-edit, `validate --all --strict` after every write |
-
-Task 258's response is the instructive one: faced with no helper path, it put the finding
-somewhere the backlog does not reach. That is the failure mode — not corruption, but
-findings quietly landing outside the file that schedules work. Task 259 exists largely to
-undo it.
-
-**The guard is weaker than it looks.** Task 259's hand-edits were validated after every
-write and `validate --all --strict` returned 0 every time. It would have returned 0 just as
-cleanly on every content defect the five changeset reviewers went on to find — a wrong
-constructor count, a wrong safety criterion, an insufficient fix, an unbalanced coverage
-table. `validate` checks the heading tree, not the claims. So "guarded hand-edit" buys
-format safety and nothing else, and the skill boundary it crosses is real.
-
-**Scope.** Extend `modify` to amend body content, preserving the heading-tree contract on
-write the way `add` already does. The shape worth considering first is `--body-file`,
-because `add` already takes it and because it is the form that sidesteps the argv quoting
-hazard recorded elsewhere in this backlog — body text arriving through a shell string is
-the same class of problem as a title arriving that way. Whether replacement, append, or
-both are needed is open: 259 wanted append (extend an existing body), 248 wanted a single
-absent field set, and a line-number refresh wants targeted replacement.
-
-**Not in scope**: `retire`, `delete`, or the consolidation path. Merging two entries into a
-union survivor inside `BACKLOG.md` is a distinct operation and 259 did it by hand for a
-different reason — `retire` would have falsely asserted the merged entries were delivered.
-
-**Bounded by**: whatever `add` already does to enforce the contract on write. If that
-enforcement is reusable, this is small; if `add` builds its output ad hoc, the real work is
-factoring the contract out first, and that factoring is the actual deliverable.
-
 ## Task: Add a .cwf.local/ override root for shipped artefacts
 
+### UID: Yt_5sLTFUpMgi1aBPoSrGA
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 260 design phase
@@ -6388,6 +6530,7 @@ in both consumers, which is a constraint recorded in its design.
 
 ## Task: Widen the shared-rules pointer fix to the remaining eight agent definitions
 
+### UID: VzJWss0L40vA3wyG1MFwcA
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 260
@@ -6402,6 +6545,7 @@ Replacement wording, as applied to the two: "Shared rules: read `.cwf/docs/skill
 
 ## Task: A malformed **State**: verdict line silently voids a phase review
 
+### UID: bBNaXOiMiRGLZcK3IbqxjQ
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 260 retrospective (j-retrospective.md)
@@ -6437,6 +6581,7 @@ never rewrite a verdict.
 
 ## Task: Status sweep picks one aggregator version for the whole tree, defaulting to v2.0
 
+### UID: EZwjHeAwexMG-BKOGvBMFg
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 261 post-merge review
@@ -6506,6 +6651,7 @@ time.
 
 ## Task: Share the subprocess test harness across the whole `t/` suite
 
+### UID: qlW7QZnFGJtG0A-sBx_uIw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 262 changeset review (improvements lens), widened by the owner post-review
@@ -6580,6 +6726,7 @@ refactor changes no assertion, so any movement in the total is a defect in the c
 
 ## Task: Recorded review sections carry a verdict with no summary, so nothing crosses the phase boundary
 
+### UID: E16mlbgRyQZLtBi7zurRWg
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 262 retrospective (j-retrospective.md)
@@ -6634,6 +6781,7 @@ parser passes its own tests while delivering blanks.
 
 ## Task: Pool-hop containment is guarded only at laydown, not at task creation
 
+### UID: qSkXkkdXGO0uELm6DEEp9Q
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 262 implementation-exec security review; deferred as owner decision, recorded at retrospective
@@ -6674,6 +6822,7 @@ fixture must be planted in the *copied* tree and the *copied* helper invoked.
 
 ## Task: One phase-letter definition, four independent inverse derivations
 
+### UID: mKdfjcEJtQiTkPaDtO6eAA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 263 implementation-exec review
@@ -6702,6 +6851,7 @@ boundary that a hotfix should not widen into.
 
 ## Task: Remove the v2.0 workflow-file format and its aggregator
 
+### UID: wjbrX3aeiMeN70GBnotvZA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 265 (owner-raised)
@@ -6793,6 +6943,7 @@ are still hand-rolled.
 
 ## Task: Workflow-file writes do not preserve CRLF line terminators
 
+### UID: RcWRGXIwEYD-oYBw4IQhFQ
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 266 design review
@@ -6822,6 +6973,7 @@ half-correct on CRLF input. Same root cause, same non-reachability, same fix.
 
 ## Task: Declare a line-ending policy for CwF-owned paths; advise, never write, at the host root
 
+### UID: XAuIsYfJJoZycmBsDVfkLw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: 266
@@ -6867,6 +7019,7 @@ is per-clone and cannot be shipped.
 
 ## Task: cwf-apply-artefacts authors LF lines into a CRLF CLAUDE.md
 
+### UID: Os81rAm-KOw18uv1KnzDJA
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 266 requirements review (run fc0a1e6e2031)
@@ -6906,6 +7059,7 @@ raised independently by the improvements and robustness lenses.
 
 ## Task: Artefact dest allowlist is a prefix match where its comment claims exact
 
+### UID: PXAmKa9XQ911ogXxq3Ho_Q
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 266 implementation plan review
@@ -6943,6 +7097,7 @@ security-critical parser to buy nothing").
 
 ## Task: A double-encoded em dash in task 48's retrospective
 
+### UID: 5RpsUPNR-cZ1bnxelXQ4eQ
 ### Task-Type: bugfix
 ### Priority: Very Low
 ### Identified in: Task 266
@@ -6961,6 +7116,7 @@ Worth doing because the detector exists and is cheap, and because a double-encod
 
 ## Task: Converge the four fence-unaware context-inheritance sites and collapse their script copies
 
+### UID: PCNpa7kD6flLFq18A5QKTg
 ### Task-Type: feature
 ### Priority: Medium
 ### Status: Follow-up from Task 266 — split by owner-adopted recommendation, not deferred silently
@@ -6998,6 +7154,7 @@ v2.1 copy remain either way — but the sequencing is worth a moment's thought.
 
 ## Task: Rollout template asks nothing about corpus migration
 
+### UID: tk911-69gm7ekP0F4jH9ZQ
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 266
@@ -7035,6 +7192,7 @@ only made at `h-`, because nothing asked.
 
 ## Task: Find what is causing rework and quality escapes, and whether pre-packaged prior learning cuts turns per task
 
+### UID: bKbwEJFO8jj4-UTk_rzBnw
 ### Task-Type: discovery
 ### Priority: High
 ### Status: Backlog
@@ -7138,6 +7296,7 @@ question 2, but it is answering a different question.
 
 ## Task: Two config readers and two config worlds: one tiered with a trust model, one first-match-wins
 
+### UID: 9oQEwVje8CO-T4rUkhE-tw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 267 design discussion, 2026-09-03
@@ -7250,6 +7409,7 @@ from a failed read rather than indistinguishable from one.
 
 ## Task: plan-review.md contradicts its own bare-token State rule in its worked example
 
+### UID: ws9n7ok3CMZ0zAnbr5NjtA
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 267 design re-review, 2026-09-03
@@ -7307,6 +7467,7 @@ relying on the bad example and the corpus survey settled it.
 
 ## Task: Skill bodies bind agent behaviour but no skill file is hash- or install-registered
 
+### UID: S0-bg5JuAQ_cbYn49IJCJw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 267 implementation-exec changeset review, 2026-09-03
@@ -7357,6 +7518,7 @@ today, because the class is unregistered") but the class-wide gap is out of its 
 
 ## Task: The deferred-code-review scan is whole-file, and D9 turned it into a refusal
 
+### UID: vVga27g4SHrSTEDp0t4E5Q
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 267 implementation-exec changeset review, 2026-09-03
@@ -7398,6 +7560,7 @@ Identified by the robustness lens during Task 267's implementation-exec changese
 
 ## Task: The one helper that relaxes the closure gate is auto-derived into the Bash allow tier
 
+### UID: 5mA5ivRCbL2noOE2biAtHg
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 267 testing-exec changeset review, 2026-09-03
@@ -7450,6 +7613,7 @@ Identified by the best-practice lens during Task 267's testing-exec changeset re
 
 ## Task: A design decision section can outgrow the repo own heading-addressable read path
 
+### UID: 1PQjsL9hfQAL1fpcMu90ZA
 ### Task-Type: chore
 ### Priority: Low
 
@@ -7479,6 +7643,7 @@ at that point would have rewritten the artefact the two changeset reviewers had 
 
 ## Task: alignment-resolve emits a truncated applies-when, and the plan phase adjudicates on it
 
+### UID: kYV2BHwJSP6B02ngM3LLRQ
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 269 requirements plan review (misalignment lens)
@@ -7542,6 +7707,7 @@ permanently un-adjudicable entry.
 
 ## Task: A configured clean filter can erase a changed file from the security changeset, its path list and its cap count
 
+### UID: ivF_Z84lfz9sRhkQmcoGpQ
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 269 design round 2 (security plan reviewer); suppression measured by the author
@@ -7612,6 +7778,7 @@ adjudicating that finding.
 
 ## Task: Plan-document hygiene — three contradictions and a citation-form regression from Task 269
 
+### UID: 0Azo-S_tQRB4_fwF1x_e5g
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 269 implementation-exec reviews (robustness, best-practice, misalignment, improvements)
@@ -7682,6 +7849,7 @@ may be the whole answer for that one.
 
 ## Task: The three plan-reviewer round inputs are byte-identical in five agent definitions
 
+### UID: DdsKnDMd-SGhZrX-SzWwNQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 269 implementation-exec improvements review
@@ -7713,6 +7881,7 @@ D8 chose the duplication deliberately. Settle it, do not just deduplicate.
 
 ## Task: Supply the previous phase's plan file to every plan-review lens, or record why not
 
+### UID: DVloItwJjPDLX7ZjXM890w
 ### Task-Type: feature
 ### Priority: Medium
 ### Status: Follow-up from Task 269
@@ -7766,6 +7935,7 @@ and what `prior_plan_files` already does for one lens.
 
 ## Task: Markdown-scrape guard refuses the plan-review report copy the procedure requires
 
+### UID: NTCvyc3VUFOxNsp4hHxulw
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 270 requirements plan review
@@ -7807,6 +7977,7 @@ The first is the CwF-side fix and is the one that also retires the interim prose
 
 ## Task: A seed-rule change never reaches an already-seeded operator, and nothing detects it
 
+### UID: d2u-xbCHATnatQ-MRSTNQg
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 270 implementation plan review; withdrawn from that task as untriggered
@@ -7854,6 +8025,7 @@ What a fix needs to settle, from that analysis:
 
 ## Task: Shipped SKILL.md files are outside every hash-derived corpus check
 
+### UID: un5dOurWJOiNVE1NHg3C3w
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 270 f-implementation-exec.md (misalignment changeset review)
@@ -7887,6 +8059,7 @@ honest minimum and not a substitute for coverage.
 
 ## Task: The reviewer input block is copied verbatim into five agent definitions
 
+### UID: SC8QN2ZZuZc1uYBXpsF4oA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 270 f-implementation-exec.md (best-practice changeset review)
@@ -7922,6 +8095,7 @@ and overturning it silently is worse than either outcome.
 
 ## Task: parse_dirname and resolve_num anchor with ^...$, which admits a directory name ending in a newline
 
+### UID: 5W72ao-W_nTKc4RFRzwZAQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 271
@@ -7934,6 +8108,7 @@ A POSIX filename may contain a newline — only "/" and NUL are excluded, as ali
 
 ## Task: Planning never asks whether a fix makes a dead code path live
 
+### UID: vW73iHfVGcef3S4LNOmqkw
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Follow-up from Task 271
@@ -7955,6 +8130,7 @@ Do not add all three. The reason to record this as one entry rather than three i
 
 ## Task: security-review-changeset diff invocations still lack the per-invocation attribute hardening
 
+### UID: h_WCDBTih7IKY48YDZBWKw
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 272 implementation-exec — the capture_git hoist closed the environment half of the original entry and could not close the flag half.
@@ -8002,6 +8178,7 @@ last-block-wins verdict parse.
 
 ## Task: Three post-census copies of the retired git-capture body, none checking the exit status
 
+### UID: JVURyqUgwhOkp3ckcv1e1g
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 272 implementation-exec improvements review.
@@ -8043,6 +8220,7 @@ Task 272's premise names.
 
 ## Task: Decide whether the git env scrub should cover the remote-facing command hooks
 
+### UID: x70WO7JjlzK2hh_h9jtnRw
 ### Task-Type: discovery
 ### Priority: Medium
 ### Identified in: Task 272 implementation-exec security review.
@@ -8085,6 +8263,7 @@ the names already enumerated.
 
 ## Task: security-review-changeset cannot be run from a test without destroying live review evidence
 
+### UID: LiUkMXoLm4lezgWmEtoknA
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 272 testing-exec — reproduced by hand while writing TC-26; five implementation-exec reports were lost.
@@ -8135,6 +8314,7 @@ live scratch dir" (this is the worked instance of that class).
 
 ## Task: The branch_exists undef state is implemented but its four caller dispositions are untested
 
+### UID: pri8Rgf_i-TiZLY2rH_i2g
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 272 retrospective (j-retrospective.md), Future Work.
@@ -8156,6 +8336,7 @@ same file's `--list` glob defect is a separate standing entry, half-closed by Ta
 
 ## Task: capture_git's fork-failure path (-1) has no test, and the adapter is a homonym of the function it wraps
 
+### UID: Z_d5SG8lLdwf0IynqZ5dOA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 272 retrospective (j-retrospective.md), Future Work.
@@ -8182,6 +8363,7 @@ or similar) removes a standing trap for the cost of touching 12 call sites in on
 
 ## Task: Factor the O_NOFOLLOW open-and-slurp block, now at six copies
 
+### UID: g2cpi5jfnfU1LFob4vQ_rQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 273 exec changeset review (improvements)
@@ -8199,6 +8381,7 @@ Two smaller items from the same reviewer, both in `begin_review_run`'s neighbour
 
 ## Task: Give the two testing-plan rules a shipped home
 
+### UID: hegLSMPmVMGmy9HvvQaopg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 273 exec changeset review (improvements, security)
@@ -8217,6 +8400,7 @@ Identified by the improvements and security reviewers, Task 273 exec round.
 
 ## Task: No .cwf/docs/workflow file is hash-recorded
 
+### UID: oMKCwNkgV8zNqUK1xGyorg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 273 exec changeset review (security)
@@ -8231,6 +8415,7 @@ Identified by the security reviewer, Task 273 exec round (finding 7, raised as m
 
 ## Task: Marker expiry destroys a real verdict, and NFR5 does not admit it
 
+### UID: 4dbee4QfyNIBGiRiuVcIRw
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 273 exec changeset review (robustness)
@@ -8249,6 +8434,7 @@ Also from the same round, cheap and unrelated to the above: **`e-testing-plan.md
 
 ## Task: Make POD a prove gate, not a manual podchecker run
 
+### UID: d6Hv8wDqD6uAwhbDv-fE4Q
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 273 exec changeset review (best-practice)
@@ -8266,6 +8452,7 @@ Identified by the best-practice reviewer, Task 273 exec round.
 
 ## Task: Mutation testing edits shipped source in the live checkout
 
+### UID: S5E_QRuMbSmtUnf3OhkjKw
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 273 testing-exec changeset review (security)
@@ -8282,6 +8469,7 @@ Identified by the security reviewer, Task 273 testing-exec round (finding 2, rai
 
 ## Task: Decide whether ledger-absent should gate phase closure
 
+### UID: LCwQj6PBdMhjpmJNG2VopQ
 ### Task-Type: discovery
 ### Priority: High
 ### Identified in: Task 273 testing-exec changeset review (security)
@@ -8305,6 +8493,7 @@ Identified by the security reviewer, Task 273 testing-exec round (finding 6).
 
 ## Task: Assert the return-shape contract across the whole CWF::Common family
 
+### UID: BYqm_e2_ndsrtqeA-4H_KA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 273 testing-exec changeset review (best-practice)
@@ -8324,6 +8513,7 @@ Identified by the best-practice reviewer, Task 273 testing-exec round (finding 2
 
 ## Task: Three second spellings around the preserve helper: tracked-path, docs-artefact name, write-once
 
+### UID: Yo8ec2_HZ-FkAnuvriM7gQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 274 (changeset review: improvements 5/6, robustness 6, misalignment 1)
@@ -8365,6 +8555,7 @@ reader resolves in the wrong direction.
 
 ## Task: Reviewers return structured findings instead of a verdict plus prose
 
+### UID: qrY2A-oKiCuBovBciia-ew
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8410,6 +8601,7 @@ weighed and rejected that; it suppresses exactly the class of finding that is la
 
 ## Task: Future enhancement: select phase set by project profile and changeset, not task-type label
 
+### UID: RgZ3jyKDDXv5mZ829rwBvw
 ### Task-Type: feature
 ### Priority: Low
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8453,6 +8645,7 @@ replacement for the service profile.
 
 ## Task: Gate the design phase on open decisions being decided or probed
 
+### UID: v6nclJIS8xkSmkgfrUk0vw
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8508,6 +8701,7 @@ judgement; the gate only enforces that the judgement was closed before design.
 
 ## Task: Write the threat model: the adversary is the agent
 
+### UID: NgORNvIeeFFAKwoa2-6Zjw
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8559,6 +8753,7 @@ goes in the installed tree, not `docs/`.
 
 ## Task: Recurring discovery: re-assess every skill through the deterministic/stochastic lens
 
+### UID: oz8gASnUC1kPzij8Al_6bw
 ### Task-Type: discovery
 ### Priority: High
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8611,6 +8806,7 @@ an adopter can run the same assessment over their own skills.
 
 ## Task: Backfill rework-rate, churn and effort metrics per task from git and LMM
 
+### UID: e3-iewCEi46zLjo7ft3WZA
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8654,6 +8850,7 @@ absence for old tasks as `source: lmm-only`, not as zero.
 
 ## Task: workflow-manager status highlights phase files revised after they were marked terminal
 
+### UID: 2bSXU7XUDsObvmzQ2ULhMw
 ### Task-Type: feature
 ### Priority: Low
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8689,6 +8886,7 @@ implementation.
 
 ## Task: Exec review section skeleton is written by a helper at MAP launch, not by the model
 
+### UID: xg77bMxC3Us27sNJFhw0uQ
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8731,6 +8929,7 @@ phases hit the same parser.
 
 ## Task: Test-runner path refuses to run while hash-tracked files are edited but unrefreshed
 
+### UID: 3xroBt2prbaXELZulF_HeA
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8772,6 +8971,7 @@ same shape.
 
 ## Task: backlog-manager add searches existing titles before writing
 
+### UID: Rs3GkkFStHWQBy7BSD9KVQ
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Assessment 2026-09-08 (outside workflow)
@@ -8805,6 +9005,7 @@ way.
 
 ## Task: permissions.deny is advisory against the agent: one wrapper defeats it and the agent can edit the rule
 
+### UID: elmI1HhIUI13aRmFJo5LWQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 275 design discussion 2026-09-09 (measured)
@@ -8865,6 +9066,7 @@ sandbox, so caller discrimination is not available either.
 
 ## Task: Relocate CwF hook scripts outside the repo so hooks become prevention, not only detection
 
+### UID: tV--U5nD6VdbP9YIOhlg9Q
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 275 design phase 2026-09-09 (measured)
@@ -8910,6 +9112,7 @@ binds every adopter, which is why Task 275 excluded it and shipped detection onl
 
 ## Task: Lens review evidence is unbound: the integrity mechanism protects the record of absence, not the records claiming a review happened
 
+### UID: ncq0LKmms2fBUDi-4jjwdg
 ### Task-Type: discovery
 ### Priority: High
 ### Identified in: Task 275 changeset review round
@@ -8966,6 +9169,7 @@ Three carried-over items fold in here, all part of the same gap:
 
 ## Task: central-template-pool alignment entry is truncated, leaving template/phase-set alignment unassessed in every round
 
+### UID: IjN-4WhoxxCHuItNDHHEaw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 275 requirements rounds 1-3 and design round
@@ -9002,6 +9206,7 @@ Identified across Task 275's requirements rounds 1-3 and its design round.
 
 ## Task: closure_refusal does not refuse ROUND_NONE, so an unrecordable over-cap halt would close
 
+### UID: 2AILRQmFf-cTUN6k6JqYZg
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 275.1 f-implementation-exec changeset review
@@ -9034,6 +9239,7 @@ first what that does to `a`/`e`/`j` and to the no-false-refusal matrix in
 
 ## Task: disposition writers duplicate their write tail and locate the record three times; nine hand-rolled fixture dirs
 
+### UID: eQQag8Xk7xcd297M5wDXEQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 275.1 f-implementation-exec changeset review
@@ -9071,6 +9277,7 @@ findings 3 and 4).
 
 ## Task: A review-anchor fallback widens the changeset without warning the operator
 
+### UID: 1yTimVni4tNIoaRC7_bM6A
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 275.1 g-testing-exec
@@ -9126,6 +9333,7 @@ Identified in Task 275.1, `g-testing-exec`.
 
 ## Task: Four advisory findings from Task 275.1's testing round, recorded not applied
 
+### UID: EVSNuZTmxCLAq15WW3_tpw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Status: Open owner decision — fix as a follow-up, or fold into 275.2
@@ -9161,6 +9369,7 @@ S1 and B1 each touch hash-recorded files and so need a hash refresh in the same 
 
 ## Task: Hoist the changeset-context first-line check into CWF::SecurityReview
 
+### UID: 6KJaKEjhvT-xWChqh00pOQ
 ### Task-Type: chore
 ### Priority: Low
 
@@ -9180,6 +9389,7 @@ record logic. Hash-registered files, so refresh the manifest in the same commit.
 
 ## Task: subagentstart-changeset-review-ledger still logs to a script-relative path
 
+### UID: bcFrocvwqVn5C4rsDQ1_MQ
 ### Task-Type: bugfix
 ### Priority: Medium
 
@@ -9196,6 +9406,7 @@ copying it again.
 
 ## Task: Diagnostics routed to the scratch-base log are not named by any reader-facing pointer
 
+### UID: K7AG8kh8N9IxIUHQeIwPUw
 ### Task-Type: bugfix
 ### Priority: Medium
 
@@ -9217,6 +9428,7 @@ both paths. The pointers are hash-registered docs.
 
 ## Task: A reconcile run as reviewer hand-backs arrive races the SubagentStop capture
 
+### UID: 8tgxRBnuMk3eInztYJjJmg
 ### Task-Type: bugfix
 ### Priority: Medium
 
@@ -9236,6 +9448,7 @@ absent one.
 
 ## Task: Hook tests append throwaway-repo diagnostics to the real scratch-base log
 
+### UID: ZjGLlet5PWZ1HDkZqDvh2A
 ### Task-Type: chore
 ### Priority: Low
 
@@ -9249,6 +9462,7 @@ avoids this with a wrapper that repoints `$SCRATCH_BASE`.
 
 ## Task: CHANGELOG intro accepts a malformed entry heading unflagged
 
+### UID: PTXIfTU8y35RkJ7Yt4EUWw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 275.3
@@ -9279,6 +9493,7 @@ Task 275.3 exec changeset review, round 2 (robustness).
 
 ## Task: BACKLOG-000 and the Changelog title count bypass the shared heading rule
 
+### UID: l2A24S_WYNUqslY8zLGUng
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 275.3
@@ -9310,6 +9525,7 @@ Task 275.3 exec changeset review, round 2 (misalignment).
 
 ## Task: A re-run within a phase re-reviews the whole phase, because the anchor never moves
 
+### UID: vM8tC-lyKvvNmc4QwChdfA
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 275.3 retrospective (j-retrospective.md)
@@ -9353,6 +9569,7 @@ producer, recorded ends", and this entry stays **active** until it does.
 
 ## Task: The over-cap review route leaves no captured evidence
 
+### UID: Fz86rWUmYSwOS6x09Cu2TQ
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 275.3 retrospective (j-retrospective.md)
@@ -9394,6 +9611,7 @@ one that leaves nothing behind.
 
 ## Task: What belongs in the review cap's denominator
 
+### UID: M8tBNRm2hN-SP6f7f_nhGQ
 ### Task-Type: discovery
 ### Priority: High
 ### Identified in: Task 275 f-implementation-exec.md Pass 2 (parent window swallowed its own subtasks)
@@ -9478,6 +9696,7 @@ the "already reviewed" fact is allowed to live, with the narrow fixes reconsider
 
 ## Task: section_bounds accepts an undef fence map and scans fence-blind
 
+### UID: u3_UxDjr8JnMNGdWUForAw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 275 g-testing-exec
@@ -9523,6 +9742,7 @@ MET with the probe output.
 
 ## Task: Implement the review-window mechanism: one producer, recorded ends
 
+### UID: hcd6RDBmjgh2ql0RxXbsZA
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 276 c-design-plan.md (D1-D4, D6, D7, D9)
@@ -9671,6 +9891,7 @@ disposition route is a **change of security posture** and requires its own decis
 
 ## Task: Adopt a subtask's review end, and record a manual attestation
 
+### UID: Fl2jCYbACL-HYTKGt7jMJA
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 276 c-design-plan.md (D5, D8) — deferred by owner decision
@@ -9739,6 +9960,7 @@ closed identity set exists, and the design's invariant was reworded so nothing d
 
 ## Task: Lens corroboration accepts a previous round's report, so a re-run can advance the anchor fail-open
 
+### UID: lte3m1d3Wmkd7BNj6wbW9Q
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 276 g-testing-exec Pass 2 changeset security review, 2026-09-19
@@ -9777,6 +9999,7 @@ that detects a hand-edited record.
 
 ## Task: Namespace the scratch capture path per run (deferred from Task 277)
 
+### UID: ab0ax6BnGBWWidwS0HOJ7A
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 277 (owner decision, deferred)
@@ -9814,6 +10037,7 @@ fixing" section).
 
 ## Task: Record run-attribution as a parsed field and refuse closure unless it is ok
 
+### UID: L5EbpWUXQiIbLgnP6CHHJg
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 277
@@ -9885,6 +10109,7 @@ is arguably exactly when it should be noticed.
 
 ## Task: Task 30 d-implementation-plan.md has its Before/After blocks both reading 2.1
 
+### UID: TMbWo6Htfs9F6Rws32U9CA
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 278 design round
@@ -9897,6 +10122,7 @@ Fixing it means reconstructing the intended "Before" block from the surrounding 
 
 ## Task: warnings_from is copied privately into a third test file
 
+### UID: 0uY6bQs8cegWgS2mYW3H3w
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 278 implementation round
@@ -9913,6 +10139,7 @@ Rule of Three is now met, which is the trigger for doing it.
 
 ## Task: detect_format warn-once memo is documented but not asserted
 
+### UID: ZCY-lr1C2d96IkUHb8mvxQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 278 implementation-exec changeset review
@@ -9927,6 +10154,7 @@ Task 278 declined it in-phase only because it moves the subtest's assertion inve
 
 ## Task: A task that straddles a workflow-file format change stays half-versioned forever
 
+### UID: HWsGAmvNnU95y4wxefWCfQ
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 278
@@ -9974,6 +10202,7 @@ that entry.
 
 ## Task: Exec-phase review sections omit the Summary line, so findings do not cross the phase boundary
 
+### UID: ZEX7aXDLXxJ9oUgzWJtAvg
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 279 testing-exec security review
@@ -9988,6 +10217,7 @@ Fix belongs in the writer, not in any one task: have the exec-phase skills emit 
 
 ## Task: Session-start-cached registrations need a register-first workflow step, not a risk note
 
+### UID: vcjVvu6mbzCs5WcZGHWjRg
 ### Task-Type: chore
 ### Priority: High
 ### Status: Follow-up from Task 279
@@ -10021,6 +10251,7 @@ is in the loop regardless.
 
 ## Task: Phase Finished stamps mask an unmet goal, and a phase cannot dissent from its own closure
 
+### UID: rOJ4lZjSbxolHxX1XesP2Q
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 279 Pass 1 (a-task-plan.md Actual Results); recorded at retrospective
@@ -10046,6 +10277,7 @@ checkpoint helper preserves rather than overwrites.
 
 ## Task: Move the three inline Baseline Commit parsers onto TaskState::baseline_get
 
+### UID: XtlOqswte6r3TOdXd9dE8Q
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 280
@@ -10070,6 +10302,7 @@ existing tests pass unchanged; a cut-short Task Reference is reported, not read 
 
 ## Task: Share the checkpoint commit subject between its writer and its two readers
 
+### UID: pcQf_ntkcA4VoaUSxdCttQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 280 (f-implementation-exec misalignment review)
@@ -10088,6 +10321,7 @@ Raised by the Task 280 f-phase misalignment review (finding 6, advisory). That t
 
 ## Task: Capture log has no timestamps and no rotation
 
+### UID: xuPYAwb_MIxG4DUx_-xIAQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 275.1 f-implementation-exec (split out by Task 281)
@@ -10105,6 +10339,7 @@ hand-back).
 
 ## Task: Three copies of _task_tree_name remain outside CWF::ReportPreserve
 
+### UID: vZcBDmU3cgR_RbKCFrcoHg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 281 d-implementation-plan
@@ -10122,6 +10357,7 @@ needed for its goal.
 
 ## Task: Exclude BACKLOG.md and CHANGELOG.md from the review cap count
 
+### UID: jGu_-QPHQ4LFZ9GVjP8Lpg
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 281 f-implementation-exec (over-cap halt)
@@ -10142,6 +10378,7 @@ discounting from the cap is cap arithmetic and does not change what reviewers se
 
 ## Task: A preserved findings copy is trusted without the capture record
 
+### UID: FesuOXWeA-7nASvarMtOpA
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 281 f-implementation-exec round-2 security review
@@ -10170,6 +10407,7 @@ current scratch report in the helper's preserved-copy branch.
 
 ## Task: Bind the capture hook scratch report write to its directory
 
+### UID: bg1XUJmkXDA5Hf7rBBFhRw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 281 f-implementation-exec security review
@@ -10193,6 +10431,7 @@ re-resolved after a swap follows the swap, so the check passes. Compare identiti
 
 ## Task: Bound the capture hook reads of cwf-project.json and the context block
 
+### UID: ujOYFsaoqIOCLnv-QcZUiw
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 281 f-implementation-exec round 3
@@ -10201,6 +10440,7 @@ The unsandboxed capture hook reads `cwf-project.json` through `Versioning::read_
 
 ## Task: Review fixes made after a phase's last review round reach the checkpoint unreviewed
 
+### UID: sYaZlVD0wFLd5H0RTYWtyQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 281 retrospective (j-retrospective.md)
@@ -10209,6 +10449,7 @@ When fixes follow an exec phase's last changeset review round, the checkpoint co
 
 ## Task: Task-tree root differs across helpers in a linked worktree
 
+### UID: P6lKFraVTyZtiJRPQWga1w
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 282
@@ -10253,6 +10494,7 @@ covers the same main/linked split in scratch paths (Task 258).
 
 ## Task: Guard skill-argument composition with a PreToolUse hook
 
+### UID: rpJDEZjKwhJWteMXIgvGdw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 282 design D7; retrospective
@@ -10280,6 +10522,7 @@ skips it.
 
 ## Task: Three copier tests take a tempfile name from a freed File::Temp object
 
+### UID: LBo0m-NDRWXZenrB5KHcxw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 282 exec review round 4 (improvements)
@@ -10302,6 +10545,7 @@ then pass `$out->filename`), or use a file inside the test's own `tempdir`.
 
 ## Task: A parent task's review anchor re-measures its subtasks' code
 
+### UID: XcufVQZESqL2jcmrXWWOrw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Status: Follow-up from Task 283
@@ -10317,6 +10561,7 @@ Rationale: waivers are becoming routine for every parent task, which hides the o
 
 ## Task: task-context-inference --verbose warns on uninitialised task fields when inconclusive
 
+### UID: YrqLOrwbNcOA4iMlcfrd0Q
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Post-Task-283 investigation of 275.2 appearing as a current-task candidate
@@ -10325,6 +10570,7 @@ Rationale: waivers are becoming routine for every parent task, which hides the o
 
 ## Task: cwf-delete-task force-deletes a surviving checkpoints branch when the task branch is gone
 
+### UID: 6mhQ8hRzAKvux37hfKMyLg
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 284 design review (robustness), 2026-09-25
@@ -10333,6 +10579,7 @@ In `.cwf/scripts/command-helpers/task-workflow.d/delete`, Check 9 (unmerged work
 
 ## Task: cwf-delete-task Check 7 mistakes a separate git dir for a worktree holding the task branch
 
+### UID: eMsZMbzXGIarPlIDkM0QKQ
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 284 testing, 2026-09-25
@@ -10341,6 +10588,7 @@ In a repository created with `git init --separate-git-dir`, `git worktree list -
 
 ## Task: Exec-phase edits made after the last review round pass the checkpoint unreviewed
 
+### UID: y3G2sphql0mJRGU8rJqBDA
 ### Task-Type: chore
 ### Priority: High
 ### Identified in: Task 284 retrospective (j-retrospective.md)
@@ -10349,6 +10597,7 @@ When an exec phase applies fixes after its final changeset review round and then
 
 ## Task: Fixes made after an exec changeset review reach the checkpoint unreviewed
 
+### UID: Zx8GRf2Ajcg8sbCmxzf-Zw
 ### Task-Type: bugfix
 ### Priority: High
 ### Identified in: Task 285 retrospective (recurrence of Task 284)
@@ -10365,6 +10614,7 @@ Scope: pick the mechanism, implement it in the checkpoint/anchor path, add tests
 
 ## Task: Consistency validator task-number check never fires (header is outside Task Reference)
 
+### UID: qB9J0T9P8gWwLp-ul7kyoA
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 286 (c- design review round 3, misalignment)
@@ -10377,6 +10627,7 @@ Scope: decide whether Consistency should read the line-2 header (reusing the Tas
 
 ## Task: Give CwF one reporting path for errors and warnings
 
+### UID: zMyrEcD7UnsuIpgGCGi0Sw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 287
@@ -10395,6 +10646,7 @@ Seed: Task 287's warning record (`{kind, task, detail}`) and its baseline module
 
 ## Task: Consolidate the duplicated task-tree test fixture builders
 
+### UID: nuexFQGc5u4O9e7J9K-txQ
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 287 f- Pass 2 review (N7)
@@ -10405,6 +10657,7 @@ Move the shared shape into `t/lib/CWFTest/Fixtures.pm` (which already holds `cre
 
 ## Task: validate does not report off-set phase files in subtasks
 
+### UID: oOEcKJ2RxAuhTxSS8hfDQA
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 289.1 planning (scratch-clone trial of the re-hierarchy)
@@ -10419,6 +10672,7 @@ The same top-level-only limit applies to the "unusable type header" count (`CWF:
 
 ## Task: Remove code made unreachable by the enforced task-tree invariant
 
+### UID: MGV4nkp1_9LcA-JtuN99dA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 289.2 implementation exec
@@ -10450,6 +10704,7 @@ the same commit.
 
 ## Task: Restore test coverage of duplicate task numbers in past commits
 
+### UID: j-nliWUKi812qHCOe1PR0w
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 289.2 retrospective (j-retrospective.md)
@@ -10468,6 +10723,7 @@ is valid while history holds the collision.
 
 ## Task: record_candidate skips every task under a symlinked task root
 
+### UID: vv3Vzr7UJ_qYmfd7w9DMQQ
 ### Task-Type: discovery
 ### Priority: Low
 ### Identified in: Task 289.2 retrospective (j-retrospective.md)
@@ -10486,6 +10742,7 @@ Found in Task 289.2's implementation exec; not changed there.
 
 ## Task: TC-18's leading comment in t/subtask-gate.t describes the old behaviour
 
+### UID: 15-Lr1sKF6W2vrI0g6qP5Q
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 289.3 retrospective (j-retrospective.md)
@@ -10497,6 +10754,7 @@ comment to match the assertion.
 
 ## Task: One shared new_repo and task fixture builder for tests
 
+### UID: ZflSWSyUCXx-1Dx2e7w1Iw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 289.3 retrospective (j-retrospective.md)
@@ -10514,6 +10772,7 @@ one `new_repo` into `CWFTest::Fixtures` and give `create_task_chain` the options
 
 ## Task: TaskLayout::resolve reads an unreadable task directory as an unrecorded v2.0 one
 
+### UID: wNAB-DJEMcRBsND0hCr49w
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 289.4 implementation-plan review (robustness)
@@ -10533,6 +10792,7 @@ answer through `determined`.
 
 ## Task: One heading and field-line character rule, bidi controls included
 
+### UID: -ECKg6GQskV6FaiNgLCMkg
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 289.4 (b- open owner decision; owner chose a separate task, bidi included)
@@ -10560,6 +10820,7 @@ Notes:
 
 ## Task: Route the remaining task-number patterns through TaskPath
 
+### UID: dliCiarrNCqqlYfzKf8_rw
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 289 (f- misalignment review)
@@ -10582,6 +10843,7 @@ Identified by the Task 289 f- misalignment review (chunk A).
 
 ## Task: diag_path passes C1 control characters
 
+### UID: O6kf8eNe8Txd3R0M_B8DQg
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 289 (f- security review)
@@ -10595,6 +10857,7 @@ Identified by the Task 289 f- security review (chunk B).
 
 ## Task: Source-rule walk in PerlConventions fails open on unreadable files and directories
 
+### UID: yJpazRdKYqX1apgGwuLgcA
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 289.5 (f- TC-6)
@@ -10615,6 +10878,7 @@ Identified in Task 289.5 f- (a TC-6 fixture under `.cwf/scripts/hooks` drew the 
 
 ## Task: Preserved-evidence gate: replace the task-number cutover with a CwF version stamp
 
+### UID: D-bgH2gbSDErwoXSJoLzrg
 ### Task-Type: feature
 ### Priority: High
 ### Identified in: Task 274; residual of Task 293
@@ -10647,6 +10911,7 @@ files that lack it.
 
 ## Task: A follow-up review round has no route: hooks file it under the live phase marker
 
+### UID: Nfh9RdYGmAfX0oKShQdlzw
 ### Task-Type: feature
 ### Priority: Medium
 ### Identified in: Task 293 retrospective (j-retrospective.md)
@@ -10668,6 +10933,7 @@ the gap at source: run the round again over the post-fix tree before the checkpo
 
 ## Task: Task slug grammar accepts any character on read
 
+### UID: Hhn2DMgtTatysvPqBsf9Fw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 295
@@ -10688,6 +10954,7 @@ Scope to settle in the task:
 
 ## Task: backlog-manager silently accepts options its subcommand does not take
 
+### UID: Nbx4rLrRvvoKGhxzsOK5dg
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 299 retrospective (j-retrospective.md)
@@ -10700,6 +10967,7 @@ Scope: give each subcommand its allowed option set and refuse anything else with
 
 ## Task: Make path-allowlists overridable in cwf-project.json
 
+### UID: RksrkoEY666wE1iiIACqdQ
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Open
@@ -10735,6 +11003,7 @@ Constraints, all required:
 
 ## Task: Resolve symlinks in validate_write_path_allowlist
 
+### UID: f514kYOTXZwn6WXq7OzU9g
 ### Task-Type: chore
 ### Priority: Low
 ### Status: Follow-up from Task 131
@@ -10757,6 +11026,7 @@ Risk is low: both callers take paths from CwF-owned, hash-recorded manifests, no
 
 ## Task: Standardize Exit Codes to errno-Style Values
 
+### UID: IAkf-xZIt4rXPaSP1wgnXg
 ### Task-Type: chore
 ### Priority: Low
 
@@ -10770,6 +11040,7 @@ Scripts to update: context-manager (its hierarchy, inheritance, location and ver
 
 ## Task: Prune vestigial blocks from the live implementation-guide/cwf-project.json
 
+### UID: N6nUW3xj8eeTBbDXyjB0uQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 189 d-implementation-plan.md (Deferred to BACKLOG)
@@ -10778,6 +11049,7 @@ The live implementation-guide/cwf-project.json carries dead schema. Its template
 
 ## Task: Versioned status-aggregator carries its logic twice
 
+### UID: NFYnN4ugeKAttycRguRkWQ
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 258
@@ -10801,96 +11073,16 @@ The live implementation-guide/cwf-project.json carries dead schema. Its template
 
 ## Task: resolve_num now dies on an unreadable ancestor directory; audit the helper top levels that call it
 
+### UID: fumcF75WbV5rqdeQMjIDrA
 ### Task-Type: chore
 ### Priority: Medium
 ### Identified in: Task 271
 
 Task 271 made CWF::TaskPath enumeration croak on a non-ENOENT opendir failure rather than returning a silent empty list, which is the whole point of the task. The consequence is that resolve_num, enumerate_tasks, find_children, find_siblings, find_first_free and detect_format can now die where they previously returned undef or (). Step 6 of the plan set the rule — helper top levels trap and exit non-zero with a diagnostic, never an uncaught die — and CWF::Validate::Consistency and migrate-v2.1-file-order were brought into line as part of the conversion. The remaining command-helper top levels were not audited against that rule, because none of them changed in Task 271 and an unreadable implementation-guide/ is a condition none of them could report before either. What they would do today is die with an uncaught CWF::TaskPath::Unreadable (typed since Task 290), printing "[CWF] TaskPath: unreadable directory: <detail>" with a Perl location suffix instead of their own ERROR: line; CWF::TaskPath::trap_unreadable is the one trap to adopt. Untrapped top-level calls found 2026-10-05 include security-review-changeset:344, cwf-active-hours:65, context-inheritance-v2.0/-v2.1 (resolve_num_first, resolve) and migrate-v2.1-file-order:54. Worth one pass over .cwf/scripts/command-helpers to decide, per helper, whether that is acceptable.
 
-## Task: Expand backlog-manager modify beyond --priority
-
-### Task-Type: feature
-### Priority: Medium
-### Identified in: Task 273 (hit while folding a finding into an existing entry)
-
-`backlog-manager modify` accepts `--priority` and nothing else. Its own usage says so:
-
-```
-  Edit an existing entry. v1 supports --priority only;
-  other fields can be edited manually until follow-up tasks add them.
-```
-
-"Edited manually" means editing `BACKLOG.md` with the Edit tool — which the `cwf-backlog-manager` skill explicitly routes away from, on the grounds that the helper enforces the heading-tree contract and a direct edit skips validation. So the two instructions collide, and the collision is reached by the most ordinary operation there is: adding a paragraph to an existing entry. Whatever ships here, that sentence leaves `usage_modify`: it contradicts the no-hand-edit rule even before any flag is added. Task 300 hit the same gap across nine entries and took `delete` + `add` throughout. "Extend backlog-manager modify to amend entry bodies, not just priority" records the body half separately.
-
-**How it was reached (Task 273).** A measurement belonged in the existing "Once a task breaches the review cap…" entry as a second worked example rather than in a new entry of its own. `modify` cannot append to a body, so the choice was a direct `Edit` (skipping the helper's validation) or `delete` + `add` (which discards the entry's position and forces its title and `Identified in` to be retyped). The direct edit was taken and `backlog-manager validate --all` run afterwards by hand — which restores the check, but only because someone remembered to.
-
-**What is actually missing, in order of how often it bites:**
-
-- **`--append-body` / `--body` / `--body-file`.** The common case, and the one with no workaround: entries accrete updates as later tasks learn things. Append is the safer default; a wholesale `--body` replacement should probably require a confirmation flag the way `delete` does.
-- **`--task-type`**, validated against the same enum `add` uses.
-- **`--status`** and **`--identified-in`**, both plain metadata.
-- **`--title`.** The awkward one, and the reason for the UID proposal below: the slug derived from the title is the `--id` other invocations resolve by, so a rename silently invalidates every existing reference to that entry — including ones in committed wf files.
-
-**Give each entry a stable opaque UID, CalDAV/CardDAV style** (owner's proposal, and it is the right shape). iCalendar and vCard both carry a required `UID` property whose whole job is to survive every change to the human-readable fields; `SUMMARY`/`FN` is what people read, `UID` is what references resolve through. The same split applies here: a new `### UID:` metadata field beside `Task-Type` and `Priority`, holding a short random token.
-
-**The case is stronger than "renames break references", because the slug is already not an identifier:**
-
-- `resolve_entry` dies with *"ambiguous match … use --exact-title to disambiguate"* when two entries slugify the same. `find_all_entries_by_slug` returns a **list** for exactly that reason. So `--id` is already unreliable independent of any rename, and the workaround it points at (`--exact-title`) is the very string a rename changes.
-- **`retire` loses the identity entirely.** `append_retired_block_tree` writes `#### <title>` plus the body into CHANGELOG and carries **no metadata at all** — so the moment an entry is implemented, every reference to it dangles. A UID plumbed into the retired block is what lets a wf file written today still resolve to the entry it cited after that entry ships. This is where the property earns its keep, more than renaming does.
-
-**Shape (owner-specified, and measured against the real corpus below):**
-
-**UID = base64url( first 16 bytes of sha256(title) )** — half the digest kept, half discarded. Verified: `Digest::SHA` and `MIME::Base64` are both core, `encode_base64url` yields **22 characters** for 128 bits (hex would be 32). Write the rule as *the first 16 bytes of the digest*: `>> 16` reads as dropping 16 **bits** and leaving 240, which is not what is meant.
-
-**128 bits is far more than enough, and the collision rule below is not about that.** Two different failure modes get called "collision" and only one of them is real here:
-
-- **Probabilistic** — two *different* titles hashing alike. At 128 bits over a few hundred entries the birthday probability is around 10⁻³⁴. Ignore it; it will never happen, and no amount of extra width changes that judgement.
-- **Deterministic** — two *identical* titles hashing alike, with probability **1**. This is not a hash-strength question at all, and widening the digest cannot help. It is measured below, and it is the only reason the backfill needs a disambiguation rule.
-
-**The UID is minted ONCE and never recomputed. Renaming the title does not change it.** That is the whole contract, and everything below depends on it:
-
-- **The derivation is a mint rule, not an invariant.** After a rename the stored UID no longer equals the hash of the current title, and that is correct and expected — not drift to be repaired.
-- **The mismatch is therefore a free rename *diagnostic***, which a random token could not give: recompute, compare, and a difference means the entry was renamed at some point. `validate` may **report** it. Nothing may ever **fix** it. A tool that "helpfully" re-mints the UID to silence the mismatch destroys every reference — the precise shape of `.cwf/docs/conventions/hash-updates.md` § "What NOT to build" and of the standing rule that an integrity signal must never acquire a one-button fix.
-- Because it is deterministic, the **backfill is reproducible and auditable**: anyone can re-derive the whole table from the recorded titles and check it, which no random scheme allows.
-
-**Two constraints, both measured rather than assumed** (probe over the current `BACKLOG.md` + `CHANGELOG.md`, 385 distinct titles):
-
-1. **Exact-title collisions already exist, so uniqueness is not free.** One today: `Reviewer writes its own report — review-report-write helper and two-line return contract` appears twice in `CHANGELOG.md`, because `## Task 243:` itself has two complete sections (`grep -n '^## Task 243:' CHANGELOG.md`). A title-derived UID mints one id for both. `validate` should gain a duplicate-UID check, since nothing currently reports duplicate task headings at all.
-
-   **Qualifying the hash with a task number was considered and does not work.** `sha256("$task_num: $title")` is the obvious fix and fails on timing: **a backlog entry has no task number until it is retired.** `add` has no such option, no entry in `BACKLOG.md` carries one, and the number attaches only at `retire --task=N` — by which point the UID is years too late to be useful, since the references it exists to serve are written while the entry is *live*. It would not even repair the measured collision, because both duplicates sit under the same `## Task 243:` heading with the same title, so the qualifier is identical on both sides.
-
-   **The collision policy — the two paths differ, and neither one rehashes:**
-
-   - **`add` (a new, live entry): REFUSE**, pending an explicit `--allow-duplicate-title`. A duplicate title is caught at the moment it is cheapest to fix, and the fix — choose a distinguishing title — improves the backlog whether or not UIDs ever ship, because the title is the human index. Two live entries with byte-identical titles almost always means someone is filing something that already exists.
-   - **Backfill (historical, both files): ORDINAL SUFFIX**, using the pattern this repo already has. The [run key](.cwf/docs/glossary.md#run-key) solves the same problem — a content-derived identifier that is legitimately not unique — with `<rev12>`, `<rev12>-2`, `<rev12>-3`, and its reasoning transfers directly: *"the ordinal suffix is what makes 'written once, never rewritten' true."* Refusal is the wrong answer here: the corpus already contains a collision, so refusing would block the migration on a pre-existing data defect, and `CHANGELOG.md` is history that should not have to be rewritten for a backfill to run. **Tie-break on document order** — first occurrence takes the bare UID, second takes `-2` — which is what makes the backfill idempotent, and therefore auditable by re-running it.
-   - **Never rehash on collision** (`sha256(sha256(...))`, or a salt bumped until it is unique), on either path. It is the option that makes the collision *invisible*, and the collision is the signal: a duplicate filing in the live case, and in the measured case a duplicated `CHANGELOG` section that is probably a defect. It also destroys the two properties the scheme is chosen for — the UID stops being derivable from the recorded title, so the backfill is no longer reproducible and the rename diagnostic no longer works. Surface, never smooth.
-
-   **The mint-time scan must cover `BACKLOG.md` *and* `CHANGELOG.md`.** A new entry can collide with an already-retired one, and a scan that looks only at the live file will not see it — which is exactly the case the `retire`-carries-the-UID change above makes reachable.
-2. **Pin the input bytes.** The digest is over exact bytes: a trailing space and a case change each produce a different UID (both confirmed). So an innocuous whitespace tidy-up later reads as a rename. Either normalise before hashing (trim, then NFC) and record that as part of the mint rule, or state that the input is the exact recorded title and accept tidy-ups as renames. Silence here means the two readings diverge the first time someone reformats a heading.
-
-**The rest of the shape:**
-
-- **Both resolvers, not one replacing the other.** `--uid` for durable references (wf files, cross-entry citations); `--id` slug kept for humans typing at a terminal, where `--id=fix-foo` is self-documenting and a 22-character token is not. CalDAV keeps `UID` and `SUMMARY` for exactly this reason.
-- **Base64url, not base64**: `+` and `/` are awkward in a markdown table and on a command line. Note that base64url is **case-sensitive**, so nothing downstream may lower-case a UID; if that risk is judged real, hex at 32 chars removes it.
-- **Never reused**, on the same reasoning as task numbers: a freed id must not be handed out again, because references outlive the entry.
-- **`add` mints one automatically.** If a UID is optional at creation it will be absent exactly where it is later wanted.
-- **Backfill both files in one pass**, with `--id` still resolving throughout, or the change breaks every caller on the day it lands. `CHANGELOG.md` is backfilled from the title **as recorded there** — which is the retirement-time title, not necessarily the entry's original one. That is a fine definition; it just has to be written down, because it means a CHANGELOG UID is not guaranteed to equal the UID the entry carried while it was live.
-
-**Carrying the UID into `CHANGELOG.md` needs a code change, and it is the highest-value part.** `append_retired_block_tree` currently writes `#### <title>` plus the body and **no metadata at all**, so retirement is where identity is lost today. The retired block needs to carry the UID — as a metadata line or an HTML comment, whichever survives the parser — so a reference written while an entry was live still resolves after it ships.
-
-**Most of the machinery already exists.** `CWF::Backlog::set_metadata_field($entry, $key, $value)` is fully generic — `cmd_modify` simply calls it once, for `Priority`, and the restriction lives in the option handling rather than in the model. The metadata fields are a flat `{key, value}` list on the entry, so `--task-type`, `--status` and `--identified-in` are close to one line each. Body is the one that needs a new primitive: the entry carries `body_raw` (and `subsections`, each with their own `body_raw`), and appending has to decide which of the two a new paragraph lands in.
-
-**Two things worth getting right rather than fast:**
-
-1. **Validate before writing, as `add` does.** The whole reason the skill forbids direct edits is that they skip the heading-tree checks; a `modify` that widens its surface without matching `add`'s gates would inherit the same defect it exists to remove.
-2. **Body content arrives from a file or from an argument that may carry shell metacharacters.** `add` already takes every free-text value as a `--<key>-file`, read through `CWF::Common::read_free_text_file` (Task 299); `modify` should reuse that rather than growing its own convention.
-
-**Scope note**: the UID is a bigger change than the missing `modify` flags and could reasonably be split out — but it is recorded here rather than separately because `--title` cannot be designed without deciding it first, and deciding it separately would mean designing `--title` twice.
-
-Identified in Task 273, on hitting the gap while folding a finding into an existing entry — and the UID half was added by a second direct `Edit` of this file, which is the gap demonstrating itself.
-
 ## Task: Payload-capture caps conflate sink bounding with measurement fidelity
 
+### UID: 4u1ZpnH9LDx2TofgUX43Fw
 ### Task-Type: bugfix
 ### Priority: Medium
 ### Identified in: Task 279 implementation-plan review
@@ -10946,6 +11138,7 @@ the general fix, on a shipped hook that is not 279's subject.
 
 ## Task: Delete the never-used aggregate and get_workflow_status from CWF::StatusAggregator::Core
 
+### UID: NzX93acLYAU0DnfHdFeNvA
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 285 (d- D-B)
@@ -10966,6 +11159,7 @@ Scope:
 
 ## Task: Implement Interface-Based Version Dispatch for status-aggregator
 
+### UID: -ZkhVosudqDclSbkT_Ml4w
 ### Task-Type: chore
 ### Priority: Medium
 ### Status: Discovered in Task 26 (TC-F11 test failure)
@@ -11007,6 +11201,7 @@ duplication entry applies it.
 
 ## Task: `.cwf/autoload.yaml` and `/cwf-config` describe a config layer nothing reads
 
+### UID: IewuyGVQY_uZdtmU33acbg
 ### Task-Type: chore
 ### Priority: Low
 ### Identified in: Task 300 implementation plan (README autoload.yaml removal)
@@ -11027,6 +11222,7 @@ Either way, check the install manifest for the file and the skill.
 
 ## Task: Settle "phase" vs "workflow step" terminology on the industry norm (glossary, docs, code)
 
+### UID: dicXNNS3FFCte1EPER0dyA
 ### Task-Type: chore
 ### Priority: Very High
 ### Identified in: Task 285
@@ -11066,6 +11262,7 @@ Priority raised to Very High by the owner: finish before the next release.
 
 ## Task: cwf-check-tree-symlinks misses chained links and passes a missing root
 
+### UID: AQQ2w3g1wV_u5Ry9cuHMKw
 ### Task-Type: bugfix
 ### Priority: Low
 ### Identified in: Task 300 implementation exec (Pass 3 security and robustness reviews)

@@ -110,8 +110,8 @@ subtest 'D13: a task number is a canonical string' => sub {
     is_deeply([ map { $_->{task_num} } @{$tree->{entries}} ], ['275.10', '275.1', '275.3.1'],
               'dotted numbers are entries, stored as strings');
     for my $n ('275.1', '275.10', '275.3.1') {
-        my ($e) = find_changelog_entry_by_task_num($tree, $n);
-        is($e && $e->{task_num}, $n, "$n looks up only itself");
+        my @hits = find_changelog_entry_by_task_num($tree, $n);
+        is(join(',', map { $_->[0]{task_num} } @hits), $n, "$n looks up only itself");
     }
     my @stray = grep { $_->{rule} eq 'CHANGELOG-006' } @$errs;
     is(scalar @stray, 1, 'a leading-zero number is not an entry: CHANGELOG-006');

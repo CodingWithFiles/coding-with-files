@@ -23,6 +23,8 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Encode qw(decode encode FB_CROAK LEAVE_SRC);
+use Digest::SHA qw(sha256);
+use MIME::Base64 qw(encode_base64url);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use CWF::Common qw(generate_slug find_git_root printable);
@@ -44,15 +46,23 @@ our @EXPORT_OK = qw(
     write_changelog_tree
     metadata_get
     metadata_node
+    uid_nodes
+    valid_uid
+    serialize_entry_body
+    ensure_subsection
     set_metadata_field
     add_entry
     delete_entry
     find_all_entries_by_slug
     find_all_entries_by_title
     find_changelog_entry_by_task_num
+    duplicate_task_message
     append_retired_block_tree
-    block_exists_in_retired_tree
     bootstrap_changelog_entry
+    mint_uid
+    uid_index
+    retired_blocks
+    validate_uid_uniqueness
     resolve_task_title_from_dir
     validate_backlog_tree
     validate_changelog_tree
@@ -63,6 +73,8 @@ our @EXPORT_OK = qw(
     entry_diff
     $VALID_PRIORITIES
     $METADATA_KEY_RE
+    $UID_RE
+    $UID_COMMENT_RE
     @CANONICAL_SUBSECTIONS
 );
 
@@ -84,6 +96,17 @@ our $METADATA_KEY_RE = qr/[A-Z][\w\- ]*/;
 # CHANGELOG canonical subsection order. Validators (CHANGELOG-003) and the
 # retired-subsection insertion logic both consult this list.
 our @CANONICAL_SUBSECTIONS = ('Changes', 'Notable', 'Retired Backlog Items');
+
+# Backlog UID grammar (Task 301): a 22-character base64url digest, then an
+# optional ordinal suffix from 2. The base length is fixed, so a suffix cannot be
+# confused with a `-` inside the base.
+our $UID_RE = qr/\A[A-Za-z0-9_-]{22}(?:-(?:[2-9]|[1-9][0-9]+))?\z/;
+
+# The one UID-comment recogniser, lenient on purpose (any case, any spacing): the
+# retired-block reader, CHANGELOG-009 and the body-line refusal all use it, so a
+# variant form cannot slip past one and be adopted by another. Only the exact
+# `<!-- UID: <uid> -->` is ever written.
+our $UID_COMMENT_RE = qr/<!--\s*UID\s*:/i;
 
 #==============================================================================
 # File IO
@@ -386,6 +409,22 @@ sub metadata_get {
     return $m ? $m->{value} : undef;
 }
 
+# Every metadata node naming a UID, in any spelling: what validate, the UID
+# index and the backfill must see. A selector reads only the canonical
+# `metadata_get($e, 'UID')`, and a writer refuses any other shape (BACKLOG-011).
+sub uid_nodes {
+    my ($entry) = @_;
+    return grep { $_->{key} =~ /\AUID\z/i } @{$entry->{metadata}};
+}
+
+# The entry's UID when it is well formed — one `UID` key holding a value that
+# matches $UID_RE — else undef; `uid_nodes` says whether it has a malformed one.
+sub valid_uid {
+    my ($entry) = @_;
+    my @n = uid_nodes($entry);
+    return @n == 1 && $n[0]{key} eq 'UID' && $n[0]{value} =~ $UID_RE ? $n[0]{value} : undef;
+}
+
 #==============================================================================
 # Tree serialiser
 #==============================================================================
@@ -419,36 +458,37 @@ sub _serialize_entry {
         ? "## Task $e->{task_num}: $e->{title}\n"
         : "## $e->{type}: $e->{title}\n";
 
-    my $has_meta = @{$e->{metadata}}    > 0;
-    my $has_body = @{$e->{body_raw}}    > 0;
-    my $has_subs = @{$e->{subsections}} > 0;
+    my $has_meta = @{$e->{metadata}} > 0;
+    my $body     = serialize_entry_body($e);
 
-    $out .= "\n" if $has_meta || $has_body || $has_subs;
+    $out .= "\n" if $has_meta || length $body;
 
     for my $m (@{$e->{metadata}}) {
         $out .= "### $m->{key}: $m->{value}\n";
     }
 
-    $out .= "\n" if $has_meta && ($has_body || $has_subs);
+    $out .= "\n" if $has_meta && length $body;
+    return $out . $body;
+}
 
-    if ($has_body) {
+# The body and subsections of an entry, as the serialiser writes them: what
+# follows the metadata block. Public so `modify` carries a body with exactly the
+# serialiser's layout, and a no-op edit stays a no-op.
+sub serialize_entry_body {
+    my ($e) = @_;
+    my $out = '';
+    if (@{$e->{body_raw}}) {
         $out .= join('', @{$e->{body_raw}});
         $out .= "\n" unless $out =~ /\n\z/;
     }
-
-    if ($has_subs) {
-        $out .= "\n" if $has_body;
-        for (my $j = 0; $j < @{$e->{subsections}}; $j++) {
-            my $s = $e->{subsections}[$j];
-            $out .= "\n" if $j > 0;
-            $out .= "### $s->{name}\n";
-            if (@{$s->{body_raw}}) {
-                $out .= join('', @{$s->{body_raw}});
-                $out .= "\n" unless $out =~ /\n\z/;
-            }
+    for my $s (@{$e->{subsections}}) {
+        $out .= "\n" if length $out;
+        $out .= "### $s->{name}\n";
+        if (@{$s->{body_raw}}) {
+            $out .= join('', @{$s->{body_raw}});
+            $out .= "\n" unless $out =~ /\n\z/;
         }
     }
-
     return $out;
 }
 
@@ -596,13 +636,19 @@ sub validate_backlog_tree {
     }
 
     my $keys = _metadata_keys($tree, 'Task-Type', 'Priority');
+    my @no_uid;
     for my $e (@{$tree->{entries}}) {
         push @errors, _check_required_keys($e, $path, 'BACKLOG-001',
             ['Task-Type', 'Priority']);
         push @errors, _check_priority_value($e, $path);
         push @errors, _check_struck_title($e, $path);
         push @errors, _check_metadata_shaped_subsection($e, $path, 'BACKLOG-007', $keys);
+        my @uid = uid_nodes($e);
+        push @no_uid, $e unless @uid;
+        push @errors, _check_uid_metadata($e, $path, \@uid);
     }
+    push @errors, _missing_uid_warning($path, 'BACKLOG-010', 'entry', 'entries',
+        [map { $_->{header_lineno} } @no_uid]) if @no_uid;
 
     # BACKLOG-000 (structural manageability): the preamble before the first
     # recognised entry — the whole file when there are no entries — must contain
@@ -701,6 +747,214 @@ sub validate_changelog_tree {
             ['Status', 'Impact']);
         push @errors, _check_subsection_order($e, $path);
         push @errors, _check_metadata_shaped_subsection($e, $path, 'CHANGELOG-004', $keys);
+    }
+
+    my @no_uid;
+    for my $b (@{ retired_blocks($tree) }) {
+        push @no_uid, $b->{line} unless defined $b->{uid_idx} || @{$b->{extra_uid_idx}};
+        if (defined $b->{uid_idx} && !$b->{uid_ok}) {
+            push @errors, _changelog_009($path, _block_line($tree, $b, $b->{uid_idx}),
+                'malformed UID comment; the form is `<!-- UID: <uid> -->`');
+        }
+        for my $i (@{$b->{extra_uid_idx}}) {
+            push @errors, _changelog_009($path, _block_line($tree, $b, $i),
+                defined $b->{uid_idx}
+                    ? 'a second UID comment in one retired block'
+                    : 'UID comment not directly under the block heading');
+        }
+    }
+    push @errors, _missing_uid_warning($path, 'CHANGELOG-008', 'retired block',
+        'retired blocks', \@no_uid) if @no_uid;
+
+    # CHANGELOG-010: no command can choose which Status, Impact and retired text
+    # survive, so the repair is a human-mediated merge.
+    my %by_num;
+    push @{ $by_num{$_->{task_num}} }, $_ for grep { defined $_->{task_num} } @{$tree->{entries}};
+    for my $num (sort keys %by_num) {
+        my @dups = @{ $by_num{$num} };
+        next unless @dups > 1;
+        push @errors, {
+            file => $path, line => $dups[0]{header_lineno} // 1, rule => 'CHANGELOG-010',
+            severity => 'error',
+            message  => duplicate_task_message($num, map { $_->{header_lineno} } @dups),
+        };
+    }
+    return \@errors;
+}
+
+# The one message for a task number with more than one `## Task N:` entry,
+# shared by CHANGELOG-010 and the task-entry lookup's refusal.
+sub duplicate_task_message {
+    my ($num, @lines) = @_;
+    my $where = (grep { !defined } @lines) ? '' : ' (lines ' . join(', ', @lines) . ')';
+    return "Task $num has " . scalar(@lines) . " CHANGELOG entries$where; merge them by"
+         . " hand into one (a human-mediated edit: choose the Status, Impact and retired-block"
+         . " text to keep). No command repairs this; merge before running"
+         . " `backlog-manager normalise`";
+}
+
+sub _changelog_009 {
+    my ($path, $line, $what) = @_;
+    return { file => $path, line => $line, rule => 'CHANGELOG-009', severity => 'error',
+             message => "$what at line $line" };
+}
+
+# One warning per file, not one per entry: an upgraded, un-backfilled project
+# would otherwise get hundreds of lines, and a warning that floods is ignored.
+sub _missing_uid_warning {
+    my ($path, $rule, $one, $many, $lines) = @_;
+    my $n = @$lines;
+    my $first = $lines->[0] // 1;
+    return {
+        file => $path, line => $first, rule => $rule, severity => 'warning',
+        message => sprintf("%d %s no UID (first at line %d); run `backlog-manager normalise`",
+                           $n, $n == 1 ? "$one has" : "$many have", $first),
+    };
+}
+
+sub _check_uid_metadata {
+    my ($e, $path, $uid) = @_;
+    my @errors;
+    my $err = sub {
+        my ($node, $what) = @_;
+        push @errors, { file => $path, line => $node->{lineno} // $e->{header_lineno},
+                        rule => 'BACKLOG-011', severity => 'error', message => $what };
+    };
+    $err->($uid->[1], 'more than one UID on one entry') if @$uid > 1;
+    for my $m (@$uid) {
+        if    ($m->{key} ne 'UID')        { $err->($m, 'UID key must be spelled `UID`') }
+        elsif ($m->{value} !~ $UID_RE)    { $err->($m, 'malformed UID value') }
+    }
+    return @errors;
+}
+
+#==============================================================================
+# Backlog UIDs (Task 301)
+#==============================================================================
+#
+# Minted once from the title (by add, normalise's backfill, or retire for an
+# entry that has none) and never recomputed: after a rename a UID that no longer
+# matches its title's digest is correct. A UID is a public identifier, not an
+# authenticator — anyone can compute one from a title.
+
+# mint_uid($title, \%taken) -> $uid, recorded in %taken.
+#
+# The exact title bytes, UTF-8, no normalisation: two titles that differ in
+# spacing or Unicode form are different titles. On a clash the lowest free
+# ordinal suffix is taken, never a rehash, so the UID stays derivable.
+sub mint_uid {
+    my ($title, $taken) = @_;
+    my $base = encode_base64url(substr(sha256(encode('UTF-8', $title)), 0, 16));
+    my $uid  = $base;
+    for (my $n = 2; exists $taken->{$uid}; $n++) { $uid = "$base-$n" }
+    $taken->{$uid} = 1;
+    return $uid;
+}
+
+# retired_blocks($cl_tree) -> [ { entry, sub, line_idx, end_idx, title, line,
+#                                 uid_idx, uid, uid_ok, extra_uid_idx }, ... ]
+#
+# The one enumerator of retired blocks: each unfenced level-4 heading directly in
+# a `### Retired Backlog Items` subsection. `uid_idx` is the block's UID comment
+# when it is the first non-blank line under the heading; any other unfenced UID
+# comment in the block is in `extra_uid_idx` (CHANGELOG-009), never read as the
+# block's UID. `uid` is what the lenient recogniser reads, so the index sees a
+# variant form; `uid_ok` says whether it is the canonical written form.
+sub retired_blocks {
+    my ($tree) = @_;
+    my @blocks;
+    return \@blocks unless $tree;
+    for my $e (@{$tree->{entries}}) {
+        for my $sub (grep { $_->{name} eq 'Retired Backlog Items' } @{$e->{subsections}}) {
+            my $lines = $sub->{body_raw};
+            my $fence = fence_map($lines);
+            my @mine;
+            for my $i (0 .. $#$lines) {
+                next if $fence->[$i];
+                my ($level) = heading_of($lines->[$i]);
+                next unless defined $level && $level == 4;
+                push @mine, { entry => $e, sub => $sub, line_idx => $i,
+                              title => heading_text($lines->[$i]), extra_uid_idx => [] };
+            }
+            for my $k (0 .. $#mine) {
+                my $b = $mine[$k];
+                $b->{end_idx} = $k < $#mine ? $mine[$k + 1]{line_idx} - 1 : $#$lines;
+                $b->{line} = _block_line($tree, $b, $b->{line_idx});
+                my $first = $b->{line_idx} + 1;
+                $first++ while $first <= $b->{end_idx} && $lines->[$first] =~ /^[ \t]*\n?\z/;
+                for my $i ($b->{line_idx} + 1 .. $b->{end_idx}) {
+                    next if $fence->[$i] || $lines->[$i] !~ $UID_COMMENT_RE;
+                    if ($i == $first) {
+                        $b->{uid_idx} = $i;
+                        ($b->{uid}) = $lines->[$i] =~ /<!--\s*UID\s*:\s*(.*?)\s*(?:-->|\z)/i;
+                        $b->{uid_ok} = $lines->[$i] =~ /\A<!-- UID: (\S+) -->\n?\z/
+                                    && $1 =~ $UID_RE ? 1 : 0;
+                    }
+                    else { push @{$b->{extra_uid_idx}}, $i }
+                }
+            }
+            push @blocks, @mine;
+        }
+    }
+    return \@blocks;
+}
+
+# The file line of a retired-subsection body line. The parser trims the blank
+# lines under the subsection heading, so they are counted back from the source.
+sub _block_line {
+    my ($tree, $b, $idx) = @_;
+    my $head = $b->{sub}{lineno} // return $b->{entry}{header_lineno} // 1;
+    my $src  = $tree->{_source_lines} // [];
+    my $skip = 0;
+    $skip++ while defined $src->[$head + $skip] && $src->[$head + $skip] =~ /^[ \t]*\n?\z/;
+    return $head + $skip + $idx + 1;
+}
+
+# uid_index($bl_tree, $cl_tree) -> { uid => [ { file, line, title, task_num }, ... ] }
+#
+# Every stored UID in both files, as the readers see them: BACKLOG `UID`
+# metadata in any spelling, and each retired block's first-position comment.
+# Either tree may be undef.
+sub uid_index {
+    my ($bl, $cl) = @_;
+    my %idx;
+    for my $e ($bl ? @{$bl->{entries}} : ()) {
+        for my $m (uid_nodes($e)) {
+            push @{ $idx{$m->{value}} }, { file => 'backlog', line => $m->{lineno} // $e->{header_lineno},
+                                            title => $e->{title} };
+        }
+    }
+    for my $b (@{ retired_blocks($cl) }) {
+        next unless defined $b->{uid};
+        push @{ $idx{$b->{uid}} }, { file => 'changelog', line => $b->{line},
+                                     title => $b->{title}, task_num => $b->{entry}{task_num} };
+    }
+    return \%idx;
+}
+
+# GLOBAL-004: a UID stored more than once across both files.
+sub validate_uid_uniqueness {
+    my ($bl, $cl, $bl_path, $cl_path) = @_;
+    my $idx = uid_index($bl, $cl);
+    my @errors;
+    for my $uid (sort keys %$idx) {
+        my @at = @{ $idx->{$uid} };
+        next unless @at > 1;
+        my $shown = $uid =~ $UID_RE ? "UID $uid" : 'a malformed UID';
+        my $where = join ', ', map {
+            ($_->{file} eq 'backlog' ? $bl_path : $cl_path) . ":$_->{line}"
+        } @at;
+        my @live    = grep { $_->{file} eq 'backlog' } @at;
+        my @retired = grep { $_->{file} eq 'changelog' } @at;
+        my $fix = @live == 1 && @retired == 1 && $uid =~ $UID_RE
+            ? "; a retire that stopped after writing CHANGELOG: run `backlog-manager retire"
+              . " --uid=$uid --task=$retired[0]{task_num}` to finish it"
+            : '; each UID must be stored once: correct the entries by hand';
+        push @errors, {
+            file => $at[0]{file} eq 'backlog' ? $bl_path : $cl_path, line => $at[0]{line},
+            rule => 'GLOBAL-004', severity => 'error',
+            message => "$shown is stored " . scalar(@at) . " times ($where)$fix",
+        };
     }
     return \@errors;
 }
@@ -848,14 +1102,17 @@ sub find_all_entries_by_title {
     return @hits;
 }
 
+# Every `## Task <num>:` entry as [entry, idx] pairs. More than one is the
+# CHANGELOG-010 state; callers refuse it rather than pick one.
 sub find_changelog_entry_by_task_num {
     my ($tree, $num) = @_;
+    my @hits;
     for (my $i = 0; $i < @{$tree->{entries}}; $i++) {
         my $e = $tree->{entries}[$i];
         # `eq`: a task number is a string. Under `==`, 275.1 and 275.10 collide.
-        return ($e, $i) if defined $e->{task_num} && $e->{task_num} eq $num;
+        push @hits, [$e, $i] if defined $e->{task_num} && $e->{task_num} eq $num;
     }
-    return ();
+    return @hits;
 }
 
 # Find a subsection by name within an entry. Returns the subsection hashref or
@@ -869,37 +1126,47 @@ sub _find_subsection {
     return undef;
 }
 
-# Locate the `Retired Backlog Items` subsection. Creates it in canonical
-# position (after Notable → else after Changes → else at end) if absent.
-sub _ensure_retired_subsection {
-    my ($entry) = @_;
-    if (my $existing = _find_subsection($entry, 'Retired Backlog Items')) {
+# ensure_subsection($entry, $name) -> the subsection, created if absent.
+#
+# The one place a canonical subsection is positioned: after the last subsection
+# that @CANONICAL_SUBSECTIONS ranks before it, else before the first ranked
+# after it, else at the end. Unknown subsections are never reordered.
+sub ensure_subsection {
+    my ($entry, $name) = @_;
+    if (my $existing = _find_subsection($entry, $name)) {
         return $existing;
     }
-    my $sub = { name => 'Retired Backlog Items', lineno => undef, body_raw => [] };
-    my @subs = @{$entry->{subsections}};
-    my $insert_at;
-    for my $anchor ('Notable', 'Changes') {
-        for (my $i = 0; $i < @subs; $i++) {
-            if ($subs[$i]{name} eq $anchor) { $insert_at = $i + 1; last; }
-        }
-        last if defined $insert_at;
-    }
-    $insert_at //= scalar @subs;
-    splice(@{$entry->{subsections}}, $insert_at, 0, $sub);
+    my %rank = map { $CANONICAL_SUBSECTIONS[$_] => $_ } 0 .. $#CANONICAL_SUBSECTIONS;
+    my $want = $rank{$name} // die "[CWF] ERROR: ensure_subsection: '$name' is not canonical\n";
+    my $subs = $entry->{subsections};
+    my ($after)  = grep { ($rank{ $subs->[$_]{name} } // $want) < $want } reverse 0 .. $#$subs;
+    my ($before) = grep { ($rank{ $subs->[$_]{name} } // -1) > $want } 0 .. $#$subs;
+    my $at = defined $after ? $after + 1 : $before // scalar @$subs;
+    my $sub = { name => $name, lineno => undef, body_raw => [] };
+    splice(@$subs, $at, 0, $sub);
     return $sub;
 }
 
+# The body's own unfenced `####` lines are demoted to `#####`: under the
+# retired subsection every unfenced `####` is a block heading, and a body line
+# left at level 4 would read back as a block of its own.
 sub append_retired_block_tree {
-    my ($entry, $title, $body_raw, $note) = @_;
+    my ($entry, $title, $body_raw, $note, $uid) = @_;
     die "[CWF] ERROR: append_retired_block_tree: undefined entry\n" unless $entry;
-    my $sub = _ensure_retired_subsection($entry);
+    my $sub = ensure_subsection($entry, 'Retired Backlog Items');
     my @body = @{$body_raw // []};
     trim_blank_lines(\@body);
+    my $fence = fence_map(\@body);
+    for my $i (0 .. $#body) {
+        next if $fence->[$i];
+        my ($level) = heading_of($body[$i]);
+        $body[$i] =~ s/\A([ ]{0,3})####/$1#####/ if defined $level && $level == 4;
+    }
 
     my @block;
     push @block, "\n" if @{$sub->{body_raw}};
     push @block, "#### $title\n";
+    push @block, "\n", "<!-- UID: $uid -->\n" if defined $uid;
     push @block, "\n", @body if @body;
     push @block, "\n", "<!-- Note: $note -->\n" if defined $note && length $note;
     push @{$sub->{body_raw}}, @block;
@@ -974,22 +1241,6 @@ sub bootstrap_changelog_entry {
     };
     unshift @{$tree->{entries}}, $entry;
     return $entry;
-}
-
-sub block_exists_in_retired_tree {
-    my ($entry, $title) = @_;
-    return 0 unless $entry;
-    my $sub = _find_subsection($entry, 'Retired Backlog Items') or return 0;
-    my $needle = lc($title);
-    $needle =~ s/^\s+|\s+$//g;
-    for my $line (@{$sub->{body_raw}}) {
-        if ($line =~ /^####\s+(.*?)\s*$/) {
-            my $cand = lc($1);
-            $cand =~ s/^\s+|\s+$//g;
-            return 1 if $cand eq $needle;
-        }
-    }
-    return 0;
 }
 
 1;
