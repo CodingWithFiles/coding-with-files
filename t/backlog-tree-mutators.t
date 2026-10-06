@@ -16,7 +16,7 @@ use CWF::Backlog qw(
     set_metadata_field add_entry delete_entry
     find_all_entries_by_slug find_all_entries_by_title
     find_changelog_entry_by_task_num
-    append_retired_block_tree block_exists_in_retired_tree
+    append_retired_block_tree retired_blocks
     bootstrap_changelog_entry
     validate_backlog_tree validate_changelog_tree
 );
@@ -145,7 +145,7 @@ subtest 'TC-MUT-retired-create-and-append' => sub {
     );
     my $path = write_tmp($cl);
     my ($tree, $g) = parse_changelog_tree($path);
-    my ($e) = find_changelog_entry_by_task_num($tree, 131);
+    my ($e) = map { $_->[0] } find_changelog_entry_by_task_num($tree, 131);
     ok(defined $e, 'found Task 131');
     is(scalar @{$e->{subsections}}, 2, '2 subsections initially');
 
@@ -159,10 +159,11 @@ subtest 'TC-MUT-retired-create-and-append' => sub {
 };
 
 #==============================================================================
-# TC-MUT-retired-dedup: block_exists_in_retired_tree
+# TC-MUT-retired-dedup: an appended block is found by retired_blocks, by its
+# exact title (Task 301 dropped the case-folded match)
 #==============================================================================
 subtest 'TC-MUT-retired-dedup' => sub {
-    plan tests => 4;
+    plan tests => 5;
     my $cl = join('',
         "# Changelog\n\n",
         "## Task 131: Foo\n\n",
@@ -171,12 +172,15 @@ subtest 'TC-MUT-retired-dedup' => sub {
     );
     my $path = write_tmp($cl);
     my ($tree, $g) = parse_changelog_tree($path);
-    my ($e) = find_changelog_entry_by_task_num($tree, 131);
-    is(block_exists_in_retired_tree($e, 'Some Item'), 0, 'absent initially');
+    my ($e) = map { $_->[0] } find_changelog_entry_by_task_num($tree, 131);
+    my $titles = sub { [ map { $_->{title} } @{ retired_blocks($tree) } ] };
+    is_deeply($titles->(), [], 'absent initially');
     append_retired_block_tree($e, 'Some Item', ["body\n"], undef);
-    is(block_exists_in_retired_tree($e, 'Some Item'), 1, 'found after append');
-    is(block_exists_in_retired_tree($e, 'some item'), 1, 'case-insensitive');
-    is(block_exists_in_retired_tree($e, 'Other'), 0, 'unrelated title absent');
+    is_deeply($titles->(), ['Some Item'], 'found after append');
+    ok(!grep({ $_ eq 'some item' } @{ $titles->() }), 'a title is matched exactly');
+    append_retired_block_tree($e, 'Other', ["#### not a block\n"], undef, 'A' x 22);
+    is_deeply($titles->(), ['Some Item', 'Other'], 'a body #### is demoted, not a block');
+    is((retired_blocks($tree))->[1]{uid}, 'A' x 22, 'and the UID comment is read back');
 };
 
 #==============================================================================

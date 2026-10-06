@@ -96,7 +96,7 @@
     "skill-doc-retrospective-extras" : {
       "path" : ".cwf/docs/skills/retrospective-extras.md",
       "permissions" : "0400",
-      "sha256" : "a2a3dcc9efe129de68398be61e053ed28f7ff6f1f46ff81c0cb5426ed9893606"
+      "sha256" : "d3434a3076945858c6ab98f1d7fbd3149ddf5f7b796e578b29b7adf43aff57a3"
     },
     "skill-doc-plan-review" : {
       "path" : ".cwf/docs/skills/plan-review.md",
@@ -181,7 +181,7 @@
     "alignment-glossary" : {
       "path" : ".cwf/docs/glossary.md",
       "permissions" : "0400",
-      "sha256" : "fd08786759ebb8963b91fb94cbf94be0fe8345cfa2c534d0e4922c9014c265d2"
+      "sha256" : "269cb8c16441dca31ec799b0b2b4fe66ccad409d79240aac38a5f5783efb8a0c"
     },
     "sandboxing-doc" : {
       "path" : ".cwf/docs/sandboxing.md",
@@ -215,7 +215,7 @@
     },
     "CWF::Backlog" : {
       "path" : ".cwf/lib/CWF/Backlog.pm",
-      "sha256" : "749956efe48654152e5a43199057d737aa51f346f56b2b85b9d08248f0e00a56"
+      "sha256" : "e4690001bc29896ebe39d20298ed8b000417cb61485cad1b1b8f04a6f5b6205b"
     },
     "CWF::Common" : {
       "path" : ".cwf/lib/CWF/Common.pm",
@@ -494,7 +494,7 @@
     "backlog-manager" : {
       "path" : ".cwf/scripts/command-helpers/backlog-manager",
       "permissions" : "0500",
-      "sha256" : "be83c8bdc2a1033641409a2b60a2383057ec2a6bb402b78b51a05008a6950f9c"
+      "sha256" : "a9b72a0a6db2a24f9e96912d7b536e9f6a1e8339d5bff5ebb5a8e943d3b75e20"
     },
     "cwf-claude-settings-merge" : {
       "path" : ".cwf/scripts/command-helpers/cwf-claude-settings-merge",

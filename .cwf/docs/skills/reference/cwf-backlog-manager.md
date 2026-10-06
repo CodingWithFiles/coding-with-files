@@ -12,6 +12,8 @@ asks for an entry to be added, modified, retired, or deleted.
 - "add a backlog item for X"
 - "retire that backlog entry — it shipped in task N"
 - "delete the typo'd backlog entry titled Y"
+- "append this finding to the backlog entry for X" / "rename that entry"
+- "write the CHANGELOG entry for task N"
 
 ## Not this skill
 
@@ -51,4 +53,53 @@ entry heading. After body text it is an ordinary section, and `validate` warns
 
 `retire --task` takes a task number such as `131` or `275.3`, with no leading
 zeros. A subtask's `## Task <num>:` entry must already exist in `CHANGELOG.md`:
-only a top-level task's entry is created on demand.
+only a top-level task's entry is created on demand. Write a subtask's entry first
+with `changelog --task=<num> --title-file=…`.
+
+## Editing an entry (`modify`)
+
+`modify` changes an entry in place: it keeps its position and its UID. It can set
+or add `--task-type`, `--priority`, `--status` and `--identified-in`, rename with
+`--title`, add text at the end with `--append-body`, and replace the whole body
+with `--body` plus `--confirm`. Several changes in one call all apply or none
+does, and a call that would change nothing is refused. The result is built and
+checked as `add` builds a new entry. An option a subcommand does not declare is
+refused, so a typo is never silently ignored.
+
+## Backlog UIDs (`BACKLOG-010`/`011`, `CHANGELOG-008`/`009`, `GLOBAL-004`)
+
+Every entry carries a UID (see the glossary's "backlog UID"): `### UID: <uid>`
+first in its metadata, carried into its retired block as `<!-- UID: <uid> -->`
+directly under the `####` heading. `add` mints one; `normalise` gives one to
+every entry and retired block that has none (BACKLOG first, then CHANGELOG, in
+document order); `retire` mints one for an entry that has none. Nothing changes a
+UID once minted, and none is ever accepted as input except as the `--uid`
+selector, which `modify`, `delete` and `retire` take. Prefer `--uid` to `--id`:
+a slug changes when the title does.
+
+A title already used by a BACKLOG entry or a retired block is refused by `add`
+and by a rename unless `--allow-duplicate-title` is given; the UID then takes the
+next free suffix.
+
+`validate` warns once per file about entries or blocks with no UID
+(`BACKLOG-010`, `CHANGELOG-008`; the repair is `normalise`, and every write still
+works), and reports as errors a malformed UID (`BACKLOG-011`), a malformed,
+misplaced or second UID comment in a block (`CHANGELOG-009`), and a UID stored
+twice (`GLOBAL-004`; when the pair is a live entry and its retired block, a
+retire that stopped half-way, the message names the `retire` that finishes it).
+
+## Writing a task's CHANGELOG entry (`changelog`)
+
+`changelog --task=N` creates Task N's entry, or updates it in place — including
+the stub `retire` creates — setting `Status` and `Impact` and replacing the
+`Changes` and `Notable` bodies it is given. `### Retired Backlog Items` is never
+touched, so the entry comes out the same whether it is written before or after
+the retire. Re-running with the same input writes nothing.
+
+## Duplicated task entries (`CHANGELOG-010`)
+
+Two `## Task N:` entries with one number are an error that no command repairs:
+which Status, Impact and retired text survive is a content decision. Merge them
+by hand into one entry, before running `normalise`. Until then `retire` and
+`changelog` refuse that task, and `normalise` refuses to run; every other write
+works.

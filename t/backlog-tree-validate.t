@@ -463,4 +463,89 @@ subtest 'TC-10 BACKLOG-000 tab-delimited H1 exempt' => sub {
     is(has_rule($errs, 'BACKLOG-000'), 0, 'tab-delimited leading H1 exempt → silent');
 };
 
+#==============================================================================
+# Task 301 — UID rules (TC-7)
+#==============================================================================
+
+my $U = 'A' x 22;
+sub uid_entry { my ($title, $uid_line) = @_;
+    return "## Task: $title\n\n" . ($uid_line // '') . "### Task-Type: chore\n### Priority: Low\n\nbody\n" }
+sub severity_of { my ($errs, $rule) = @_; my ($e) = get_rule($errs, $rule); return $e && $e->{severity} }
+
+subtest 'TC-7 BACKLOG-010: no UID is one warning per file, naming normalise' => sub {
+    plan tests => 4;
+    my (undef, $errs) = parse_and_validate_backlog(uid_entry('A') . "\n" . uid_entry('B'));
+    my @w = get_rule($errs, 'BACKLOG-010');
+    is(scalar @w, 1, 'one record for the file');
+    is($w[0]{severity}, 'warning', 'a warning: the file stays writable');
+    like($w[0]{message}, qr/2 entries have no UID.*backlog-manager normalise/, 'counts them, names the repair');
+    my (undef, $ok) = parse_and_validate_backlog(uid_entry('A', "### UID: $U\n"));
+    is(has_rule($ok, 'BACKLOG-010'), 0, 'an entry with a UID → silent');
+};
+
+subtest 'TC-7 BACKLOG-011: malformed, misspelt or doubled UID' => sub {
+    plan tests => 4;
+    for my $case (["### UID: short\n", 'malformed'], ["### Uid: $U\n", 'spelled'],
+                  ["### UID: $U\n### UID: $U-2\n", 'more than one']) {
+        my (undef, $errs) = parse_and_validate_backlog(uid_entry('A', $case->[0]));
+        like(join("\n", map { $_->{message} } get_rule($errs, 'BACKLOG-011')), qr/\Q$case->[1]\E/,
+             "BACKLOG-011: $case->[1]");
+    }
+    my (undef, $errs) = parse_and_validate_backlog(uid_entry('A', "### UID: short\n"));
+    is(severity_of($errs, 'BACKLOG-011'), 'error', 'an error');
+};
+
+my $CL_HEAD = "# Changelog\n\n## Task 7: Seven\n\n### Status: Complete\n### Impact: x\n\n"
+            . "### Retired Backlog Items\n\n";
+
+subtest 'TC-7 CHANGELOG-008/009: missing, malformed, misplaced and second UID comments' => sub {
+    plan tests => 7;
+    my (undef, $none) = parse_and_validate_changelog($CL_HEAD . "#### One\n\nbody\n");
+    is(severity_of($none, 'CHANGELOG-008'), 'warning', 'a block with no UID: CHANGELOG-008 warning');
+    my (undef, $good) = parse_and_validate_changelog($CL_HEAD . "#### One\n\n<!-- UID: $U -->\n\nbody\n");
+    is(has_rule($good, 'CHANGELOG-008') + has_rule($good, 'CHANGELOG-009'), 0, 'canonical → silent');
+    for my $case (["#### One\n\n<!--uid:$U-->\n\nbody\n",                    'malformed'],
+                  ["#### One\n\n<!-- UID: bad -->\n\nbody\n",                'malformed'],
+                  ["#### One\n\nbody\n<!-- UID: $U -->\n",                   'not directly under'],
+                  ["#### One\n\n<!-- UID: $U -->\n\nbody\n<!-- UID: $U-2 -->\n", 'second UID comment']) {
+        my (undef, $errs) = parse_and_validate_changelog($CL_HEAD . $case->[0]);
+        like(join("\n", map { $_->{message} } get_rule($errs, 'CHANGELOG-009')), qr/\Q$case->[1]\E/,
+             "CHANGELOG-009: $case->[1]");
+    }
+    my (undef, $note) = parse_and_validate_changelog(
+        $CL_HEAD . "#### One\n\n<!-- UID: $U -->\n\nbody\n\n<!-- Note: retired early -->\n");
+    is(has_rule($note, 'CHANGELOG-009'), 0, 'an ordinary <!-- Note --> is not a UID comment');
+};
+
+subtest 'TC-7 CHANGELOG-010: a duplicated task number calls for a human merge' => sub {
+    plan tests => 4;
+    my $cl = "# Changelog\n\n## Task 7: Seven\n\n### Status: In Progress\n### Impact: x\n\n"
+           . "## Task 8: Eight\n\n### Status: Complete\n### Impact: y\n\n"
+           . "## Task 7: Seven again\n\n### Status: Complete\n### Impact: z\n";
+    my (undef, $errs) = parse_and_validate_changelog($cl);
+    my @d = get_rule($errs, 'CHANGELOG-010');
+    is(scalar @d, 1, 'one record per duplicated number');
+    is($d[0]{severity}, 'error', 'an error');
+    like($d[0]{message}, qr/Task 7 has 2 CHANGELOG entries \(lines 3, 13\)/, 'names every line');
+    like($d[0]{message}, qr/merge them by hand.*human-mediated edit.*No command repairs this.*before running `backlog-manager normalise`/,
+         'calls for a human-mediated merge, before normalise');
+};
+
+subtest 'TC-7 GLOBAL-004: a UID stored twice; a crashed retire names the repair' => sub {
+    plan tests => 4;
+    require CWF::Backlog;
+    my $bl_path = write_tmp("# B\n\n" . uid_entry('One', "### UID: $U\n"));
+    my $cl_path = write_tmp($CL_HEAD . "#### One\n\n<!-- UID: $U -->\n\nbody\n");
+    my ($bl) = parse_backlog_tree($bl_path);
+    my ($cl) = parse_changelog_tree($cl_path);
+    my ($e) = @{ CWF::Backlog::validate_uid_uniqueness($bl, $cl, 'BACKLOG.md', 'CHANGELOG.md') };
+    is($e && $e->{rule}, 'GLOBAL-004', 'reported');
+    is($e && $e->{severity}, 'error', 'an error');
+    like($e && $e->{message}, qr/retire --uid=$U --task=7/, 'a live/retired pair names retire');
+    my ($bl2) = parse_backlog_tree(write_tmp("# B\n\n" . uid_entry('One', "### UID: $U\n")
+                                           . "\n" . uid_entry('Two', "### UID: $U\n")));
+    my ($e2) = @{ CWF::Backlog::validate_uid_uniqueness($bl2, undef, 'BACKLOG.md', 'CHANGELOG.md') };
+    like($e2 && $e2->{message}, qr/by hand/, 'two live entries: a hand correction');
+};
+
 done_testing;

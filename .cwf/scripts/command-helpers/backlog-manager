@@ -6,10 +6,12 @@
 #   validate    Check BACKLOG.md and CHANGELOG.md format
 #   list        Show active BACKLOG entries grouped by priority
 #   add         Append a new active entry
-#   modify      Edit an existing entry's priority (or other fields)
+#   modify      Edit an existing entry's fields, title or body
 #   delete      Remove an entry outright (requires --confirm)
 #   retire      Move an entry from BACKLOG to CHANGELOG (transactional)
-#   normalise   Convert legacy `**Field**:` / `---` format to heading-tree (idempotent)
+#   changelog   Create or update a task's CHANGELOG entry
+#   normalise   Convert legacy `**Field**:` / `---` format to heading-tree and
+#               give every entry and retired block a UID (idempotent)
 #
 # Run "backlog-manager <subcommand> --help" for subcommand-specific usage.
 #
@@ -23,22 +25,26 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Spec;
 use Encode qw(encode);
-use CWF::Common qw(find_git_root read_free_text_file free_text_refusal_is_content printable);
+use CWF::Common qw(find_git_root read_free_text_file free_text_refusal_is_content printable
+                   $LINE_BREAKING);
 use CWF::Backlog qw(
     parse_backlog_tree parse_changelog_tree parse_tree_string canonical_task_num
     write_tree serialize_tree
     canonical_diff canonical_error entry_diff
-    validate_backlog_tree validate_changelog_tree
+    validate_backlog_tree validate_changelog_tree validate_uid_uniqueness
     backlog_structure_errors
     metadata_get set_metadata_field
     add_entry delete_entry
     find_all_entries_by_slug find_all_entries_by_title
-    find_changelog_entry_by_task_num
-    append_retired_block_tree block_exists_in_retired_tree
+    find_changelog_entry_by_task_num duplicate_task_message
+    append_retired_block_tree
     bootstrap_changelog_entry resolve_task_title_from_dir
+    mint_uid uid_index retired_blocks uid_nodes valid_uid
+    serialize_entry_body ensure_subsection
     trim_blank_lines
-    $VALID_PRIORITIES
+    $VALID_PRIORITIES $UID_RE $UID_COMMENT_RE
 );
+use CWF::MarkdownParser qw(fence_map);
 
 #==============================================================================
 # Setup
@@ -65,8 +71,12 @@ sub info        { warn "[CWF] INFO: backlog-manager: $_[0]\n"; }
 # would-be result needs no check here: write_tree re-parses its own output and
 # refuses, naming the rule and line, before any I/O.
 my %STRUCTURE_RULE = map { $_ => 1 } qw(BACKLOG-008 BACKLOG-009 CHANGELOG-006 CHANGELOG-007);
+#
+# `read_only => 1`, for a file that is only read: the structure rules alone. A
+# file whose stray region the parser dropped would give a partial UID index, and
+# a mint against it could hand out a UID that already exists.
 sub assert_structure {
-    my ($errs, $tree, $path) = @_;
+    my ($errs, $tree, $path, %opt) = @_;
     for my $e (@$errs) {
         die_user("$path: [$e->{rule}] $e->{message}") if $STRUCTURE_RULE{ $e->{rule} };
     }
@@ -74,6 +84,7 @@ sub assert_structure {
         my $bl = backlog_structure_errors($tree, $path);
         die_user($bl->[0]{message}) if @$bl;
     }
+    return if $opt{read_only};
     # A write re-serialises the whole file, so on a non-canonical file it would
     # silently re-space entries the caller never named.
     my $c = canonical_refusal($errs, $tree, $path);
@@ -106,39 +117,84 @@ sub canonical_refusal {
 # `subs`: the subcommands that take the key, so a file is never read for one
 # that would ignore it.
 my %FREE_TEXT_KEYS = (
-    'title'         => { single => 1, subs => [qw(add)] },
-    'body'          => { single => 0, subs => [qw(add)] },
-    'status'        => { single => 1, subs => [qw(add)] },
-    'identified-in' => { single => 1, subs => [qw(add)] },
+    'title'         => { single => 1, subs => [qw(add modify changelog)] },
+    'body'          => { single => 0, subs => [qw(add modify)] },
+    'append-body'   => { single => 0, subs => [qw(modify)] },
+    'status'        => { single => 1, subs => [qw(add modify changelog)] },
+    'identified-in' => { single => 1, subs => [qw(add modify)] },
+    'impact'        => { single => 1, subs => [qw(changelog)] },
+    'changes'       => { single => 0, subs => [qw(changelog)] },
+    'notable'       => { single => 0, subs => [qw(changelog)] },
     'note'          => { single => 1, subs => [qw(retire)] },
     'exact-title'   => { single => 1, subs => [qw(modify delete retire)] },
 );
 
+# Each subcommand's other options: `flag` takes no value, `value` requires one.
+# The free-text options, inline and `-file`, come from %FREE_TEXT_KEYS, so each
+# is declared once. An option a subcommand does not declare is refused: a typo
+# such as `--priorty` was once ignored, and the call then wrote nothing.
+my %OPTIONS = (
+    validate  => { all => 'flag', strict => 'flag' },
+    list      => { 'all-items' => 'flag' },
+    add       => { 'task-type' => 'value', priority => 'value', 'allow-duplicate-title' => 'flag' },
+    modify    => { id => 'value', uid => 'value', 'task-type' => 'value', priority => 'value',
+                   'allow-duplicate-title' => 'flag', confirm => 'flag' },
+    delete    => { id => 'value', uid => 'value', confirm => 'flag' },
+    retire    => { id => 'value', uid => 'value', task => 'value',
+                   'allow-duplicate-title' => 'flag' },
+    changelog => { task => 'value' },
+    normalise => { 'dry-run' => 'flag' },
+);
+
+# The options a subcommand accepts, as {name => 'flag'|'value'}. `--help` is
+# handled before parsing, in main.
+sub declared_options {
+    my ($sub) = @_;
+    my %o = %{ $OPTIONS{$sub} // {} };
+    for my $k (keys %FREE_TEXT_KEYS) {
+        next unless grep { $_ eq $sub } @{ $FREE_TEXT_KEYS{$k}{subs} };
+        @o{$k, "$k-file"} = ('value', 'value');
+    }
+    return \%o;
+}
+
 sub parse_args {
-    my @args = @_;
+    my ($sub, @args) = @_;
+    my $decl = declared_options($sub);
     my %opts;
     for my $arg (@args) {
-        if ($arg =~ /^--([\w-]+)-file=(.*)$/s) {
-            die_user("unknown option '--$1-file'") unless $FREE_TEXT_KEYS{$1};
-            $opts{_files}{$1} = $2;
-        }
-        elsif ($arg =~ /^--([\w-]+)=(.*)$/s) {
-            $opts{$1} = $2;
-        }
-        elsif ($arg =~ /^--([\w-]+)$/) {
-            $opts{$1} = 1;
-        }
-        elsif ($arg eq '-h') {
-            $opts{help} = 1;
-        }
-        else {
-            die_user("unknown argument '$arg'");
-        }
+        # /a: an option name is ASCII, so the name is safe to echo below.
+        my ($name, $value) = $arg =~ /\A--([\w-]+)(?:=(.*))?\z/sa
+            or die_user("unknown argument '" . printable($arg) . "'");
+        my $kind = $decl->{$name}
+            or die_user("$sub does not take --$name; see `backlog-manager $sub --help`");
+        die_user("--$name takes no value") if $kind eq 'flag' && defined $value;
+        die_user("--$name needs a value (--$name=...)") if $kind eq 'value' && !defined $value;
+        if ($name =~ /\A(.+)-file\z/ && $FREE_TEXT_KEYS{$1}) { $opts{_files}{$1} = $value }
+        else                                                  { $opts{$name} = $value // 1 }
     }
     for my $k (sort keys %{ $opts{_files} // {} }) {
         die_user("give --$k or --$k-file, not both") if exists $opts{$k};
     }
     return %opts;
+}
+
+# The file form's rules, applied to the inline form too, so a value is held to
+# the same check however it arrived: a one-line value holds no line break or
+# control character, and a multi-line one no control character but tab and
+# newline. $LINE_BREAKING is read_free_text_file's own pattern.
+sub check_free_text_values {
+    my ($opts) = @_;
+    for my $k (sort keys %FREE_TEXT_KEYS) {
+        next unless defined $opts->{$k};
+        if ($FREE_TEXT_KEYS{$k}{single}) {
+            die_user("--$k must be one line with no control characters")
+                if $opts->{$k} =~ $LINE_BREAKING;
+        }
+        elsif ($opts->{$k} =~ /(?![\t\n])$LINE_BREAKING/) {
+            die_user("--$k must hold no control characters other than tab and newline");
+        }
+    }
 }
 
 # Read each `--<key>-file` the subcommand takes into $opts->{<key>}. Returns the
@@ -173,10 +229,11 @@ Subcommands:
   validate                  Check BACKLOG.md / CHANGELOG.md format
   list                      List active entries grouped by priority
   add                       Append a new active entry
-  modify                    Edit an existing entry
+  modify                    Edit an existing entry's fields, title or body
   delete                    Remove an entry (requires --confirm)
   retire                    Move BACKLOG entry to CHANGELOG (transactional)
-  normalise                 Convert legacy `**Field**:` / `---` to heading-tree
+  changelog                 Create or update a task's CHANGELOG entry
+  normalise                 Convert legacy format; give every entry a UID
 
 Run "backlog-manager <subcommand> --help" for subcommand-specific usage.
 END
@@ -211,13 +268,18 @@ Usage: backlog-manager add (--title=TITLE | --title-file=PATH)
                            (--body=TEXT | --body-file=PATH)
                            [--status=TEXT | --status-file=PATH]
                            [--identified-in=TEXT | --identified-in-file=PATH]
+                           [--allow-duplicate-title]
 
-  Append a new active entry to BACKLOG.md. The entry is built by parsing the
-  text it will be written as: a body line that would read back as a heading or
-  as metadata is refused, naming the line. Blank-line placement is
-  canonicalised. A body `### Name` line starts a subsection.
+  Append a new active entry to BACKLOG.md, with a UID (`### UID:`) minted from
+  its title. The entry is built by parsing the text it will be written as: a
+  body line that would read back as a heading, as metadata or as a UID is
+  refused, naming the line. Blank-line placement is canonicalised. A body
+  `### Name` line starts a subsection.
   --task-type:    feature|bugfix|hotfix|chore|discovery
   --priority:     Very High|High|Medium|Low|Very Low
+  --allow-duplicate-title:
+                  accept a title already used by a BACKLOG entry or a retired
+                  block; the UID then takes the next free suffix (-2, -3, ...).
   --<key>-file:   the value, read verbatim from a UTF-8 file under the CwF
                   scratch directory and removed on success; one line except
                   --body-file.
@@ -226,21 +288,39 @@ END
 
 sub usage_modify {
     return <<'END';
-Usage: backlog-manager modify (--id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
-                              [--priority=PRI]
+Usage: backlog-manager modify (--uid=UID | --id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
+                              [--title=TITLE | --title-file=PATH] [--allow-duplicate-title]
+                              [--task-type=TYPE] [--priority=PRI]
+                              [--status=TEXT | --status-file=PATH]
+                              [--identified-in=TEXT | --identified-in-file=PATH]
+                              [--append-body=TEXT | --append-body-file=PATH |
+                               --body=TEXT | --body-file=PATH --confirm]
 
-  Edit an existing entry. v1 supports --priority only;
-  other fields can be edited manually until follow-up tasks add them.
+  Edit an existing entry in place: it keeps its position and its UID. Give at
+  least one change; a call that would change nothing is refused. Every change
+  in one call applies, or none does. The result is built and checked as `add`
+  builds a new entry, so a value or body line that would not read back as given
+  is refused, naming it.
+  --uid:          select by UID; prefer it to --id, which changes with the title.
+  --title:        rename; a title already used in BACKLOG or by a retired block
+                  is refused unless --allow-duplicate-title is given.
+  --task-type, --priority, --status, --identified-in:
+                  set the field, or add it when the entry has none; the values
+                  are checked as `add` checks them.
+  --append-body:  add text at the end of the entry; a `### Name` line starts a
+                  subsection.
+  --body:         replace the whole body, subsections included; requires
+                  --confirm. Read the entry first and write it back edited.
 END
 }
 
 sub usage_delete {
     return <<'END';
-Usage: backlog-manager delete (--id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
+Usage: backlog-manager delete (--uid=UID | --id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
                               --confirm
 
   Remove an entry outright. Use retire instead unless this is a typo
-  cleanup. Refuses on inactive (struck-through) entries.
+  cleanup. A later entry may mint the deleted entry's UID again.
 END
 }
 
@@ -250,32 +330,68 @@ Usage: backlog-manager normalise [--dry-run]
 
   Convert legacy `**Field**:` paragraph metadata to `### Field: Value` headings
   and drop `^---$` separators, in entries that have no `### Field:` metadata;
-  other entries change only in layout (blank lines). Idempotent: a re-run on
+  other entries change only in layout (blank lines). Then give every BACKLOG
+  entry and every retired block that has none a UID: BACKLOG first, then
+  CHANGELOG, in document order, so a re-run after an interruption mints the
+  same UIDs. An existing UID is never changed. Idempotent: a re-run on
   canonical files writes nothing. Use after `cwf-manage update` to migrate
-  BACKLOG.md / CHANGELOG.md inherited from a Task-131-era install, or to repair
+  BACKLOG.md / CHANGELOG.md inherited from an earlier install, or to repair
   a GLOBAL-003 (not canonical) report from validate.
   --dry-run:  report what would change, entry by entry; write nothing.
 
-  Per-entry gates run before any write: cardinality (entry count preserved),
-  identity (titles preserved), required-metadata-keys present, and per-entry
-  byte budget (post >= 90% of pre).
+  Both files are checked before either is written: cardinality (entry count
+  preserved), identity (titles preserved), required-metadata-keys present,
+  per-entry byte budget (post >= 90% of pre), and validate. A CHANGELOG task
+  number with more than one entry (CHANGELOG-010) refuses the run until the
+  entries are merged by hand.
 END
 }
 
 sub usage_retire {
     return <<'END';
-Usage: backlog-manager retire (--id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
+Usage: backlog-manager retire (--uid=UID | --id=SLUG | --exact-title=TITLE | --exact-title-file=PATH)
                               --task=N [--note=TEXT | --note-file=PATH]
+                              [--allow-duplicate-title]
 
   Move an entry from BACKLOG to CHANGELOG. Deletes the BACKLOG entry and
-  appends a `#### <title>` block (with the original body) under the
-  implementing task's `### Retired Backlog Items` subsection. The subsection
-  is created if absent. Optional --note adds an HTML-comment annotation
-  recording any implementation deviation from the original BACKLOG entry.
+  appends a `#### <title>` block (with the original body, and the entry's UID
+  as `<!-- UID: ... -->`) under the implementing task's `### Retired Backlog
+  Items` subsection. The subsection is created if absent. An entry with no UID
+  is given one. Optional --note adds an HTML-comment annotation recording any
+  implementation deviation from the original BACKLOG entry.
 
   N is a task number such as 131 or 275.3, with no leading zeros. A missing
-  CHANGELOG entry is created for a top-level task only; a subtask's entry must
-  already exist.
+  CHANGELOG entry is created for a top-level task only; for a subtask, write
+  it first with `changelog --task=N --title-file=PATH`.
+
+  Re-running after a crash completes the retire. --allow-duplicate-title
+  retires an entry whose title a block under the task already has, when that
+  block is a different entry; if it is this entry (a retire that stopped
+  before the upgrade), delete the BACKLOG entry instead.
+END
+}
+
+sub usage_changelog {
+    return <<'END';
+Usage: backlog-manager changelog --task=N [--title=TITLE | --title-file=PATH]
+                                 [--status=TEXT | --status-file=PATH]
+                                 [--impact=TEXT | --impact-file=PATH]
+                                 [--changes=TEXT | --changes-file=PATH]
+                                 [--notable=TEXT | --notable-file=PATH]
+
+  Create or update Task N's `## Task N: <title>` CHANGELOG entry. An existing
+  entry, including the stub `retire` creates, is updated in place: the given
+  Status and Impact replace theirs, the given Changes and Notable bodies
+  replace those subsections (created in canonical order when absent), and
+  `### Retired Backlog Items` is never touched. Re-running with the same input
+  writes nothing.
+  --status, --impact:   one line each; both are required to create an entry.
+  --changes, --notable: subsection bodies; a `### ` line in them is refused.
+  --title:        required to create a subtask's entry; a top-level task's
+                  title is otherwise derived from its directory.
+
+  A task number with more than one CHANGELOG entry is refused: merge them by
+  hand first.
 END
 }
 
@@ -294,6 +410,7 @@ sub cmd_validate {
     my $cl_errs = validate_changelog_tree($cl_tree, $cl);
 
     my @all = (@$bl_global, @$cl_global, @$bl_errs, @$cl_errs,
+               @{ validate_uid_uniqueness($bl_tree, $cl_tree, $bl, $cl) },
                canonical_refusal($bl_global, $bl_tree, $bl),
                canonical_refusal($cl_global, $cl_tree, $cl));
     return 0 unless @all;
@@ -379,6 +496,49 @@ sub cmd_list {
 # Subcommand: add
 #==============================================================================
 
+my $VALID_TASK_TYPES = qr/\A(?:feature|bugfix|hotfix|chore|discovery)\z/;
+
+sub check_task_type {
+    my ($v) = @_;
+    die_user("invalid --task-type '" . printable($v)
+           . "' (must be feature|bugfix|hotfix|chore|discovery)") unless $v =~ $VALID_TASK_TYPES;
+}
+
+sub check_priority {
+    my ($v) = @_;
+    die_user("invalid --priority '" . printable($v)
+           . "' (must be Very High|High|Medium|Low|Very Low)") unless $v =~ $VALID_PRIORITIES;
+}
+
+# BACKLOG for writing and CHANGELOG for reading: the UID index and the retired
+# lookups need both. A CHANGELOG that does not exist is an empty one.
+sub read_both {
+    my ($bl_path, $cl_path) = repo_paths();
+    my ($bl_tree, $bl_errs) = parse_backlog_tree($bl_path);
+    assert_structure($bl_errs, $bl_tree, $bl_path);
+    my $cl_tree;
+    if (-e $cl_path) {
+        ($cl_tree, my $cl_errs) = parse_changelog_tree($cl_path);
+        assert_structure($cl_errs, $cl_tree, $cl_path, read_only => 1);
+    }
+    return ($bl_path, $bl_tree, $cl_tree);
+}
+
+sub taken_uids { return { map { $_ => 1 } keys %{ uid_index(@_) } } }
+
+# FR9: a new or renamed title may not repeat a BACKLOG entry's (other than
+# $self's) or a retired block's, unless the caller says so.
+sub refuse_duplicate_title {
+    my ($title, $bl_tree, $cl_tree, $opts, $self) = @_;
+    return if $opts->{'allow-duplicate-title'};
+    my $live    = grep { $_ != ($self // 0) && $_->{title} eq $title } @{ $bl_tree->{entries} };
+    my ($block) = grep { $_->{title} eq $title } @{ retired_blocks($cl_tree) };
+    return unless $live || $block;
+    die_user("title '" . printable($title) . "' is already used by "
+           . ($live ? 'a BACKLOG entry' : "a block retired under Task $block->{entry}{task_num}")
+           . "; give --allow-duplicate-title to keep it anyway");
+}
+
 sub cmd_add {
     my %opts = @_;
     if ($opts{help}) { print usage_add(); return 0; }
@@ -387,53 +547,71 @@ sub cmd_add {
         die_user("missing required --$req") unless defined $opts{$req};
     }
     die_user("must provide --body or --body-file") unless defined $opts{body};
+    check_task_type($opts{'task-type'});
+    check_priority($opts{priority});
 
-    my $title = $opts{title};
+    my ($bl_path, $tree, $cl_tree) = read_both();
+    refuse_duplicate_title($opts{title}, $tree, $cl_tree, \%opts);
+    my $uid = mint_uid($opts{title}, taken_uids($tree, $cl_tree));
 
-    my $type = $opts{'task-type'};
-    die_user("invalid --task-type '$type'") unless $type =~ /^(?:feature|bugfix|hotfix|chore|discovery)$/;
-
-    my $priority = $opts{priority};
-    die_user("invalid --priority '$priority' (must be Very High|High|Medium|Low|Very Low)")
-        unless $priority =~ $VALID_PRIORITIES;
-
-    my @metadata = (['Task-Type', $type, 'task-type'], ['Priority', $priority, 'priority']);
-    push @metadata, ['Status', $opts{status}, 'status'] if defined $opts{status};
-    push @metadata, ['Identified in', $opts{'identified-in'}, 'identified-in']
+    my @metadata = (['UID', $uid, 'UID'], ['Task-Type', $opts{'task-type'}, '--task-type'],
+                    ['Priority', $opts{priority}, '--priority']);
+    push @metadata, ['Status', $opts{status}, '--status'] if defined $opts{status};
+    push @metadata, ['Identified in', $opts{'identified-in'}, '--identified-in']
         if defined $opts{'identified-in'};
 
-    my $new_entry = entry_from_text($title, \@metadata, $opts{body});
-
-    my ($bl_path, undef) = repo_paths();
-    my ($tree, $errs) = parse_backlog_tree($bl_path);
-    assert_structure($errs, $tree, $bl_path);
-    add_entry($tree, $new_entry);
+    add_entry($tree, build_entry(kind => 'backlog', head => '## Task: ', title => $opts{title},
+                                 metadata => \@metadata, body => [['--body', $opts{body}]]));
     write_tree($bl_path, $tree);
     return 0;
 }
 
-# The new entry, built by the parser from the text it will be written as (Task
-# 299, D7), so what is stored is what the next read sees. Anything the parse
-# does not read back as given — a body line that is a heading, a metadata value
-# with outer space — is refused, naming the option or the body line, rather
-# than stored in a shape the caller did not ask for. Blank-line placement is
-# canonicalised, as on every write.
-sub entry_from_text {
-    my ($title, $metadata, $body) = @_;
-    my $text = "## Task: $title\n\n"
-             . join('', map { "### $_->[0]: $_->[1]\n" } @$metadata)
-             . "\n$body\n";
-    my ($t, $errs) = parse_tree_string(encode('UTF-8', $text), 'backlog', '<add>');
-    my $body_from = 4 + @$metadata;    # heading, blank, metadata, blank
+# An entry, built by the parser from the text it will be written as (Task 299,
+# D7), so what is stored is what the next read sees. Anything the parse does not
+# read back as given — a body line that is a heading, a metadata value with
+# outer space, a line that would read back as a UID — is refused, naming the
+# option or the body line, rather than stored in a shape the caller did not ask
+# for. Blank-line placement is canonicalised, as on every write.
+#
+#   kind      'backlog' | 'changelog'
+#   head      the heading up to the title: '## Task: ', '## Bug: ', '## Task 7: '
+#   title     the title; reported as --title
+#   metadata  [[key, value, label], ...]
+#   body      [[label, text, skip], ...]: segments joined by a blank line; a
+#             line is reported as "<label> line N", not counting the first
+#             `skip` lines of its segment (a heading the caller added)
+#   subsections  the subsection names the body must produce, when given
+#   ignore    validator rules that do not apply to a part-built entry
+sub build_entry {
+    my (%a) = @_;
+    my ($title, $meta) = ($a{title}, $a{metadata} // []);
+    my $text = "$a{head}$title\n\n" . join('', map { "### $_->[0]: $_->[1]\n" } @$meta);
+    $text .= "\n" if @$meta;
+    my $line = 3 + @$meta + (@$meta ? 1 : 0);
+    my @seg;
+    for my $s (grep { length $_->[1] } @{ $a{body} // [] }) {
+        (my $t = $s->[1]) =~ s/\n?\z/\n/;
+        $text .= "\n" if @seg;
+        $line++ if @seg;
+        push @seg, { label => $s->[0], from => $line, skip => $s->[2] // 0 };
+        $text .= $t;
+        $line += () = $t =~ /\n/g;
+    }
+
     my $where = sub {
-        my ($line) = @_;
-        return '--title' if $line == 1;
-        return "--$metadata->[$line - 3][2]" if $line >= 3 && $line < 3 + @$metadata;
-        return 'body line ' . ($line - $body_from + 1);
+        my ($n) = @_;
+        return '--title' if $n == 1;
+        return $meta->[$n - 3][2] if $n >= 3 && $n < 3 + @$meta;
+        my ($s) = grep { $n >= $_->{from} } reverse @seg;
+        return 'the body' unless $s;
+        my $k = $n - $s->{from} + 1 - $s->{skip};
+        return $k < 1 ? $s->{label} : "$s->{label} line $k";
     };
+
+    my ($t, $errs) = parse_tree_string(encode('UTF-8', $text), $a{kind}, '<new entry>');
     if (@$errs) {
         my $e = $errs->[0];
-        my $at = $e->{rule} eq 'GLOBAL-001' ? '--body' : $where->($e->{line});
+        my $at = $e->{rule} eq 'GLOBAL-001' ? ($seg[0] ? $seg[0]{label} : '--title') : $where->($e->{line});
         die_user("$at: [$e->{rule}] $e->{message}");
     }
     my @entries = @{ $t->{entries} };
@@ -446,12 +624,39 @@ sub entry_from_text {
     for my $i (0 .. $#got) {
         my $m = $got[$i];
         die_user($where->($m->{lineno}) . ' would be read as metadata; start the body with text')
-            if $i > $#$metadata;
-        die_user("--$metadata->[$i][2] would be stored as '" . printable($m->{value})
-               . "'; remove outer space") unless $m->{value} eq $metadata->[$i][1];
+            if $i > $#$meta;
+        die_user("$meta->[$i][2] would be stored as '" . printable($m->{value})
+               . "'; remove outer space") unless $m->{value} eq $meta->[$i][1];
     }
-    die_user("--$metadata->[@got][2] would not be read back as metadata; give it on one line")
-        if @got < @$metadata;
+    die_user("$meta->[@got][2] would not be read back as metadata; give it on one line")
+        if @got < @$meta;
+
+    # FR8a: a UID comes only from the mint. A subsection named `UID:` or an
+    # unfenced UID comment would read back as one once retired.
+    for my $s (@{ $e->{subsections} }) {
+        die_user($where->($s->{lineno}) . ' would be read as a UID; a UID is never given')
+            if $s->{name} =~ /\AUID\s*:/i;
+    }
+    my ($src, $fence) = ($t->{_source_lines}, $t->{_source_fence});
+    for my $i (0 .. $#$src) {
+        next if $fence->[$i] || $i < 2 + @$meta || $src->[$i] !~ $UID_COMMENT_RE;
+        die_user($where->($i + 1) . ' would be read as a UID; a UID is never given');
+    }
+    if (my $want = $a{subsections}) {
+        my @subs = @{ $e->{subsections} };
+        for my $i (0 .. $#subs) {
+            next if $i <= $#$want && $subs[$i]{name} eq $want->[$i];
+            die_user($where->($subs[$i]{lineno}) . ' would start a subsection of its own');
+        }
+    }
+
+    my %ignore = map { $_ => 1 } @{ $a{ignore} // [] };
+    my $v = $a{kind} eq 'backlog' ? validate_backlog_tree($t, '<new entry>')
+                                  : validate_changelog_tree($t, '<new entry>');
+    for my $err (grep { ($_->{severity} // 'error') eq 'error' && !$ignore{$_->{rule}} } @$v) {
+        die_user($where->($err->{line}) . ": [$err->{rule}] $err->{message}");
+    }
+
     delete $e->{header_lineno};
     delete $_->{lineno} for @{ $e->{metadata} }, @{ $e->{subsections} };
     return $e;
@@ -461,51 +666,124 @@ sub entry_from_text {
 # Subcommand: modify
 #==============================================================================
 
-# Resolve --id (slug) or --exact-title to a single (entry, idx) pair. Returns
-# (undef, undef) if not found and $allow_missing is true; dies on ambiguity
-# or (when $allow_missing is false) on miss.
+# Resolve --uid, --id (slug) or --exact-title to a single (entry, idx) pair.
+#
+#   cl_tree        the CHANGELOG, for a --uid that names a retired block
+#   allow_missing  return () on a miss instead of dying
+#   retire         a --uid retired already is done: return (undef, undef, $task_num)
+#
+# Every echoed value goes through printable; a --uid that is not a UID is not
+# echoed at all.
 sub resolve_entry {
     my ($tree, $opts, %args) = @_;
-    my $allow_missing = $args{allow_missing};
-    my @hits;
-    my $what;
-    if (defined $opts->{id}) {
+    my @given = grep { defined $opts->{$_} } qw(uid id exact-title);
+    die_user('select the entry with --uid, --id or --exact-title') unless @given;
+    die_user('give one of --uid, --id or --exact-title, not ' . join(' and ', map { "--$_" } @given))
+        if @given > 1;
+
+    my (@hits, $what);
+    if (defined $opts->{uid}) {
+        die_user('--uid: not a UID (22 base64url characters, optionally -N)')
+            unless $opts->{uid} =~ $UID_RE;
+        $what = "uid=$opts->{uid}";
+        @hits = grep { (metadata_get($_->[0], 'UID') // '') eq $opts->{uid} }
+                map  { [$tree->{entries}[$_], $_] } 0 .. $#{ $tree->{entries} };
+        if (!@hits) {
+            my ($b) = grep { ($_->{uid} // '') eq $opts->{uid} } @{ retired_blocks($args{cl_tree}) };
+            if ($b) {
+                return (undef, undef, $b->{entry}{task_num}) if $args{retire};
+                die_user("$what was retired under Task $b->{entry}{task_num}; it is no longer"
+                       . " in BACKLOG");
+            }
+        }
+    }
+    elsif (defined $opts->{id}) {
         @hits = find_all_entries_by_slug($tree, $opts->{id});
-        $what = "slug='$opts->{id}'";
-    } else {
+        $what = "slug='" . printable($opts->{id}) . "'";
+    }
+    else {
         @hits = find_all_entries_by_title($tree, $opts->{'exact-title'});
-        $what = "title='$opts->{'exact-title'}'";
+        $what = "title='" . printable($opts->{'exact-title'}) . "'";
     }
     if (@hits > 1) {
-        my @titles = map { $_->[0]{title} // '<unknown>' } @hits;
-        die_user(sprintf("ambiguous match (%s); matches: %s; use --exact-title to disambiguate",
-            $what, join('; ', @titles)));
+        # valid_uid, not the raw value: this line is meant to be pasted, and
+        # printable leaves shell syntax such as `$(…)` intact.
+        my @cand = map {
+            my $u = valid_uid($_->[0]);
+            "'" . printable($_->[0]{title}) . "' ("
+              . (defined $u        ? "--uid=$u"
+               : uid_nodes($_->[0]) ? 'malformed UID (BACKLOG-011)'
+               :                     'no UID — run normalise') . ')'
+        } @hits;
+        die_user(sprintf("ambiguous match (%s); matches: %s; select one with --uid",
+            $what, join('; ', @cand)));
     }
     if (!@hits) {
-        return (undef, undef) if $allow_missing;
+        return () if $args{allow_missing};
         die_user("entry not found: $what");
     }
     return ($hits[0][0], $hits[0][1]);
 }
 
+# The entry's UID, or undef when it has none. An entry whose UID is malformed,
+# misspelt or doubled (BACKLOG-011) is refused: its value is file text, and it
+# would otherwise be echoed in messages and carried into CHANGELOG.
+sub entry_uid {
+    my ($e) = @_;
+    my $uid = valid_uid($e);
+    die_user("the entry at line $e->{header_lineno} has a malformed UID (BACKLOG-011);"
+           . " run `backlog-manager validate --all` and correct it by hand")
+        if !defined $uid && uid_nodes($e);
+    return $uid;
+}
+
+sub entry_bytes { return serialize_tree({ intro => [], entries => [$_[0]] }) }
+
+my %MODIFY_FIELDS = ('task-type' => 'Task-Type', priority => 'Priority',
+                     status => 'Status', 'identified-in' => 'Identified in');
+
 sub cmd_modify {
     my %opts = @_;
     if ($opts{help}) { print usage_modify(); return 0; }
 
-    die_user("must provide --id or --exact-title")
-        unless defined $opts{id} || defined $opts{'exact-title'};
+    my @changes = grep { defined $opts{$_} } (keys %MODIFY_FIELDS, qw(title body append-body));
+    die_user('nothing to change: give --title, --task-type, --priority, --status,'
+           . ' --identified-in, --append-body or --body') unless @changes;
+    die_user('give --append-body or --body, not both')
+        if defined $opts{body} && defined $opts{'append-body'};
+    die_user('--body replaces the whole body; add --confirm to do that')
+        if defined $opts{body} && !$opts{confirm};
+    check_task_type($opts{'task-type'}) if defined $opts{'task-type'};
+    check_priority($opts{priority})     if defined $opts{priority};
 
-    my ($bl_path, undef) = repo_paths();
-    my ($tree, $errs) = parse_backlog_tree($bl_path);
-    assert_structure($errs, $tree, $bl_path);
-    my ($target, $idx) = resolve_entry($tree, \%opts);
+    my ($bl_path, $tree, $cl_tree) = read_both();
+    my ($target, $idx) = resolve_entry($tree, \%opts, cl_tree => $cl_tree);
+    my $uid = entry_uid($target);
+    die_user('--allow-duplicate-title needs an entry with a UID, since its title is its only'
+           . ' identity; run `backlog-manager normalise` first')
+        if $opts{'allow-duplicate-title'} && !defined $uid;
 
-    if (defined $opts{priority}) {
-        die_user("invalid --priority '$opts{priority}' (must be Very High|High|Medium|Low|Very Low)")
-            unless $opts{priority} =~ $VALID_PRIORITIES;
-        set_metadata_field($target, 'Priority', $opts{priority});
-    }
+    my $title = $opts{title} // $target->{title};
+    refuse_duplicate_title($title, $tree, $cl_tree, \%opts, $target) if $title ne $target->{title};
 
+    my %set = map { $MODIFY_FIELDS{$_} => [$opts{$_}, "--$_"] }
+              grep { defined $opts{$_} } keys %MODIFY_FIELDS;
+    my @metadata = map {
+        my $new = delete $set{ $_->{key} };
+        $new ? [$_->{key}, @$new] : [$_->{key}, $_->{value}, "metadata '$_->{key}'"]
+    } @{ $target->{metadata} };
+    push @metadata, map { [$MODIFY_FIELDS{$_}, $opts{$_}, "--$_"] }
+                    grep { defined $opts{$_} && $set{ $MODIFY_FIELDS{$_} } }
+                    qw(task-type priority status identified-in);
+
+    my @body = defined $opts{body} ? (['--body', $opts{body}])
+             : (['body', serialize_entry_body($target)],
+                defined $opts{'append-body'} ? (['--append-body', $opts{'append-body'}]) : ());
+    my $new = build_entry(kind => 'backlog', head => "## $target->{type}: ", title => $title,
+                          metadata => \@metadata, body => \@body);
+    die_user('no change: the entry already reads that way') if entry_bytes($new) eq entry_bytes($target);
+
+    $tree->{entries}[$idx] = $new;
     write_tree($bl_path, $tree);
     return 0;
 }
@@ -518,15 +796,11 @@ sub cmd_delete {
     my %opts = @_;
     if ($opts{help}) { print usage_delete(); return 0; }
 
-    die_user("must provide --id or --exact-title")
-        unless defined $opts{id} || defined $opts{'exact-title'};
     die_user("delete requires --confirm flag (use retire for completed work)")
         unless $opts{confirm};
 
-    my ($bl_path, undef) = repo_paths();
-    my ($tree, $errs) = parse_backlog_tree($bl_path);
-    assert_structure($errs, $tree, $bl_path);
-    my ($target, $idx) = resolve_entry($tree, \%opts);
+    my ($bl_path, $tree, $cl_tree) = read_both();
+    my ($target, $idx) = resolve_entry($tree, \%opts, cl_tree => $cl_tree);
     delete_entry($tree, $idx);
     write_tree($bl_path, $tree);
     return 0;
@@ -536,12 +810,30 @@ sub cmd_delete {
 # Subcommand: retire
 #==============================================================================
 
+# The one route from a task number to its CHANGELOG entry, for retire and
+# changelog alike: refuses a number with more than one entry (CHANGELOG-010), and
+# bootstraps the stub when there is none. Both callers reach it before building
+# or writing anything, so a refusal leaves both files as they were.
+# Returns ($entry, $created).
+sub changelog_entry_for_task {
+    my ($cl_tree, $task, $title) = @_;
+    my @hits = find_changelog_entry_by_task_num($cl_tree, $task);
+    die_user(duplicate_task_message($task, map { $_->[0]{header_lineno} } @hits)) if @hits > 1;
+    return ($hits[0][0], 0) if @hits;
+    unless (defined $title) {
+        # The title lookup derives a title from a top-level directory only.
+        die_user("Task $task has no CHANGELOG entry and a subtask's title cannot be derived;"
+               . " create it first with `backlog-manager changelog --task=$task"
+               . " --title-file=PATH --status-file=PATH --impact-file=PATH`") if $task =~ /\./;
+        $title = resolve_task_title_from_dir($task);
+    }
+    return (bootstrap_changelog_entry($cl_tree, $task, $title), 1);
+}
+
 sub cmd_retire {
     my %opts = @_;
     if ($opts{help}) { print usage_retire(); return 0; }
 
-    die_user("must provide --id or --exact-title")
-        unless defined $opts{id} || defined $opts{'exact-title'};
     die_user("missing required --task") unless defined $opts{task};
 
     my $task = $opts{task};
@@ -553,6 +845,8 @@ sub cmd_retire {
         die_user("--note must not be empty")            if $note eq '';
         die_user("--note must be printable ASCII")      if $note !~ /^[\x20-\x7E]+$/;
         die_user("--note must not contain '-->'")       if $note =~ /-->/;
+        # FR8a: a UID comes only from the mint.
+        die_user("--note must not contain a UID comment") if $note =~ $UID_COMMENT_RE;
     }
 
     my ($bl_path, $cl_path) = repo_paths();
@@ -571,50 +865,172 @@ sub cmd_retire {
     my ($cl_tree, $cl_errs) = parse_changelog_tree($cl_path);
     assert_structure($cl_errs, $cl_tree, $cl_path);
 
-    my ($target, $idx) = resolve_entry($bl_tree, \%opts, allow_missing => 1);
+    my ($target, $idx, $retired_under) = resolve_entry($bl_tree, \%opts, cl_tree => $cl_tree,
+                                                       allow_missing => 1, retire => 1);
+    if (defined $retired_under) {
+        info("uid=$opts{uid} is already retired under Task $retired_under; nothing to do");
+        return 0;
+    }
     if (!defined $target) {
         # Already retired (or never existed); re-runs are safe.
         info(sprintf("not found in BACKLOG (already retired?): %s",
-            $opts{id} ? "slug='$opts{id}'" : "title='$opts{'exact-title'}'"));
+            defined $opts{uid} ? "uid=$opts{uid}"
+          : defined $opts{id}  ? "slug='" . printable($opts{id}) . "'"
+          :                      "title='" . printable($opts{'exact-title'}) . "'"));
         return 0;
     }
 
     my $title = $target->{title};
-    my @body = @{$target->{body_raw} // []};
-    # `#####`, not `###`: the block lands under `#### <title>` inside CHANGELOG's
-    # `### Retired Backlog Items`, where a `###` line would be a new CHANGELOG
-    # subsection and split everything after it out of the retired block. Body
-    # lines need no shift: an unfenced heading in a subsection body is level 4+.
-    for my $s (@{$target->{subsections} // []}) {
-        push @body, "\n", "##### $s->{name}\n", @{$s->{body_raw} // []};
-    }
+    my $uid   = entry_uid($target);
 
-    my ($cl_entry, $cl_idx) = find_changelog_entry_by_task_num($cl_tree, $task);
-    unless (defined $cl_entry) {
-        # The title lookup derives a title from a top-level directory only.
-        die_user("cannot bootstrap a CHANGELOG entry for Task $task: bootstrap supports"
-               . " top-level tasks only; create the '## Task $task: <title>' entry in"
-               . " CHANGELOG.md first") if $task =~ /\./;
-        my $title = resolve_task_title_from_dir($task);
-        $cl_entry = bootstrap_changelog_entry($cl_tree, $task, $title);
+    my ($cl_entry) = changelog_entry_for_task($cl_tree, $task);
+    my $need_cl_write = !retired_block_present(bl_tree => $bl_tree, cl_tree => $cl_tree,
+        target => $target, task => $task, allow_dup => $opts{'allow-duplicate-title'});
+    if ($need_cl_write) {
+        # Minted after the check: a run that minted, wrote CHANGELOG and stopped
+        # is found on re-run by its exact title, not given a second UID.
+        $uid //= mint_uid($title, taken_uids($bl_tree, $cl_tree));
+        append_retired_block_tree($cl_entry, $title, retire_body($target), $note, $uid);
     }
-
-    # CHANGELOG written first so a crash leaves the recoverable state
-    # "CHANGELOG-has-block, BACKLOG-still-active" — re-running retire detects
-    # the existing block via dedup and only rewrites BACKLOG.
-    my $need_cl_write = 1;
-    if (block_exists_in_retired_tree($cl_entry, $title)) {
-        $need_cl_write = 0;
+    else {
         info(sprintf("'%s' already present under Task %s; skipping CHANGELOG write",
-            $title, $task));
-    } else {
-        append_retired_block_tree($cl_entry, $title, \@body, $note);
+            printable($title), $task));
     }
 
     delete_entry($bl_tree, $idx);
 
+    # CHANGELOG written first so a crash leaves the recoverable state
+    # "CHANGELOG-has-block, BACKLOG-still-active" — re-running retire finds the
+    # block and only rewrites BACKLOG.
     write_tree($cl_path, $cl_tree) if $need_cl_write;
     write_tree($bl_path, $bl_tree);
+    return 0;
+}
+
+# The entry's body as its retired block holds it. `#####`, not `###`: the block
+# lands under `#### <title>` inside CHANGELOG's `### Retired Backlog Items`,
+# where a `###` line would be a new CHANGELOG subsection and split everything
+# after it out of the retired block.
+sub retire_body {
+    my ($target) = @_;
+    my @body = @{$target->{body_raw} // []};
+    for my $s (@{$target->{subsections} // []}) {
+        push @body, "\n", "##### $s->{name}\n", @{$s->{body_raw} // []};
+    }
+    return \@body;
+}
+
+# Whether a block's text, less its UID comment and retire Note, is what
+# retiring $target would write: the one test that a same-title block with no
+# UID to match on is this entry's crashed retire, not a different entry.
+sub block_holds_entry {
+    my ($block, $target) = @_;
+    my $tmp = { subsections => [] };
+    append_retired_block_tree($tmp, $block->{title}, retire_body($target));
+    my @want = @{ $tmp->{subsections}[0]{body_raw} }[1 .. $#{ $tmp->{subsections}[0]{body_raw} }];
+    my $lines = $block->{sub}{body_raw};
+    my @got = grep { !/\A<!-- Note: .* -->\n?\z/ }
+              map  { $lines->[$_] } grep { $_ != ($block->{uid_idx} // -1) }
+              $block->{line_idx} + 1 .. $block->{end_idx};
+    trim_blank_lines($_) for \@want, \@got;
+    s/\n?\z/\n/ for @want, @got;
+    return join('', @want) eq join('', @got);
+}
+
+# Whether $target's block is already under the task: the crash-recovery case,
+# where a retire wrote CHANGELOG and stopped. Dies on a state where appending
+# would lose a record or write a second block for one entry, and on one where
+# skipping would delete an entry that has no record.
+sub retired_block_present {
+    my (%a) = @_;
+    my ($bl_tree, $target, $task) = @a{qw(bl_tree target task)};
+    my $title  = $target->{title};
+    my $uid    = valid_uid($target);
+    my @blocks = @{ retired_blocks($a{cl_tree}) };
+    my @here   = grep { $_->{entry}{task_num} eq $task && $_->{title} eq $title } @blocks;
+
+    unless (defined $uid) {
+        # Exact, not case-folded: a crashed retire wrote these very bytes, and
+        # `Foo` must not match `foo`'s block.
+        my $same = grep { $_->{title} eq $title && !uid_nodes($_) } @{ $bl_tree->{entries} };
+        die_user("more than one BACKLOG entry without a UID is titled '" . printable($title)
+               . "'; run `backlog-manager normalise` to give them UIDs, then retire by --uid")
+            if $same > 1;
+        return 0 unless @here;
+        return 1 if grep { block_holds_entry($_, $target) } @here;
+        return 0 if $a{allow_dup};
+        die_user("a block titled '" . printable($title) . "' is already under Task $task with"
+               . " a different body, so it is a different entry: rename this one with"
+               . " `backlog-manager modify --title-file=PATH`, or re-run with"
+               . " --allow-duplicate-title to retire it beside the other");
+    }
+
+    my @mine = grep { ($_->{uid} // '') eq $uid } @blocks;
+    if (my ($b) = grep { $_->{entry}{task_num} ne $task } @mine) {
+        die_user("UID $uid is already retired under Task $b->{entry}{task_num}; an entry is"
+               . " retired once");
+    }
+    if (@mine) {
+        return 1 if grep { $_->{title} eq $title } @mine;
+        die_user("a block under Task $task holds UID $uid with a different title; a"
+               . " duplicated UID must never cost an entry its record: correct it by hand");
+    }
+    return 0 if !@here || $a{allow_dup};
+    die_user("a block titled '" . printable($title) . "' is already under Task $task with a"
+           . " different UID. If it is this entry (a retire that stopped before UIDs"
+           . " existed), finish with `backlog-manager delete --uid=$uid --confirm`; if it is a"
+           . " different entry with the same title, re-run with --allow-duplicate-title");
+}
+
+#==============================================================================
+# Subcommand: changelog
+#==============================================================================
+
+sub cmd_changelog {
+    my %opts = @_;
+    if ($opts{help}) { print usage_changelog(); return 0; }
+
+    die_user("missing required --task") unless defined $opts{task};
+    my $task = $opts{task};
+    die_user("invalid --task (must be a task number such as 131 or 275.3, with no"
+           . " leading zeros)") unless canonical_task_num($task);
+    my @parts = grep { defined $opts{$_} } qw(title status impact changes notable);
+    die_user('nothing to write: give --title, --status, --impact, --changes or --notable')
+        unless @parts;
+
+    my (undef, $cl_path) = repo_paths();
+    die_user("refusing symlink at $cl_path") if -l $cl_path;
+    my ($cl_tree, $cl_errs) = parse_changelog_tree($cl_path);
+    assert_structure($cl_errs, $cl_tree, $cl_path);
+
+    my ($entry, $created) = changelog_entry_for_task($cl_tree, $task, $opts{title});
+    # Nothing is written yet: the stub exists only in memory.
+    die_user("Task $task has no CHANGELOG entry: give --status and --impact to create it")
+        if $created && !(defined $opts{status} && defined $opts{impact});
+    my $before = $created ? '' : entry_bytes($entry);
+
+    # The given parts, checked on their own before any is applied.
+    my @subs = grep { defined $opts{lc $_} } qw(Changes Notable);
+    my $parts = build_entry(
+        kind => 'changelog', head => "## Task $task: ", title => $opts{title} // $entry->{title},
+        metadata => [map { [ucfirst, $opts{$_}, "--$_"] } grep { defined $opts{$_} } qw(status impact)],
+        body => [map { ["--\l$_", "### $_\n$opts{lc $_}", 1] } @subs],
+        subsections => \@subs, ignore => ['CHANGELOG-001', 'CHANGELOG-002'],
+    );
+
+    $entry->{title} = $opts{title} if defined $opts{title};
+    set_metadata_field($entry, $_->{key}, $_->{value}) for @{ $parts->{metadata} };
+    ensure_subsection($entry, $_->{name})->{body_raw} = $_->{body_raw} for @{ $parts->{subsections} };
+    # The stub carries an empty Retired Backlog Items for retire to fill; a
+    # retire run later recreates it in the same place.
+    @{ $entry->{subsections} } = grep { $_->{name} ne 'Retired Backlog Items' || @{ $_->{body_raw} } }
+                                 @{ $entry->{subsections} } if $created;
+
+    if (!$created && entry_bytes($entry) eq $before) {
+        info("Task $task: CHANGELOG entry already reads that way (no change)");
+        return 0;
+    }
+    write_tree($cl_path, $cl_tree);
     return 0;
 }
 
@@ -716,12 +1132,9 @@ sub _entry_byte_count {
     return $n;
 }
 
-sub _normalise_one {
-    my (%args) = @_;
-    my $path = $args{path};
-    my $kind = $args{kind};
-    my $dry  = $args{dry_run};
-
+# Parse one file for normalise and record what the gates compare against.
+sub _normalise_load {
+    my ($path, $kind) = @_;
     my ($tree, $g_errs) = $kind eq 'backlog'
         ? parse_backlog_tree($path)
         : parse_changelog_tree($path);
@@ -729,20 +1142,74 @@ sub _normalise_one {
         die_user("$path: parse errors: " .
             join('; ', map { "$_->{rule}: $_->{message}" } @$g_errs[0..($#{$g_errs} < 4 ? $#{$g_errs} : 4)]));
     }
+    return {
+        path => $path, kind => $kind, tree => $tree, uids => 0,
+        pre_titles => [map { $_->{title} } @{$tree->{entries}}],
+        pre_bytes  => { map { $_ => _entry_byte_count($tree->{entries}[$_]) }
+                        0 .. $#{$tree->{entries}} },
+        pre_count  => scalar @{$tree->{entries}},
+    };
+}
 
-    my @pre_titles  = map { $_->{title} } @{$tree->{entries}};
-    my %pre_bytes   = map { $_ => _entry_byte_count($tree->{entries}[$_]) }
-                      0 .. $#{$tree->{entries}};
-    my $pre_count   = scalar @{$tree->{entries}};
+# D4 step 3-4: a UID for every BACKLOG entry, then every retired block, that has
+# none — BACKLOG first, each in document order, which is also the write order: a
+# run that stops after writing BACKLOG finds those UIDs stored on re-run, so
+# CHANGELOG's mints come out as a clean run's would.
+sub _backfill_uids {
+    my ($bl, $cl) = @_;
+    my ($bl_tree, $cl_tree) = ($bl->{tree}, $cl->{tree});
+    my $taken  = taken_uids($bl_tree, $cl_tree);
+    my @blocks = @{ retired_blocks($cl_tree) };
+    my %uid_block = map { $_->{title} => $_ } grep { defined $_->{uid} } @blocks;
 
-    _convert_legacy($tree);
+    for my $e (@{ $bl_tree->{entries} }) {
+        next if uid_nodes($e);
+        # Only a post-upgrade retire that stopped after writing CHANGELOG leaves
+        # a UID-less entry whose title a UID-bearing block has: minting would
+        # split one entry across two UIDs.
+        if (my $hit = $uid_block{ $e->{title} }) {
+            die_user("$bl->{path}:$e->{header_lineno}: '" . printable($e->{title})
+                   . "' is already retired under Task $hit->{entry}{task_num} with a UID; finish"
+                   . " that retire with `backlog-manager retire --exact-title-file=PATH"
+                   . " --task=$hit->{entry}{task_num}`; if it is a different entry, rename it with"
+                   . " `backlog-manager modify --exact-title-file=PATH --title-file=PATH`; then run"
+                   . " normalise again");
+        }
+        unshift @{ $e->{metadata} }, { key => 'UID', value => mint_uid($e->{title}, $taken),
+                                       lineno => undef };
+        $bl->{uids}++;
+    }
+
+    # A block with any UID comment, well placed or not, is never given another:
+    # validate reports the misplaced one.
+    my @mint = map  { [$_, mint_uid($_->{title}, $taken)] }
+               grep { !defined $_->{uid_idx} && !@{ $_->{extra_uid_idx} } } @blocks;
+    # Inserted bottom-up, so the indices of the blocks above stay valid.
+    for (sort { $b->[0]{line_idx} <=> $a->[0]{line_idx} } @mint) {
+        my ($blk, $uid) = @$_;
+        my $lines = $blk->{sub}{body_raw};
+        my $i     = $blk->{line_idx} + 1;
+        my $blank = $i > $#$lines || $lines->[$i] =~ /^[ \t]*\n?\z/;
+        splice @$lines, $i, 0, "\n", "<!-- UID: $uid -->\n", $blank ? () : ("\n");
+    }
+    $cl->{uids} = @mint;
+}
+
+# The gates on one file, after conversion and backfill; returns the report line
+# and per-entry listing, or undef when the file would not change.
+sub _normalise_check {
+    my ($f, $dry) = @_;
+    my ($path, $kind, $tree) = @$f{qw(path kind tree)};
+    my $pre_count = $f->{pre_count};
+    my @pre_titles = @{ $f->{pre_titles} };
+    my %pre_bytes  = %{ $f->{pre_bytes} };
 
     # The source lines stay on the tree, so this is "would the write change the
-    # file", legacy conversion and layout alike.
+    # file", legacy conversion, UIDs and layout alike.
     my $diff = canonical_diff($tree);
     if (!$diff) {
         info("$path: already canonical (no change)");
-        return 0;
+        return;
     }
 
     # AC5a: cardinality preserved.
@@ -790,18 +1257,17 @@ sub _normalise_one {
     my $intro = $diff->{line} < $first ? ', and the intro' : '';
     my $post_bytes = length(encode('UTF-8', serialize_tree($tree)));
     my $verb = $dry ? 'would normalise' : 'normalised';
-    info(sprintf("%s: %s %d of %d entries%s (%d -> %d bytes)",
-        $path, $verb, scalar @changed, $pre_count, $intro, -s $path, $post_bytes));
+    my @report = (sprintf("%s: %s %d of %d entries%s (%d -> %d bytes); %d UIDs %s",
+        $path, $verb, scalar @changed, $pre_count, $intro, -s $path, $post_bytes,
+        $f->{uids}, $dry ? 'to add' : 'added'));
     if ($dry) {
         for (@changed) {
             my ($i, $d) = @$_;
-            info(sprintf("  '%s' line %d: expected %s, found %s",
-                printable($tree->{entries}[$i]{title}), $d->{line}, $d->{want}, $d->{got}));
+            push @report, sprintf("  '%s' line %d: expected %s, found %s",
+                printable($tree->{entries}[$i]{title}), $d->{line}, $d->{want}, $d->{got});
         }
-        return 0;
     }
-    write_tree($path, $tree);
-    return 0;
+    return \@report;
 }
 
 sub cmd_normalise {
@@ -812,8 +1278,22 @@ sub cmd_normalise {
     die_user("refusing symlink at $bl_path") if -l $bl_path;
     die_user("refusing symlink at $cl_path") if -l $cl_path;
 
-    _normalise_one(path => $bl_path, kind => 'backlog',   dry_run => $opts{'dry-run'});
-    _normalise_one(path => $cl_path, kind => 'changelog', dry_run => $opts{'dry-run'});
+    # Both files are parsed, converted, given UIDs and checked before either is
+    # written, so a refusal leaves both as they were.
+    my $bl = _normalise_load($bl_path, 'backlog');
+    my $cl = _normalise_load($cl_path, 'changelog');
+    # Merging comes first, so a merged block gets exactly one UID.
+    if (my ($dup) = grep { $_->{rule} eq 'CHANGELOG-010' }
+                    @{ validate_changelog_tree($cl->{tree}, $cl_path) }) {
+        die_user("$cl_path:$dup->{line}: [CHANGELOG-010] $dup->{message}");
+    }
+    _convert_legacy($_->{tree}) for $bl, $cl;
+    _backfill_uids($bl, $cl);
+
+    my @todo = grep { $_->[1] } map { [$_, _normalise_check($_, $opts{'dry-run'})] } $bl, $cl;
+    info($_) for map { @{ $_->[1] } } @todo;
+    return 0 if $opts{'dry-run'};
+    write_tree($_->[0]{path}, $_->[0]{tree}) for @todo;
     return 0;
 }
 
@@ -828,6 +1308,7 @@ my %DISPATCH = (
     modify    => \&cmd_modify,
     delete    => \&cmd_delete,
     retire    => \&cmd_retire,
+    changelog => \&cmd_changelog,
     normalise => \&cmd_normalise,
 );
 
@@ -860,13 +1341,18 @@ sub main {
             exit 1;
         };
 
+    # A help request reads and checks nothing else: it must not fail on an
+    # option or a file it would never use.
+    if (grep { $_ eq '--help' || $_ eq '-h' } @args) {
+        exit($handler->(help => 1) // 0);
+    }
+
     my @consumed;
     my $rc = eval {
-        my %opts = parse_args(@args);
-        # After --help, which reads nothing: a help request must not fail on a
-        # file it would never use.
-        @consumed = resolve_files($sub, \%opts) unless $opts{help} || $opts{h};
+        my %opts = parse_args($sub, @args);
+        @consumed = resolve_files($sub, \%opts);
         delete $opts{_files};
+        check_free_text_values(\%opts);
         return $handler->(%opts);
     };
     if ($@) {

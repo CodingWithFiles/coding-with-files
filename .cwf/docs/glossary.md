@@ -18,6 +18,7 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [alignment set](#alignment-set)
 - [applies-to / applies-when](#applies-to--applies-when)
 - [archaeological main](#archaeological-main)
+- [backlog UID](#backlog-uid)
 - [CWF](#cwf)
 - [index entry](#index-entry)
 - [cwf- prefix](#cwf--prefix)
@@ -825,6 +826,25 @@ citation that stops resolving is a `validate` failure rather than a silent whole
 read.
 
 **See**: [slug](#slug)
+
+---
+
+## backlog UID
+
+The stable identifier of a `BACKLOG.md` entry, and of the retired block it becomes in
+`CHANGELOG.md`: base64url of the first 16 bytes of the sha256 of the entry's title at
+mint time (22 characters), with a `-N` suffix (from `-2`) when that value is already
+taken. Stored as `### UID: <uid>`, first in an entry's metadata, and as
+`<!-- UID: <uid> -->` directly under a retired block's `####` heading. Minted once — by
+`backlog-manager add`, by the `normalise` backfill, or by `retire` for an entry that has
+none — and never recomputed, so after a rename it no longer matches its title's digest,
+which is correct. Select an entry with `--uid`. A UID is a public identifier, not an
+authenticator.
+
+Not the backlog entry's [slug](#slug) (`--id`), which is derived from the current title
+on every lookup and so changes with a rename; and not a [task-num](#task-num),
+[task-id](#task-id) or [task-path](#task-path), which name tasks rather than backlog
+entries. A `## Task N:` CHANGELOG entry has no UID: its task number already identifies it.
 
 ---
 

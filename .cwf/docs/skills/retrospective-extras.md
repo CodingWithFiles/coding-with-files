@@ -119,29 +119,35 @@ Then validate:
 
 ### 8.1 Update CHANGELOG.md
 
-- Read CHANGELOG.md (first ~100 lines) to understand format pattern
-- Create new entry at top for current task:
-  - Task number and title
-  - Completion date, duration vs estimate
-  - Problems addressed, key changes
-  - BACKLOG items completed (if any)
-- Follow existing entry style
-- No `backlog-manager` subcommand writes this entry, so it is the one hand Edit here.
-  Then run `backlog-manager validate`. On a `GLOBAL-003` (not canonical) report, run
-  `backlog-manager normalise`, because the retire in 8.2 refuses a non-canonical file.
+- Write the entry's parts to `<scratch>/task-{N}/` with the Write tool:
+  - `status.txt`: one line, e.g. `Complete (YYYY-MM-DD)`;
+  - `impact.txt`: one line, the problem addressed and the effect;
+  - optionally `changes.txt` (key changes, duration vs estimate) and `notable.txt`.
+- Then write the entry:
+  ```bash
+  .cwf/scripts/command-helpers/backlog-manager changelog --task={N} \
+    --status-file=<scratch>/task-{N}/status.txt --impact-file=<scratch>/task-{N}/impact.txt \
+    --changes-file=<scratch>/task-{N}/changes.txt
+  ```
+  Add `--notable-file=<scratch>/task-{N}/notable.txt` when you wrote one, and drop
+  `--changes-file` when you did not. A top-level task's title is derived from its directory; a subtask adds
+  `--title-file=<scratch>/task-{N}/title.txt`. An entry `retire` already started is
+  updated in place, keeping its retired items, so 8.1 and 8.2 may run in either order.
+  The retired items themselves are written by 8.2, not listed here.
 
-BACKLOG.md is changed only through `backlog-manager` (the `/cwf-backlog-manager`
-skill), never with Edit. A hand edit can leave it out of canonical form, which
-`backlog-manager validate` reports and every later write refuses.
+BACKLOG.md and CHANGELOG.md are changed only through `backlog-manager` (the
+`/cwf-backlog-manager` skill), never with Edit. A hand edit can leave a file out of
+canonical form, which `backlog-manager validate` reports and every later write refuses.
 Free text goes in a file under `<scratch>/task-{N}/`, Written with the Write tool.
 
 ### 8.2 Retire Completed BACKLOG Items
 
 - Use Grep to find the task headers: `^## Task:`, and Read to confirm completion
-- Retire each one, by id where you can:
-  `backlog-manager retire --id=<slug> --task={N}`, adding
+- Retire each one by its UID (the `### UID:` line) where it has one:
+  `backlog-manager retire --uid=<uid> --task={N}`, adding
   `--note-file=<scratch>/task-{N}/note.txt` when the implementation diverged
-- Use `--exact-title-file=<scratch>/task-{N}/title.txt` only when no id is unique
+- Otherwise by id (`--id=<slug>`), and by `--exact-title-file=<scratch>/task-{N}/title.txt`
+  only when no id is unique
 
 ### 8.3 Add New BACKLOG Items
 
