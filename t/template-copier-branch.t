@@ -35,7 +35,10 @@ sub make_repo {
     unlink "$repo/.cwf/task-stack", "$repo/.cwf/task-stack.lock";
     make_path("$repo/implementation-guide/7-chore-parent");
     open my $fh, '>', "$repo/implementation-guide/7-chore-parent/a-task-plan.md" or die $!;
-    print $fh "# parent\n";
+    # At the pool's version: a subtask is refused under any other (Task 302.6).
+    require CWF::WorkflowFiles;
+    print $fh "# parent\n\n## Task Reference\n- **Template Version**: "
+            . CWF::WorkflowFiles::pool_version() . "\n";
     close $fh;
     system('cp', "$LIVE/implementation-guide/cwf-project.json",
            "$repo/implementation-guide/cwf-project.json") == 0 or die "cp config: $?";

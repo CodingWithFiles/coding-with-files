@@ -27,7 +27,8 @@ use lib "$FindBin::Bin/../../../lib";
 use Cwd qw(abs_path);
 use Encode ();
 use File::Basename qw(basename);
-use CWF::Common  qw(capture_git check_perl5opt git_failed path_contained printable run_quiet);
+use CWF::Common  qw(capture_git check_perl5opt git_failed path_contained printable run_quiet
+                    status_records);
 use CWF::TaskLayout ();
 use CWF::TaskPath qw(
     resolve_arg resolve_num find_base_dir find_siblings find_children
@@ -365,13 +366,12 @@ my @phase_files;
 {
     my $layout = CWF::TaskLayout::resolve($full_path);
     my %phase  = map { $_ => 1 } $layout->{determined} ? @{ $layout->{files} } : ();
-    my ($out, $c, $d) = capture_git({ chdir => $main_rp, stderr => 'merge',
-                                      env => { GIT_OPTIONAL_LOCKS => 0 } }, @git,
-        'status', '--porcelain=v1', '-z', '--ignored', '--untracked-files=all', '--', $rel);
-    die_err("cannot read the task directory's state (" . git_failed('status', $c, $d) . ': '
-          . diag_path(($out =~ /\A([^\n]*)/)[0]) . ") — refusing to delete") if $c;
+    my ($records, $why, $first) = status_records({ chdir => $main_rp,
+                                                    env => { GIT_OPTIONAL_LOCKS => 0 } }, \@git, $rel);
+    die_err("cannot read the task directory's state ($why: " . diag_path($first)
+          . ") — refusing to delete") unless $records;
     my @bad;
-    for my $r (split /\0/, $out) {
+    for my $r (@$records) {
         my ($name) = $r =~ m{\A\?\? \Q$rel\E/([^/]+)\z}s;
         if (defined $name && $phase{$name}) { push @phase_files, $name } else { push @bad, $r }
     }

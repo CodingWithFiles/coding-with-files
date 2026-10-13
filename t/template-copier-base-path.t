@@ -28,7 +28,11 @@ sub make_repo {
     system('chmod', '-R', 'u+w', "$repo/.cwf") == 0 or die "chmod: $?";
     unlink "$repo/.cwf/task-stack", "$repo/.cwf/task-stack.lock";
     make_path("$repo/implementation-guide/7-chore-parent");
-    write_file("$repo/implementation-guide/7-chore-parent/a-task-plan.md", "# parent\n");
+    # At the pool's version: a subtask is refused under any other (Task 302.6).
+    require CWF::WorkflowFiles;
+    write_file("$repo/implementation-guide/7-chore-parent/a-task-plan.md",
+               "# parent\n\n## Task Reference\n- **Template Version**: "
+             . CWF::WorkflowFiles::pool_version() . "\n");
     my $cfg = JSON::PP->new->decode(read_file("$LIVE/implementation-guide/cwf-project.json") // die "cwf-project.json: $!");
     $edit->($cfg) if $edit;
     write_file("$repo/implementation-guide/cwf-project.json", JSON::PP->new->pretty->encode($cfg));

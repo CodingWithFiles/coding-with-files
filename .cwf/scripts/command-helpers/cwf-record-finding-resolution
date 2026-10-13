@@ -1,0 +1,230 @@
+#!/usr/bin/env perl
+#
+# cwf-record-finding-resolution - Record how one review finding is resolved.
+#
+# Task 302.4 (parent c- D-J): the process is deterministic, the judgement is not.
+# The author judges each finding of the phase's latest review round and records
+# the judgement as a flag, which is all the closure gate reads:
+#
+#   applied  the finding derives from a task requirement and is fixed; the fix
+#            round (the next review round) reviews it
+#   backlog  it does not, and is clearly out of scope; its BACKLOG.md entry is
+#            created first, and named by UID
+#   raised   it does not, and is not clearly out of scope: the owner decides
+#
+# The flags live in the round's preserved run directory, as a digest-bound
+# `resolutions` record (CWF::TaskState::compose_resolutions), staged with the
+# round. Recording a finding again replaces its line, except a `raised` one: only
+# the owner's record (waive or re-review) answers a question the author raised.
+#
+# SEEDED in the allowlist: it records the author's judgement, which the owner
+# accepted as a risk; it cannot record an owner answer.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use File::Spec;
+use File::Basename ();
+use CWF::Common qw(find_git_root);
+use CWF::TaskPath qw(resolve_num);
+use CWF::TaskState qw(phase_round_records round_family resolves_findings compose_resolutions
+                      resolutions_read resolutions_path finding_key backlog_uids known_to_git);
+use CWF::ArtefactHelpers qw(atomic_write_text stage stage_refusal one_line);
+use CWF::DirWalk qw(in_dir);
+use CWF::Backlog ();
+use Getopt::Long ();
+use Pod::Usage qw(pod2usage);
+
+my $PROG = 'cwf-record-finding-resolution';
+
+sub usage {
+    binmode STDERR, ':raw';
+    pod2usage(-exitval => 1, -verbose => 0, -noperldoc => 1, -output => \*STDERR);
+}
+
+sub refuse {
+    my ($message) = @_;
+    warn "$PROG: $message\n";
+    exit 1;
+}
+
+my %opt;
+my $parsed = do {
+    local $SIG{__WARN__} = sub { warn "$PROG: $_[0]" };
+    Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+    Getopt::Long::GetOptions(\%opt, 'task-num=s', 'phase=s', 'run-key=s', 'lens=s',
+                             'finding=s', 'resolution=s', 'backlog-uid=s', 'help');
+};
+usage() unless $parsed && !@ARGV;
+if ($opt{help}) {
+    binmode STDOUT, ':raw';
+    pod2usage(-exitval => 0, -verbose => 1, -noperldoc => 1, -output => \*STDOUT);
+}
+usage() if grep { !defined $opt{$_} } qw(task-num phase run-key lens finding resolution);
+
+# Every value is checked before any path is formed.
+my ($num, $letter, $key, $lens) = @opt{qw(task-num phase run-key lens)};
+refuse("invalid --task-num '$num'") unless CWF::TaskPath::validate($num);
+refuse('--phase must be b, c, d, f or g') unless $letter =~ /\A[bcdfg]\z/a;
+refuse('--run-key is not a run key') unless $key =~ $CWF::Common::RUN_KEY_RE;
+refuse("unknown lens '$lens'") unless CWF::Common::is_changeset_reviewer($lens);
+my $res = $opt{resolution};
+refuse('--resolution must be applied, backlog or raised')
+    unless $res eq 'applied' || $res eq 'backlog' || $res eq 'raised';
+my $uid = $opt{'backlog-uid'};
+refuse('--backlog-uid is required with --resolution=backlog, and only with it')
+    if ($res eq 'backlog') xor defined $uid;
+refuse('--backlog-uid is not a backlog UID')
+    if defined $uid && $uid !~ $CWF::Backlog::UID_RE;
+# The label is the author's own `<lens>-<n>`, of --lens: never reviewer text, and
+# never another lens's finding, which would leave a flag under the wrong lens.
+refuse("--finding must be $lens-<n>, the finding's number in the $lens report")
+    unless $opt{finding} =~ /\A\Q$lens\E-[1-9][0-9]*\z/a;    # one spelling per finding
+
+my $root = find_git_root();
+refuse('not in a git repository') unless defined $root && length $root;
+chdir $root or refuse("cannot change to $root: $!");
+my $task = resolve_num($num);
+refuse("task $num not found") unless $task && $task->{full_path};
+my $task_dir = $task->{full_path};
+
+# The round: the phase's latest, from the one enumerator, with a verified record
+# naming the lens. The key is never joined into a path before this.
+my $family = eval { round_family($letter, $task_dir) };
+if (my $err = $@) { refuse('format version unreadable: ' . CWF::TaskPath::trap_format_version($err)) }
+# v2.1 resolves findings in d- and g- only; v2.2 in every phase that keeps rounds.
+refuse("phase $letter takes no finding resolutions in this task's format version"
+       . ' (v2.1: d and g; v2.2: b, c, d, f and g)')
+    unless defined $family && resolves_findings($letter, $task_dir);
+my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $letter);
+refuse("cannot list the phase's review rounds ($why)") unless $runs;
+refuse("--run-key $key is not this phase's latest review round")
+    unless @$runs && $runs->[-1]{key} eq $key;
+my $rec = $runs->[-1]{record};
+refuse("round ${key}'s record does not verify ($runs->[-1]{why})") unless $rec;
+refuse("lens $lens is not a launched lens of round $key")
+    unless exists $rec->{lenses}{$lens};
+
+# The record's one path, from the one statement of the layout.
+my $res_path = resolutions_path($task_dir, $letter, $key);
+
+# The UIDs the closure gate will look the flag up in, found the same way.
+if (defined $uid) {
+    my $uids = eval { backlog_uids($res_path) };
+    refuse('cannot look up the UID: ' . one_line($@)) unless $uids;
+    refuse("no BACKLOG.md entry has UID $uid; create the entry first") unless $uids->{$uid};
+}
+
+# The existing record: absent is no flags; present must verify, or it is not
+# rewritten — rewriting would launder whatever made it fail. Absent from disk
+# but known to git is a deletion, which would erase a `raised` flag; a git that
+# cannot answer refuses too, with its cause.
+my ($old, $owhy) = resolutions_read($task_dir, family => $family, letter => $letter, key => $key);
+refuse("the resolutions record of round $key cannot be trusted ($owhy); it is not"
+     . ' rewritten. Put this to the owner')
+    if !$old && $owhy ne 'resolutions-absent';
+if (!$old) {
+    my $in_git = eval { known_to_git($task_dir, $res_path) };
+    refuse("cannot tell whether round ${key}'s resolutions record was deleted ("
+         . one_line($@) . '); it is not rewritten. Put this to the owner')
+        if !defined $in_git;
+    refuse("the resolutions record of round $key is in git but not on disk; it is not"
+         . ' rewritten. Restore it, or put this to the owner')
+        if $in_git;
+}
+my $finding = finding_key($opt{finding});
+my @flags = map { [@$_{qw(lens finding resolution uid)}] } @{ $old ? $old->{flags} : [] };
+if (my ($was) = grep { $_->[0] eq $lens && $_->[1] eq $finding } @flags) {
+    refuse("finding $lens/$finding was raised for the owner; only the owner's record"
+         . ' (waive or re-review) answers it')
+        if $was->[2] eq 'raised';
+    @$was[2, 3] = ($res, $uid);
+}
+else {
+    push @flags, [$lens, $finding, $res, $uid];
+}
+
+my ($octets, $cwhy) = compose_resolutions(task => $num, letter => $letter, key => $key,
+                                          flags => \@flags);
+refuse("cannot compose the resolutions record ($cwhy)") unless defined $octets;
+
+# Written from inside the run directory, reached by CWF::DirWalk from the
+# repository root, so no level of the path can be redirected by a symlink —
+# the walk, not a check before a by-path write.
+my $path    = File::Spec->abs2rel($res_path, $root);
+my $rel_dir = File::Basename::dirname($path);
+my ($walked, $werr) = eval {
+    in_dir($root, $rel_dir, sub { atomic_write_text('resolutions', $octets, mode => 0600) })
+};
+refuse("cannot write $path: " . one_line($@ || $werr)) unless $walked && !$@;
+
+# Staged with the round, and BACKLOG.md with a backlog flag: the entry the gate
+# finds is then the one the checkpoint commits.
+my @paths = ($path, ($res eq 'backlog' ? ('BACKLOG.md') : ()));
+my $st = stage(@paths);
+refuse("the staging of $path could not be confirmed (index probe exited $st->{probe_failed})")
+    if exists $st->{probe_failed};
+for my $p (@paths) {
+    next if $st->{in_index}{$p};
+    my ($cause, $detail) = stage_refusal($p, $st);
+    refuse("$cause: $detail");
+}
+
+if ($res eq 'raised') {
+    print "ask-user\n";
+    print "owner-choice: finding $lens/$finding of round $key is raised for the owner"
+        . " — waive or re-review\n";
+}
+else {
+    print "$PROG: recorded $res for $lens finding $finding in round $key\n";
+}
+exit 0;
+
+__END__
+
+=encoding utf8
+
+=head1 NAME
+
+cwf-record-finding-resolution - record how one review finding is resolved
+
+=head1 SYNOPSIS
+
+    cwf-record-finding-resolution --task-num=<n> --phase=<d|g> --run-key=<key>
+        --lens=<lens> --finding=<label> --resolution=<applied|backlog|raised>
+        [--backlog-uid=<UID>]
+
+=head1 DESCRIPTION
+
+Records one flag in the C<resolutions> record of the phase's latest review round
+(C<d-> plan review, C<g-> testing exec), and stages it. The closure gate reads the
+flags: every C<findings> lens needs at least one, and closes only when every flag
+is C<backlog> with its entry in C<BACKLOG.md>, or the owner waived the round.
+
+=over 4
+
+=item B<applied> — the finding derives from a task requirement and is fixed. The
+fix round (re-running the review step) reviews it.
+
+=item B<backlog> — it does not, and is clearly out of scope. Create the
+C<BACKLOG.md> entry first and pass its UID; C<BACKLOG.md> is staged with the flag.
+
+=item B<raised> — it does not, and is not clearly out of scope. Prints
+C<ask-user> and C<owner-choice: …>: put waive or re-review to the owner. A raised
+flag is not replaced by this helper.
+
+=back
+
+C<--finding> is a stable label the author writes, C<< <lens>-<n> >> (the finding's
+number in its report), never the reviewer's own text: that came from untrusted
+content and must not reach a command line. Its lens prefix must be C<--lens>.
+The record keeps the label's sha256 prefix. Recording the same finding again replaces its flag. A present
+C<resolutions> record that does not verify is refused and not rewritten.
+
+=head1 EXIT STATUS
+
+0 when the flag is recorded and staged; 1 on any refusal, with the reason.
+
+=cut

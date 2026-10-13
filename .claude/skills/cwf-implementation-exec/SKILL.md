@@ -45,8 +45,11 @@ allowed-tools:
 - **Focus on**: Executing planned steps, recording actual results, documenting deviations
 - **Avoid**: Changing the plan (update d-implementation-plan.md if plan needs adjustment)
 - Status: "In Progress" when starting, "Finished" when complete, "Blocked" if stuck
+- A claim about what exists on disk or in git comes from a command run that turn: [the rule](../../../.cwf/docs/conventions/session-hygiene.md#claims-about-disk-or-git-come-from-a-command-run-that-turn)
 
-**Step 7**: Execute implementation steps systematically per d-implementation-plan.md. Test locally, document results, note deviations.
+**Step 7**: Execute implementation steps systematically per d-implementation-plan.md. Test locally, document results, note deviations. **Finish the wf file's prose before Step 8**: anything written after the round, other than the round's own record, is content no reviewer saw, and closure refuses it.
+
+**The fix round is Step 8 again.** After a round, apply the fixes, then re-run Step 8: its window starts at the last round's end, so it reviews only the fixes. Closure refuses while anything differs from the latest round's reviewed end — see [Content after the round](../../../.cwf/docs/skills/checkpoint-commit.md#content-after-the-round-and-unresolved-findings-task-3024).
 
 **Step 8 (Changeset Reviews — security + best-practice + three lens reviewers, run in PARALLEL)**:
 
@@ -77,6 +80,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
        - **The write itself failed** (exit 2, or any refusal naming the wf file): **STOP** and report the exit code and message. There is nothing to retry around.
      - Then **STOP** and put the four routes (review / waive / defer / discuss) to the owner. Record **no** review sections: no reviewer ran, so there is no verdict to record, and writing `no findings` into any of them would state that something was reviewed. The `(Halted)` record is the phase's review evidence until a route is taken, and the closure gate reads it as such.
      - Author no `## Changeset Review — Code (…)` markdown yourself. The bar may not be skipped, rationalised away, or discharged by self-assessment — see § "The over-cap halt" for the routes, the resume rule and the gotchas.
+   - **exit 3 or 4** (testing-exec only; listed so neither is mistaken for an error to record): stop, launch no reviewer, record nothing, and put the owner's choice to them (`ask-user` / owner-choice).
    - **any other non-zero**: record those same four sections as `error` (`error: changeset construction failed (<helper stderr>)`); no security or lens agent.
    - **Regardless of exit code**: surface any stderr `warning:` line (e.g. the deprecated `security.review.test-paths` key) to the user verbatim and note it **once** under `## Security Review` (it derives from this one helper run — do not duplicate it under the lens sections).
 
@@ -112,8 +116,10 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 **Record the roster in the same breath as launching it.** Run this once, with the same comma-separated value you will pass to `--expect` below:
 
 ```
-.cwf/scripts/command-helpers/cwf-record-reviewers --file=<abs f-implementation-exec.md> --reviewers=<r1,r2,...>
+.cwf/scripts/command-helpers/cwf-record-reviewers --file=<abs f-implementation-exec.md> --reviewers=<r1,r2,...> [--skipped=<lens>:<reason>,...]
 ```
+
+**Name every lens the Prep skipped, in the same call.** A lens whose section you record with no agent launched is *skipped*: pass `--skipped=<lens>:<reason>`, with reason `no-applicable` (recorded `no findings`) or `resolve-failed` (recorded `error`), e.g. `--skipped=best-practice:no-applicable`. This call is the only place the lens set is stated. The preserve helper reads it back from the wf file and refuses an `--expect` that disagrees. See [The **Reviewers launched** roster](../../../.cwf/docs/skills/security-review.md#the-reviewers-launched-roster).
 
 **Never format that line yourself**, and **never re-run it after the classify** — the roster is what was *launched*, not what came back. Both prohibitions and the reasoning behind them are in [The **Reviewers launched** roster](../../../.cwf/docs/skills/security-review.md#the-reviewers-launched-roster).
 
@@ -122,6 +128,8 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 ```
 .cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=implementation-exec --expect=<r1,r2,...>
 ```
+
+**Tell the user about every skipped lens.** For each `<lens>: skipped (<reason>)` line the helper prints, tell the user by name, e.g. "best-practice was not run: no applicable best practices". A skipped lens is a review that did not happen.
 
 `--expect` is the launched roster — the same value you will give the classify. It prints one line per lens and a summary naming the run key. **Keep that stdout**: the `Report:` paths you record below come from it, never from a path you compose yourself — the run-key segment carries an epoch only the marker holds, so a hand-composed one names a directory that does not exist.
 
@@ -148,6 +156,8 @@ It prints one `<reviewer>: <token>` line per discovered `.out` (lexical order), 
 - `improvements` → `## Improvements Review`
 - `robustness` → `## Robustness Review`
 - `misalignment` → `## Misalignment Review`
+
+**Name the round in the same write.** On its own line immediately above the first lens section, record ``Run key: `<run-key>` ``, copied from `review-report-preserve`'s summary line and never composed. On a re-run, replace it. If the helper printed `round: refused (<cause>)` or `round: not recorded (<why>)`, report that line to the user: the round has no usable record. `round: re-staged (pre-existing)` is expected on a re-run of the same round. Anywhere else, report it: this run did not write that record. The rules are in [Preserving the reports](../../../.cwf/docs/skills/security-review.md#preserving-the-reports).
 
 **The two lines are separate, and their shapes are exact** — `CWF::TaskState::_collect_review_states` parses them, so a cosmetic variation silently voids the record:
 
@@ -197,7 +207,26 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 
 Do NOT block on `findings` from either reviewer. Surface them; the user decides whether to fix-and-re-run or accept-and-record before Step 9.
 
+**v2.2 tasks (Task 302.6)** — `context-manager hierarchy <num>` prints `Format: v2.2`. Three differences, the same in every reviewed phase:
+- Helper #1 also prints one `prior_round_lens_review[<lens>]: <value>` line per lens: pass each reviewer its own lens's value as `{prior_round_lens_review}`. Its exit 3 (round limit reached) and exit 4 (limit unreadable, or rounds uncountable) apply here too: stop, launch no reviewer, put the owner's choice.
+- `review-report-preserve` writes the round's `## Review: implementation-exec` block into this file itself (`block: written …`). Record no lens sections by hand; the classify is still the verdicts you act on.
+- Step 8c applies.
+
+**Step 8c — Resolve every finding, then follow `control` (v2.2 tasks; a v2.1 `f-` resolves none).** For each finding of a `findings` lens, judge whether it derives directly from a task requirement and record one flag; the why goes in the report's `# Author Response` block:
+
+```
+.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=f --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised> [--backlog-uid=<UID>]
+```
+
+`applied` — fix it, and the fix round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — not clearly out of scope: the helper prints `ask-user`, so stop and ask the owner. Then run `workflow-manager control --current-step=f-implementation-exec --task-num=<num>` and do what its two lines say. The owner answers only through `cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`, which prompts; never run it on your own judgement.
+
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — every reviewer `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
+
+**Content after the round also blocks (Task 302.4).** Each refusal names its route; take it:
+- `post-round-change` — re-run Step 8 (the fix round), or the owner waives the round.
+- `round-end-unusable` — the round's record is missing, edited, unstaged or not the one the file names: re-run Step 8.
+- `post-round-probe-failed` — fix a cause it names (a clean filter, say); otherwise put the waiver to the owner and wait. Do not retry closure.
+- The owner's waiver is `cwf-record-code-review-disposition --waive --round=<run-key> --file=… --reason=…`. It prompts, because it is the owner's act; never run it on your own judgement.
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `f-implementation-exec.md` (and any changed files)
 

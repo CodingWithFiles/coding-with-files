@@ -68,7 +68,8 @@ if ($format eq "json") {
     print JSON::PP->new->pretty->indent_length(2)->canonical->encode({
         full_path                 => $result->{full_path},
         format                    => $result->{format},
-        task_num                  => $result->{num},
+        (defined $result->{format_error} ? (format_error => $result->{format_error}) : ()),
+        task_num                 => $result->{num},
         task_type                 => $result->{type},
         task_slug                 => $slug,
         branch                    => $branch,
@@ -80,7 +81,8 @@ if ($format eq "json") {
 } else {
     print "Task: $result->{num} ($result->{type})\n";
     print "Path: $result->{full_path}\n";
-    print "Format: v$result->{format}\n";
+    print 'Format: ', (defined $result->{format} ? "v$result->{format}"
+                       : $result->{format_error} // 'unreadable'), "\n";
     if ($result->{parent_num}) {
         print "Parent: $result->{parent_num}\n";
         my $anc_md = defined($anc) ? ($anc ? 'yes' : 'no') : 'unknown';

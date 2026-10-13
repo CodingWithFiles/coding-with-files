@@ -33,8 +33,11 @@ check_perl5opt();
 
 use CWF::Options qw(parse);
 use CWF::TaskPath qw(resolve_arg reason_class);
-use CWF::TaskState qw(status_get);
+use CWF::TaskState qw(status_get finding_resolution_refusal third_round_refusal owner_question
+                      round_family resolves_findings);
 use CWF::TaskLayout ();
+use CWF::WorkflowFiles qw(phase_letter_of);
+use CWF::ArtefactHelpers qw(one_line);
 
 # Parse arguments
 my $spec = {
@@ -83,6 +86,35 @@ my $status = status_get($workflow_file);
 if ($status eq 'Unknown') {
     print STDERR "Error: Status field not found in workflow file: $workflow_file\n";
     exit 4;
+}
+
+# --- The owner question for d- and g- (Task 302.4, parent c- D-J) -----------
+#
+# The stop the skill follows comes from code. Only D-J's question is asked here:
+# finding_resolution_refusal is called directly, not through closure_refusal, so
+# a pending fix that the post-round gate refuses first cannot hide a raised or
+# open finding. Every other closure class is left to cwf-set-status and
+# cwf-checkpoint-commit, which refuse with the full explanation. Anything that
+# cannot be read asks the owner; it never continues. Two lines, always.
+my $letter = phase_letter_of("$current_step.md") // '';
+# A format version that cannot be read asks the owner (Task 302.6): it never
+# reads as a phase that keeps no rounds.
+my $family = eval { round_family($letter, $workflow_file) };
+if (my $err = $@) {
+    my ($class, $detail) = CWF::TaskPath::trap_format_version($err);
+    print "ask-user\n";
+    print "format version unreadable ($class): " . one_line($detail) . "\n";
+    exit 0;
+}
+if (defined $family && resolves_findings($letter, $workflow_file)) {
+    my @j = eval { finding_resolution_refusal($workflow_file, $letter) };
+    my $lines = owner_question(\@j, $@ || undef, sub {
+        third_round_refusal($task_dir, $family, $letter, $workflow_file)
+    });
+    if ($lines) {
+        print "$_\n" for @$lines;
+        exit 0;
+    }
 }
 
 # Return guidance based on status

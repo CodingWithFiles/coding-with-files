@@ -96,6 +96,20 @@ subtest 'Task 289.2 TC-2.1: one strict name rule (FR2)' => sub {
     ok(!CWF::TaskPath::is_task_shaped($_), "'$_' is not task-shaped") for qw(plan-reviews x-1-y);
 };
 
+subtest 'Task 302.5 TC-S1: ref_in_task is the task and its descendants, anchored' => sub {
+    my $k = 'abcdef012345-1791790075';
+    ok(CWF::TaskPath::ref_in_task("refs/cwf/$_/$k", '302'), "$_ accepted")
+        for qw(302 302.5 302.5.1);
+    ok(CWF::TaskPath::ref_in_task('refs/cwf/302.5/a/b', '302'), 'nested ref accepted');
+    ok(!CWF::TaskPath::ref_in_task($_, '302'), "$_ refused")
+        for "refs/cwf/3020/$k", 'refs/cwf/302.backup', 'refs/cwf/302.x/k',
+            "refs/cwf/302.05/$k", "refs/heads/refs/cwf/302/$k", "refs/cwf/302";
+    for my $bad ('', '3x', '302/x', ['302'], undef) {
+        my $ok = eval { CWF::TaskPath::ref_in_task("refs/cwf/302/$k", $bad); 1 };
+        ok(!$ok, 'invalid task croaks: ' . (defined $bad ? "'$bad'" : 'undef'));
+    }
+};
+
 subtest 'get_parent() - returns parent number' => sub {
     plan tests => 4;
 
@@ -196,6 +210,94 @@ subtest 'detect_format() - v2.0 by file presence' => sub {
     close $fh or die "close: $!";
 
     is(CWF::TaskPath::detect_format($dir), '2.0', 'detects v2.0 from a-plan.md presence');
+};
+
+# Task 302.6 (D9): detect_format is the one format-version reader. Each case is
+# a task directory built from { name => header-or-undef }; a defined header
+# writes a Task Reference carrying it, '' writes a file with no header.
+sub fv_task {
+    my (%files) = @_;
+    my $dir = tempdir(CLEANUP => 1) . '/1-feature-fv';
+    make_path($dir);
+    for my $name (keys %files) {
+        open my $fh, '>', "$dir/$name" or die "$name: $!";
+        print $fh "# T\n\n";
+        print $fh "## Task Reference\n- **Template Version**: $files{$name}\n"
+            if length $files{$name};
+        close $fh or die "close: $!";
+    }
+    return $dir;
+}
+
+sub fv_refusal {
+    my ($dir) = @_;
+    my $v = eval { CWF::TaskPath::detect_format($dir) };
+    return defined $v ? "read:$v" : CWF::TaskPath::is_format_version_refusal($@)
+        ? $@->class : "other:$@";
+}
+
+subtest 'detect_format() - format version (Task 302.6)' => sub {
+    my $both = { 'a-task-plan.md' => '2.1', 'f-implementation-exec.md' => '2.1' };
+    is(fv_refusal(fv_task(%$both)), 'read:2.1', 'v2.1 headers read 2.1');
+    is(fv_refusal(fv_task(map { $_ => '2.2' } keys %$both)), 'read:2.2',
+       'v2.2 headers read 2.2, not a mismatch');
+    is(fv_refusal(fv_task(map { $_ => '' } keys %$both)), 'read:2.1',
+       'no header anywhere: v2.1 names read 2.1');
+
+    is(fv_refusal(fv_task('a-task-plan.md' => '2.2', 'f-implementation-exec.md' => '')),
+       'read:2.2', 'a header-less phase file takes the version the others state');
+    my $mixed = fv_task('a-task-plan.md' => '2.1', 'f-implementation-exec.md' => '2.2');
+    is(fv_refusal($mixed), 'format-version-mixed', 'differing headers: mixed');
+    eval { CWF::TaskPath::detect_format($mixed) };
+    like("$@", qr/2\.1 in a-task-plan\.md; 2\.2 in f-implementation-exec\.md/,
+         'names each version and its files');
+    like("$@", qr/Template Version\*\*:/, 'names the header line to make agree');
+
+    is(fv_refusal(fv_task(map { $_ => '2.0' } keys %$both)), 'format-version-mismatch',
+       'v2.1 names with every header at 2.0: mismatch');
+    is(fv_refusal(fv_task(map { $_ => '1.0' } keys %$both)), 'format-version-mismatch',
+       'v2.1 names with every header at 1.0: mismatch');
+    is(fv_refusal(fv_task('a-task-plan.md' => '2.1', 'b-requirements-plan.md' => '2.1')),
+       'read:2.1', 'a 2.1-headed task without e-/f- files is not a mismatch');
+
+    is(fv_refusal(fv_task('a-task-plan.md' => '2.1', 'notes.md' => '')), 'read:2.1',
+       'a header-less notes.md is not a phase file');
+    is(fv_refusal(fv_task('a-task-plan.md' => '2.1', 'notes.md' => '2.0')), 'read:2.1',
+       'a notes.md with another header is not read');
+
+    is(fv_refusal(fv_task('plan.md' => '')), 'read:1.0', 'only plan.md reads 1.0');
+    is(fv_refusal(fv_task('notes.md' => '')), 'format-version-unknown',
+       'no phase file: unknown, never 1.0');
+    is(fv_refusal(tempdir(CLEANUP => 1) . '/absent'), 'format-version-unknown',
+       'an absent directory: unknown');
+
+    my $wf = fv_task(%$both);
+    is(fv_refusal("$wf/a-task-plan.md"), 'read:2.1', 'a wf file is read from its directory');
+
+    is(fv_refusal(fv_task('a-task-plan.md' => '2.3', 'f-implementation-exec.md' => '2.3')),
+       'read:2.3', 'an unknown version is returned for the caller to refuse');
+    done_testing();
+};
+
+subtest '_task_record() - a refused format version is recorded, not thrown' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    for my $t (['1-feature-ok', '2.1', '2.1'], ['2-feature-mixed', '2.1', '2.2']) {
+        make_path("$root/$t->[0]");
+        my @f = (['a-task-plan.md', $t->[1]], ['f-implementation-exec.md', $t->[2]]);
+        for my $f (@f) {
+            open my $fh, '>', "$root/$t->[0]/$f->[0]" or die $!;
+            print $fh "## Task Reference\n- **Template Version**: $f->[1]\n" if length $f->[1];
+            close $fh or die $!;
+        }
+    }
+    my ($mixed) = resolve_any('2', $root);
+    is($mixed->{format}, undef, 'mixed: format undef');
+    is($mixed->{format_error}, 'format-version-mixed', 'mixed: format_error names the class');
+    my ($ok) = resolve_any('1', $root);
+    is($ok->{format_error}, undef, 'a readable task has no format_error');
+    my @all = CWF::TaskPath::find_siblings('1', $root);
+    ok(scalar(grep { $_->{num} eq '2' } @all), 'find_siblings still lists the mixed task');
+    done_testing();
 };
 
 #==============================================================================
@@ -339,9 +441,9 @@ subtest 'resolve_any() - returns the COMPLETE record for a top-level task' => su
     # "depth": (invalid JSON) for top-level tasks only.
     my ($top) = resolve_any('2', $ig);
     ok(defined $top, 'top-level task resolves');
-    # The fixture writes only a-task-plan.md, so detect_format falls back to 1.0.
+    # The fixture writes only a header-less a-task-plan.md: a v2.1 name, so 2.1.
     # What matters is that the key is populated at all — it was undef before.
-    is($top->{format}, '1.0', 'top-level record carries format (not undef)');
+    is($top->{format}, '2.1', 'top-level record carries format (not undef)');
     is($top->{depth},  1,     'top-level record carries depth');
 
     # Descendants already carried these; assert they still do.
@@ -772,6 +874,18 @@ subtest 'list_task_dirs()/list_md_files() - full paths, basename order, absent v
              'unreadable directory croaks with the prefix callers discriminate on');
         is(scalar(@out), 0, 'and nothing is returned');
     }
+};
+
+subtest 'list_md_links() - the *.md symlinks list_md_files leaves out' => sub {
+    my $dir = tempdir(CLEANUP => 1);
+    open(my $fh, '>', "$dir/a-real.md") or die $!;
+    close $fh;
+    symlink("$dir/a-real.md", "$dir/b-link.md") or die $!;
+    symlink("$dir/a-real.md", "$dir/c-link.txt") or die $!;
+    is_deeply([CWF::TaskPath::list_md_files($dir)], ["$dir/a-real.md"], 'list_md_files: the file only');
+    is_deeply([CWF::TaskPath::list_md_links($dir)], ["$dir/b-link.md"], 'list_md_links: the *.md link only');
+    is_deeply([CWF::TaskPath::list_md_links("$dir/absent")], [], 'absent: empty');
+    done_testing;
 };
 
 subtest 'TC-6: enumeration order is pinned, not inherited from the filesystem' => sub {

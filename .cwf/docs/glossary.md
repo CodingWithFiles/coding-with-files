@@ -30,6 +30,9 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [mark](#mark)
 - [review end](#review-end)
 - [disposition coverage](#disposition-coverage)
+- [round record](#round-record)
+- [cwfref](#cwfref)
+- keepalive ref → [cwfref](#cwfref)
 - [reviewers launched](#reviewers-launched)
 - [closure gate](#closure-gate)
 - [off-record evidence marker](#off-record-evidence-marker)
@@ -51,6 +54,9 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [layout](#layout)
 - [recorded phase set](#recorded-phase-set)
 - [version vocabulary](#version-vocabulary)
+- [format version and layout version](#format-version-and-layout-version)
+- [round limit](#round-limit)
+- [migrated-rounds record](#migrated-rounds-record)
 - [reference commit](#reference-commit)
 - [historical set](#historical-set)
 - [phase-set approval](#phase-set-approval)
@@ -339,7 +345,7 @@ has a different producer, delimiter and artefact. The two meet at exactly one po
 `verdict` record in the block names a preserved report by path, so a later reviewer can
 follow the summary back to the bytes.
 
-Which states are preserved and what the exit codes mean: the helper's header comment
+Which states are preserved and what the exit codes mean: the helper's POD
 (`review-report-preserve --help`). What the `# Author Response` block is for, and what is
 accepted about committing unread bytes: `.cwf/docs/skills/plan-review.md` § "3. Record:
 states in the plan file, reports in the task directory".
@@ -462,11 +468,9 @@ emits `changeset-context: absent` — because it is the only evidence the block 
 The commit a reviewer's changeset diffs **from**: the checkpoint that ended the previous wf
 phase, so the changeset is what changed since that reviewer's predecessor last looked.
 
-**This is what governs today**, and it is what every current helper resolves. Under the
-[review-window design](#the-review-window-vocabulary--designed-not-yet-built) the anchor
-becomes the *fallback* start — used when no [mark](#mark) has been recorded — and the anchor
-stays commit-shaped while a window start in general is a tree. No mark can be recorded yet, so
-that condition is not reachable and the anchor is the start on every path.
+It is the **fallback** start of a [review window](#review-window): the changeset producer's
+step 0 starts from the [mark](#mark) when it finds a usable one, and from the anchor
+otherwise. The anchor stays commit-shaped while a window start in general is a tree.
 Recorded as `**Review Anchor**: <sha>` in the wf file of the phase it applies to, written
 there by the *previous* phase's [checkpoint commit](#checkpoint-commit) — a commit cannot
 contain its own sha, so the record goes forward rather than backward. Advanced only past a
@@ -476,6 +480,53 @@ value is carried forward unchanged, which widens the window rather than narrowin
 declared set is per-phase (`implementation-exec` runs five reviewers, `testing-exec` two),
 so a fixed five-lens denominator stalled every `g-` phase.
 **See**: `.cwf/docs/skills/security-review.md` § "The anchor"
+
+---
+
+## round record
+
+The `round` file in a preserved run directory: one review round's task and phase, its window
+(`start`/`end` trees for a changeset round, the plan's masked hash for a plan round), each
+launched lens's state and each skipped lens, sealed by a digest over the task and phase taken
+from its path. A copy moved to another task's or phase's run directory does not verify. A
+`resolutions` file beside it records the author's flag for each finding.
+
+**Digest-bound, but unkeyed: detection, not authentication.** Anyone who can write the tree can
+write a round that verifies, so **a verifying round is not evidence that the reviewers ran**.
+Step 0 credits a round only once it is staged and agrees with the phase file that names it.
+The status walk (`--workflow`) prints one `review round` line per record.
+
+**See**: [run key](#run-key), [review end](#review-end), [cwfref](#cwfref)
+
+---
+
+## cwfref
+
+A git ref under `refs/cwf/`; helpers print them as **keepalive refs**.
+`refs/cwf/<task>/<run-key>` names the end tree of one review round. A ref can name a tree as
+well as a commit, and whatever a ref names is reachable, so `git gc` keeps it. That is why it
+exists: a round's end is a tree built from the worktree, hanging off no commit, and without a
+ref the next round could not diff from it.
+
+It is **never the record, and never a lookup path**: the [round record](#round-record) names the
+tree, and the ref only keeps it alive. It carries no digest, because git objects are
+content-addressed: a tampered ref can only point at a tree that does not match the record, which
+denies the narrowing, and a denied narrowing widens the next window.
+
+**The sweep.** `checkpoints-branch-manager create` deletes the task's and its descendants'
+refs (`refs/cwf/<task>/` and `refs/cwf/<task>.<n>…/`) once the task's own retrospective is
+`Finished`. It removes refs, not objects: captured content stays in `.git/objects` until a prune,
+and stays publishable until the sweep. The sweep is local: refs already pushed to a remote, or
+written into a bundle, survive it. Its stated limits: an open grandchild under a terminal child
+loses its refs to the grandparent's sweep, and a ref `for-each-ref` skips (a dangling symref, a
+ref to a missing object) is neither listed nor swept.
+
+The status walk's `keepalive refs:` line counts the refs that still stand, `none` or `N kept`.
+It is a count of what stands, not a record that a sweep ran.
+
+**See**: [The changeset context block](skills/security-review.md#the-changeset-context-block)
+("What this exposes"),
+[Create Checkpoints Branch](skills/retrospective-extras.md#101-create-checkpoints-branch)
 
 ---
 
@@ -529,7 +580,8 @@ no epoch and refusing them would make every previous round unresolvable.
 
 **Recorded as its own `Run key:` line** in the wf file's review block, and repeated in each
 preserved report's header. It cannot be derived from the revision: the revision is the full
-40-character identity and says nothing about which run.
+40-character identity and says nothing about which run. Like the [round record](#round-record)
+it names, the line is unkeyed: it says which run, not that the run happened.
 
 **See**: [preserved report](#preserved-report), [run marker](#run-marker)
 
@@ -710,9 +762,8 @@ effectively single-use and stops it becoming a standing exemption; a **stale** m
 inert and is reported as unusable rather than silently ignored.
 
 **What it does not do**: it does not advance the [review anchor](#review-anchor) — the phase's
-content stays in the next reviewer's window. (Under the [review-window
-design](#the-review-window-vocabulary--designed-not-yet-built) the same holds against the
-[mark](#mark), for the same reason: a marker is not one of the three routes that advance it.)
+content stays in the next reviewer's window. The same holds against the [mark](#mark), for
+the same reason: a marker is not one of the routes that advance it.
 It also does not clear a refusal
 raised by `workflow.closure.refuse-on-states`, because a project's configured strictness
 is deliberately out of reach of a self-certification.
@@ -1105,8 +1156,9 @@ condition space.
 ## layout
 
 A [phase set](#phase-set) that has been *resolved against a particular task
-directory* — the set, plus the task type it was derived from and the workflow
-file format version the directory is in. The phase set is a function of type
+directory* — the set, plus the task type it was derived from and the
+[layout version](#format-version-and-layout-version) the directory is in (not its
+format version: a v2.2 task's layout is v2.1's). The phase set is a function of type
 alone; a layout is what you get when you ask that question about a directory.
 
 `CWF::TaskLayout::resolve` produces one, and is the only reader of a
@@ -1141,7 +1193,9 @@ a task missing either part on its one "no recorded phase set" line.
 **well-formed**: non-empty; every name in the plan file's
 [version vocabulary](#version-vocabulary); in that vocabulary's order, with no
 duplicate; naming the plan file itself; for a supported type; and the plan
-file's `**Template Version**` equal to that version. It never reads the type's
+file's `**Template Version**`, mapped to its layout version
+(`CWF::WorkflowFiles::layout_version_of`, so `2.2` is `2.1`), equal to the
+plan file's layout version. It never reads the type's
 *current* templates, so a later change to them cannot turn an existing record
 malformed. A record that fails any of these is *malformed*: `resolve` warns
 once, naming the task number, and uses the type's default. The migration never
@@ -1164,8 +1218,9 @@ under `--verbose` only. The only way to accept a difference is a
 
 ## version vocabulary
 
-Every phase name a workflow file format version has, which a
-[recorded phase set](#recorded-phase-set) is checked against. For v2.1 it is
+Every phase name a [layout version](#format-version-and-layout-version) has, which
+a [recorded phase set](#recorded-phase-set) is checked against, and which
+`CWF::TaskPath::detect_format` takes file-name evidence from. For v2.1 it is
 the union, over every supported type, of the names that type's
 `.cwf/templates/<type>/` directory links to the pool — a symlink whose target is
 exactly `../pool/<name>` and exists. For v2.0 it is the union of the frozen v2.0
@@ -1174,6 +1229,38 @@ lists. It is undeterminable only when no type is.
 **Residual**: a phase removed from *every* type leaves the vocabulary, and a
 record still naming it then reads malformed. That is a format change, not a
 template change.
+
+## format version and layout version
+
+A task's **format version** is the `- **Template Version**:` its phase files carry
+(`2.1`, or `2.2` for tasks created since Task 302.6), read by one function,
+`CWF::TaskPath::detect_format`: phase files that disagree, or none it can
+recognise, are refused, never guessed. It decides which review rules apply: in
+v2.2 every reviewed phase (`b-`, `c-`, `d-`, `f-`, `g-`) keeps rounds with the same
+mechanics. Its **layout version** is what its file names and phase set follow,
+`CWF::WorkflowFiles::layout_version_of` of the format version; v2.2 keeps v2.1's.
+New tasks take the pool's format version, and a subtask's parent must be at it.
+`cwf-manage validate` reports a task whose header no longer says the version it
+was created at (`format-version-changed`).
+
+**See**: [round limit](#round-limit), [migrated-rounds record](#migrated-rounds-record)
+
+## round limit
+
+How many review rounds a reviewed phase of a v2.2 task may run before another needs
+the owner's choice: `wf_step_config.<step>.max_review_rounds`, else
+`wf_step_config.review.max_review_rounds`, else 3. An owner Re-review opens one
+more. An invalid setting stops every round. v2.1 tasks stop at two `d-`/`g-`
+rounds.
+
+## migrated-rounds record
+
+`<family>-reviews/<phase>/migrated`, written by the v2.1 → v2.2 migration for a
+phase that ran rounds: it names every run present at migration. Those runs count
+zero towards the [round limit](#round-limit), and while every run is named the
+phase has no previous v2.2 round. Its sibling `blank` marks a finished reviewed
+phase that ran rounds with no record. Both grant nothing, and `cwf-manage
+validate` reports one not added by its tree's migration commit.
 
 **See**: `CWF::TaskLayout::version_vocabulary`
 
@@ -1372,10 +1459,9 @@ The review route out of an [[over-cap halt]] or a deferral:
 barred. `(Reviewed)` is **not evidence of review** — the lens sections are — and
 the round judges the phase exactly as it would with no record.
 
-**That rule is load-bearing, not incidental**, and the
-[review-window design](#the-review-window-vocabulary--designed-not-yet-built) rests on it: it is
-why `--clear` is designed to be none of the three routes that advance the [mark](#mark). A
-discharge would write no [review end](#review-end) and leave the window where it was, precisely
+**That rule is load-bearing, not incidental**, and the [review window](#review-window) rests
+on it: it is why `--clear` is not a route that advances the [mark](#mark). A
+discharge writes no [review end](#review-end) and leaves the window where it was, precisely
 because the label does not assert a review. Anything that credited `(Reviewed)` with coverage
 would launder a bar into a disposition. The status walk
 prints it as `DISCHARGED`; that is a display label for this record and unrelated
@@ -1400,13 +1486,10 @@ The recorded decision that a changeset's code **will not** be reviewed, and that
 this is accepted. Written as `## Changeset Review — Code (Waived)` with a
 mandatory reason and the measured window.
 
-It **advances the [review anchor](#review-anchor)**, and today it is the only disposition that
-does: an accepted risk is taken once, on a named window, rather than re-charged to every later
-phase. The [review-window design](#the-review-window-vocabulary--designed-not-yet-built)
-generalises that position to three routes advancing the [mark](#mark) — a terminal review round,
-a manual attestation and a waiver — but that is designed, not built, and "alone" remains true
-until it ships. What stays particular to the waiver either way is that it records review did
-**not** happen, which is why the waiver rate has to stay honest. It
+It **advances the [mark](#mark)**: an accepted risk is taken once, on a named window, rather
+than re-charged to every later phase. A terminal review round advances it too. What is
+particular to the waiver is that it records review did **not** happen, which is why the
+waiver rate has to stay honest. It
 is never removed **silently** — a later review leaves it in place, and a halt
 written over it keeps it as a `superseded waived` line, because a waiver must
 survive or the rate of waivers stops being honest — and it is surfaced again at
@@ -1445,27 +1528,11 @@ evidence marker does not clear it.
 
 ---
 
-## The review-window vocabulary — designed, not yet built
-
-The four entries that follow — [review window](#review-window), [mark](#mark), [review
-end](#review-end) and [disposition coverage](#disposition-coverage) — define a mechanism that
-**has been designed and is not implemented**. No helper writes or reads a mark or a review end
-today, and nothing enforces disposition coverage. They are recorded here so the design has one
-vocabulary rather than several, and they describe the designed behaviour throughout.
-
-Until the build ships, what governs is the [review anchor](#review-anchor). **Ship vehicle**:
-the BACKLOG entry *"Implement the review-window mechanism: one producer, recorded ends"*. Delete
-this notice when it retires.
-
----
-
 ## review window
 
-*Designed, not yet built — see the notice above.*
-
 The interval of **content-states** a single review covers: `[mark, end)`. A window has two
-endpoints, and CWF records only the first: a review whose end is unrecorded cannot be credited,
-so the next review re-measures from the same place and the same code is charged again.
+endpoints, and both are recorded: a review whose end were unrecorded could not be credited, so
+the next review would re-measure from the same place and charge the same code again.
 
 The start is the [mark](#mark); the end is a [review end](#review-end). Both are content-states,
 not commits: the end names a *tree*, because a review happens against a worktree that is usually
@@ -1479,19 +1546,16 @@ the window itself; the anchor is a **fallback start**.
 
 ## mark
 
-*Designed, not yet built — see the notice above.*
-
 The content-state up to which a task's content is **dispositioned**: everything behind it carries
 a recorded [disposition coverage](#disposition-coverage) decision. Every [review
 window](#review-window) begins here, which is what makes the coverage invariant hold by
 construction rather than by verification — a window cannot start anywhere else, so no gap can
 open between one window's end and the next one's start.
 
-The mark advances by exactly three routes and by nothing else: a **terminal review round**, a
-**manual attestation**, and a **waiver**. A cleared halt, an unresolved halt and a deferral all
-write nothing and leave it where it was. Before a task's first disposition the mark is its
-`**Baseline Commit**`. (Of the three routes only the waiver exists today, and it advances the
-[review anchor](#review-anchor); the attestation is deferred to a second task.)
+The mark advances by a **terminal review round** and by a **waiver**, and by nothing else. A
+third route, a **manual attestation**, is not built (deferred). A cleared halt, an unresolved
+halt and a deferral all write nothing and leave it where it was. When step 0 finds no usable
+mark, the window starts at the [review anchor](#review-anchor).
 
 **Not to be confused with the `-marker` family**, which it neighbours in both name and concept.
 A [run marker](#run-marker), a [writer marker](#writer-marker) and an [off-record evidence
@@ -1499,20 +1563,18 @@ marker](#off-record-evidence-marker) are all *records that something happened*, 
 file; `cwf-mark-off-record-evidence` uses "mark" as the **verb** for writing one. A mark is
 none of those: it is a **position in content**, carries no file of its own, and is read from
 the last recorded disposition. The neighbouring concept is the closer trap — a manual
-attestation advances the mark and is itself a self-certification, which is the off-record
-marker's own neighbourhood.
+attestation, were it built, would advance the mark and be itself a self-certification, which
+is the off-record marker's own neighbourhood.
 
 ---
 
 ## review end
 
-*Designed, not yet built — see the notice above. No helper emits one.*
-
 The tree object naming the content-state a disposition covered **up to**, together with its
-**kind** — `reviewed` (a terminal review round), `manual` (an attestation) or `waived`. The
-second endpoint of a [review window](#review-window).
+**kind** — `reviewed` (a terminal review round) or `waived`. A third kind, `manual` (an
+attestation), is not built (deferred). The second endpoint of a [review window](#review-window).
 
-It is to be produced by **one** helper. `security-review-changeset` builds it, on every run and
+It is produced by **one** helper. `security-review-changeset` builds it, on every run and
 not only on a breach, and every other helper **transcribes** it with corroboration against the
 changeset artefact. Building a tree anywhere else is a stated non-goal: a tree built at
 disposition-writing time names a content-state no reviewer saw.
@@ -1525,21 +1587,17 @@ today can still enter a later window.
 
 ## disposition coverage
 
-*Designed, not yet built — see the notice above. Nothing enforces this invariant today.*
-
-The invariant the review machinery is designed to maintain: **every line between a task's
-baseline and its [mark](#mark) carries a recorded disposition** — reviewed, attested or waived —
-taken on an explicitly-invoked route.
+The invariant the review machinery maintains: **every line between a task's baseline and its
+[mark](#mark) carries a recorded disposition** — reviewed or waived — taken on an
+explicitly-invoked route.
 
 Named *disposition* coverage and not *review* coverage deliberately. It does **not** say
 everything was reviewed; it says nothing passed unrecorded. Calling it review coverage would
 name the very conflation the design exists to end, in which a waiver over reviewed code and a
 review are counted as the same thing.
 
-It is designed to hold **by construction**: a window can only start at the mark, so every
-recorded end certifies its own whole prefix. Contiguity is therefore intended as a
-**tamper-detector** — a gap means a record was edited or forged — rather than a functional gate.
-That is a property of the completed mechanism and **not a licence to omit a check while it is
-partly built**.
+It holds **by construction**: a window can only start at the mark, so every recorded end
+certifies its own whole prefix. Contiguity is therefore a **tamper-detector** — a gap means a
+record was edited or forged — rather than a functional gate.
 
 ---

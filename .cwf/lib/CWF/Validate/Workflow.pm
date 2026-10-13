@@ -18,8 +18,11 @@ use Exporter 'import';
 use CWF::TaskState qw(status_get status_is_valid);
 use CWF::TaskLayout ();
 use CWF::TaskPath ();
+use CWF::WorkflowFiles ();
+use CWF::Common ();
 
-our @EXPORT_OK = qw(validate off_set_files off_set_scan unrecorded_count malformed_type_headers);
+our @EXPORT_OK = qw(validate off_set_files off_set_scan unrecorded_count malformed_type_headers
+                    unmigrated_count);
 
 # Off-set phase files seen by the last validate() call: files SHAPED like a
 # workflow phase file that are not in their task type's phase set. A leftover
@@ -72,6 +75,13 @@ sub unrecorded_count { return $UNRECORDED }
 my $MALFORMED_HEADERS = 0;
 sub malformed_type_headers { return $MALFORMED_HEADERS }
 
+# Top-level task trees at a format version older than the pool's, seen by the
+# last validate() call (Task 302.6, D10): an upgrade not yet run, reported and
+# never blocking. Zero while the pool is not newer, so nothing is said before
+# there is anything to migrate to.
+my $UNMIGRATED = 0;
+sub unmigrated_count { return $UNMIGRATED }
+
 # validate($git_root) - scan all workflow files and check status values
 # Returns: list of violation hashrefs
 sub validate {
@@ -81,6 +91,7 @@ sub validate {
     %SCAN = (listed => 0, dirs => {}, unchecked => {});
     $UNRECORDED = 0;
     $MALFORMED_HEADERS = 0;
+    $UNMIGRATED = 0;
 
     my $ig_dir = "$git_root/implementation-guide";
     # lstat and ENOENT, not -d: -d follows links and is also false on EACCES, so
@@ -99,10 +110,19 @@ sub validate {
     # The off-set and record checks take the root AS CONFIGURED, not the walk's
     # resolved one: record_candidate refuses a symlink anywhere on the path, the
     # base included, as the migration's own run does.
+    my $pool = eval { CWF::WorkflowFiles::pool_version() };
     for my $node (grep { $_->{rel} !~ m{/} } @nodes) {
         $SCAN{dirs}{ $node->{rel} } = 1;
         push @violations, _check_files($node);
         _collect_off_set("$ig_dir/$node->{rel}", $node->{rel}, $ig_dir);
+        my $v = defined $pool ? eval { CWF::TaskPath::detect_format("$ig_dir/$node->{rel}") } : undef;
+        if (defined $pool && !defined $v) {
+            # Not counted, and reported where it is checked (history, status);
+            # anything else is a fault, never a quiet zero.
+            my $e = $@;
+            die $e unless CWF::TaskPath::is_format_version_refusal($e) || CWF::TaskPath::is_unreadable($e);
+        }
+        $UNMIGRATED++ if defined $v && $v eq '2.1' && CWF::Common::version_cmp($pool, $v) > 0;
     }
     push @violations, @unreadable;
     push @violations, _check_files($_) for grep { $_->{rel} =~ m{/} } @nodes;

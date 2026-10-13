@@ -6,7 +6,7 @@
 - **Task URL**: {{taskUrl}}
 - **Parent Task**: {{parentTask}}
 - **Branch**: {{branchName}}
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define deployment strategy and rollout plan for {{description}}.

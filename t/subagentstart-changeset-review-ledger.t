@@ -81,7 +81,7 @@ sub plant_marker {
     make_path($parent, { mode => 0700 }) unless -d $parent;
     my $base = $CWF::Common::RUN_MARKER{$family}{basename};
     open(my $fh, '>:encoding(UTF-8)', "$parent/$base") or die $!;
-    print $fh scalar(CWF::Common::run_marker_text($task, $phase, $run));
+    print $fh scalar(CWF::Common::run_marker_text(task => $task, phase => $phase, run => $run));
     close $fh or die $!;
 }
 

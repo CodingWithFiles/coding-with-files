@@ -330,6 +330,18 @@ sub construct_destination {
             or refuse_unreadable(trap_unreadable($@));
         die_msg("cannot place task $params->{task_num}: its parent task $parent_num "
               . "does not resolve to one directory ($perr)") unless $parent;
+        # A subtask is created at the pool's format version, so its parent must
+        # be at it too (Task 302.6, D9): one task tree, one set of review rules.
+        my $pool = eval { CWF::WorkflowFiles::pool_version() };
+        refuse_create('parent-version-not-current: ' . ($@ =~ s/\s+\z//r))
+            unless defined $pool;
+        refuse_create("parent-version-not-current: parent task $parent_num is "
+                    . (defined $parent->{format} ? "v$parent->{format}"
+                       : 'unreadable (' . ($parent->{format_error} // 'unreadable') . ')')
+                    . ", and new tasks are v$pool; a subtask cannot be added under it"
+                    . ($parent->{format} ? '. Migrate the parent first (INSTALL.md, Update)' : ''))
+            unless defined $parent->{format}
+                && CWF::Common::version_cmp($parent->{format}, $pool) == 0;
         return "$parent->{full_path}/$task_dir";
     }
 

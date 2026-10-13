@@ -15,6 +15,8 @@ use File::Temp ();
 use File::Path ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use CWF::Common qw(
     RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text
     parse_run_marker read_run_marker mint_run_id run_ledger_path
@@ -85,6 +87,19 @@ subtest 'TC-2: family phase sets are pairwise disjoint' => sub {
        'a workflow step maps to changeset, not to the plan type of the same stem');
 };
 
+# Task 302.6: a marker can be written for exactly the phases a round record is
+# kept for, in each family.
+subtest 'TC-2c: the marker phase sets equal the round table' => sub {
+    require CWF::TaskState;
+    my $table = CWF::TaskState::_round_table();
+    is_deeply([sort keys %$table], [sort keys %CWF::Common::RUN_MARKER], 'the same families');
+    for my $f (sort keys %$table) {
+        is_deeply([sort keys %{ $table->{$f} }], [sort keys %{ $CWF::Common::RUN_MARKER{$f}{phases} }],
+                  "$f: the same phases");
+    }
+    done_testing;
+};
+
 subtest 'TC-2b: an unmapped phase is refused, not guessed' => sub {
     plan tests => 3;
     my (undef, $err) = run_marker_family_for_phase('rollout');
@@ -99,7 +114,7 @@ subtest 'TC-2b: an unmapped phase is refused, not guessed' => sub {
 # ---------------------------------------------------------------------------
 subtest 'TC-3: serialise/parse round trip' => sub {
     plan tests => 5;
-    my ($text, $err) = run_marker_text('273', 'implementation-exec', $RUN_A);
+    my ($text, $err) = run_marker_text(task => '273', phase => 'implementation-exec', run => $RUN_A);
     ok(defined $text, 'serialised') or diag($err);
     my ($info, $perr) = parse_run_marker($text);
     ok(defined $info, 'parsed') or diag($perr);
@@ -148,13 +163,13 @@ subtest 'TC-6: run-id charset refusals' => sub {
     );
     plan tests => scalar(keys %bad) + 1;
     for my $why (sort keys %bad) {
-        my (undef, $err) = run_marker_text('273', 'implementation-exec', $bad{$why});
+        my (undef, $err) = run_marker_text(task => '273', phase => 'implementation-exec', run => $bad{$why});
         is($err, 'bad_run', "rejected: $why");
     }
     # The trailing-newline case is the specific reason the pattern anchors
     # \A…\z rather than ^…$: under ^…$ it would pass, and the marker would then
     # carry a run id that forges a line break in every file it is written into.
-    ok(defined scalar(run_marker_text('273', 'implementation-exec', $RUN_A)),
+    ok(defined scalar(run_marker_text(task => '273', phase => 'implementation-exec', run => $RUN_A)),
        'a well-formed id is still accepted (both sides of the edge)');
 };
 
@@ -166,16 +181,16 @@ subtest 'TC-7: list and scalar context for every new sub' => sub {
     my ($guard, $base) = fresh_base();
     local $CWF::Common::SCRATCH_BASE = $base;
 
-    my @ok = run_marker_text('273', 'implementation-exec', $RUN_A);
+    my @ok = run_marker_text(task => '273', phase => 'implementation-exec', run => $RUN_A);
     is(scalar(@ok), 2, 'list context yields the pair');
     is($ok[1], undef, 'the reason half is undef on success');
 
     # The failure this branch exists for: without wantarray, `my $x = f() or ...`
     # binds the list COUNT (2 — always true) and the error branch never runs.
-    my $scalar_ok = run_marker_text('273', 'implementation-exec', $RUN_A);
+    my $scalar_ok = run_marker_text(task => '273', phase => 'implementation-exec', run => $RUN_A);
     like($scalar_ok, qr/\Atask=273\n/, 'scalar context yields the RESULT, not the count');
 
-    my $scalar_fail = run_marker_text('273', 'implementation-exec', 'nope');
+    my $scalar_fail = run_marker_text(task => '273', phase => 'implementation-exec', run => 'nope');
     ok(!defined $scalar_fail, 'scalar context yields undef on failure — so `or` fires');
 
     ok(defined scalar(run_ledger_path()), 'run_ledger_path in scalar context');
@@ -188,7 +203,7 @@ subtest 'TC-7: list and scalar context for every new sub' => sub {
 sub plant_marker {
     my ($parent, $family, $task, $phase, $run) = @_;
     my $base = $CWF::Common::RUN_MARKER{$family}{basename};
-    write_file("$parent/$base", scalar(run_marker_text($task, $phase, $run)));
+    write_file("$parent/$base", scalar(run_marker_text(task => $task, phase => $phase, run => $run)));
 }
 
 subtest 'TC-8/9/10/11: the lifetime bound, both sides' => sub {
@@ -236,7 +251,7 @@ subtest 'TC-274a: `rev` round-trips, is validated, and is optional to readers' =
     plan tests => 7;
     my $rev = 'a' x 40;
 
-    my ($text, $err) = run_marker_text('274', 'implementation-exec', $RUN_A, $rev);
+    my ($text, $err) = run_marker_text(task => '274', phase => 'implementation-exec', run => $RUN_A, rev => $rev);
     ok(defined $text, 'serialised with a rev') or diag($err);
     like($text, qr/^rev=\Q$rev\E$/m, 'and the field is written');
     my ($info) = parse_run_marker($text);
@@ -244,7 +259,7 @@ subtest 'TC-274a: `rev` round-trips, is validated, and is optional to readers' =
 
     # OPTIONAL TO WRITE: a caller with no revision omits the line rather than
     # writing a placeholder.
-    my ($bare) = run_marker_text('274', 'implementation-exec', $RUN_A);
+    my ($bare) = run_marker_text(task => '274', phase => 'implementation-exec', run => $RUN_A);
     unlike($bare, qr/^rev=/m, 'omitted when not supplied');
 
     # OPTIONAL TO READ: a pre-Task-274 marker still parses. The missing field
@@ -255,11 +270,58 @@ subtest 'TC-274a: `rev` round-trips, is validated, and is optional to readers' =
        'a marker with no rev parses, with no rev key') or diag($operr);
 
     # VALIDATED WHEN PRESENT, at both ends: it names a committed directory.
-    my (undef, $werr) = run_marker_text('274', 'implementation-exec', $RUN_A, 'nothex');
+    my (undef, $werr) = run_marker_text(task => '274', phase => 'implementation-exec', run => $RUN_A, rev => 'nothex');
     is($werr, 'bad_rev', 'a malformed rev is refused at write');
     my (undef, $rerr) = parse_run_marker(
         "task=274\nphase=implementation-exec\nrun=$RUN_A\nrev=nothex\n");
     is($rerr, 'malformed', 'and at parse');
+};
+
+subtest 'TC-1.19 (302.1): `end` round-trips, is validated, and unknown keys are refused' => sub {
+    plan tests => 8;
+    my (undef, $oerr) = run_marker_text('302.1', 'implementation-exec', $RUN_A);
+    is($oerr, 'bad_arg', 'an odd argument list (a positional call) is refused');
+    my ($rev, $end) = ('a' x 40, 'b' x 40);
+
+    my ($text, $err) = run_marker_text(task => '302.1', phase => 'implementation-exec',
+                                       run => $RUN_A, rev => $rev, end => $end);
+    ok(defined $text, 'serialised with rev and end') or diag($err);
+    my ($info) = parse_run_marker($text);
+    is($info->{end}, $end, 'end round-trips');
+    is($info->{rev}, $rev, 'beside rev, not in place of it');
+
+    my (undef, $werr) = run_marker_text(task => '302.1', phase => 'implementation-exec',
+                                        run => $RUN_A, end => 'nothex');
+    is($werr, 'bad_end', 'a malformed end is refused at write');
+    my (undef, $rerr) = parse_run_marker(
+        "task=302.1\nphase=implementation-exec\nrun=$RUN_A\nend=nothex\n");
+    is($rerr, 'malformed', 'and at parse');
+
+    # The reason the writer takes named arguments: a typo must not yield a valid
+    # marker that silently lacks the field.
+    my (undef, $kerr) = run_marker_text(task => '302.1', phase => 'implementation-exec',
+                                        run => $RUN_A, ned => $end);
+    is($kerr, 'bad_arg', 'an unknown key is refused');
+
+    my ($old) = parse_run_marker(
+        scalar run_marker_text(task => '302.1', phase => 'implementation-exec', run => $RUN_A));
+    ok(defined $old && !exists $old->{end}, 'a marker with no end still parses');
+};
+
+subtest 'TC-1.13 (302.1): cwf_ref accepts a task and key, refuses anything else' => sub {
+    require CWF::TaskPath;
+    my $key = 'abcdef012345-1791628067';
+    is(scalar CWF::TaskPath::cwf_ref('302.1', $key), "refs/cwf/302.1/$key", 'accepted');
+    my %bad_task = map { $_ => 1 } ('0302', '302.', '302/1', '../x', '');
+    for my $t (sort keys %bad_task) {
+        my ($ref, $why) = CWF::TaskPath::cwf_ref($t, $key);
+        ok(!defined $ref && $why eq 'bad_task', "task '$t' refused");
+    }
+    for my $k ('../x', 'abcdef01234-1', "abcdef012345\n", undef) {
+        my ($ref, $why) = CWF::TaskPath::cwf_ref('302.1', $k);
+        ok(!defined $ref && $why eq 'bad_key', 'key ' . ($k // 'undef') =~ s/\n/\\n/r . ' refused');
+    }
+    done_testing;
 };
 
 subtest 'TC-274b: `ttl => exempt` waives the UPPER bound only' => sub {
@@ -313,7 +375,7 @@ subtest 'TC-11b: a marker naming the other family\'s phase is foreign, not malfo
     # `design` is a plan phase; planted in the changeset marker it is well-formed
     # but not this family's.
     write_file("$parent/$CWF::Common::RUN_MARKER{changeset}{basename}",
-               scalar(run_marker_text('273', 'design', sprintf('%d-1-abcdef01', $now))));
+               scalar(run_marker_text(task => '273', phase => 'design', run => sprintf('%d-1-abcdef01', $now))));
     my (undef, $err) = read_run_marker('changeset', now => $now);
     is($err, 'foreign_phase', 'refused by family membership, with its own token');
 };
@@ -415,9 +477,9 @@ subtest 'TC-ledger round trip' => sub {
 subtest 'TC-mint: a minted run id satisfies the contract it will be written under' => sub {
     plan tests => 3;
     my $id = mint_run_id();
-    ok(defined scalar(run_marker_text('273', 'implementation-exec', $id)),
+    ok(defined scalar(run_marker_text(task => '273', phase => 'implementation-exec', run => $id)),
        'a minted id is accepted by the serialiser');
-    my ($info) = parse_run_marker(scalar(run_marker_text('1', 'design', $id)));
+    my ($info) = parse_run_marker(scalar(run_marker_text(task => '1', phase => 'design', run => $id)));
     cmp_ok($info->{epoch}, '>=', time - 5, 'the epoch is now, not a constant');
     isnt(mint_run_id(), mint_run_id(), 'two mints in the same second differ');
 };
@@ -512,5 +574,148 @@ subtest 'an injected clock of 0 is honoured, not replaced by the real one' => su
 
 # TC-35 (the fail-CLOSED run boundary) lives in t/artefacthelpers.t: it is a
 # property of begin_review_run, not of this contract.
+
+subtest 'TC-2.23 (302.2): `masked` round-trips, is validated, and is optional' => sub {
+    my $m = 'c' x 64;
+    my ($text, $err) = run_marker_text(task => '302.2', phase => 'implementation',
+                                       run => $RUN_A, rev => 'a' x 40, masked => $m);
+    ok(defined $text, 'serialised with masked') or diag($err);
+    is((parse_run_marker($text))[0]{masked}, $m, 'masked round-trips');
+    for my $bad ('c' x 40, 'C' x 64, "$m\n", 'x' x 64) {
+        my (undef, $werr) = run_marker_text(task => '302.2', phase => 'implementation',
+                                            run => $RUN_A, masked => $bad);
+        is($werr, 'bad_masked', 'refused at write: ' . length($bad) . ' chars');
+    }
+    my (undef, $rerr) = parse_run_marker(
+        "task=302.2\nphase=implementation\nrun=$RUN_A\nmasked=" . ('c' x 40) . "\n");
+    is($rerr, 'malformed', 'and at parse');
+    my ($old) = parse_run_marker(
+        scalar run_marker_text(task => '302.2', phase => 'implementation', run => $RUN_A));
+    ok(defined $old && !exists $old->{masked}, 'a marker with no masked still parses');
+    done_testing;
+};
+
+# ---------------------------------------------------------------------------
+# Task 302.2 — the run directory's one spelling, and the window-record reader
+# ---------------------------------------------------------------------------
+subtest '302.2: the run directory, the round file and the report share one spelling' => sub {
+    my $key = 'abcdef012345-1791628067';
+    my $run = CWF::Common::preserved_run_path('/t/302-x-y', family => 'changeset',
+                                              phase => 'implementation-exec', key => $key);
+    is($run, "/t/302-x-y/changeset-reviews/implementation-exec/$key", 'the run directory');
+    is(CWF::Common::preserved_report_path('/t/302-x-y', 'changeset', 'implementation-exec',
+                                          $key, 'security'),
+       "$run/security.md", 'a report sits in it');
+    is(CWF::Common::round_file_path('/t/302-x-y', family => 'changeset',
+                                    phase => 'implementation-exec', key => $key),
+       "$run/round", 'and so does the round file');
+    for my $bad ([family => 'other'], [phase => '../x'], [key => '../x'], [key => undef]) {
+        my %o = (family => 'plan', phase => 'implementation', key => $key, @$bad);
+        is(CWF::Common::preserved_run_path('/t/302-x-y', %o), undef,
+           "refused: $bad->[0] => " . ($bad->[1] // 'undef'));
+        is(CWF::Common::round_file_path('/t/302-x-y', %o), undef, '...and no round path');
+    }
+    is(CWF::Common::preserved_run_path('', family => 'plan', phase => 'design', key => $key),
+       undef, 'an empty task directory is refused');
+    is(CWF::Common::preserved_run_path('/t/302-x-y', family => 'plan', phase => 'design'),
+       undef, 'a run directory needs a key');
+    is(CWF::Common::preserved_rel(family => 'changeset', phase => 'implementation-exec',
+                                  key => $key),
+       "changeset-reviews/implementation-exec/$key", 'the run directory below the task');
+    is(CWF::Common::preserved_rel(family => 'plan', phase => 'implementation'),
+       'plan-reviews/implementation', 'and, with no key, the phase directory it sits in');
+    is(CWF::Common::preserved_rel(family => 'plan', phase => 'implementation', key => undef),
+       undef, 'a key passed undefined is refused, not dropped');
+    done_testing;
+};
+
+subtest '302.2: the round lens states are the classifier tokens plus capture-absent' => sub {
+    is_deeply([@CWF::Common::ROUND_LENS_STATES],
+              [@CWF::Common::REVIEW_STATES, 'capture-absent'], 'the one set');
+    # Held against the classifier itself, so a token it gains or loses shows here.
+    require CWF::SecurityReview;
+    my $block = sub { "```cwf-review\nstate: $_[0]\nsummary: s\n```\n" };
+    for my $s (@CWF::Common::REVIEW_STATES) {
+        is(CWF::SecurityReview::classify_text($block->($s)), $s, "the classifier accepts '$s'");
+    }
+    for my $s ('capture-absent', 'approved') {
+        isnt(CWF::SecurityReview::classify_text($block->($s)), $s, "and refuses '$s'");
+    }
+};
+
+# A changeset artefact with $n window records (and a breach when asked), whose
+# diff carries a record-shaped line that must never read as one.
+my $REC = 'window ' . ('a' x 40) . ' phase f production 10 cap 1000 files 2';
+sub artefact {
+    my (%o) = @_;
+    return CWFTest::Fixtures::changeset_artefact(
+        records => [([$REC, 'b' x 40]) x ($o{records} // 1)],
+        (map { exists $o{$_} ? ($_ => $o{$_}) : () } qw(breach unterminated)),
+        body => "diff --git a/x b/x\n+# window-record $REC end " . ('c' x 40) . "\n"
+              . "+# breach $REC\n");
+}
+
+subtest 'TC-2.24 (302.2): context_records_of — one record, or a named refusal' => sub {
+    my $dir = File::Temp->newdir(CLEANUP => 1);
+    my $p = "$dir/a.out";
+    my $of = sub {
+        my ($recs, $why) = CWF::Common::context_records_of(@_);
+        return ($recs ? $recs->{ $_[1] } : undef, $why);
+    };
+
+    write_file($p, artefact(breach => $REC));
+    my ($f, $why) = $of->($p, 'window-record');
+    ok($f, 'one record parses') or diag($why);
+    is_deeply($f, {window => 'a' x 40, phase => 'f', production => 10, cap => 1000,
+                   files => 2, end => 'b' x 40, prefix => $REC},
+              'every field, and the window prefix a waiver cross-checks');
+    ($f, $why) = $of->($p, 'breach');
+    is_deeply($f, {window => 'a' x 40, phase => 'f', production => 10, cap => 1000,
+                   files => 2, prefix => $REC},
+              'the breach record, by the same reader');
+    ok(!eval { $of->($p, 'cap'); 1 }, 'an unknown record tag croaks');
+
+    my %case = (
+        'no-record'    => artefact(records => 0),
+        'duplicate'    => artefact(records => 2),
+        'unterminated' => artefact(unterminated => 1),
+    );
+    for my $want (sort keys %case) {
+        write_file($p, $case{$want});
+        my ($r, $w) = $of->($p, 'window-record');
+        ok(!$r && $w eq $want, "refused: $want") or diag($w);
+    }
+    # Only the legend lines name the records: their indent keeps them out, and
+    # the diff's `+# window-record` / `+# breach` are content, never records.
+    write_file($p, artefact(records => 0));
+    is(($of->($p, 'window-record'))[1], 'no-record',
+       'a legend-indented line and a diff line are not records');
+    is(($of->($p, 'breach'))[1], 'no-record', '...for the breach record too');
+
+    my (undef, $abs) = $of->("$dir/none.out", 'window-record');
+    is($abs, 'absent', 'a missing artefact keeps the block reader\'s cause');
+    symlink($p, "$dir/link.out") or die $!;
+    my (undef, $lnk) = $of->("$dir/link.out", 'window-record');
+    is($lnk, 'unreadable', 'a symlinked artefact is refused');
+    done_testing;
+};
+
+subtest 'TC-2.24 (302.2): context_records_of — several records from one read' => sub {
+    my $dir = File::Temp->newdir(CLEANUP => 1);
+    my $p = "$dir/a.out";
+    write_file($p, CWFTest::Fixtures::changeset_artefact(
+        task => 'implementation-guide/302-feature-x', breach => $REC, records => [[$REC, 'b' x 40]]));
+    my ($recs, $why, $tag, $task) = CWF::Common::context_records_of($p, 'breach', 'window-record');
+    ok($recs, 'both records parse') or diag($why);
+    is_deeply([sort keys %$recs], ['breach', 'window-record'], 'keyed by tag');
+    is($recs->{'window-record'}{end}, 'b' x 40, 'the window record carries its end');
+    is($task, 'implementation-guide/302-feature-x', 'and the header names its task');
+
+    write_file($p, artefact(records => 1));
+    ($recs, $why, $tag) = CWF::Common::context_records_of($p, 'breach', 'window-record');
+    ok(!$recs && $why eq 'no-record' && $tag eq 'breach', 'the record at fault is named');
+    ok(!eval { CWF::Common::context_records_of($p); 1 }, 'no tag croaks');
+    done_testing;
+};
 
 done_testing();

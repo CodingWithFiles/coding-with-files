@@ -645,6 +645,10 @@ subtest '_collect_review_states() - the (undef, {}) early-out is unchanged' => s
 #==============================================================================
 
 my $WIN = 'window ' . ('a' x 40) . ' phase f production 1200 cap 1000 files 9';
+# A waiver records the end it accepted unread (Task 302.2); a halt or a deferral
+# takes the bare window.
+my $WWIN = "$WIN end " . ('e' x 40) . ' kind waived';
+sub win_for { return $_[0] eq 'waived' ? $WWIN : $WIN }
 
 # A wf file with a Task Reference and a Status, which is what the writers meet.
 #
@@ -778,16 +782,16 @@ subtest 'code_review_disposition_set() - the reason may not be structure' => sub
         my ($r, $why) = @$case;
         is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
                disposition_file(), kind => 'waived',
-               window => $WIN, reason => $r) }), 'usage', "refused: $why");
+               window => $WWIN, reason => $r) }), 'usage', "refused: $why");
     }
 
     is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           disposition_file(), kind => 'waived', window => $WIN) }),
+           disposition_file(), kind => 'waived', window => $WWIN) }),
        'usage', 'and a waiver with no reason at all');
 
     # `` and ``` differ by one character and by whether the document survives.
     ok(CWF::TaskState::code_review_disposition_set(
-           disposition_file(), kind => 'waived', window => $WIN,
+           disposition_file(), kind => 'waived', window => $WWIN,
            reason => 'a `` code span is data, not a fence'),
        'a two-backtick span is admitted — the {3,} minimum is load-bearing');
 
@@ -808,12 +812,12 @@ subtest 'code_review_disposition_set() - transitions' => sub {
         my ($kind) = @_;
         my $f = disposition_file();
         CWF::TaskState::code_review_disposition_set(
-            $f, kind => $kind, window => $WIN, %{$start{$kind}});
+            $f, kind => $kind, window => win_for($kind), %{$start{$kind}});
         return $f;
     };
 
     ok(CWF::TaskState::code_review_disposition_set(
-           $mk->('halted'), kind => 'waived', window => $WIN,
+           $mk->('halted'), kind => 'waived', window => $WWIN,
            reason => 'accepted: generated fixtures'),
        'halted -> waived: the normal discharge');
     ok(CWF::TaskState::code_review_disposition_set(
@@ -835,7 +839,7 @@ subtest 'code_review_disposition_set() - transitions' => sub {
                   ['deferred', 'waived']) {
         my ($from, $to) = @$case;
         is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-               $mk->($from), kind => $to, window => $WIN,
+               $mk->($from), kind => $to, window => win_for($to),
                %{$start{$to}}) }), 'transition', "$from -> $to is refused");
     }
 
@@ -860,7 +864,7 @@ subtest 'code_review_disposition_set() - the section is replaced whole' => sub {
     CWF::TaskState::code_review_disposition_set(
         $f, kind => 'halted', window => $WIN);
     CWF::TaskState::code_review_disposition_set(
-        $f, kind => 'waived', window => $WIN,
+        $f, kind => 'waived', window => $WWIN,
         reason => 'accepted: generated fixtures');
 
     my $text = slurp_utf8($f);
@@ -882,7 +886,7 @@ subtest 'code_review_disposition_set() - the file states it refuses to act on'
         "\n## Changeset Review — Code (Halted)\n\n**State**: halted\n"
       . "\n## Changeset Review — Code (Waived)\n\n**State**: waived\n");
     is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $two, kind => 'waived', window => $WIN,
+           $two, kind => 'waived', window => $WWIN,
            reason => 'accepted') }), 'io',
        'two disposition sections: picking one silently is not safe');
 
@@ -891,7 +895,7 @@ subtest 'code_review_disposition_set() - the file states it refuses to act on'
         $f, kind => 'halted', window => $WIN);
     edit_file($f, 'production 1200', 'production 12');
     is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $f, kind => 'waived', window => $WIN,
+           $f, kind => 'waived', window => $WWIN,
            reason => 'accepted') }), 'io',
        'an edited record refuses — without a reader the digest is decorative');
 
@@ -912,7 +916,7 @@ subtest 'the disposition digest covers the record itself, not just the document'
         my ($from, $to, $what) = @$case;
         my $f = disposition_file();
         CWF::TaskState::code_review_disposition_set(
-            $f, kind => 'waived', window => $WIN,
+            $f, kind => 'waived', window => $WWIN,
             reason => 'accepted: generated fixtures');
 
         my $text = slurp_utf8($f);
@@ -934,11 +938,11 @@ subtest 'code_review_disposition_get() - a surfacing reader never skips' => sub 
 
     my $f = disposition_file();
     CWF::TaskState::code_review_disposition_set(
-        $f, kind => 'waived', window => $WIN,
+        $f, kind => 'waived', window => $WWIN,
         reason => 'accepted: generated fixtures');
     my $got = CWF::TaskState::code_review_disposition_get($f);
     is($got->{kind}, 'waived', 'a waiver reports its kind');
-    is($got->{window}, $WIN, 'and its window, which is what makes it auditable');
+    is($got->{window}, $WWIN, 'and its window, which is what makes it auditable');
     is($got->{why}, undef, 'with no failure class');
 
     # SILENT OMISSION IS THE FAILURE THAT MATTERS for a surfacing feature: a
@@ -1046,7 +1050,7 @@ subtest 'a re-halt supersedes an unverified record; every other route may not' =
     # Waiving is acting ON what the record says, so it must still be able to
     # trust it.
     is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $tampered->(), kind => 'waived', window => $WIN,
+           $tampered->(), kind => 'waived', window => $WWIN,
            reason => 'accepted') }), 'io',
        'but a WAIVER over an edited record is still refused');
 };
@@ -1249,7 +1253,7 @@ subtest 'TC-1: an edit inside the record is detected' => sub {
                   ['(Waived)',            '(Deferred)',        'the heading qualifier']) {
         my ($from, $to, $what) = @$case;
         my $f = sealed_disposition(disposition_file(), 'waived',
-                                   window => $WIN, reason => 'accepted: generated fixtures');
+                                   window => $WWIN, reason => 'accepted: generated fixtures');
         edit_file($f, $from, $to);
         my $d = state_of($f);
         is($d->{verified}, 0, "an edit to $what does not verify");
@@ -1371,7 +1375,7 @@ subtest 'TC-7: an identity that cannot be derived' => sub {
     is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
            $bare, kind => 'halted') }), 'usage', 'set halted is refused');
     is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-           $bare, kind => 'waived', window => $WIN,
+           $bare, kind => 'waived', window => $WWIN,
            reason => 'accepted') }), 'usage', 'set waived is refused');
     is(refusal_kind(sub { CWF::TaskState::code_review_disposition_clear($bare) }),
        'usage', 'clear is refused');
@@ -1434,7 +1438,7 @@ subtest 'TC-10: a reason cannot impersonate a record field' => sub {
 
     for my $r ('window ' . ('a' x 40), 'digest 0123456789ab') {
         is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
-               disposition_file(), kind => 'waived', window => $WIN,
+               disposition_file(), kind => 'waived', window => $WWIN,
                reason => $r) }), 'usage', "set refuses a reason beginning '"
                                          . substr($r, 0, 7) . "'");
     }
@@ -1464,9 +1468,75 @@ subtest 'TC-21: a route may not become another route' => sub {
         my ($from, $to) = @$case;
         is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
                sealed_disposition(disposition_file(), $from), kind => $to,
-               window => $WIN, reason => 'accepted') }), 'transition',
+               window => win_for($to), reason => 'accepted') }), 'transition',
            "$from -> $to is refused");
     }
+};
+
+subtest 'TC-L6 (302.4): owner round records — grammar, headings and transitions' => sub {
+    my $K1 = 'abcdef012345-1791600000';
+    my $K2 = 'abcdef012345-1791600100';
+    my $set = sub { my ($f, %a) = @_; CWF::TaskState::code_review_disposition_set($f, %a) };
+
+    my $f = disposition_file();
+    ok($set->($f, kind => 're-review', round => $K1), 'a re-review names a round with no digest');
+    my $d = CWF::TaskState::code_review_disposition_get($f);
+    is_deeply([@$d{qw(kind round round_digest verified why)}], ['re-review', $K1, undef, 1, undef],
+              '...and reads back verified');
+    like(slurp_utf8($f), qr/^## Changeset Review — Code \(Re-review\)$/m, 'under the changeset heading in f-');
+
+    is(refusal_kind(sub { $set->(disposition_file(), kind => 'waived', round => $K1,
+                                 reason => 'accepted') }), 'usage',
+       'a round waiver without the round digest is refused');
+    is(refusal_kind(sub { $set->(disposition_file(), kind => 'waived', round => 'x/../y',
+                                 round_digest => 'a' x 12, reason => 'accepted') }), 'usage',
+       'a malformed key is refused');
+    is(refusal_kind(sub { $set->(disposition_file(), kind => 'waived', round => $K1,
+                                 round_digest => 'a' x 12) }), 'usage',
+       'a round waiver needs a reason');
+
+    # Decision 4: an over-cap waiver replaced by a round waiver keeps its ends.
+    my $w = sealed_disposition(disposition_file(), 'waived');
+    ok($set->($w, kind => 'waived', round => $K1, round_digest => 'b' x 12, reason => 'fix ok'),
+       'a round waiver may replace an over-cap waiver');
+    $d = CWF::TaskState::code_review_disposition_get($w);
+    is_deeply($d->{superseded}, [{kind => 'waived', verified => 1, from => 'a' x 40, end => 'e' x 40}],
+              '...which keeps its window start and end');
+    ok($set->($w, kind => 're-review', round => $K2), 'a re-review may replace a round waiver');
+    $d = CWF::TaskState::code_review_disposition_get($w);
+    is_deeply($d->{superseded}[1], {kind => 'waived', verified => 1, round => $K1,
+                                    round_digest => 'b' x 12},
+              '...which keeps its round key and digest');
+    is($d->{verified}, 1, 'the chain verifies');
+
+    is(refusal_kind(sub { $set->(sealed_disposition(disposition_file(), 'halted'),
+                                 kind => 're-review', round => $K1) }), 'transition',
+       'a round record does not replace a halt');
+    ok($set->($w, kind => 'halted'), 'any record may still become a halt');
+
+    # d-: the plan owner-choice heading, which is not a plan-review block.
+    (my $dfile = disposition_file()) =~ s{/f-implementation-exec\.md\z}{/d-implementation-plan.md};
+    rename disposition_file(), $dfile or die "rename: $!";
+    ok($set->($dfile, kind => 'waived', round => $K1, round_digest => 'c' x 12, reason => 'ok'),
+       'd-: a round waiver');
+    like(slurp_utf8($dfile), qr/^## Plan Review — Owner Choice \(Waived\)$/m,
+         '...under the plan owner-choice heading');
+    is(CWF::TaskState::code_review_disposition_get($dfile)->{verified}, 1, '...and verifies');
+    my $with = slurp_utf8($dfile);
+    (my $without = $with) =~ s/\n## Plan Review — Owner Choice.*\z/\n/s;
+    is(mhash($with, 'd', '1'), mhash($without, 'd', '1'), '...and is masked in d-');
+
+    my $g = disposition_file();
+    (my $c = $g) =~ s/f-implementation-exec/c-design-plan/;
+    rename $g, $c or die "rename: $!";
+    is(refusal_kind(sub { $set->($c, kind => 're-review', round => $K1) }), 'usage',
+       'a phase that keeps no round records is refused');
+
+    # A plan heading in f- is malformed, as is a re-review without a round.
+    my $bad = edit_file(sealed_disposition(disposition_file(), 'halted'),
+                        '## Changeset Review — Code (Halted)', '## Plan Review — Owner Choice (Halted)');
+    is(CWF::TaskState::code_review_disposition_get($bad)->{verified}, 0, 'a plan heading in f- does not verify');
+    done_testing;
 };
 
 subtest 'TC-22: a superseded waiver survives a chain' => sub {
@@ -1476,11 +1546,14 @@ subtest 'TC-22: a superseded waiver survives a chain' => sub {
     CWF::TaskState::code_review_disposition_clear($f);
     CWF::TaskState::code_review_disposition_set($f, kind => 'halted');
 
-    is(scalar(() = slurp_utf8($f) =~ /^superseded waived$/mg), 1,
-       'waive -> halt -> clear -> halt carries exactly one `superseded waived`');
+    # Task 302.4 Decision 4: the superseded waiver keeps its window's start and its end.
+    my $ends = 'from ' . ('a' x 40) . ' end ' . ('e' x 40);
+    is(scalar(() = slurp_utf8($f) =~ /^superseded waived \Q$ends\E$/mg), 1,
+       'waive -> halt -> clear -> halt carries exactly one `superseded waived`, with its ends');
     my $d = CWF::TaskState::code_review_disposition_get($f);
     is($d->{verified}, 1, '...in a record that verifies');
-    is_deeply($d->{superseded}, [{kind => 'waived', verified => 1}],
+    is_deeply($d->{superseded},
+              [{kind => 'waived', verified => 1, from => 'a' x 40, end => 'e' x 40}],
               '...and the reader reports it as verified history');
 };
 
@@ -1551,7 +1624,7 @@ subtest "TC-26: a record sealed by the pre-change recipe has a route out" => sub
        'a fresh halt is written over it');
     like(slurp_utf8($f), qr/^superseded halted unverified$/m, '...keeping it as history');
     ok(eval { CWF::TaskState::code_review_disposition_set(
-                  $f, kind => 'waived', window => $moved,
+                  $f, kind => 'waived', window => "$moved end " . ('e' x 40) . ' kind waived',
                   reason => 'accepted: reviewed in the subtask'); 1 },
        'and a route can then be taken');
     is(scalar CWF::TaskState::closure_refusal($f, 'f'), undef, 'after which the phase closes');
@@ -1574,6 +1647,798 @@ subtest 'TC-27: the two ACCEPTED residual risks, pinned' => sub {
     CWF::TaskState::code_review_disposition_set($g, kind => 'halted');
     edit_file($g, qr/\#\# Changeset Review — Code .*\z/s, $earlier);
     is(state_of($g)->{verified}, 1, 'accepted: a replayed earlier waiver verifies');
+};
+
+subtest 'TC-2.11 (302.2): the lifted digest and identity are unchanged' => sub {
+    require CWF::ArtefactHelpers;
+    # Captured from _disposition_digest BEFORE record_digest was lifted out of it.
+    my @l = ("## Changeset Review — Code (Waived)\n", "\n", "**State**: waived\n", "\n",
+             "ok\n", "\n", "```text\n", "$WIN\n", "digest 000000000000\n", "```\n");
+    my @b = map { my $s = $_; utf8::encode($s); $s } @l;
+    is(CWF::TaskState::_disposition_digest(\@l, start => 0, end => 9, skip => 8,
+                                           identity => 'task 1 phase f'),
+       '2078d6277dc1', 'golden digest, character lines');
+    is(CWF::TaskState::_disposition_digest(\@b, start => 0, end => 9, skip => 8,
+                                           identity => 'task 302.2 phase g'),
+       '3ecdad29d431', 'golden digest, octet lines');
+    is(CWF::ArtefactHelpers::record_digest('task 1 phase f',
+           [map { s/\n\z//r } @l[0 .. 7, 9]]),
+       '2078d6277dc1', 'record_digest is the same digest');
+    is(CWF::TaskState::_disposition_identity('/x/302.2-chore-a-b/f-implementation-exec.md'),
+       'task 302.2 phase f', 'golden identity');
+
+    is(CWF::ArtefactHelpers::record_identity('302.2', 'd'), 'task 302.2 phase d',
+       'record_identity composes');
+    # The task number by CWF::TaskPath's rule: no zero, no leading zero.
+    for my $bad (['302.', 'd'], ['3a', 'd'], ['0', 'd'], ['01', 'd'], ['1.0', 'd'],
+                 ['1', 'k'], ['1', 'dd'], [undef, 'd'], ['1', undef]) {
+        is(CWF::ArtefactHelpers::record_identity(@$bad), undef,
+           'refused: ' . join(' ', map { $_ // 'undef' } @$bad));
+    }
+    ok(!eval { CWF::ArtefactHelpers::record_digest(undef, ['x']); 1 },
+       'a digest without identity croaks');
+    ok(!eval { CWF::ArtefactHelpers::record_digest('', ['x']); 1 },
+       'a digest with an empty identity croaks');
+    done_testing;
+};
+
+subtest 'TC-2.9/2.10 (302.2): a waiver records its end; nothing else may' => sub {
+    my $f = disposition_file();
+    ok(CWF::TaskState::code_review_disposition_set($f, kind => 'waived', window => $WWIN,
+                                                   reason => 'accepted'),
+       'a waiver with an end is recorded');
+    my $got = CWF::TaskState::code_review_disposition_get($f);
+    is($got->{window}, $WWIN, 'the whole window line reads back');
+    is($got->{end}, 'e' x 40, '...with its end');
+    is($got->{end_kind}, 'waived', '...and its kind');
+    is($got->{verified}, 1, '...verified');
+
+    is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
+           disposition_file(), kind => 'waived', window => $WIN, reason => 'accepted') }),
+       'usage', 'a waiver without an end is refused');
+    for my $kind (qw(halted deferred)) {
+        is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
+               disposition_file(), kind => $kind, window => $WWIN,
+               ($kind eq 'deferred' ? (reason => 'split') : ())) }),
+           'usage', "a $kind window carrying an end is refused");
+    }
+    for my $bad ("$WIN end " . ('e' x 39) . ' kind waived', "$WIN end " . ('e' x 40) . ' kind reviewed',
+                 "$WIN end " . ('e' x 40), "$WWIN reason x", $WWIN =~ s/phase f/phase a/r) {
+        is(refusal_kind(sub { CWF::TaskState::code_review_disposition_set(
+               disposition_file(), kind => 'waived', window => $bad, reason => 'accepted') }),
+           'usage', "refused: $bad");
+    }
+
+    # TC-2.10: a waiver sealed before the suffix existed still reads.
+    my $old = reseal(disposition_file(
+        "\n## Changeset Review — Code (Waived)\n\n**State**: waived\n\n"
+      . "accepted\n\n```text\n$WIN\ndigest 000000000000\n```\n"));
+    my $o = CWF::TaskState::code_review_disposition_get($old);
+    ok($o->{verified} && $o->{kind} eq 'waived' && $o->{window} eq $WIN,
+       'a pre-302.2 waiver parses and verifies');
+    is($o->{end}, undef, '...with no end');
+    is($o->{why}, '<no end>', '...marked, so an undef end is never read as any end');
+    is(CWF::TaskState::code_review_disposition_get(sealed_disposition(disposition_file(), 'halted'))->{why},
+       undef, 'a halt is not marked: only a waiver records an end');
+    is(state_of(sealed_disposition(disposition_file(), 'halted'))->{end}, undef,
+       'a halt never carries one');
+
+    # The reader matches the writer: a halt or deferral hand-typed with the
+    # waiver suffix and resealed is malformed, and never yields an end.
+    for my $kind (qw(Halted Deferred)) {
+        my $forged = reseal(disposition_file(
+            "\n## Changeset Review — Code ($kind)\n\n**State**: " . lc($kind) . "\n\n"
+          . "x\n\n```text\n$WWIN\ndigest 000000000000\n```\n"));
+        my $d = CWF::TaskState::code_review_disposition_get($forged);
+        ok(!$d->{verified} && $d->{why} eq '<malformed>', "a $kind record with an end is malformed")
+            or diag(explain($d));
+        ok(!defined $d->{end} && !defined $d->{end_kind}, '...and carries no end');
+    }
+    done_testing;
+};
+
+subtest 'TC-2.7 (302.2): a breached round with no lens evidence reads as waived' => sub {
+    my $dir = tempdir(CLEANUP => 1) . '/1-bugfix-fixture';
+    make_path($dir);
+    my $f = spew_utf8("$dir/f-implementation-exec.md",
+        "# Exec\n\n## Task Reference\n- **Task ID**: internal-1\n"
+      . "- **Reviewers launched**: security,best-practice\n\n## Status\n**Status**: In Progress\n");
+    sealed_disposition($f, 'waived');
+    my ($round, undef, undef, $d) = CWF::TaskState::_judge_round($f, undef, 'f');
+    is($round, CWF::TaskState::ROUND_COMPLETE(), '$members == 0 with a waiver: complete');
+    is($d->{kind}, 'waived', 'the disposition is the waiver');
+    is($d->{end_kind}, 'waived', 'and the record itself says waived, never reviewed');
+    done_testing;
+};
+
+# --- The review-record mask (Task 302.2, amended c- D-E) --------------------
+my $EXEC_BASE = "# Exec\n\n## Task Reference\n- **Task ID**: internal-1\n\n## Goal\nx\n\n"
+              . "## Actual Results\nprose\n\n## Status\n**Status**: In Progress\n"
+              . "**Next Action**: /cwf-testing-exec\n";
+my $EXEC_RECORD = "Run key: `abcdef012345-1791600000`\n\n"
+                . "## Security Review\n\n**State**: findings\n\nSummary: one finding\n\n"
+                . "Report: `x/changeset-reviews/implementation-exec/abcdef012345-1791600000/security.md`\n\n"
+                . "## Best-Practice Review\n\n**State**: no findings\n\n"
+                . "no findings: no applicable best practices\n\n";
+sub exec_recorded {
+    my ($record, %o) = @_;
+    my $t = $EXEC_BASE;
+    $t =~ s/(- \*\*Task ID\*\*: internal-1\n)/$1- **Reviewers launched**: security,best-practice\n- **Review Anchor**: @{['a' x 40]}\n/;
+    $t =~ s/(prose\n\n)/$1$record/;
+    $t =~ s/In Progress/$o{status} \/\/ 'Finished'/e;
+    return $t;
+}
+my $PLAN_BASE = "# Impl\n\n## Task Reference\n- **Task ID**: internal-1\n\n## Goal\nx\n\n"
+              . "## Status\n**Status**: In Progress\n**Next Action**: /cwf-testing-plan\n";
+sub plan_block {
+    my ($key, %o) = @_;
+    return "## Plan Review — implementation\n\nPlan revision reviewed: `" . ('a' x 40) . "`\n"
+         . "Run key: `$key`\n\n### Security Review\n\n**State**: " . ($o{state} // 'findings') . "\n\n"
+         . "Summary: s\n\nReport: `p/plan-reviews/implementation/$key/security.md`\n\n"
+         . ($o{extra} // '')
+         . "### Best-Practice Review\n\n**State**: no findings\n\n"
+         . "no findings: no applicable best practices\n\n";
+}
+sub plan_recorded {
+    my (@blocks) = @_;
+    (my $t = $PLAN_BASE) =~ s/(## Status\n)/join('', @blocks) . $1/e;
+    $t =~ s/(- \*\*Task ID\*\*: internal-1\n)/$1- **Reviewers launched**: security,best-practice\n/;
+    $t =~ s/In Progress/Finished/;
+    return $t;
+}
+sub mhash { CWF::TaskState::review_record_masked_hash(@_) }
+
+subtest 'TC-2.12 (302.2): a file and the same file with its record hash equal' => sub {
+    is(mhash(exec_recorded($EXEC_RECORD), 'f'), mhash($EXEC_BASE, 'f'),
+       'exec lens sections, their Run key line, roster, anchor and Status');
+    # Sealed for task 1 phase f, as the writer seals it.
+    my $halt = record_text(sealed_disposition(disposition_file(), 'halted')) . "\n";
+    is(mhash(exec_recorded($EXEC_RECORD . $halt), 'f', '1'), mhash($EXEC_BASE, 'f', '1'),
+       'a verified disposition record is masked with them');
+    is(mhash(exec_recorded($EXEC_RECORD), 'g'), mhash($EXEC_BASE, 'g'),
+       'g: its two-lens set, a degraded lens\'s qualifier line included');
+
+    my $one = plan_recorded(plan_block('abcdef012345-1'));
+    is(mhash($one, 'd'), mhash($PLAN_BASE, 'd'), 'a d- plan-review block');
+    is(mhash(plan_recorded(plan_block('fedcba543210-2', state => 'no findings')), 'd'),
+       mhash($one, 'd'), 'a re-run replacing the block');
+    (my $status = $PLAN_BASE) =~ s/In Progress/Blocked/;
+    is(mhash($status, 'd'), mhash($PLAN_BASE, 'd'), 'a **Status**:-only change');
+
+    isnt(mhash(plan_recorded(plan_block('abcdef012345-1'), plan_block('fedcba543210-2')), 'd'),
+         mhash($PLAN_BASE, 'd'), 'keeping a superseded block does NOT hash equal');
+    isnt(mhash(exec_recorded($EXEC_RECORD . "## Notes\n\nn\n\n"), 'f'), mhash($EXEC_BASE, 'f'),
+         'a non-lens heading is never masked');
+    done_testing;
+};
+
+subtest 'TC-2.13 (302.2): content under a masked heading still counts' => sub {
+    my $base = mhash($EXEC_BASE, 'f');
+    (my $prose = $EXEC_RECORD) =~ s/(Summary: one finding\n)/$1\nan added paragraph\n/;
+    isnt(mhash(exec_recorded($prose), 'f'), $base, 'new prose under a lens heading');
+    (my $sub = $EXEC_RECORD) =~ s/(Summary: one finding\n)/$1\n### Detail\n/;
+    isnt(mhash(exec_recorded($sub), 'f'), $base, 'a new ### under a lens heading');
+    isnt(mhash(plan_recorded(plan_block('abcdef012345-1', extra => "a plan prose line\n\n")), 'd'),
+         mhash($PLAN_BASE, 'd'), 'new prose under a plan-review lens heading');
+    (my $next = $EXEC_BASE) =~ s{/cwf-testing-exec}{/cwf-rollout};
+    isnt(mhash($next, 'f'), $base, 'a **Next Action**: change');
+    isnt(mhash(exec_recorded($EXEC_RECORD . "## Security Review\n\n**State**: findings\n\n"), 'f'),
+         $base, 'a duplicated lens heading is not masked');
+    isnt(mhash(exec_recorded($EXEC_RECORD . "```\n## Robustness Review\n\n**State**: findings\n```\n\n"), 'f'),
+         $base, 'a fenced lens heading with content beneath is not masked');
+    isnt(mhash(exec_recorded($EXEC_RECORD . "Run key: `abcdef012345-2`\n\n"), 'f'), $base,
+         'two exec Run key lines are not masked');
+    (my $nokey = $EXEC_RECORD) =~ s/Run key: `[^`]+`/Run key: ``/;
+    isnt(mhash(exec_recorded($nokey), 'f'), $base,
+         'an empty exec Run key, which exec_run_key_get cannot read, is not masked');
+
+    # A second record line is unread text: a reader takes only the first, so both
+    # stay and the hash differs — the duplicated-heading rule, applied to lines.
+    for my $extra ("Summary: added after the round\n", "Report: `added/after.md`\n",
+                   "**State**: no findings\n") {
+        (my $two = $EXEC_RECORD) =~ s/(Summary: one finding\n)/$1\n$extra/;
+        isnt(mhash(exec_recorded($two), 'f'), $base,
+             'a second `' . ($extra =~ s/\n\z//r) . '` line under a lens');
+    }
+    (my $status2 = exec_recorded($EXEC_RECORD)) =~ s/(\*\*Status\*\*: Finished\n)/$1**Status**: x\n/;
+    isnt(mhash($status2, 'f'), $base, 'a second **Status**: line');
+    (my $lc = exec_recorded($EXEC_RECORD))
+        =~ s/(- \*\*Review Anchor\*\*: [0-9a-f]+\n)/$1- **review anchor**: hidden text\n/;
+    isnt(mhash($lc, 'f'), $base, 'a lower-case review anchor line is no reader\'s, so it counts');
+    (my $anchor = exec_recorded($EXEC_RECORD))
+        =~ s/(- \*\*Review Anchor\*\*: [0-9a-f]+)\n/$1 text added after the round\n/ or die 'fixture';
+    isnt(mhash($anchor, 'f'), $base, 'a Review Anchor line anchor_get would reject counts');
+
+    # The plan block: its heading and revision line only in their written forms.
+    my $pbase = mhash($PLAN_BASE, 'd');
+    (my $rev = plan_block('abcdef012345-1')) =~ s/(Plan revision reviewed: `[0-9a-f]+`)/$1 text/
+        or die 'fixture';
+    isnt(mhash(plan_recorded($rev), 'd'), $pbase, 'text after the revision id counts');
+    (my $missing = plan_block('abcdef012345-1')) =~ s/`[0-9a-f]{40}`/missing/ or die 'fixture';
+    is(mhash(plan_recorded($missing), 'd'), $pbase, 'the revision written as missing is masked');
+    (my $head = plan_block('abcdef012345-1')) =~ s/— implementation/— implementation (hidden)/
+        or die 'fixture';
+    isnt(mhash(plan_recorded($head), 'd'), $pbase, 'a suffixed Plan Review heading counts');
+    isnt(mhash(plan_recorded(plan_block('abcdef012345-1')), 'c'), mhash($PLAN_BASE, 'c'),
+         'a block headed for another plan type counts');
+    (my $loose = $EXEC_RECORD) =~ s/(Summary: one finding\n)/$1\nReport: an unbackticked line\n/;
+    isnt(mhash(exec_recorded($loose), 'f'), $base,
+         'a Report: line the reader would not parse counts');
+    (my $qual = $EXEC_RECORD) =~ s/(\*\*State\*\*: findings\n)/$1\nfindings: added after the round\n/;
+    isnt(mhash(exec_recorded($qual), 'f'), $base,
+         'a qualifier-shaped line under a findings lens counts: findings is never qualified');
+    # capture-absent is: the exec skills and plan-review.md invite its reason line.
+    (my $absent = $EXEC_RECORD) =~ s/\*\*State\*\*: findings\n\nSummary: one finding\n\nReport: `[^`]+`\n/**State**: capture-absent\n\ncapture-absent: the hook wrote no report\n/
+        or die 'fixture';
+    is(mhash(exec_recorded($absent), 'f'), $base, 'a capture-absent qualifier line is masked');
+
+    # A lens section the roster never launched is checked by no reader, so it counts.
+    my $unlaunched = "## Robustness Review\n\n**State**: no findings\n\n";
+    isnt(mhash(exec_recorded($EXEC_RECORD . $unlaunched), 'f'), $base,
+         'a section for a lens not in the roster');
+    (my $noroster = exec_recorded($EXEC_RECORD)) =~ s/- \*\*Reviewers launched\*\*: [^\n]*\n//;
+    isnt(mhash($noroster, 'f'), $base, 'with no roster, no lens section is masked');
+    (my $empty = $EXEC_RECORD) =~ s/Summary: one finding\n/Summary:\n/;
+    isnt(mhash(exec_recorded($empty), 'f'), $base,
+         'an empty Summary: line no reader takes counts');
+
+    # A disposition record is masked only within its digest's scope, and only
+    # while that digest verifies.
+    my $halt = record_text(sealed_disposition(disposition_file(), 'halted')) . "\n";
+    my $base1 = mhash($EXEC_BASE, 'f', '1');
+    isnt(mhash(exec_recorded($EXEC_RECORD . $halt . "added after the fence\n\n"), 'f', '1'),
+         $base1, 'prose after the closing fence counts');
+    (my $edited = $halt) =~ s/(\*\*State\*\*: halted\n)/$1\nan added line\n/ or die 'fixture';
+    isnt(mhash(exec_recorded($EXEC_RECORD . $edited), 'f', '1'), $base1,
+         'an edited, unverified record is not masked');
+    isnt(mhash(exec_recorded($EXEC_RECORD . $halt), 'f', '2'), mhash($EXEC_BASE, 'f', '2'),
+         'a record sealed for another task is not masked');
+    isnt(mhash(exec_recorded($EXEC_RECORD . $halt), 'f'), mhash($EXEC_BASE, 'f'),
+         'without a task nothing verifies, so nothing is masked');
+    done_testing;
+};
+
+subtest 'TC-L2 (302.4): masked free text has a strict shape, or it counts' => sub {
+    my $base = mhash($EXEC_BASE, 'f');
+    my $with = sub {
+        my ($from, $to) = @_;
+        (my $r = $EXEC_RECORD) =~ s/\Q$from\E/$to/ or die "fixture: $from";
+        return mhash(exec_recorded($r), 'f');
+    };
+    is($with->('Summary: one finding', 'Summary: ' . ('x' x 500)), $base,
+       'a 500-octet Summary is masked');
+    isnt($with->('Summary: one finding', 'Summary: ' . ('x' x 501)), $base,
+         'a 501-octet Summary counts');
+    # 250 two-octet characters is 500 octets; one more is over, though only 251 characters.
+    is($with->('Summary: one finding', "Summary: " . ("\xC3\xA9" x 250)), $base,
+       'multi-byte text at 500 octets is masked');
+    isnt($with->('Summary: one finding', "Summary: " . ("\xC3\xA9" x 250) . 'x'), $base,
+         'and one octet more counts: the cap is in octets');
+    isnt($with->('Summary: one finding', 'Summary: a ``` fence'), $base, 'a fence in a Summary counts');
+    isnt($with->('Summary: one finding', 'Summary: a <!-- comment'), $base,
+         'a comment opener in a Summary counts');
+    isnt($with->('no findings: no applicable best practices', 'no findings: ' . ('y' x 501)), $base,
+         'an over-cap qualifier counts');
+    isnt($with->('no findings: no applicable best practices', 'no findings: <!-- hidden'), $base,
+         'a qualifier with a comment opener counts');
+    my $rep = 'x/changeset-reviews/implementation-exec/abcdef012345-1791600000/security.md';
+    isnt($with->("Report: `$rep`", 'Report: `free text here`'), $base, 'a free-text Report: counts');
+    isnt($with->("Report: `$rep`", "Report: `../$rep`"), $base, 'a Report: with a .. segment counts');
+    isnt($with->("Report: `$rep`", "Report: `/$rep`"), $base, 'an absolute Report: path counts');
+    isnt($with->("Report: `$rep`", 'Report: `' . ('a/' x 140) . $rep . '`'), $base,
+         'a Report: path over 300 octets counts');
+
+    (my $bad = exec_recorded($EXEC_RECORD)) =~ s/\*\*Status\*\*: Finished/**Status**: Done, and some text/
+        or die 'fixture';
+    isnt(mhash($bad, 'f'), $base, 'an invalid status counts');
+    (my $ok = exec_recorded($EXEC_RECORD)) =~ s/\*\*Status\*\*: Finished/**Status**: Blocked/;
+    is(mhash($ok, 'f'), $base, 'a valid status is masked');
+    done_testing;
+};
+
+subtest 'TC-2.13 (302.2): a plan block cut short by a level-1 heading is not masked' => sub {
+    my $cut = sub {
+        plan_recorded(plan_block($_[0], extra => "# Interlude\n\n"));
+    };
+    isnt(mhash($cut->('abcdef012345-1'), 'd'), mhash($cut->('fedcba543210-2'), 'd'),
+         'a different Run key in a cut-short block changes the hash');
+    my $get = sub { [CWF::TaskState::exec_run_key_get([split /^/, $_[0]])] };
+    is_deeply($get->("## Plan Review — implementation\n\nx\n\n# Cut\n\nRun key: `abcdef012345-1`\n"),
+              [1, undef], 'exec_run_key_get: a key beside a cut-short block is unreadable');
+    done_testing;
+};
+
+subtest 'TC-2.13 (302.2): the mask is the same for bytes and characters' => sub {
+    # A line of one no-break space: `\s` matches it in a character string only.
+    my $chars = exec_recorded("$EXEC_RECORD\x{A0}\n\n");
+    (my $octets = $chars) =~ s/\x{A0}/\xC2\xA0/;
+    utf8::upgrade($chars);
+    utf8::downgrade($octets);
+    is(mhash($chars, 'f'), mhash($octets, 'f'), 'one hash for both representations');
+
+    # U+017F (long s) case-folds onto `s` under a character-semantics `/i`.
+    my $long = exec_recorded($EXEC_RECORD) . "\n## Statu\x{17F}\n**Status**: Blocked\n";
+    $long =~ s/(- \*\*Task ID\*\*: internal-1\n)/$1- **Reviewer\x{17F} launched**: security\n/;
+    is(mhash($long, 'f'), mhash(Encode::encode('UTF-8', $long), 'f'),
+       'a long s in a roster or Status heading masks alike as bytes and characters');
+    is(CWF::TaskState::review_record_masked($long, 'f'),
+       CWF::TaskState::review_record_masked(Encode::encode('UTF-8', $long), 'f'),
+       'the mask returns the same octets either way');
+    done_testing;
+};
+
+subtest 'TC-2.12 (302.2): the masked hash is pinned by a test vector' => sub {
+    is(CWF::TaskState::review_record_masked(plan_recorded(plan_block('abcdef012345-1')), 'd'),
+       "# Impl\n\n## Task Reference\n- **Task ID**: internal-1\n\n## Goal\nx\n\n"
+     . "## Status\n**Next Action**: /cwf-testing-plan\n",
+       'the masked text');
+    is(mhash($PLAN_BASE, 'd'), Digest::SHA::sha256_hex(
+           "# Impl\n\n## Task Reference\n- **Task ID**: internal-1\n\n## Goal\nx\n\n"
+         . "## Status\n**Next Action**: /cwf-testing-plan\n"),
+       'sha256 of the masked octets');
+    # Computed with sha256sum over the masked text, not by this module.
+    is(mhash($PLAN_BASE, 'd'),
+       '61e2dfd46ba8b00312875ed4e83e2c588529f8a638a73fa268711a2319bebd53', 'the vector');
+    ok(!eval { CWF::TaskState::review_record_masked('x', 'k'); 1 }, 'a bad letter croaks');
+    done_testing;
+};
+
+# --- The round record reader (Task 302.2) -----------------------------------
+my $RKEY = 'abcdef012345-1791600000';
+
+# A round file's octets. %o: task, letter, family, lenses ([name, state]...),
+# identity (what the digest is sealed with; default the record's own line).
+sub round_octets {
+    my (%o) = @_;
+    my ($task, $letter) = ($o{task} // '1', $o{letter} // 'f');
+    my @l = ("task $task phase $letter");
+    push @l, ($o{family} // 'changeset') eq 'plan'
+        ? ('masked ' . ('c' x 64)) : ('start ' . ('a' x 40), 'end ' . ('b' x 40));
+    push @l, map { "lens $_->[0] $_->[1]" }
+             @{ $o{lenses} // [['security', 'findings'], ['best-practice', 'no findings']] };
+    push @l, map { "lens $_->[0] skipped $_->[1]" } @{ $o{skipped} // [] };
+    my $d = CWF::ArtefactHelpers::record_digest($o{identity} // $l[0], [@l]);
+    return join '', map { "$_\n" } @l, "digest $d";
+}
+
+# A task directory holding an f- wf file and, per %o{runs}, run directories.
+sub round_task {
+    my (%o) = @_;
+    my $dir = tempdir(CLEANUP => 1) . '/' . ($o{dirname} // '1-bugfix-fixture');
+    my $family = $o{family} // 'changeset';
+    my $phase  = $o{phase}  // 'implementation-exec';
+    for my $key (keys %{ $o{runs} || {} }) {
+        my $run = "$dir/$family-reviews/$phase/$key";
+        make_path($run);
+        CWFTest::Fixtures::write_file("$run/round", $o{runs}{$key}) if defined $o{runs}{$key};
+    }
+    make_path($dir);
+    # A task directory names its format version (Task 302.6): the round readers
+    # read it, and a directory with no phase file is refused as unknown.
+    CWFTest::Fixtures::write_file("$dir/a-task-plan.md",
+        "# T\n\n## Task Reference\n- **Template Version**: " . ($o{version} // '2.1') . "\n")
+        unless -e "$dir/a-task-plan.md";
+    return $dir;
+}
+
+sub exec_wf {
+    my ($dir, %o) = @_;
+    my $key = $o{key} // $RKEY;
+    my $states = $o{states} // {Security => 'findings', 'Best-Practice' => 'no findings'};
+    my $body = "# Exec\n\n## Task Reference\n- **Task ID**: internal-1\n"
+             . '- **Reviewers launched**: ' . ($o{roster} // 'security,best-practice') . "\n"
+             . (defined $o{skipped} ? "- **Reviewers skipped**: $o{skipped}\n" : '') . "\n"
+             . ($o{runkey} // "Run key: `$key`\n\n");
+    for my $lens (sort keys %$states) {
+        $body .= "## $lens Review\n\n**State**: $states->{$lens}\n\n";
+        $body .= "Report: `$dir/changeset-reviews/implementation-exec/"
+               . ($o{report_key} // $key) . '/' . lc($lens) . ".md`\n\n"
+            if $states->{$lens} eq 'findings';
+    }
+    return spew_utf8("$dir/f-implementation-exec.md", "$body## Status\n**Status**: In Progress\n");
+}
+
+# A task directory whose phase files carry $version (undef: no header) under the
+# file names $names (default: the v2.1 a- and f- files).
+sub versioned_task {
+    my ($version, @names) = @_;
+    @names = qw(a-task-plan.md f-implementation-exec.md) unless @names;
+    my $dir = tempdir(CLEANUP => 1) . '/1-feature-ver';
+    make_path($dir);
+    spew_utf8("$dir/$_", "# T\n\n## Task Reference\n"
+              . (defined $version ? "- **Template Version**: $version\n" : '') . "\n")
+        for @names;
+    return $dir;
+}
+
+subtest 'TC-2.22 (302.2, 302.6): the step-letter table agrees with the wf file names' => sub {
+    require CWF::WorkflowFiles::V21;
+    my $v21 = versioned_task('2.1');
+    my @wf = @{ CWF::WorkflowFiles::V21::get_workflow_files('feature') };
+    for my $step (qw(implementation-exec testing-exec)) {
+        my ($file) = grep { (CWF::WorkflowFiles::phase_stem_of($_) // '') eq $step } @wf;
+        ok(defined $file, "a $step wf file exists");
+        is(CWF::TaskState::round_letter('changeset', $step, $v21),
+           CWF::WorkflowFiles::phase_letter_of($file), "changeset $step is ${file}'s letter");
+    }
+    for my $type (qw(requirements design implementation)) {
+        my ($file) = grep { (CWF::WorkflowFiles::phase_stem_of($_) // '') eq "$type-plan" } @wf;
+        is(CWF::TaskState::round_phase('plan', CWF::WorkflowFiles::phase_letter_of($file)), $type,
+           "plan $type is ${file}'s letter");
+    }
+    is(CWF::TaskState::round_letter('plan', 'implementation', $v21), 'd', 'plan implementation is d');
+    is(CWF::TaskState::round_phase('changeset', 'g'), 'testing-exec', 'and back');
+    is(CWF::TaskState::round_phase('plan', 'c'), 'design', 'the table holds every plan phase');
+    done_testing;
+};
+
+subtest 'TC-2.22a (302.6): which letters keep rounds, by format version' => sub {
+    my %want = ('1.0' => '', '2.0' => '', '2.1' => 'dfg', '2.2' => 'bcdfg');
+    my %dir = ('2.1' => versioned_task('2.1'), '2.2' => versioned_task('2.2'),
+               '2.0' => versioned_task('2.0', qw(a-plan.md d-implementation.md)),
+               '1.0' => versioned_task(undef, 'plan.md'));
+    for my $v (sort keys %want) {
+        my $got = join '', grep { defined CWF::TaskState::round_family($_, $dir{$v}) } qw(a b c d e f g h i j);
+        is($got, $want{$v}, "v$v keeps rounds for: " . ($want{$v} || 'none'));
+    }
+    is(CWF::TaskState::round_letter('plan', 'requirements', $dir{'2.1'}), undef, 'v2.1 requirements: no round');
+    is(CWF::TaskState::round_letter('plan', 'requirements', $dir{'2.2'}), 'b', 'v2.2 requirements: b');
+    is(CWF::TaskState::round_family('c', "$dir{'2.2'}/c-design-plan.md"), 'plan',
+       'a wf file path is read from its directory');
+
+    my $class_of = sub {
+        my ($path) = @_;
+        my $ok = eval { CWF::TaskState::round_family('d', $path); 1 };
+        return $ok ? 'no throw' : CWF::TaskPath::is_format_version_refusal($@) ? $@->class : "other: $@";
+    };
+    is($class_of->(versioned_task('2.3')), 'format-version-unknown', 'a 2.3 header throws unknown');
+    my $mixed = versioned_task('2.1');
+    spew_utf8("$mixed/g-testing-exec.md", "# T\n\n## Task Reference\n- **Template Version**: 2.2\n");
+    is($class_of->($mixed), 'format-version-mixed', 'a mixed task throws mixed');
+    is($class_of->(undef), 'format-version-unknown', 'a missing path throws unknown');
+    is($class_of->(tempdir(CLEANUP => 1) . '/absent'), 'format-version-unknown',
+       'an absent directory throws unknown');
+    done_testing;
+};
+
+subtest 'TC-2.6 (302.2): the exec Run key accessor' => sub {
+    my $get = sub { [CWF::TaskState::exec_run_key_get([split /^/, $_[0]])] };
+    is_deeply($get->("x\nRun key: `$RKEY`\n"), [1, $RKEY], 'backticked');
+    is_deeply($get->("x\nRun key: $RKEY\n"), [1, $RKEY], 'bare');
+    is_deeply($get->("x\n```\nRun key: `$RKEY`\n```\n"), [0, undef], 'a fenced one is ignored');
+    is_deeply($get->("x\n"), [0, undef], 'none: (0, undef)');
+    is_deeply($get->("Run key: `$RKEY`\nRun key: `$RKEY`\n"), [1, undef], 'two: (1, undef)');
+    is_deeply($get->("Run key: ``\n"), [1, undef], 'empty: (1, undef)');
+    is_deeply($get->("## Plan Review — implementation\n\nRun key: `$RKEY`\n\n## Status\n"),
+              [0, undef], 'a Run key inside a ## Plan Review block is not the exec key');
+    done_testing;
+};
+
+subtest 'TC-2.4/2.20/2.21 (302.2): round_record_read binds to where it is' => sub {
+    my $read = sub { [CWF::TaskState::round_record_read($_[0], family => 'changeset',
+                                                        letter => $_[1] // 'f', key => $_[2] // $RKEY)] };
+    my $dir = round_task(runs => {$RKEY => round_octets()});
+    my ($rec, $why) = @{ $read->($dir) };
+    ok($rec, 'a sealed record verifies') or diag($why);
+    is_deeply($rec->{lenses}, {security => 'findings', 'best-practice' => 'no findings'}, 'its lenses');
+    is($rec->{end}, 'b' x 40, 'its end');
+
+    my $other_task = round_task(dirname => '2-bugfix-fixture', runs => {$RKEY => round_octets()});
+    is($read->($other_task)->[1], 'digest-unverified', 'copied to another task: unverified');
+    my $g = round_task(phase => 'testing-exec', runs => {$RKEY => round_octets()});
+    is($read->($g, 'g')->[1], 'digest-unverified', 'copied to another phase: unverified');
+    (my $edited = round_octets()) =~ s/end b/end c/;
+    is($read->(round_task(runs => {$RKEY => $edited}))->[1], 'digest-unverified', 'an edited end');
+    is($read->(round_task(runs => {$RKEY => round_octets(letter => 'g', identity => 'task 1 phase f')}))->[1],
+       'phase-mismatch', 'its own line naming another phase');
+
+    is($read->($dir, 'f', '../x')->[1], 'run-key-unreadable', 'a bad key, before any path');
+    ok(!eval { CWF::TaskState::round_record_read($dir, family => 'other', letter => 'f', key => $RKEY); 1 },
+       'TC-2.21: an unknown family croaks');
+    ok(!eval { CWF::TaskState::round_record_read($dir, family => 'plan', letter => 'f', key => $RKEY); 1 },
+       'TC-2.21: an unknown letter croaks');
+
+    is($read->(round_task(dirname => 'no-number', runs => {$RKEY => round_octets()}))->[1],
+       'identity-unavailable', 'a directory naming no task has no identity to verify against');
+    my $skip = round_octets(lenses => [['security', 'findings']],
+                            skipped => [['best-practice', 'no-applicable']]);
+    is_deeply($read->(round_task(runs => {$RKEY => $skip}))->[0]{skipped},
+              {'best-practice' => 'no-applicable'}, 'a skipped lens reads back');
+    my $reseal = sub {
+        my @l = split /\n/, $_[0];
+        pop @l;
+        return join '', map { "$_\n" } @l, 'digest ' . CWF::ArtefactHelpers::record_digest($l[0], [@l]);
+    };
+    for my $bad ([q(skipped before launched),
+                  "lens best-practice skipped no-applicable\nlens security findings"],
+                 [q(a lens both launched and skipped),
+                  "lens security findings\nlens security skipped no-applicable"],
+                 [q(a reason outside the set), "lens security findings\nlens robustness skipped bored"]) {
+        my $o = round_octets(lenses => []) =~ s/(end b+\n)/$1$bad->[1]\n/r;
+        is($read->(round_task(runs => {$RKEY => $reseal->($o)}))->[1], 'record-field-invalid', $bad->[0]);
+    }
+    is($read->(round_task(runs => {$RKEY => undef}))->[1], 'record-absent', 'no round file');
+    is($read->(round_task(runs => {$RKEY => round_octets() . ('x' x 4096)}))->[1],
+       'record-unreadable', 'TC-2.20: over 4096 octets');
+    for my $bad ("lens security findings\n", round_octets() =~ s/lens security findings/lens security approved/r,
+                 round_octets() =~ s/(lens best-practice no findings\n)/$1$1/r,
+                 round_octets() =~ s/\n\z//r) {
+        is($read->(round_task(runs => {$RKEY => $bad}))->[1], 'record-field-invalid',
+           'grammar refused');
+    }
+    my $lnk = round_task(runs => {$RKEY => undef});
+    my $run = "$lnk/changeset-reviews/implementation-exec/$RKEY";
+    CWFTest::Fixtures::write_file("$lnk/elsewhere", round_octets());
+    symlink("$lnk/elsewhere", "$run/round") or die $!;
+    is($read->($lnk)->[1], 'record-unreadable', 'a symlinked round file');
+    my $ldir = round_task();
+    make_path("$ldir/changeset-reviews/implementation-exec");
+    symlink($run, "$ldir/changeset-reviews/implementation-exec/$RKEY") or die $!;
+    is($read->($ldir)->[1], 'record-unreadable', 'a symlinked run directory');
+    done_testing;
+};
+
+subtest 'TC-2.15/2.19 (302.2): phase_round_records lists every run, fail-closed' => sub {
+    my $list = sub { [CWF::TaskState::phase_round_records($_[0], family => 'changeset', letter => 'f')] };
+    my $k1 = 'abcdef012345-1791600001';
+    my $k2 = 'abcdef012345-1791600002';
+    my $k3 = 'abcdef012345-1791600003';
+    my $dir = round_task(runs => {$k3 => round_octets(), $k1 => round_octets(),
+                                  $k2 => undef, 'not-a-key' => round_octets()});
+    my ($runs, $why) = @{ $list->($dir) };
+    is_deeply([map { $_->{key} } @$runs], [$k1, $k2, $k3], 'epoch order, non-keys skipped');
+    ok($runs->[0]{record} && !$runs->[0]{why}, 'a verifying run carries its record');
+    is($runs->[1]{why}, 'record-absent', 'a missing round is returned with its reason, not dropped');
+
+    is_deeply($list->(round_task()), [[], undef], 'TC-2.19: an absent phase directory is empty');
+    my $sym = round_task();
+    make_path("$sym/changeset-reviews");
+    symlink($dir . '/changeset-reviews/implementation-exec',
+            "$sym/changeset-reviews/implementation-exec") or die $!;
+    is_deeply($list->($sym), [undef, 'enumeration-failed'], 'TC-2.19: a symlinked phase directory');
+    my $closed = round_task(runs => {$k1 => round_octets()});
+    my $pd = "$closed/changeset-reviews/implementation-exec";
+    chmod 0000, $pd or die $!;
+  SKIP: {
+        skip 'running as root: mode 0000 does not refuse', 1 if opendir(my $probe, $pd);
+        is_deeply($list->($closed), [undef, 'enumeration-failed'], 'TC-2.19: an unreadable one');
+    }
+    chmod 0700, $pd;
+    done_testing;
+};
+
+subtest 'TC-2.5 (302.2): round_record_of_wf compares the record with the file' => sub {
+    my $of = sub { [CWF::TaskState::round_record_of_wf($_[0])] };
+    my $dir = round_task(runs => {$RKEY => round_octets()});
+    my ($rec, $why) = @{ $of->(exec_wf($dir)) };
+    ok($rec, 'a file whose roster, states and pointers agree') or diag($why);
+
+    is($of->(exec_wf($dir, states => {Security => 'findings', 'Best-Practice' => 'no findings',
+                                      Robustness => 'no findings'}))->[1],
+       'lens-mismatch', 'a section for a lens the round never launched');
+    is($of->(exec_wf($dir, states => {Security => 'no findings', 'Best-Practice' => 'no findings'}))->[1],
+       'lens-mismatch', 'a record state that is not the file\'s');
+    is($of->(exec_wf($dir, roster => 'security,robustness'))->[1], 'lens-mismatch',
+       'a roster that is not the record\'s lens set');
+
+    # A lens recorded without an agent: in the record and the skipped line alike.
+    my $sk = round_task(runs => {$RKEY => round_octets(lenses => [['security', 'findings']],
+                                                       skipped => [['best-practice', 'no-applicable']])});
+    my %skip = (roster => 'security', skipped => 'best-practice:no-applicable');
+    ($rec, $why) = @{ $of->(exec_wf($sk, %skip)) };
+    ok($rec, 'a skipped lens recorded in both verifies') or diag($why);
+    is_deeply($rec && $rec->{skipped}, {'best-practice' => 'no-applicable'}, '...carrying its reason');
+    is($of->(exec_wf($sk, roster => 'security'))->[1], 'lens-mismatch',
+       'a skipped section with no skipped line (unlaunched and unskipped)');
+    is($of->(exec_wf($sk, %skip, skipped => 'best-practice:resolve-failed'))->[1], 'lens-mismatch',
+       'a skipped line whose reason is not the round\'s');
+    is($of->(exec_wf($dir, skipped => 'misalignment:resolve-failed'))->[1], 'lens-mismatch',
+       'a skipped line naming a lens the round did not skip');
+    is($of->(exec_wf($sk, %skip, states => {Security => 'findings', 'Best-Practice' => 'error'}))->[1],
+       'lens-mismatch', 'a skipped lens whose state contradicts its reason');
+    my $rep = exec_wf($sk, %skip);
+    edit_file($rep, "**State**: no findings\n\n",
+              "**State**: no findings\n\nReport: `$sk/changeset-reviews/implementation-exec/$RKEY/best-practice.md`\n\n");
+    is($of->($rep)->[1], 'lens-mismatch', 'a skipped lens with a Report: line');
+    is($of->(exec_wf($sk, %skip, skipped => 'best-practice:nonsense'))->[1], 'lens-mismatch',
+       'an unreadable skipped line');
+
+    is($of->(exec_wf($dir, report_key => 'abcdef012345-1'))->[1], 'report-key-mismatch',
+       'a Report: pointer at another run key');
+    is($of->(exec_wf($dir, runkey => "Run key: `../x`\n\n"))->[1], 'run-key-unreadable',
+       'a key failing the recogniser');
+    is($of->(exec_wf($dir, runkey => ''))->[1], 'run-key-absent', 'no Run key at all');
+    my $wrong = round_task(runs => {$RKEY => round_octets(letter => 'g', identity => 'task 1 phase f')});
+    is($of->(exec_wf($wrong))->[1], 'phase-mismatch', 'a record naming another phase');
+
+    my $gone = round_task(runs => {$RKEY => round_octets()});
+    is($of->("$gone/f-implementation-exec.md")->[1], 'wf-unreadable',
+       'a wf file that cannot be read is not one naming no round');
+    my $lnk = round_task(runs => {$RKEY => round_octets()});
+    symlink(exec_wf($dir), "$lnk/f-implementation-exec.md") or die $!;
+    is($of->("$lnk/f-implementation-exec.md")->[1], 'wf-unreadable', 'nor is a symlinked one');
+    my $orphan = exec_wf(round_task(runs => {$RKEY => round_octets()}));
+    edit_file($orphan, "## Status\n", "## Notes\n\n**State**: findings\n\n## Status\n");
+    is($of->($orphan)->[1], 'state-undecidable', 'an orphaned State is not a verified record');
+    done_testing;
+};
+
+subtest 'TC-2.5/2.12 (302.2): a skipped lens is masked, and only the round vouches for it' => sub {
+    my $of  = sub { [CWF::TaskState::round_record_of_wf($_[0])] };
+    my $sec = round_task(runs => {$RKEY => round_octets(lenses => [['security', 'findings']])});
+    my $f   = exec_wf($sec, roster => 'security', states => {Security => 'findings'});
+    ok($of->($f)->[0], 'a security-only round verifies');
+    my $before = mhash(slurp_utf8($f), 'f');
+
+    # The same file with a skipped Best-Practice section and skipped line added
+    # after the round: the mask cannot tell, the round record can.
+    exec_wf($sec, roster => 'security', skipped => 'best-practice:no-applicable');
+    is(mhash(slurp_utf8($f), 'f'), $before, 'the added section and line hash equal (masked)');
+    is($of->($f)->[1], 'lens-mismatch', 'and round_record_of_wf refuses them');
+
+    (my $sk = exec_recorded($EXEC_RECORD))
+        =~ s/(launched\*\*: )security,best-practice\n/$1security\n- **Reviewers skipped**: best-practice:no-applicable\n/
+        or die 'fixture';
+    is(mhash($sk, 'f'), mhash($EXEC_BASE, 'f'), 'exec: a skipped section and its line are masked');
+    (my $loose = $sk) =~ s/no-applicable\n/no-applicable hidden\n/ or die 'fixture';
+    isnt(mhash($loose, 'f'), mhash($EXEC_BASE, 'f'), 'a skipped line off its strict shape counts');
+
+    # The plan family: d-'s Best-Practice column skipped at step 0b.
+    (my $pd = plan_recorded(plan_block($RKEY)))
+        =~ s/(launched\*\*: )security,best-practice\n/$1security\n- **Reviewers skipped**: best-practice:no-applicable\n/
+        or die 'fixture';
+    is(mhash($pd, 'd'), mhash($PLAN_BASE, 'd'), 'd: the skipped column is masked');
+    my $plan = round_task(family => 'plan', phase => 'implementation',
+                          runs => {$RKEY => round_octets(family => 'plan', letter => 'd',
+                                                         lenses => [['security', 'findings']],
+                                                         skipped => [['best-practice', 'no-applicable']])});
+    my $d = spew_utf8("$plan/d-implementation-plan.md", $pd);
+    my ($rec, $why) = @{ $of->($d) };
+    ok($rec, 'd: a skipped column recorded in the round verifies') or diag($why);
+    done_testing;
+};
+
+subtest 'TC-2.5 (302.2): the skipped-reviewers line is written and read by one grammar' => sub {
+    my $dir = round_task();
+    my $f = exec_wf($dir);
+    my $get = sub { [CWF::TaskState::reviewers_skipped_get([split /^/, slurp_utf8($f)])] };
+    is_deeply($get->(), [[], undef], 'absent: none skipped');
+    is(CWF::TaskState::reviewers_skipped_set($f, [['best-practice', 'no-applicable']]), 1, 'written');
+    like(slurp_utf8($f), qr/^- \*\*Reviewers launched\*\*: [^\n]*\n- \*\*Reviewers skipped\*\*: best-practice:no-applicable\n/m,
+         'beside the roster');
+    is_deeply($get->(), [[['Best-Practice', 'no-applicable']], undef],
+              'read back as canonical headings, as the roster reader returns');
+    is(CWF::TaskState::reviewers_skipped_set($f, [['best-practice', 'no-applicable']]), 0, 'idempotent');
+    is(CWF::TaskState::reviewers_skipped_set($f, []), 1, 'an empty list removes it');
+    unlike(slurp_utf8($f), qr/Reviewers skipped/, '...gone');
+    for my $bad ([['best-practice', 'bored']], [['nobody', 'no-applicable']],
+                 [['security', 'no-applicable'], ['security', 'resolve-failed']]) {
+        ok(!eval { CWF::TaskState::reviewers_skipped_set($f, $bad); 1 }, 'an invalid pair croaks');
+    }
+    edit_file($f, "\n## Status", "\n## Notes\n- **Reviewers skipped**: best-practice:no-applicable\n\n## Status");
+    is($get->()->[1], '<outside Task Reference>', 'a line outside the section is not absent');
+
+    # One overlap check for every writer of the two sets, case-blind.
+    is(CWF::TaskState::reviewers_overlap([' Best-Practice', 'security'],
+                                         [['best-practice', 'no-applicable']]),
+       'best-practice', 'reviewers_overlap: names the lens in both, canonical');
+    is(CWF::TaskState::reviewers_overlap(['security'], [['Misalignment', 'resolve-failed']]),
+       undef, 'reviewers_overlap: undef when disjoint');
+    my ($octets, $cwhy) = CWF::TaskState::compose_round(
+        family => 'changeset', task => '274', letter => 'f', start => 'a' x 40, end => 'b' x 40,
+        lenses => [['best-practice', 'findings']], skipped => [['best-practice', 'no-applicable']]);
+    ok(!defined $octets, 'compose_round: refuses a lens both launched and skipped');
+    is($cwhy, 'a lens both launched and skipped', '...by the shared check');
+
+    # wf_lens_set: the one sequence both readers of the lens set take.
+    my $set = sub { [CWF::TaskState::wf_lens_set([split /^/, slurp_utf8($_[0])])] };
+    my $ls = exec_wf(round_task(), roster => 'security', skipped => 'best-practice:no-applicable');
+    is_deeply($set->($ls), [['Security'], [['Best-Practice', 'no-applicable']], undef],
+              'wf_lens_set: roster and skipped set, canonical headings');
+    is_deeply($set->(exec_wf(round_task(), roster => 'security,best-practice',
+                             skipped => 'best-practice:no-applicable')),
+              [undef, undef, "'best-practice' is both launched and skipped"], 'wf_lens_set: overlap');
+    is_deeply($set->(exec_wf(round_task(), skipped => 'best-practice:bored')),
+              [undef, undef, 'the Reviewers skipped line is <unknown-reason>'],
+              'wf_lens_set: an unusable skipped line, by class');
+
+    # The CLI: both lines from one call, refusing overlap before writing anything.
+    my $cli = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-record-reviewers";
+    my $g = exec_wf(round_task());
+    my $run = sub { scalar CWF::Common::run_quiet($cli, "--file=$g", @_) };
+    is($run->('--reviewers=security', '--skipped=best-practice:resolve-failed'), 0, 'CLI: exit 0');
+    is($run->('--reviewers=security,best-practice', '--skipped=best-practice:no-applicable'), 1,
+       'CLI: a lens both launched and skipped is refused');
+    is($run->('--reviewers=security', '--skipped=best-practice'), 1, 'CLI: a malformed value');
+    like(slurp_utf8($g), qr/^- \*\*Reviewers launched\*\*: security\n- \*\*Reviewers skipped\*\*: best-practice:resolve-failed\n/m,
+         'CLI: the refused calls wrote nothing');
+    is($run->('--reviewers=security,best-practice'), 0, 'CLI: no --skipped');
+    unlike(slurp_utf8($g), qr/Reviewers skipped/, 'CLI: a call skipping nothing removes the line');
+    is(scalar CWF::Common::run_quiet($cli, '--file', $g, '--reviewers', 'security',
+                                     '--skipped', 'best-practice:no-applicable'), 0,
+       'CLI: `--opt value` parses');
+    like(slurp_utf8($g), qr/^- \*\*Reviewers skipped\*\*: best-practice:no-applicable\n/m,
+         'CLI: and writes as `--opt=value` does');
+    is($run->('--reviewers=security', '--bogus'), 1, 'CLI: an unknown option is refused');
+    is($run->('--reviewers=security', '--skip=best-practice:resolve-failed'), 1,
+       'CLI: an abbreviation is refused');
+    is($run->('--reviewers=security', 'stray'), 1, 'CLI: a stray argument is refused');
+    done_testing;
+};
+
+subtest '302.2 security: only a resolver-decided lens may be recorded skipped' => sub {
+    # parse_skipped is the one grammar; every entry point refuses through it or
+    # through skip_admitted.
+    is_deeply([CWF::Common::parse_skipped('security:no-applicable')], [undef, 'unskippable'],
+              'parse_skipped: security is unskippable');
+    is_deeply([CWF::Common::parse_skipped('misalignment:no-applicable')], [undef, 'unskippable'],
+              'parse_skipped: misalignment only for resolve-failed');
+    is_deeply([CWF::Common::parse_skipped('robustness:resolve-failed')], [undef, 'unskippable'],
+              'parse_skipped: robustness has no resolver');
+    is_deeply([CWF::Common::parse_skipped('best-practice:no-applicable,misalignment:resolve-failed')],
+              [[['best-practice', 'no-applicable'], ['misalignment', 'resolve-failed']], undef],
+              'parse_skipped: the resolver-decided pairs pass');
+
+    my $f = exec_wf(round_task(), roster => 'robustness', states => {Robustness => 'no findings'});
+    ok(!eval { CWF::TaskState::reviewers_skipped_set($f, [['security', 'no-applicable']]); 1 },
+       'reviewers_skipped_set croaks');
+    my $cli = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-record-reviewers";
+    is(scalar CWF::Common::run_quiet($cli, "--file=$f", '--reviewers=robustness',
+                                     '--skipped=security:no-applicable'),
+       1, 'cwf-record-reviewers --skipped refuses it');
+    unlike(slurp_utf8($f), qr/Reviewers skipped/, '...writing nothing');
+
+    my $sk = round_task(runs => {$RKEY => round_octets(lenses => [['robustness', 'no findings']])});
+    my $wf = exec_wf($sk, roster => 'robustness', skipped => 'security:no-applicable',
+                     states => {Robustness => 'no findings', Security => 'no findings'});
+    is_deeply([CWF::TaskState::reviewers_skipped_get([split /^/, slurp_utf8($wf)])],
+              [[], '<unskippable>'], 'reviewers_skipped_get: a wf file carrying it is unusable');
+    is((CWF::TaskState::round_record_of_wf($wf))[1], 'lens-mismatch',
+       'round_record_of_wf: and never verifies');
+
+    my ($octets, $why) = CWF::TaskState::compose_round(
+        family => 'changeset', task => '1', letter => 'f', start => 'a' x 40, end => 'b' x 40,
+        lenses => [['robustness', 'no findings']], skipped => [['security', 'no-applicable']]);
+    ok(!defined $octets, 'compose_round refuses it') or diag $octets;
+    is($why, 'bad skip reason for security', '...as a bad skip');
+
+    my $sealed = round_octets(lenses => [['robustness', 'no findings']],
+                              skipped => [['security', 'no-applicable']]);
+    is((CWF::TaskState::round_record_read(round_task(runs => {$RKEY => $sealed}),
+                                          family => 'changeset', letter => 'f', key => $RKEY))[1],
+       'record-field-invalid', 'the round parser refuses a sealed record carrying it');
+    done_testing;
+};
+
+subtest '302.2: review_wf_file finds the step file by its letter' => sub {
+    my $dir = tempdir(CLEANUP => 1) . '/274-feature-demo';
+    make_path($dir);
+    my $find = sub { [CWF::TaskState::review_wf_file($dir, @_)] };
+    is_deeply($find->(family => 'changeset', phase => 'implementation-exec'), [undef, 'wf-absent'],
+              'absent');
+    spew_utf8("$dir/f-implementation-exec.md", $WF_HEAD);
+    spew_utf8("$dir/d-implementation-plan.md", $WF_HEAD);
+    is_deeply($find->(family => 'changeset', phase => 'implementation-exec'),
+              ["$dir/f-implementation-exec.md", undef], 'changeset: the exec file');
+    is_deeply($find->(family => 'plan', phase => 'implementation'),
+              ["$dir/d-implementation-plan.md", undef], 'plan: the plan type\'s file');
+    is_deeply($find->(family => 'plan', phase => 'nonsense'), [undef, 'no-wf-letter'],
+              'a phase with no step letter');
+    spew_utf8("$dir/f-other.md", $WF_HEAD);
+    is_deeply($find->(family => 'changeset', phase => 'implementation-exec'),
+              [undef, 'wf-ambiguous'], 'two files with one letter');
+    unlink "$dir/f-other.md", "$dir/f-implementation-exec.md";
+    symlink("$dir/d-implementation-plan.md", "$dir/f-implementation-exec.md") or die $!;
+    is_deeply($find->(family => 'changeset', phase => 'implementation-exec'),
+              [undef, 'wf-symlink'], 'a symlink is not the file, and is named as one');
+    chmod 0000, $dir or die $!;
+  SKIP: {
+        skip 'running as root: mode 0000 does not refuse', 1 if opendir(my $probe, $dir);
+        is_deeply($find->(family => 'changeset', phase => 'implementation-exec'),
+                  [undef, 'task-dir-unreadable'], 'an unreadable task directory');
+    }
+    chmod 0700, $dir;
+    done_testing;
 };
 
 subtest 'TC-29: a windowless halt names its phase' => sub {

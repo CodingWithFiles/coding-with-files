@@ -18,19 +18,35 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::TaskState qw(reviewers_launched_set);
+use CWF::Common qw(parse_skipped);
+use CWF::TaskState qw(reviewers_launched_set reviewers_skipped_set reviewers_overlap);
+use Getopt::Long ();
+use Pod::Usage qw(pod2usage);
 
 my $PROG = 'cwf-record-reviewers';
 
-my ($file, $reviewers);
-for my $arg (@ARGV) {
-    if    ($arg =~ /\A--file=(.*)\z/s)      { $file      = $1 }
-    elsif ($arg =~ /\A--reviewers=(.*)\z/s) { $reviewers = $1 }
-    else {
-        warn "$PROG: unrecognised argument: $arg\n";
-        usage();
-    }
+# Usage text is the POD's SYNOPSIS, so it has one source. -noperldoc keeps
+# Pod::Usage from spawning perldoc through a shell; :raw because Pod::Text writes
+# the `=encoding utf8` page already encoded and PERL5OPT's -CS would encode it twice.
+sub usage {
+    binmode STDERR, ':raw';
+    pod2usage(-exitval => 1, -verbose => 0, -noperldoc => 1, -output => \*STDERR);
 }
+
+# The same configuration as review-report-preserve: no abbreviation, so a
+# misspelt option is refused rather than matched to a neighbour.
+my %opt;
+my $parsed = do {
+    local $SIG{__WARN__} = sub { warn "$PROG: $_[0]" };
+    Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
+    Getopt::Long::GetOptions(\%opt, 'file=s', 'reviewers=s', 'skipped=s');
+};
+usage() unless $parsed;
+if (@ARGV) {
+    warn "$PROG: unrecognised argument: $ARGV[0]\n";
+    usage();
+}
+my ($file, $reviewers, $skipped) = @opt{qw(file reviewers skipped)};
 
 usage() unless defined $file && length $file && defined $reviewers;
 
@@ -45,30 +61,58 @@ unless (-f $file) {
 # the lens names in the tree, which is what this field exists to avoid.
 my @names = split /,/, $reviewers;
 
+# --skipped is validated in full, and against the roster, before either line is
+# written: a lens recorded as both launched and skipped has no one state.
+my $pairs = [];
+if (defined $skipped) {
+    my $why;
+    ($pairs, $why) = parse_skipped($skipped);
+    unless ($pairs) {
+        warn "$PROG: invalid --skipped value ($why)\n";
+        exit 1;
+    }
+    if (defined(my $both = reviewers_overlap(\@names, $pairs))) {
+        warn "$PROG: '$both' is in both --reviewers and --skipped\n";
+        exit 1;
+    }
+}
+
 # `eval { …; 1 } or do { … }`, not `if ($@)`: $@ can be cleared by a destructor
 # running during stack unwinding, and a false-but-true-ish error string is a
 # second way the test misses. A silent miss here exits 0 having recorded
 # nothing — removing the only widening term a phase gets.
-my $wrote;
-eval { $wrote = reviewers_launched_set($file, \@names); 1 }
-    or do {
-        my $err = $@ || 'unknown error';
-        $err =~ s/\s+\z//;
-        warn "$PROG: $err\n";
-        exit 1;
-    };
+#
+# The skipped line is written on every call, and removed when nothing is
+# skipped, so a round never inherits an earlier round's skip. Two writes, not
+# one: when the second fails the file holds the new roster beside a stale
+# skipped line, and the message says so — both setters are idempotent, so a
+# re-run repairs it.
+my ($wrote, $wrote_skip);
+my $fail = sub {
+    my ($half) = @_;
+    my $err = $@ || 'unknown error';
+    $err =~ s/\s+\z//;
+    warn "$PROG: $err\n";
+    warn "$PROG: $file is half-updated: the roster line is written, the skipped line"
+       . " is not; re-run this command to repair it\n" if $half;
+    exit 1;
+};
+eval { $wrote      = reviewers_launched_set($file, \@names); 1 } or $fail->(0);
+eval { $wrote_skip = reviewers_skipped_set($file, $pairs);   1 } or $fail->(1);
 
 # Both outcomes are reported. "Already recorded" and "nothing happened" looking
 # identical to the calling agent is the same indistinguishability that kept the
 # anchor mechanism dead for a whole task.
 print $wrote ? "$PROG: recorded reviewers in $file\n"
              : "$PROG: reviewers already recorded in $file\n";
-exit 0;
-
-sub usage {
-    warn "Usage: $PROG --file=<wf-file> --reviewers=<comma,separated>\n";
-    exit 1;
+if (@$pairs) {
+    print $wrote_skip ? "$PROG: recorded skipped reviewers in $file\n"
+                      : "$PROG: skipped reviewers already recorded in $file\n";
 }
+elsif ($wrote_skip) {
+    print "$PROG: removed an earlier round's skipped reviewers from $file\n";
+}
+exit 0;
 
 __END__
 
@@ -81,6 +125,9 @@ cwf-record-reviewers - record the reviewer roster a phase's MAP launched
 =head1 SYNOPSIS
 
     cwf-record-reviewers --file=<wf-file> --reviewers=<comma,separated>
+                         [--skipped=<lens>:<reason>[,...]]
+
+Options take C<--opt=value> or C<--opt value>.
 
 =head1 DESCRIPTION
 
@@ -108,12 +155,27 @@ C<security>, C<best-practice>, C<improvements>, C<robustness>, C<misalignment>.
 Names are validated and canonicalised before the line is formed; anything
 outside the vocabulary is refused and nothing is written.
 
+=item B<--skipped=>I<lens:reason,...>
+
+The lenses the phase records B<without> launching an agent, written as
+C<< - **Reviewers skipped**: <lens>:<reason>[,...] >> beside the roster. Reasons
+are a closed set, each implying the lens section's state: C<no-applicable>
+(C<no findings>) and C<resolve-failed> (C<error>). Only a lens a resolver
+decides may be skipped, and only for a reason its resolver gives:
+C<best-practice> (either reason) and C<misalignment> (C<resolve-failed>); any
+other, C<security> above all, is refused. A lens may not be both launched and
+skipped. Omitted, any earlier skipped line is removed.
+C<review-report-preserve> reads both lines from the file; they are the round's
+lens set.
+
 =back
 
 =head1 EXIT STATUS
 
 0 on success (whether or not the file changed), 1 on a usage error, a missing
-file, or an invalid reviewer name.
+file, an invalid reviewer name, or an invalid or overlapping C<--skipped>; or
+when a write fails, saying so when the roster line was written and the skipped
+line was not.
 
 =head1 SEE ALSO
 

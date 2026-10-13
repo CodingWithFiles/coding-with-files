@@ -27,8 +27,13 @@ our @EXPORT_OK = qw(
     compute_file_sha256
     read_file_raw
     begin_review_run
+    record_identity
+    record_digest
     claude_targets_unwritable
     claude_targets_message
+    stage
+    stage_refusal
+    one_line
 );
 
 # read_json_file($path) -> decoded JSON ref, or dies on error.
@@ -236,6 +241,48 @@ sub compute_file_sha256 {
     return sha256_hex($content);
 }
 
+# --- The record binding, in one place (Task 302.2) ---------------------------
+#
+# record_identity($num, $letter) -> "task <num> phase <letter>", or undef.
+# record_digest($identity, \@lines) -> the first 12 hex of sha256 over the
+# identity and the lines (terminators already removed), joined with "\n".
+#
+# ONE COMPOSER AND ONE DIGEST for every digest-bound record: the code-review
+# disposition, a round's `round` file and the records after it. Lifted out of
+# CWF::TaskState::_disposition_digest unchanged, so every sealed disposition
+# still verifies; a second digest would let two records disagree about what
+# "bound to this task and phase" means.
+#
+# The identity is validated here rather than trusted: it is what makes a record
+# copied into another task's or phase's directory fail to verify. The number by
+# CWF::TaskPath's task-number rule, the one every task path is held to.
+sub record_identity {
+    my ($num, $letter) = @_;
+    require CWF::TaskPath;
+    return undef unless defined $num && $num =~ /\A$CWF::TaskPath::TASK_NUM_RE\z/aa;
+    return undef unless defined $letter && $letter =~ /\A[a-j]\z/aa;
+    return "task $num phase $letter";
+}
+
+# A missing identity hashing as empty would silently re-admit a transplanted
+# record, which is the attack the binding exists to detect, so it croaks.
+#
+# EACH PIECE ENCODED ON ITS OWN, never the joined buffer. The lines may be bytes
+# (a raw read) while the identity carries the UTF-8 flag (a path from @ARGV under
+# -CA): joining them first upgrades the bytes as Latin-1, and the em dash in a
+# heading is then hashed double-encoded — so the same record would verify in one
+# process and not in another.
+sub record_digest {
+    my ($identity, $lines) = @_;
+    croak 'record_digest: identity is required'
+        unless defined $identity && length $identity;
+    croak 'record_digest: lines must be an arrayref' unless ref $lines eq 'ARRAY';
+    my $buf = join "\n",
+              map { my $s = $_; utf8::encode($s) if utf8::is_utf8($s); $s }
+              $identity, @$lines;
+    return substr(sha256_hex($buf), 0, 12);
+}
+
 # read_file_raw($path) -> binary scalar of file content, or dies.
 sub read_file_raw {
     my ($path) = @_;
@@ -335,10 +382,13 @@ sub claude_targets_message {
 #   phase       => the workflow step / plan type (required)
 #   scratch     => the per-task scratch leaf  (required)
 #   rev         => 40-hex identity of the bytes under review (optional)
+#   end         => 40-hex end tree E the run reviews (optional)
+#   masked      => 64-hex masked plan identity (optional; plan family, Task 302.2)
 #   extra_sweep => arrayref of extra leaf basenames to remove
 #   now         => override for the run epoch (tests)
 #
-# Returns ($run_id, undef) on success, or (undef, $reason). Does NOT exit or
+# Returns ($run_id, undef, \%marker) on success — %marker as parse_run_marker
+# returns it — or (undef, $reason). Does NOT exit or
 # warn: the two callers differ in their diagnostics wording and both already own
 # an exit-1 posture, so the decision stays with them.
 #
@@ -426,8 +476,14 @@ sub begin_review_run {
     # hash-object name for the plan family — and re-deriving it downstream at
     # preserve time would date the report against bytes nobody reviewed. Absent
     # is not an error here; it becomes a `no-rev` refusal at preserve time.
-    my ($text, $terr) =
-        CWF::Common::run_marker_text($args{task}, $args{phase}, $run, $args{rev});
+    # `end` (the changeset family's reviewed end tree) and `masked` (the plan
+    # family's masked plan identity) are passed through likewise.
+    my ($text, $terr) = CWF::Common::run_marker_text(
+        task => $args{task}, phase => $args{phase}, run => $run,
+        (defined $args{rev} ? (rev => $args{rev}) : ()),
+        (defined $args{end} ? (end => $args{end}) : ()),
+        (defined $args{masked} ? (masked => $args{masked}) : ()),
+    );
     return (undef, "cannot form run marker ($terr)") unless defined $text;
 
     # --- 2a. Reset this family's capture record to EMPTY (Task 281) ---------
@@ -460,7 +516,9 @@ sub begin_review_run {
             or $e .= "; could not remove the emptied capture record ($!)";
         return (undef, "cannot write run marker $marker: $e");
     }
-    return ($run, undef);
+    # The marker as written, parsed by the one grammar, so a caller that needs
+    # its epoch or rev (the producer's keepalive key) never re-parses the run id.
+    return ($run, undef, scalar CWF::Common::parse_run_marker($text));
 }
 
 # Remove one path, never through a symlink, tolerating an already-absent file.
@@ -545,6 +603,80 @@ sub _ledger_bytes {
     my $t = <$fh>;
     close $fh;
     return $t;
+}
+
+# `git add` the paths and ask the index which of them it now holds:
+# { in_index => {rel => 1}, add_ok, add_status, add_err }, or
+# { probe_failed => <exit> } when the probe could not run, so the staging can be
+# confirmed neither way. Run from the repository root; paths are repo-relative or
+# absolute within it. Lifted from review-report-preserve (Task 302.4) so the
+# finding-resolution helper stages through the same checks.
+#
+# THE ADD'S EXIT STATUS IS CAPTURED, and it selects between two causes rather
+# than short-circuiting: `git add` can fail on one pathspec having staged others,
+# so the per-path verification is still the authority. The status only decides
+# what to CALL a path that did not make it (stage_refusal).
+#
+# THE INDEX ORACLE IS `git ls-files`, NOT `git status --porcelain`: porcelain
+# emits nothing for a tracked, committed, unmodified path, so a re-run after the
+# checkpoint commit would read every committed path as not staged.
+sub stage {
+    my @paths = @_;
+    require CWF::Common;
+    my ($add_status, $add_err) = _git_add_with_lock_retry(\@paths);
+    my ($out, $probe_status) = CWF::Common::capture_git({ stderr => 'discard' },
+        '--literal-pathspecs', 'ls-files', '-z', '--', @paths);
+    return { probe_failed => $probe_status // 'abnormally' }
+        unless defined $probe_status && $probe_status == 0;
+    return { in_index   => { map { $_ => 1 } grep { length } split /\0/, $out // '' },
+             add_ok     => defined $add_status && $add_status == 0,
+             add_status => $add_status, add_err => $add_err };
+}
+
+# A path stage() did not find in the index: ($cause, $detail).
+sub stage_refusal {
+    my ($rel, $st) = @_;
+    return ('not-staged', "$rel: `git add` reported success but the path is not in the index")
+        if $st->{add_ok};
+    return ('stage-failed', "$rel: `git add` exited "
+          . ($st->{add_status} // 'abnormally') . ' — it never ran to completion'
+          . (defined $st->{add_err} && length $st->{add_err}
+             ? ': ' . one_line($st->{add_err}) : ''));
+}
+
+# `git add` the paths, retrying ONCE after a one-second pause if — and only if —
+# the failure was `index.lock` contention. Another git process holding the lock
+# is routine here (the harness runs git in the background). Narrow on purpose:
+# only a matched lock message, one retry, no pre-emptive sleep.
+#
+# stderr is MERGED, not discarded: `git add` writes nothing to stdout, so the
+# merged capture is exactly the diagnostic, and it is the only thing that can
+# tell lock contention from a real failure. LC_ALL=C pins the child's wording,
+# since git translates these messages and capture_git does not scrub LC_ALL.
+#
+# Returns ($status, $stderr).
+sub _git_add_with_lock_retry {
+    my ($paths) = @_;
+    for my $attempt (1, 2) {
+        my ($err, $status) = CWF::Common::capture_git(
+            { env => { LC_ALL => 'C' }, stderr => 'merge' }, '--literal-pathspecs', 'add', '--', @$paths);
+        return ($status, $err) if defined $status && $status == 0;
+        return ($status, $err) if $attempt == 2;
+        return ($status, $err)
+            unless defined $err && $err =~ /index\.lock|Unable to create.*\.lock|another git process/i;
+        sleep 1;
+    }
+}
+
+# Collapse a captured diagnostic to one line for a single-line refusal message.
+# Control bytes are STRIPPED: the result reaches a terminal and a transcript.
+sub one_line {
+    my ($text) = @_;
+    $text = '' unless defined $text;
+    $text =~ s/[\x00-\x1f\x7f]/ /g;
+    $text =~ s/\s+/ /g;
+    $text =~ s/\A\s+|\s+\z//g;
+    return length($text) > 200 ? substr($text, 0, 197) . '...' : $text;
 }
 
 1;

@@ -2,6 +2,325 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 302.6: Shared review rounds for every reviewed phase
+
+### Status: Complete (2026-10-13)
+### Impact: New tasks are created in format v2.2, where every reviewed phase (b, c, d, f, g) runs the same review round, records it the same way and stops at a configurable round limit; v2.1 tasks keep the v2.1 path with a deprecation notice, and a migration tool moves them to v2.2.
+
+### Changes
+- Format v2.2 in the template pool; a subtask takes its top-level task's version
+- One producer, round record and review block for plan and exec phases; finding resolution and post-round-change closure in all five reviewed phases; configurable round limit
+- `.cwf/scripts/migrations/migrate-v2.1-to-v2.2`: report mode and `--write`, judgement items listed, re-runnable after a stop
+- `cwf-manage validate` `PhaseSetHistory` provenance: `modified-after-migration`, `not-committed`, `git-failed`
+- Shared readers in `TaskState`, `Common`, `WorkflowFiles`, `TaskPath`, used by the migration and validate
+- Estimated 15.0 h; measured 8.0 active hours (f- 4.5 h over 10 review rounds); `prove -rQ t/` PASS (164 files / 3441 tests)
+
+## Task 302.5: Review coverage audit, terms and sweep
+
+### Status: Complete (2026-10-12)
+### Impact: The status walk now audits each phase's review rounds, owner records and keepalive refs, and a finished task's refs/cwf keepalive refs are swept at the checkpoints step, so review coverage is visible at the retrospective and nothing is kept past it.
+
+### Changes
+- `CWF::TaskPath::ref_in_task` (anchored, validated ref scope); `CWF::TaskState` `round_shape`, `phase_review_audit`, shared `_flags_owed_round`
+- `status-aggregator-v2.1` prints `review round` lines, owner-record markers and `keepalive refs:`
+- `checkpoints-branch-manager create` sweeps the task's refs once `j-` is Finished; new `sweep` repair subcommand; `verify` resolves the task in the worktree
+- Glossary: review-window terms as built, `round record`, `cwfref`; retrospective Step 6a reads the new lines
+- Estimated 4.85 h; measured 3.8 active hours (d- 2.8 h over 21 review rounds); `prove -rQ t/` PASS (161 files / 3396 tests)
+
+## Task 302: re review reviewer driven fixes in exec phases
+
+### Status: Complete (2026-10-13)
+### Impact: Fixes made in response to a review are now reviewed themselves: CwF records what each round read, a fix round reviews only what changed since, and closure refuses content no round has seen; new tasks (format v2.2) get shared review rounds for every reviewed phase.
+
+### Changes
+- 302.1–302.5: recorded review ends, round records, window from the last disposition, closure refusal over unreviewed fixes, coverage audit (v2.1)
+- 302.6: format v2.2 with shared rounds for b/c/d/f/g, a configurable round limit, and the v2.1 → v2.2 migration
+- Estimated 34.5 h; measured 23.0 active hours (mostly in subtasks); `prove -rQ t/` PASS (164 files / 3441 tests)
+
+### Retired Backlog Items
+#### Implement the review-window mechanism: one producer, recorded ends
+
+<!-- UID: hcd6RDBmjgh2ql0RxXbsZA -->
+
+Task 276 (discovery) settled what belongs in the review cap's denominator and designed the
+mechanism. This entry is the build. **The specification is
+`implementation-guide/276-discovery-what-belongs-in-the-review-cap-denominator/c-design-plan.md`** —
+plan from it, not from a summary.
+
+**On this body's relationship to that file**: the constraints below are **deliberately restated
+here, and `c-` is authoritative on every one of them.** They are repeated because this entry is
+what a planner reads first and some of them are load-bearing enough that discovering them late
+is expensive. That is a second home for the same facts and it can drift — if the two disagree,
+`c-` wins, and this body should be corrected rather than reconciled.
+
+**Scope**: the design's **Component Overview** and **Interface Design** are what gets built,
+under the constraints in Key Decisions **D1–D4, D6, D7 and D9** and in *Adversarial Cases*,
+where the rejections that rest on them live. Interface Design is named explicitly because two
+controls live only there: the `# credited` record's **closed-set scrub with a reject-don't-
+sanitise rule** (its field values come from a parsed record in *another task's* directory — the
+least-trusted input reaching a block a reviewer model reads), and the **deliberate weakening of
+`--window`'s byte-for-byte cross-check to prefix equality**. A narrowing of an existing control
+must be inherited knowingly, not rediscovered. **D5 (subtask end adoption) and D8 (manual attestation) are
+a separate, deferred entry** — see "Adopt a subtask's review end, and record a manual
+attestation". D2 and D6 hold the security-bearing constraints (temp-index derivation and
+freshness, `.gitattributes` neutralisation; digest-verify-before-use, the tree type check, the
+fail-wide reason set) and must be read, not inferred from a decision range.
+
+**`.gitattributes` neutralisation is an open question, not a satisfied requirement.** In-tree
+attribute files are not governed by the same switches as system and global ones, so the
+mechanism may be unreachable. **The fallback is mandatory and travels with it**: refuse to build
+a tree when a clean filter is configured, halting with `clean-filter-configured`. Do not inherit
+the outcome without the mechanism or the fallback — the failure direction is filter-dependent
+tree identity collapsing two materially different worktrees onto one tree, which narrows the
+window over unreviewed content.
+
+**Anchor every recorded end with a git ref, so `tree-absent` stops being routine.** `c-` names
+the degradation and accepts it: *"`git write-tree` leaves objects nothing references until a
+`gc` — prunable past `gc.pruneExpire`"* (`c-:220`). It is closeable for the cost of one
+`update-ref` per recorded end. **Measured 2026-09-19, after the Task 276 retrospective**, in a
+throwaway repo:
+
+- A ref **can** point at a tree. `git update-ref refs/cwf/marks/<task>/<phase> <tree>` succeeds;
+  `git for-each-ref` reports `type=tree`; `git fsck` is silent.
+- The ref is a full gc root. The referenced tree survived `git gc --prune=now`; an identically
+  constructed unreferenced tree was **GONE** after the same run — so the degradation `c-`
+  describes is real, not theoretical.
+- **Reachability covers the blobs**, which is the case that matters. A blob present in *no
+  commit* — the reviewed content of a file amended between the round and the checkpoint commit —
+  survived `gc --prune=now` and was still readable. Without the ref, tree and blob both went.
+- Deleting the ref makes the object collectable again, so the lifecycle is clean.
+
+**Constraints on this, all of which matter:**
+
+- **`refs/cwf/`, never `refs/tags/` or `refs/heads/`.** CwF uses `refs/tags` for
+  `v{major}.{minor}.{task}` and does version tracking through `git describe`; marks there would
+  collide with `cwf-version-tag` and pollute `--tags` pushes. Nothing in the codebase enumerates
+  refs — the only ref-reading call is `cwf-manage`'s `ls-remote --tags <source> 'v*'`, which is
+  remote, tags-only and glob-scoped — so the namespace is free.
+- **Ship the term `cwfref` in `.cwf/docs/glossary.md` as part of this build**, not before it.
+  The entry has to carry its own explanation of git refs — that a ref is only a name pointing at
+  an object, that it may point at a bare **tree** and not just a commit, and that reachability
+  from a ref is the sole thing that stops `git gc` deleting an object. Most developers use
+  branches and tags without ever meeting the mechanism underneath them, and without that
+  grounding the entry reads as jargon. It must state **why** one is needed (an end hangs off no
+  commit, so nothing else keeps it alive), **what it is not** (a keepalive, never the record and
+  never a lookup path), and **why it needs no digest** (content-addressed, so a tampered ref can
+  only deny, never substitute, and denial widens the window). Add it to the `## Index`, and if
+  the designed-not-yet-built notice is still standing, extend that notice's list rather than
+  writing a present-tense entry beside it.
+- **Shared across linked worktrees, which CwF needs.** Measured: `refs/cwf/` lives in the common
+  `.git/refs/cwf`, is readable and writable from a linked worktree, survives a `gc` run *from* a
+  linked worktree, and survives `git worktree remove`. Marks are not per-worktree state and do not
+  evaporate with a disposable worktree — relevant given `.cwf/docs/conventions/worktree-process.md`
+  and the worktree/CWD data-loss class.
+- **Local by default, shareable only by explicit refspec.** Measured: a default `git push` does
+  **not** carry the ref or its objects, and a `--no-local` clone gets neither; an explicit
+  `refs/cwf/*:refs/cwf/*` push and fetch carry both, and the content is then readable on the other
+  side. (`push --mirror` would also carry them.) **Treat local-only as correct, not as a gap**: an
+  end describes uncommitted content, so it cannot mean anything on a machine without the commits.
+  Someone inheriting a mid-flight task holds the record but not the object, falls back wide, and
+  may have to re-establish coverage deliberately — which is the right outcome, and it fails loud
+  rather than silently inheriting an unverifiable coverage claim. CwF is single-developer by scope
+  in any case; if a consumer ever needs sharing it is a refspec, not a different mechanism.
+- **The ref is a keepalive, not the record, and never a lookup path.** The tree sha stays in the
+  disposition record; a reader takes the sha **from the record** and `cat-file`s it. Nothing ever
+  resolves a mark by ref name. Otherwise `update-ref` becomes a second, unauthenticated writer for
+  a security control.
+- **It therefore needs no integrity protection, and the reason should be stated rather than
+  assumed.** The mark is content-addressed, so a hostile ref edit cannot substitute different
+  content — `cat-file -t <recorded-sha>` either resolves or does not. The only reachable effect is
+  *denial*: delete the ref, the object may be reaped, step 0 declines `tree-absent`, the window
+  falls back **wider**. That is the safe direction, so the ref sits outside the digest.
+- **Sweep at `j-`, not on a timer.** Roughly 5–8 refs per task while live. A missed sweep pins a
+  small tree — not a correctness problem. An over-eager sweep is worse than a stale ref, because
+  of the next point.
+- **A missing ref is not merely "a larger diff".** Every fallback rung is strictly wider, so the
+  evidence chain cannot be *silently* broken — nothing is ever credited unread. But a wide enough
+  fallback breaches the cap, and a breach **halts the phase**: no reviewer runs and a human takes
+  one of the four routes. So the degraded path's real cost is waiver pressure, not tokens. This is
+  the argument for anchoring the ref at all, and against aggressive expiry.
+
+**What a ref-anchored mark can and cannot be diffed against — measured 2026-09-19.** All of
+these work, with the refs usable **by name**: mark↔mark, `HEAD`↔mark (git resolves the commit to
+its tree), mark↔index (`--cached`), mark↔worktree (one-arg `git diff <mark>`), and `--numstat`
+over any of them for the cap. Content is readable too: `git show <mark>:<path>` returns the file
+**as that round's reviewer saw it**, and `git ls-tree <mark>` gives the inventory — neither is
+answerable today. A `HEAD`↔mark diff returning *only* the excluded paths is the exclusion
+invariant visibly holding.
+
+Two limits, both of which an implementer will hit:
+
+- **No range syntax and no ancestry.** `<mark_a>...<mark_b>` fails with `object … is a tree, not
+  a commit`; two-dot fails the same way and `merge-base` cannot run on marks at all. Only
+  explicit two-endpoint diffs. This is `c-:364`'s "a tree carries no ordering" in concrete form,
+  and it is why the tip rule and `end-ambiguous` exist rather than "take the latest". **The
+  hazard is reacting to that fatal error by storing commits instead**, which reopens the hole D2
+  exists to close.
+- **`git diff <mark>` never shows untracked files**, so "diff against what is on disk" is
+  complete only via the synthetic tree build. D3 already does this; it must not be optimised down
+  to a plain `git diff <mark>`.
+
+**The producer rule — the design's central constraint.** `security-review-changeset` is the
+**sole producer** of every `end` value and emits it on **every** run, not only on breach. Every
+other helper **transcribes** it with corroboration against the changeset artefact. `git
+write-tree` outside that helper is a stated **non-goal on all routes**. An implementer who
+rebuilds the tree at write time records a content-state no reviewer ever saw, which is the defect
+three rounds of design review converged on.
+
+**Ordering**: **D1 before D4** — step 0 reads what D1 writes. **D3 is independent** and can ship
+first on its own; it alone fixes shape 4 (the re-run that under-covers).
+
+**The main site is `.cwf/lib/CWF/TaskState.pm`, not the helpers.** It owns `review_complete` /
+`_judge_round`, `_disposition_digest`, the anchor accessors, `%REVIEW_TERMINAL` and
+`%REFUSE_VOCABULARY`. A hash refresh planned from the helper list alone misses it.
+
+**The follow-on's `d-` plan must declare `- **Deletes**: @UNTRACKED_TO_RESET`** (and the restore
+subs by name), so `plan-mechanical-check` sweeps for stray references. D3 retires the Task-194
+`git add -N` sweep along with its `END` restore, forked-child guard and signal handlers.
+
+**Allowlist posture — do not widen it casually.** The automatic `reviewed` end is written by
+`cwf-checkpoint-commit`, so **no new grant is needed** and the seed stays
+`Bash(…/cwf-record-code-review-disposition --halt:*)` only. That grant is narrow because `--halt`
+records a bar while the other routes *discharge* one. Any design that needs a new always-run
+disposition route is a **change of security posture** and requires its own decision.
+
+<!-- Note: Delivered by Task 302's subtasks 302.1 to 302.5; retired by 302.5. Its extra constraints are in 302's b- FR1/NFR4. The manual attestation and the manual end kind (D5/D8) are not built and stay in their own deferred entry. -->
+
+#### A re-run within a phase re-reviews the whole phase, because the anchor never moves
+
+<!-- UID: vM8tC-lyKvvNmc4QwChdfA -->
+
+`security-review-changeset` resolves the review anchor in three steps, each strictly wider:
+the recorded `**Review Anchor**` (written by the *previous* phase's `cwf-checkpoint-commit`),
+then `**Baseline Commit**` in `a-task-plan.md`, then `git merge-base HEAD <trunk>`. None of
+them moves within a phase. So a phase re-entered after its own checkpoint — to act on review
+findings, to fix a test, to answer an owner question — re-measures and re-reviews its entire
+window, not the work since the last review.
+
+Observed in Task 275.3 `f-`: Pass 3 changed 107 lines. The helper anchored at `01aa9e21` and
+measured 2080 production lines across 118 files, breaching the 2000-line cap. No reviewer was
+launched. The fixes were reviewed manually and the window waived — a waiver caused by the
+anchor rule, not by any judgement that 107 lines were unreviewable.
+
+**Why it matters**: the cap exists to stop unreviewed code shipping. Here it stops *reviewed*
+code being re-reviewed, and the only routes out are waive or defer — both of which record that
+review did not happen. Every extra pass inside a phase makes the next breach more likely, so
+the mechanism pushes towards fewer, larger, less-reviewed passes. Task 274's `## Pass N`
+contract covers report *preservation* across re-runs; it does not narrow the window.
+
+**Scope**:
+- a re-run within a phase diffs from the last recorded review of that phase, not from the
+  phase anchor;
+- what "last recorded review" means must be a recorded fact, not inferred — a preserved run
+  key or a disposition record, so the narrowing cannot be claimed without evidence;
+- narrowing must never be able to skip code: the union of a phase's review windows has to
+  cover the phase's whole diff, and that is the invariant to test;
+- the first review of a phase is unchanged.
+
+**Disposition (Task 276 `c-`): subsumed by D4.** D4 adds a step 0 to anchor resolution that reads
+**the mark** — one record, never a walk — so a phase re-entered after its own checkpoint diffs
+from its last recorded disposition rather than from the phase anchor. That answers all four Scope
+bullets directly: the narrowing start is a recorded fact (the mark, digest-verified) rather than
+an inference, and the invariant this entry asks to test is the design's *disposition coverage* —
+which holds **by construction**, because a window can only start at the mark, so no gap can form.
+The first review of a phase is unchanged, since the mark then equals the baseline.
+**Retire on implementation**; the fix ships with "Implement the review-window mechanism: one
+producer, recorded ends", and this entry stays **active** until it does.
+
+<!-- Note: Delivered by Task 302.3 (re-run windows narrow from the latest round's end); retired by 302.5. -->
+
+#### security-review-changeset --wf-step=testing-exec misses tracked-file changes on re-execution
+
+<!-- UID: htiTpd3bIH2STNhqdyVssw -->
+
+On a testing-exec **re-execution** (amending an already-committed `g-testing-exec.md`),
+`security-review-changeset --wf-step=testing-exec` captured only the untracked
+`j-retrospective.md` and omitted the tracked `g-testing-exec.md` change entirely — both
+while unstaged **and** after `git add`. The changeset `.out` handed to the security
+reviewer therefore did not contain the file under review; the reviewer flagged the gap and
+was given the real diff (assembled directly via `git diff`) to complete the review.
+
+This is the same family as Task 141 ("security-review-changeset blind to uncommitted") but
+a distinct sub-case: on re-execution the phase file is already committed at HEAD, and a
+subsequent modification (staged or unstaged) is not picked up, while a co-present untracked
+file is. Net effect: an amendment's changeset review can silently under-cover the very file
+being amended.
+
+**Repro**: on a task branch, amend a committed phase file, then run
+`security-review-changeset --wf-step=<phase>` and inspect the `.out` — the tracked-file
+change is absent.
+
+**Check during fix**: whether implementation-exec re-execution has the same gap (its first
+run captured committed files fine, but a re-execution amendment was not exercised there),
+and whether the anchor→working-tree diff should be the authoritative changeset for all
+phases regardless of what is committed vs uncommitted.
+
+Identified during Task 231 (scrub private data) while amending the f/g exec phases.
+
+**Disposition (Task 276 `c-`): subsumed by D3.** First folded into "What belongs in the review
+cap's denominator" as shape 4 (the under-coverage shape), with the instruction to resolve it
+against that assessment's model rather than patch it at its own site; that assessment has now
+reported and D3 is the answer, so this supersedes the earlier folding note. Kept here for its
+repro and provenance. D3 replaces the tracked/untracked two-half
+assembly with a single tree-to-tree diff, which is what makes this shape structurally
+impossible rather than patched: the end tree is built from the worktree, so a modification to an
+already-committed file is in it whether staged or not. **Retire on implementation**, not now —
+the fix ships with "Implement the review-window mechanism: one producer, recorded ends", and this
+entry stays **active** until it does.
+
+<!-- Note: Delivered by Task 302.1 (the producer records the reviewed end tree, so testing-exec diffs from it); retired by 302.5. -->
+
+## Task 302.4: Exec phases refuse closure over unreviewed fixes
+
+### Status: Complete (2026-10-11)
+### Impact: Exec phases (f-, g-) and the d- plan phase now refuse closure when content changed after the last review round or a finding is unresolved; fixes go through a narrowed fix round, and a third round needs the owner.
+
+### Changes
+- Post-round probe (`security-review-changeset --probe`) and gate clauses D-E/D-I/D-J at both closure entry points
+- New `cwf-record-finding-resolution` helper; `--round` owner waive/re-review; third-round stop; `control` routes stops to ask-user
+- Masked free-text lines made strict; `capture_cmd`/`stage` shared; 4.1 h active vs 7.6 h estimated
+
+## Task 302.3: review window starts at the last disposition
+
+### Status: Finished (2026-10-11)
+### Impact: A re-run exec review now covers only what changed since the phase's last terminal round or waiver end, and says what it credited; any doubtful record falls back to the full window with a named reason.
+
+### Changes
+- `security-review-changeset` step 0 credits the latest disposed end (`CWF::TaskState::latest_end`) and prints a `# credited` line on every run. Credit needs a verified, staged round whose kept reports match the index byte for byte.
+- `cwf-record-code-review-disposition` prints one plain sentence per route and exits 0; exit 4 is retired. A waiver copies its `reason` from the changeset's `# credited none` line.
+- `checkpoints-branch-manager create`/`verify` refuse uncommitted files under the task directory and report preserved review runs the phase file does not name (`review_runs_unaccounted`).
+- `session-hygiene.md` gains the claims-from-a-command rule, linked from three skills.
+
+Estimated 9 h; measured **2.1 active hours** (advisory). `validate` OK; `prove -rQ t/` PASS.
+
+## Task 302.2: round record and waiver end are recorded
+
+### Status: Finished (2026-10-11)
+### Impact: Every exec and d- plan review round now leaves a verifying record of the end it disposed of and each lens's verdict, and an over-cap waiver records its end, kind and reason. 302.3 and 302.4 read these records.
+
+### Changes
+- `review-report-preserve` writes a `round` file per run, bound to task and phase by a digest, with its end corroborated against `# window-record`; an uncorroborated end leaves no record and says why.
+- Exec wf files name their round with `Run key:`; `round_record_of_wf` judges a record usable or names why not.
+- The `d-` plan round records a masked-identity record (`masked=` in the plan run marker, `review_record_masked`).
+- `--waive` records `end … kind waived` and its reason; no degraded path writes a waiver. Pre-design waiver lines still parse and existing digests are unchanged.
+- A `best-practice:no-applicable` skip must be backed by this run's resolver output (`skip-unverified`).
+- `cwf-record-reviewers` uses Getopt::Long and pod2usage.
+
+Estimated 6.5 h; measured **5.7 active hours** (advisory). `validate` OK; `prove -rQ t/` PASS (157 files / 3285 tests).
+
+## Task 302.1: producer records the reviewed end tree
+
+### Status: Finished (2026-10-10)
+### Impact: Every changeset review round now records exactly what its reviewers were shown: the end tree E, built in a private index, diffed from the anchor, and kept alive under a ref so it survives pruning. 302.2–302.5 consume it.
+
+### Changes
+- `security-review-changeset` builds E (tracked, staged, unstaged and untracked changes, with rule-withheld paths reset), and diffs anchor→E for both the body and the numstat count. It emits `# window-record … end <E>`, and the run marker carries `end=`.
+- E is pinned under `refs/cwf/<task>/<run_key>` (`CWF::TaskPath::cwf_ref`) with hooks off. A clean filter in use refuses the run. Untracked `add` and `check-attr` run in batches of 256 paths.
+- The run exits 1 when a rule pathspec is not an exclude spec.
+- `run_marker_text` takes named args. `security-review.md` documents the records, the exposure and the removal recipe.
+
+Estimated 5.5 h; measured **2.4 active hours** (advisory). `validate` OK; `prove -rQ t/` PASS (157 files / 3238 tests). About 1.2× the previous producer's run time.
+
 ## Task 301: expand backlog manager modify beyond priority
 
 ### Status: Complete (2026-10-06)

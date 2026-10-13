@@ -150,6 +150,20 @@ task record what that run must show and what follows from each outcome.
   do not trust the resumed conversation's claim about "what step we're
   on" (P5 residue; the on-disk state is authoritative).
 
+## Claims about disk or git come from a command run that turn
+Advisory. When a phase file, a commit message or a reply says what exists on disk
+or in git — a file is preserved, a directory is committed, a run is named, a
+branch holds a commit — that claim comes from a command run in the same turn, not
+from recollection or from an earlier turn's output. A session that summarises its
+own earlier work states what it remembers, and what it remembers can be wrong
+(Task 302.2 recorded two review directories as "not preserved" while they sat
+untracked on disk).
+
+The mechanical half is in code: `checkpoints-branch-manager create`, `sweep` and
+`verify` refuse while anything under the task directory is not committed, and report every
+preserved review run its phase file does not name (Task 302.3). This rule covers
+what no check can: the prose.
+
 ## See also
 - `.cwf/docs/workflow/stop-hooks-framework.md` — `/clear`, `/compact`, resume Stop-hook semantics and context cost
 - `.cwf/docs/conventions/hash-updates.md` `## What NOT to build` — sibling residence of the "surface, never smooth" principle

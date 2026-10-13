@@ -49,6 +49,7 @@ allowed-tools:
 - **Focus on**: Variance analysis, what went well, what could be improved, key learnings, recommendations
 - Extract the hours estimate from a-task-plan.md. Run `.cwf/scripts/command-helpers/cwf-active-hours <num>`, copy its per-phase figures into the Time and Effort table, fill in `Measured by:`, and calculate variances. The figures are active hours: see the glossary's "active hours" (`.cwf/docs/glossary.md#active-hours`). If it exits non-zero, put its diagnostic in `Measured by:`, leave Actual as `–`, and do not substitute estimated figures. A `-` in its output is copied as `–`.
 - Update Actual Results and Lessons Learned sections in ALL workflow files
+- A claim about what exists on disk or in git comes from a command run that turn: [the rule](../../../.cwf/docs/conventions/session-hygiene.md#claims-about-disk-or-git-come-from-a-command-run-that-turn)
 
 **Step 8**: Update CHANGELOG.md and BACKLOG.md. Read `.cwf/docs/skills/retrospective-extras.md#changelogmd-and-backlogmd-update-step-8` for the full workflow.
 

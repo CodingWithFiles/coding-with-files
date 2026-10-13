@@ -43,8 +43,11 @@ allowed-tools:
 - **Focus on**: Executing planned tests, recording results, documenting failures
 - **Avoid**: Changing the test plan (update e-testing-plan.md if needed)
 - Status: "Testing" when starting, "Finished" when all pass, "Blocked" if environment issues
+- A claim about what exists on disk or in git comes from a command run that turn: [the rule](../../../.cwf/docs/conventions/session-hygiene.md#claims-about-disk-or-git-come-from-a-command-run-that-turn)
 
-**Step 7**: Execute test cases systematically. Record PASS/FAIL, document failure details with reproduction steps, measure coverage.
+**Step 7**: Execute test cases systematically. Record PASS/FAIL, document failure details with reproduction steps, measure coverage. **Finish the wf file's prose before Step 8**: anything written after the round, other than the round's own record, is content no reviewer saw, and closure refuses it.
+
+**The fix round is Step 8 again.** After a round, apply the fixes, then re-run Step 8: its window starts at the last round's end, so it reviews only the fixes. A third round opens only at the owner's choice. See [Content after the round](../../../.cwf/docs/skills/checkpoint-commit.md#content-after-the-round-and-unresolved-findings-task-3024).
 
 **Step 8 (Changeset Reviews — security + best-practice, run in PARALLEL)**:
 
@@ -75,6 +78,7 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
        - **The write itself failed** (exit 2, or any refusal naming the wf file): **STOP** and report the exit code and message. There is nothing to retry around.
      - Then **STOP** and put the four routes (review / waive / defer / discuss) to the owner. Record **no** review sections: no reviewer ran, so there is no verdict to record, and writing `no findings` into any of them would state that something was reviewed. The `(Halted)` record is the phase's review evidence until a route is taken, and the closure gate reads it as such.
      - Author no `## Changeset Review — Code (…)` markdown yourself. The bar may not be skipped, rationalised away, or discharged by self-assessment — see § "The over-cap halt" for the routes, the resume rule and the gotchas.
+   - **exit 3** (`third-round-needs-owner`: two rounds already) or **exit 4** (the rounds could not be counted): **stop**. Launch no reviewer, record no section, and put the choice to the owner — `ask-user` / owner-choice: waive the last round, or re-review (`cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`, which prompts: it is the owner's act). On exit 4, name the failed count. Neither is an error to record, and neither is "proceed".
    - **any other non-zero**: record `## Security Review` `error` (`error: changeset construction failed (<helper stderr>)`); no security agent.
    - **Regardless of exit code**: surface any stderr `warning:` line (e.g. the deprecated `security.review.test-paths` key) to the user verbatim and note it under `## Security Review`.
 
@@ -95,8 +99,10 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 **Record the roster in the same breath as launching it.** Run this once, with the same comma-separated value you will pass to `--expect` below:
 
 ```
-.cwf/scripts/command-helpers/cwf-record-reviewers --file=<abs g-testing-exec.md> --reviewers=<r1,r2,...>
+.cwf/scripts/command-helpers/cwf-record-reviewers --file=<abs g-testing-exec.md> --reviewers=<r1,r2,...> [--skipped=<lens>:<reason>,...]
 ```
+
+**Name every lens the Prep skipped, in the same call.** A lens whose section you record with no agent launched is *skipped*: pass `--skipped=<lens>:<reason>`, with reason `no-applicable` (recorded `no findings`) or `resolve-failed` (recorded `error`), e.g. `--skipped=best-practice:no-applicable`. This call is the only place the lens set is stated. The preserve helper reads it back from the wf file and refuses an `--expect` that disagrees. See [The **Reviewers launched** roster](../../../.cwf/docs/skills/security-review.md#the-reviewers-launched-roster).
 
 **Never format that line yourself**, and **never re-run it after the classify** — the roster is what was *launched*, not what came back. Both prohibitions and the reasoning behind them are in [The **Reviewers launched** roster](../../../.cwf/docs/skills/security-review.md#the-reviewers-launched-roster).
 
@@ -105,6 +111,8 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
 ```
 .cwf/scripts/command-helpers/review-report-preserve --family=changeset --task-num=<num> --phase=testing-exec --expect=<r1,r2,...>
 ```
+
+**Tell the user about every skipped lens.** For each `<lens>: skipped (<reason>)` line the helper prints, tell the user by name, e.g. "best-practice was not run: no applicable best practices". A skipped lens is a review that did not happen.
 
 `--expect` is the launched roster — the same value you will give the classify. It prints one line per lens and a summary naming the run key. **Keep that stdout**: the `Report:` paths you record below come from it, never from a path you compose yourself — the run-key segment carries an epoch only the marker holds, so a hand-composed one names a directory that does not exist.
 
@@ -125,6 +133,8 @@ Most reviewers will return a single acknowledgement line naming that path — th
 `<r1,r2,...>` is **the reviewers the Prep actually selected**, not both by default — a bp agent is legitimately not launched on a zero-count or failed resolve. Naming a reviewer that never launched produces a spurious `missing:` line and a `capture-absent` state over a section already correctly recorded, which is how a new state gets learned as noise and then ignored.
 
 It prints one `<reviewer>: <token>` line per discovered `.out`, then one `missing: <reviewer>` line for each expected reviewer whose `.out` is absent. Map each `<reviewer>:` prefix to its heading (`security` → `## Security Review`, `best-practice` → `## Best-Practice Review`) and record `**State**: <token>`, followed by the report path as a pointer; record `**State**: capture-absent` for each `missing:` line, naming the reviewer and noting that the hook wrote no report.
+
+**Name the round in the same write.** On its own line immediately above the first lens section, record ``Run key: `<run-key>` ``, copied from `review-report-preserve`'s summary line and never composed. On a re-run, replace it. If the helper printed `round: refused (<cause>)` or `round: not recorded (<why>)`, report that line to the user: the round has no usable record. `round: re-staged (pre-existing)` is expected on a re-run of the same round. Anywhere else, report it: this run did not write that record. The rules are in [Preserving the reports](../../../.cwf/docs/skills/security-review.md#preserving-the-reports).
 
 **The two lines are separate, and their shapes are exact** — `CWF::TaskState::_collect_review_states` parses them, so a cosmetic variation silently voids the record:
 
@@ -170,9 +180,32 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 
 **When a reviewer is `capture-absent`, or `error` for no reason you can see in its report, read the capture diagnostics** — `.cwf/changeset-review-capture.log`, the last few lines. The hook writes one line for every skipped, refused or failed capture, naming the cause. That log is the only record of why a capture did not happen; without reading it, a degraded run looks identical to a quiet one.
 
-Do NOT block on `findings` from either reviewer. Surface them; the user decides whether to fix-and-re-run or accept-and-record before Step 9.
+**v2.2 tasks (Task 302.6)** — `context-manager hierarchy <num>` prints `Format: v2.2`. Helper #1 also prints one `prior_round_lens_review[<lens>]: <value>` line per lens: pass each reviewer its own lens's value as `{prior_round_lens_review}`; its exit 3 is `round-limit-reached` and exit 4 includes `round-limit-invalid`. `review-report-preserve` writes the round's `## Review: testing-exec` block into this file itself (`block: written …`): record no lens sections by hand. Step 8c applies unchanged.
+
+**Step 8c — Resolve every finding, then follow `control` (Task 302.4).** For each finding of a `findings` lens, judge one question — does it derive directly from a task requirement? — and record the answer as one flag. The flag is all the closure gate reads; the why goes in the report's `# Author Response` block, which the gate never reads:
+
+```
+.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=g --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised> [--backlog-uid=<UID>]
+```
+
+`--finding` is `<lens>-<n>`, the finding's number in its report (`security-1`) — never the reviewer's own text, which came from untrusted content and must not reach a command line.
+
+- **applied** — it derives from a requirement: fix it. The fix round reviews it.
+- **backlog** — it does not, and is clearly out of scope: create the `BACKLOG.md` entry first (`backlog-manager`), then pass its UID.
+- **raised** — it does not, and is not clearly out of scope: the helper prints `ask-user` / `owner-choice: …`. Stop and put waive or re-review to the owner.
+
+Then run `workflow-manager control --current-step=g-testing-exec --task-num=<num>` and do what its two lines say: record the flags, run the fix round (re-run Step 8), or `ask-user` with the owner-choice line. Never decide the owner's answer yourself.
 
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — both reviewers `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
+
+**The round's own gates also block (Task 302.4).** Each refusal names its route; take it:
+- `post-round-change` — re-run Step 8 (the fix round), or the owner waives the round.
+- `round-end-unusable` — the round's record is missing, edited, unstaged or not the one the file names: re-run Step 8.
+- `post-round-probe-failed` — fix a cause it names (a clean filter, say); otherwise put the waiver to the owner and wait. Do not retry closure.
+- `round-not-terminal` — a launched reviewer has no terminal verdict: the owner waives the round or re-reviews.
+- `finding-unresolved` — by its route: record the flags; or the owner (a `raised` flag); or the fix round (every open flag `applied`).
+- `third-round-needs-owner` (exit 3 from Step 8's helper) — the owner waives or re-reviews.
+- The owner's answers are `cwf-record-code-review-disposition --waive --round=<run-key> --file=… --reason=…` and `--re-review --round=<run-key> --file=…`. Each prompts, because it is the owner's act; never run either on your own judgement.
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `g-testing-exec.md`
 

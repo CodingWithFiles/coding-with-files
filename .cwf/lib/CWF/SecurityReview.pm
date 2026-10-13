@@ -36,7 +36,7 @@ use CWF::Common qw(run_marker_family_for_phase read_run_marker run_ledger_path
 use CWF::ReportPreserve qw(preserved_run_dir preserved_state);
 
 our @EXPORT_OK = qw(classify_message classify_text classify_dir
-                    run_attribution ledger_state overwrite_licensed);
+                    run_attribution ledger_state overwrite_licensed verdict_summary);
 
 # The classifier, resolved from this module's directory: .cwf/lib/CWF/ -> ../../
 # is .cwf/, then scripts/command-helpers/security-review-classify. Caller-
@@ -110,7 +110,7 @@ sub classify_message {
 # preserve helper takes the over-cap fact from the docs artefact directly.
 # =============================================================================
 
-my %VALID = ('no findings' => 1, 'findings' => 1, 'error' => 1);
+my %VALID = map { $_ => 1 } @CWF::Common::REVIEW_STATES;
 
 # classify_text($input, $last_wins) -> one canonical token. The single parse
 # authority (Task 162): both modes call it, so there is one parser and no drift.
@@ -118,6 +118,26 @@ my %VALID = ('no findings' => 1, 'findings' => 1, 'error' => 1);
 # blocks are VALID — only which of several valid ones is returned.
 sub classify_text {
     my ($input, $last_wins) = @_;
+    my @valid = _valid_verdicts($input);
+    return 'error' unless @valid;
+    return $valid[-1]{state} if $last_wins;
+    return (@valid == 1) ? $valid[0]{state} : 'error';
+}
+
+# verdict_summary($input) -> the `summary:` line of the block whose state file
+# mode classifies (the last valid one), whitespace-collapsed, or undef when that
+# block has no single summary (Task 302.6). The same walk classify_text makes,
+# so a summary is never taken from a block other than the verdict's.
+sub verdict_summary {
+    my ($input) = @_;
+    my @valid = _valid_verdicts($input);
+    return @valid ? $valid[-1]{summary} : undef;
+}
+
+# The closed cwf-review blocks with exactly one valid state, in order, as
+# { state, summary } (summary undef unless the block has exactly one).
+sub _valid_verdicts {
+    my ($input) = @_;
     $input = '' unless defined $input;
 
     # Walk lines, extracting closed cwf-review fenced blocks. A block opens with
@@ -150,7 +170,7 @@ sub classify_text {
         # In a block: a run of >= $fence_len backticks (only) closes it.
         if ($line =~ /^\s*(`{3,})\s*$/ && length($1) >= $fence_len) {
             # Block closed: extract its single valid state, if any.
-            my @states;
+            my (@states, @summaries);
             for my $bl (@block_body) {
                 if ($bl =~ /^\s*state\s*:\s*(.*?)\s*$/i) {
                     my $val = $1;
@@ -158,9 +178,13 @@ sub classify_text {
                     $val =~ s/^\s+|\s+$//g;
                     push @states, lc $val;
                 }
+                elsif ($bl =~ /^\s*summary\s*:\s*(.*?)\s*$/i) {
+                    push @summaries, $1 =~ s/\s+/ /gr;
+                }
             }
             if (@states == 1 && $VALID{ $states[0] }) {
-                push @valid_states, $states[0];
+                push @valid_states, { state => $states[0],
+                    summary => (@summaries == 1 && length $summaries[0]) ? $summaries[0] : undef };
             }
             $in_block = 0;
             next;
@@ -169,10 +193,7 @@ sub classify_text {
         push @block_body, $line;
     }
     # An unterminated block (opened, never closed) contributes nothing.
-
-    return 'error' unless @valid_states;
-    return $valid_states[-1] if $last_wins;
-    return (@valid_states == 1) ? $valid_states[0] : 'error';
+    return @valid_states;
 }
 
 # ---- Run attribution (Task 273) ---------------------------------------------

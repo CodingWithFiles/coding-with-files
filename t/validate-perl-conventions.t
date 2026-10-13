@@ -814,8 +814,8 @@ PERL
 };
 
 # The exemption is keyed on the file AND on the call, which is the whole point:
-# all three exempted calls live in one file, so a file-keyed entry would switch
-# -z enforcement off for that file entirely — including every call written after.
+# a file-keyed entry would switch -z enforcement off for that file entirely —
+# including every call written after.
 subtest 'TC-14c: the exemption is call-site-granular, not file-wide' => sub {
     plan tests => 3;
     my $root = fresh_root();
@@ -825,18 +825,19 @@ subtest 'TC-14c: the exemption is call-site-granular, not file-wide' => sub {
 use strict;
 use warnings;
 use utf8;
-my $anchor = shift;
-my @included = ();
-my @body_specs = ();
+my ($anchor, $end) = @ARGV;
 my $exclude = [];
-my $body = capture_git('diff', "$anchor", '--', @included, @body_specs);
+my $body = capture_git('diff', '--no-color', '--no-renames', '--no-ext-diff',
+                       '--no-textconv', $anchor, $end);
 my $numstat = capture_git('diff', '--numstat', $anchor, '--', @$exclude);
-my $stray = capture_git('ls-files', '--others', '--exclude-standard');
+my $names = capture_git('diff', '--no-color', '--no-renames', '--no-ext-diff',
+                        '--no-textconv', '--name-only', $anchor, $end);
 PERL
     my @v = grep { $_->{field} eq 'git_z' } validate($root);
-    is(scalar @v, 1, 'the two exempted calls are silent, the third is not');
-    like($v[0]{actual}, qr/ls-files/, 'and it is the unexempted ls-files call');
-    unlike($v[0]{actual}, qr/numstat/, 'not the exempted numstat one');
+    is(scalar @v, 2, 'the exempted body call is silent; numstat and the flag copy are not');
+    like($v[0]{actual} . $v[1]{actual}, qr/numstat/, 'the numstat call, no longer exempt');
+    like($v[0]{actual} . $v[1]{actual}, qr/name-only/,
+         'and a call copying the body flags plus --name-only is not exempt');
 };
 
 subtest 'TC-14d: the exemption does not leak to another file' => sub {

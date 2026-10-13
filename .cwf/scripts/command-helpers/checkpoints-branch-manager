@@ -6,6 +6,11 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::TaskPath qw(parse_branch);
 use CWF::SubtaskGate qw(nonterminal_children format_blocked);
+use CWF::Common qw(capture_git git_failed printable status_records status_record_class);
+use CWF::TaskLayout ();
+use CWF::TaskState ();
+use CWF::WorkflowFiles ();
+use File::Basename ();
 
 # Compute script path once at module level
 my $SCRIPT_PATH = get_script_rel_path();
@@ -29,14 +34,14 @@ sub get_current_branch {
 sub create_checkpoints_branch {
     my $branch = get_current_branch();
 
-    # This runs immediately before the retrospective's `git reset --soft` squash,
-    # which rewrites the base an open subtask branched from. Refuse while a child
-    # is still open. A branch that names no task (parse_branch returns ()) is left
-    # to the pre-existing behaviour.
+    # A branch that names no task (parse_branch returns ()) is left to the
+    # pre-existing behaviour: there is no task whose refs are kept.
     my ($num) = parse_branch($branch);
     if (defined $num) {
-        my @blocked = nonterminal_children($num);
-        die format_blocked($num, 'j', \@blocked) if @blocked;
+        my $task_dir = create_gates($num);
+        # Before `git branch`, after every gate: a re-run whose checkpoints branch
+        # already exists has still swept. Its result never changes create's exit.
+        sweep_refs($num, $task_dir);
     }
 
     my $checkpoints_branch = "$branch-checkpoints";
@@ -55,8 +60,24 @@ sub show_history {
     die "$SCRIPT_PATH: error: failed to show history\n" if $? != 0;
 }
 
+# The repair for a sweep that left refs: create's gates, then the sweep. Exits 0
+# only when it swept, since deleting refs is its only job. Its task comes from the
+# branch, so its gates cannot be pointed at another task; once the task branch is
+# gone, run it from the surviving <branch>-checkpoints.
+sub sweep_checkpoint_refs {
+    my $branch = get_current_branch();
+    my ($num) = parse_branch($branch);
+    unless (defined $num) {
+        warn "$SCRIPT_PATH: branch names no task; nothing swept\n";
+        exit 1;
+    }
+    exit(sweep_refs($num, create_gates($num)) ? 0 : 1);
+}
+
 sub verify_checkpoints_branch {
     my $branch = get_current_branch();
+    my ($num) = parse_branch($branch);
+    refuse_task_record_gaps($num, task_in_worktree($num)) if defined $num;
     my $checkpoints_branch = "$branch-checkpoints";
 
     system("git", "log", $checkpoints_branch, "--oneline");
@@ -66,14 +87,146 @@ sub verify_checkpoints_branch {
     }
 }
 
+# The squash commits the index, so anything under the task directory that git
+# has not committed is lost from the record (Task 302.3). Refuses every status
+# record but an ignored file (reported) and an untracked device placeholder
+# (skipped); refuses when the task has no directory, when it or a level above it
+# is a symlink, or when git cannot be read. Its own directory contains its
+# subtasks', so they are covered. Paths below are from the worktree top.
+#
+# Returns the task directory below this worktree's top, "$top/$rel".
+sub refuse_task_record_gaps {
+    my ($num, $top, $rel) = @_;
+    my $fail = sub { warn "$SCRIPT_PATH: task $num: $_[0]\n"; exit 1 };
+    my $at = '';
+    for my $part (split m{/}, $rel) {
+        $at = length $at ? "$at/$part" : $part;
+        $fail->('the task directory, or a directory above it, is a symlink: ' . printable($at))
+            if -l $at;
+    }
+
+    # Review runs the phase files do not name: reported, never refused.
+    for my $u (CWF::TaskState::review_runs_unaccounted("$top/$rel")) {
+        warn "$SCRIPT_PATH: review run " . printable($u->{dir}) . " ($u->{why}), phase file "
+           . printable(defined $u->{wf} ? File::Basename::basename($u->{wf}) : '-') . "\n";
+    }
+
+    my ($records, $why, $first) = status_records({ env => { GIT_OPTIONAL_LOCKS => 0 } }, [], $rel);
+    $fail->("cannot read the task directory's state ($why: " . printable($first // '') . ')')
+        unless $records;
+    my @refuse;
+    for my $r (@$records) {
+        my ($path) = $r =~ /\A.. ([^\0]*)/s;
+        my $class = status_record_class($r, defined $path ? (lstat $path)[2] : undef);
+        if ($class eq 'ignored') {
+            warn "$SCRIPT_PATH: ignored in task $num: " . printable($path) . "\n";
+        }
+        elsif ($class eq 'refuse') {
+            push @refuse, "$SCRIPT_PATH: not committed in task $num: " . printable($r)
+                        . "; commit it or remove it\n";
+        }
+    }
+    if (@refuse) {
+        warn @refuse;
+        exit 1;
+    }
+    return "$top/$rel";
+}
+
+# The task, found once in THIS worktree: ($top, $rel, $base), with the process
+# changed to $top. Not through find_base_dir, which is the main checkout: in a
+# linked worktree a task, or a child, that exists only on the task branch would
+# be invisible there.
+sub task_in_worktree {
+    my ($num) = @_;
+    # exit 1, not die: die's status is whatever $? last held, a git exit code.
+    my $fail = sub { warn "$SCRIPT_PATH: task $num: $_[0]\n"; exit 1 };
+    my ($top, $tc, $td) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
+    $fail->('cannot find the worktree top (' . git_failed('rev-parse', $tc, $td) . ')') if $tc;
+    chomp $top;
+    chdir $top or $fail->('cannot change to the worktree top');
+    my $base = CWF::TaskPath::resolve_task_root("$top/implementation-guide");
+    my $info = defined $base ? CWF::TaskPath::resolve_num($num, $base) : undef;
+    $fail->('has no task directory; nothing can be checked') unless $info;
+    my $rel = index($info->{full_path}, "$top/") == 0
+            ? substr($info->{full_path}, length($top) + 1) : undef;
+    $fail->('its directory is outside the repository') unless defined $rel;
+    return ($top, $rel, $base);
+}
+
+# create's gates, shared with sweep so the two cannot drift: the subtask gate
+# (the squash rewrites the base an open subtask branched from, and a sweep would
+# delete an open child's refs), then the record-gap check. Returns the task
+# directory below this worktree's top.
+sub create_gates {
+    my ($num) = @_;
+    my ($top, $rel, $base) = task_in_worktree($num);
+    my @blocked = nonterminal_children($num, $base);
+    die format_blocked($num, 'j', \@blocked) if @blocked;
+    return refuse_task_record_gaps($num, $top, $rel);
+}
+
+# Delete the task's and its descendants' keepalive refs (refs/cwf/, by
+# CWF::TaskPath::ref_in_task) once its own retrospective is Finished; 1 when it
+# swept, else 0 with a line saying why. Refs only: their objects stay until a
+# prune, and a remote or bundle that already holds them keeps them.
+#
+# `security-review.md` § "What this exposes" restates these protections as a
+# manual command; a change here is checked against it.
+sub sweep_refs {
+    my ($num, $task_dir) = @_;
+    # A Skipped or Cancelled j- produced no retrospective, and a symlinked one is
+    # not the task's (compare classifies by lstat): only a regular Finished j-.
+    my $cmp = CWF::TaskLayout::compare($task_dir);
+    my ($j) = grep { (CWF::WorkflowFiles::phase_letter_of($_) // '') eq 'j' } @{ $cmp->{present} || [] };
+    unless (defined $j && CWF::TaskState::status_get("$task_dir/$j") eq 'Finished') {
+        print "keepalive refs kept: task $num: retrospective not Finished\n";
+        return 0;
+    }
+
+    my ($out, $code, $detail) = capture_git({ stderr => 'discard' }, 'for-each-ref',
+        '--format=%(objectname) %(refname) %(symref)', 'refs/cwf/');
+    if ($code) {
+        warn "$SCRIPT_PATH: warning: cannot list keepalive refs ("
+           . git_failed('for-each-ref', $code, $detail) . "); none swept\n";
+        return 0;
+    }
+    my @refs = grep { CWF::TaskPath::ref_in_task($_->[1], $num) }
+               map  { [split / /, $_, 3] } $out =~ /([^\n]+)/g;
+    # Symbolic refs first: a symref whose target is also under the prefix would
+    # otherwise dangle once its target went, fail its delete, and drop out of
+    # every later listing.
+    my $is_sym = sub { length($_[0][2] // '') ? 1 : 0 };
+    @refs = sort { $is_sym->($b) <=> $is_sym->($a) } @refs;
+
+    my @left;
+    for my $r (@refs) {
+        my ($oid, $ref) = @$r;
+        # --no-deref deletes a symref itself, never its target; hooks off, as for
+        # the producer's own update-ref; the old value refuses a ref that moved.
+        my (undef, $dc) = capture_git({ stderr => 'discard' }, '-c', 'core.hooksPath=/dev/null',
+            'update-ref', '--no-deref', '-d', $ref, $oid);
+        push @left, $ref if $dc;
+    }
+    if (@left) {
+        warn "$SCRIPT_PATH: warning: keepalive refs not swept: "
+           . join(', ', map { printable($_) } @left)
+           . "; run checkpoints-branch-manager sweep\n";
+        return 0;
+    }
+    print "swept " . scalar(@refs) . " keepalive refs\n";
+    return 1;
+}
+
 # Main
 my $subcommand = shift @ARGV;
-die "Usage: checkpoints-branch-manager <create|show-history|verify>\n" unless defined $subcommand;
+die "Usage: checkpoints-branch-manager <create|sweep|show-history|verify>\n" unless defined $subcommand;
 
 if    ($subcommand eq 'create')       { create_checkpoints_branch() }
+elsif ($subcommand eq 'sweep')        { sweep_checkpoint_refs() }
 elsif ($subcommand eq 'show-history') { show_history(@ARGV) }
 elsif ($subcommand eq 'verify')       { verify_checkpoints_branch() }
 else {
     die "Unknown subcommand: $subcommand\n" .
-        "Usage: checkpoints-branch-manager <create|show-history|verify>\n";
+        "Usage: checkpoints-branch-manager <create|sweep|show-history|verify>\n";
 }

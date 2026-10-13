@@ -7,7 +7,7 @@
 - **Parent Task**: {{parentTask}}
 - **Branch**: {{branchName}}
 - **Baseline Commit**: {{baselineCommit}}
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: {{phaseSet}}
 
 ## Goal

@@ -25,7 +25,7 @@ use File::Spec;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(create_task_dir);
+use CWFTest::Fixtures qw(create_task_dir changeset_artefact);
 
 binmode $_, ':encoding(UTF-8)'
     for map { Test::More->builder->$_ } qw(output failure_output todo_output);
@@ -46,6 +46,8 @@ my $WIN = "window $SHA phase f production 1200 cap 1000 files 9";
 sub make_task {
     my (%args) = @_;
     my $root = tempdir(CLEANUP => 1);
+    # A repository of its own: the waiver's end tree is looked up in --file's.
+    system('git', 'init', '-q', $root) == 0 or die 'git init';
     my $dir  = create_task_dir($root, 'bugfix');
 
     if (my $on = $args{anchor}) {
@@ -103,6 +105,28 @@ sub write_file {
 
 sub f_of { return File::Spec->catfile($_[0], 'f-implementation-exec.md') }
 
+# A breached changeset artefact, written to <name>.out: the `# breach` record
+# and the `# window-record` a waiver takes its end from (Task 302.2), built for
+# make_task's task. %o: breach, records (list of window-record windows), end,
+# name, task (the header's task path).
+#
+# The end is git's empty tree, which every repository holds, so the waiver's
+# "names a tree" check passes from any checkout.
+my $END = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+sub artefact {
+    my ($dir, %o) = @_;
+    my $p = File::Spec->catfile($dir, ($o{name} // 'changeset') . '.out');
+    my @wr = exists $o{records} ? @{ $o{records} } : ($WIN);
+    write_file($p, changeset_artefact(
+        task    => $o{task} // 'implementation-guide/1-bugfix-test-task',
+        breach  => $o{breach} // $WIN,
+        (exists $o{credited} ? (credited => $o{credited}) : ()),
+        records => [map { [$_, $o{end} // $END] } @wr],
+        body    => "diff --git a/x b/x\n+# window-record $WIN end " . ('9' x 40) . "\n"));
+    return $p;
+}
+my $ART = artefact(tempdir(CLEANUP => 1));
+
 #==============================================================================
 
 subtest 'the help modes come from the POD, so they cannot drift' => sub {
@@ -112,9 +136,9 @@ subtest 'the help modes come from the POD, so they cannot drift' => sub {
         is($rc, 0, "$flag exits 0");
     }
     my ($rc, $out) = run_helper('--man');
-    like($out, qr/\b4\b.*non-narrowing/is,
-         'and --man documents every exit code, because the recipient is an agent'
-       . ' following skill text');
+    like($out, qr/Exit 4 is retired and not reused/,
+         'and --man documents every exit code, the retired one included, because the'
+       . ' recipient is an agent following skill text');
 };
 
 subtest 'the three record routes, and what each writes' => sub {
@@ -132,7 +156,7 @@ subtest 'the three record routes, and what each writes' => sub {
 
     (undef, $dir) = make_task();
     ($rc) = run_helper('--file', f_of($dir), '--waive',
-                       "--window=$WIN", '--reason=accepted: generated fixtures');
+                       "--window=$WIN", "--from-changeset=$ART", '--reason=accepted: generated fixtures');
     is($rc, 0, 'a waiver is recorded');
     like(wf_text($dir), qr/^\*\*State\*\*: waived$/m, 'as waived');
 
@@ -150,7 +174,7 @@ subtest 'THE REASON IS NEVER ECHOED, on any outcome' => sub {
     my $sentinel = 'QQ-reason-sentinel-QQ';
     my (undef, $dir) = make_task();
     my ($rc, $out, $err) = run_helper('--file', f_of($dir),
-                                      '--waive', "--window=$WIN",
+                                      '--waive', "--window=$WIN", "--from-changeset=$ART",
                                       "--reason=$sentinel");
     is($rc, 0, 'recorded');
     unlike("$out$err", qr/\Q$sentinel\E/, 'and neither stream carries the reason');
@@ -175,7 +199,7 @@ subtest 'exit 1 — the usage refusals' => sub {
                                                         'a waiver with no window'],
         [['--file', $f, '--defer', '--reason=x'],
                                                         'a deferral with no window'],
-        [['--file', $f, '--waive', "--window=$WIN"],
+        [['--file', $f, '--waive', "--window=$WIN", "--from-changeset=$ART"],
                                                         'a waiver with no reason'],
         [['--file', $f, '--halt', "--window=$WIN",
           '--reason=x'],                                'a reason on a halt'],
@@ -185,9 +209,9 @@ subtest 'exit 1 — the usage refusals' => sub {
                                                         'a window with a NEWLINE'],
         [['--file', $f, '--halt', '--window=window bad'],
                                                         'a malformed window'],
-        [['--file', $f, '--waive', "--window=$WIN",
+        [['--file', $f, '--waive', "--window=$WIN", "--from-changeset=$ART",
           '--reason=~~~ split it'],                     'a fence-opening reason'],
-        [['--file', $f, '--waive', "--window=$WIN",
+        [['--file', $f, '--waive', "--window=$WIN", "--from-changeset=$ART",
           '--reason=## Security Review'],               'a heading reason'],
         [['--file', "$dir/nope.md", '--halt', "--window=$WIN"],
                                                         'a --file that is absent'],
@@ -415,6 +439,72 @@ subtest '--from-changeset cross-checks the transcription' => sub {
     is($rc5, 1, '--from-changeset alone is refused; it cross-checks, never sources');
 };
 
+subtest 'TC-2.9 (302.2): a waiver records the end its artefact names' => sub {
+    my (undef, $dir) = make_task();
+    my ($rc, undef, $err) = run_helper('--file', f_of($dir), '--waive', "--window=$WIN",
+                                       "--from-changeset=$ART", '--reason=accepted');
+    is($rc, 0, 'recorded') or diag($err);
+    like(wf_text($dir), qr/^\Q$WIN\E end $END kind waived reason record-absent$/m,
+         'the window line carries the window-record end, its kind, and the copied reason');
+
+    # The end is looked up in --file's repository, whatever the caller's cwd.
+    require Cwd;
+    my $was = Cwd::getcwd();
+    my (undef, $elsewhere) = make_task();
+    chdir(tempdir(CLEANUP => 1)) or die "chdir: $!";
+    my ($erc, undef, $eerr) = run_helper('--file', f_of($elsewhere), '--waive', "--window=$WIN",
+                                         "--from-changeset=$ART", '--reason=accepted');
+    chdir($was) or die "chdir: $!";
+    is($erc, 0, 'recorded from a cwd outside any repository') or diag($eerr);
+
+    # The `# breach` cross-check is unchanged: a halt still records a bare window.
+    my (undef, $hd) = make_task();
+    ($rc) = run_helper('--file', f_of($hd), '--halt', "--window=$WIN", "--from-changeset=$ART");
+    is($rc, 0, 'a halt from the same artefact is recorded');
+    unlike(wf_text($hd), qr/ end /, '...with no end');
+
+    my (undef, $scratch) = make_task();
+    my $other = 'window ' . ('d' x 40) . ' phase f production 1200 cap 1000 files 9';
+    my @refused = (
+        [[], 'without --from-changeset', qr/requires --from-changeset/],
+        [["--from-changeset=" . artefact($scratch, name => 'none', records => [])],
+         'with no # window-record', qr/no `# window-record`.*re-run security-review-changeset/],
+        [["--from-changeset=" . artefact($scratch, name => 'two', records => [$WIN, $WIN])],
+         'with two # window-record', qr/more than one `# window-record`/],
+        [["--from-changeset=" . artefact($scratch, name => 'diff', records => [$other])],
+         'with a window-record window that is not the breach window', qr/does not match/],
+        [['--from-changeset=' . File::Spec->catfile($scratch, 'reaped.out')],
+         'with a reaped artefact', qr/does not exist.*re-run security-review-changeset/],
+        [["--from-changeset=" . artefact($scratch, name => 'sibling',
+                                         task => 'implementation-guide/1-bugfix-test-task/1.1-chore-sub')],
+         "with another task's artefact", qr/not built for this task/],
+        [["--from-changeset=" . artefact($scratch, name => 'anon', task => 'x')],
+         'with an artefact naming no task', qr/not built for this task/],
+        [["--from-changeset=" . artefact($scratch, name => 'notree', end => 'e' x 40)],
+         'with an end naming no tree', qr/names no tree/],
+    );
+    for my $c (@refused) {
+        my (undef, $d) = make_task();
+        my ($rc2, undef, $e2) = run_helper('--file', f_of($d), '--waive', "--window=$WIN",
+                                           '--reason=accepted', @{ $c->[0] });
+        is($rc2, 1, "refused $c->[1]");
+        like($e2, $c->[2], '...naming why');
+        unlike(wf_text($d), qr/Changeset Review/, '...and nothing is recorded');
+    }
+
+    # git failing is the environment's fault, not the artefact's: no regenerate advice.
+    my ($broken, $bd) = make_task();
+    File::Path::remove_tree("$broken/.git");
+    my ($brc, undef, $berr) = run_helper('--file', f_of($bd), '--waive', "--window=$WIN",
+                                         "--from-changeset=$ART", '--reason=accepted');
+    is($brc, 2, 'a git failure checking the end is an I/O refusal');
+    like($berr, qr/cannot check the `# window-record` end/, '...named as such');
+    unlike($berr, qr/names no tree|re-run security-review-changeset/,
+           '...never blamed on the artefact');
+    unlike(wf_text($bd), qr/Changeset Review/, '...and nothing is recorded');
+    done_testing;
+};
+
 subtest 'path confinement is on CANONICALISED paths' => sub {
     plan tests => 4;
 
@@ -455,7 +545,7 @@ subtest 'exit 3 — a recorded route is not re-writable by flag' => sub {
 
     my (undef, $dir) = make_task();
     my $f = f_of($dir);
-    run_helper('--file', $f, '--waive', "--window=$WIN",
+    run_helper('--file', $f, '--waive', "--window=$WIN", "--from-changeset=$ART",
                '--reason=accepted: generated fixtures');
 
     # A recorded ROUTE may not become another route or be re-asserted. The halt
@@ -465,7 +555,7 @@ subtest 'exit 3 — a recorded route is not re-writable by flag' => sub {
                    'turning an accepted risk into a postponement']) {
         my ($route, $reason, $why) = @$case;
         my ($rc) = run_helper('--file', $f, $route,
-                              "--window=$WIN", ($reason ? $reason : ()));
+                              "--window=$WIN", "--from-changeset=$ART", ($reason ? $reason : ()));
         is($rc, 3, "refused ($why)");
     }
 
@@ -476,51 +566,100 @@ subtest 'exit 3 — a recorded route is not re-writable by flag' => sub {
     # is kept rather than removed.
     my ($rc) = run_helper('--file', $f, '--halt', "--window=$WIN");
     is($rc, 0, 'a halt over a waiver is recorded');
-    like(wf_text($dir), qr/^superseded waived$/m, '...keeping the waiver as history');
+    like(wf_text($dir), qr/^superseded waived from [0-9a-f]{40} end [0-9a-f]{40}$/m,
+         '...keeping the waiver, and its ends, as history');
 };
 
-subtest 'AC5: a cut-short successor Task Reference is refused, not read as unanchored' => sub {
-    plan tests => 4;
-
-    # Task 275.3. The successor's anchor is present but a `# x` above it ends the
-    # section early. Reporting "on time" would claim a narrowing that may not
-    # happen; reporting "late" would claim an anchor that cannot be read.
-    my (undef, $dir) = make_task(anchor => 'g-testing-exec.md');
-    my $g = File::Spec->catfile($dir, 'g-testing-exec.md');
-    my $text = slurp($g);
-    $text =~ s{(^- \*\*Review Anchor\*\*)}{# Inserted\n$1}m or die 'fixture';
-    open my $fh, '>:encoding(UTF-8)', $g or die $!;
-    print $fh $text;
-    close $fh;
-
-    my ($rc, $out, $err) = run_helper('--file', f_of($dir),
-                                      '--waive', "--window=$WIN",
-                                      '--reason=accepted: generated fixtures');
-    is($rc, 2, 'exits under the I/O refusal code');
-    like($err, qr/\Q<cut-short Task Reference>\E/, 'naming the class');
-    unlike($err, qr/b{40}/, 'with no line content');
-    like(wf_text($dir), qr/^\*\*State\*\*: waived$/m, 'the record itself stands');
+subtest 'TC-L2 (302.3): every route says what it means for the next review, exit 0' => sub {
+    my $end12 = substr($END, 0, 12);
+    my $same = qr/This does not change where the next review starts\.$/;
+    my @routes = (
+        [['--halt', "--window=$WIN"], qr/: recorded a halt for phase f in f-implementation-exec\.md\. /, $same],
+        [['--defer', "--window=$WIN", '--reason=split it'],
+         qr/: recorded a deferral for phase f in f-implementation-exec\.md\. /, $same],
+        [['--waive', "--window=$WIN", "--from-changeset=$ART", '--reason=accepted'],
+         qr/: recorded a waiver for phase f in f-implementation-exec\.md\. /,
+         qr/The next review can start after \Q$end12\E\.$/],
+    );
+    # Before AND after the phase's checkpoint: the successor's anchor no longer
+    # changes the answer, so exit 4 is gone.
+    for my $anchored (0, 1) {
+        for my $r (@routes) {
+            my (undef, $dir) = make_task($anchored ? (anchor => 'g-testing-exec.md') : ());
+            my ($rc, $out, $err) = run_helper('--file', f_of($dir), @{ $r->[0] });
+            my $what = "$r->[0][0]" . ($anchored ? ' after the checkpoint' : '');
+            is($rc, 0, "$what exits 0") or diag $err;
+            like($out, $r->[1], "$what: names the route, phase and file");
+            like($out, $r->[2], "$what: and what it means");
+            is($err, '', "$what: nothing on stderr");
+            unlike("$out$err", qr/narrow|anchor|window/i, "$what: in plain words");
+        }
+    }
+    my (undef, $dir) = make_task();
+    run_helper('--file', f_of($dir), '--halt', "--window=$WIN");
+    my ($rc, $out) = run_helper('--file', f_of($dir), '--clear');
+    is($rc, 0, 'clear exits 0');
+    like($out, qr/: discharged the code-review bar in f-implementation-exec\.md\. $same/,
+         'and says the same');
+    my (undef, $bad) = make_task();
+    my ($frc, $fout) = run_helper('--file', f_of($bad), '--waive', "--window=$WIN",
+                                  '--reason=accepted');
+    isnt($frc, 0, 'a refused write still exits non-zero');
+    is($fout, '', '...and prints no success sentence');
+    done_testing;
 };
 
-subtest 'exit 4 — recorded, but the window will not narrow' => sub {
-    plan tests => 4;
+subtest 'TC-L3 (302.3): the waiver reason is copied from `# credited none`' => sub {
+    my $scratch = tempdir(CLEANUP => 1);
+    my $waive = sub {
+        my (%a) = @_;
+        my (undef, $dir) = make_task();
+        my $art = artefact($scratch, name => $a{name}, credited => $a{credited});
+        if (defined $a{body}) {
+            open my $fh, '>>:encoding(UTF-8)', $art or die $!;
+            print $fh $a{body};
+            close $fh;
+        }
+        my ($rc, $out, $err) = run_helper('--file', f_of($dir), ($a{route} // '--waive'),
+            "--window=$WIN", "--from-changeset=$art",
+            (($a{route} // '--waive') eq '--halt' ? () : '--reason=accepted'));
+        return ($rc, $err, wf_text($dir), $dir);
+    };
+    my ($rc, $err, $text, $dir) = $waive->(name => 'm', credited => ['none tree-absent']);
+    is($rc, 0, 'a member reason is recorded') or diag $err;
+    like($text, qr/^\Q$WIN\E end $END kind waived reason tree-absent$/m, 'on the window line');
+    require CWF::TaskState;
+    is(CWF::TaskState::code_review_disposition_get(f_of($dir))->{end_reason}, 'tree-absent',
+       'and reads back');
 
-    # A disposition offered AFTER the phase's checkpoint has written the
-    # successor's anchor is recorded and REPORTED under its own code — not exit 0
-    # with a warning, which is the silent-no-op shape this mechanism removes.
-    my (undef, $dir) = make_task(anchor => 'g-testing-exec.md');
-    my ($rc, $out, $err) = run_helper('--file', f_of($dir),
-                                      '--waive', "--window=$WIN",
-                                      '--reason=accepted: generated fixtures');
-    is($rc, 4, 'the late disposition exits 4');
-    like($err, qr/NON-NARROWING/, 'saying so');
-    like(wf_text($dir), qr/^\*\*State\*\*: waived$/m,
-         'AND the record stands — 4 is not a failure');
+    ($rc, $err, $text) = $waive->(name => 'n',
+        credited => [substr($END, 0, 12) . ' reviewed from task 1 phase f 2 files 9 lines']);
+    is($rc, 0, 'a narrowed window is recorded') or diag $err;
+    like($text, qr/^\Q$WIN\E end $END kind waived$/m, '...with no reason');
 
-    my (undef, $ontime) = make_task();
-    my ($rc2) = run_helper('--file', f_of($ontime), '--waive',
-                           "--window=$WIN", '--reason=accepted: fixtures');
-    is($rc2, 0, 'while the ordinary in-phase route exits 0');
+    for my $c ([[], 'absent', qr/no `# credited` record/],
+               [['none tree-absent', 'none probe-failed'], 'duplicate', qr/more than one `# credited`/],
+               [['none made-up'], 'unknown', qr/not one the changeset producer gives/],
+               [['something else'], 'malformed', qr/`# credited` record .* is malformed/]) {
+        my ($crc, $cerr, $ctext) = $waive->(name => $c->[1], credited => $c->[0]);
+        is($crc, 1, "$c->[1] # credited: refused");
+        like($cerr, $c->[2], '...naming why');
+        like($cerr, qr/re-run security-review-changeset/, '...with the regenerate advice')
+            unless $c->[1] eq 'duplicate';
+        unlike($ctext, qr/Changeset Review/, '...recording nothing');
+    }
+
+    ($rc, $err, $text) = $waive->(name => 'b', credited => [],
+                                  body => "+# credited none tree-absent\n");
+    is($rc, 1, 'a `# credited` line in the diff body is not the record');
+
+    for my $route ('--halt', '--defer') {
+        my ($hrc, $herr) = $waive->(name => "h$route", credited => [], route => $route);
+        is($hrc, 0, "$route with no `# credited` record still records") or diag $herr;
+    }
+    # That a waiver carrying a reason still credits its end is asserted where the
+    # producer reads it: t/security-review-changeset.t, TC-3.4.
+    done_testing;
 };
 
 subtest 'exit 2 — the write did not happen' => sub {
@@ -570,7 +709,7 @@ subtest '--clear is the review route, and a waiver survives it' => sub {
 
     my (undef, $dir) = make_task();
     my $f = f_of($dir);
-    run_helper('--file', $f, '--waive', "--window=$WIN",
+    run_helper('--file', $f, '--waive', "--window=$WIN", "--from-changeset=$ART",
                '--reason=accepted: generated fixtures');
     my ($rc, $out) = run_helper('--file', $f, '--clear');
     # FR6: the waiver rate stays honest only if a waiver survives the review
@@ -641,18 +780,18 @@ subtest 'the boundaries are tested from both sides, not just outside' => sub {
     # last accepted value and the first refused one.
     my (undef, $d1) = make_task();
     my ($rc1) = run_helper('--file', f_of($d1), '--waive',
-                           "--window=$WIN", '--reason=' . ('x' x 200));
+                           "--window=$WIN", "--from-changeset=$ART", '--reason=' . ('x' x 200));
     is($rc1, 0, 'a reason of exactly 200 characters is accepted');
 
     my (undef, $d2) = make_task();
     my ($rc2) = run_helper('--file', f_of($d2), '--waive',
-                           "--window=$WIN", '--reason=' . ('x' x 201));
+                           "--window=$WIN", "--from-changeset=$ART", '--reason=' . ('x' x 201));
     is($rc2, 1, '...and 201 is not');
 
     # The window's own edges: a one-character reason, and single-digit counts.
     my (undef, $d3) = make_task();
     my ($rc3) = run_helper('--file', f_of($d3), '--waive',
-                           "--window=$WIN", '--reason=x');
+                           "--window=$WIN", "--from-changeset=$ART", '--reason=x');
     is($rc3, 0, 'a one-character reason is accepted — blank is the boundary');
 
     # SINGLE-DIGIT COUNTS, in the file's OWN phase. An earlier revision wrote
@@ -666,6 +805,62 @@ subtest 'the boundaries are tested from both sides, not just outside' => sub {
     my ($rc4) = run_helper('--file', f_of($d4), '--halt',
                            "--window=$tiny");
     is($rc4, 0, 'single-digit counts satisfy the grammar');
+};
+
+# --- Task 302.4: the owner's answer for one round (TC-4.3, TC-4.21, TC-L6) -----
+
+# A preserved round of task 1's f- under $dir: its key, and its record's digest.
+sub put_round {
+    my ($dir, $epoch, %o) = @_;
+    require CWF::TaskState;
+    my $key = ('c' x 12) . "-$epoch";
+    my $run = File::Spec->catdir($dir, 'changeset-reviews', 'implementation-exec', $key);
+    make_path($run);
+    my ($octets) = CWF::TaskState::compose_round(
+        family => 'changeset', task => '1', letter => 'f', start => 'a' x 40, end => $END,
+        lenses => [[security => 'findings']]);
+    $octets = "corrupt\n" if $o{corrupt};
+    open my $fh, '>:raw', "$run/round" or die $!;
+    print {$fh} $octets;
+    close $fh;
+    return ($key, ($octets =~ /^digest ([0-9a-f]{12})$/m)[0]);
+}
+
+subtest 'TC-4.21: --waive / --re-review --round name the latest round' => sub {
+    my (undef, $dir) = make_task();
+    my $f = f_of($dir);
+    my ($k1) = put_round($dir, 100);
+    my ($k2, $d2) = put_round($dir, 200);
+
+    my ($rc, $out, $err) = run_helper('--waive', "--round=$k1", "--file=$f", '--reason=fine');
+    is($rc, 1, 'an older round is refused');
+    like($err, qr/not this phase's latest review round/, '...saying so');
+    ($rc) = run_helper('--waive', '--round=../x', "--file=$f", '--reason=fine');
+    is($rc, 1, 'a malformed key is refused before any path is built');
+    ($rc) = run_helper('--halt', "--round=$k2", "--file=$f");
+    is($rc, 1, '--round is refused with --halt');
+    ($rc) = run_helper('--waive', "--round=$k2", "--window=$WIN", "--file=$f", '--reason=x');
+    is($rc, 1, '--round takes no --window');
+    ($rc) = run_helper('--re-review', "--file=$f");
+    is($rc, 1, '--re-review needs --round');
+    ($rc) = run_helper('--waive', "--round=$k2", "--file=$f");
+    is($rc, 1, 'a round waiver needs a reason');
+
+    ($rc, $out, $err) = run_helper('--waive', "--round=$k2", "--file=$f", '--reason=accepted');
+    is($rc, 0, 'the latest round is waived') or diag $err;
+    like($out, qr/recorded the owner's waiver of review round \Q$k2\E/, 'a plain success line');
+    like(wf_text($dir), qr/^round \Q$k2\E digest-of-round \Q$d2\E$/m, 'bound to its record\'s digest');
+    unlike(wf_text($dir), qr/^window /m, 'and no ends are copied into it');
+
+    # A re-review may name an unusable newest directory, and binds no digest.
+    my ($k3) = put_round($dir, 300, corrupt => 1);
+    ($rc, $out, $err) = run_helper('--waive', "--round=$k3", "--file=$f", '--reason=x');
+    is($rc, 1, 'a waiver of an unusable round is refused');
+    ($rc, $out, $err) = run_helper('--re-review', "--round=$k3", "--file=$f");
+    is($rc, 0, 'a re-review of it is recorded') or diag $err;
+    like(wf_text($dir), qr/^round \Q$k3\E$/m, '...with no digest');
+    like(wf_text($dir), qr/^superseded waived round \Q$k2\E digest-of-round \Q$d2\E$/m,
+         'and the waiver it replaced keeps its key and digest');
 };
 
 done_testing();

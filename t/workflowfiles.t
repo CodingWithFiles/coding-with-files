@@ -27,6 +27,19 @@ subtest 'workflow_file_mappings() - returns arrayref of mappings' => sub {
     ok(@$mappings > 0, 'mappings array is non-empty');
 };
 
+# Task 302.6 (D9): format version vs layout version, and the pool's version.
+subtest 'layout_version_of() and pool_version()' => sub {
+    is(CWF::WorkflowFiles::layout_version_of($_->[0]), $_->[1], ($_->[0] // 'undef') . ' -> ' . ($_->[1] // 'undef'))
+        for ['1.0', '1.0'], ['2.0', '2.0'], ['2.1', '2.1'], ['2.2', '2.1'], ['2.3', undef], [undef, undef];
+    my $tpl = CWF::WorkflowFiles::templates_dir() . '/pool/a-task-plan.md.template';
+    is(CWF::WorkflowFiles::pool_version(), CWF::WorkflowFiles::template_version($tpl),
+       'pool_version reads the pool header through the templates locator');
+    require CWF::WorkflowFiles::V21;
+    ok(scalar @{ CWF::WorkflowFiles::V21::get_workflow_files('feature') },
+       'WorkflowFiles::V21 still finds its templates');
+    done_testing();
+};
+
 subtest 'workflow_file_mappings() - each entry has old and new keys' => sub {
     plan tests => 1;
 

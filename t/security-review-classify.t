@@ -800,6 +800,9 @@ sub run_argv {
             marker => "task=273\nphase=$P\nrun=$RUN\nrev=$REV\n",
             ledger => "agent_id=a1 run=$RUN\n");
         File::Path::make_path("$repo/implementation-guide/273-bugfix-demo");
+        # A phase file names the task's format version (Task 302.6).
+        open my $pf, '>', "$repo/implementation-guide/273-bugfix-demo/a-task-plan.md" or die $!;
+        close $pf or die $!;
         my $text = '';
         for my $l (sort keys %recorded) {
             my ($line) = CWF::Common::capture_record_line($RUN, $P, $l, $recorded{$l});

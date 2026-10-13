@@ -24,6 +24,7 @@ use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
+use File::Copy ();
 use FindBin;
 use Cwd qw(cwd);
 use POSIX ();
@@ -1134,6 +1135,7 @@ sub make_repo {
     my (%opt) = @_;
     my $type = $opt{type} // 'feature';
     my $num  = $opt{num}  // '1';
+    my $slug = $opt{slug} // 'do-a-thing';
 
     my $repo = tempdir(CLEANUP => 1) . '/repo';
     make_path($repo);
@@ -1143,19 +1145,19 @@ sub make_repo {
     git_in($repo, 'config', 'commit.gpgsign', 'false');
 
     make_path("$repo/implementation-guide");
-    write_file("$repo/implementation-guide/cwf-project.json", "{}\n");
+    write_file("$repo/implementation-guide/cwf-project.json", $opt{config} // "{}\n");
     write_file("$repo/README.md", "seed\n");
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'seed');
 
-    my $task_dir = "$repo/implementation-guide/$num-$type-do-a-thing";
+    my $task_dir = "$repo/implementation-guide/$num-$type-$slug";
     make_path($task_dir);
 
     require CWF::WorkflowFiles::V21;
     my $files = CWF::WorkflowFiles::V21::get_workflow_files($type);
     wf_file($task_dir, $_, status => 'Backlog') for @$files;
 
-    git_in($repo, 'checkout', '-q', '-b', "$type/$num-do-a-thing");
+    git_in($repo, 'checkout', '-q', '-b', "$type/$num-$slug");
     return ($repo, $task_dir, $files);
 }
 
@@ -1165,7 +1167,10 @@ sub run {
     my ($dir, @cmd) = @_;
     my $orig = cwd();
     chdir $dir or die "chdir: $!";
-    my ($out_f, $err_f) = ("$dir/.run.out", "$dir/.run.err");
+    # Outside the repository: a capture file inside it is content the producer
+    # would review, and the notice a v2.1 fixture draws makes it non-empty.
+    my $cap = tempdir(CLEANUP => 1);
+    my ($out_f, $err_f) = ("$cap/run.out", "$cap/run.err");
     my $pid = fork;
     die 'fork' unless defined $pid;
     if ($pid == 0) {
@@ -1181,5 +1186,589 @@ sub run {
     unlink $out_f, $err_f;
     return ($rc, $err // '', $out // '');
 }
+
+# TC-2.8 (Task 302.2, FR7a): only the owner waives. The degraded paths — the
+# over-cap breach and its halt, a clean-filter refusal — run end to end against
+# the real producer here, and then every wf file of the fixture is scanned: none
+# may carry a waiver, however the path ended.
+subtest 'TC-2.8 (302.2): no degraded path leaves a waiver behind' => sub {
+    require CWF::Common;
+    require File::Path;
+    my $helpers = "$FindBin::Bin/../.cwf/scripts/command-helpers";
+    my $git = sub { git_in(@_) == 0 or die "git @_ failed" };
+
+    my @cases = (
+        ['over-cap breach, then its halt', sub {
+            my ($repo) = @_;
+            write_file("$repo/.cwf/scripts/big", join('', map { "line $_\n" } 1 .. 40));
+        }, 10],
+        ['clean-filter refusal', sub {
+            my ($repo) = @_;
+            write_file("$repo/.gitattributes", "*.txt filter=x\n");
+            $git->($repo, 'config', 'filter.x.clean', 'cat');
+            write_file("$repo/a.txt", "x\n");
+        }, 1000],
+    );
+    for my $c (@cases) {
+        my ($name, $degrade, $cap) = @$c;
+        my ($repo, $task, $wf) = make_repo(type => 'chore', slug => 'degraded',
+            config => qq({ "versioning": { "major_minor": "v1.0" } }\n));
+        make_path("$repo/.cwf/scripts");
+        wf_file($task, 'a-task-plan.md', status => 'Finished',
+                body => "- **Branch**: chore/1-degraded\n");
+        wf_file($task, 'f-implementation-exec.md', status => 'In Progress', roster => $ROSTER);
+        $degrade->($repo);
+        $git->($repo, 'add', '-A');
+        $git->($repo, 'commit', '-q', '-m', 'work');
+
+        my ($parent) = CWF::Common::scratch_parent($repo);
+        my ($rc, $err, $out) = run($repo, "$helpers/security-review-changeset",
+                                   '--wf-step=implementation-exec', "--max-lines=$cap");
+        if ($rc == 2) {
+            # The breach's own route: the halt, from the breach record it printed.
+            my $art = "$parent/task-1/security-review-changeset-implementation-exec.out";
+            my ($rec) = CWF::Common::context_records_of($art, 'breach');
+            my $win = $rec && $rec->{breach}{prefix};
+            run($repo, "$helpers/cwf-record-code-review-disposition", '--halt',
+                "--file=$task/f-implementation-exec.md",
+                (defined $win ? ("--window=$win", "--from-changeset=$art") : ()));
+            like(slurp("$task/f-implementation-exec.md"), qr/\(Halted\)/,
+                 "$name: the halt landed, so the scan below is not vacuous");
+        }
+        my @waived = grep {
+            my $d = CWF::TaskState::code_review_disposition_get("$task/$_");
+            ($d && ($d->{kind} // '') eq 'waived') || slurp("$task/$_") =~ /\bkind waived\b|\(Waived\)/;
+        } @$wf;
+        is_deeply(\@waived, [], "$name (producer exit $rc): no wf file carries a waiver");
+        # Exactly this fixture's parent: a looser test would also accept the live
+        # project's, which holds other tasks' artefacts.
+        File::Path::remove_tree($parent)
+            if defined $parent && $parent eq "$CWF::Common::SCRATCH_BASE/cwf" . ($repo =~ tr{/}{-}r);
+    }
+    done_testing;
+};
+
+# ===========================================================================
+# Task 302.4: the round's own gates — D-E (f, g) against a stub probe, D-I (d),
+# D-J (d, g) — and both entry points against the real probe.
+# ===========================================================================
+
+# A stub probe whose answer the test sets: prints $line and exits $rc; with
+# `signal` it kills itself; with `need_unset` it fails if any of the git
+# location variables reached it.
+sub stub_probe {
+    my (%o) = @_;
+    my $dir = tempdir(CLEANUP => 1);
+    my $p = "$dir/probe";
+    my $line = $o{line} // "post-round files 0 worktree 0 index 0";
+    write_file($p, "#!/usr/bin/env perl\n"
+        . ($o{need_unset} ? "exit 9 if grep { defined \$ENV{\$_} } qw(@CWF::TaskState::GIT_LOCATION_VARS);\n"
+                          : '')
+        . ($o{signal} ? "kill 'TERM', \$\$; sleep 5;\n" : '')
+        . "print qq($line\\n);\nexit " . ($o{rc} // 0) . ";\n");
+    chmod 0700, $p or die;
+    return $p;
+}
+
+# A phase file with a recorded round: ($wf, $task_dir, $key, $digest). %o: letter
+# (f, g, d), lenses ([lens, state] pairs), epochs (run directories, latest last),
+# body (more wf text), named (the run key the file names; default the latest).
+sub rounded_wf {
+    my (%o) = @_;
+    my $letter = $o{letter} // 'f';
+    my $root = tempdir(CLEANUP => 1);
+    git_in($root, 'init', '-q') == 0 or die 'git init';    # BACKLOG.md is looked up in it
+    my $dir = "$root/1-bugfix-fixture";
+    make_path($dir);
+    my $lenses = $o{lenses} // [[security => 'no findings']];
+    my ($family, $phase, $name) =
+        $letter eq 'd' ? ('plan', 'implementation', 'd-implementation-plan.md')
+      : $letter eq 'g' ? ('changeset', 'testing-exec', 'g-testing-exec.md')
+      :                  ('changeset', 'implementation-exec', 'f-implementation-exec.md');
+    my $roster = join ',', map { $_->[0] } @$lenses;
+    my @keys = map { ('c' x 12) . "-$_" } @{ $o{epochs} // [100] };
+    my $named = exists $o{named} ? $o{named} : $keys[-1];
+    my $key_line = defined $named ? "Run key: `$named`\n\n" : '';
+    my $sections = join '', map {
+        my $h = join '-', map { ucfirst } split /-/, $_->[0];
+        ($letter eq 'd' ? '###' : '##') . " $h Review\n\n**State**: $_->[1]\n\n"
+    } @$lenses;
+    my $body = $letter eq 'd'
+        ? ($o{body} // '') . "## Plan Review \x{2014} implementation\n\n$key_line$sections"
+        : ($o{body} // '') . $key_line . $sections;
+    my $wf = wf_file($dir, $name, roster => $roster, body => $body, status => 'In Progress');
+    # The repository tracks the task, as a real one does (known_to_git checks it).
+    git_in($root, 'add', '--', $wf) == 0 or die 'git add';
+    my $digest;
+    for my $key (@keys) {
+        my $run = "$dir/$family-reviews/$phase/$key";
+        make_path($run);
+        my ($octets, $why) = CWF::TaskState::compose_round(
+            family => $family, task => '1', letter => $letter, lenses => $lenses,
+            ($family eq 'plan'
+                ? (masked => CWF::TaskState::review_record_masked_hash(slurp($wf), 'd', '1'))
+                : (start => 'a' x 40, end => 'b' x 40)));
+        die "compose_round: $why" unless defined $octets;
+        open my $fh, '>:raw', "$run/round" or die;
+        print {$fh} $octets;
+        close $fh;
+        ($digest) = $octets =~ /^digest ([0-9a-f]{12})$/m;
+    }
+    return ($wf, $dir, $keys[-1], $digest);
+}
+
+sub refusal_of { my ($wf, $letter) = @_; return [closure_refusal($wf, $letter)] }
+
+subtest 'TC-L5: D-E maps the probe\'s answer, and fails closed' => sub {
+    my ($wf, $dir, $key, $digest) = rounded_wf();
+    my $is = sub {
+        my ($stub, $want, $label) = @_;
+        local $CWF::TaskState::PROBE_HELPER = $stub;
+        my ($class, $detail) = closure_refusal($wf, 'f');
+        is($class, $want, $label);
+        return $detail;
+    };
+    $is->(stub_probe(), undef, 'no post-round content: closes');
+    my $d = $is->(stub_probe(line => 'post-round files 2 worktree 1 index 1'),
+                  'post-round-change', 'post-round content refuses');
+    is_deeply($d, {files => 2, worktree => 1, index => 1}, '...with the counts');
+    $d = $is->(stub_probe(line => 'end-unusable reports-uncorroborated'), 'round-end-unusable',
+               'an unusable end refuses');
+    is($d->{reason}, 'reports-uncorroborated', '...naming why');
+    $is->(stub_probe(rc => 1), 'post-round-probe-failed', 'a failed probe refuses');
+    $d = $is->(stub_probe(signal => 1), 'post-round-probe-failed', 'a signalled probe refuses');
+    like($d->{cause}, qr/signal 15/, '...naming the signal');
+    $is->(stub_probe(line => 'garbage'), 'post-round-probe-failed', 'output outside the grammar refuses');
+    $is->('relative/probe', 'post-round-probe-failed', 'a relative helper path is refused');
+
+    # The list is the specification, so its contents are pinned here once; the
+    # cases below read it, and would pass vacuously were it to shrink.
+    is_deeply([sort @CWF::TaskState::GIT_LOCATION_VARS],
+              [sort qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+                       GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES)],
+              'the git location variables removed are exactly these six');
+    {
+        # Every one of the module's list, set at once; the stub refuses if any arrives.
+        local @ENV{@CWF::TaskState::GIT_LOCATION_VARS} =
+            map { '/nonexistent' } @CWF::TaskState::GIT_LOCATION_VARS;
+        $is->(stub_probe(need_unset => 1), undef, 'inherited git location variables never reach it');
+    }
+
+    # The owner's waiver of the latest round clears the change and the failure.
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
+                                                round_digest => $digest, reason => 'accepted');
+    $is->(stub_probe(line => 'post-round files 1 worktree 1 index 0'), undef,
+          'a Waived record clears post-round-change');
+    $is->(stub_probe(rc => 1), undef, '...and post-round-probe-failed');
+    $is->(stub_probe(line => 'end-unusable record-absent'), 'round-end-unusable',
+          'but not an unusable end');
+};
+
+subtest 'TC-L5: D-E has nothing to ask a phase that kept no round' => sub {
+    my $dir = tempdir(CLEANUP => 1) . '/1-bugfix-fixture';
+    make_path($dir);
+    my $wf = wf_file($dir, 'f-implementation-exec.md', roster => 'security', status => 'In Progress',
+                     body => "## Security Review\n\n**State**: no findings\n\n");
+    local $CWF::TaskState::PROBE_HELPER = stub_probe(rc => 1);
+    is(closure_refusal($wf, 'f'), undef, 'no run directory, no Run key: the existing gates govern');
+    wf_file($dir, 'f-implementation-exec.md', roster => 'security', status => 'In Progress',
+            body => "Run key: `cccccccccccc-1`\n\n## Security Review\n\n**State**: no findings\n\n");
+    is(closure_refusal($wf, 'f'), 'round-end-unusable', 'a Run key with no run directory refuses');
+};
+
+subtest 'TC-L5: D-I compares the plan as reviewed' => sub {
+    my ($wf, $dir, $key, $digest) = rounded_wf(letter => 'd', body => "## Goal\nx\n\n");
+    is(closure_refusal($wf, 'd'), undef, 'unchanged since the round: closes');
+    my $text = slurp($wf);
+    (my $edited = $text) =~ s/## Goal\nx\n/## Goal\nx, edited\n/ or die;
+    open my $fh, '>:raw', $wf or die;
+    print {$fh} $edited;
+    close $fh;
+    is(closure_refusal($wf, 'd'), 'post-round-change', 'an edit after the round refuses');
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
+                                                round_digest => $digest, reason => 'accepted');
+    is(closure_refusal($wf, 'd'), undef, 'the owner\'s waiver of that round clears it');
+
+    my ($wf2) = rounded_wf(letter => 'd', epochs => [100, 200], named => ('c' x 12) . '-100');
+    is(closure_refusal($wf2, 'd'), 'round-end-unusable', 'a file naming an older round refuses');
+    my ($wf3, $dir3) = rounded_wf(letter => 'd');
+    chmod 0000, "$dir3/plan-reviews/implementation" or die;
+    my $c = closure_refusal($wf3, 'd');
+    chmod 0700, "$dir3/plan-reviews/implementation";
+    is($c, 'round-end-unusable', 'rounds that cannot be listed refuse');
+    my ($wf4) = rounded_wf(letter => 'd', lenses => [[security => 'findings']]);
+    is(closure_refusal($wf4, 'd'), 'round-end-unusable', 'a findings lens with no report refuses');
+};
+
+subtest 'TC-L5: D-J — resolution routes, the Waived record, and an untrusted record' => sub {
+    local $CWF::TaskState::PROBE_HELPER = stub_probe();
+    my ($wf, $dir, $key, $digest) = rounded_wf(letter => 'g', lenses => [[security => 'findings']]);
+    my $run = "$dir/changeset-reviews/testing-exec/$key";
+    # A findings lens with no report is already unusable for D-E; this exercises
+    # D-J on its own, which is its contract.
+    my @j = CWF::TaskState::finding_resolution_refusal($wf, 'g');
+    is_deeply(\@j, ['finding-unresolved', {route => 'flag'}], 'no flag yet: route flag');
+    my $flags = sub {
+        my ($octets) = CWF::TaskState::compose_resolutions(task => '1', letter => 'g', key => $key,
+            flags => [map { [security => CWF::TaskState::finding_key($_->[0]), @$_[1 .. $#$_]] } @_]);
+        open my $fh, '>:raw', "$run/resolutions" or die;
+        print {$fh} $octets;
+        close $fh;
+    };
+    $flags->(['f1', 'applied']);
+    is_deeply([CWF::TaskState::finding_resolution_refusal($wf, 'g')],
+              ['finding-unresolved', {route => 'fix'}], 'all applied: route fix');
+    $flags->(['f1', 'applied'], ['f2', 'raised']);
+    is_deeply([CWF::TaskState::finding_resolution_refusal($wf, 'g')],
+              ['finding-unresolved', {route => 'owner'}], 'a raised flag: route owner');
+    $flags->(['f1', 'backlog', 'Z' x 22]);
+    is_deeply([CWF::TaskState::finding_resolution_refusal($wf, 'g')],
+              ['finding-unresolved', {route => 'owner'}], 'a backlog flag with no entry: route owner');
+
+    # TC-4.18: every finding backlogged, its entry present → closes, asking nothing;
+    # the entry later removed → refuses again.
+    my $uid = 'A' x 22;
+    write_file("$dir/../BACKLOG.md", "# Backlog\n\n## Task: One\n\n### UID: $uid\n\nbody\n");
+    $flags->(['f1', 'backlog', $uid]);
+    is_deeply([CWF::TaskState::finding_resolution_refusal($wf, 'g')], [],
+              'TC-4.18: all findings backlogged with their entries: closes');
+    is(closure_refusal($wf, 'g'), undef, '...and closure passes');
+    write_file("$dir/../BACKLOG.md", "# Backlog\n");
+    is_deeply([CWF::TaskState::finding_resolution_refusal($wf, 'g')],
+              ['finding-unresolved', {route => 'owner'}], 'TC-4.18: the entry removed: refuses again');
+    unlink "$dir/../BACKLOG.md" or die "unlink BACKLOG.md: $!";
+
+    # Staged, then deleted from disk: not "no flags yet" (round-1 security finding).
+    $flags->(['f1', 'raised']);
+    git_in($dir, 'add', '--', "$run/resolutions") == 0 or die 'git add';
+    unlink "$run/resolutions" or die;
+    ok(!eval { CWF::TaskState::finding_resolution_refusal($wf, 'g'); 1 },
+       'a staged resolutions record deleted from disk dies');
+    like($@, qr/deleted after it was staged/, '...naming it');
+
+    # Committed, then removed from index and disk: HEAD still knows it (round 3).
+    $flags->(['f1', 'raised']);
+    git_in($dir, 'add', '--', "$run/resolutions") == 0 or die 'git add';
+    git_in($dir, '-c', 'user.email=t@e', '-c', 'user.name=t', '-c', 'commit.gpgsign=false',
+           'commit', '-q', '-m', 'r') == 0
+        or die 'git commit';
+    git_in($dir, 'rm', '-q', '--cached', '--', "$run/resolutions") == 0 or die 'git rm';
+    unlink "$run/resolutions" or die;
+    ok(!eval { CWF::TaskState::finding_resolution_refusal($wf, 'g'); 1 },
+       'a committed record removed from index and disk still dies');
+    like($@, qr/deleted after it was staged/, '...because HEAD answers, not because git failed');
+
+    # A repository planted inside the review tree cannot answer for the real one.
+    mkdir "$run/.git" or die;
+    ok(!eval { CWF::TaskState::finding_resolution_refusal($wf, 'g'); 1 },
+       'a nested .git in the run directory dies');
+    like($@, qr/nested repository/, '...naming it');
+    rmdir "$run/.git" or die;
+
+    # A HEAD that is born but cannot be read is no answer: it dies. The commit
+    # object is moved aside (one commit, so it is loose), found through git.
+    my $git = sub {
+        my ($out, $code) = CWF::Common::capture_git({ chdir => $dir }, @_);
+        die "git @_ failed" if $code;
+        chomp $out;
+        return $out;
+    };
+    my $head_obj = $git->('rev-parse', 'HEAD');
+    my $obj = $git->('rev-parse', '--path-format=absolute', '--git-path',
+                     'objects/' . substr($head_obj, 0, 2) . '/' . substr($head_obj, 2));
+    # The object goes into an alternate store, and GIT_ALTERNATE_OBJECT_DIRECTORIES
+    # names it: the check removes the variable, so HEAD stays unreadable. Were the
+    # variable inherited, git would read the object there and answer instead.
+    my $alt = tempdir(CLEANUP => 1) . '/objects';
+    make_path("$alt/" . substr($head_obj, 0, 2));
+    my $moved = "$alt/" . substr($head_obj, 0, 2) . '/' . substr($head_obj, 2);
+    File::Copy::move($obj, $moved) or die "move $obj: $!";
+    {
+        local $ENV{GIT_ALTERNATE_OBJECT_DIRECTORIES} = $alt;
+        ok(!eval { CWF::TaskState::finding_resolution_refusal($wf, 'g'); 1 },
+           'git failing on a born HEAD dies, an inherited alternate store notwithstanding');
+        like($@, qr/cannot read HEAD/, '...at the HEAD read, not an earlier check');
+    }
+    File::Copy::move($moved, $obj) or die;
+
+    # An inherited variable that redirects refs or objects cannot point the check
+    # at another store (round 5): HEAD still answers. (A missing alternate
+    # directory is ignored by git, so alternates are shown just above instead.)
+    for my $var (qw(GIT_COMMON_DIR GIT_OBJECT_DIRECTORY)) {
+        local $ENV{$var} = '/nonexistent-cwf';
+        ok(!eval { CWF::TaskState::finding_resolution_refusal($wf, 'g'); 1 },
+           "an inherited $var is ignored");
+        like($@, qr/deleted after it was staged/, '...HEAD still answers');
+    }
+
+    # A repository found that does not track the task is not the task's. The
+    # index is copied aside and put back, so the fixture is exactly as it was.
+    my $index = $git->('rev-parse', '--path-format=absolute', '--git-path', 'index');
+    File::Copy::copy($index, "$index.saved") or die "copy $index: $!";
+    git_in("$dir/..", 'rm', '-q', '-r', '--cached', '--', $dir) == 0 or die 'git rm';
+    ok(!eval { CWF::TaskState::finding_resolution_refusal($wf, 'g'); 1 },
+       'a repository that does not track the task dies');
+    like($@, qr/does not track the task/, '...naming it');
+    rename "$index.saved", $index or die "restore $index: $!";
+
+    $flags->(['f1', 'applied']);
+    open my $fh, '>>', "$run/resolutions" or die;
+    print {$fh} "x\n";
+    close $fh;
+    ok(!eval { CWF::TaskState::finding_resolution_refusal($wf, 'g'); 1 }, 'an untrusted record dies');
+    like($@, qr/cannot be trusted \(record-field-invalid\)/, '...naming its cause');
+    my ($class, $detail) = closure_refusal($wf, 'g');
+    is_deeply([$class, $detail->{route}], ['finding-unresolved', 'unreadable'],
+              'closure refuses it, naming the cause');
+    like(closure_refusal_explain($class, $detail), qr/cannot be trusted|not rewritten/,
+         '...and the explanation says so');
+
+    my ($wf2, $dir2, $key2, $digest2) =
+        rounded_wf(letter => 'g', lenses => [[security => 'no findings'], [robustness => 'capture-absent']]);
+    is(closure_refusal($wf2, 'g'), 'round-not-terminal', 'a launched lens not terminal refuses');
+    CWF::TaskState::code_review_disposition_set($wf2, kind => 'waived', round => $key2,
+                                                round_digest => $digest2, reason => 'partial ok');
+    is(closure_refusal($wf2, 'g'), undef, 'a Waived record clears round-not-terminal');
+};
+
+# ===========================================================================
+# Task 302.5: round_shape and the status walk's per-phase audit (TC-S2).
+# ===========================================================================
+
+# Rewrite one run's round file with other lenses (a round rewritten after an
+# owner answer, or an older round differing from the latest).
+sub rewrite_round {
+    my ($dir, $letter, $key, $lenses) = @_;
+    my ($family, $phase) = $letter eq 'g' ? ('changeset', 'testing-exec')
+                                          : ('changeset', 'implementation-exec');
+    my ($octets, $why) = CWF::TaskState::compose_round(family => $family, task => '1',
+        letter => $letter, lenses => $lenses, start => 'a' x 40, end => 'b' x 40);
+    die "compose_round: $why" unless defined $octets;
+    write_file("$dir/$family-reviews/$phase/$key/round", $octets);
+    return ($octets =~ /^digest ([0-9a-f]{12})$/m)[0];
+}
+
+sub write_resolutions {
+    my ($dir, $key, @flags) = @_;
+    my ($octets, $why) = CWF::TaskState::compose_resolutions(task => '1', letter => 'g', key => $key,
+        flags => [map { [security => CWF::TaskState::finding_key($_->[0]), @$_[1 .. $#$_]] } @flags]);
+    die "compose_resolutions: $why" unless defined $octets;
+    write_file("$dir/changeset-reviews/testing-exec/$key/resolutions", $octets);
+}
+
+sub audit { return [CWF::TaskState::phase_review_audit($_[0])] }
+
+subtest 'TC-S2: round_shape' => sub {
+    my $s = sub { CWF::TaskState::round_shape({lenses => {@_}}) };
+    is($s->(security => 'findings', robustness => 'no findings'), 'terminal', 'every lens terminal');
+    is($s->(security => 'findings', robustness => 'capture-absent'), 'partial', 'some terminal');
+    is($s->(security => 'error'), 'evidence-free', 'none terminal');
+    is($s->(), 'evidence-free', 'an empty lens set is evidence-free, never a vacuous terminal');
+};
+
+subtest 'TC-S2: phase_review_audit — shapes, flags, unverified rounds' => sub {
+    my %shape = (terminal => [[security => 'findings']],
+                 partial => [[security => 'no findings'], [robustness => 'capture-absent']],
+                 'evidence-free' => [[security => 'capture-absent']]);
+    for my $want (sort keys %shape) {
+        my ($wf) = rounded_wf(letter => 'g', lenses => $shape{$want});
+        is(audit($wf)->[0][0]{shape}, $want, "shape $want");
+    }
+
+    my ($wf, $dir, $key) = rounded_wf(letter => 'g', lenses => [[security => 'findings']], epochs => [100, 200]);
+    my ($rounds, $why, $owner) = @{ audit($wf) };
+    is_deeply([map { $_->{key} } @$rounds], [('c' x 12) . '-100', $key], 'every round, in run order');
+    ok(!defined $why && !defined $owner, 'no enumeration failure, no owner record');
+    is_deeply([map { $_->{flags_owed} } @$rounds], [0, 1], 'flags owed on the latest round only');
+    ok(!defined $rounds->[1]{resolutions} && !defined $rounds->[1]{resolutions_why},
+       'an absent resolutions record is undef, not zero counts');
+
+    my $uid = 'B' x 22;
+    write_resolutions($dir, $key, ['f1', 'applied'], ['f2', 'backlog', $uid]);
+    is_deeply(audit($wf)->[0][1]{resolutions}, {applied => 1, raised => 0, backlog => [$uid]},
+              'flags counted, the backlog UID named');
+    open my $fh, '>>', "$dir/changeset-reviews/testing-exec/$key/resolutions" or die;
+    print {$fh} "x\n";
+    close $fh;
+    is(audit($wf)->[0][1]{resolutions_why}, 'record-field-invalid', 'an unreadable record names its cause');
+
+    open $fh, '>>', "$dir/changeset-reviews/testing-exec/$key/round" or die;
+    print {$fh} "x\n";
+    close $fh;
+    my $r = audit($wf)->[0][1];
+    ok(!defined $r->{shape} && $r->{why} eq 'record-field-invalid', 'a tampered round: no shape, its reason');
+    is($r->{flags_owed}, 0, '...and no flags owed: the gate asks for none');
+
+    my ($wa) = rounded_wf(letter => 'g');
+    (my $pa = $wa) =~ s/g-testing-exec/a-task-plan/;
+    write_file($pa, slurp($wa));
+    ok(!eval { CWF::TaskState::phase_review_audit($pa); 1 }, 'a letter with no round family croaks');
+
+    my ($wf3, $dir3, $key3) = rounded_wf(letter => 'g');
+    CWF::TaskState::code_review_disposition_set($wf3, kind => 're-review', round => $key3);
+    chmod 0000, "$dir3/changeset-reviews/testing-exec" or die;
+    my $got = audit($wf3);
+    chmod 0700, "$dir3/changeset-reviews/testing-exec";
+    is_deeply($got, [undef, 'enumeration-failed', {kind => 're-review', round => $key3,
+              unverified => 'enumeration-failed'}], 'enumeration failure keeps the owner slot');
+    File::Path::remove_tree("$dir3/changeset-reviews");
+    is_deeply(audit($wf3)->[2], {kind => 're-review', round => $key3, unverified => 'no-runs'},
+              'no runs: no-runs');
+};
+
+subtest 'TC-S2: phase_review_audit — owner records against the gate\'s answer' => sub {
+    my ($wf, $dir, $key, $digest) = rounded_wf(letter => 'g', lenses => [[security => 'findings']]);
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
+                                                round_digest => $digest, reason => 'accepted');
+    my ($rounds, undef, $owner) = @{ audit($wf) };
+    is_deeply($owner, {kind => 'waived', round => $key, binds => 1}, 'a waiver that binds');
+    is($rounds->[0]{flags_owed}, 0, '...clears the flags owed');
+    is_deeply([CWF::TaskState::finding_resolution_refusal($wf, 'g')], [], '...as the gate agrees');
+
+    rewrite_round($dir, 'g', $key, [[security => 'findings'], [robustness => 'findings']]);
+    ($rounds, undef, $owner) = @{ audit($wf) };
+    is($owner->{binds}, 0, 'the round rewritten after it: does not bind');
+    is($rounds->[0]{flags_owed}, 1, '...and flags are still owed');
+
+    my ($wf2, $dir2, $key2) = rounded_wf(letter => 'g', lenses => [[security => 'findings']]);
+    CWF::TaskState::code_review_disposition_set($wf2, kind => 're-review', round => $key2);
+    write_file("$dir2/changeset-reviews/testing-exec/$key2/round", "junk\n");
+    is(audit($wf2)->[2]{binds}, 1, 'a Re-review with no digest over an unverified round binds');
+
+    my ($wf3, $dir3, $key3, $digest3) = rounded_wf(letter => 'g', lenses => [[security => 'findings']]);
+    CWF::TaskState::code_review_disposition_set($wf3, kind => 'waived', round => $key3,
+                                                round_digest => $digest3, reason => 'accepted');
+    write_file("$dir3/changeset-reviews/testing-exec/$key3/round", "junk\n");
+    is(audit($wf3)->[2]{binds}, 0, 'a Waived over an unverified round does not bind');
+    is_deeply([CWF::TaskState::finding_resolution_refusal($wf3, 'g')], [],
+              'the gate: no usable latest record is (), not a die');
+
+    # A disposition that does not verify gets no judgement, and still owes flags.
+    my ($wf4, $dir4, $key4, $digest4) = rounded_wf(letter => 'g', lenses => [[security => 'findings']]);
+    CWF::TaskState::code_review_disposition_set($wf4, kind => 'waived', round => $key4,
+                                                round_digest => $digest4, reason => 'accepted');
+    write_file($wf4, slurp($wf4) =~ s/accepted/accepteX/r);
+    my ($r4, undef, $o4) = @{ audit($wf4) };
+    ok($o4 && !exists $o4->{binds} && !exists $o4->{unverified}, 'a tampered disposition: no judgement');
+    is($r4->[0]{flags_owed}, 1, '...and flags still owed');
+    ok(!eval { CWF::TaskState::finding_resolution_refusal($wf4, 'g'); 1 },
+       'the gate dies on it, as before');
+    write_file("$dir4/changeset-reviews/testing-exec/$key4/round", "junk\n");
+    is_deeply([CWF::TaskState::finding_resolution_refusal($wf4, 'g')], [],
+              'no usable latest record under an unverifiable disposition: (), not a die');
+
+    my ($wf5) = rounded_wf(letter => 'g', lenses => [[security => 'findings']]);
+    chmod 0000, $wf5 or die;
+    my $o5 = eval { audit($wf5)->[2] };
+    chmod 0600, $wf5;
+    ok(!$o5 || (!exists $o5->{binds}), 'an unreadable phase file gets no judgement');
+};
+
+subtest 'TC-S2: flags_owed follows the gate' => sub {
+    my %case = (
+        'an f- round'        => [f => [[security => 'findings']]],
+        'a clean g- round'   => [g => [[security => 'no findings']]],
+        'a partial g- round' => [g => [[security => 'findings'], [robustness => 'capture-absent']]],
+    );
+    for my $name (sort keys %case) {
+        my ($wf) = rounded_wf(letter => $case{$name}[0], lenses => $case{$name}[1]);
+        is(audit($wf)->[0][0]{flags_owed}, 0, "$name: none owed");
+    }
+};
+
+subtest 'TC-4.15: every new class explains its route in plain words' => sub {
+    my %d = ('post-round-change' => {files => 1, worktree => 1, index => 0},
+             'round-end-unusable' => {reason => 'record-absent'},
+             'post-round-probe-failed' => {cause => 'the probe exited 1'},
+             'round-not-terminal' => {},
+             'third-round-needs-owner' => {rounds => 2});
+    for my $c (sort keys %d) {
+        my $m = closure_refusal_explain($c, $d{$c});
+        unlike($m, qr/unrecognised class/, "$c has a body");
+        unlike($m, qr/narrow|anchor/i, "$c: no CwF-internal jargon");
+    }
+    like(closure_refusal_explain('post-round-probe-failed', $d{'post-round-probe-failed'}),
+         qr/Do not retry/, 'a failed probe tells the agent to stop, not retry');
+    for my $route (qw(flag owner fix)) {
+        my $m = closure_refusal_explain('finding-unresolved', {route => $route});
+        like($m, { flag => qr/cwf-record-finding-resolution/, owner => qr/waive|re-review/,
+                   fix => qr/fix round/ }->{$route}, "finding-unresolved, route $route");
+    }
+};
+
+# Both entry points, against the real probe: an edit after the round refuses
+# with exit 4; once it is in a fix round, closure passes (TC-4.1, TC-4.4).
+subtest 'TC-4.1/4.4: both entry points refuse post-round content, and pass after' => sub {
+    my $helpers = "$FindBin::Bin/../.cwf/scripts/command-helpers";
+    my ($repo, $task, $files) = make_repo(type => 'chore', slug => 'gated',
+        config => qq({ "versioning": { "major_minor": "v1.0" } }\n));
+    wf_file($task, 'a-task-plan.md', status => 'Finished', body => "- **Branch**: chore/1-gated\n");
+    my $wf = "$task/f-implementation-exec.md";
+    wf_file($task, 'f-implementation-exec.md', status => 'In Progress');
+    write_file("$repo/a.txt", "a0\n");
+    git_in($repo, 'add', '-A');
+    git_in($repo, 'commit', '-q', '-m', 'work');
+    write_file("$repo/a.txt", "a1\n");
+
+    my $epoch = 1_700_000_000;
+    my $round = sub {
+        my (@lenses) = @_ ? @_ : ([security => 'no findings']);
+        my ($rc, $err, $out) = run($repo, "$helpers/security-review-changeset",
+                                   '--wf-step=implementation-exec');
+        die "producer: $err" unless $rc == 0;
+        my ($art) = $out =~ /wrote \d+ lines to (\S+)/;
+        my ($recs) = CWF::Common::context_records_of($art, 'window-record');
+        my $wr = $recs->{'window-record'};
+        my $start = do { my $s = `git -C '$repo' rev-parse '$wr->{window}^{tree}'`; chomp $s; $s };
+        my $key = substr($wr->{window}, 0, 12) . '-' . ++$epoch;    # later round, later epoch
+        my $run = "$task/changeset-reviews/implementation-exec/$key";
+        make_path($run);
+        my ($octets) = CWF::TaskState::compose_round(family => 'changeset', task => '1', letter => 'f',
+            start => $start, end => $wr->{end}, lenses => \@lenses);
+        open my $fh, '>:raw', "$run/round" or die;
+        print {$fh} $octets;
+        close $fh;
+        wf_file($task, 'f-implementation-exec.md', status => 'In Progress',
+                roster => join(',', map { $_->[0] } @lenses),
+                body => "Run key: `$key`\n\n" . join '', map {
+                    '## ' . ucfirst($_->[0]) . " Review\n\n**State**: $_->[1]\n\n" } @lenses);
+        git_in($repo, 'add', '--', $run);
+        return $run;
+    };
+    $round->();
+    write_file("$repo/a.txt", "a2\n");
+    my ($rc, $err) = run($repo, $SET_STATUS, $wf, 'Finished');
+    is($rc, 4, 'cwf-set-status: exit 4 on an edit after the round');
+    like($err, qr/content changed after the last review round/, '...naming it plainly');
+    ($rc, $err) = run($repo, $CHECKPOINT, $task, 'f', 'because', '--co-developed-by=Test Model test-model');
+    is($rc, 4, 'cwf-checkpoint-commit: exit 4 as well');
+
+    my $run = $round->();
+    ($rc, $err) = run($repo, $SET_STATUS, $wf, 'Finished');
+    is($rc, 0, 'after the fix round, closure passes') or diag $err;
+    ($rc) = run($repo, $SET_STATUS, $wf, 'In Progress');
+    $rc == 0 or die 'reopen';
+
+    # TC-4.9/4.10: the round file deleted after a terminal round (equally, lens
+    # states recorded with no round file) refuses; one more round clears it.
+    # With an earlier verifiable round on disk the gate measures from that one,
+    # so the content the deleted round covered counts as changed: still a
+    # refusal, as post-round-change. With no earlier round the gate has no tip
+    # (record-absent), which TC-L5 maps to round-end-unusable.
+    git_in($repo, 'rm', '-q', '--cached', '--', "$run/round") == 0 or die 'git rm';
+    unlink "$run/round" or die "unlink $run/round: $!";
+    ($rc, $err) = run($repo, $SET_STATUS, $wf, 'Finished');
+    is($rc, 4, 'TC-4.9: a deleted round file refuses with exit 4');
+    is(closure_refusal($wf, 'f'), 'post-round-change', '...measured from the earlier round');
+    $round->();
+    ($rc, $err) = run($repo, $SET_STATUS, $wf, 'Finished');
+    is($rc, 0, 'TC-4.10: one more round clears it') or diag $err;
+
+    # TC-4.11: a PARTIAL round, then an edit → refused.
+    $round->([security => 'no findings'], [robustness => 'capture-absent']);
+    write_file("$repo/a.txt", "a3\n");
+    ($rc, $err) = run($repo, $SET_STATUS, $wf, 'Finished');
+    is($rc, 4, 'TC-4.11: an edit after a partial round refuses with exit 4');
+};
 
 done_testing();

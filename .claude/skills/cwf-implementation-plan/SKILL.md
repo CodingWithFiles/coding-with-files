@@ -43,7 +43,17 @@ allowed-tools:
 
 **Step 7**: Check decomposition signals. See `.cwf/docs/workflow/decomposition-guide.md`.
 
-**Step 8**: Plan review. Read `.cwf/docs/skills/plan-review.md` and follow the plan review procedure for plan type `implementation`.
+**Step 8**: Plan review. Read `.cwf/docs/skills/plan-review.md` and follow the plan review procedure for plan type `implementation`. Finish the plan before the round: an edit after it refuses closure (`post-round-change`) until a fix round re-reviews it.
+
+**Step 8a — Resolve every finding, then follow `control` (Task 302.4).** For each finding of a `findings` lens, judge whether it derives directly from a task requirement, and record one flag (the why goes in the report's `# Author Response` block):
+
+```
+.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=d --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised> [--backlog-uid=<UID>]
+```
+
+`--finding` is `<lens>-<n>`, the finding's number in its report — never the reviewer's own text.
+
+`applied` — fix it, and the next round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — not clearly out of scope: the helper prints `ask-user`, so stop and ask the owner. Then run `workflow-manager control --current-step=d-implementation-plan --task-num=<num>` and do what its two lines say. The owner answers only through the owner route (`cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`), which prompts; never run it on your own judgement.
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `d-implementation-plan.md`
 

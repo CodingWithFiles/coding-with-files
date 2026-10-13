@@ -27,9 +27,13 @@ Before documenting retrospective:
 4. **100% is the norm.** If below 100%: identify and resolve missing work or create
    follow-up tasks. The user must be explicitly informed if the task cannot reach 100%
    before the retrospective proceeds.
-5. **Read the `code review:` lines that walk prints.** `--workflow` surfaces any
-   phase carrying a code-review disposition, with the window it was recorded
-   against. This is deterministic output, not something to go looking for.
+5. **Read the `code review:` and `review round` lines that walk prints.**
+   `--workflow` surfaces any phase carrying a code-review disposition, with the
+   window it was recorded against, and one line per review round of `d-`, `f-` and
+   `g-`. This is deterministic output, not something to go looking for. Step 6a
+   says what to report. The `keepalive refs:` line counts the task's refs that
+   still stand; with the `j-` status it tells a reader whether a round's content
+   is gone.
 
 ## Code review that did not happen (Step 6a)
 
@@ -60,6 +64,21 @@ retrospective, with its window:
   (`disposition-unverified`); any of them means the same thing here.
 - **UNPARSABLE** — a disposition section whose kind the aggregator could not read
   at all. Treat it as above.
+- **Owner records** — `WAIVED … round <key>` and `RE-REVIEW … round <key>` are the
+  owner's answers at the third-round stop. Report each, and each `(does not bind)`:
+  a waiver whose round was rewritten after it no longer covers that round. An
+  owner record taken under a non-prompting permission mode is checked here.
+
+The `review round` lines (Task 302.5) report what the rounds left:
+
+- **`unverified (<reason>)`** on a round, or **`review rounds: unverified`** — the
+  round's record cannot be trusted. Report it as unreviewed code.
+- **`flags: unverified (<reason>)`** — a resolution record that exists and does not
+  verify. Report it.
+- **`flags: absent`** — printed only on a `d-`/`g-` phase's latest round with
+  findings and no binding waiver: its resolution record is missing. Report it.
+- **`flags: applied N`** or **`raised N`** above zero on that round — a fix no
+  round has re-reviewed, or a finding put to the owner. Report each.
 
 **Do not summarise these away.** A waiver nobody mentions has, for every
 practical purpose, not been recorded, and the rate of them is the only measure
@@ -185,6 +204,27 @@ Preserves all checkpoint commits for future reference.
 `create` re-runs the subtask gate itself and refuses while any child is non-terminal.
 It is the last guard before the 10.2 squash, which rewrites the very base an open
 subtask branch was cut from — stranding it on the pre-squash history.
+
+It also refuses while anything under the task directory (its subtasks' included)
+is not committed: an untracked file, an uncommitted change, or a directory git
+could not read. The squash commits the index, so each would be lost from the
+record. Commit it or remove it, then rerun. An ignored file is reported, not
+refused. Every preserved review run its phase file does not name is reported too
+(`later-unnamed`, `unordered`, `skip`, …): name it in the phase file, or say why
+not. Neither report changes the exit status. `verify` repeats both checks.
+
+`create` then sweeps the task's keepalive refs (`refs/cwf/<task>/` and its
+subtasks'), but only once its own `j-` reads `Finished`; otherwise it prints
+`keepalive refs kept: task <num>: retrospective not Finished`. A warning names
+any ref it could not list or delete. The repair is
+`checkpoints-branch-manager sweep`, run from the task branch or, once that is
+gone, from `<branch>-checkpoints`. **Act on a sweep warning, or on that decline
+line, before 10.2**. At 10.1 the `j-` is already `Finished`, so a decline means
+the sweep could not see that: a hand-edited status, a `j-` that is not a regular
+file, or a phase set that cannot be determined. The Step 6 walk shows which; fix
+it first. Run `sweep` until it exits 0, or
+record the refs left in the retrospective's results. Nothing later catches them:
+the Step 6 walk ran before the sweep.
 
 ### 10.2 Squash Commits
 

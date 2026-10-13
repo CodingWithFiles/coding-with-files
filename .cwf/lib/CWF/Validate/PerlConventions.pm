@@ -471,26 +471,21 @@ my $PATH_CMDS = qr/status|diff|ls-files|diff-tree|diff-index/;
 # Calls exempt from the Git -z rule, KEYED ON FILE **AND** ON THE CALL ITSELF.
 #
 # Every other exemption set in this file is keyed on $rel alone, and that idiom
-# will not do here: all three entries live in ONE file, so a file-keyed entry
-# would switch -z enforcement off for the whole of security-review-changeset —
-# including its four compliant calls and every one written afterwards. That is
-# precisely the enforcement the new arm below exists to buy, spent on the day it
-# arrives. Same reasoning as @GRANDFATHERED otherwise: hard-coded, so adding one
-# is a source edit visible in review, and each carries its reason.
+# will not do here: a file-keyed entry would switch -z enforcement off for the
+# whole of security-review-changeset — including its compliant path-emitting
+# calls and every one written afterwards. Same reasoning as @GRANDFATHERED
+# otherwise: hard-coded, so adding one is a source edit visible in review, and
+# each carries its reason.
 #
-# A capture is exempt only when NO PATH LIST IS PARSED out of its output.
-#
-# TWO entries covering THREE call sites — the counts are not interchangeable, and
-# the first draft of this header used them as if they were.
+# A capture is exempt only when NO PATH LIST IS PARSED out of its output. Each
+# pattern matches the WHOLE argument list, so a later call that copies the
+# exempt call's flags and adds a path-emitting one is not exempt by accident.
 our %GIT_Z_CALL_EXEMPT = (
     '.cwf/scripts/command-helpers/security-review-changeset' => [
-        # The changeset body and the doc body: a patch is captured and written
-        # out whole. Nothing splits a path out of it, and -z would change the
-        # diff format the reviewers read.
-        qr/\bcapture_git\s*\(\s*'diff'\s*,\s*"\$anchor"\s*,\s*'--'/,
-        # count_production_lines reads only --numstat's two numeric columns; the
-        # call's own comment records why quoting cannot misclassify them.
-        qr/\bcapture_git\s*\(\s*'diff'\s*,\s*'--numstat'/,
+        # The changeset body: a patch is captured and written out whole. Nothing
+        # splits a path out of it, and -z would change the diff format the
+        # reviewers read.
+        qr/\bcapture_git\s*\(\s*'diff'\s*,\s*'--no-color'\s*,\s*'--no-renames'\s*,\s*'--no-ext-diff'\s*,\s*'--no-textconv'\s*,\s*\$anchor\s*,\s*\$end\s*\)/,
     ],
 );
 

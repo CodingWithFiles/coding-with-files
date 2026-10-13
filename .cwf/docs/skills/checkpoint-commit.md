@@ -93,6 +93,46 @@ among four `capture-absent` **closes**. The rule is about a round that produced
 *no* evidence, not one that produced *poor* evidence. A project that wants the
 stricter reading configures it — see below.
 
+### Content after the round, and unresolved findings (Task 302.4)
+
+**A phase may not close over content no reviewer saw, nor over findings no one
+resolved.** Above the evidence-free floor, three gates read the phase's latest
+review round, in this order. Each refuses with **exit 4** from both entry points
+and names the phase, the reason and the route out:
+
+- **`f-`/`g-` — content after the round.** The probe
+  (`security-review-changeset --probe`) measures what differs from the round's
+  reviewed end: the working tree, and what is staged. Recording the round itself
+  (its lens sections, `Run key:`, roster and status — each only in its strict
+  form) is not a change; any other edit is.
+  - `post-round-change` — re-run the review step (the **fix round**, which reviews
+    only what changed), or the owner waives the round
+    (`cwf-record-code-review-disposition --waive --round=<run-key>`).
+  - `round-end-unusable` — the round's record is missing, edited, unstaged, or not
+    the one the phase file names: re-run the review step.
+  - `post-round-probe-failed` — the check itself failed. Fix a cause it names (for
+    example a clean filter); otherwise put the waiver to the owner and wait. Do not
+    retry closure.
+- **`d-` — the plan as reviewed.** The implementation plan, its review record
+  masked, must equal the plan the latest round reviewed. An edit after the round
+  refuses `post-round-change`; an unusable or stale round record refuses
+  `round-end-unusable`. A `d-` with no plan round recorded is governed by the gates
+  above only.
+- **`d-`/`g-` — findings.** Every `findings` lens needs at least one flag
+  (`cwf-record-finding-resolution`) — one per finding is the procedure, not
+  something the code counts — and every flag must be `backlog` with its
+  `BACKLOG.md` entry. Otherwise `finding-unresolved`, whose route is one of:
+  record the flags; the owner (a `raised` flag — waive or re-review); or the fix
+  round (every open flag `applied`). In `g-`, a launched lens that is not terminal
+  refuses `round-not-terminal`.
+
+The owner's waiver of the round (`--waive --round=<run-key>`) clears all of these
+except `round-end-unusable`. A third review round opens only at the owner's
+choice: the run-boundary helpers stop with exit 3 (`third-round-needs-owner`) or
+exit 4 (the count failed) until a `--re-review --round=<run-key>` record names
+the latest round. `workflow-manager control` turns all of this into its two
+lines; follow them.
+
 ### When the gate fires, stop and ask
 
 Read the last lines of `.cwf/changeset-review-capture.log`: it records why each

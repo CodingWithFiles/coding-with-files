@@ -832,4 +832,182 @@ subtest 'Task 289.5 TC-2: withheld paths keep their numbers, and no placeholder 
     like($ok->{fix}, qr/`cwf-manage approve-phase-set 3-feature-e`/, 'a clamped task keeps its command');
 };
 
+# --- Task 302.6 (D9): the format version against history --------------------
+
+sub set_header {
+    my ($dir, $version) = @_;
+    my $f = "$dir/a-task-plan.md";
+    my $t = read_file($f);
+    $t =~ s/^- \*\*Template Version\*\*:.*\n//m;
+    $t =~ s/^(## Task Reference\n)/$1- **Template Version**: $version\n/m if defined $version;
+    write_file($f, $t);
+}
+
+sub version_rows { my ($r) = @_; return { map { $_->{task} => $_ } @{ $r->{versions} // [] } } }
+
+subtest 'Task 302.6: format-version-changed and migration provenance' => sub {
+    my $repo = base_repo();
+    my $lowered = task($repo, '1-bugfix-lowered');
+    my $deleted = task($repo, '2-bugfix-deleted', version => '2.2');
+    my $t278    = task($repo, '3-bugfix-raised-from-two', version => '2.0');
+    my $migr    = task($repo, '4-bugfix-migrated');
+    my $raised  = task($repo, '5-bugfix-raised-by-hand');
+    my $kept    = task($repo, '6-bugfix-kept');
+    commit_all($repo, 'tasks');
+    is_deeply(version_rows(chk($repo)), {}, 'freshly committed tasks are clean');
+
+    set_header($lowered, '2.0');
+    set_header($deleted, undef);
+    set_header($t278, '2.1');
+    set_header($raised, '2.2');
+    set_header($migr, '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/4-bugfix-migrated.md", "# migration\n");
+    write_file("$migr/plan-reviews/design/migrated", "x\n");
+    commit_all($repo, 'headers', 1_700_000_100);
+
+    my $r = chk($repo);
+    my $v = version_rows($r);
+    is($v->{'1-bugfix-lowered'}{now}, '2.0', 'a lowered header is format-version-changed');
+    ok(exists $v->{'2-bugfix-deleted'} && !defined $v->{'2-bugfix-deleted'}{now},
+       'every header deleted from a v2.2 task is format-version-changed');
+    ok(!exists $v->{'3-bugfix-raised-from-two'}, 'a task created at 2.0, raised to 2.1, is clean');
+    ok(!exists $v->{'4-bugfix-migrated'}, '2.1 to 2.2 with its migration record is clean');
+    is($v->{'5-bugfix-raised-by-hand'}{now}, '2.2', '2.1 to 2.2 with no migration record is not');
+    ok(!exists $v->{'6-bugfix-kept'}, 'an unchanged task is clean');
+    is_deeply($r->{provenance}, [], 'a record added by its migration commit is clean')
+        or diag explain $r->{provenance};
+    my @viol = grep { ($_->{actual} // '') =~ /\Aformat-version-changed/ }
+               CWF::PhaseSetHistory::violations($r);
+    is(scalar @viol, 3, 'each is a WORKFLOW violation');
+
+    write_file("$migr/changeset-reviews/testing-exec/migrated", "late\n");
+    write_file("$kept/plan-reviews/design/blank", "x\n");
+    commit_all($repo, 'by hand', 1_700_000_200);
+    $r = chk($repo);
+    my %p = map { $_->{path} => $_->{why} } @{ $r->{provenance} };
+    is($p{'implementation-guide/4-bugfix-migrated/changeset-reviews/testing-exec/migrated'},
+       'not-the-migration-commit', 'a migrated record added after the migration commit is reported');
+    is($p{'implementation-guide/6-bugfix-kept/plan-reviews/design/blank'}, 'no-migration',
+       'a blank record in a tree never migrated is reported');
+    ok((grep { ($_->{field} // '') eq 'migrated-rounds record' } CWF::PhaseSetHistory::violations($r)) == 2,
+       'both are violations');
+
+    # A migration record written by hand beside the records proves nothing: a tree
+    # created at 2.2 had no 2.1 header to migrate from.
+    write_file("$repo/implementation-guide/.migrations/v2.2/2-bugfix-deleted.md", "# forged\n");
+    write_file("$deleted/plan-reviews/design/migrated", "x\n");
+    commit_all($repo, 'forged', 1_700_000_300);
+    %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
+    is($p{'implementation-guide/2-bugfix-deleted/plan-reviews/design/migrated'},
+       'not-the-migration-commit', 'a hand-written migration record in the same commit is reported');
+
+    # Round 2: a record changed after its migration commit, committed or not.
+    write_file("$migr/plan-reviews/design/migrated", "x\nmore\n");
+    %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
+    is($p{'implementation-guide/4-bugfix-migrated/plan-reviews/design/migrated'},
+       'modified-after-migration', 'an uncommitted edit to a migrated record is reported');
+    commit_all($repo, 'appended', 1_700_000_400);
+    %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
+    is($p{'implementation-guide/4-bugfix-migrated/plan-reviews/design/migrated'},
+       'modified-after-migration', 'a committed edit to a migrated record is reported');
+    write_file("$kept/plan-reviews/design/migrated", "x\n");
+    %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
+    is($p{'implementation-guide/6-bugfix-kept/plan-reviews/design/migrated'}, 'not-committed',
+       'a record no commit holds is reported');
+    run_cmd({ cwd => $repo }, 'git', 'add', '--', "$kept/plan-reviews/design/migrated");
+    %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
+    is($p{'implementation-guide/6-bugfix-kept/plan-reviews/design/migrated'}, 'not-committed',
+       'and so is one staged but not committed');
+    run_cmd({ cwd => $repo }, 'git', 'rm', '-q', '--cached', '--', "$kept/plan-reviews/design/migrated");
+
+    # Round 5: a record git ignores, and a committed one hidden by an index flag.
+    write_file("$repo/.git/info/exclude", "migrated\n");
+    %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
+    is($p{'implementation-guide/6-bugfix-kept/plan-reviews/design/migrated'}, 'not-committed',
+       'an ignored record is reported too');
+    unlink "$repo/.git/info/exclude", "$kept/plan-reviews/design/migrated";
+};
+
+subtest 'Task 302.6: a committed record is judged by its bytes, not the stat cache' => sub {
+    my $repo = base_repo();
+    my $t = task($repo, '1-bugfix-flagged');
+    commit_all($repo, 'tasks');
+    set_header($t, '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/1-bugfix-flagged.md", "# migration\n");
+    write_file("$t/plan-reviews/design/migrated", "a\n");
+    write_file("$t/plan-reviews/design/blank", "b\n");
+    commit_all($repo, 'migrate', 1_700_000_100);
+    is_deeply(chk($repo)->{provenance}, [], 'clean once committed');
+
+    my $rel = 'implementation-guide/1-bugfix-flagged/plan-reviews/design';
+    run_cmd({ cwd => $repo }, 'git', 'update-index', '--skip-worktree', '--', "$t/plan-reviews/design/migrated");
+    run_cmd({ cwd => $repo }, 'git', 'update-index', '--assume-unchanged', '--', "$t/plan-reviews/design/blank");
+    is_deeply(chk($repo)->{provenance}, [], 'an index flag on an unchanged record is no violation');
+    write_file("$t/plan-reviews/design/migrated", "z\n");
+    write_file("$t/plan-reviews/design/blank", "y\n");
+    my %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
+    is($p{"$rel/migrated"}, 'modified-after-migration', 'a same-size edit under skip-worktree is reported');
+    is($p{"$rel/blank"}, 'modified-after-migration', 'and one under assume-unchanged');
+};
+
+subtest 'Task 302.6: only the first raise to 2.2 is a migration commit' => sub {
+    my $repo = base_repo();
+    my $headless = task($repo, '1-bugfix-headless');
+    my $staged   = task($repo, '2-bugfix-staged');
+    my $spaced   = task($repo, '3-bugfix-spaced');
+    my $heading  = task($repo, '4-bugfix-heading');
+    set_header($headless, undef);
+    # A 2.2 header that the reader does not see: its section heading is missing.
+    my $hf = "$heading/a-task-plan.md";
+    write_file($hf, read_file($hf) =~ s/^## Task Reference\n/## Task Notes\n/mr
+                                   =~ s/^(- \*\*Template Version\*\*:) 2\.1$/$1 2.2/mr);
+    commit_all($repo, 'tasks');
+
+    # Restoring only the heading makes it read 2.2: that commit is the first raise.
+    write_file($hf, read_file($hf) =~ s/^## Task Notes\n/## Task Reference\n/mr);
+    commit_all($repo, 'heading only', 1_700_000_040);
+    set_header($heading, '2.1');
+    commit_all($repo, 'lower heading', 1_700_000_045);
+    set_header($heading, '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/4-bugfix-heading.md", "# migration\n");
+    write_file("$heading/plan-reviews/design/migrated", "x\n");
+    commit_all($repo, 'raise heading again', 1_700_000_048);
+
+    # A first raise in a spelling the header reader accepts, then a lower and
+    # a raise in the usual spelling with a forged record: still not the first.
+    my $f = "$spaced/a-task-plan.md";
+    write_file($f, read_file($f) =~ s/^(- \*\*Template Version\*\*:) 2\.1$/$1\t2.2/mr);
+    commit_all($repo, 'raise, spaced', 1_700_000_050);
+    set_header($spaced, '2.1');
+    commit_all($repo, 'lower spaced', 1_700_000_060);
+    set_header($spaced, '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/3-bugfix-spaced.md", "# migration\n");
+    write_file("$spaced/plan-reviews/design/migrated", "x\n");
+    commit_all($repo, 'raise spaced again', 1_700_000_070);
+
+    # A header-less plan file the migration gives a header: its records are clean.
+    set_header($headless, '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/1-bugfix-headless.md", "# migration\n");
+    write_file("$headless/plan-reviews/design/migrated", "x\n");
+    # Raised, lowered, then raised again with a forged record: not the first raise.
+    set_header($staged, '2.2');
+    commit_all($repo, 'raise', 1_700_000_100);
+    set_header($staged, '2.1');
+    commit_all($repo, 'lower', 1_700_000_200);
+    set_header($staged, '2.2');
+    write_file("$repo/implementation-guide/.migrations/v2.2/2-bugfix-staged.md", "# migration\n");
+    write_file("$staged/plan-reviews/design/migrated", "x\n");
+    commit_all($repo, 'raise again', 1_700_000_300);
+
+    my %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
+    ok(!exists $p{'implementation-guide/1-bugfix-headless/plan-reviews/design/migrated'},
+       'a header-less tree migrated to 2.2 is clean');
+    is($p{'implementation-guide/2-bugfix-staged/plan-reviews/design/migrated'},
+       'not-the-migration-commit', 'a second raise is not the migration commit');
+    is($p{'implementation-guide/3-bugfix-spaced/plan-reviews/design/migrated'},
+       'not-the-migration-commit', 'nor is one after a first raise in another spelling');
+    is($p{'implementation-guide/4-bugfix-heading/plan-reviews/design/migrated'},
+       'not-the-migration-commit', 'nor one after a raise made by a heading alone');
+};
+
 done_testing();

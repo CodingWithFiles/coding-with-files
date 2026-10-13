@@ -61,10 +61,9 @@ There are **two** exemption sets for this rule, and they are keyed differently:
 - `@CWF::Validate::PerlConventions::GRANDFATHERED` — **whole files**, exempt from
   this rule entirely. One entry, a pre-convention script (below).
 - `%CWF::Validate::PerlConventions::GIT_Z_CALL_EXEMPT` — **individual calls**,
-  keyed on the file *and* the call text. Added in Task 272 because all three of
-  its call sites live in one file, so a file-keyed entry would have switched the
-  rule off for that whole file including its compliant calls and every one
-  written afterwards.
+  keyed on the file *and* the call text (Task 272), because a file-keyed entry
+  would switch the rule off for that whole file including its compliant calls
+  and every one written afterwards.
 
 Adding to either requires a source edit, visible in review, and each entry
 carries its reason.

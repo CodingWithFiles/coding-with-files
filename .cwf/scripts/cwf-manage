@@ -1145,6 +1145,13 @@ sub _validate_tree {
               . "(reported, not a violation); run .cwf/scripts/migrations/record-phase-sets "
               . "if you wish to backfill each task's recorded phase set");
     }
+    # Unmigrated trees (Task 302.6, D10): reported, never blocking, and only once
+    # the pool is newer than the tree.
+    if (my $n = $validator_ok{Workflow} ? CWF::Validate::Workflow::unmigrated_count() : 0) {
+        log_msg("validate: WORKFLOW - $n task tree(s) use the deprecated v2.1 format "
+              . "(reported, not a violation); run .cwf/scripts/migrations/migrate-v2.1-to-v2.2 "
+              . "(INSTALL.md, Update) to migrate them");
+    }
     if (my $n = $validator_ok{Workflow} ? CWF::Validate::Workflow::malformed_type_headers() : 0) {
         log_msg("validate: WORKFLOW - $n task(s) with an unusable type header "
               . "(reported, not a violation; the directory's type is used): the plan "

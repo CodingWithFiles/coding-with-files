@@ -42,6 +42,8 @@ subtest 'TC-1 (AC6): valid trees print what the pre-289.3 view printed' => sub {
             s/\Q$base\E/<BASE>/g for $out, $err;
             is($x, $want->{exit}, "$key: exit");
             is($out, $want->{stdout}, "$key: stdout");
+            # The D13 notice (Task 302.6), once, is the only stderr a v2.1 walk adds.
+            $err =~ s/\A\[CWF\] notice: v2\.1 task files are deprecated[^\n]*\n//;
             is($err, $want->{stderr}, "$key: stderr");
         }
     }
@@ -355,6 +357,187 @@ PERL
     my ($x, undef, $err) = CWFTest::Fixtures::run_cmd({ cwd => $repo }, $^X, $child);
     is($x, 255, 'exit 255, not ENOENT (2), which reads as "unresolved"');
     like($err, qr/\Aboom$/, 'the exception itself is on stderr');
+};
+
+# ===========================================================================
+# Task 302.5 TC-S3: review rounds, owner records and keepalive refs (--workflow).
+# ===========================================================================
+
+use CWF::TaskState ();
+
+my %STEP = (f => 'implementation-exec', g => 'testing-exec');
+
+# A round record under $dir for phase $letter, run key $key; returns its digest.
+sub put_round {
+    my ($dir, $letter, $key, @lenses) = @_;
+    my ($num) = File::Basename::basename($dir) =~ /\A([\d.]+)-/;
+    my ($o, $why) = CWF::TaskState::compose_round(family => 'changeset', task => $num,
+        letter => $letter, lenses => \@lenses, start => 'a' x 40, end => 'b' x 40);
+    die "compose_round: $why" unless defined $o;
+    write_file("$dir/changeset-reviews/$STEP{$letter}/$key/round", $o);
+    return ($o =~ /^digest ([0-9a-f]{12})$/m)[0];
+}
+
+sub put_flags {
+    my ($dir, $key, @flags) = @_;
+    my ($num) = File::Basename::basename($dir) =~ /\A([\d.]+)-/;
+    my ($o, $why) = CWF::TaskState::compose_resolutions(task => $num, letter => 'g', key => $key,
+        flags => [map { [security => CWF::TaskState::finding_key($_->[0]), @$_[1 .. $#$_]] } @flags]);
+    die "compose_resolutions: $why" unless defined $o;
+    write_file("$dir/changeset-reviews/testing-exec/$key/resolutions", $o);
+}
+
+sub key { ('c' x 12) . "-$_[0]" }
+
+sub git_ok { my ($repo, @a) = @_; system('git', '-C', $repo, @a) == 0 or die "git @a" }
+
+subtest 'TC-S3: round lines, flags and owner records' => sub {
+    my ($repo, $base) = repo_or_skip();
+    my $d = mk_task('v2.1', $base, '7-feature-r', 'In Progress');
+    put_round($d, 'f', key(100), [security => 'no findings'], [robustness => 'capture-absent']);
+    put_round($d, 'g', key(100), [security => 'findings']);
+    put_round($d, 'g', key(200), [security => 'findings']);
+    my ($x, $out) = agg($repo, 'v2.1', '7', '--workflow');
+    is($x, 0, 'exit 0');
+    like($out, qr/^      review round ${\ key(100)}: partial$/m,
+         'an f- round with no disposition record still prints its line');
+    like($out, qr/^      review round ${\ key(100)}: terminal$/m, 'an older g- round: no flags clause');
+    like($out, qr/^      review round ${\ key(200)}: terminal; flags: absent$/m,
+         'the owed round with no record: flags: absent');
+    like($out, qr/^  keepalive refs: none$/m, 'runs and no refs: none');
+
+    put_flags($d, key(200), ['x', 'applied']);
+    (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
+    like($out, qr/: terminal; flags: applied 1, backlog 0, raised 0$/m, 'flags counted on the owed round');
+    write_file("$d/changeset-reviews/testing-exec/${\ key(100)}/resolutions", "junk\n");
+    (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
+    like($out, qr/^      review round ${\ key(100)}: terminal; flags: unverified \(record-field-invalid\)$/m,
+         'an older round\'s unreadable record is reported, never dropped');
+
+    my $digest = put_round($d, 'g', key(200), [security => 'findings']);
+    CWF::TaskState::code_review_disposition_set("$d/g-testing-exec.md", kind => 'waived',
+        round => key(200), round_digest => $digest, reason => 'accepted');
+    (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
+    like($out, qr/code review: WAIVED.* round ${\ key(200)}$/m, 'a binding waiver: round <key>');
+    like($out, qr/: terminal$/m, '...and the owed round carries no clause');
+    unlike($out, qr/flags: absent/, '...nothing owed under a binding waiver');
+
+    put_round($d, 'g', key(200), [security => 'findings'], [robustness => 'findings']);
+    (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
+    like($out, qr/ round ${\ key(200)} \(does not bind\)$/m, 'a waiver over a rewritten round');
+    like($out, qr/: terminal; flags: applied 1/m, '...and flags are owed again');
+
+    write_file("$d/changeset-reviews/testing-exec/${\ key(200)}/round", "junk\n");
+    (undef, $out) = agg($repo, 'v2.1', '7', '--workflow');
+    like($out, qr/^      review round ${\ key(200)}: unverified \(record-field-invalid\)/m,
+         'a tampered round: unverified, its reason');
+};
+
+# Task 302.6: a task whose format version cannot be read is listed with its
+# class, and the walk carries on to the next task.
+subtest 'TC-S3: a task with a refused format version is listed, and the walk goes on' => sub {
+    my ($repo, $base) = repo_or_skip();
+    my $bad = mk_task('v2.1', $base, '7-feature-mixed', 'In Progress');
+    write_file("$bad/g-testing-exec.md",
+               "# g\n\n## Task Reference\n- **Template Version**: 2.2\n\n## Status\n**Status**: Backlog\n");
+    mk_task('v2.1', $base, '8-feature-fine', 'In Progress');
+    my ($x, $out) = agg($repo, 'v2.1', '--workflow');
+    is($x, 0, 'exit 0');
+    like($out, qr/review rounds: unverified \(format-version-mixed\)/,
+         'the refused task names its class');
+    like($out, qr/^\s*[-+*?] 8 \(/m, 'and the next task is still listed');
+};
+
+subtest 'TC-S3: a Re-review superseded by its round, and owner records with no runs' => sub {
+    my ($repo, $base) = repo_or_skip();
+    my $d = mk_task('v2.1', $base, '8-feature-s', 'In Progress');
+    put_round($d, 'g', key(100), [security => 'no findings']);
+    CWF::TaskState::code_review_disposition_set("$d/g-testing-exec.md", kind => 're-review',
+                                                round => key(100));
+    put_round($d, 'g', key(200), [security => 'no findings']);
+    my (undef, $out) = agg($repo, 'v2.1', '8', '--workflow');
+    like($out, qr/code review: RE-REVIEW.* round ${\ key(100)}$/m,
+         'a superseded Re-review: the round alone, no marker');
+
+    File::Path::remove_tree("$d/changeset-reviews/testing-exec/${\ key(200)}",
+                            "$d/changeset-reviews/testing-exec/${\ key(100)}");
+    (undef, $out) = agg($repo, 'v2.1', '8', '--workflow');
+    like($out, qr/ round ${\ key(100)} \(unverified: no-runs\)$/m, 'no runs: unverified: no-runs');
+
+    put_round($d, 'g', key(100), [security => 'no findings']);
+    my $runs = "$d/changeset-reviews/testing-exec";
+    SKIP: {
+        skip 'chmod 0000 is not enforced here', 3
+            unless CWFTest::Fixtures::permissions_enforced($runs);
+        my ($x, $got);
+        {
+            my $guard = CWFTest::Fixtures::mode_guard($runs);
+            chmod 0000, $runs or die;
+            ($x, $got) = agg($repo, 'v2.1', '8', '--workflow');
+        }
+        like($got, qr/^      review rounds: unverified \(enumeration-failed\)$/m, 'enumeration failure');
+        like($got, qr/ round ${\ key(100)} \(unverified: enumeration-failed\)$/m, '...the owner keeps its round');
+        is($x, 0, '...and the exit status is unchanged');
+    }
+};
+
+subtest 'TC-S3: a symlinked phase file is not audited' => sub {
+    my ($repo, $base) = repo_or_skip();
+    my $d = mk_task('v2.1', $base, '9-feature-t', 'In Progress');
+    put_round($d, 'f', key(100), [security => 'no findings']);
+    rename "$d/f-implementation-exec.md", "$repo/elsewhere.md" or die;
+    symlink "$repo/elsewhere.md", "$d/f-implementation-exec.md" or die;
+    chmod 0000, "$repo/elsewhere.md" or die;     # read would fail loudly
+    my (undef, $out) = agg($repo, 'v2.1', '9', '--workflow');
+    chmod 0600, "$repo/elsewhere.md";
+    unlike($out, qr/review round/, 'no round lines for a phase the walk does not trust');
+    like($out, qr/f-implementation-exec\.md.*not-a-regular-file/, '...its missing line reports it');
+};
+
+subtest 'TC-S3: keepalive refs counted per task, listed once per walk' => sub {
+    my ($repo, $base) = repo_or_skip();
+    my $p = mk_task('v2.1', $base, '302-feature-p', 'Finished');
+    mk_task('v2.1', $base, '302-feature-p/302.1-chore-q', 'Finished');
+    mk_task('v2.1', $base, '3020-feature-z', 'Finished');
+    mk_task('v2.1', $base, '4-feature-quiet', 'Finished');
+    git_ok($repo, 'update-ref', 'refs/cwf/302.1/' . key(1), 'HEAD');
+    git_ok($repo, 'update-ref', 'refs/cwf/302/' . key(2), 'HEAD');
+    git_ok($repo, 'update-ref', 'refs/cwf/3020/' . key(3), 'HEAD');
+
+    # A git wrapper first on PATH logs each for-each-ref, and fails it on demand.
+    my $bin = "$repo/.bin";
+    File::Path::make_path($bin);
+    my $real = (grep { -x "$_/git" } split /:/, $ENV{PATH})[0] . '/git';
+    write_file("$bin/git", "#!/bin/sh\nfor a in \"\$\@\"; do [ \"\$a\" = for-each-ref ] && "
+        . "{ echo x >> '$repo/.fer'; [ -e '$repo/.fail' ] && exit 1; }; done\nexec '$real' \"\$\@\"\n");
+    chmod 0700, "$bin/git" or die;
+    local $ENV{PATH} = "$bin:$ENV{PATH}";
+
+    my ($x, $out) = agg($repo, 'v2.1', '--workflow', '--depth=-1');
+    like($out, qr/^\* 302 .*\n  keepalive refs: 2 kept$/m, '302 counts its own and its subtask\'s');
+    like($out, qr/^  \* 302\.1 .*\n  keepalive refs: 1 kept$/m, '302.1 its own');
+    like($out, qr/^\* 3020 .*\n  keepalive refs: 1 kept$/m, '3020 is not 302\'s');
+    unlike($out, qr/^\* 4 .*\n  keepalive/m, 'no refs and no runs: no line');
+    is(scalar(() = read_file("$repo/.fer") =~ /x/g), 1, 'one for-each-ref per walk');
+
+    git_ok($repo, 'update-ref', '-d', 'refs/cwf/302/' . key(2));
+    git_ok($repo, 'update-ref', '-d', 'refs/cwf/302.1/' . key(1));
+    put_round($p, 'g', key(100), [security => 'no findings']);
+    (undef, $out) = agg($repo, 'v2.1', '302', '--workflow');
+    like($out, qr/^\* 302 .*\n  keepalive refs: none$/m, 'a Finished task with its refs gone: none');
+
+    write_file("$base/6-spike-u/a-task-plan.md", "## Status\n**Status**: Finished\n");
+    (undef, $out) = agg($repo, 'v2.1', '6', '--workflow');
+    unlike($out, qr/keepalive refs/, 'an undetermined phase set with no refs: no line');
+    git_ok($repo, 'update-ref', 'refs/cwf/6/' . key(4), 'HEAD');
+    (undef, $out) = agg($repo, 'v2.1', '6', '--workflow');
+    like($out, qr/^  keepalive refs: 1 kept$/m, '...with refs standing: still counted');
+
+    write_file("$repo/.fail", '');
+    ($x, $out) = agg($repo, 'v2.1', '--workflow', '--depth=-1');
+    unlike($out, qr/keepalive refs: (?:none|\d)/, 'a failed listing: no per-task line');
+    like($out, qr/^keepalive refs: not listed$/m, '...one walk-level line');
+    is($x, 0, '...and the exit status is unchanged');
 };
 
 done_testing();

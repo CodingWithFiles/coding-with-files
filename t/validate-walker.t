@@ -41,6 +41,10 @@ subtest 'TC-1 (AC11): each tree reports what the pre-289.4 validators reported' 
     for my $name (TREES()) {
         my ($repo) = build_tree($name) or plan skip_all => 'git unavailable';
         my $got  = observe($repo);
+        # The unmigrated-tree count (Task 302.6) is new to this output, and the
+        # literal predates it: its one line is set aside, nothing else.
+        $got->{cmd}{stdout} =~ s/^\[CWF\] validate: WORKFLOW - \d+ task tree\(s\) use the deprecated v2\.1 format[^\n]*\n//m
+            if ref $got->{cmd} eq 'HASH' && defined $got->{cmd}{stdout};
         my $want = $golden->{$name} or do { fail("$name: no literal"); next };
         is_deeply($got->{lib}, $want->{lib}, "$name: library layer");
         is_deeply($got->{cmd}, $want->{cmd}, "$name: cwf-manage validate --verbose");

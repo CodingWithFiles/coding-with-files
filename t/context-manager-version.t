@@ -88,4 +88,29 @@ my $copy = sub {
          'naming the path');
 }
 
+# Task 302.6 (D9): v2.1 stays supported beside a newer pool.
+{
+    my ($root, $script) = $copy->();
+    my $tpl = "$root/.cwf/templates/pool/a-task-plan.md.template";
+    my $text = read_file($tpl) // die "$tpl: $!";
+    $text =~ s/^(- \*\*Template Version\*\*: )\S+$/${1}2.2/m or die 'no version line';
+    write_file($tpl, $text);
+    my $d = tempdir(CLEANUP => 1);
+    task_file($d, '2.1');
+    my ($rc, $out) = run($script, $d, 'a-task-plan.md');
+    is($rc, 0, 'a 2.1 file under a 2.2 pool is supported') or diag $out;
+}
+
+# Task 302.6: `context-manager hierarchy` names a refused format version.
+{
+    my $root = tempdir(CLEANUP => 1);
+    my $dir = "$root/implementation-guide/1-feature-mixed";
+    write_file("$dir/a-task-plan.md", "# T\n\n## Task Reference\n- **Template Version**: 2.1\n");
+    write_file("$dir/f-implementation-exec.md", "# T\n\n## Task Reference\n- **Template Version**: 2.2\n");
+    my $cm = "$REPO/.cwf/scripts/command-helpers/context-manager";
+    my ($rc, $out, $err) = run_cmd({ cwd => $root }, $cm, 'hierarchy', '1');
+    like($out, qr/^Format: format-version-mixed$/m, 'hierarchy prints the format_error')
+        or diag "$out$err";
+}
+
 done_testing();
