@@ -1589,6 +1589,25 @@ subtest 'TC-ROUTE-SCOPE: the disposition helper is granted only its --halt route
        'and the wildcard that would also grant --waive/--defer/--clear is NOT');
 };
 
+# TC-4.24 (Task 302.4): the owner's answers stay unseeded — no grant reaches
+# `--waive --round` or `--re-review` — while the judgement helper, which cannot
+# record an owner answer, is seeded like any helper.
+subtest 'TC-4.24: owner routes unseeded; the judgement helper seeded' => sub {
+    my $disp = '.cwf/scripts/command-helpers/cwf-record-code-review-disposition';
+    my $judge = '.cwf/scripts/command-helpers/cwf-record-finding-resolution';
+    my $tmp  = build_fixture(manifest => {
+        'cwf-record-code-review-disposition' => mk_entry($disp),
+        'cwf-record-finding-resolution'      => mk_entry($judge),
+    });
+    my ($exit) = run_helper($tmp);
+    is($exit, 0, 'merge succeeds');
+    my @allow = @{ read_settings($tmp)->{permissions}{allow} };
+    is_deeply([grep { index($_, $disp) >= 0 } @allow], ["Bash($disp --halt:*)"],
+              'the disposition helper has only its --halt grant');
+    ok((grep { $_ eq "Bash($judge:*)" } @allow), 'cwf-record-finding-resolution is seeded');
+    done_testing;
+};
+
 # ----- TC-NO-GRANT: the git hook dispatcher gets no agent grant (Task 283.1) --
 #
 # git runs it through a .githooks stub; no agent needs to. A grant would let an

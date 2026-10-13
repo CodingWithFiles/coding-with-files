@@ -14,7 +14,7 @@ use Carp ();
 use File::Basename ();
 use POSIX ();
 
-our @EXPORT_OK = qw(capture_git git_failed printable pinned_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block capture_record_path capture_record_line capture_record_admits run_key preserved_report_path $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE
+our @EXPORT_OK = qw(capture_git capture_cmd git_failed status_records status_record_class printable pinned_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block masked_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
                     @REVIEW_FAMILIES read_free_text_file free_text_refusal_is_content $LINE_BREAKING);
 
 # A value that reaches an output line or a wf file must not carry a line break:
@@ -335,10 +335,23 @@ my @GIT_ENV_SCRUB = qw(
 
 # The recognised %opt keys. A lookup rather than a chain of `eq`, so adding one
 # is a list edit and the croak below cannot fall out of step with it.
-my %CAPTURE_GIT_OPTS = map { $_ => 1 } qw(chdir env stderr);
+my %CAPTURE_GIT_OPTS = map { $_ => 1 } qw(chdir env stderr unset);
 my %CAPTURE_GIT_STDERR = map { $_ => 1 } qw(inherit discard merge);
 
-# capture_git(\%opt, @args) — run `git @args` with no shell and capture stdout.
+# capture_git(\%opt, @args) — capture_cmd(\%opt, 'git', @args).
+sub capture_git {
+    my ($opt, @args) = @_;
+    return capture_cmd($opt, 'git', @args);
+}
+
+# capture_cmd(\%opt, $program, @args) — run $program with no shell and capture stdout.
+# Everything below is capture_git's contract, which this is the core of (Task 302.4);
+# $program is exec'd through $PATH unless it contains a slash.
+#
+# unset => \@names   removed in the child ON TOP of the git scrub, before `env` is
+#                    applied. The scrub itself is unconditional for every program:
+#                    a child that runs git (the probe is a CwF helper that does)
+#                    must not inherit what a git child must not inherit.
 # The output-capturing sibling of run_quiet above, sharing its child-exit
 # convention (POSIX::_exit after a failed exec, Task-159).
 #
@@ -395,17 +408,22 @@ my %CAPTURE_GIT_STDERR = map { $_ => 1 } qw(inherit discard merge);
 # ACCEPTED, and documented here rather than discovered later: a failed exec
 # reports 127, indistinguishable from git's own 127. Unavoidable across a fork
 # boundary. A failed chdir reports 127 by the same route.
-sub capture_git {
-    my ($opt, @args) = @_;
+sub capture_cmd {
+    my ($opt, $program, @args) = @_;
     $opt = {} unless defined $opt;
     for my $k (sort keys %$opt) {
-        Carp::croak("capture_git: unrecognised option '$k'") unless $CAPTURE_GIT_OPTS{$k};
+        Carp::croak("capture_cmd: unrecognised option '$k'") unless $CAPTURE_GIT_OPTS{$k};
     }
     # `//`, not `||`: `stderr => ''` and `stderr => 0` are caller errors, and `||`
     # would silently substitute the default for exactly the values a lookup on a
     # missing key or an uninitialised variable produces.
+    # Checked here, in the parent: a die in the child would run inherited END blocks.
+    Carp::croak('capture_cmd: env must be a hash ref')
+        if defined $opt->{env} && ref $opt->{env} ne 'HASH';
+    Carp::croak('capture_cmd: unset must be an array ref')
+        if defined $opt->{unset} && ref $opt->{unset} ne 'ARRAY';
     my $stderr = defined $opt->{stderr} ? $opt->{stderr} : 'inherit';
-    Carp::croak("capture_git: stderr must be 'inherit', 'discard' or 'merge', not '$stderr'")
+    Carp::croak("capture_cmd: stderr must be 'inherit', 'discard' or 'merge', not '$stderr'")
         unless $CAPTURE_GIT_STDERR{$stderr};
 
     my $pid = open(my $fh, '-|');
@@ -426,13 +444,15 @@ sub capture_git {
         }
         delete $ENV{$_} for @GIT_ENV_SCRUB;
         delete $ENV{$_} for grep { /\AGIT_CONFIG_(?:KEY|VALUE)_[0-9]+\z/ } keys %ENV;
+        delete $ENV{$_} for @{ $opt->{unset} || [] };
         # `keys`, not `each`: `each` uses the hash's own iterator, and the hashref
         # comes from a caller who may have been part-way through iterating it —
         # which would apply only some of the environment, silently, and the live
         # use is a hardening variable.
         my $env = $opt->{env} || {};
         $ENV{$_} = $env->{$_} for keys %$env;
-        exec('git', @args) or POSIX::_exit(127);
+        # Indirect-object form: a one-element list never reaches a shell.
+        exec { $program } $program, @args or POSIX::_exit(127);
     }
     binmode $fh, ':raw';
     my $out = do { local $/; <$fh> };
@@ -455,6 +475,96 @@ sub git_failed {
     return "git $what exited $code";
 }
 
+# status_records(\%capture_opts, \@git_prefix, $dir_rel) - every `git status`
+# record under $dir_rel, ignored and untracked included: (\@records, undef), or
+# (undef, $why, $first_line) when git fails. The caller's capture options (its
+# chdir, its env) and git prefix (its --git-dir/--work-tree) are its own; stderr
+# is always merged, so git's "could not open directory" warning, which exits 0,
+# arrives as a record the caller must refuse. A rename or copy record carries
+# its source in the next NUL field; the two stay one record, joined by a NUL.
+# Shared by `task-workflow delete` and `checkpoints-branch-manager` (Task 302.3).
+sub status_records {
+    my ($capture_opts, $git_prefix, $dir_rel) = @_;
+    my ($out, $code, $detail) = capture_git({ %$capture_opts, stderr => 'merge' }, @$git_prefix,
+        '--literal-pathspecs', 'status', '--porcelain=v1', '-z', '--ignored',
+        '--untracked-files=all', '--', $dir_rel);
+    return (undef, git_failed('status', $code, $detail), ($out =~ /\A([^\n]*)/)[0]) if $code;
+    my @fields = split /\0/, $out;
+    my @records;
+    while (@fields) {
+        my $r = shift @fields;
+        $r .= "\0" . shift @fields if $r =~ /\A(?:[RC].|.[RC]) / && @fields;
+        push @records, $r;
+    }
+    return (\@records, undef);
+}
+
+# One status_records record as ($xy, $path), or the empty list when it is not
+# exactly one porcelain record (a merged git warning, a newline in a name): the
+# caller refuses that, never reads it as clean. A rename's source is dropped.
+sub status_record_fields {
+    my ($record) = @_;
+    return $record =~ /\A(..) ([^\0\n]+)(?:\0[^\0\n]*)?\z/s ? ($1, $2) : ();
+}
+
+# Paths per git call, so no argument list outgrows the limit: 200 paths at a
+# 4 KiB PATH_MAX stay inside the 1 MiB ARG_MAX of macOS, the smallest we run on.
+my $ARGV_BATCH = 200;
+
+# Of @$paths (relative to $root), those whose bytes on disk differ from HEAD's
+# blob, or that are absent, not a regular file, or not a regular file at HEAD:
+# ({ path => 1 }, undef), or (undef, $why). It hashes the bytes, because a
+# `git status` trusts the stat cache, which an index flag (skip-worktree,
+# assume-unchanged), core.checkStat, core.trustctime or an fsmonitor can mute.
+# The same rule as security-review-changeset's staged_as_on_disk.
+sub paths_differing_from_head {
+    my ($root, $git_prefix, $paths) = @_;
+    my @git = ({ chdir => $root, stderr => 'discard' }, @$git_prefix, '--literal-pathspecs');
+    my (%differs, %blob);
+    my @rest = @$paths;
+    while (my @batch = splice @rest, 0, $ARGV_BATCH) {
+        my ($tree, $tc, $td) = capture_git(@git, 'ls-tree', '-z', 'HEAD', '--', @batch);
+        return (undef, git_failed('ls-tree', $tc, $td)) if $tc;
+        for my $r (grep { length } split /\0/, $tree) {
+            my ($mode, $type, $sha, $path) = $r =~ /\A(\d+) (\w+) ([0-9a-f]+)\t(.+)\z/s
+                or return (undef, 'git ls-tree output unreadable');
+            $blob{$path} = $sha if $type eq 'blob' && ($mode eq '100644' || $mode eq '100755');
+        }
+        # One lstat per path, so each lands in exactly one of the two sets.
+        my @regular;
+        for my $path (@batch) {
+            if (defined $blob{$path} && lstat "$root/$path" && -f _) { push @regular, $path }
+            else                                                     { $differs{$path} = 1 }
+        }
+        next unless @regular;
+        my ($out, $hc, $hd) = capture_git(@git, 'hash-object', '--no-filters', '--', @regular);
+        return (undef, git_failed('hash-object', $hc, $hd)) if $hc;
+        my @sha = $out =~ /^([0-9a-f]{40,64})$/mg;
+        return (undef, 'git hash-object output unreadable') unless @sha == @regular;
+        for my $i (0 .. $#regular) {
+            $differs{ $regular[$i] } = 1 if $sha[$i] ne $blob{ $regular[$i] };
+        }
+    }
+    return (\%differs, undef);
+}
+
+# What a pre-squash guard does with one status_records record: 'ignored' (`!!`,
+# reported), 'device' (an untracked character or block device: the sandbox's
+# placeholder mounts, skipped), else 'refuse' — every change, every other
+# untracked entry, and any merged git warning. $mode is the entry's lstat mode,
+# taken by the caller, so a symlink to a device is a symlink, and refused.
+#
+# The exact porcelain shape, not a two-character prefix: a merged warning that
+# landed inside an `!!` or `??` field carries a newline, and is refused.
+sub status_record_class {
+    my ($record, $mode) = @_;
+    return 'refuse' unless $record =~ /\A(!!|\?\?) [^\0\n]+\z/;
+    return 'ignored' if $1 eq '!!';
+    require Fcntl;
+    return 'device' if defined $mode && (Fcntl::S_ISCHR($mode) || Fcntl::S_ISBLK($mode));
+    return 'refuse';
+}
+
 # Config-derived text, made safe to echo: a refusal is read by an agent, and a
 # value that failed validation is exactly the one that may carry control bytes.
 # Every byte outside printable ASCII is escaped, C1 controls included, and so
@@ -467,8 +577,10 @@ sub printable {
 }
 
 # pinned_git($git_root, @args) - capture_git, run so that git reports history as
-# committed. Returns ($out, $code), capture_git's contract. From the git root,
-# stderr discarded, with --no-replace-objects and --literal-pathspecs.
+# committed. Returns ($out, $code), capture_git's contract. From $git_root,
+# stderr discarded, with --no-replace-objects and --literal-pathspecs. Usually
+# the git root; any directory of the work tree works, and pathspecs are then
+# relative to it (CWF::TaskState::known_to_git asks from a task directory).
 #
 # Three ways to change the history git reports without a commit, all closed
 # here: `git replace` (--no-replace-objects), a grafts file on disk or named by
@@ -831,12 +943,89 @@ our $RUN_KEY_RE   = qr/\A$RUN_KEY_ATOM\z/aa;
 # caller that forgets to validate cannot write outside the task directory.
 sub preserved_report_path {
     my ($task_dir, $family, $phase, $key, $lens) = @_;
-    return undef unless defined $task_dir && length $task_dir;
-    return undef unless defined $family && grep { $_ eq $family } @REVIEW_FAMILIES;
-    return undef unless defined $phase && $phase =~ /\A[a-z-]+\z/a;
-    return undef unless defined $key && $key =~ $RUN_KEY_RE;
     return undef unless is_changeset_reviewer($lens);
-    return "$task_dir/$family-reviews/$phase/$key/$lens.md";
+    my $run = preserved_run_path($task_dir, family => $family, phase => $phase, key => $key);
+    return defined $run ? "$run/$lens.md" : undef;
+}
+
+# The run directory those reports sit in, and the round's `round` file beside
+# them (Task 302.2): the two other paths in the same layout, spelled here so the
+# layout keeps one home. Named arguments because three adjacent strings are
+# exactly where a positional slip forms a valid path to the wrong place.
+sub preserved_run_path {
+    my ($task_dir, %opt) = @_;
+    return undef unless defined $task_dir && length $task_dir && exists $opt{key};
+    my $rel = preserved_rel(%opt);
+    return defined $rel ? "$task_dir/$rel" : undef;
+}
+
+# The same layout below the task directory, for a reader that walks to it rather
+# than opening a path: `<family>-reviews/<phase>/<key>`, or the phase directory
+# the run directories sit in when `key` is not passed at all.
+#
+# With no `phase` at all, the family's own directory (Task 302.3).
+sub preserved_rel {
+    my (%opt) = @_;
+    my ($family, $phase, $key) = @opt{qw(family phase key)};
+    return undef unless defined $family && grep { $_ eq $family } @REVIEW_FAMILIES;
+    unless (exists $opt{phase}) {
+        return undef if exists $opt{key};
+        return "$family-reviews";
+    }
+    return undef unless defined $phase && $phase =~ /\A[a-z-]+\z/a;
+    return undef if exists $opt{key} && !(defined $key && $key =~ $RUN_KEY_RE);
+    return join '/', "$family-reviews", $phase, (exists $opt{key} ? $key : ());
+}
+
+sub round_file_path {
+    my $run = preserved_run_path(@_);
+    return defined $run ? "$run/round" : undef;
+}
+
+# The same layout read back: a preserved report's path below its task directory,
+# `<family>-reviews/<phase>/<run-key>/<lens>.md`, the shape both `Report:` pointer
+# checks in CWF::TaskState match. Unanchored at its head so a caller can prefix it.
+our $REPORT_TAIL_RE = do {
+    my $family = join '|', map { quotemeta } @REVIEW_FAMILIES;
+    qr{(?<family>$family)-reviews/[a-z-]+/(?<key>$RUN_KEY_ATOM)/[a-z-]+\.md\z};
+};
+
+# The verdict tokens a `cwf-review` block may carry, the classifier's set
+# (CWF::SecurityReview builds its own from this). A `round` record's lens states
+# are these plus review-report-preserve's `capture-absent` for a launched lens
+# that produced nothing: the one set the round writer and its reader both accept.
+our @REVIEW_STATES     = ('no findings', 'findings', 'error');
+our @ROUND_LENS_STATES = (@REVIEW_STATES, 'capture-absent');
+
+# A lens section's record lines as their readers take them: security-review-
+# changeset's verdict reader, and CWF::TaskState's state reader and its
+# review-record mask, which must hide exactly the lines those readers parse.
+our $STATE_LINE_RE   = qr/^\*\*State\*\*:\s*(.+?)\s*$/;
+our $SUMMARY_LINE_RE = qr/^Summary:\s*(.+?)\s*$/;
+our $REPORT_LINE_RE  = qr/^Report:\s*`(.+?)`\s*$/;
+
+# What the review-record mask may hide of a free-text record line (Task 302.4):
+# at most this many octets, with no fence and no comment opener. A line outside
+# that form stays in the masked hash, so a post-round edit hidden in it refuses.
+# Not security-review-changeset's $SUMMARY_MAX (200 characters): that cap bounds
+# what a later changeset carries forward; this one bounds what the mask may hide.
+our $MASKED_FREE_TEXT_MAX = 500;
+sub masked_free_text_ok {
+    my ($text) = @_;
+    return 0 unless defined $text;
+    utf8::encode($text) if utf8::is_utf8($text);
+    return length($text) <= $MASKED_FREE_TEXT_MAX && $text !~ /```|<!--/;
+}
+
+# A `Report:` line in the one form the mask hides: a backticked repo-relative
+# path of path-safe characters, at most 300 octets, ending in $REPORT_TAIL_RE.
+sub masked_report_ok {
+    my ($line) = @_;
+    return 0 unless defined $line
+        && $line =~ m{\AReport: `([A-Za-z0-9._/-]{1,300})`\s*\z}a;
+    my $path = $1;
+    return 0 if $path =~ m{\A/|(?:\A|/)\.\.?(?:/|\z)};
+    return $path =~ $REPORT_TAIL_RE ? 1 : 0;
 }
 
 # Compose a run key from a marker's rev and epoch.
@@ -853,6 +1042,91 @@ sub run_key {
     # moving them here.
     return wantarray ? (undef, 'bad_rev') : undef unless $key =~ $RUN_KEY_RE;
     return wantarray ? ($key, undef) : $key;
+}
+
+# run_key's inverse for the epoch: the number after the dash, or undef for a key
+# the recogniser refuses or a pre-Task-274 bare rev12, which carries none.
+sub run_key_epoch {
+    my ($key) = @_;
+    return undef unless defined $key && !ref $key && $key =~ $RUN_KEY_RE;
+    return $key =~ /-([0-9]+)\z/a ? $1 + 0 : undef;
+}
+
+# A lens a phase recorded WITHOUT launching an agent (Task 302.2), and why: the
+# closed reason set, each naming the one state its section must carry. The
+# `--skipped` value of cwf-record-reviewers and the Task Reference line it
+# writes share one grammar:
+# `<lens>:<reason>[,<lens>:<reason>…]`.
+#   no-applicable   best-practice-resolve matched nothing  => `no findings`
+#   resolve-failed  the lens's resolver exited 1           => `error`
+my %SKIP_REASON_STATE = ('no-applicable' => 'no findings', 'resolve-failed' => 'error');
+
+sub skip_reason_state {
+    my ($reason) = @_;
+    return defined $reason ? $SKIP_REASON_STATE{$reason} : undef;
+}
+
+# Only a lens a RESOLVER decides may be recorded without an agent, and only for
+# the reasons its resolver can give: best-practice-resolve matches nothing or
+# fails; alignment-resolve can only fail, since a zero-entry alignment set still
+# launches the misalignment reviewer. Every other lens — security above all, the
+# blocking one with no resolver — is decided by a reviewer or not at all, so a
+# skip naming it would be a verdict no reviewer reached.
+#
+# ANY WIDENING MUST MEET THE VERIFICATION BAR. A skip is recorded on the model's
+# word unless something checks it against the resolver's output, as
+# review-report-preserve's unverified_skip does for best-practice:no-applicable
+# (refusing `skip-unverified`). A new lens or reason added here — above all one
+# that maps to `no findings` — needs the same check there, or it is a verdict
+# no resolver vouched for. That check is detection, not authentication (its
+# limit is stated beside unverified_skip), so it is NOT enough to make a lens
+# that blocks — security above all — skippable.
+my %SKIPPABLE = ('best-practice' => {'no-applicable' => 1, 'resolve-failed' => 1},
+                 'misalignment'  => {'resolve-failed' => 1});
+
+# True when ($lens, $reason) may be recorded skipped. Every reader and writer of
+# a skipped set asks this: parse_skipped, compose_round, the round parser.
+sub skip_admitted {
+    my ($lens, $reason) = @_;
+    return defined $lens && defined $reason && $SKIPPABLE{$lens} && $SKIPPABLE{$lens}{$reason}
+         ? 1 : 0;
+}
+
+# The one grammar of a skipped lens and its reason: the name both halves share,
+# and the `<lens>:<reason>` pair the Task Reference line and parse_skipped read;
+# the round record's `lens <l> skipped <r>` line is built from the name. The pair
+# captures nothing, so a pattern it is composed into keeps its own group numbers.
+our $SKIP_NAME_RE = qr/[a-z][a-z-]*/a;
+our $SKIP_PAIR_RE = qr/$SKIP_NAME_RE:$SKIP_NAME_RE/a;
+
+# The canonical text of a skipped set — [[lens, reason], …] or a round record's
+# {lens => reason} — as `lens:reason` pairs, lens lowercased, sorted,
+# comma-joined, so two sets compare as strings whichever form or order each was
+# read in.
+sub skipped_text {
+    my ($set) = @_;
+    my @pairs = ref $set eq 'HASH' ? map { [$_, $set->{$_}] } keys %$set : @$set;
+    return join ',', sort map { lc($_->[0]) . ":$_->[1]" } @pairs;
+}
+
+# ([[lens, reason], …], undef) in the order given, or (undef, $why), $why ∈
+# {empty, malformed, unknown-reviewer, unknown-reason, unskippable, duplicate} —
+# a class, never the offending text, which a reader may have taken from a
+# model-written file.
+sub parse_skipped {
+    my ($value) = @_;
+    return (undef, 'empty') unless defined $value && !ref $value && length $value;
+    my (@pairs, %seen);
+    for my $item (split /,/, $value, -1) {
+        my ($lens, $reason) = $item =~ /\A($SKIP_NAME_RE):($SKIP_NAME_RE)\z/a
+            or return (undef, 'malformed');
+        return (undef, 'unknown-reviewer') unless is_changeset_reviewer($lens);
+        return (undef, 'unknown-reason') unless exists $SKIP_REASON_STATE{$reason};
+        return (undef, 'unskippable') unless skip_admitted($lens, $reason);
+        return (undef, 'duplicate') if $seen{$lens}++;
+        push @pairs, [$lens, $reason];
+    }
+    return (\@pairs, undef);
 }
 
 # The scratch base/parent triad (Task 229), factored so the creating and the
@@ -935,19 +1209,39 @@ sub run_marker_family_for_phase {
 
 # Serialise a marker. The writer's half of the grammar, in the same file as the
 # parser, so the two cannot drift.
+# Args (named): task, phase, run required; rev, end, masked optional.
 # Returns: ($text, undef) / (undef, $reason).
+#
+# Named, and an unknown key is `bad_arg`: two optional 40-hex fields side by side
+# are exactly where a positional slip or a mistyped key yields a valid marker that
+# silently lacks one. The PARSER stays lenient on unknown keys; only the writer
+# is strict, because the writer is ours.
+#
+# `masked` (Task 302.2) is the plan family's masked plan identity: the sha256 of
+# the plan file with its review record removed, which the plan round record
+# transcribes. Its own 64-hex grammar, not $REV_RE: it is a sha256, not a git
+# object name. Exported beside $REV_RE: the round record carries it too.
+my %MARKER_ARGS = map { $_ => 1 } qw(task phase run rev end masked);
+our $MASKED_RE = qr/\A[0-9a-f]{64}\z/aa;
 sub run_marker_text {
-    my ($task, $phase, $run, $rev) = @_;
+    return wantarray ? (undef, 'bad_arg') : undef if @_ % 2;
+    my (%a) = @_;
     my $bad;
-    $bad = 'bad_task'  unless defined $task  && $task  =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa;
+    $bad = 'bad_arg'   if grep { !$MARKER_ARGS{$_} } keys %a;
+    my ($task, $phase, $run, $rev, $end, $masked) = @a{qw(task phase run rev end masked)};
+    $bad = 'bad_task'  unless $bad || (defined $task  && $task  =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa);
     $bad = 'bad_phase' unless $bad || (defined $phase && $phase =~ /\A[a-z-]+\z/aa);
     $bad = 'bad_run'   unless $bad || (defined $run && $run =~ $RUN_ID_RE);
-    # `rev` is optional to WRITE — a caller with no revision to record omits the
-    # line rather than writing a placeholder — but a supplied one is validated.
+    # `rev` and `end` are optional to WRITE — a caller with nothing to record omits
+    # the line rather than writing a placeholder — but a supplied one is validated.
     $bad = 'bad_rev'   unless $bad || !defined $rev || (!ref $rev && $rev =~ $REV_RE);
+    $bad = 'bad_end'   unless $bad || !defined $end || (!ref $end && $end =~ $REV_RE);
+    $bad = 'bad_masked' unless $bad || !defined $masked || (!ref $masked && $masked =~ $MASKED_RE);
     return wantarray ? (undef, $bad) : undef if $bad;
     my $text = "task=$task\nphase=$phase\nrun=$run\n";
     $text .= "rev=$rev\n" if defined $rev;
+    $text .= "end=$end\n" if defined $end;
+    $text .= "masked=$masked\n" if defined $masked;
     return wantarray ? ($text, undef) : $text;
 }
 
@@ -996,10 +1290,17 @@ sub parse_run_marker {
     # missing field becomes a `no-rev` refusal at the one place that needs it, not
     # a parse failure everywhere. Validated because it names a directory that gets
     # committed.
-    if (exists $kv{rev}) {
+    # `end` (Task 302.1: the reviewed end tree) follows the same rule.
+    for my $k (qw(rev end)) {
+        next unless exists $kv{$k};
         return wantarray ? (undef, 'malformed') : undef
-            unless $kv{rev} =~ $REV_RE;
-        $out{rev} = $kv{rev};
+            unless $kv{$k} =~ $REV_RE;
+        $out{$k} = $kv{$k};
+    }
+    # `masked` (Task 302.2) likewise: optional, validated when present.
+    if (exists $kv{masked}) {
+        return wantarray ? (undef, 'malformed') : undef unless $kv{masked} =~ $MASKED_RE;
+        $out{masked} = $kv{masked};
     }
     return wantarray ? (\%out, undef) : \%out;
 }
@@ -1196,9 +1497,10 @@ sub _read_regular {
 # decoded. Bounded at $CONTEXT_MAX_LINES, so a file of nothing but `#` lines
 # cannot grow the result without limit.
 #
-# Returns (\@lines, undef, $ended) — the lines between header and terminator,
-# without line ends; $ended 0 when the scan stopped first (truncated or
-# malformed) — or (undef, $why), $why ∈ {absent, unreadable, not-regular,
+# Returns (\@lines, undef, $ended, $task) — the lines between header and
+# terminator, without line ends; $ended 0 when the scan stopped first (truncated
+# or malformed); $task the task path the header names — or
+# (undef, $why), $why ∈ {absent, unreadable, not-regular,
 # not-artefact, oversize}. The slots mirror read_regular's. In SCALAR context,
 # \@lines.
 my $CONTEXT_MAX_LINES = 256;
@@ -1218,7 +1520,8 @@ sub _read_context_block {
     unless (-f $fh) { close $fh; return (undef, 'not-regular') }
     binmode($fh, ':raw');
     my $first = <$fh>;
-    unless (defined $first && $first =~ /\A\# changeset-context: v\d+ /a) {
+    my ($task) = defined $first ? $first =~ /\A\# changeset-context: v\d+ (.+?)\r?\n?\z/a : ();
+    unless (defined $task) {
         close $fh;
         return (undef, 'not-artefact');
     }
@@ -1231,7 +1534,83 @@ sub _read_context_block {
         push @lines, $line;
     }
     close $fh;
-    return (\@lines, undef, $ended ? 1 : 0);
+    return (\@lines, undef, $ended ? 1 : 0, $task);
+}
+
+# The review window as the producer prints it, the one spelling of that grammar:
+# the `# breach` and `# window-record` records carry it, and so does a recorded
+# code-review disposition (CWF::TaskState). window_prefix_text is the writer's
+# half, beside the parser's as run_marker_text is.
+our $WINDOW_PREFIX_RE = qr/window (?<window>[0-9a-f]{40}) phase (?<phase>[a-j]) production (?<production>[0-9]+) cap (?<cap>[0-9]+) files (?<files>[0-9]+)/aa;
+
+# The `window … files <n>` text of a window: anchor, phase, production, cap, files.
+sub window_prefix_text {
+    my (%w) = @_;
+    return sprintf('window %s phase %s production %d cap %d files %d',
+                   @w{qw(anchor phase production cap files)});
+}
+
+# The one `# breach` or `# window-record` record in a changeset artefact's
+# context block (Task 302.2), the one reader of both: the waiver route
+# cross-checks --window against the breach and takes its `end` from the window
+# record, and the round writer corroborates a marker's `end` with the latter.
+#
+# Anchored to the producer's own sprintf shape, so the block's legend lines —
+# `#   breach window <sha> …`, separated from a real one only by their indent —
+# can never be a second match.
+#
+# Several records from ONE read of the block, so a caller relying on two of them
+# cannot take them from two runs of a producer that replaced the file in between.
+#
+# Returns (\%rec_by_tag, undef, undef, $task) — each record's window (the start
+# sha), phase, production, cap, files, prefix (the `window … files <n>` text), and
+# end for a window record; $task the header's task path — or (undef, $why, $tag),
+# $tag naming the record at fault (undef for a fault of the block itself), $why ∈
+# read_context_block's causes plus `no-record`, `duplicate` and `unterminated`.
+# `no-record`, not `absent`: the block reader's `absent` already means the
+# artefact itself is missing, and a caller naming a recovery must tell a reaped
+# artefact from one with no record.
+#
+# ORDER MATTERS: a duplicate is reported before a truncation, so the fault to
+# fix is the one named.
+#
+# `credited` (Task 302.3) carries no window: its whole text after the tag is its
+# own grammar, `none <reason>` (a decline, `reason` captured) or the narrowed form.
+my %CONTEXT_RECORD_TAIL = (breach => '', 'window-record' => qr/ end (?<end>[0-9a-f]{40})/aa);
+my %CONTEXT_RECORD_BARE = (credited => qr/(?:none (?<reason>[a-z-]+)|[0-9a-f]{12} (?:reviewed|waived) from task [0-9.]+ phase [a-j] [0-9]+ files [0-9]+ lines)/aa);
+
+sub context_records_of {
+    my ($path, @tags) = @_;
+    for my $tag (@tags) {
+        Carp::croak('context_records_of: unknown record ' . ($tag // '(undef)'))
+            unless defined $tag
+                && (exists $CONTEXT_RECORD_TAIL{$tag} || exists $CONTEXT_RECORD_BARE{$tag});
+    }
+    Carp::croak('context_records_of: no record named') unless @tags;
+    my ($lines, $why, $ended, $task) = read_context_block($path);
+    return (undef, $why, undef) unless $lines;
+    my %found;
+    for my $tag (@tags) {
+        my $re = exists $CONTEXT_RECORD_BARE{$tag}
+               ? qr/\A\# \Q$tag\E $CONTEXT_RECORD_BARE{$tag}\z/aa
+               : qr/\A\# \Q$tag\E (?<prefix>$WINDOW_PREFIX_RE)$CONTEXT_RECORD_TAIL{$tag}\z/aa;
+        # A `# credited` line the grammar refuses is still that record, and
+        # malformed: it counts toward the duplicate check and is never `no-record`.
+        $found{$tag} = [map { $_ =~ $re ? { %+ }
+                            : exists $CONTEXT_RECORD_BARE{$tag} && /\A\# \Q$tag\E / ? { malformed => 1 }
+                            : () } @$lines];
+        return (undef, 'duplicate', $tag) if @{ $found{$tag} } > 1;
+    }
+    return (undef, 'unterminated', undef) unless $ended;
+    my %rec;
+    for my $tag (@tags) {
+        return (undef, 'no-record', $tag) unless @{ $found{$tag} };
+        return (undef, 'malformed', $tag) if $found{$tag}[0]{malformed};
+        $rec{$tag} = $found{$tag}[0];
+        next if exists $CONTEXT_RECORD_BARE{$tag};
+        $rec{$tag}{$_} += 0 for qw(production cap files);
+    }
+    return (\%rec, undef, undef, $task);
 }
 
 # The bounded text read both scratch-parent records share (the ledger and the
@@ -1649,10 +2028,12 @@ Parses run-marker text. Grammar only — no family membership, no lifetime.
 Returns C<(\%fields, undef)> or C<(undef, $reason)>, where C<$reason> is
 C<malformed> or C<legacy> (a pre-Task-273 marker with no C<run=> field, which is
 a migration rather than corruption and is reported as such). C<%fields> carries
-C<task>, C<phase>, C<run> and C<epoch>, and C<rev> when the marker records one.
+C<task>, C<phase>, C<run> and C<epoch>, and C<rev> and C<end> when the marker
+records them.
 
-C<rev> — the 40-hex identity of the bytes under review — is optional to readers
-so a marker written before Task 274 still parses, and validated when present.
+C<rev> — the 40-hex identity of the bytes under review — and C<end> — the end
+tree reviewed (Task 302.1) — are optional to readers so an older marker still
+parses, and validated when present.
 
 A repeated key is C<malformed> rather than last-wins; an unrecognised key is
 ignored, so an older reader still works against a marker a newer writer

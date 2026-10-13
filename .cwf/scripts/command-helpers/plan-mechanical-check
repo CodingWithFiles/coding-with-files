@@ -43,6 +43,10 @@
 #   0 ok (including 0 findings; absent plan file; fail-open scan errors)
 #   1 resolution failure (bad args, unresolvable task/root, scratch/write
 #     failure), or a run-boundary failure (ledger compaction or marker write)
+#   3 third-round-needs-owner (implementation only, Task 302.4): two rounds
+#     already, and no verified Re-review owner record names the latest. Nothing
+#     is written; no reviewer runs; the owner chooses waive or re-review.
+#   4 the third-round count failed. Nothing is written; never "proceed".
 #
 use strict;
 use warnings;
@@ -50,8 +54,10 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
-                   standing_requirements_path md_section path_contained $REV_RE);
+                   standing_requirements_path md_section path_contained read_regular $REV_RE);
 use CWF::TaskPath qw(resolve_arg);
+use CWF::TaskState qw(review_record_masked_hash round_letter third_round_refusal
+                      closure_refusal_explain);
 use CWF::ArtefactHelpers qw(atomic_write_text begin_review_run);
 use CWF::MarkdownParser qw(extract_path_tokens cited_path);
 use Encode ();
@@ -124,6 +130,38 @@ $task_rel =~ s{/+$}{};
 
 my $plan_file = "$task->{full_path}/$PLAN_FILE{$opt{plan_type}}";
 
+# The task's format version (Task 302.6), read before anything is written: a
+# version that cannot be read refuses with its class, never "keeps no rounds".
+my ($format_version, $round_letter);
+unless (eval { $format_version = CWF::TaskPath::detect_format($task->{full_path});
+               $round_letter = round_letter('plan', $opt{plan_type}, $task->{full_path}); 1 }) {
+    warn "$PROG: " . CWF::TaskPath::trap_format_version($@) . "\n";
+    exit 1;
+}
+# In v2.2 the producer owns every round (D2): this helper keeps the scan, and
+# its run boundary, rev, masked and round stop are the v2.1 path only.
+my $scan_only = CWF::TaskState::shared_rounds($format_version);
+
+# ---------------------------------------------------------------------------
+# The third-round stop (Task 302.4, parent c- D-J), implementation plans only:
+# before any write, so a stopped run opens no round and leaves no marker.
+# Exit 3: two rounds already, and no Re-review owner record names the latest.
+# Exit 4: the rounds could not be counted. Neither is exit 1, whose meaning in
+# plan-review.md step 0a is "proceed with the MAP".
+# ---------------------------------------------------------------------------
+if (defined $round_letter && !$scan_only) {
+    my ($class, $detail) = third_round_refusal($task->{full_path}, 'plan', $round_letter, $plan_file);
+    if (defined $class && $class eq 'count-failed') {
+        warn "$PROG: round count failed ($detail->{cause}); no review round is opened."
+           . " Put this to the owner.\n";
+        exit 4;
+    }
+    if (defined $class) {
+        warn "$PROG: $class: " . closure_refusal_explain($class, $detail);
+        exit($class eq 'round-limit-invalid' ? 4 : 3);
+    }
+}
+
 my @findings;
 if (-f $plan_file) {
     my $text = read_file($plan_file);
@@ -187,7 +225,7 @@ eval { atomic_write_text($out, Encode::encode('UTF-8', render(\@findings)), mode
 # near-identical. Since Task 277 it removes no reports at all, and this family
 # names nothing in `extra_sweep`, so for this caller the boundary is marker and
 # ledger only.
-{
+unless ($scan_only) {
     # The identity of the bytes the plan reviewers are about to read. The plan
     # file is routinely UNCOMMITTED at this point — the round reviews a working
     # copy — so the identity has to be `hash-object` over the file itself, not a
@@ -203,12 +241,31 @@ eval { atomic_write_text($out, Encode::encode('UTF-8', render(\@findings)), mode
         # from it.
         $rev = $out if defined $out && $out =~ $REV_RE;
     }
+    # The masked plan identity (Task 302.2): the plan file with its review
+    # record removed, which the plan round record transcribes and the `d-` gate
+    # later compares against. Only for a plan type that carries a round record,
+    # by round_letter — the table review-report-preserve reads too. Bytes as they
+    # are on disk, through the same mask function that gate calls. An unreadable
+    # file records none, and the round writer then refuses `masked-absent` rather
+    # than inventing one; the cause is warned here, the one place that knows it.
+    my $masked;
+    if (defined(my $letter = $round_letter)) {
+        my ($octets, $why, undef, $detail) = read_regular($plan_file);
+        if (defined $octets) {
+            $masked = review_record_masked_hash($octets, $letter, $resolved_num);
+        }
+        elsif ($why ne 'absent') {          # an absent file was warned above
+            warn "$PROG: cannot compute the masked plan identity (" . ($detail // $why)
+               . "); the round record will refuse masked-absent\n";
+        }
+    }
     my ($run, $err) = begin_review_run(
         family  => 'plan',
         task    => $resolved_num,
         phase   => $opt{plan_type},
         scratch => $scratch,
         (defined $rev ? (rev => $rev) : ()),
+        (defined $masked ? (masked => $masked) : ()),
     );
     if (defined $err) {
         warn "$PROG: run boundary failed: $err\n";
@@ -252,6 +309,10 @@ Output:
 Exit codes:
   0  Scanned (N may be 0). Absent plan file / scan errors are fail-open.
   1  Resolution failure (bad args, unresolvable task/root, scratch/write failure).
+  3  implementation: a third review round needs the owner's choice (waive or
+     re-review). Nothing is written; no reviewer runs.
+  4  implementation: the review rounds could not be counted. Nothing is
+     written; never read as proceed.
 USAGE
 }
 

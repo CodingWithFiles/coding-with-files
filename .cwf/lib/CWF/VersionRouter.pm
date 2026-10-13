@@ -12,6 +12,7 @@ use utf8;
 use Exporter 'import';
 use FindBin;
 use CWF::TaskPath qw(resolve_num_first);
+use CWF::WorkflowFiles ();
 
 our @EXPORT_OK = qw(detect_version route_to_version get_script_dir);
 
@@ -30,8 +31,10 @@ sub detect_version {
     # resolve_num_first, as the status backends resolve it, so a task-num two
     # directories share is routed to the backend that then lists it.
     if (length $task_arg) {
+        # Routed by layout version: a v2.2 task keeps the v2.1 file names.
         my ($t) = resolve_num_first(undef, undef, $task_arg, $base_dir);
-        return "v$t->{format}" if $t && ($t->{format} // '') =~ /\A2\.[01]\z/;
+        my $layout = $t ? CWF::WorkflowFiles::layout_version_of($t->{format}) : undef;
+        return "v$layout" if ($layout // '') =~ /\A2\.[01]\z/;
     }
 
     # NO TASK SPECIFIED: v2.1.

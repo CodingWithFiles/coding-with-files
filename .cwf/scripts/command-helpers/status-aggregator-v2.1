@@ -29,6 +29,8 @@ use JSON::PP ();
 use List::Util qw(max);
 
 use CWF::TaskPath qw(list_md_files);
+use CWF::Common ();
+use CWF::WorkflowFiles qw(phase_letter_of);
 use CWF::TaskLayout qw(clamp_name clamp_status_value);
 use CWF::TaskState qw(state_done status_percent status_get);
 use CWF::StatusAggregator::Core qw(view_scope unreadable_text EX_UNREADABLE);
@@ -348,11 +350,91 @@ sub get_workflow_status {
             status => $status,
             percent => $percent,
             code_review => CWF::TaskState::code_review_disposition_get($file->{path}),
+            audit => review_audit($file->{path}),
             missing => undef,
         };
     }
 
     return \@workflow_files;
+}
+
+# The phase's review rounds and owner record (CWF::TaskState::phase_review_audit),
+# for a phase that keeps round records, else undef. A croak is caught and reported
+# as a fixed token, never its text, and the walk carries on (NFR5).
+sub review_audit {
+    my ($path) = @_;
+    my $letter = phase_letter_of(basename($path));
+    return undef unless defined $letter;
+    # A format version that cannot be read is reported by its class, a fixed
+    # token, with no round lookup; the walk carries on (Task 302.6).
+    my ($family, @a);
+    my $ok = eval { $family = CWF::TaskState::round_family($letter, $path); 1 };
+    unless ($ok) {
+        my $err = $@;
+        return { rounds => undef, owner => undef,
+                 why => CWF::TaskPath::is_format_version_refusal($err) ? $err->class : 'audit-failed' };
+    }
+    return undef unless defined $family;
+    $ok = eval { @a = CWF::TaskState::phase_review_audit($path); 1 };
+    return { rounds => undef, why => 'audit-failed', owner => undef } unless $ok;
+    return { rounds => $a[0], why => $a[1], owner => $a[2] };
+}
+
+# Every ref under refs/cwf/, listed once per walk, or undef when the listing
+# failed. Each task's keepalive line counts its share with ref_in_task, the
+# sweep's own scope, so the walk counts exactly what the sweep can delete.
+sub keepalive_refs {
+    my ($out, $code) = CWF::Common::capture_git({stderr => 'discard'},
+        'for-each-ref', '--format=%(refname)', 'refs/cwf/');
+    return undef if $code;
+    return [$out =~ /([^\n]+)/g];
+}
+
+# The task's `keepalive refs:` count, `none` or `N kept`, or undef when there is
+# nothing to say: no ref stands and no review run was found, as for every task
+# that predates keepalive refs. A fact about what stands, not a record of a sweep.
+sub keepalive_count {
+    my ($t, $refs) = @_;
+    my $n = grep { CWF::TaskPath::ref_in_task($_, $t->{num}) } @$refs;
+    return "$n kept" if $n;
+    my $runs = grep { $_->{audit} && $_->{audit}{rounds} && @{ $_->{audit}{rounds} } }
+               @{ $t->{workflow_files} || [] };
+    return $runs ? 'none' : undef;
+}
+
+# The `review round` lines of one audited phase.
+sub round_lines {
+    my ($audit) = @_;
+    return ("review rounds: unverified ($audit->{why})") unless $audit->{rounds};
+    my @out;
+    for my $r (@{ $audit->{rounds} }) {
+        my $line = "review round $r->{key}: "
+                 . (defined $r->{shape} ? $r->{shape} : "unverified ($r->{why})");
+        if (defined $r->{resolutions_why}) {
+            $line .= "; flags: unverified ($r->{resolutions_why})";
+        }
+        elsif ($r->{flags_owed}) {
+            my $res = $r->{resolutions};
+            my @uids = $res ? @{ $res->{backlog} } : ();
+            $line .= !$res ? '; flags: absent'
+                   : "; flags: applied $res->{applied}, backlog " . scalar(@uids)
+                     . (@uids ? ' (' . join(', ', @uids) . ')' : '') . ", raised $res->{raised}";
+        }
+        push @out, $line;
+    }
+    return @out;
+}
+
+# The owner record's round, and whether it binds, for the `code review:` line.
+# `does not bind` marks only a Waived record: a Re-review names an older round
+# as soon as the round it asked for exists, which is the normal flow.
+sub owner_detail {
+    my ($owner) = @_;
+    return '' unless $owner && defined $owner->{round};
+    my $d = " round $owner->{round}";
+    return "$d (unverified: $owner->{unverified})" if defined $owner->{unverified};
+    return "$d (does not bind)" if $owner->{kind} eq 'waived' && exists $owner->{binds} && !$owner->{binds};
+    return $d;
 }
 
 # One row of the view: a walk record, measured, at display level $level.
@@ -511,8 +593,12 @@ if ($format eq "json") {
                   ->encode({ tasks => \@tasks, ($partial ? (unreadable => $scope->{unreadable}) : ()) });
 } else {
     print "Task Progress:\n\n";
+    my $show_wf = $opts->{workflow} && !$opts->{'no-workflow'};
+    my $refs = $show_wf ? keepalive_refs() : undef;
     for my $t (@tree) {
         print "$t->{line}\n";
+        my $kept = $refs ? keepalive_count($t, $refs) : undef;
+        print "  keepalive refs: $kept\n" if defined $kept;
 
         # Show workflow files if --workflow flag set
         if ($t->{workflow_files}) {
@@ -530,6 +616,9 @@ if ($format eq "json") {
                     $indicator, $wf->{name}, $padding,
                     clamp_status_value($wf->{status}) // '(withheld)', $suffix;
 
+                # Rounds print whether or not the phase has a disposition record.
+                print "      $_\n" for $wf->{audit} ? round_lines($wf->{audit}) : ();
+
                 # A phase whose code was never reviewed says so HERE, where the
                 # retrospective reads. An UNPARSABLE record is surfaced as
                 # unparsable and never skipped: for a surfacing feature, silent
@@ -545,7 +634,9 @@ if ($format eq "json") {
                 my $detail = defined $cr->{why} ? " ($cr->{why})" : '';
                 $detail .= defined $cr->{window} ? " [$cr->{window}]"
                          : defined $cr->{phase}  ? " phase $cr->{phase}" : '';
-                my @superseded = map { $_->{kind} . ($_->{verified} ? '' : ' unverified') }
+                $detail .= owner_detail($wf->{audit} && $wf->{audit}{owner});
+                my @superseded = map { $_->{kind} . (defined $_->{round} ? " round $_->{round}" : '')
+                                       . ($_->{verified} ? '' : ' unverified') }
                                  @{ $cr->{superseded} || [] };
                 $detail .= '; superseded: ' . join(', ', @superseded) if @superseded;
                 printf "      code review: %s%s\n", $what, $detail;
@@ -553,6 +644,8 @@ if ($format eq "json") {
         }
     }
 
+    # Not a scope gap, so the exit status stays the skipped-subtree signal.
+    print "keepalive refs: not listed\n" if $show_wf && !$refs;
     print unreadable_text($scope);
 }
 

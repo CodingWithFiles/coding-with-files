@@ -819,7 +819,8 @@ subtest 'TC-26: a waiver reaches the retrospective, and so does an unparsable on
     my ($root, $base, $dir) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
 
     my $sha = 'a' x 40;
-    my $win = "window $sha phase f production 1200 cap 1000 files 9";
+    my $win = "window $sha phase f production 1200 cap 1000 files 9 end "
+            . ('e' x 40) . ' kind waived';
     sealed_disposition("$dir/f-implementation-exec.md", 'waived',
                        window => $win, reason => 'accepted: generated fixtures');
 

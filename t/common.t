@@ -740,6 +740,41 @@ subtest 'capture_git() - a failed chdir fails, and never answers from the parent
     is($out, '', 'and no output from the repository the parent happened to be in');
 };
 
+# Task 302.4 TC-L1: capture_cmd is capture_git's core with the program named.
+# `unset` and `chdir` act in the child only; the scrub still runs; `env` still
+# sets a scrubbed name back.
+subtest 'capture_cmd() - unset/chdir are child-only; scrub and env still apply' => sub {
+    plan tests => 5;
+    my $tmp = File::Temp->newdir(CLEANUP => 1);
+    my $prog = "$tmp/probe";
+    open my $fh, '>', $prog or die "open $prog: $!";
+    print {$fh} "#!/usr/bin/env perl\nuse Cwd;\n"
+      . "for my \$n (qw(GIT_WORK_TREE GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_ATTR_NOSYSTEM)) {\n"
+      . "    print \"\$n=\", (defined \$ENV{\$n} ? \$ENV{\$n} : '<unset>'), \"\\n\";\n}\n"
+      . "print 'cwd=', Cwd::getcwd(), \"\\n\";\n";
+    close $fh or die "close $prog: $!";
+    chmod 0700, $prog or die "chmod $prog: $!";
+    my $dir = "$tmp/d";
+    mkdir $dir or die "mkdir $dir: $!";
+    my $real_dir = Cwd::realpath($dir);
+
+    local $ENV{GIT_WORK_TREE}      = '/elsewhere';
+    local $ENV{GIT_CONFIG_KEY_0}   = 'core.pager';
+    local $ENV{GIT_CONFIG_VALUE_0} = 'sh -c evil';
+    my $cwd = Cwd::getcwd();
+    my ($out, $code) = CWF::Common::capture_cmd(
+        { unset => ['GIT_WORK_TREE'], chdir => $dir, env => { GIT_ATTR_NOSYSTEM => '1' } }, $prog);
+    is($code, 0, 'the program ran');
+    is($out, "GIT_WORK_TREE=<unset>\nGIT_CONFIG_KEY_0=<unset>\nGIT_CONFIG_VALUE_0=<unset>\n"
+           . "GIT_ATTR_NOSYSTEM=1\ncwd=$real_dir\n",
+       'unset name gone, numbered pair scrubbed, env set back, chdir honoured');
+    is($ENV{GIT_WORK_TREE}, '/elsewhere', "the parent's environment is untouched");
+    is(Cwd::getcwd(), $cwd, "and so is the parent's cwd");
+
+    my ($sig_out, $sig_code) = CWF::Common::capture_cmd({}, '/bin/sh', '-c', 'kill -TERM $$');
+    is($sig_code, -2, 'a signalled child decodes to -2');
+};
+
 # ---------------------------------------------------------------------------
 # TC-7 (Task 281 D4) — the capture record: one line per capture write, whose
 # digest is over the octets written. A report path whose bytes are not recorded

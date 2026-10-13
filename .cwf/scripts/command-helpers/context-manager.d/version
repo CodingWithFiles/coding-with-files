@@ -24,16 +24,17 @@ use CWF::Common qw(check_perl5opt);
 
 check_perl5opt();
 
-use CWF::WorkflowFiles qw(get_template_version template_version);
+use CWF::WorkflowFiles qw(get_template_version pool_version);
 
 # The current version is whatever the shipped pool template carries, so a
-# template bump needs no code change here.
-my $POOL_TEMPLATE = "$FindBin::Bin/../../../templates/pool/a-task-plan.md.template";
-my $CURRENT = template_version($POOL_TEMPLATE);
+# template bump needs no code change here. v2.1 stays supported (deprecated)
+# beside it until it is dropped.
+my $CURRENT = eval { pool_version() };
 unless (defined $CURRENT) {
-    print STDERR "Error: cannot read the current template version from $POOL_TEMPLATE\n";
+    print STDERR "Error: $@";
     exit 1;
 }
+my %SUPPORTED = map { $_ => 1 } ('2.1', $CURRENT);
 
 # Parse arguments
 if (@ARGV < 2) {
@@ -67,7 +68,7 @@ my @missing_fields;
 my $version_mismatch = 0;
 my @discrepancies;
 
-if ($template_version ne $CURRENT) {
+unless ($SUPPORTED{$template_version}) {
     $version_mismatch = 1;
     push @discrepancies, "Template version ($template_version) does not match the current template version ($CURRENT)";
 }

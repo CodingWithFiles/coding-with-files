@@ -42,6 +42,21 @@ they never modify `major_minor`.
 | `versioning.last_released` | no | absent | Last version written by `cwf-version-bump` |
 | `wf_step_config.retrospective.bump_version` | no | `true` | Whether `cwf-version-bump` writes `last_released` |
 | `wf_step_config.retrospective.tag_version` | no | `false` | Whether `cwf-version-tag` creates a git tag |
+| `wf_step_config.review.max_review_rounds` | no | `3` | v2.2 tasks: review rounds a reviewed phase may run before another needs the owner's choice |
+| `wf_step_config.<step>.max_review_rounds` | no | the `review` value | The same for one step: `requirements-plan`, `design-plan`, `implementation-plan`, `implementation-exec` or `testing-exec` |
+
+`max_review_rounds` is a JSON integer of at least 1 (`"3"`, a string, is invalid). An invalid
+value, under any step, stops every review round until it is fixed, and is a `cwf-manage
+validate` violation through the same rule (Task 302.6). v2.1 tasks keep their fixed stop at two
+`d-`/`g-` rounds.
+
+## Format versions
+
+A task's **format version** is the `Template Version` header its phase files carry (`2.1`, or
+`2.2` for tasks created since Task 302.6); its **layout version** is what its file names and
+phase set follow (`2.2` keeps the v2.1 layout). New tasks take the pool's version, and a
+subtask's parent must be at it. v2.1 is deprecated: `.cwf/scripts/migrations/migrate-v2.1-to-v2.2`
+moves a tree to v2.2 (CwF's `INSTALL.md`, "Format v2.2: migrating task trees").
 
 `major_minor` must match `/^v\d+\.\d+$/`. `last_released` must match
 `/^v\d+\.\d+\.\d+$/`. The schema validator

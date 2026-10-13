@@ -10,7 +10,6 @@ package CWF::TaskPath;
 use strict;
 use warnings;
 use utf8;
-use feature 'state';
 use Exporter 'import';
 use Carp qw(croak);
 use Errno ();
@@ -21,8 +20,9 @@ use CWF::Common qw(capture_git find_git_root run_quiet);
 use CWF::WorkflowFiles ();
 
 our @EXPORT_OK = qw(
-    normalize validate find_base_dir resolve_task_root get_parent get_depth
-    list_task_dirs list_md_files list_files unreadable is_unreadable trap_unreadable
+    normalize validate cwf_ref ref_in_task find_base_dir resolve_task_root get_parent get_depth
+    list_task_dirs list_md_files list_md_links list_files unreadable is_unreadable trap_unreadable
+    is_format_version_refusal trap_format_version format_of_phase_files
     resolve_num resolve_branch resolve_path resolve
     resolve_any resolve_arg resolve_num_first reason_class parse_id_args enumerate_tasks
     skipped_subtree_text
@@ -119,6 +119,32 @@ our $TASK_DIRNAME_RE = qr/\A($TASK_NUM_RE)-([a-z]+)-(.+)\z/aa;
 sub validate {
     my ($path) = @_;
     return defined $path && $path =~ /\A$TASK_NUM_RE\z/aa ? 1 : 0;
+}
+
+# The keepalive ref for a review round's end tree: refs/cwf/<task>/<run-key>.
+# Here because this module owns the task-number rule; the run-key rule is
+# CWF::Common's. Both components are checked before a ref is formed, so a caller
+# cannot name a ref outside refs/cwf/ (`../x`) or one git would re-parse.
+#
+# Returns: ($ref, undef) / (undef, $reason), $reason ∈ {bad_task, bad_key}.
+sub cwf_ref {
+    my ($task, $key) = @_;
+    return wantarray ? (undef, 'bad_task') : undef if ref $task || !validate($task);
+    return wantarray ? (undef, 'bad_key') : undef
+        unless defined $key && !ref $key && $key =~ $CWF::Common::RUN_KEY_RE;
+    my $ref = "refs/cwf/$task/$key";
+    return wantarray ? ($ref, undef) : $ref;
+}
+
+# Is $ref a keepalive ref of $task or of a descendant: refs/cwf/<task>, then
+# zero or more .<n> number parts, then '/'. The one statement of that scope:
+# the status walk counts with it and the sweep deletes with it, so they cannot
+# disagree. Anchored and quoted, so 3020 and a hand-made 302.backup are outside
+# 302. Croaks on an invalid task, as a malformed number would widen a delete.
+sub ref_in_task {
+    my ($ref, $task) = @_;
+    croak "ref_in_task: invalid task number" if ref $task || !validate($task);
+    return defined $ref && $ref =~ m{\Arefs/cwf/\Q$task\E(?:\.[1-9][0-9]*)*/}aa ? 1 : 0;
 }
 
 # ============================================================================
@@ -222,6 +248,21 @@ sub list_md_files {
     my $level = read_task_level($dir);
     return wantarray ? () : undef unless $level;
     my @md = map { "$dir/$_" } grep { /\.md\z/ } @{ $level->{files} };
+    return wantarray ? @md : scalar @md;
+}
+
+# Enumerate the *.md symlinks directly inside $dir, never followed: what
+# list_md_files leaves out, for a reader that must say the file it looked for
+# is a link rather than absent.
+#
+# Args: $dir - directory to scan
+# Returns: same list/scalar contract as list_task_dirs above.
+#
+sub list_md_links {
+    my ($dir) = @_;
+    my $level = read_task_level($dir);
+    return wantarray ? () : undef unless $level;
+    my @md = map { "$dir/$_" } grep { /\.md\z/ } @{ $level->{links} };
     return wantarray ? @md : scalar @md;
 }
 
@@ -627,7 +668,8 @@ sub resolve_num {
 #
 # A directory that cannot be read still gets its record, with format undef: it
 # is a task whose name is known, and a reader such as the subtask gate must see
-# it to block on it.
+# it to block on it. A format version detect_format refuses gives format undef
+# and format_error its class, so a listing carries on past it.
 #
 # Args: $full - a task directory path
 #       brief => 1 - num, type, slug and full_path only: enumeration's shape,
@@ -640,9 +682,14 @@ sub _task_record {
     my ($num, $type, $slug) = parse_dirname(basename($full)) or return;
     my %rec = (full_path => $full, num => $num, type => $type, slug => $slug);
     return \%rec if $opt{brief};
-    my $format;
-    eval { $format = detect_format($full); 1 } or trap_unreadable($@);
-    return { %rec, format => $format, parent_num => get_parent($num), depth => get_depth($num) };
+    my ($format, $format_error);
+    eval { $format = detect_format($full); 1 } or do {
+        my $err = $@;
+        if (is_format_version_refusal($err)) { $format_error = $err->class }
+        else                                 { trap_unreadable($err) }
+    };
+    return { %rec, format => $format, format_error => $format_error,
+             parent_num => get_parent($num), depth => get_depth($num) };
 }
 
 # Resolve task from git branch name (FR1.2)
@@ -1041,56 +1088,128 @@ sub get_depth {
     return scalar(@parts);
 }
 
-# Detect task format version from headers and files
-# Headers are authoritative (Template Version field), with file-based fallback
-# Warns if header and file-based detection disagree
+# The file names a layout version uses, as a set: positive evidence of a
+# layout. Its version vocabulary (CWF::TaskLayout::version_vocabulary, the one
+# owner of that list), loaded on first use (TaskLayout loads this module) and
+# kept for the process: the templates it is read from do not change under it.
+# An empty set (the template links could not be read) is not kept, so one
+# failed read does not decide every later one.
+my %LAYOUT_NAMES;
+sub _layout_names {
+    my ($version) = @_;
+    return $LAYOUT_NAMES{$version} if $LAYOUT_NAMES{$version};
+    require CWF::TaskLayout;
+    my $voc = CWF::TaskLayout::version_vocabulary($version);
+    my %names = map { $_ => 1 } @{ $voc->{files} // [] };
+    $LAYOUT_NAMES{$version} = \%names if %names;
+    return \%names;
+}
+
+# THE reader of a task's format version (Task 302.6, D9): the Template Version
+# header its phase files carry, or, with no header in any of them, the version
+# its file names show. Only phase files (`[a-j]-*.md`) are read: a task's other
+# notes are not part of its format.
 #
-# Args: $full_path - full path to task directory
-# Returns: "1.0", "2.0", or "2.1"
+# Args: $path - a task directory, or a wf file in one
+# Returns: the format version, e.g. "2.1" or "2.2"
+# Dies:  CWF::TaskPath::FormatVersion (test with is_format_version_refusal):
+#          format-version-mixed     phase files carry differing headers
+#          format-version-unknown   no phase file and no plan.md: nothing to read
+#          format-version-mismatch  the header's layout differs from the one the
+#                                   file names show
+#        CWF::TaskPath::Unreadable when the directory cannot be listed.
 #
 sub detect_format {
-    my ($full_path) = @_;
+    my ($path) = @_;
+    # A wf file is read from its directory, whether or not it exists yet.
+    my $dir = defined $path && !-d $path && $path =~ /\.md\z/ ? dirname($path) : $path;
+    format_version_refusal('format-version-unknown', 'no task directory given')
+        unless defined $dir;
 
-    # Warn-once memo, scoped to this sub rather than the file: it is read and written
-    # nowhere else, and a file-scoped lexical would be visible to every sub in the module.
-    state %warned_mismatch;
+    my @phase = sort grep { basename($_) =~ /\A[a-j]-[a-z-]+\.md\z/ } list_md_files($dir);
+    return format_of_phase_files($dir, -f "$dir/plan.md",
+        map { basename($_) => CWF::WorkflowFiles::template_version($_) } @phase);
+}
 
-    # Step 1: Read header version (authoritative)
-    my $header_version = undef;
-    for my $file (list_md_files($full_path)) {
-        $header_version = CWF::WorkflowFiles::template_version($file);
-        last if $header_version;
+# detect_format's rule over what was read, from disk or from a commit: $dir
+# names the task in a refusal; $has_plan is whether a v1.0 plan.md is there;
+# %header maps each phase file name to its header (undef for none). Returns
+# the format version or dies as detect_format does.
+sub format_of_phase_files {
+    my ($dir, $has_plan, %header) = @_;
+    my %by_version;
+    for my $name (sort keys %header) {
+        push @{ $by_version{ $header{$name} } }, $name if defined $header{$name};
     }
 
-    # Step 2: File-based detection (fallback/validation)
-    my $file_version;
-    if (-f "$full_path/e-testing-plan.md" || -f "$full_path/f-implementation-exec.md") {
-        $file_version = "2.1";
-    } elsif (-f "$full_path/a-plan.md" || -f "$full_path/d-implementation.md") {
-        $file_version = "2.0";
-    } elsif (-f "$full_path/plan.md") {
-        $file_version = "1.0";
-    } else {
-        $file_version = "1.0";
+    my $layout = (grep { _layout_names('2.1')->{$_} } keys %header) ? '2.1'
+               : (grep { _layout_names('2.0')->{$_} } keys %header) ? '2.0'
+               : $has_plan                                          ? '1.0'
+               :                                                      undef;
+
+    # Header-less phase files take the version the others state: removing a
+    # header from some files cannot change what the task reads as, so only
+    # headers that disagree are refused.
+    my @headers = sort keys %by_version;
+    if (@headers > 1) {
+        my @found = map { "$_ in " . join(', ', @{ $by_version{$_} }) } @headers;
+        format_version_refusal('format-version-mixed',
+            "$dir: phase files disagree on the format version (" . join('; ', @found)
+            . "); give every phase file the same '- **Template Version**:' line under"
+            . " '## Task Reference'");
     }
 
-    # Step 3: Warn if mismatch — once per distinct path per process. detect_format
-    # is called once per enumerated task, and callers such as task-context-inference
-    # enumerate more than once per invocation, so an unguarded warn repeats the same
-    # block verbatim. The condition is a property of the directory, not of the call,
-    # so re-reporting it adds no information. Diagnostic reachability is unchanged:
-    # the first occurrence always emits.
-    if ($header_version && $header_version ne $file_version
-        && !$warned_mismatch{$full_path}++) {
-        warn "WARNING: Version mismatch in $full_path\n";
-        warn "  Header says: v$header_version\n";
-        warn "  Files indicate: v$file_version\n";
-        warn "  Using header version (v$header_version)\n";
-        warn "  Consider running migration to sync files\n\n";
+    unless (@headers) {
+        format_version_refusal('format-version-unknown',
+            "$dir: no phase file with a recognised name, and no Template Version header")
+            unless defined $layout;
+        return $layout;
     }
 
-    # Step 4: Return header if present, else file-based
-    return $header_version || $file_version;
+    my $header = $headers[0];
+    my $header_layout = CWF::WorkflowFiles::layout_version_of($header);
+    format_version_refusal('format-version-mismatch',
+        "$dir: the Template Version header says $header, but the file names are those of v${layout}")
+        if defined $layout && defined $header_layout && $header_layout ne $layout;
+    return $header;
+}
+
+# A format version that cannot be read (Task 302.6): dies with a
+# CWF::TaskPath::FormatVersion carrying its class, so a caller tests the class by
+# type, never by message text.
+sub format_version_refusal {
+    my ($class, $detail) = @_;
+    die CWF::TaskPath::FormatVersion->new($class, $detail);
+}
+
+sub is_format_version_refusal {
+    my ($err) = @_;
+    return Scalar::Util::blessed($err) && $err->isa('CWF::TaskPath::FormatVersion') ? 1 : 0;
+}
+
+# The common trap, as trap_unreadable is for its class: anything else is
+# rethrown unchanged. Returns ($class, $detail) in list context; in scalar
+# context "<class>: <detail>", the one line every helper reports a refused
+# version with.
+sub trap_format_version {
+    my ($err) = @_;
+    die $err unless is_format_version_refusal($err);
+    return wantarray ? ($err->class, $err->detail) : $err->class . ': ' . $err->detail;
+}
+
+{
+    package CWF::TaskPath::FormatVersion;
+
+    use strict;
+    use warnings;
+    use overload '""' => sub { "[CWF] $_[0]{class}: $_[0]{detail}\n" }, fallback => 1;
+
+    sub new {
+        my ($class, $refusal, $detail) = @_;
+        return bless { class => $refusal, detail => CWF::TaskPath::diag_path($detail) }, $class;
+    }
+    sub class  { return $_[0]->{class} }
+    sub detail { return $_[0]->{detail} }
 }
 
 # ============================================================================

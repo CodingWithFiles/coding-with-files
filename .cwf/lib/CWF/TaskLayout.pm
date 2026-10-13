@@ -27,15 +27,13 @@ package CWF::TaskLayout;
 # templates — and no git is read here: the history check is
 # CWF::PhaseSetHistory's, run by `cwf-manage validate`.
 #
-# NOT CWF::TaskPath::detect_format, and the collision is named rather than
-# resolved. detect_format answers "which format is this directory, per its
-# header, for migration and reporting"; this module answers "which phase set
-# does this directory expect, for aggregation". Their rules genuinely differ —
-# each accepts a second v2.1 name beside f-implementation-exec.md, and not the
-# same one (detect_format e-testing-plan.md, resolve a-task-plan.md) — and
-# making them agree would change migration's answer to suit aggregation. The
-# existing note at .cwf/lib/CWF/TaskState.pm's phase_set POD recorded the same
-# decision; this block is its new home.
+# NOT CWF::TaskPath::detect_format, and the two answer different questions.
+# detect_format gives a task's FORMAT version (its header: which review rules
+# apply, e.g. 2.2); this module gives its LAYOUT version (its file names and
+# phase set, for aggregation), which a format maps to through
+# CWF::WorkflowFiles::layout_version_of — v2.2 keeps the v2.1 layout. Their
+# file-name rules differ too, and making them agree would change one answer to
+# suit the other.
 #
 
 use strict;
@@ -706,9 +704,9 @@ sub _task_label {
 # malformed. Every name must be in the carrier version's VOCABULARY (every phase
 # name the version has), in vocabulary order (which also rules out a duplicate),
 # naming the carrier itself, for a supported type, and with the carrier's
-# **Template Version** equal to the record's version — the header
-# CWF::TaskPath::detect_format routes by, so a record is never read under one
-# version and routed under another. Whether the record matches the type's
+# **Template Version**'s layout version (layout_version_of) equal to the
+# carrier's, so a record is never read under one layout and routed under
+# another. Whether the record matches the type's
 # templates when the task was created is the history check's question
 # (CWF::PhaseSetHistory, run by cwf-manage validate), not this one's.
 sub _record_well_formed {
@@ -716,7 +714,8 @@ sub _record_well_formed {
 
     my $version = $CARRIER_VERSION{$carrier};
     return 0 unless defined $version;
-    return 0 unless defined $rec->{template_version} && $rec->{template_version} eq $version;
+    my $layout = CWF::WorkflowFiles::layout_version_of($rec->{template_version});
+    return 0 unless defined $layout && $layout eq $version;
 
     my $names = $rec->{names};
     return 0 unless ref $names eq 'ARRAY' && @$names;

@@ -89,6 +89,9 @@ sub manage {
 
 sub phase_set_violations {
     my ($out) = @_;
+    # validate's reported lines (`[CWF] validate: …`) are not violation blocks,
+    # and one may sit directly above the first.
+    $out =~ s/^\[CWF\] validate: [^\n]*\n//mg;
     my @blocks = split /\n\n/, $out;
     return grep { /\A\[WORKFLOW\] / && /Field:\s+\*\*Phase Set\*\*/ } @blocks;
 }

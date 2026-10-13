@@ -27,6 +27,9 @@ my $ig = "$repo/implementation-guide";
 File::Path::make_path($ig);
 system('cp', "$LIVE/implementation-guide/cwf-project.json", "$ig/cwf-project.json") == 0
     or die "cp config: $?";
+# Parents at the pool's version: a subtask is refused under any other (Task 302.6).
+require CWF::WorkflowFiles;
+$CWFTest::Fixtures::CHAIN_VERSION = CWF::WorkflowFiles::pool_version();
 create_task_chain($ig, '7-chore-parent', '7.1-chore-child');
 create_task_chain($ig, '8-chore-other');
 

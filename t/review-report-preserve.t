@@ -28,8 +28,11 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use Cwd qw(cwd);
 use POSIX ();
 use CWF::Common qw(scratch_parent);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(changeset_artefact commit_all);
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/review-report-preserve";
+my $BP_RESOLVE = "$FindBin::Bin/../.cwf/scripts/command-helpers/best-practice-resolve";
 my $CAPTURE_DIR = tempdir(CLEANUP => 1);
 my $SEQ = 0;
 
@@ -38,10 +41,27 @@ my $SEQ = 0;
 my @CLEANUP_SCRATCH;
 END { remove_tree($_) for grep { defined && m{/cwf-} } @CLEANUP_SCRATCH }
 
-my $REV   = 'a' x 40;
-my $REV12 = 'a' x 12;
-
 sub git_in { my ($d, @a) = @_; system('git', '-C', $d, @a) == 0 or die "git @a failed" }
+
+# THE MARKER'S REV IS A REAL COMMIT (Task 302.2): the round record's `start` is
+# `<rev>^{tree}`, which git must resolve. Every fixture repo's first commit is
+# made from the same tree, identity and dates, so it has one sha — computed once
+# here and used as $REV, which keeps every run key in this file a constant.
+# Returns the commit's sha (commit_all pins its dates).
+sub init_fixture {
+    my ($repo, $num) = @_;
+    make_path("$repo/implementation-guide/${num}-feature-demo");
+    git_in($repo, 'init', '-q', '--initial-branch=main');
+    git_in($repo, 'config', 'user.email', 'test@example.com');
+    git_in($repo, 'config', 'user.name',  'Test');
+    write_raw("$repo/implementation-guide/${num}-feature-demo/f-implementation-exec.md",
+              "# Demo\n");
+    return commit_all($repo, 'fixture');
+}
+my $REV = init_fixture(tempdir(CLEANUP => 1) . '/repo', '274');
+die "fixture: no HEAD sha" unless $REV =~ /\A[0-9a-f]{40}\z/;
+my $REV12 = substr($REV, 0, 12);
+my $END   = 'e' x 40;
 
 sub write_raw {
     my ($path, $content) = @_;
@@ -73,7 +93,10 @@ sub write_marker {
     my $epoch  = $o{epoch}  // time;
     my $seq    = $o{seq}    // 1;
     my ($text, $err) = CWF::Common::run_marker_text(
-        $o{task}, $o{phase}, sprintf('%d-%d-abcdef%02d', $epoch, $$, $seq), $o{rev});
+        task => $o{task}, phase => $o{phase},
+        run  => sprintf('%d-%d-abcdef%02d', $epoch, $$, $seq), rev => $o{rev},
+        (defined $o{end} ? (end => $o{end}) : ()),
+        (defined $o{masked} ? (masked => $o{masked}) : ()));
     die "fixture: run_marker_text: $err" unless defined $text;
     my ($parent) = scratch_parent($repo);
     my $path = "$parent/$CWF::Common::RUN_MARKER{$family}{basename}";
@@ -95,14 +118,7 @@ sub new_repo {
     my $family = $opt{family} // 'changeset';
 
     my $repo = tempdir(CLEANUP => 1) . "/repo";
-    make_path("$repo/implementation-guide/${num}-feature-demo");
-    git_in($repo, 'init', '-q', '--initial-branch=main');
-    git_in($repo, 'config', 'user.email', 'test@example.com');
-    git_in($repo, 'config', 'user.name',  'Test');
-    write_raw("$repo/implementation-guide/${num}-feature-demo/f-implementation-exec.md",
-              "# Demo\n");
-    git_in($repo, 'add', '-A');
-    git_in($repo, 'commit', '-q', '-m', 'fixture');
+    init_fixture($repo, $num);
 
     my ($parent) = scratch_parent($repo);
     push @CLEANUP_SCRATCH, $parent;
@@ -111,12 +127,19 @@ sub new_repo {
 
     if (defined $opt{marker}) {
         my %m = %{ $opt{marker} };
+        # A changeset marker carries the end its artefact corroborates, so the
+        # round is recorded unless a case says otherwise (`end => undef`).
+        my $end = exists $m{end} ? $m{end} : $family eq 'changeset' ? $END : undef;
         write_marker($repo,
                      family => $family,
                      task   => $m{task}  // $num,
                      phase  => $m{phase} // $phase,
                      epoch  => $m{epoch} // time,
-                     rev    => $m{rev});
+                     rev    => $m{rev},
+                     end    => $end,
+                     masked => $m{masked});
+        write_raw("$scratch/security-review-changeset-$phase.out", window_artefact($phase))
+            if $family eq 'changeset' && !$opt{no_artefact};
     }
 
     for my $lens (keys %{ $opt{reports} || {} }) {
@@ -125,7 +148,34 @@ sub new_repo {
     return ($repo, $scratch, $num);
 }
 
+# Run the real best-practice-resolve in $repo, so the skip check is tested
+# against the resolver's own output: zero matches unless $match. HOME is
+# isolated so no user config can add one. Returns the .out path it wrote.
+sub bp_resolve {
+    my ($repo, $num, $rphase, $match) = @_;
+    write_raw("$repo/.cwf/best-practices.json", '{"active-tags":["perl"],'
+        . '"best-practices":[{"documentation":"doc.md","tags":["perl"]}]}') if $match;
+    local $ENV{HOME} = tempdir(CLEANUP => 1);
+    my $orig = $HELPER;
+    $HELPER = $BP_RESOLVE;
+    my ($o, $e, $rc) = run($repo, "--task-num=$num", "--phase=$rphase");
+    $HELPER = $orig;
+    my ($path) = $o =~ /^best-practice-resolve: wrote \d+ matched entries to (.+)$/m;
+    die "fixture: best-practice-resolve exited $rc: $e" unless $rc == 0 && defined $path;
+    return $path;
+}
+
 sub report { my ($state) = @_; return "# Report\n\n```cwf-review\nstate: $state\n```\n" }
+
+# The changeset artefact's head as the producer writes it. %o: records (a list of
+# window-record lines' `end` values; default one, $END), window, letter.
+sub window_artefact {
+    my ($phase, %o) = @_;
+    my $letter = $o{letter} // ($phase eq 'testing-exec' ? 'g' : 'f');
+    my $win = 'window ' . ($o{window} // $REV) . " phase $letter production 10 cap 1000 files 1";
+    return changeset_artefact(anchor  => $REV12,
+                              records => [map { [$win, $_] } @{ $o{records} // [$END] }]);
+}
 
 # Write the changeset capture record as the capture path would have: one line per
 # (lens => octets), under the CURRENT marker's run and phase — read from the
@@ -147,8 +197,58 @@ sub write_record {
     write_raw("$parent/review-capture-record-changeset", $text);
 }
 
+# The step file each family's phase records its lens set in.
+my %WF_OF = ('implementation-exec' => 'f-implementation-exec.md',
+             'testing-exec'        => 'g-testing-exec.md',
+             requirements          => 'b-requirements-plan.md',
+             design                => 'c-design-plan.md',
+             implementation        => 'd-implementation-plan.md');
+
+# The phase's wf file for a preserve invocation's args (--phase, else the
+# marker's), or undef when the task or the phase cannot be found.
+sub wf_of_args {
+    my ($repo, @args) = @_;
+    my %a = map { /\A--([a-z-]+)=(.*)\z/s ? ($1 => $2) : () } @args;
+    return undef unless defined $a{family} && defined $a{'task-num'}
+                     && $CWF::Common::RUN_MARKER{$a{family}};
+    opendir(my $dh, "$repo/implementation-guide") or return undef;
+    my ($task) = grep { /\A\Q$a{'task-num'}\E-/ && -d "$repo/implementation-guide/$_" } readdir $dh;
+    closedir $dh;
+    return undef unless defined $task;
+    my $phase = $a{phase};
+    unless (defined $phase) {
+        my ($parent) = scratch_parent($repo);
+        ($phase) = (slurp_raw("$parent/$CWF::Common::RUN_MARKER{$a{family}}{basename}") // '')
+                   =~ /^phase=(\S+)$/m;
+    }
+    return undef unless defined $phase && $WF_OF{$phase};
+    return "$repo/implementation-guide/$task/$WF_OF{$phase}";
+}
+
+# Record the lens set as cwf-record-reviewers does at MAP launch: the roster from
+# --expect (or $o->{roster}), the skipped set from $o->{skipped} (none by default,
+# which removes the line). A roster the setter refuses is left unwritten, so the
+# argument checks are what a test sees.
+sub record_lenses {
+    my ($repo, $o, @args) = @_;
+    my $wf = wf_of_args($repo, @args) // return;
+    require CWF::TaskState;
+    my ($roster) = map { /\A--expect=(.*)\z/s ? $1 : () } @args;
+    $roster = $o->{roster} if exists $o->{roster};
+    return unless defined $roster;
+    my $text = slurp_raw($wf) // "# Step\n";
+    write_raw($wf, "$text\n## Task Reference\n") unless $text =~ /^## Task Reference$/m;
+    my ($pairs) = defined $o->{skipped} ? CWF::Common::parse_skipped($o->{skipped}) : ([]);
+    eval { CWF::TaskState::reviewers_launched_set($wf, [split /,/, $roster]);
+           CWF::TaskState::reviewers_skipped_set($wf, $pairs); 1 };
+}
+
+# Run the helper. A leading hashref is record_lenses's %o, plus no_record to
+# leave the wf file as the test made it.
 sub run {
     my ($repo, @args) = @_;
+    my $o = ref $args[0] eq 'HASH' ? shift @args : {};
+    record_lenses($repo, $o, @args) if $HELPER =~ /review-report-preserve\z/ && !$o->{no_record};
     $SEQ++;
     my ($of, $ef) = ("$CAPTURE_DIR/out.$SEQ", "$CAPTURE_DIR/err.$SEQ");
     my $orig = cwd();
@@ -170,7 +270,7 @@ sub run {
 # Argument validation — before any path is constructed
 # ---------------------------------------------------------------------------
 subtest 'argument validation refuses before any filesystem work' => sub {
-    plan tests => 8;
+    plan tests => 9;
     my ($repo) = new_repo(marker => { rev => $REV });
 
     my ($o, $e, $rc) = run($repo, '--family=changeset', '--task-num=274',
@@ -190,7 +290,47 @@ subtest 'argument validation refuses before any filesystem work' => sub {
 
     ($o, $e, $rc) = run($repo, '--help');
     is($rc, 0, '--help exits 0');
-    like($o, qr/Causes \(closed set\)/, 'and renders the cause vocabulary');
+    like($o, qr/Cause vocabulary \(CLOSED/, 'and renders the cause vocabulary');
+    unlike($o, qr/The problem this replaces|DELIBERATELY SKIPPED|deliberately skipped/,
+           'but not the maintainer rationale');
+};
+
+subtest '--help is the POD, and names every cause the code emits' => sub {
+    my ($repo) = new_repo(marker => { rev => $REV });
+    my ($help, undef, $rc) = run($repo, '-h');
+    is($rc, 0, '-h exits 0');
+    # stage_refusal's causes live in CWF::ArtefactHelpers since Task 302.4.
+    my $src = slurp_raw($HELPER) . slurp_raw("$FindBin::Bin/../.cwf/lib/CWF/ArtefactHelpers.pm");
+    # A cause is a token the code passes to fail()/a refusal, or prints as `refused (<cause>)`.
+    my %cause = map { $_ => 1 }
+                ($src =~ /(?:fail|\$refuse->)\('([a-z]+(?:-[a-z]+)+)'/g),
+                ($src =~ /\(undef, '([a-z]+(?:-[a-z]+)+)'/g),
+                ($src =~ /return \('([a-z]+(?:-[a-z]+)+)'/g),
+                ($src =~ /refused \(([a-z]+(?:-[a-z]+)+)\)/g);
+    delete $cause{'not-recorded'};          # round_fields' internal non-refusal
+    ok(keys %cause >= 14, 'the scan finds the cause set') or diag join ' ', sort keys %cause;
+    for my $c (sort keys %cause) {
+        like($help, qr/^\s+\Q$c\E\s/m, "--help defines $c");
+    }
+    done_testing;
+};
+
+subtest 'option forms: `=` and space both parse; --skipped is refused' => sub {
+    my ($repo, undef, $num) = new_repo(marker => { epoch => time - 10, rev => $REV },
+                                       reports => { security => report('no findings') });
+    my ($o, $e, $rc) = run($repo, '--family', 'changeset', '--task-num', $num, '--expect=security');
+    is($rc, 1, 'space-separated values parse (and reach the wf check: no roster recorded)');
+    like($e, qr/roster-unreadable/, 'past argument parsing');
+    ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security',
+                        '--skipped=best-practice:no-applicable');
+    is($rc, 1, '--skipped is a usage error');
+    like($e, qr/--skipped was removed: the skipped set is read from the phase's wf file/,
+         'naming the change');
+    is($o, '', 'before anything is written');
+    ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security', 'stray');
+    is($rc, 1, 'a stray argument is refused');
+    like($e, qr/unknown argument 'stray'/, 'naming it');
+    done_testing;
 };
 
 # ---------------------------------------------------------------------------
@@ -440,7 +580,7 @@ subtest 'a report predating the run is not preserved, and does not refuse' => su
 # Re-invocation and the absent collision guard
 # ---------------------------------------------------------------------------
 subtest 'a same-run re-invocation reuses the directory' => sub {
-    plan tests => 5;
+    plan tests => 6;
     my $epoch = time - 10;
     my ($repo, $scratch, $num) = new_repo(
         marker  => { epoch => $epoch, rev => $REV },
@@ -467,7 +607,11 @@ subtest 'a same-run re-invocation reuses the directory' => sub {
     # 'a DIFFERENT occupant at the destination is still refused'.
     like($o, qr/^security: preserved /m,
          'the lens already there is re-staged, not refused — identical bytes');
-    is($rc, 0, 'so a clean re-run is a clean exit');
+    # The first run recorded this round's verdict with robustness absent; a
+    # round record is written once, so a changed verdict needs a new round
+    # (Task 302.2). The lenses themselves are still preserved.
+    is($rc, 3, 'the round record it would now write differs: exit 3');
+    like($o, qr/^round: refused \(round-diverged\)$/m, '...round-diverged');
 
     opendir(my $dh, $base) or die "opendir: $!";
     my @dirs = grep { !/\A\.\.?\z/ } readdir $dh;
@@ -581,7 +725,7 @@ subtest 'two rounds leave two directories, and the earlier is untouched' => sub 
     my $second = time - 10;
     my $round2_body = report('no findings') . report('findings');
     write_marker($repo, task => $num, phase => 'implementation-exec',
-                 epoch => $second, rev => $REV, seq => 2);
+                 epoch => $second, rev => $REV, end => $END, seq => 2);
     write_raw("$scratch/security-review-output-implementation-exec.out",
               $round2_body);
 
@@ -821,6 +965,7 @@ sub over_cap_for {
     my ($repo, $scratch, $num) = new_repo(
         family  => $o{family} // 'changeset',
         phase   => $phase,
+        no_artefact => 1,                     # the case plants its own
         marker  => { epoch => time - 10, phase => $phase, rev => $REV },
         reports => { security => report('findings') },
     );
@@ -1001,6 +1146,27 @@ subtest 'TC-15 (AC3b): a reaped scratch leaf does not lose a preserved findings 
     unlike($o, qr/capture-absent/, 'and the lens is not read as capture-absent');
 };
 
+subtest 'TC-15 (302.2): a reaped leaf, artefact and all, keeps its recorded round' => sub {
+    my ($repo, $scratch, $num) = preserved_round();
+    remove_tree($scratch);
+    ok(!-e $scratch, 'the leaf is gone');
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 0, 'exit 0') or diag "$o$e";
+    like($o, qr/^round: re-staged \(pre-existing\) \S+\/round$/m,
+         'the verified round is re-staged, not re-derived, and says this run did not write it');
+    done_testing;
+};
+
+subtest 'a duplicate --expect entry is a caller error' => sub {
+    my ($repo, undef, $num) = new_repo(marker => { epoch => time - 10, rev => $REV });
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num",
+                           '--expect=security,security');
+    is($rc, 1, 'exit 1');
+    like($e, qr/duplicate --expect entry 'security'/, 'naming the entry');
+    unlike($o, qr/round-invalid/, 'never reported as a helper fault');
+    done_testing;
+};
+
 subtest 'TC-16 (AC4b): scratch substituted after the capture' => sub {
     plan tests => 6;
     # A findings lens: the copy is the authority, and scratch that no longer
@@ -1040,6 +1206,515 @@ subtest 'TC-19 (AC4f): an untrusted report is never copied into the task tree' =
     my $dir = "$repo/implementation-guide/$num-feature-demo/changeset-reviews/"
             . "implementation-exec/$REV12-$epoch";
     ok(!-e "$dir/security.md", 'and its bytes are not in the run directory');
+};
+
+# ---------------------------------------------------------------------------
+# Task 302.2 — the round record
+# ---------------------------------------------------------------------------
+sub task_dir_of { "$_[0]/implementation-guide/274-feature-demo" }
+sub read_round {
+    my ($repo, $key, %o) = @_;
+    require CWF::TaskState;
+    return CWF::TaskState::round_record_read(task_dir_of($repo),
+        family => $o{family} // 'changeset', letter => $o{letter} // 'f', key => $key);
+}
+sub in_index {
+    my ($repo, $rel) = @_;
+    my $out = CWF::Common::capture_git({ chdir => $repo, stderr => 'discard' },
+                                       'ls-files', '-z', '--', $rel);
+    return scalar grep { $_ eq $rel } split /\0/, $out;
+}
+
+subtest 'TC-2.1/2.2 (302.2): every round writes a verifying, staged round record' => sub {
+    my $epoch = time - 10;
+    my ($repo, $scratch, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('no findings'), improvements => report('no findings') },
+    );
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num",
+                           '--expect=security,improvements,robustness');
+    is($rc, 0, 'an all-`no findings` round exits 0') or diag $e;
+    my $key = "$REV12-$epoch";
+    my $rel = "implementation-guide/$num-feature-demo/changeset-reviews/implementation-exec/$key/round";
+    like($o, qr/^round: recorded \Q$rel\E$/m, 'round: recorded <rel>');
+    ok(in_index($repo, $rel), 'staged');
+    my ($rec, $why) = read_round($repo, $key);
+    ok($rec, 'and it verifies') or diag $why;
+    is_deeply($rec->{lenses}, {security => 'no findings', improvements => 'no findings',
+                               robustness => 'capture-absent'},
+              'TC-2.2: one lens line per launched lens; a missing one is capture-absent');
+    is($rec->{end}, $END, 'the end is the marker\'s');
+    my $tree = CWF::Common::capture_git({ chdir => $repo, stderr => 'discard' },
+                                        'rev-parse', "$REV^{tree}");
+    chomp $tree;
+    is($rec->{start}, $tree, 'the start is the window\'s tree');
+    like($o, qr/^preserved 0 of 3 lenses into \Q$key\E$/m,
+         'TC-2.16: the tally counts lenses only');
+    done_testing;
+};
+
+subtest 'TC-2.3 (302.2): an uncorroborated end writes no round, and says why' => sub {
+    my %case = (
+        'a marker end the artefact does not carry' => [{end => 'f' x 40}, undef],
+        'a marker without end'                     => [{end => undef}, undef],
+        'an artefact with no window-record'        => [{}, window_artefact('implementation-exec', records => [])],
+        'an artefact with two'                     => [{}, window_artefact('implementation-exec',
+                                                                          records => [$END, $END])],
+        'a window-record for another window'       => [{}, window_artefact('implementation-exec',
+                                                                          window => 'b' x 40)],
+    );
+    for my $name (sort keys %case) {
+        my ($m, $art) = @{ $case{$name} };
+        my $epoch = time - 10;
+        my ($repo, $scratch, $num) = new_repo(
+            marker  => { epoch => $epoch, rev => $REV, %$m },
+            reports => { security => report('findings') },
+        );
+        write_raw("$scratch/security-review-changeset-implementation-exec.out", $art) if defined $art;
+        my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+        is($rc, 3, "$name: exit 3");
+        like($o, qr/^round: refused \(end-uncorroborated\)$/m, "$name: cause named");
+        like($o, qr/^security: preserved /m, "$name: the lens report is still preserved");
+        is((read_round($repo, "$REV12-$epoch"))[1], 'record-absent', "$name: no round file");
+    }
+    done_testing;
+};
+
+subtest 'TC-2.17 (302.2): a refused lens means no round' => sub {
+    my $epoch = time - 10;
+    my ($repo, undef, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('findings') },
+    );
+    write_raw(task_dir_of($repo) . "/changeset-reviews/implementation-exec/$REV12-$epoch/security.md",
+              "someone else's bytes\n");
+    my ($o, undef, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 3, 'exit 3');
+    like($o, qr/^round: not recorded \(lens-refused\)$/m, 'round: not recorded (lens-refused)');
+    is((read_round($repo, "$REV12-$epoch"))[1], 'record-absent', 'and no round file');
+    done_testing;
+};
+
+subtest 'TC-2.18 (302.2): an identical re-run re-stages; a differing one diverges' => sub {
+    my $epoch = time - 10;
+    my ($repo, $scratch, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('no findings') },
+    );
+    my @args = ('--family=changeset', "--task-num=$num", '--expect=security');
+    my ($o1) = run($repo, @args);
+    like($o1, qr/^round: recorded /m, 'the first run records the round');
+    git_in($repo, 'commit', '-q', '-m', 'checkpoint');
+    my ($o2, undef, $rc2) = run($repo, @args);
+    is($rc2, 0, 'an identical re-run exits 0');
+    like($o2, qr/^round: re-staged \(pre-existing\) /m, 'and re-stages the round, saying so');
+    unlike($o2, qr/^round: recorded /m, 'never as a fresh write');
+
+    write_raw("$scratch/security-review-output-implementation-exec.out", report('findings'));
+    my ($o3, $e3, $rc3) = run($repo, @args);
+    is($rc3, 3, 'a re-run whose verdict differs exits 3');
+    like($o3, qr/^round: refused \(round-diverged\)$/m, 'round-diverged');
+    like($e3, qr/new round/, 'naming the recovery');
+    ok((read_round($repo, "$REV12-$epoch"))[0], 'and the first record stands');
+    done_testing;
+};
+
+subtest 'TC-2.17 (302.2): a lens refused at staging means no round, written or staged' => sub {
+    # An ignore rule matching the reports but not `round`: the lens is refused
+    # only at the add, after the write, so the round must wait for that answer.
+    my $epoch = time - 10;
+    my ($repo, undef, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('findings') },
+    );
+    write_raw("$repo/.gitignore", "*.md\n!f-implementation-exec.md\n");
+    my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    is($rc, 3, 'exit 3');
+    like($o, qr/^security: refused \(stage-failed\)$/m, 'the lens is refused at the add');
+    like($o, qr/^round: not recorded \(lens-refused\)$/m, 'round: not recorded (lens-refused)');
+    my $rel = "implementation-guide/$num-feature-demo/changeset-reviews/implementation-exec/"
+            . "$REV12-$epoch/round";
+    ok(!-e "$repo/$rel", 'no round file is written') or diag $e;
+    ok(!in_index($repo, $rel), 'and none is staged');
+    done_testing;
+};
+
+subtest 'TC-2.18 (302.2): an occupant the round cannot compare is a provenance refusal' => sub {
+    my @args;
+    my $setup = sub {
+        my $epoch = time - 10;
+        my ($repo, undef, $num) = new_repo(
+            marker  => { epoch => $epoch, rev => $REV },
+            reports => { security => report('no findings') },
+        );
+        @args = ('--family=changeset', "--task-num=$num", '--expect=security');
+        my $dir = task_dir_of($repo) . "/changeset-reviews/implementation-exec/$REV12-$epoch";
+        make_path($dir);
+        return ($repo, "$dir/round");
+    };
+
+    my ($repo, $round) = $setup->();
+    symlink('/dev/null', $round) or die "symlink: $!";
+    my ($o, $e, $rc) = run($repo, @args);
+    is($rc, 3, 'a symlinked round path exits 3');
+    like($o, qr/^round: refused \(round-untrusted\)$/m, 'round-untrusted, not round-diverged');
+    like($e, qr/report it to the owner/, 'sending the operator to the owner');
+    unlike($e, qr/new round/, 'not to a new round');
+
+    SKIP: {
+        skip 'root reads a mode-0000 file', 3 if $> == 0;
+        ($repo, $round) = $setup->();
+        write_raw($round, "not this round\n");
+        chmod 0000, $round or die "chmod: $!";
+        ($o, $e, $rc) = run($repo, @args);
+        chmod 0600, $round;
+        is($rc, 3, 'an unreadable round occupant exits 3');
+        like($o, qr/^round: refused \(round-untrusted\)$/m, 'round-untrusted');
+        unlike($e, qr/new round/, 'with no re-review advice');
+    }
+    done_testing;
+};
+
+subtest 'TC-2.18 (302.2): a round occupant that does not verify is untrusted, not a verdict' => sub {
+    require CWF::ArtefactHelpers;
+    my %plant = (
+        'a digest-failing record' => "task 274 phase f\nstart " . ('a' x 40) . "\nend $END\n"
+                                   . "lens security no findings\ndigest 000000000000\n",
+        'a record sealed for another phase' => do {
+            my @l = ('task 274 phase g', 'start ' . ('a' x 40), "end $END", 'lens security no findings');
+            join '', map { "$_\n" } @l, 'digest ' . CWF::ArtefactHelpers::record_digest('task 274 phase f', [@l]);
+        },
+    );
+    for my $name (sort keys %plant) {
+        my $epoch = time - 10;
+        my ($repo, undef, $num) = new_repo(
+            marker  => { epoch => $epoch, rev => $REV },
+            reports => { security => report('no findings') },
+        );
+        my $round = task_dir_of($repo) . "/changeset-reviews/implementation-exec/$REV12-$epoch/round";
+        write_raw($round, $plant{$name});
+        my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+        is($rc, 3, "$name: exit 3");
+        like($o, qr/^round: refused \(round-untrusted\)$/m, "$name: round-untrusted");
+        like($e, qr/report it to the owner/, "$name: sent to the owner");
+        unlike($e, qr/new round/, "$name: never to a new round");
+        is(slurp_raw($round), $plant{$name}, "$name: the occupant is untouched");
+    }
+    done_testing;
+};
+
+subtest 'TC-2.1 (302.2): the wf file\'s skipped set is recorded in the round and printed, never tallied' => sub {
+    my $epoch = time - 10;
+    my ($repo, undef, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('no findings') },
+    );
+    bp_resolve($repo, $num, 'implementation-exec');
+    my @args = ('--family=changeset', "--task-num=$num", '--expect=security');
+    my $skip = { skipped => 'best-practice:no-applicable,misalignment:resolve-failed' };
+    my ($o, $e, $rc) = run($repo, $skip, @args);
+    is($rc, 0, 'exit 0') or diag $e;
+    like($o, qr/^best-practice: skipped \(no-applicable\)$/m, 'each skipped lens is printed');
+    like($o, qr/^misalignment: skipped \(resolve-failed\)$/m, '...with its reason');
+    like($o, qr/^preserved 0 of 1 lenses into /m, 'and is not in the tally');
+    my ($rec, $why) = read_round($repo, "$REV12-$epoch");
+    ok($rec, 'the round verifies') or diag $why;
+    is_deeply($rec->{skipped}, {'best-practice' => 'no-applicable', misalignment => 'resolve-failed'},
+              'carrying the skipped lenses');
+    is_deeply($rec->{lenses}, {security => 'no findings'}, 'apart from the launched one');
+
+    my ($o2, undef, $rc2) = run($repo, $skip, @args);
+    is($rc2, 0, 'an identical re-run re-stages');
+    my ($o3, undef, $rc3) = run($repo, @args);
+    is($rc3, 3, 'a re-run whose wf file skips differently diverges');
+    like($o3, qr/^round: refused \(round-diverged\)$/m, 'round-diverged');
+    done_testing;
+};
+
+subtest '302.2: the lens set is the wf file\'s; a disagreement refuses before any write' => sub {
+    my $epoch = time - 10;
+    my ($repo, undef, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('findings') },
+    );
+    my @args = ('--family=changeset', "--task-num=$num", '--expect=security');
+    my $wf  = task_dir_of($repo) . '/f-implementation-exec.md';
+    my $run_dir = task_dir_of($repo) . "/changeset-reviews/implementation-exec/$REV12-$epoch";
+    my $nothing_written = sub {
+        my ($name) = @_;
+        ok(!-e "$run_dir/security.md" && !-e "$run_dir/round", "$name: no report, no round");
+    };
+
+    my ($o, $e, $rc) = run($repo, {roster => 'security,robustness'}, @args);
+    is($rc, 1, 'roster mismatch: exit 1');
+    like($e, qr/roster-mismatch: --expect names security; \S+ records robustness,security/,
+         'naming both sets');
+    is($o, '', 'roster mismatch: nothing printed');
+    $nothing_written->('roster mismatch');
+
+    write_raw($wf, "# Demo\n\n## Task Reference\n- **Reviewers launched**: security\n"
+                 . "- **Reviewers skipped**: best-practice:bored\n");
+    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
+    is($rc, 1, 'an unusable skipped line: exit 1');
+    like($e, qr/roster-unreadable: \S+ the Reviewers skipped line is <unknown-reason>/,
+         'naming its class, never its text');
+    $nothing_written->('unusable skipped line');
+
+    write_raw($wf, "# Demo\n\n## Task Reference\n- **Reviewers launched**: security,best-practice\n"
+                 . "- **Reviewers skipped**: best-practice:no-applicable\n");
+    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
+    is($rc, 1, 'a lens both launched and skipped: exit 1');
+    like($e, qr/'best-practice' is both launched and skipped/, 'naming it');
+
+    # Security has no resolver: a skip naming it is a verdict no reviewer reached.
+    write_raw($wf, "# Demo\n\n## Task Reference\n- **Reviewers launched**: robustness\n"
+                 . "- **Reviewers skipped**: security:no-applicable\n");
+    ($o, $e, $rc) = run($repo, {no_record => 1}, '--family=changeset', "--task-num=$num",
+                        '--expect=robustness');
+    is($rc, 1, 'a skipped security lens: exit 1');
+    like($e, qr/roster-unreadable: \S+ the Reviewers skipped line is <unskippable>/,
+         'unskippable, before any write');
+
+    write_raw($wf, "# Demo\n\n## Task Reference\n");
+    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
+    is($rc, 1, 'no roster line: exit 1');
+    like($e, qr/roster-unreadable: \S+ the Reviewers launched line is <absent>/, 'absent named');
+
+    unlink $wf or die $!;
+    # Another phase file keeps the task's format version readable (Task 302.6),
+    # so the refusal tested here is the wf file's own.
+    (my $plan = $wf) =~ s{[^/]+\z}{a-task-plan.md};
+    write_raw($plan, "# Demo\n");
+    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
+    is($rc, 1, 'no wf file: exit 1');
+    like($e, qr/wf-unreadable: no wf file for phase 'implementation-exec' .*\(wf-absent\)/,
+         'wf-unreadable');
+    write_raw("$wf.real", "# Demo\n\n## Task Reference\n- **Reviewers launched**: security\n");
+    symlink("$wf.real", $wf) or die $!;
+    ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
+    is($rc, 1, 'a symlinked wf file: exit 1');
+    like($e, qr/wf-unreadable: .*\(wf-symlink\)/, 'named a symlink, not absent');
+    unlink $wf, "$wf.real" or die $!;
+    SKIP: {
+        skip 'root reads a mode-0000 file', 2 if $> == 0;
+        write_raw($wf, "# Demo\n\n## Task Reference\n- **Reviewers launched**: security\n");
+        chmod 0000, $wf or die $!;
+        ($o, $e, $rc) = run($repo, {no_record => 1}, @args);
+        chmod 0600, $wf;
+        is($rc, 1, 'an unreadable wf file: exit 1');
+        like($e, qr/wf-unreadable: \Q$wf\E/, 'wf-unreadable, naming the file');
+    }
+    $nothing_written->('every refusal');
+    done_testing;
+};
+
+subtest '302.2 security: a planted verifying round whose tree fields differ is untrusted' => sub {
+    require CWF::TaskState;
+    my $epoch = time - 10;
+    my ($repo, undef, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('no findings') },
+    );
+    my $tree = CWF::Common::capture_git({ chdir => $repo, stderr => 'discard' },
+                                        'rev-parse', "$REV^{tree}");
+    chomp $tree;
+    my %plant = (end => [start => $tree, end => 'f' x 40], start => [start => 'a' x 40, end => $END]);
+    for my $field (sort keys %plant) {
+        my ($octets, $why) = CWF::TaskState::compose_round(
+            family => 'changeset', task => $num, letter => 'f', @{ $plant{$field} },
+            lenses => [['security', 'capture-absent']]);
+        die "fixture: compose_round: $why" unless defined $octets;
+        my $round = task_dir_of($repo) . "/changeset-reviews/implementation-exec/$REV12-$epoch/round";
+        write_raw($round, $octets);
+        ok((read_round($repo, "$REV12-$epoch"))[0], "$field: the plant verifies");
+        my ($o, $e, $rc) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+        is($rc, 3, "$field: exit 3");
+        like($o, qr/^round: refused \(round-untrusted\)$/m, "$field: round-untrusted");
+        like($e, qr/its \Q$field\E is not this run marker's .*report it to the owner/,
+             "$field: the field named, sent to the owner");
+        is(slurp_raw($round), $octets, "$field: the plant is untouched");
+    }
+    done_testing;
+};
+
+subtest '302.2: a re-run whose marker cannot supply a tree field gives the first write\'s cause' => sub {
+    require CWF::TaskState;
+    my %case = (
+        'an unresolvable start tree' => {
+            family => 'changeset', phase => 'implementation-exec', rev => 'd' x 40,
+            cause => 'end-uncorroborated',
+            plant => [start => 'a' x 40, end => $END, letter => 'f'],
+        },
+        'a plan marker with no masked=' => {
+            family => 'plan', phase => 'implementation', rev => $REV,
+            cause => 'masked-absent',
+            plant => [masked => 'c' x 64, letter => 'd'],
+        },
+    );
+    for my $name (sort keys %case) {
+        my $c = $case{$name};
+        my $epoch = time - 10;
+        my ($repo, undef, $num) = new_repo(
+            family  => $c->{family}, phase => $c->{phase},
+            marker  => { epoch => $epoch, phase => $c->{phase}, rev => $c->{rev} },
+            reports => { security => report('no findings') },
+        );
+        my ($octets, $why) = CWF::TaskState::compose_round(
+            family => $c->{family}, task => $num, @{ $c->{plant} },
+            lenses => [['security', 'capture-absent']]);
+        die "fixture: compose_round: $why" unless defined $octets;
+        my $round = task_dir_of($repo) . "/$c->{family}-reviews/$c->{phase}/"
+                  . substr($c->{rev}, 0, 12) . "-$epoch/round";
+        write_raw($round, $octets);
+        my %plant = @{ $c->{plant} };
+        ok((read_round($repo, substr($c->{rev}, 0, 12) . "-$epoch", family => $c->{family},
+                       letter => $plant{letter}))[0], "$name: the record at the key verifies");
+        my ($o, $e, $rc) = run($repo, "--family=$c->{family}", "--task-num=$num", '--expect=security');
+        is($rc, 3, "$name: exit 3");
+        like($o, qr/^round: refused \(\Q$c->{cause}\E\)$/m, "$name: $c->{cause}, not round-untrusted");
+        unlike($e, qr/report it to the owner/, "$name: no provenance alarm");
+    }
+    done_testing;
+};
+
+subtest '302.2: a late capture diverges, and the advice names it' => sub {
+    my $epoch = time - 10;
+    my ($repo, $scratch, $num) = new_repo(marker => { epoch => $epoch, rev => $REV });
+    write_record($repo);
+    my @args = ('--family=changeset', "--task-num=$num", '--expect=security');
+    my ($o, $e, $rc) = run($repo, @args);
+    is($rc, 0, 'the first run records security capture-absent') or diag "$o$e";
+    is((read_round($repo, "$REV12-$epoch"))[0]{lenses}{security}, 'capture-absent', 'recorded so');
+
+    my $body = report('findings');
+    write_raw("$scratch/security-review-output-implementation-exec.out", $body);
+    write_record($repo, security => $body);
+    ($o, $e, $rc) = run($repo, @args);
+    is($rc, 3, 'the late verdict: exit 3');
+    like($o, qr/^round: refused \(round-diverged\)$/m, 'round-diverged — the round is write-once');
+    like($e, qr/security was recorded capture-absent and its report has since landed;.*new round/,
+         'the advice names the late capture and the new round');
+    is((read_round($repo, "$REV12-$epoch"))[0]{lenses}{security}, 'capture-absent',
+       'and the record stands');
+    done_testing;
+};
+
+subtest 'TC-2.14 (302.2): a plan round records a skipped Best-Practice column' => sub {
+    my $epoch = time - 10;
+    my ($repo, undef, $num) = new_repo(
+        family => 'plan', phase => 'implementation',
+        marker  => { epoch => $epoch, phase => 'implementation', rev => $REV, masked => 'c' x 64 },
+        reports => { security => report('no findings') },
+    );
+    bp_resolve($repo, $num, 'plan');
+    my ($o, $e, $rc) = run($repo, {skipped => 'best-practice:no-applicable'},
+                           '--family=plan', "--task-num=$num", '--expect=security');
+    is($rc, 0, 'exit 0') or diag $e;
+    like($o, qr/^best-practice: skipped \(no-applicable\)$/m, 'printed');
+    my ($rec, $why) = read_round($repo, "$REV12-$epoch", family => 'plan', letter => 'd');
+    ok($rec, 'the round verifies') or diag $why;
+    is_deeply($rec && $rec->{skipped}, {'best-practice' => 'no-applicable'}, 'and records the skip');
+    done_testing;
+};
+
+subtest '302.2 Pass 3: a no-applicable skip is verified against the resolver output' => sub {
+    my %case = (
+        'absent'          => sub { },
+        'a match'         => sub { bp_resolve($_[0], $_[2], 'implementation-exec', 1) },
+        'stale'           => sub { my $p = bp_resolve($_[0], $_[2], 'implementation-exec');
+                                   utime($_[3] - 60, $_[3] - 60, $p) or die $! },
+        'a symlink'       => sub { my $real = bp_resolve($_[0], $_[2], 'plan');
+                                   symlink($real, "$_[1]/best-practice-context-implementation-exec.out")
+                                       or die $! },
+        'another task'    => sub { my $p = bp_resolve($_[0], '999', 'implementation-exec');
+                                   rename($p, "$_[1]/best-practice-context-implementation-exec.out")
+                                       or die $! },
+    );
+    # A re-run clears only an output that is missing or stale; a matching one
+    # means the lens applies, and advice to re-run would loop.
+    my %launch = ('a match' => 1, 'another task' => 1);
+    for my $name (sort keys %case) {
+        my $epoch = time - 10;
+        my ($repo, $scratch, $num) = new_repo(
+            marker  => { epoch => $epoch, rev => $REV },
+            reports => { security => report('no findings') },
+        );
+        $case{$name}->($repo, $scratch, $num, $epoch);
+        my ($o, $e, $rc) = run($repo, {skipped => 'best-practice:no-applicable'},
+                               '--family=changeset', "--task-num=$num", '--expect=security');
+        is($rc, 3, "$name: exit 3");
+        like($o, qr/^round: refused \(skip-unverified\)$/m, "$name: skip-unverified");
+        if ($launch{$name}) {
+            like("$o$e", qr/launch its reviewer/, "$name: advises launching the reviewer");
+            unlike("$o$e", qr/re-run best-practice-resolve/, "$name: and not a re-run");
+        } else {
+            like("$o$e", qr/re-run best-practice-resolve --task-num=\Q$num\E --phase=implementation-exec,/,
+                 "$name: advises the exact re-run");
+        }
+        ok(!(read_round($repo, "$REV12-$epoch"))[0], "$name: no round written");
+    }
+    done_testing;
+};
+
+subtest 'TC-2.18 (302.2): fields the record grammar refuses are round-invalid' => sub {
+    require CWF::ReportPreserve;
+    my ($r, $cause) = CWF::ReportPreserve::preserve_round(
+        {family => 'changeset', task_num => '274'},
+        letter => 'f', lenses => [['security', 'findings']], start => 'x', end => $END);
+    ok(!defined $r, 'nothing is written');
+    is($cause, 'round-invalid', 'and the cause is not an I/O one');
+    done_testing;
+};
+
+subtest 'TC-2.16 (302.2): the tally ignores the round in the stage-unverified exit too' => sub {
+    # The probe cannot be made to fail from outside (see the annotation above
+    # `stage-unverified`), so this pins the record lines' shape instead: a
+    # findings round prints one lens line, one round line, and a tally of one.
+    my $epoch = time - 10;
+    my ($repo, undef, $num) = new_repo(
+        marker  => { epoch => $epoch, rev => $REV },
+        reports => { security => report('findings') },
+    );
+    my ($o) = run($repo, '--family=changeset', "--task-num=$num", '--expect=security');
+    like($o, qr/^preserved 1 of 1 lenses into /m, 'the round is not a lens');
+    is(scalar(() = $o =~ /^round: /mg), 1, 'and is reported once');
+    done_testing;
+};
+
+subtest 'TC-2.14 (302.2): a plan implementation round, and a design one not recorded' => sub {
+    my $epoch = time - 10;
+    my $masked = 'c' x 64;
+    my ($repo, undef, $num) = new_repo(
+        family => 'plan', phase => 'implementation',
+        marker  => { epoch => $epoch, phase => 'implementation', rev => $REV, masked => $masked },
+        reports => { security => report('no findings') },
+    );
+    my ($o, $e, $rc) = run($repo, '--family=plan', "--task-num=$num", '--expect=security');
+    is($rc, 0, 'an all-`no findings` plan round exits 0') or diag $e;
+    like($o, qr{^round: recorded \S+/plan-reviews/implementation/\Q$REV12-$epoch\E/round$}m,
+         'and records its round');
+    my ($rec, $why) = read_round($repo, "$REV12-$epoch", family => 'plan', letter => 'd');
+    ok($rec, 'which verifies') or diag $why;
+    is($rec->{masked}, $masked, 'carrying the marker\'s masked identity');
+
+    my ($r2, undef, $n2) = new_repo(
+        family => 'plan', phase => 'implementation',
+        marker  => { epoch => $epoch, phase => 'implementation', rev => $REV },
+        reports => { security => report('no findings') },
+    );
+    ($o, $e, $rc) = run($r2, '--family=plan', "--task-num=$n2", '--expect=security');
+    is($rc, 3, 'a plan marker with no masked= exits 3');
+    like($o, qr/^round: refused \(masked-absent\)$/m, 'masked-absent');
+
+    my ($r3, undef, $n3) = new_repo(
+        family => 'plan', phase => 'design',
+        marker  => { epoch => $epoch, phase => 'design', rev => $REV },
+        reports => { security => report('no findings') },
+    );
+    ($o, $e, $rc) = run($r3, '--family=plan', "--task-num=$n3", '--expect=security');
+    is($rc, 0, 'design exits 0');
+    like($o, qr/^round: not recorded \(plan type design\)$/m, 'round: not recorded (plan type design)');
+    done_testing;
 };
 
 subtest 'TC-20: an author response written into the copy does not read as divergence' => sub {

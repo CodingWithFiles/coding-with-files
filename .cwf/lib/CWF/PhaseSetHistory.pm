@@ -18,9 +18,12 @@ package CWF::PhaseSetHistory;
 # THE TOKEN TABLE is c-design-plan.md D5 of Task 286; check's result carries it
 # and violations() applies its dispositions. This module prints nothing.
 #
-# EVERY git call goes through _git: one place that adds --no-replace-objects (a
-# `git replace` must not rewrite the history or the approvals being checked) and
-# --literal-pathspecs, runs from the git root, and discards git's stderr.
+# EVERY history read goes through _git: one place that adds --no-replace-objects
+# (a `git replace` must not rewrite the history or the approvals being checked)
+# and --literal-pathspecs, runs from the git root, and discards git's stderr. The
+# two working-tree reads (_records_changed) go through CWF::Common's
+# status_records and paths_differing_from_head, with --no-replace-objects;
+# status_records keeps git's stderr, which a warning then makes refuse.
 #
 
 use strict;
@@ -34,6 +37,7 @@ use CWF::ArtefactHelpers qw(atomic_write_json);
 use CWF::TaskPath ();
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles ();
+use CWF::MarkdownParser ();
 
 our @EXPORT_OK = qw(check violations load_approvals write_approval approvable);
 
@@ -141,10 +145,14 @@ sub _check {
     my %by_path;
     for my $t (@tasks) {
         my $row = _classify_task($git_root, $base, $base_rel, $t, $replay, \%memo);
+        if (my $v = _version_check($git_root, $base, $base_rel, $t, $replay)) {
+            push @{ $result->{versions} }, $v;
+        }
         next unless $row;
         push @{ $result->{tasks} }, $row;
         $by_path{ $row->{task} } = $row;
     }
+    $result->{provenance} = _provenance_check($git_root, $base_rel, $replay);
 
     my $ap = load_approvals($git_root, $base_rel);
     $result->{approvals}{state}       = $ap->{state};
@@ -220,6 +228,12 @@ sub _replay {
     my %v1 = map { $_->{old} => $_->{new} }
              grep { length $_->{old} } @CWF::WorkflowFiles::WORKFLOW_MAPPINGS;
     my (%origin, %gone);
+    # Task 302.6 (D9): the add commit of every migration record and every
+    # migrated or blank review record, so validate can check each was added by
+    # its tree's migration commit. Deleted paths are dropped.
+    my %provenance;
+    my $record_re = _record_re($base_rel);
+    my $prov_re = qr{\A\Q$base_rel\E/\.migrations/v2\.2/[^/]+\.md\z|$record_re}s;
     my $seq = 0;                # creation order: _take_gone's tie-break
     my $in_base = sub { index($_[0], "$base_rel/") == 0 };
 
@@ -261,6 +275,8 @@ sub _replay {
             }
             else { push @del, $from; push @add, $to }
         }
+        delete @provenance{ @del, map { $_->[0] } @ren };
+        $provenance{$_} = $c->{sha} for grep { $_ =~ $prov_re } @add, map { $_->[1] } @ren;
         for my $p (@del) {
             my $o = delete $origin{$p} or next;
             my $num = _num_of($p);
@@ -280,7 +296,7 @@ sub _replay {
                             carrier => $CARRIER_NORMAL{ _base($p) }, order => $seq++ };
         }
     }
-    return { origin => \%origin, gone => \%gone };
+    return { origin => \%origin, gone => \%gone, provenance => \%provenance };
 }
 
 # The deleted carrier a path with the same task number continues (D3b), or undef.
@@ -392,6 +408,158 @@ sub _classify_task {
     $row->{record_only}  = [ grep { !$h{$_} } @{ $row->{record} } ];
     $row->{class} = (@{ $row->{history_only} } || @{ $row->{record_only} }) ? 'differs' : 'agrees';
     return $row;
+}
+
+# Task 302.6 (D9): a task's format version as created — its carrier's header at
+# the origin commit — against its carrier's header now. Only for a task created
+# at 2.1 or 2.2 (Task 278 raised tasks 27-29 from 2.0 to 2.1, legitimately). A
+# header now absent, lower, or otherwise different is format-version-changed,
+# except 2.1 raised to 2.2 when the tree's migration record has been committed.
+# Returns { task, created, now } for a changed one, else undef.
+my %VERSIONED = map { $_ => 1 } qw(2.1 2.2);
+
+sub _version_check {
+    my ($git_root, $base, $base_rel, $t, $replay) = @_;
+    my $dir = $t->{full_path};
+    my $carrier = CWF::TaskLayout::plan_file_of($dir) // return undef;
+    my $task_path = substr($dir, length($base) + 1);
+    my $rel = "$base_rel/$task_path/$carrier";
+    my $o = $replay->{origin}{$rel} // _take_gone($replay->{gone}, $rel, 0) // return undef;
+
+    my ($blob, $code) = _git($git_root, 'show', "$o->{commit}:$o->{path}");
+    # A history read that fails is never "unchanged": it is reported, as the
+    # phase-set check reports its own (git-failed).
+    return { task => $task_path, git_failed => 1 } if $code != 0;
+    my $created = CWF::WorkflowFiles::template_version_of_text($blob);
+    return undef unless defined $created && $VERSIONED{$created};
+
+    my $now = CWF::WorkflowFiles::template_version("$dir/$carrier");
+    return undef if defined $now && $now eq $created;
+    my ($tree) = split m{/}, $task_path;
+    return undef if defined $now && $created eq '2.1' && $now eq '2.2'
+                 && defined $replay->{provenance}{"$base_rel/.migrations/v2.2/$tree.md"};
+    return { task => $task_path, created => $created, now => $now };
+}
+
+# Task 302.6 (D9, D10): every migrated or blank review record must have been
+# added by its tree's migration commit, and never changed since. The migration
+# commit is the first commit to give the tree's plan file a 2.2 header, from a
+# 2.1 header or none (the migration writes a header-less file's), with the
+# tree's migration record present. One added any other way could stop a real
+# round counting. A migration record alone proves nothing (anyone can write
+# one), and only the FIRST raise counts, so lowering a header and raising it
+# again does not make a second migration commit. The record and the headers
+# are written by one migration run and committed together.
+# Returns [ { path, why } ] for each that was not.
+sub _provenance_check {
+    my ($git_root, $base_rel, $replay) = @_;
+    my $prov = $replay->{provenance} // {};
+    my (@bad, %first);
+    my $changed = _records_changed($git_root, $base_rel, [ sort keys %$prov ]);
+    # A history that cannot be read is reported, with what git said, never read
+    # as clean. It names no record.
+    return [ { path => undef, why => 'git-failed', detail => $changed->{error} } ]
+        if $changed->{error};
+    for my $p (sort keys %$prov) {
+        next if $p =~ m{\A\Q$base_rel\E/\.migrations/};
+        my ($tree) = substr($p, length($base_rel) + 1) =~ m{\A([^/]+)/};
+        my $why = $changed->{paths}{$p} // 'no-migration';
+        $why = _migration_commit_why($git_root, $base_rel, $tree, $prov->{$p}, \%first)
+            if defined $tree && $why eq 'no-migration';
+        push @bad, { path => $p, why => $why } if length $why;
+    }
+    # A record on disk that no commit holds, staged or not, is not yet anything's.
+    push @bad, map +{ path => $_, why => 'not-committed' },
+               grep { !exists $prov->{$_} } sort keys %{ $changed->{uncommitted} };
+    return \@bad;
+}
+
+# The migrated and blank review record paths below $base_rel. The replay's
+# provenance set and the change check both read records by this one pattern.
+sub _record_re {
+    my ($base_rel) = @_;
+    return qr{\A\Q$base_rel\E/.+/(?:plan|changeset)-reviews/[^/]+/(?:migrated|blank)\z}s;
+}
+
+# The migrated and blank records changed after they were added: in a later
+# commit (content or type), or in the working tree or index, by its bytes.
+# { paths => { path => why }, uncommitted => { path => 1 } } for every record
+# path the status shows, or { error => $what_git_said }.
+# Pathspecs are literal under pinned_git, so the log names the committed
+# records and the status is filtered here.
+sub _records_changed {
+    my ($git_root, $base_rel, $committed) = @_;
+    my $record_re = _record_re($base_rel);
+    my ($log, $lc, $ld) = @$committed
+        ? _git($git_root, 'log', '--no-renames', '--diff-filter=MT', '--name-only', '-z',
+               '--format=', '--', @$committed)
+        : ('', 0);
+    return { error => CWF::Common::git_failed('log', $lc, $ld) } if $lc != 0;
+    # No replace ref may stand in for HEAD's tree and hide a record's change.
+    # (Grafts and shallow files change only parents, which a status never reads.)
+    my ($records, $why) = CWF::Common::status_records({ chdir => $git_root }, ['--no-replace-objects'],
+                                                      "$base_rel/");
+    return { error => $why } unless $records;
+    # The committed records' bytes against HEAD's blobs: a status read trusts
+    # the stat cache, which an index flag or a relaxed core.checkStat can mute.
+    my ($differs, $dwhy) = CWF::Common::paths_differing_from_head($git_root, ['--no-replace-objects'],
+                                                                   $committed);
+    return { error => $dwhy } unless $differs;
+    my (%paths, %uncommitted);
+    $paths{$_} = 'modified-after-migration' for grep { length } map { s/\A\n+//r } split /\0/, $log;
+    $paths{$_} = 'modified-after-migration' for keys %$differs;
+    for my $r (@$records) {
+        # A record that does not parse is a merged git warning: unreadable, not clean.
+        my (undef, $path) = CWF::Common::status_record_fields($r)
+            or return { error => 'git said: ' . CWF::TaskPath::error_line($r) };
+        next if $path !~ $record_re;
+        # Ignored or not, a record on disk is read by the round counter.
+        $paths{$path} = 'modified-after-migration';
+        $uncommitted{$path} = 1;
+    }
+    return { paths => \%paths, uncommitted => \%uncommitted };
+}
+
+# The first commit whose plan file's header, read by the one header reader,
+# says 2.2: { sha } or { why }. Every commit that leaves the file in place is a
+# candidate and the reader decides, so neither a variant spelling nor a moved
+# heading or fence can make a later raise the first. A blob that cannot be read
+# is a git failure, never skipped.
+sub _first_raise {
+    my ($git_root, $base_rel, $tree) = @_;
+    my $carrier = "$base_rel/$tree/a-task-plan.md";
+    my ($log, $code) = _git($git_root, 'log', '--reverse', '--format=%H', '--', $carrier);
+    return { why => 'git-failed' } if $code != 0;
+    for my $sha ($log =~ /^([0-9a-f]{40,64})$/mg) {
+        my ($blob, $bc) = _git($git_root, 'show', "$sha:$carrier");
+        if ($bc != 0) {
+            # Deleted by this commit, or a read that failed: only the first is skipped.
+            my ($ls, $lc) = _git($git_root, 'ls-tree', '-z', '--name-only', $sha, '--', $carrier);
+            return { why => 'git-failed' } if $lc != 0 || length $ls;
+            next;
+        }
+        return { sha => $sha } if (CWF::WorkflowFiles::template_version_of_text($blob) // '') eq '2.2';
+    }
+    return { why => 'not-the-migration-commit' };
+}
+
+# '' when $sha is $tree's migration commit, else why not: the tree's first raise
+# to 2.2 (from _first_raise, kept per tree in %$first), from a 2.1 header or
+# none, with its migration record present.
+sub _migration_commit_why {
+    my ($git_root, $base_rel, $tree, $sha, $first_of) = @_;
+    my ($ls, $lc) = _git($git_root, 'ls-tree', '-z', '--name-only', $sha, '--',
+                         "$base_rel/.migrations/v2.2/$tree.md");
+    return 'git-failed' if $lc != 0;
+    return 'no-migration' unless length $ls;
+    my $first = $first_of->{$tree} //= _first_raise($git_root, $base_rel, $tree);
+    return $first->{why} if defined $first->{why};
+    return 'not-the-migration-commit' unless $first->{sha} eq $sha;
+    my ($before, $bc) = _git($git_root, 'show', "$sha^:$base_rel/$tree/a-task-plan.md");
+    return 'not-the-migration-commit'
+        unless $bc == 0
+            && (CWF::WorkflowFiles::template_version_of_text($before) // '2.1') eq '2.1';
+    return '';
 }
 
 # D3a: the type a carrier path was created under. parse_dirname's type, accepted
@@ -583,6 +751,48 @@ sub violations {
             push @v, _violation($task, 'git-failed', "the type's templates at the task's creation",
                                 'git failed while reading the historical templates (git-failed); re-run validate.');
         }
+    }
+    # Task 302.6 (D9): detection, not refusal, as b- NFR4 states.
+    for my $r (@{ $result->{versions} // [] }) {
+        if ($r->{git_failed}) {
+            push @v, _violation(CWF::TaskLayout::report_label($r->{task}), 'git-failed',
+                'the plan file at its creation commit',
+                'git failed while reading the version a task was created at (git-failed); re-run validate.');
+            next;
+        }
+        push @v, { category => 'WORKFLOW', file => CWF::TaskLayout::report_label($r->{task}),
+                   field => '**Template Version**',
+                   actual => 'format-version-changed: ' . ($r->{now} // '(no header)'),
+                   expected => $r->{created},
+                   fix => "The plan file's Template Version differs from the version the task "
+                        . "was created at, which changes the review rules that apply to it. "
+                        . "Restore the header; a format upgrade is made only by the migration "
+                        . '(.cwf/scripts/migrations/migrate-v2.1-to-v2.2).' };
+    }
+    for my $r (@{ $result->{provenance} // [] }) {
+        unless (defined $r->{path}) {
+            push @v, { category => 'WORKFLOW', file => 'implementation-guide/',
+                       field => 'migrated-rounds records',
+                       actual => 'git-failed: ' . CWF::Common::printable($r->{detail} // 'unknown'),
+                       expected => 'a readable working tree and history',
+                       fix => 'git could not say whether any migrated or blank review record was '
+                            . 'changed, so none is trusted as unchanged. Fix what git reports, '
+                            . 'then re-run validate.' };
+            next;
+        }
+        # The task's own label, then the record's place in its review tree,
+        # each part clamped; nothing is repaired.
+        my ($dir, $rest) = $r->{path} =~ m{\A[^/]+/(.+?)/((?:plan|changeset)-reviews/.*)\z};
+        my $label = defined $dir
+            ? CWF::TaskLayout::report_label($dir) . '/'
+              . join('/', map { CWF::TaskLayout::clamp_name($_) // '(unprintable)' } split m{/}, $rest)
+            : '(unprintable record path)';
+        push @v, { category => 'WORKFLOW', file => $label,
+                   field => 'migrated-rounds record',
+                   actual => $r->{why}, expected => "added by its tree's migration commit",
+                   fix => 'A migrated or blank review record was not added by its tree\'s '
+                        . 'migration commit, or was changed after it, so it may stop a real '
+                        . 'round counting. Restore or remove it; never edit it.' };
     }
     return @v;
 }

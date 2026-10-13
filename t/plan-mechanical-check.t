@@ -523,6 +523,82 @@ subtest 'TC-274: the run marker carries the plan file\'s identity as rev' => sub
     is($rev, $expect, 'and it is git hash-object over the plan file, not a commit sha');
 };
 
+subtest 'TC-2.14 (302.2): the marker carries masked= for implementation only' => sub {
+    require CWF::Common;
+    require CWF::TaskState;
+    my $plan = "# Plan\n\nProse.\n\n## Plan Review — implementation\n\nRun key: `abcdef012345-1`\n\n"
+             . "### Security Review\n\n**State**: no findings\n\n## Status\n**Status**: In Progress\n";
+    my ($repo, $num) = new_repo(plan => $plan);
+    my ($parent) = CWF::Common::scratch_parent($repo);
+    my $marker = "$parent/plan-review-run";
+    push @CLEANUP_OUT, $marker;
+
+    my (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
+    is($rc, 0, 'exit 0') or diag($err);
+    my ($masked) = slurp($marker) =~ /^masked=([0-9a-f]{64})$/m;
+    is($masked, CWF::TaskState::review_record_masked_hash($plan, 'd'),
+       'masked= is review_record_masked_hash of the plan file');
+
+    write_raw("$repo/implementation-guide/${num}-chore-demo/c-design-plan.md", $plan);
+    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=design');
+    is($rc, 0, 'design exits 0') or diag($err);
+    unlike(slurp($marker), qr/^masked=/m, 'and a design marker carries none');
+
+    # A plan file read_regular refuses (a symlink) records no masked= and says why.
+    my $d = "$repo/implementation-guide/${num}-chore-demo/d-implementation-plan.md";
+    rename $d, "$d.real" or die "rename: $!";
+    symlink("$d.real", $d) or die "symlink: $!";
+    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
+    is($rc, 0, 'an unreadable masked identity still exits 0');
+    like($err, qr/cannot compute the masked plan identity \(.+\); the round record will refuse masked-absent/,
+         'and warns with the cause');
+    unlike(slurp($marker), qr/^masked=/m, 'recording none');
+    done_testing;
+};
+
+# Task 302.4 (TC-4.20, TC-L7): the d- third-round stop, before any write.
+subtest 'TC-4.20: a third implementation-plan round needs the owner' => sub {
+    require CWF::Common;
+    require CWF::TaskState;
+    my ($repo, $num) = new_repo(plan => "# Plan\n");
+    my $tdir = "$repo/implementation-guide/${num}-chore-demo";
+    my $put = sub {
+        my ($epoch, %o) = @_;
+        my $key = ('d' x 12) . "-$epoch";
+        my $run = "$tdir/plan-reviews/implementation/$key";
+        make_path($run);
+        my ($octets) = CWF::TaskState::compose_round(
+            family => 'plan', task => $num, letter => 'd', masked => 'e' x 64,
+            lenses => [[security => 'findings']]);
+        open my $fh, '>:raw', "$run/round" or die;
+        print {$fh} ($o{corrupt} ? "corrupt\n" : $octets);
+        close $fh;
+        return ($key, ($octets =~ /^digest ([0-9a-f]{12})$/m)[0]);
+    };
+    $put->(100);
+    my (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
+    is($rc, 0, 'one round: the next opens') or diag $err;
+
+    my ($k2) = $put->(200, corrupt => 1);
+    my ($parent) = CWF::Common::scratch_parent($repo);
+    unlink "$parent/plan-review-run";
+    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
+    is($rc, 3, 'a usable round then an unusable directory: two rounds, exit 3');
+    like($err, qr/third-round-needs-owner/, 'naming the class');
+    ok(!-e "$parent/plan-review-run", 'and no run marker is written');
+
+    CWF::TaskState::code_review_disposition_set("$tdir/d-implementation-plan.md",
+                                                kind => 're-review', round => $k2);
+    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
+    is($rc, 0, 'a Re-review naming the unusable newest directory clears the stop') or diag $err;
+
+    chmod 0000, "$tdir/plan-reviews/implementation" or die;
+    (undef, $err, $rc) = run($repo, "--task-num=$num", '--plan-type=implementation');
+    chmod 0700, "$tdir/plan-reviews/implementation";
+    is($rc, 4, 'a count that fails exits 4');
+    done_testing;
+};
+
 # ===========================================================================
 # Task 298 — `path:line` citations, basename classification, out-of-tree
 # citations and bare `file.ext:N` shorthand.

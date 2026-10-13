@@ -5,15 +5,21 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Carp qw(carp croak);
+use Errno ();          # populates %! for the ENOENT tests in the round readers
 use File::Basename;
 use File::Spec;
 use CWF::WorkflowFiles qw(load_config config_file_present phase_letter_of
                           task_reference_locate);
 use Digest::SHA qw(sha256_hex);
+use List::Util ();
 use CWF::TaskLayout ();
+use CWF::TaskPath ();
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
-                           headings heading_extent);
-use CWF::ArtefactHelpers qw(atomic_write_text);
+                           headings heading_extent section_bounds);
+use CWF::ArtefactHelpers qw(atomic_write_text record_identity record_digest one_line);
+use CWF::Common qw($STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $WINDOW_PREFIX_RE
+                   $SKIP_NAME_RE $SKIP_PAIR_RE skipped_text
+                   masked_free_text_ok masked_report_ok);
 use Encode qw(decode encode FB_CROAK LEAVE_SRC);
 
 our @EXPORT_OK = qw(
@@ -29,10 +35,47 @@ our @EXPORT_OK = qw(
     baseline_get
     reviewers_launched_get
     reviewers_launched_set
+    reviewers_skipped_get
+    reviewers_skipped_set
+    reviewers_overlap
+    wf_lens_set
+    review_wf_file
     phase_set_record_set
     task_type_header_set
     plan_review_header_get
     plan_review_states_get
+    review_record_masked
+    review_record_masked_hash
+    exec_run_key_get
+    round_letter
+    round_phase
+    round_phase_letter
+    letter_family
+    round_step_of
+    round_family
+    review_states_of_lines
+    status_of_lines
+    check_named_args
+    keeps_rounds
+    shared_rounds
+    records_windows
+    resolves_findings
+    step_round
+    backlog_uids
+    resolutions_path
+    known_to_git
+    round_record_read
+    compose_round
+    phase_round_records
+    round_shape
+    round_record_of_wf
+    latest_end
+    previous_round
+    review_block_set
+    decline_reason_of
+    is_decline_reason
+    review_runs_unaccounted
+    @DECLINE_REASONS
     review_complete
     review_round_state
     closure_refusal
@@ -47,6 +90,7 @@ our @EXPORT_OK = qw(
     ROUND_EVIDENCE_FREE
     ROUND_PARTIAL
     ROUND_NONE
+    ROUND_TERMINAL
     ROUND_UNDECIDABLE
     REFUSAL_EVIDENCE_FREE
     REFUSAL_UNDECIDABLE_FENCE
@@ -56,6 +100,31 @@ our @EXPORT_OK = qw(
     REFUSAL_CONFIGURED_STATE
     REFUSAL_CODE_REVIEW_HALTED
     REFUSAL_DISPOSITION_UNVERIFIED
+    REFUSAL_POST_ROUND_CHANGE
+    REFUSAL_ROUND_END_UNUSABLE
+    REFUSAL_POST_ROUND_PROBE_FAILED
+    REFUSAL_ROUND_NOT_TERMINAL
+    REFUSAL_FINDING_UNRESOLVED
+    REFUSAL_THIRD_ROUND_NEEDS_OWNER
+    REFUSAL_ROUND_LIMIT_REACHED
+    REFUSAL_ROUND_LIMIT_INVALID
+    round_limit
+    max_review_rounds_invalid
+    migrated_run_keys
+    compose_migrated_record
+    compose_blank_record
+    parse_migrated_record
+    migrate_round_record
+    migrate_owner_record
+    migrate_review_blocks
+    template_version_lines
+    finding_key
+    compose_resolutions
+    resolutions_read
+    finding_resolution_refusal
+    third_round_refusal
+    owner_round_record
+    owner_question
 );
 
 our $VERSION = '1.0.0';
@@ -76,6 +145,7 @@ use constant {
     ROUND_PARTIAL       => 'partial',         # some evidence, not all of it
     ROUND_NONE          => 'none',            # no round was launched at all
     ROUND_UNDECIDABLE   => 'undecidable',     # the record cannot be read as a round
+    ROUND_TERMINAL      => 'terminal',        # round_shape: every launched lens terminal
 };
 
 use constant {
@@ -101,6 +171,18 @@ use constant {
     # own — re-halt over it — and the halt's four routes would each act on a
     # record nothing can trust.
     REFUSAL_DISPOSITION_UNVERIFIED => 'disposition-unverified',
+    # Task 302.4 (parent c- D-E, D-I, D-J): the round's own gates.
+    REFUSAL_POST_ROUND_CHANGE       => 'post-round-change',
+    REFUSAL_ROUND_END_UNUSABLE      => 'round-end-unusable',
+    REFUSAL_POST_ROUND_PROBE_FAILED => 'post-round-probe-failed',
+    REFUSAL_ROUND_NOT_TERMINAL      => 'round-not-terminal',
+    REFUSAL_FINDING_UNRESOLVED      => 'finding-unresolved',
+    # The run boundary's, not closure's: opening a third round needs the owner.
+    REFUSAL_THIRD_ROUND_NEEDS_OWNER => 'third-round-needs-owner',
+    # Task 302.6 (D6), the v2.2 forms: the configured limit reached, or a
+    # max_review_rounds setting that is invalid, which stops every round.
+    REFUSAL_ROUND_LIMIT_REACHED     => 'round-limit-reached',
+    REFUSAL_ROUND_LIMIT_INVALID     => 'round-limit-invalid',
 };
 
 # The task number from which the exec phases own report preservation.
@@ -456,6 +538,13 @@ sub status_get {
     return $value;
 }
 
+# status_get over lines already read (the migration reads files at HEAD).
+sub status_of_lines {
+    my ($lines) = @_;
+    my ($line_idx, $value) = _find_status_line_lines($lines);
+    return defined $line_idx ? $value : 'Unknown';
+}
+
 =head2 status_set($file_path, $new_status)
 
 Updates the status value in a workflow markdown file.
@@ -667,6 +756,8 @@ my $REF_SECTION_RE = $CWF::WorkflowFiles::TASK_REFERENCE_RE;
 my $ANCHOR_KEY_RE  = qr/^- \*\*Review Anchor\*\*:\s*([0-9a-f]{40})\s*$/;
 my $ROSTER_KEY_RE  = qr/^- \*\*Reviewers launched\*\*:\s*([a-z][a-z-]*(?:,[a-z][a-z-]*)*)\s*\z/;
 my $ROSTER_LOOSE_RE = qr/^- \*\*Reviewers launched\*\*:/i;
+my $SKIPPED_KEY_RE  = qr/^- \*\*Reviewers skipped\*\*:\s*($SKIP_PAIR_RE(?:,$SKIP_PAIR_RE)*)\s*\z/;
+my $SKIPPED_LOOSE_RE = qr/^- \*\*Reviewers skipped\*\*:/i;
 
 # The third Task Reference key, same shape as the other two. The strict form
 # captures the whole value (digest + reason) so _task_reference_set's idempotence
@@ -688,6 +779,15 @@ my %REVIEW_TERMINAL = ('no findings' => 1, 'findings' => 1);
 # vocabularies.
 my %lens_of = map { lc($_) => $_ } @REVIEW_LENSES;
 
+# The roster's one canonicaliser: a reviewer name trimmed and lowercased, or undef
+# for one outside the vocabulary. Every roster and skipped-set comparison keys on it.
+sub _roster_key {
+    my ($name) = @_;
+    return undef unless defined $name;
+    my $key = lc($name =~ s/\A\s+|\s+\z//gr);
+    return exists $lens_of{$key} ? $key : undef;
+}
+
 # Phases whose reviewer MAP is narrower than the canonical five. Every other
 # phase uses @REVIEW_LENSES; NO phase may map to an empty list — review_complete
 # enforces that rather than trusting this comment.
@@ -701,6 +801,15 @@ my %lens_of = map { lc($_) => $_ } @REVIEW_LENSES;
 our %PHASE_LENS_OVERRIDE = ( g => ['Security', 'Best-Practice'] );
 
 my $ANCHOR_LOOSE_RE = qr/^- \*\*Review Anchor\*\*:/;
+
+# The other record lines as their readers parse them (_collect_review_states,
+# _run_key_value, _find_status_line), declared once so review_record_masked
+# masks exactly the lines a reader takes and no other. The lens lines
+# ($STATE_LINE_RE, $SUMMARY_LINE_RE, $REPORT_LINE_RE) are imported from
+# CWF::Common, shared with security-review-changeset's verdict reader.
+my $RUN_KEY_LINE_RE   = qr/^Run key:\s*(.+?)\s*$/;
+my $STATUS_SECTION_RE = qr/^## (?:Current )?Status\s*$/i;
+my $STATUS_KEY_RE     = qr/^\*\*Status\*\*:\s*(.+?)\s*$/;
 
 sub anchor_get {
     my ($file_path) = @_;
@@ -837,10 +946,8 @@ sub reviewers_launched_get {
 
     my @canon;
     for my $tok (split /,/, $raw) {
-        $tok =~ s/\A\s+//;
-        $tok =~ s/\s+\z//;
-        my $key = lc $tok;
-        return ([], '<unknown reviewer name>') unless exists $lens_of{$key};
+        my $key = _roster_key($tok);
+        return ([], '<unknown reviewer name>') unless defined $key;
         push @canon, $lens_of{$key};
     }
 
@@ -855,8 +962,9 @@ sub reviewers_launched_get {
 
 =head2 plan_review_header_get($content)
 
-Returns C<($found_block, $run_key)> for the B<last> C<## Plan Review> block in
-C<$content>. C<$found_block> is 1 when a block exists at all; C<$run_key> is the
+Returns C<($found_block, $run_key)> for the B<last> review block in
+C<$content>: C<## Plan Review> at format version 2.1 (the default), C<## Review:>
+at 2.2, selected by the optional second argument. C<$found_block> is 1 when a block exists at all; C<$run_key> is the
 value of its C<Run key:> line, or C<undef> when that line is absent or empty.
 
 B<The two are returned separately because they mean different things.> No block
@@ -876,24 +984,1110 @@ returned: nothing in C<.cwf/> or C<t/> reads it.
 =cut
 
 sub plan_review_header_get {
-    my ($content) = @_;
+    my ($content, $version) = @_;
+    $version //= '2.1';
     return (0, undef) unless defined $content && length $content;
 
     my @lines = split /^/, $content;
     my $fence = scalar fence_map(\@lines);
-    my ($from, $to) = _last_plan_review_range(\@lines, $fence);
+    my ($from, $to) = _last_plan_review_range(\@lines, $fence, $version);
     return (0, undef) unless defined $from;
 
     for my $i ($from .. $to) {
         next if $fence->[$i];
         chomp(my $t = $lines[$i]);
-        next unless $t =~ /^Run key:\s*(.+?)\s*$/;
-        my $key = $1;
-        $key =~ s/\A`\s*//;
-        $key =~ s/\s*`\z//;
+        my ($is, $key) = _run_key_value($t);
+        next unless $is;
         return (1, length $key ? $key : undef);
     }
     return (1, undef);
+}
+
+# The one parse of a `Run key:` line, shared by the plan block's accessor and the
+# exec one (Task 302.2). Returns (1, $key) — backticks stripped, possibly empty —
+# for a Run key line, else (0).
+sub _run_key_value {
+    my ($t) = @_;
+    return (0) unless $t =~ $RUN_KEY_LINE_RE;
+    my $key = $1;
+    $key =~ s/\A`\s*//;
+    $key =~ s/\s*`\z//;
+    return (1, $key);
+}
+
+=head2 exec_run_key_get(\@lines)
+
+C<($found, $key)> for an exec wf file's own C<Run key:> line (Task 302.2): the one
+unfenced C<Run key:> line outside every C<## Plan Review> block, which the exec
+skills write beside the lens states to name the round. C<(0, undef)> when there is
+none; C<(1, undef)> when there is more than one, or its value is empty, or a
+C<# x> heading cut a plan block short (so which side of that block a line sits on
+cannot be told) — a round whose name cannot be read, which is never the same as
+no round. Same line parse as C<plan_review_header_get>.
+
+=cut
+
+sub exec_run_key_get {
+    my ($lines) = @_;
+    my $fence = scalar fence_map($lines);
+    my ($found, $key) = _exec_run_key($lines, $fence,
+                                      [_plan_review_spans($lines, headings($lines, $fence))]);
+    return ($found, $key);
+}
+
+# exec_run_key_get's rule, shared with review_record_masked so the line the mask
+# deletes is exactly the line the reader takes: ($found, $key, $index), $key and
+# $index defined only for a readable key.
+sub _exec_run_key {
+    my ($lines, $fence, $plan) = @_;
+    my @at;
+    for my $i (0 .. $#$lines) {
+        next if $fence->[$i];
+        next if grep { $i >= $_->[0] && $i <= $_->[1] } @$plan;
+        chomp(my $t = $lines->[$i]);
+        my ($is, $key) = _run_key_value($t);
+        push @at, [$i, $key] if $is;
+    }
+    return (0, undef, undef) unless @at;
+    return (1, undef, undef) if @at > 1 || !length $at[0][1] || grep { $_->[2] } @$plan;
+    return (1, $at[0][1], $at[0][0]);
+}
+
+# --- The round record (Task 302.2) -------------------------------------------
+#
+# Which workflow step's rounds carry a `round` record, and the letter of its wf
+# file. A table rather than a derivation because the plan family's directory is
+# named by the plan type (`implementation`), not by the wf file's stem
+# (`implementation-plan`). A test asserts each changeset entry against
+# phase_letter_of, so the table cannot drift from the file names.
+#
+# The plan letters and their plan types, the one statement of that pairing here;
+# the round table's plan entry, review_record_masked and review_wf_file read it.
+my %PLAN_SHAPED = (b => 'requirements', c => 'design', d => 'implementation');
+my %ROUND_LETTER = (
+    changeset => { 'implementation-exec' => 'f', 'testing-exec' => 'g' },
+    plan      => { reverse %PLAN_SHAPED },
+);
+
+# Which letters keep rounds, by format version (Task 302.6, D1/D8). Private to
+# round_family and round_letter, so no caller can get a family for a letter its
+# task's version does not round-keep.
+my %KEEPS_ROUNDS = (
+    '1.0' => {}, '2.0' => {},
+    '2.1' => { map { $_ => 1 } qw(d f g) },
+    '2.2' => { map { $_ => 1 } qw(b c d f g) },
+);
+
+# D13 (Task 302.6): the v2.1 path is deprecated. Once per process, on stderr
+# only (stdout is unchanged), when a dispatch point meets a v2.1 task while the
+# pool is newer, so nothing is said before there is a version to migrate to.
+my $DEPRECATION_SAID;
+sub _deprecation_notice {
+    my ($version) = @_;
+    return if $DEPRECATION_SAID || ($version // '') ne '2.1';
+    my $pool = eval { CWF::WorkflowFiles::pool_version() } // return;
+    return unless CWF::Common::version_cmp($pool, $version) > 0;
+    $DEPRECATION_SAID = 1;
+    print STDERR "[CWF] notice: v2.1 task files are deprecated and will be removed in the next"
+               . " large release; migrate with .cwf/scripts/migrations/migrate-v2.1-to-v2.2\n";
+    return;
+}
+
+# Whether $version keeps rounds for $letter; throws format-version-unknown for a
+# version outside the table. The explicit-version form, for a writer composing
+# for a target version (the migration) rather than reading a task's.
+sub keeps_rounds {
+    my ($version, $letter) = @_;
+    my $set = defined $version ? $KEEPS_ROUNDS{$version} : undef;
+    CWF::TaskPath::format_version_refusal('format-version-unknown',
+        'format version ' . ($version // '(none)') . ' has no round rules')
+        unless $set;
+    return $set->{ $letter // '' } ? 1 : 0;
+}
+
+# The letter of a family's phase in a task at $path (a task directory or a wf
+# file in it), or undef where the task's format version keeps no rounds for it.
+# Rethrows detect_format's typed refusal (a missing path included).
+sub round_letter {
+    my ($family, $phase, $path) = @_;
+    my $letter = round_phase_letter($family, $phase) // return undef;
+    my $version = CWF::TaskPath::detect_format($path);
+    _deprecation_notice($version);
+    return keeps_rounds($version, $letter) ? $letter : undef;
+}
+
+# A copy of the letter table, for the contract test that pins it to the run
+# marker's phase sets.
+sub _round_table { return { map { $_ => { %{ $ROUND_LETTER{$_} } } } keys %ROUND_LETTER } }
+
+# The pure table lookups, used after a gate or where a gate has already read
+# the version: none reads a task or says the deprecation notice.
+sub round_phase {
+    my ($family, $letter) = @_;
+    return undef unless defined $family && defined $letter && $ROUND_LETTER{$family};
+    my %by = reverse %{ $ROUND_LETTER{$family} };
+    return $by{$letter};
+}
+
+sub round_phase_letter {
+    my ($family, $phase) = @_;
+    return undef unless defined $family && defined $phase && $ROUND_LETTER{$family};
+    return $ROUND_LETTER{$family}{$phase};
+}
+
+sub letter_family {
+    my ($letter) = @_;
+    my ($family) = grep { defined round_phase($_, $letter) } sort keys %ROUND_LETTER;
+    return $family;
+}
+
+# The review family whose round records a phase letter keeps in the task at
+# $path (`plan` for b-d, `changeset` for f and g), or undef where the task's
+# format version keeps no rounds for the letter. Throws as round_letter does.
+sub round_family {
+    my ($letter, $path) = @_;
+    my $version = CWF::TaskPath::detect_format($path);
+    _deprecation_notice($version);
+    return undef unless keeps_rounds($version, $letter);
+    return letter_family($letter);
+}
+
+# The round a workflow step's review keeps in the task at $path:
+# ($family, $phase, $letter), or the empty list when its format version keeps
+# none for the step. A plan step (`<type>-plan`) is the plan family's phase
+# <type>; an exec step is the changeset family's phase of the same name. Throws
+# as round_letter does.
+sub step_round {
+    my ($wf_step, $path) = @_;
+    return () unless defined $wf_step;
+    my ($plan_type) = $wf_step =~ /\A([a-z]+)-plan\z/a;
+    my $version = CWF::TaskPath::detect_format($path);
+    _deprecation_notice($version);
+    for my $c (['plan', $plan_type], ['changeset', $wf_step]) {
+        my ($family, $phase) = @$c;
+        my $letter = round_phase_letter($family, $phase);
+        next unless defined $letter;
+        return keeps_rounds($version, $letter) ? ($family, $phase, $letter) : ();
+    }
+    return ();
+}
+
+# Whether the phase's findings must be resolved before closure (D-J): v2.1 asks
+# it of d- and g- only, v2.2 of every phase that keeps rounds (Task 302.6, D5).
+# The one statement of that rule, for the closure gate, control and the
+# resolution helper. Throws as round_family does.
+sub resolves_findings {
+    my ($letter, $path) = @_;
+    my $version = CWF::TaskPath::detect_format($path);
+    return 0 unless keeps_rounds($version, $letter);
+    return $version eq '2.1' ? ($letter eq 'd' || $letter eq 'g' ? 1 : 0) : 1;
+}
+
+my $ROUND_MAX_BYTES = 4096;
+
+# The digest line closing a digest-bound record — the round file's last line and
+# the disposition block's — sealed by record_digest (12 hex).
+my $DIGEST_LINE_RE = qr/\Adigest ([0-9a-f]{12})\z/a;
+
+=head2 round_record_read($task_dir, family => $f, letter => $x, key => $k)
+
+C<(\%rec, undef)> for the verified C<round> record of one preserved run, or
+C<(undef, $reason)>. C<%rec>: C<task>, C<phase> (the letter), C<start> and C<end>
+(changeset) or C<masked> (plan), C<lenses> (reviewer =E<gt> state), C<lens_order>,
+C<skipped> (reviewer =E<gt> skip reason, for a lens recorded without an agent),
+C<digest>, C<family>, C<key>.
+
+An unknown family or letter croaks — a caller fault; a key failing C<$RUN_KEY_RE> is
+C<run-key-unreadable>; both before any path is formed. The run directory is
+reached by C<CWF::DirWalk::in_dir> (from the git root when the task directory is
+under it, else from the task directory), so no level below the anchor is a
+symlink. Then C<record-absent> (no C<round> file), C<record-unreadable> (a
+symlink, not a regular file, larger than 4096 octets, or any other read failure,
+including a run directory the walk refused), C<record-field-invalid> (the
+grammar), C<identity-unavailable> (the task directory's name carries no task
+number, so there is no identity to verify against), C<digest-unverified> (the digest does not verify against
+C<task E<lt>nE<gt> phase E<lt>xE<gt>> taken B<from the path> — the task directory's
+number and the letter argument, never the file — so a record copied to another
+task's or phase's run directory fails), C<phase-mismatch> (its own identity line
+names another task or phase).
+
+=cut
+
+sub round_record_read {
+    my ($task_dir, %args) = @_;
+    check_named_args('round_record_read', \%args, [qw(family letter key)], []);
+    my ($family, $letter, $key) = @args{qw(family letter key)};
+    my $phase = round_phase($family, $letter);
+    croak "round_record_read: no round record for family '$family' letter '$letter'"
+        unless defined $phase;
+    my $rel = CWF::Common::preserved_rel(family => $family, phase => $phase, key => $key);
+    return (undef, 'run-key-unreadable') unless defined $rel;
+
+    my ($octets, $why) = _round_file_octets($task_dir, $rel);
+    return (undef, $why) unless defined $octets;
+
+    # _task_num_of_path reads the number of the directory a file sits in.
+    my $num = _task_num_of_path(File::Spec->catfile($task_dir, 'round'));
+    return _round_parse($octets, family => $family, num => $num, letter => $letter,
+                        key => $key, version => CWF::TaskPath::detect_format($task_dir));
+}
+
+# The anchor and the path below it a read walks: the git root when the task
+# directory is under it (every level then refused as a symlink), else the task
+# directory itself.
+sub _round_anchor {
+    my ($task_dir, $rel) = @_;
+    my $root = CWF::Common::find_git_root();
+    if (defined $root && length $root && index($task_dir, "$root/") == 0) {
+        return ($root, substr($task_dir, length($root) + 1) . (length $rel ? "/$rel" : ''));
+    }
+    return ($task_dir, $rel);
+}
+
+# The `round` file's octets from inside its run directory, or (undef, $reason).
+# $name and $max select another record of the run directory (`resolutions`).
+sub _round_file_octets {
+    my ($task_dir, $rel, $name, $max) = @_;
+    ($name, $max) = ('round', $ROUND_MAX_BYTES) unless defined $name;
+    require CWF::DirWalk;
+    my ($ok, $octets, $why) = CWF::DirWalk::in_dir(_round_anchor($task_dir, $rel), sub {
+        my ($o, $rwhy) = CWF::Common::read_regular($name, max => $max);
+        return ($o, undef) if defined $o;
+        return (undef, $rwhy eq 'absent' ? 'record-absent' : 'record-unreadable');
+    });
+    return (undef, 'record-unreadable') unless $ok;
+    return ($octets, $why);
+}
+
+# The family's tree fields and the grammar each value must meet, in record order:
+# the writer below and the parser after it share them, as CWF::Common's marker
+# writer and parser share theirs, so the two halves of the grammar cannot drift.
+#
+# By format version (Task 302.6, D3): v2.2 records a plan round by its reviewed
+# start and end, as a changeset round, so every family has one record shape.
+my $REV_TREES = [[start => $CWF::Common::REV_RE], [end => $CWF::Common::REV_RE]];
+my %ROUND_TREES = (
+    '2.1' => { changeset => $REV_TREES, plan => [[masked => $CWF::Common::MASKED_RE]] },
+    '2.2' => { changeset => $REV_TREES, plan => $REV_TREES },
+);
+
+# The tree spec for $family at $version, or undef for a version without one.
+sub _round_trees {
+    my ($version, $family) = @_;
+    my $by = $ROUND_TREES{ $version // '' } or return undef;
+    return $by->{ $family // '' };
+}
+
+# Whether $version is the one with the same round mechanics for every reviewed
+# phase (v2.2, D0). Named by the version, never "not 2.1", so a version the
+# tables do not know is never taken for it.
+sub shared_rounds {
+    my ($version) = @_;
+    return ($version // '') eq '2.2' ? 1 : 0;
+}
+
+# Whether $family's rounds at $version record a reviewed window (start and
+# end), so they narrow the next window and the producer owns their boundary:
+# the one statement of that rule, read off %ROUND_TREES.
+sub records_windows {
+    my ($family, $version) = @_;
+    my $t = _round_trees($version, $family) or return 0;
+    return (grep { $_->[0] eq 'end' } @$t) ? 1 : 0;
+}
+my %ROUND_STATE_OK = map { $_ => 1 } @CWF::Common::ROUND_LENS_STATES;
+my $NOT_RECORDED = 'not recorded';
+
+=head2 compose_round(family => …, task => …, letter => …, lenses => [[lens, state], …], skipped => [[lens, reason], …], start => …, end => … | masked => …)
+
+C<($octets, undef)> — the C<round> file's bytes, sealed with C<record_digest> over
+the C<task E<lt>nE<gt> phase E<lt>xE<gt>> identity C<round_record_read> verifies —
+or C<(undef, $why)>. Every field is validated against the grammar C<_round_parse>
+enforces, so a record this writes always reads back. C<start>/C<end> for the
+changeset family, C<masked> for the plan family. The lens states are passed in:
+the caller holds C<classify_dir>'s answer. C<skipped> (optional) names the lenses
+recorded without an agent, each written C<lens E<lt>nameE<gt> skipped
+E<lt>reasonE<gt>> after the launched ones; no lens may be in both, and each pair
+must be one C<CWF::Common::skip_admitted> admits.
+
+=cut
+
+my %ROUND_ARGS = map { $_ => 1 } qw(family task letter lenses skipped start end masked version);
+
+# A lens the round recorded without launching it, and the reason (CWF::Common's
+# closed set): written after the launched lenses, inside the digest.
+my $ROUND_SKIPPED_RE = qr/\Alens ($SKIP_NAME_RE) skipped ($SKIP_NAME_RE)\z/a;
+
+sub compose_round {
+    my (%f) = @_;
+    my @unknown = grep { !$ROUND_ARGS{$_} } sort keys %f;
+    return (undef, "unknown field(s): @unknown") if @unknown;
+    my $family  = $f{family} // '';
+    my $version = $f{version} // '2.1';
+    my $trees   = _round_trees($version, $family);
+    return (undef, "no round record for family '$family' phase '" . ($f{letter} // '')
+                   . "' at format version $version")
+        unless defined round_phase($family, $f{letter}) && $trees
+            && $KEEPS_ROUNDS{$version}{ $f{letter} };
+    my $identity = record_identity($f{task}, $f{letter});
+    return (undef, 'no task identity') unless defined $identity;
+
+    my @l = ($identity);
+    for my $t (@$trees) {
+        my ($k, $re) = @$t;
+        # v2.2's `<field> not recorded` (Task 302.6, D10): the migration's form
+        # for a field an old record never had; it reads back as no value.
+        if (shared_rounds($version) && defined $f{$k} && $f{$k} eq $NOT_RECORDED) {
+            push @l, "$k $NOT_RECORDED";
+            next;
+        }
+        return (undef, "bad $k") unless defined $f{$k} && $f{$k} =~ $re;
+        push @l, "$k $f{$k}";
+    }
+    my %seen;
+    return (undef, 'no lenses') unless ref $f{lenses} eq 'ARRAY' && @{ $f{lenses} };
+    for my $pair (@{ $f{lenses} }) {
+        my ($lens, $state) = @$pair;
+        return (undef, 'bad lens')
+            unless CWF::Common::is_changeset_reviewer($lens) && !$seen{$lens}++;
+        return (undef, "bad state for $lens") unless defined $state && $ROUND_STATE_OK{$state};
+        push @l, "lens $lens $state";
+    }
+    return (undef, 'bad skipped') unless ref($f{skipped} // []) eq 'ARRAY';
+    return (undef, 'a lens both launched and skipped')
+        if defined reviewers_overlap([map { $_->[0] } @{ $f{lenses} }], $f{skipped} // []);
+    for my $pair (@{ $f{skipped} // [] }) {
+        my ($lens, $reason) = @$pair;
+        return (undef, 'bad skipped lens')
+            unless CWF::Common::is_changeset_reviewer($lens) && !$seen{$lens}++;
+        return (undef, "bad skip reason for $lens")
+            unless CWF::Common::skip_admitted($lens, $reason);
+        push @l, "lens $lens skipped $reason";
+    }
+    return (join('', map { "$_\n" } @l, 'digest ' . record_digest($identity, \@l)), undef);
+}
+
+# The record's grammar, whole-line anchored and in order, then its digest, then
+# its identity line against the identity the path gives ($num, $letter): that
+# line is composed by record_identity alone, so it is compared, never re-parsed.
+sub _round_parse {
+    my ($octets, %a) = @_;
+    check_named_args('_round_parse', \%a, [qw(family letter key version)], ['num']);
+    my ($family, $num, $letter, $key) = @a{qw(family num letter key)};
+    my $trees = _round_trees($a{version}, $family);
+    return (undef, 'record-field-invalid')
+        unless $trees && length $octets && $octets =~ /\n\z/ && $octets !~ /\r/;
+    my @lines = map { s/\n\z//r } split /^/, $octets;
+    my @body  = @lines[0 .. $#lines - 1];
+    my %rec = (family => $family, key => $key, lenses => {}, lens_order => [], skipped => {});
+    my $bad = sub { (undef, 'record-field-invalid') };
+
+    my $id = shift @lines // '';
+    for my $t (@$trees) {
+        my ($k, $re) = @$t;
+        my ($v) = (shift(@lines) // '') =~ /\A\Q$k\E (.*)\z/s;
+        # v2.2: a field the migration could not supply reads as no value, so
+        # no reader can take it for a tree (Task 302.6, D10).
+        if (defined $v && shared_rounds($a{version}) && $v eq $NOT_RECORDED) {
+            $rec{$k} = undef;
+            $rec{not_recorded}{$k} = 1;
+            next;
+        }
+        return $bad->() unless defined $v && $v =~ $re;
+        $rec{$k} = $v;
+    }
+    # Launched lenses, then skipped ones, each lens once across both.
+    while (@lines > 1) {
+        my $l = shift @lines;
+        if ($l =~ $ROUND_SKIPPED_RE) {
+            my ($lens, $reason) = ($1, $2);
+            return $bad->() unless CWF::Common::skip_admitted($lens, $reason);
+            return $bad->() if exists $rec{lenses}{$lens} || exists $rec{skipped}{$lens};
+            $rec{skipped}{$lens} = $reason;
+            next;
+        }
+        return $bad->() if %{ $rec{skipped} } || $l !~ /\Alens ([a-z-]+) (.+)\z/a;
+        my ($lens, $state) = ($1, $2);
+        return $bad->() unless CWF::Common::is_changeset_reviewer($lens) && $ROUND_STATE_OK{$state};
+        return $bad->() if exists $rec{lenses}{$lens};
+        $rec{lenses}{$lens} = $state;
+        push @{ $rec{lens_order} }, $lens;
+    }
+    return $bad->() unless @{ $rec{lens_order} } && @lines == 1
+                        && $lines[0] =~ $DIGEST_LINE_RE;
+    $rec{digest} = $1;
+
+    # The path named no task, so there is nothing to verify the digest against.
+    my $identity = record_identity($num, $letter);
+    return (undef, 'identity-unavailable') unless defined $identity;
+    return (undef, 'digest-unverified') unless record_digest($identity, \@body) eq $rec{digest};
+    return (undef, 'phase-mismatch') unless $id eq $identity;
+    @rec{qw(task phase)} = ($num, $letter);
+    return (\%rec, undef);
+}
+
+=head2 phase_round_records($task_dir, family => $f, letter => $x)
+
+C<(\@runs, undef)> — every preserved run directory of the phase, in run-key epoch
+order, each C<< { key, epoch, record => \%rec|undef, why => $reason|undef } >> from
+C<round_record_read>, an unusable one returned B<with> its reason rather than
+dropped — or C<(undef, 'enumeration-failed')>. Only an absent
+C<E<lt>familyE<gt>-reviews/E<lt>phaseE<gt>/> is the empty list: a symlinked level, a
+refused walk or an unreadable directory is never mistaken for "no rounds".
+
+Exported with no gate caller yet, deliberately: the window narrowing and the
+closure clause that follow are its consumers, and every "latest" or "count" they
+need is to come from here.
+
+=cut
+
+sub phase_round_records {
+    my ($task_dir, %args) = @_;
+    check_named_args('phase_round_records', \%args, [qw(family letter)], []);
+    my ($family, $letter) = @args{qw(family letter)};
+    my $phase = round_phase($family, $letter);
+    croak "phase_round_records: no round record for family '$family' letter '$letter'"
+        unless defined $phase;
+    my ($entries) = _review_run_names($task_dir,
+                                      CWF::Common::preserved_rel(family => $family, phase => $phase));
+    return (undef, 'enumeration-failed') unless $entries;
+
+    my @runs;
+    for my $key (grep { $_ =~ $CWF::Common::RUN_KEY_RE } map { $_->{name} } @$entries) {
+        my ($rec, $why) = round_record_read($task_dir, family => $family, letter => $letter,
+                                            key => $key);
+        push @runs, { key => $key, epoch => CWF::Common::run_key_epoch($key) // 0,
+                      record => $rec, why => $why };
+    }
+    return ([sort { $a->{epoch} <=> $b->{epoch} || $a->{key} cmp $b->{key} } @runs], undef);
+}
+
+=head2 round_shape(\%rec)
+
+A round record's shape from its launched lens states, judged on
+C<%REVIEW_TERMINAL>: C<ROUND_TERMINAL> (C<terminal>: every lens terminal), C<ROUND_PARTIAL>, or
+C<ROUND_EVIDENCE_FREE> (no terminal lens). An empty lens set is evidence-free,
+never a vacuous C<terminal>: the parser refuses one, but the callers narrow a
+window and must not rely on that. C<terminal> is not C<ROUND_COMPLETE>, which
+also needs corroboration; C<_judge_round> keeps that tally over the phase file.
+
+=cut
+
+sub round_shape {
+    my ($rec) = @_;
+    my @states = values %{ $rec->{lenses} };
+    my $done = grep { $REVIEW_TERMINAL{$_} } @states;
+    return !$done ? ROUND_EVIDENCE_FREE : $done == @states ? ROUND_TERMINAL : ROUND_PARTIAL;
+}
+
+# --- Finding resolutions (Task 302.4, parent c- D-J) ------------------------
+
+=head2 compose_resolutions(task => …, letter => …, key => …, flags => [[lens, finding, resolution, uid], …])
+
+C<($octets, undef)> — a round's C<resolutions> record, sealed with
+C<record_digest> over C<task E<lt>nE<gt> phase E<lt>xE<gt>> — or C<(undef, $why)>:
+
+    task <n> phase <x> run <run-key>
+    finding <lens> <label-sha12> applied|backlog <UID>|raised
+    …
+    digest <12hex>
+
+C<finding> is C<finding_key> of the author's label. One line per (lens, finding);
+a duplicate is refused here and by the reader. Paired with C<resolutions_read> as
+C<compose_round> is with C<round_record_read>.
+
+=cut
+
+my $RESOLUTIONS_MAX_BYTES = 65536;
+my %RESOLUTION = map { $_ => 1 } qw(applied backlog raised);
+my $RESOLUTION_LINE_RE =
+    qr/\Afinding (?<lens>[a-z][a-z-]*) (?<finding>[0-9a-f]{12}) (?:(?<res>applied|raised)|(?<res>backlog) (?<uid>[A-Za-z0-9_-]{22}(?:-(?:[2-9]|[1-9][0-9]+))?))\z/a;
+
+# The finding key: the first 12 hex of sha256 over the author's label.
+sub finding_key {
+    my ($label) = @_;
+    my $o = $label // '';
+    utf8::encode($o) if utf8::is_utf8($o);
+    return substr(Digest::SHA::sha256_hex($o), 0, 12);
+}
+
+# Where a round's `resolutions` record lives: its run directory below the task
+# directory, or undef. The one statement of that layout, for the reader, the
+# writer and the deletion check.
+sub resolutions_run_rel {
+    my ($task_dir, $letter, $key) = @_;
+    my $family = round_family($letter, $task_dir) // return undef;
+    return CWF::Common::preserved_rel(family => $family, phase => round_phase($family, $letter),
+                                      key => $key);
+}
+
+sub resolutions_path {
+    my ($task_dir, $letter, $key) = @_;
+    my $rel = resolutions_run_rel($task_dir, $letter, $key) // return undef;
+    return "$task_dir/$rel/resolutions";
+}
+
+sub compose_resolutions {
+    my (%f) = @_;
+    check_named_args('compose_resolutions', \%f, [qw(task letter key flags)], []);
+    my $identity = record_identity($f{task}, $f{letter});
+    return (undef, 'no task identity') unless defined $identity;
+    return (undef, 'bad run key') unless $f{key} =~ $CWF::Common::RUN_KEY_RE;
+    my @l = ("$identity run $f{key}");
+    my %seen;
+    for my $flag (@{ $f{flags} }) {
+        my ($lens, $finding, $res, $uid) = @$flag;
+        return (undef, 'bad lens') unless CWF::Common::is_changeset_reviewer($lens);
+        return (undef, 'bad finding') unless defined $finding && $finding =~ /\A[0-9a-f]{12}\z/a;
+        return (undef, "duplicate finding $lens $finding") if $seen{"$lens $finding"}++;
+        return (undef, 'bad resolution') unless defined $res && $RESOLUTION{$res};
+        my $line = "finding $lens $finding $res" . ($res eq 'backlog' ? " " . ($uid // '') : '');
+        return (undef, 'bad backlog uid') unless $line =~ $RESOLUTION_LINE_RE;
+        push @l, $line;
+    }
+    return (join('', map { "$_\n" } @l, 'digest ' . record_digest($identity, \@l)), undef);
+}
+
+=head2 resolutions_read($task_dir, family => $f, letter => $x, key => $k)
+
+C<(\%rec, undef)> for the verified C<resolutions> record of one preserved run, or
+C<(undef, $reason)>. C<%rec>: C<task>, C<phase>, C<key>, C<flags> (in file
+order, each C<< { lens, finding, resolution, uid } >>) and C<by> (C<"lens
+finding"> =E<gt> flag). Reasons: C<resolutions-absent> (no file: no flags yet),
+and, for a file that is present but cannot be trusted, C<record-unreadable> (a
+symlink, not a regular file, too large, a symlinked run directory),
+C<record-field-invalid> (the grammar, or a duplicate finding), C<digest-unverified>,
+C<phase-mismatch> (another task, phase or run). The path is reached as
+C<round_record_read> reaches the C<round> file.
+
+=cut
+
+sub resolutions_read {
+    my ($task_dir, %args) = @_;
+    check_named_args('resolutions_read', \%args, [qw(family letter key)], []);
+    my ($family, $letter, $key) = @args{qw(family letter key)};
+    croak "resolutions_read: no round record for family '$family' letter '$letter'"
+        if (round_family($letter, $task_dir) // '') ne $family;
+    my $rel = resolutions_run_rel($task_dir, $letter, $key);
+    return (undef, 'run-key-unreadable') unless defined $rel;
+    my ($octets, $why) = _round_file_octets($task_dir, $rel, 'resolutions', $RESOLUTIONS_MAX_BYTES);
+    return (undef, $why eq 'record-absent' ? 'resolutions-absent' : $why) unless defined $octets;
+
+    my $bad = sub { (undef, 'record-field-invalid') };
+    return $bad->() unless length $octets && $octets =~ /\n\z/ && $octets !~ /\r/;
+    my @lines = map { s/\n\z//r } split /^/, $octets;
+    my $digest_line = pop @lines;
+    return $bad->() unless @lines && $digest_line =~ $DIGEST_LINE_RE;
+    my $digest = $1;
+    my ($id, @body) = @lines;
+    my %rec = (key => $key, flags => [], by => {});
+    for my $l (@body) {
+        return $bad->() unless $l =~ $RESOLUTION_LINE_RE;
+        my ($lens, $finding, $res, $uid) = @+{qw(lens finding res uid)};
+        return $bad->() unless CWF::Common::is_changeset_reviewer($lens);
+        return $bad->() if exists $rec{by}{"$lens $finding"};
+        my $flag = { lens => $lens, finding => $finding, resolution => $res, uid => $uid };
+        push @{ $rec{flags} }, $flag;
+        $rec{by}{"$lens $finding"} = $flag;
+    }
+    my $num = _task_num_of_path(File::Spec->catfile($task_dir, 'resolutions'));
+    my $identity = record_identity($num, $letter);
+    return (undef, 'identity-unavailable') unless defined $identity;
+    return (undef, 'digest-unverified') unless record_digest($identity, \@lines) eq $digest;
+    return (undef, 'phase-mismatch') unless $id eq "$identity run $key";
+    @rec{qw(task phase)} = ($num, $letter);
+    return (\%rec, undef);
+}
+
+# Every entry of one directory below the task directory — a review family's
+# directory, or one of its phase directories — as ([{name, kind}, …]), kind
+# `dir`, `symlink`, `other` or `unreadable` from lstat; ([]) when it is absent;
+# (undef, $why) when it cannot be listed, $why `symlink` (a level is a link),
+# `malformed` (a level is not a directory) or `unreadable`. Each level is looked
+# at before it is entered, so ENOENT is told from a symlink or a read error, and
+# only ENOENT is "nothing here". The one walk of the reviews tree:
+# phase_round_records and review_runs_unaccounted both read it (Task 302.3).
+sub _review_run_names {
+    my ($task_dir, $rel) = @_;
+    require CWF::DirWalk;
+    my @parts = split m{/}, $rel;
+    my ($ok, $state, @entries) = CWF::DirWalk::in_dir(_round_anchor($task_dir, ''), sub {
+        for my $at (map { join '/', @parts[0 .. $_] } 0 .. $#parts) {
+            my @st = lstat $at;
+            return ('absent') if !@st && $!{ENOENT};
+            return ('unreadable') unless @st;
+            return ('symlink') if -l _;
+            return ('malformed') unless -d _;
+        }
+        my ($in, @got) = CWF::DirWalk::in_dir('.', $rel, sub {
+            opendir(my $dh, '.') or return ('unreadable');
+            my @e;
+            for my $n (sort grep { $_ ne '.' && $_ ne '..' } readdir $dh) {
+                my @st = lstat $n;
+                push @e, { name => $n, kind => !@st ? 'unreadable' : -l _ ? 'symlink'
+                                             : -d _ ? 'dir' : 'other' };
+            }
+            closedir $dh;
+            return ('ok', @e);
+        });
+        return $in ? @got : ('unreadable');
+    });
+    return (undef, 'unreadable') unless $ok && defined $state;
+    return ([]) if $state eq 'absent';
+    return (undef, $state) unless $state eq 'ok';
+    return (\@entries);
+}
+
+=head2 review_runs_unaccounted($task_dir)
+
+Every preserved review run directory of the task that its phase file does not
+name, and every entry of the reviews tree that cannot be judged, as a list of
+C<< { dir, wf, why } >> — C<dir> below the task directory, C<wf> the phase file
+or undef. A report (Task 302.3, C<b-> FR4): nothing here refuses. Only the
+task's own directory; a subtask is checked at its own retrospective.
+
+A phase file B<names> a run by its C<Run key:> line (the exec accessor, or the
+last plan-review block's) or by the run key inside any backtick span of its text.
+C<why>: C<later-unnamed> (an unnamed run newer than every named one),
+C<unordered> (an unnamed run whose key carries no epoch), C<skip> (the phase file
+names no run at all; one entry per phase), C<malformed> (a name that is not a
+run key, or not a directory), C<symlink>, C<unreadable>, or
+C<review_wf_file>'s own reason when the phase has no single phase file. Pure
+over the directory and the phase files: no git.
+
+=cut
+
+sub review_runs_unaccounted {
+    my ($task_dir) = @_;
+    my @out;
+    my $note = sub { push @out, { dir => $_[0], wf => $_[1], why => $_[2] } };
+    my %bad_kind = (symlink => 'symlink', unreadable => 'unreadable', other => 'malformed');
+    for my $family (@CWF::Common::REVIEW_FAMILIES) {
+        my $family_rel = CWF::Common::preserved_rel(family => $family);
+        my ($phases, $why) = _review_run_names($task_dir, $family_rel);
+        unless ($phases) { $note->($family_rel, undef, $why); next }
+        for my $p (@$phases) {
+            my $phase_rel = "$family_rel/$p->{name}";
+            if ($bad_kind{ $p->{kind} }) { $note->($phase_rel, undef, $bad_kind{ $p->{kind} }); next }
+            unless (defined CWF::Common::preserved_rel(family => $family, phase => $p->{name})) {
+                $note->($phase_rel, undef, 'malformed');
+                next;
+            }
+            my ($runs, $rwhy) = _review_run_names($task_dir, $phase_rel);
+            unless ($runs) { $note->($phase_rel, undef, $rwhy); next }
+            my @keys;
+            for my $r (@$runs) {
+                my $kind = $r->{kind} eq 'dir' && $r->{name} !~ $CWF::Common::RUN_KEY_RE
+                         ? 'other' : $r->{kind};
+                if ($bad_kind{$kind}) { $note->("$phase_rel/$r->{name}", undef, $bad_kind{$kind}); next }
+                push @keys, $r->{name};
+            }
+            next unless @keys;
+            my ($wf, $wf_why) = review_wf_file($task_dir, family => $family, phase => $p->{name});
+            unless (defined $wf) { $note->($phase_rel, undef, $wf_why); next }
+            my $named = _wf_named_keys($wf, $family);
+            unless ($named) { $note->($phase_rel, $wf, 'unreadable'); next }
+            unless (%$named) { $note->($phase_rel, $wf, 'skip'); next }
+            my $newest = List::Util::max(grep { defined }
+                                         map { CWF::Common::run_key_epoch($_) } keys %$named);
+            for my $k (grep { !$named->{$_} } @keys) {
+                my $epoch = CWF::Common::run_key_epoch($k);
+                if    (!defined $epoch)                         { $note->("$phase_rel/$k", $wf, 'unordered') }
+                elsif (!defined $newest || $epoch > $newest)    { $note->("$phase_rel/$k", $wf, 'later-unnamed') }
+            }
+        }
+    }
+    return @out;
+}
+
+# Every run key the wf file names, as a set, or undef when it cannot be read:
+# its `Run key:` line's, and each whole key inside a backtick span.
+sub _wf_named_keys {
+    my ($wf, $family) = @_;
+    my ($found, $key, $octets) = _wf_run_key($wf, $family);
+    return undef unless defined $found;
+    my %named;
+    $named{$key} = 1 if $found && defined $key && $key =~ $CWF::Common::RUN_KEY_RE;
+    for my $span ($octets =~ /`([^`\n]+)`/g) {
+        $named{$1} = 1
+            while $span =~ /(?<![0-9a-f])($CWF::Common::RUN_KEY_ATOM)(?![0-9a-f-])/g;
+    }
+    return \%named;
+}
+
+# The run key a wf file's `Run key:` line names, read once: ($found, $key,
+# $octets) as exec_run_key_get (changeset) or plan_review_header_get (plan)
+# answer, with the file's octets; the empty list when the file cannot be read (a
+# symlink included). The one reader of a wf file's own key (Task 302.3); a
+# caller outside this module takes the key from round_record_of_wf's third value.
+#
+# In v2.2 every phase names its round inside its `## Review:` block (D3a).
+sub _wf_run_key {
+    my ($wf, $family) = @_;
+    my ($octets) = CWF::Common::read_regular($wf);
+    return () unless defined $octets;
+    my $version = CWF::TaskPath::detect_format($wf);
+    my ($found, $key) = ($family eq 'plan' || _block_for_every_letter($version))
+                      ? plan_review_header_get($octets, $version)
+                      : exec_run_key_get([split /^/, $octets]);
+    return ($found, $key, $octets);
+}
+
+=head2 round_record_of_wf($wf_file)
+
+The verified round record a wf file names, or C<(undef, $reason)>: its run key
+from C<exec_run_key_get> (C<f>, C<g>) or C<plan_review_header_get> (C<d>), the
+record from C<round_record_read> (read for the file's own letter, so its
+C<phase-mismatch> covers the phase), and then the file's agreement with it — the
+record's lens set is the C<Reviewers launched> roster and each record state is
+the file's state for that lens; the record's skipped lenses and reasons are the
+file's C<Reviewers skipped> line, and each skipped lens's section carries the
+state its reason implies and no C<Report:> line; and the file has no section for
+a lens neither launched nor skipped (all C<lens-mismatch>); every C<Report:> pointer's run-key segment is the run
+key (C<report-key-mismatch>). C<wf-unreadable> when the file cannot be read (or is
+a symlink); C<state-undecidable> when C<_collect_review_states> cannot decide
+the file's states; C<run-key-absent> / C<run-key-unreadable> when the file names
+no round, or names one unreadably. A verified answer checks pointers by their
+tail only: whether a pointed-to report exists is C<_lens_corroborated>'s
+question. Like C<phase_round_records>, exported ahead of the closure clause that
+consumes it. Once the key is read and well-formed, a third value carries it,
+verified or not, so a caller can tell which run the answer is about.
+
+=cut
+
+sub round_record_of_wf {
+    my ($wf_file) = @_;
+    my $abs    = File::Spec->rel2abs($wf_file);
+    my $letter = phase_letter_of(basename($abs));
+    my $family = round_family($letter, $abs);
+    return (undef, 'run-key-absent') unless defined $family;
+
+    # An unread file is never one that names no round.
+    my ($found, $key, $octets) = _wf_run_key($abs, $family);
+    return (undef, 'wf-unreadable') unless defined $found;
+    my @lines = split /^/, $octets;
+    return (undef, 'run-key-absent') unless $found;
+    return (undef, 'run-key-unreadable')
+        unless defined $key && $key =~ $CWF::Common::RUN_KEY_RE;
+    # From here every answer also carries the key it was judged for, so a caller
+    # matching runs to the file needs no second read (Task 302.3).
+    my ($rec, $why) = _round_agrees(\@lines, dirname($abs), $family, $letter, $key);
+    return ($rec, $why, $key);
+}
+
+# The verified round $key names, read from $task_dir, and its agreement with the
+# wf file's @$lines: ($rec, undef) or (undef, $why). round_record_of_wf's body.
+sub _round_agrees {
+    my ($lines, $task_dir, $family, $letter, $key) = @_;
+    my ($rec, $why) = round_record_read($task_dir, family => $family, letter => $letter,
+                                        key => $key);
+    return (undef, $why) unless $rec;
+
+    my ($roster, $skipped) = wf_lens_set($lines);
+    return (undef, 'lens-mismatch') unless $roster;
+    my %launched = map { lc($_) => $_ } @$roster;
+    return (undef, 'lens-mismatch')
+        unless join(',', sort keys %launched) eq join(',', sort keys %{ $rec->{lenses} });
+    my %skip = map { @$_ } @$skipped;
+    return (undef, 'lens-mismatch') unless skipped_text($skipped) eq skipped_text($rec->{skipped});
+    my (undef, $states, $undecidable) =
+        _collect_review_states($lines, CWF::TaskPath::detect_format($task_dir));
+    return (undef, 'state-undecidable') if defined $undecidable;
+    # A section for a lens the round neither launched nor skipped is no part of
+    # its record.
+    return (undef, 'lens-mismatch')
+        if grep { !$launched{ lc $_ } && !$skip{$_} } keys %$states;
+    for my $lens (sort keys %launched) {
+        my $s = $states->{ $launched{$lens} };
+        return (undef, 'lens-mismatch')
+            unless $s && defined $s->{state} && $s->{state} eq $rec->{lenses}{$lens};
+    }
+    # A skipped lens carries the one state its reason implies, and no report.
+    for my $lens (sort keys %skip) {
+        my $s = $states->{$lens};
+        return (undef, 'lens-mismatch')
+            unless $s && defined $s->{state} && !defined $s->{report}
+                && $s->{state} eq CWF::Common::skip_reason_state($skip{$lens});
+    }
+    for my $s (values %$states) {
+        next unless defined $s->{report};
+        return (undef, 'report-key-mismatch')
+            unless $s->{report} =~ m{(?:\A|/)$CWF::Common::REPORT_TAIL_RE}
+                && $+{family} eq $family && $+{key} eq $key;
+    }
+    return ($rec, undef);
+}
+
+# --- The window's start: step 0 (Task 302.3, parent c- D-C) -----------------
+
+=head2 @DECLINE_REASONS
+
+Every reason step 0 can give for not narrowing a window, the one closed set (276
+C<c-> D6, parent C<b-> NFR5). C<security-review-changeset> prints from it, and a
+waiver's C<reason> and C<cwf-record-code-review-disposition> validate against it.
+
+=cut
+
+our @DECLINE_REASONS = qw(
+    record-absent record-unreadable record-field-invalid digest-unverified
+    end-uncorroborated end-malformed end-not-a-tree tree-absent start-not-the-mark
+    phase-too-new probe-failed end-ambiguous no-terminal-round reports-uncorroborated
+);
+my %DECLINE_REASON = map { $_ => 1 } @DECLINE_REASONS;
+
+# Whether $token is in @DECLINE_REASONS: the one membership test.
+sub is_decline_reason { my ($t) = @_; return defined $t && $DECLINE_REASON{$t} ? 1 : 0 }
+
+# A record reader's own reason, mapped onto the closed set, so the token a
+# reviewer sees is always one of @DECLINE_REASONS. round_record_read's and
+# round_record_of_wf's reasons, and code_review_disposition_get's classes
+# (`<duplicated>` among them).
+my %DECLINE_OF = (
+    'identity-unavailable' => 'digest-unverified',
+    'phase-mismatch'       => 'digest-unverified',
+    'run-key-unreadable'   => 'record-unreadable',
+    'run-key-absent'       => 'record-absent',
+    'wf-unreadable'        => 'record-unreadable',
+    'enumeration-failed'   => 'record-unreadable',
+    'lens-mismatch'        => 'record-field-invalid',
+    'state-undecidable'    => 'record-field-invalid',
+    'report-key-mismatch'  => 'record-field-invalid',
+    '<unreadable>'         => 'record-unreadable',
+    '<duplicated>'         => 'record-field-invalid',
+    '<malformed>'          => 'record-field-invalid',
+    '<no digest>'          => 'record-field-invalid',
+    '<no identity>'        => 'digest-unverified',
+    '<digest mismatch>'    => 'digest-unverified',
+);
+
+=head2 decline_reason_of($why)
+
+C<$why> — a record reader's reason or a disposition class — as a member of
+C<@DECLINE_REASONS>. A member maps to itself; anything unknown maps to
+C<record-field-invalid>, never to nothing.
+
+=cut
+
+sub decline_reason_of {
+    my ($why) = @_;
+    return 'record-field-invalid' unless defined $why;
+    return $why if is_decline_reason($why);
+    return $DECLINE_OF{$why} // 'record-field-invalid';
+}
+
+=head2 review_block_set($file_path, phase => $round_phase, key => $run_key, lenses => [...])
+
+Writes a v2.2 round's record into its wf file (Task 302.6, D3a): one
+C<## Review: E<lt>round phaseE<gt>> block holding the C<Run key:> line and, per
+lens in order, C<### E<lt>LensE<gt> Review>, its C<**State**:>, its C<Summary:>
+when one is given in the strict form the mask hides, and its C<Report:> when one
+is given in that form. Each lens is C<[lens, state, summary|undef,
+report|undef]>. The block replaces the file's one C<## Review:> block wholesale,
+or is inserted before C<## Status> (else appended). Dies on two blocks, a block
+a C<# x> cut short, an unknown lens or state, or a bad key: a record this cannot
+place exactly is never written beside another. Code, not the skill, writes it,
+so the reader and the mask always meet the form they parse. Returns 1.
+
+=cut
+
+sub review_block_set {
+    my ($file_path, %a) = @_;
+    check_named_args('review_block_set', \%a, [qw(phase key lenses)], []);
+    croak 'review_block_set: bad run key' unless ($a{key} // '') =~ $CWF::Common::RUN_KEY_RE;
+    croak 'review_block_set: bad phase' unless ($a{phase} // '') =~ /\A[a-z][a-z-]*\z/a;
+    my %ok_state = map { $_ => 1 } @CWF::Common::ROUND_LENS_STATES;
+
+    my @block = ("## Review: $a{phase}\n", "\n", "Run key: `$a{key}`\n", "\n");
+    for my $l (@{ $a{lenses} }) {
+        my ($lens, $state, $summary, $report) = @$l;
+        my $heading = $lens_of{ $lens // '' } or croak "review_block_set: unknown lens";
+        croak "review_block_set: unknown state for $lens" unless defined $state && $ok_state{$state};
+        push @block, "### $heading Review\n", "\n",
+                     "**State**: $state\n", "\n";
+        push @block, "Summary: $summary\n", "\n"
+            if defined $summary && $summary !~ $CWF::Common::LINE_BREAKING
+               && "Summary: $summary" =~ $SUMMARY_LINE_RE && masked_free_text_ok($summary);
+        push @block, "Report: `$report`\n", "\n"
+            if defined $report && masked_report_ok("Report: `$report`");
+    }
+
+    my @lines = _read_lines($file_path);
+    croak "review_block_set: cannot read $file_path" unless @lines;
+    my $fence = scalar fence_map(\@lines);
+    my @spans = _plan_review_spans(\@lines, headings(\@lines, $fence), '2.2');
+    croak "review_block_set: $file_path holds " . scalar(@spans) . ' review blocks; exactly one'
+        . ' may be replaced. Move the earlier ones under a plain heading by hand'
+        if @spans > 1;
+    croak "review_block_set: a heading cuts the review block in $file_path short"
+        if @spans && $spans[0][2];
+    if (@spans) {
+        splice @lines, $spans[0][0], $spans[0][1] - $spans[0][0] + 1, @block;
+    }
+    else {
+        my ($at) = section_bounds(\@lines, $STATUS_SECTION_RE, $fence);
+        if (defined $at) { splice @lines, $at, 0, @block }
+        else {
+            $lines[-1] .= "\n" if @lines && $lines[-1] !~ /\n\z/;
+            push @lines, "\n", @block;
+        }
+    }
+    _write_normalised($file_path, \@lines);
+    return 1;
+}
+
+=head2 previous_round($task_dir, family => $f, phase => $p)
+
+THE selector of a phase's previous round (Task 302.6, D4): the latest listed
+run, never skipped. C<< {kind => 'round', key, record} >>; C<< {kind =>
+'none'} >> when the phase has no run; C<< {kind => 'migrated'} >> when every
+listed run is named in the phase's migrated-rounds record; or C<< {kind =>
+'unusable', reason} >>, C<reason> in C<@DECLINE_REASONS>: no verifying record
+(an aborted or interrupted round included), an end the record grammar refuses,
+or an end C<git cat-file -e> cannot find. It reads the records and probes the
+end, never the run marker, so the producer calls it before writing the next
+marker. Step 0's narrowing (through C<latest_end>, which credits a first round
+from the previous letter's end) declines when this is C<unusable>, so the
+window and the C<prior_round_lens_review> dispositions come from one answer.
+
+=cut
+
+sub previous_round {
+    my ($task_dir, %args) = @_;
+    check_named_args('previous_round', \%args, [qw(family phase)], []);
+    my $letter = round_phase_letter($args{family}, $args{phase});
+    croak "previous_round: no round record for family '$args{family}' phase '$args{phase}'"
+        unless defined $letter;
+    my ($runs, $why) = phase_round_records($task_dir, family => $args{family}, letter => $letter);
+    return {kind => 'unusable', reason => decline_reason_of($why)} unless $runs;
+    return {kind => 'none'} unless @$runs;
+    my ($migrated, $mwhy) = migrated_run_keys($task_dir, $letter);
+    return {kind => 'unusable', reason => 'record-unreadable'} unless $migrated;
+    return {kind => 'migrated'} unless grep { !$migrated->{ $_->{key} } } @$runs;
+
+    my $latest = $runs->[-1];
+    my $rec = $latest->{record}
+        or return {kind => 'unusable', reason => decline_reason_of($latest->{why})};
+    return {kind => 'unusable', reason => 'end-malformed'}
+        unless defined $rec->{end} && $rec->{end} =~ $CWF::Common::REV_RE;
+    my (undef, $code) = CWF::Common::pinned_git($task_dir, 'cat-file', '-e', $rec->{end});
+    return {kind => 'unusable', reason => $code == 1 ? 'tree-absent' : 'probe-failed'} if $code;
+    return {kind => 'round', key => $latest->{key}, record => $rec};
+}
+
+=head2 latest_end(\@records, phase => $x, accept => 'mark'|'gate', ladder => \%tree_by_letter)
+
+The tip a review window may start from, C<($tip, $kind, $letter)>, or
+C<(undef, $reason)> with C<$reason> in C<@DECLINE_REASONS>. Pure: the caller reads
+the records and probes the trees, and passes the answers in.
+
+Each record: C<< { letter, kind => 'reviewed'|'waived', start, end, round, decline } >>
+— C<start> and C<end> as tree ids, C<round> C<terminal>, C<partial> or C<evidence-free> (C<round_shape>) for
+a C<reviewed> one, C<decline> a reason when the record or its probe is unusable.
+
+C<accept =E<gt> 'mark'>: a terminal round, or a waiver with an end. C<'gate'> also
+takes a partial round, and takes the tip from the current letter only; the
+earlier letters are walked, under C<'mark'>, only for the current letter's mark
+(Task 302.4), so a C<g-> round step 0 narrowed from C<f->'s end can close.
+
+The tip rule (276 C<c-> D6): among one letter's candidates, the end that is no
+other candidate's start; none or several is C<end-ambiguous>. The tip's chain,
+followed back through starts that are another candidate's end, must begin at that
+letter's mark: the previous letter's tip, or C<ladder>'s tree for the letter
+(the steps 1–3 start, which is never narrower than the mark). Otherwise
+C<start-not-the-mark>.
+
+The latest letter at or before C<phase> that has a candidate decides. A record
+for a later letter is never used (C<phase-too-new>).
+
+=cut
+
+sub latest_end {
+    my ($records, %args) = @_;
+    check_named_args('latest_end', \%args, [qw(phase accept)], ['ladder']);
+    my ($phase, $accept, $ladder) = (@args{qw(phase accept)}, $args{ladder} // {});
+    croak "latest_end: accept must be 'mark' or 'gate'"
+        unless $accept eq 'mark' || $accept eq 'gate';
+
+    my (%by, $reason);
+    for my $r (@$records) {
+        if ($r->{letter} gt $phase) { $reason = 'phase-too-new'; next }
+        push @{ $by{ $r->{letter} } }, $r;
+    }
+
+    # Gate mode (Task 302.4): an earlier letter is walked only as the current
+    # letter's mark, under the mark's acceptance, and the tip comes only from the
+    # current letter. Its declines are not the gate's reason.
+    if ($accept eq 'gate') {
+        return (undef, 'record-absent') unless $by{$phase};
+        my $cur = delete $by{$phase};
+        my ($mark) = %by ? latest_end([map { @$_ } values %by], phase => $phase, accept => 'mark',
+                                      ladder => $ladder) : ();
+        my %marks = %$ladder;
+        my @c;
+        for my $r (@$cur) {
+            if (defined $r->{decline}) { $reason = decline_reason_of($r->{decline}); next }
+            push @c, $r if _end_accepted($r, 'gate');
+        }
+        return (undef, $reason // 'no-terminal-round') unless @c;
+        my ($tip, $why) = _letter_tip(\@c, [grep { defined } $mark, $marks{$phase}]);
+        return defined $tip ? ($tip->{end}, $tip->{kind}, $phase) : (undef, $why);
+    }
+
+    my ($prev, @tip);
+    for my $letter (sort keys %by) {
+        my @c;
+        for my $r (@{ $by{$letter} }) {
+            if (defined $r->{decline}) { $reason = decline_reason_of($r->{decline}); next }
+            push @c, $r if _end_accepted($r, $accept);
+        }
+        unless (@c) {
+            $reason //= 'no-terminal-round';
+            next;
+        }
+        my ($tip, $why) = _letter_tip(\@c, [grep { defined } $prev, $ladder->{$letter}]);
+        if (defined $tip) {
+            $prev = $tip->{end};
+            @tip = ($tip->{end}, $tip->{kind}, $letter);
+        }
+        else {
+            undef $prev;
+            @tip = (undef, $why);
+        }
+    }
+    return @tip if @tip;
+    return (undef, $reason // 'record-absent');
+}
+
+sub _end_accepted {
+    my ($r, $accept) = @_;
+    return 0 unless defined $r->{end} && $r->{end} =~ $CWF::Common::REV_RE;
+    return 1 if $r->{kind} eq 'waived';
+    return 0 unless $r->{kind} eq 'reviewed';
+    my $round = $r->{round} // ROUND_NONE;
+    return $round eq ROUND_TERMINAL || ($accept eq 'gate' && $round eq ROUND_PARTIAL);
+}
+
+# One letter's tip and its chain back to a mark, or (undef, $reason).
+sub _letter_tip {
+    my ($cands, $marks) = @_;
+    my %ends = map { $_->{end} => 1 } @$cands;
+    my @tips = grep {
+        my $e = $_;
+        List::Util::none { defined $_->{start} && $_->{start} eq $e && $_->{end} ne $e } @$cands
+    } sort keys %ends;
+    return (undef, 'end-ambiguous') unless @tips == 1;
+
+    my $tip = List::Util::first { $_->{end} eq $tips[0] } @$cands;
+    my ($cur, %seen) = ($tip);
+    while (!$seen{$cur}++) {
+        my $start = $cur->{start} // last;
+        my $back = List::Util::first { $_ != $cur && $_->{end} eq $start } @$cands;
+        last unless $back;
+        $cur = $back;
+    }
+    my $root = $cur->{start};
+    return (undef, 'start-not-the-mark')
+        unless defined $root && List::Util::any { $_ eq $root } @$marks;
+    return ($tip);
 }
 
 =head2 plan_review_states_get($content)
@@ -920,6 +2114,242 @@ sub plan_review_states_get {
     return {} unless defined $shape && $shape eq 'plan';
     return $states;
 }
+
+=head2 review_record_masked($content, $letter, $task) / review_record_masked_hash($content, $letter, $task)
+
+C<$content> with its review record B<deleted> (never blanked), as octets, and the
+sha256 hex of that. The one mask and the one hash: C<plan-mechanical-check>
+records the plan's masked identity with it, and the closure gate that compares
+against that record calls the same function. C<$task> is the file's task number,
+which the disposition section is verified against; without it no disposition is
+masked.
+
+Deleted, each only where it is unfenced, and each line only in the shape its
+reader parses (the same patterns, case and all):
+
+=over 4
+
+=item * the phase's own lens sections' record lines — the lens heading itself, its
+C<**State**:> line, its C<Summary:> line and its backticked C<Report:> line, and,
+for the states the skills qualify (C<no findings>, C<error>, C<capture-absent>),
+the qualifier line beneath the State (C<< <state>: <reason> >>, restating the
+state as written). The free text is masked only in a strict form (Task 302.4): a
+C<Summary:> or qualifier of at most C<$MASKED_FREE_TEXT_MAX> octets with neither
+a fence nor C<< <!-- >>, and a C<Report:> naming a path-safe repo-relative report
+path (C<masked_report_ok>). Lenses are C<%PHASE_LENS_OVERRIDE>'s set for the letter, else
+the canonical five, and of those only the ones the C<Reviewers launched> roster
+or the C<Reviewers skipped> line names; C<## E<lt>LensE<gt> Review> for an exec letter,
+C<### E<lt>LensE<gt> Review> inside the plan block for C<b>, C<c>, C<d>;
+
+=item * the C<## Plan Review — E<lt>typeE<gt>> heading, exactly so for the letter's
+plan type (C<b> requirements, C<c> design, C<d> implementation), and its block's
+C<Run key:> line and C<Plan revision reviewed:> line, the latter only as
+C<plan-review.md> writes it: a backticked revision id, or C<missing>;
+
+=item * the exec C<Run key:> line outside any plan block;
+
+=item * the C<Reviewers launched>, C<Reviewers skipped> and C<Review Anchor>
+lines of the Task Reference section the readers find, the skipped line and the
+anchor only in the strict shape their readers take;
+
+=item * the code-review disposition record, heading through its block's closing
+fence (its digest's scope), and only when that digest verifies for C<$task> and
+C<$letter>: an edited record, or text after the fence, stays in the hash;
+
+=item * the C<**Status**:> line of the Status section the reader finds, when it
+names a valid status (C<status_is_valid>);
+
+=item * the blank lines bounding any of those: each run of deleted and blank lines
+becomes one blank line, or none when it held no blank line.
+
+=back
+
+B<Never any other line.> Prose, or a new C<###>, under a lens or plan-review
+heading counts, as do C<**Next Action**:> and C<## Actual Results>. B<A duplicate
+is not masked>, heading or line: two C<## Plan Review> blocks (a superseded block
+kept), a block a C<# x> cut short, two sections for one lens, two exec C<Run key:>
+lines, or two of any one record line in its section leave all of them in place,
+so the hash differs and the gate refuses rather than choosing one — a reader takes
+only the first, and a second would otherwise be unread text the hash ignores.
+
+B<Octets in, octets out.> A string carrying Perl's UTF-8 flag is taken as
+characters and encoded on entry; any other is taken as octets. So one file masks
+the same whichever way it was read, and no C</i> pattern can fold a non-ASCII
+character (U+017F) onto an ASCII one.
+
+=cut
+
+# The states the skills write a `<state>: <reason>` qualifier line under.
+my %QUALIFIED_STATE = map { $_ => 1 } ('no findings', 'error', 'capture-absent');
+
+# No code reads the revision line, so only plan-review.md's written forms are
+# masked: the backticked `git hash-object` id (SHA-1 or SHA-256), or the line
+# recorded as missing when step 0e failed.
+my $PLAN_REVISION_LOOSE_RE = qr/^Plan revision reviewed:/;
+my $PLAN_REVISION_LINE_RE  = qr/^Plan revision reviewed: (?:`(?:[0-9a-f]{40}|[0-9a-f]{64})`|missing)\s*$/a;
+
+# The one unfenced line in $from..$to that $re takes — the line a reader would
+# parse — or undef. A second one is unread text, so neither is returned: both
+# stay, and the hash differs. With $strict (a pattern, or a code ref given the
+# line's text), that one line is returned only when it also has the exact shape
+# the reader accepts.
+sub _the_reader_line {
+    my ($lines, $fence, $from, $to, $re, $strict) = @_;
+    my @hit = grep { !$fence->[$_] && _line_text($lines->[$_]) =~ $re } $from .. $to;
+    return undef unless @hit == 1;
+    if (defined $strict) {
+        my $text = _line_text($lines->[$hit[0]]);
+        return undef unless ref $strict eq 'CODE' ? $strict->($text) : $text =~ $strict;
+    }
+    return $hit[0];
+}
+
+# The strict free-text forms the mask hides (Task 302.4 Decision 2); any other
+# form of these lines stays in the hash.
+my $SUMMARY_STRICT = sub { $_[0] =~ $SUMMARY_LINE_RE && masked_free_text_ok($1) };
+my $REPORT_STRICT  = \&masked_report_ok;
+my $STATUS_STRICT  = sub { $_[0] =~ $STATUS_KEY_RE && status_is_valid($1) };
+
+# The strict `**Next Action**:` form v2.2's mask hides (Task 302.6, D3): the
+# whole value a skill name, optionally one space and one task number. Lexical,
+# so it does not depend on what is installed; anything else is a change.
+my $NEXT_ACTION_LOOSE_RE  = qr/^\*\*Next Action\*\*:/;
+my $NEXT_ACTION_STRICT_RE = qr{\A\*\*Next Action\*\*: /cwf-[a-z][a-z-]*(?: [0-9]+(?:\.[0-9]+)*)?\z}a;
+
+sub review_record_masked {
+    my ($content, $letter, $task, $version) = @_;
+    croak 'review_record_masked requires a phase letter a-j'
+        unless defined $letter && $letter =~ /\A[a-j]\z/;
+    return '' unless defined $content && length $content;
+    utf8::encode($content) if utf8::is_utf8($content);
+    my $every = _block_for_every_letter($version);
+
+    my @lines = split /^/, $content;
+    my $fence = scalar fence_map(\@lines);
+    my $list  = headings(\@lines, $fence);
+    my %mask;
+    my $mask_one = sub {
+        my ($from, $to, $re, $strict) = @_;
+        my $i = _the_reader_line(\@lines, $fence, $from, $to, $re, $strict);
+        $mask{$i} = 1 if defined $i;
+        return $i;
+    };
+
+    # The block: exactly one, not cut short by a `# x`, headed exactly as it is
+    # written for this letter, or none of it is masked. v2.1: plan-review.md's
+    # `## Plan Review — <type>` for a plan letter; v2.2: `## Review: <round
+    # phase>` for every round-keeping letter, with no revision line.
+    my @plan = _plan_review_spans(\@lines, $list, $version);
+    my $family = letter_family($letter);
+    my $title = $every ? (defined $family ? 'Review: ' . round_phase($family, $letter) : undef)
+              : defined $PLAN_SHAPED{$letter} ? "Plan Review \xE2\x80\x94 $PLAN_SHAPED{$letter}"
+              : undef;
+    my @block;
+    if (@plan == 1 && !$plan[0][2] && defined $title
+        && _line_text($lines[ $plan[0][0] ]) =~ /\A## \Q$title\E\s*\z/a) {
+        @block = @{ $plan[0] }[0, 1];
+        $mask{ $block[0] } = 1;
+        $mask_one->($block[0] + 1, $block[1], $RUN_KEY_LINE_RE);
+        $mask_one->($block[0] + 1, $block[1], $PLAN_REVISION_LOOSE_RE, $PLAN_REVISION_LINE_RE)
+            unless $every;
+    }
+
+    # The lens sections: the plan block's `###` ones for a plan letter, top-level
+    # `##` ones for an exec letter.
+    # Only a lens the roster launched or the skipped line names: round_record_of_wf
+    # checks no other, so a section for any other lens stays in the hash. An
+    # unusable roster or skipped line contributes none.
+    my ($roster)  = reviewers_launched_get(\@lines);
+    my ($skipped) = reviewers_skipped_get(\@lines);
+    my %recorded = map { $_ => 1 } @$roster, map { $_->[0] } @$skipped;
+    my %want = map { $_ => 1 } grep { $recorded{$_} }
+                                @{ $PHASE_LENS_OVERRIDE{$letter} // \@REVIEW_LENSES };
+    my $in_block = $every || $PLAN_SHAPED{$letter};
+    my ($lens_level, @in) = $in_block ? (3, @block) : (2, 0, $#lines);
+    my (%at, %count);
+    if (@in) {
+        for my $n (0 .. $#$list) {
+            my $h = $list->[$n];
+            next unless $h->{level} == $lens_level && $h->{idx} >= $in[0] && $h->{idx} <= $in[1];
+            next unless $h->{title} =~ /\A(.+?) Review\s*\z/a;
+            my $lens = $lens_of{ lc $1 };
+            next unless defined $lens && $want{$lens};
+            next if !$in_block
+                 && grep { $h->{idx} >= $_->[0] && $h->{idx} <= $_->[1] } @plan;
+            $count{$lens}++;
+            $at{$lens} = $n;
+        }
+    }
+    for my $lens (grep { $count{$_} == 1 } keys %at) {
+        my $n    = $at{$lens};
+        my $from = $list->[$n]{idx};
+        # The section's record lines run to the next heading of ANY level, so a
+        # `###` written under a lens heading is content, never masked.
+        my $to = $n < $#$list ? $list->[$n + 1]{idx} - 1 : $#lines;
+        $mask{$from} = 1;
+        $mask_one->($from + 1, $to, $SUMMARY_LINE_RE, $SUMMARY_STRICT);
+        $mask_one->($from + 1, $to, $REPORT_LINE_RE, $REPORT_STRICT);
+        my $s = $mask_one->($from + 1, $to, $STATE_LINE_RE);
+        next unless defined $s;
+        # The qualifier: the next non-blank line, for a state the skills qualify,
+        # when it restates that State's token as written (`no findings: <reason>`).
+        my ($state) = _line_text($lines[$s]) =~ $STATE_LINE_RE;
+        next unless $QUALIFIED_STATE{ lc $state };
+        my ($q) = grep { _line_text($lines[$_]) =~ /\S/a } $s + 1 .. $to;
+        next unless defined $q && !$fence->[$q];
+        $mask{$q} = 1 if _line_text($lines[$q]) =~ /\A\Q$state\E\s*:(.*)\z/a
+                      && masked_free_text_ok($1);
+    }
+
+    unless ($every) {
+        my (undef, undef, $key_at) = _exec_run_key(\@lines, $fence, \@plan);
+        $mask{$key_at} = 1 if defined $key_at;
+    }
+
+    if (my ($from, $to) = section_bounds(\@lines, $REF_SECTION_RE, $fence)) {
+        $mask_one->($from + 1, $to, $ROSTER_LOOSE_RE);
+        $mask_one->($from + 1, $to, $SKIPPED_LOOSE_RE, $SKIPPED_KEY_RE);
+        $mask_one->($from + 1, $to, $ANCHOR_LOOSE_RE, $ANCHOR_KEY_RE);
+    }
+    if (my ($from, $to) = section_bounds(\@lines, $STATUS_SECTION_RE, $fence)) {
+        $mask_one->($from + 1, $to, $STATUS_KEY_RE, $STATUS_STRICT);
+        $mask_one->($from + 1, $to, $NEXT_ACTION_LOOSE_RE, $NEXT_ACTION_STRICT_RE) if $every;
+    }
+
+    my ($dfrom, $dto) = _disposition_sealed_span(\@lines, record_identity($task, $letter));
+    if (defined $dfrom) {
+        $mask{$_} = 1 for $dfrom .. $dto;
+    }
+
+    my @out;
+    my $i = 0;
+    while ($i <= $#lines) {
+        unless ($mask{$i} || $lines[$i] =~ /\A\s*\z/a) { push @out, $lines[$i++]; next }
+        my ($j, $hit, $blank) = ($i, 0, undef);
+        while ($j <= $#lines && ($mask{$j} || $lines[$j] =~ /\A\s*\z/a)) {
+            if ($mask{$j}) { $hit = 1 } else { $blank //= $lines[$j] }
+            $j++;
+        }
+        push @out, $hit ? (defined $blank ? $blank : ()) : @lines[$i .. $j - 1];
+        $i = $j;
+    }
+    return join '', @out;
+}
+
+sub review_record_masked_hash {
+    return sha256_hex(review_record_masked(@_));
+}
+
+=pod
+
+The optional fourth argument is the file's format version (default 2.1; Task
+302.6, D3/D3a). At 2.2 the block is C<## Review: E<lt>round phaseE<gt>> for
+every round-keeping letter, its lens sections at level 3 and its C<Run key:>
+inside it; no revision line and no exec C<Run key:> outside a block are
+masked; and the Status section's C<**Next Action**:> line is masked in its
+strict form only.
+
+=cut
 
 =head2 reviewers_launched_set($file_path, \@names)
 
@@ -952,19 +2382,131 @@ sub reviewers_launched_set {
 
     my @canon;
     for my $name (@$names) {
-        my $key = defined $name ? lc $name : '';
-        $key =~ s/\A\s+//;
-        $key =~ s/\s+\z//;
+        my $key = _roster_key($name);
         # Names the vocabulary does not know are refused rather than passed
         # through: this is the write-side guard against injection, so it must
         # reject the whole call, not skip the element.
-        croak 'reviewers_launched_set: unknown reviewer name'
-            unless exists $lens_of{$key};
+        croak 'reviewers_launched_set: unknown reviewer name' unless defined $key;
         push @canon, $key;
     }
 
     return _task_reference_set($file_path, 'Reviewers launched', $ROSTER_KEY_RE,
                                $ROSTER_LOOSE_RE, join(',', @canon));
+}
+
+=head2 reviewers_skipped_set($file_path, \@pairs) / reviewers_skipped_get(\@lines)
+
+The lenses a phase recorded B<without launching> an agent (Task 302.2), as
+C<< - **Reviewers skipped**: <lens>:<reason>[,…] >> in C<## Task Reference>,
+beside the roster: C<CWF::Common::parse_skipped>'s grammar and closed reason set.
+C<\@pairs> is C<[[lens, reason], …]>; an empty list B<removes> the line, so a
+round that skips nothing never inherits an earlier round's skip. Same
+single-key rule as C<reviewers_launched_set>; croaks on an invalid pair. Returns
+1 when the file changed, else 0.
+
+C<reviewers_skipped_get> returns C<(\@pairs, $why)> from already-slurped lines,
+with C<reviewers_launched_get>'s posture: B<canonical headings>
+(C<< [['Best-Practice', 'no-applicable'], …] >>), C<< ([], undef) >> for an absent
+line; otherwise a failure class — C<< <cut-short Task Reference> >>,
+C<< <outside Task Reference> >>, C<< <malformed> >>, or C<parse_skipped>'s class
+in angle brackets — never the text.
+
+=head2 reviewers_overlap(\@names, \@pairs)
+
+The first reviewer named both in C<\@names> (a roster, any case) and in
+C<\@pairs> (C<[[lens, reason], …]>, any case), lowercased, or C<undef>. A lens
+launched and skipped has no one state; every writer of the two sets asks this.
+
+=cut
+
+sub reviewers_overlap {
+    my ($names, $pairs) = @_;
+    my %launched = map { (_roster_key($_) // '') => 1 } @$names;
+    my ($both) = grep { $launched{$_} } map { _roster_key($_->[0]) // () } @$pairs;
+    return $both;
+}
+
+=head2 wf_lens_set(\@lines)
+
+A wf file's round lens set as C<cwf-record-reviewers> wrote it, from
+already-slurped lines: C<(\@roster, \@skipped, undef)> — the C<Reviewers
+launched> roster and the C<Reviewers skipped> pairs, both in canonical headings,
+an absent skipped line being none — or C<(undef, undef, $why)>, C<$why> naming
+the unusable line and its class, or the lens both launched and skipped; never the
+file's text. C<round_record_of_wf> and C<review-report-preserve> read the set
+through this one sequence.
+
+=cut
+
+sub wf_lens_set {
+    my ($lines) = @_;
+    my ($roster, $rwhy) = reviewers_launched_get($lines);
+    return (undef, undef, 'the Reviewers launched line is ' . ($rwhy // '<absent>'))
+        if defined $rwhy || !@$roster;
+    my ($skipped, $swhy) = reviewers_skipped_get($lines);
+    return (undef, undef, "the Reviewers skipped line is $swhy") if defined $swhy;
+    my $both = reviewers_overlap($roster, $skipped);
+    return (undef, undef, "'$both' is both launched and skipped") if defined $both;
+    return ($roster, $skipped, undef);
+}
+
+sub reviewers_skipped_set {
+    my ($file_path, $pairs) = @_;
+    croak 'reviewers_skipped_set: pairs must be an arrayref' unless ref $pairs eq 'ARRAY';
+    return _task_reference_delete($file_path, $SKIPPED_LOOSE_RE) unless @$pairs;
+    my $value = join ',', map { join ':', map { $_ // '' } @$_[0, 1] } @$pairs;
+    my (undef, $why) = CWF::Common::parse_skipped($value);
+    croak "reviewers_skipped_set: $why" if defined $why;
+    return _task_reference_set($file_path, 'Reviewers skipped', $SKIPPED_KEY_RE,
+                               $SKIPPED_LOOSE_RE, $value);
+}
+
+sub reviewers_skipped_get {
+    my ($lines) = @_;
+    my $loc = task_reference_locate($lines, $SKIPPED_LOOSE_RE);
+    return ([], $loc->{cut}) if defined $loc->{cut};
+    unless (defined $loc->{in_idx}) {
+        return ([], defined $loc->{out_idx} ? '<outside Task Reference>' : undef);
+    }
+    chomp(my $line = $lines->[ $loc->{in_idx} ]);
+    my ($raw) = $line =~ $SKIPPED_KEY_RE;
+    return ([], '<malformed>') unless defined $raw;
+    my ($got, $why) = CWF::Common::parse_skipped($raw);
+    return ([], "<$why>") unless $got;
+    return ([map { [$lens_of{ $_->[0] }, $_->[1]] } @$got], undef);
+}
+
+=head2 review_wf_file($task_dir, family => $f, phase => $p)
+
+C<($path, undef)> — the wf file of the step whose review MAP the family's phase
+names, where C<cwf-record-reviewers> wrote its roster: C<f>/C<g> for the changeset
+family's exec phases, the plan type's letter for the plan family — or
+C<(undef, $why)>, C<$why> E<isin> {C<no-wf-letter>, C<task-dir-unreadable>,
+C<wf-absent>, C<wf-symlink>, C<wf-ambiguous>}. Found by its letter
+(C<phase_letter_of>) among C<CWF::TaskPath::list_md_files>, never by a composed
+name; a symlink with the letter (C<list_md_links>) is never the file, and is named
+as such.
+
+=cut
+
+sub review_wf_file {
+    my ($task_dir, %args) = @_;
+    check_named_args('review_wf_file', \%args, [qw(family phase)], []);
+    # The table alone: which file holds the roster does not depend on the version.
+    my $letter = round_phase_letter($args{family}, $args{phase});
+    return (undef, 'no-wf-letter') unless defined $letter;
+    require CWF::TaskPath;
+    my $of_letter = sub { grep { (phase_letter_of(basename $_) // '') eq $letter } @_ };
+    my (@hit, @link);
+    unless (eval { @hit = $of_letter->(CWF::TaskPath::list_md_files($task_dir));
+                   @link = $of_letter->(CWF::TaskPath::list_md_links($task_dir)) unless @hit;
+                   1 }) {
+        CWF::TaskPath::trap_unreadable($@);
+        return (undef, 'task-dir-unreadable');
+    }
+    return (undef, @link ? 'wf-symlink' : 'wf-absent') unless @hit;
+    return (undef, 'wf-ambiguous') if @hit > 1;
+    return ($hit[0], undef);
 }
 
 =head2 phase_set_record_set($plan_path, \@names)
@@ -1161,9 +2703,12 @@ terminal state. This is the condition that must stop a phase closing: the phase
 produced no review evidence at all.
 
 =item * C<ROUND_PARTIAL> — some evidence, not all of it. One terminal lens among
-four C<capture-absent> is B<partial>, and closes. That is the requirement's scope
-(a round that produced I<no> evidence, not one that produced I<poor> evidence),
-stated here so a later reader does not "fix" it.
+four C<capture-absent> is B<partial>, and clears the evidence-free floor. That is
+the floor's scope (a round that produced I<no> evidence, not one that produced
+I<poor> evidence), stated here so a later reader does not "fix" the floor. Since
+Task 302.4 a partial B<recorded> round in C<g-> is refused by
+C<closure_refusal>'s own clause (C<round-not-terminal>) until the owner waives
+it; in C<f-> it still closes.
 
 =item * C<ROUND_NONE> — no round was launched: neither a usable roster nor any
 lens carrying a C<< **State**: >> line. C<a>, C<e>, C<h>, C<i> and C<j> reach this
@@ -1235,8 +2780,15 @@ search path ends in three B<cwd-relative> names pushed unconditionally — no gi
 root is required for them. So the strictness list is read from B<the process's
 current directory>, which need not be a repository at all: any directory holding
 a C<cwf-project.json> supplies it. C<cwf-set-status> is the reachable caller
-exactly because it spawns no git, so given an absolute path it anchors itself
-nowhere.
+because, given an absolute path, it anchors itself nowhere.
+
+B<One spawn> (Task 302.4): for C<f-> and C<g-> with a recorded round, the post-round
+clause runs C<security-review-changeset --probe> (C<$PROBE_HELPER>, absolute) in
+the wf file's own directory, with the git location variables (C<@GIT_LOCATION_VARS>)
+removed, so it measures the file's own repository whatever the caller's cwd or
+environment. Its failure refuses. The clauses then run in order: C<f>/C<g>
+post-round (D-E) or C<d> plan identity (D-I), then C<d>/C<g> finding resolution
+(D-J); each is skipped for a round that launched nothing.
 
 The direction is bounded: a wrong-source read can only B<lose> configured
 strictness or B<add> a refusal from a stray file. It can never close a round the
@@ -1260,6 +2812,13 @@ would put that strictness back within reach of the thing it was set to constrain
 
 sub closure_refusal {
     my ($file_path, $phase_letter) = @_;
+
+    # A format version that cannot be read refuses with its class (Task 302.6):
+    # it never reads as a phase that keeps no rounds, so no gate is skipped.
+    unless (eval { _deprecation_notice(CWF::TaskPath::detect_format($file_path)); 1 }) {
+        my ($class, $detail) = CWF::TaskPath::trap_format_version($@);
+        return _refusal($class, {detail => $detail});
+    }
 
     my ($round, $lines, $states, $disposition, $undecidable) =
         _judge_round($file_path, undef, $phase_letter);
@@ -1306,6 +2865,26 @@ sub closure_refusal {
         return _refusal(undef);
     }
 
+    # --- The round's own gates (Task 302.4), in this order: D-E or D-I, then
+    # D-J. `control` relies on the order: a pending fix refuses first.
+    # In v2.2 (Task 302.6, D5) one path serves every round-keeping letter: the
+    # probe, then D-J. v2.1 keeps its letter switch (D8).
+    if ($round ne ROUND_NONE) {
+        my $v22 = _block_for_every_letter(CWF::TaskPath::detect_format($file_path));
+        my @r = $v22 ? (defined round_family($phase_letter, $file_path)
+                            ? _post_round_refusal($file_path, $phase_letter) : ())
+              : $phase_letter eq 'd' ? _plan_round_refusal($file_path)
+              : $phase_letter =~ /\A[fg]\z/ ? _post_round_refusal($file_path, $phase_letter)
+              : ();
+        return _refusal(@r) if @r;
+        if (resolves_findings($phase_letter, $file_path)) {
+            my @j = eval { finding_resolution_refusal($file_path, $phase_letter) };
+            return _refusal(REFUSAL_FINDING_UNRESOLVED, {route => 'unreadable', cause => _one_cause($@)})
+                if $@;
+            return _refusal(@j) if @j;
+        }
+    }
+
     # --- The configured layer, above the floor ---------------------------
     my $listed = _refuse_on_states();
     return _refusal(undef) unless @$listed;
@@ -1341,6 +2920,653 @@ sub closure_refusal {
     }
 
     return _refusal(undef);
+}
+
+# --- The round's own gates (Task 302.4, parent c- D-E, D-I, D-J) -------------
+
+# The variables that point git at a repository, an index, or refs and objects
+# other than those discovery finds from a directory. Removed for every call that
+# must answer about the wf file's own repository — the probe, known_to_git —
+# each because an inherited value would answer for another one. Full isolation
+# also needs CWF::Common's scrub and, for history, pinned_git's flags:
+#   GIT_DIR, GIT_WORK_TREE        the repository and its work tree
+#   GIT_INDEX_FILE                the index (staged content)
+#   GIT_COMMON_DIR                refs and objects, honoured even under discovery
+#   GIT_OBJECT_DIRECTORY,
+#   GIT_ALTERNATE_OBJECT_DIRECTORIES  where objects are read from
+# Package-scoped, as $PROBE_HELPER is, so tests read the one list.
+our @GIT_LOCATION_VARS = qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+                           GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES);
+
+# The probe: `security-review-changeset --probe`, an absolute path resolved
+# relative to this module, as $CWF::SecurityReview::CLASSIFIER is. Tests override
+# it with `local`; no environment variable can.
+our $PROBE_HELPER = File::Spec->rel2abs(
+    File::Spec->catfile(dirname(__FILE__), '..', '..', 'scripts', 'command-helpers',
+                        'security-review-changeset'));
+
+# The probe's one-line answer.
+my $PROBE_OUT_RE = qr/\A(?:post-round files ([0-9]+) worktree ([0-9]+) index ([0-9]+)|end-unusable ([a-z-]+))\n\z/a;
+
+# A die message as one line, by the one sanitiser for this sink: refusal details
+# and control's line 2 reach a terminal and a transcript.
+sub _one_cause { return one_line(defined $_[0] ? "$_[0]" : 'unknown') }
+
+# The phase's run directories, latest last, or (undef, 'enumeration-failed').
+sub _phase_runs {
+    my ($file_path, $letter) = @_;
+    my $abs = File::Spec->rel2abs($file_path);
+    return phase_round_records(dirname($abs), family => round_family($letter, $abs),
+                               letter => $letter);
+}
+
+=head2 owner_round_record($file_path, \@runs)
+
+The owner's answer for the phase's latest round: C<'waived'>, C<'re-review'> or
+C<undef> (no owner record, or one naming another round). It names the latest
+round when its C<round> is the latest run directory's key and, where that round
+has a verified record, its C<round_digest> is that record's digest — so a record
+rewritten after the answer no longer has one. A Waived answer always needs a
+verifying round. Dies when the file's disposition record cannot be read or does
+not verify: an owner answer that cannot be read is never "no answer".
+
+=cut
+
+sub owner_round_record {
+    my ($file_path, $runs) = @_;
+    return undef unless $runs && @$runs;
+    my $d = code_review_disposition_get($file_path);
+    return undef unless $d;
+    die "the owner record in " . basename($file_path) . " does not verify ($d->{why})\n"
+        unless $d->{verified};
+    return undef unless defined $d->{round} && ($d->{kind} eq 'waived' || $d->{kind} eq 're-review');
+    my $latest = $runs->[-1];
+    return undef unless $d->{round} eq $latest->{key};
+    my $rec = $latest->{record};
+    if ($rec) {
+        return undef unless defined $d->{round_digest} && $d->{round_digest} eq $rec->{digest};
+    }
+    else {
+        return undef if $d->{kind} eq 'waived' || defined $d->{round_digest};
+    }
+    return $d->{kind};
+}
+
+# D-E (f, g): content after the round's reviewed end refuses, by asking the probe.
+# Nothing is added when the phase has no run directory and its file names no
+# round: the existing gates govern a phase that never preserved one.
+sub _post_round_refusal {
+    my ($file_path, $letter) = @_;
+    my ($runs) = _phase_runs($file_path, $letter);
+    return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-unreadable'}) unless $runs;
+    unless (@$runs) {
+        my ($found) = _wf_run_key(File::Spec->rel2abs($file_path),
+                                  round_family($letter, $file_path));
+        return () unless $found;
+        return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-absent'});
+    }
+    my ($class, $detail) = _probe_post_round($file_path, $letter);
+    return () unless defined $class;
+    if ($class ne REFUSAL_ROUND_END_UNUSABLE) {
+        my $owner = eval { owner_round_record($file_path, $runs) };
+        return () if defined $owner && $owner eq 'waived';
+    }
+    return ($class, $detail);
+}
+
+# Spawn the probe for the wf file's own phase and map its answer to a class:
+# (undef) for no post-round content, or ($class, \%detail).
+sub _probe_post_round {
+    my ($file_path, $letter) = @_;
+    my $helper = $PROBE_HELPER;
+    return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'the probe helper path is not absolute'})
+        unless defined $helper && File::Spec->file_name_is_absolute($helper);
+    my $abs  = File::Spec->rel2abs($file_path);
+    my $task = _task_num_of_path($abs);
+    # The producer's --wf-step for the phase, for a letter that keeps rounds here.
+    my ($step) = defined round_family($letter, $abs) ? round_step_of($letter) : ();
+    return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'no task number in the path'})
+        unless defined $task && defined $step;
+    require CWF::Common;
+    my ($out, $code, $detail) = CWF::Common::capture_cmd(
+        { chdir => dirname($abs), unset => \@GIT_LOCATION_VARS },
+        $helper, '--probe', "--wf-step=$step", "--task-num=$task");
+    return (REFUSAL_POST_ROUND_PROBE_FAILED,
+            {cause => $code == -1 ? "the probe could not start ($detail)"
+                    : $code == -2 ? 'the probe did not exit normally'
+                                    . (defined $detail ? " (signal $detail)" : '')
+                    : "the probe exited $code"})
+        unless $code == 0;
+    return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'the probe answered outside its grammar'})
+        unless $out =~ $PROBE_OUT_RE;
+    return (REFUSAL_ROUND_END_UNUSABLE, {reason => $4}) if defined $4;
+    return (REFUSAL_POST_ROUND_CHANGE, {files => $1, worktree => $2, index => $3}) if $1 > 0;
+    return (undef);
+}
+
+# D-I (d): the plan file as reviewed — its masked hash — against the latest
+# plan round's record.
+sub _plan_round_refusal {
+    my ($file_path) = @_;
+    my ($runs) = _phase_runs($file_path, 'd');
+    return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-unreadable'}) unless $runs;
+    return () unless @$runs;
+    my $latest = $runs->[-1];
+    my ($rec, $why, $key) = round_record_of_wf($file_path);
+    return (REFUSAL_ROUND_END_UNUSABLE, {reason => decline_reason_of($why)}) unless $rec;
+    return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-absent'}) unless $key eq $latest->{key};
+
+    my @lines = _read_lines($file_path);
+    my $root  = CWF::Common::find_git_root();
+    my $states = plan_review_states_get(join '', @lines);
+    for my $lens (grep { ($rec->{lenses}{$_} // '') eq 'findings' } keys %{ $rec->{lenses} }) {
+        my ($s) = map { $states->{$_} } grep { lc $_ eq $lens } keys %$states;
+        return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'reports-uncorroborated'})
+            unless _lens_corroborated('plan', $s, $root);
+    }
+    my $abs = File::Spec->rel2abs($file_path);
+    return () if review_record_masked_hash(join('', @lines), 'd', _task_num_of_path($abs))
+                 eq $rec->{masked};
+    my $owner = eval { owner_round_record($file_path, $runs) };
+    return () if defined $owner && $owner eq 'waived';
+    return (REFUSAL_POST_ROUND_CHANGE, {});
+}
+
+# Whether a phase's latest round must be terminal before its findings are
+# judged: v2.1 asks it of g- only, v2.2 of every round-keeping phase (D5).
+sub _terminal_round_owed {
+    my ($letter, $path) = @_;
+    return _block_for_every_letter(CWF::TaskPath::detect_format($path)) || $letter eq 'g' ? 1 : 0;
+}
+
+=head2 finding_resolution_refusal($file_path, $letter)
+
+D-J for C<d> and C<g> (Task 302.4): the empty list when the phase's latest round
+leaves nothing to resolve, else C<(REFUSAL_ROUND_NOT_TERMINAL, {})> (C<g> only: a
+launched lens not terminal) or C<(REFUSAL_FINDING_UNRESOLVED, {route =E<gt> …})>.
+Every C<findings> lens needs at least one flag in the round's C<resolutions>
+record, and every flag must be C<backlog> with its UID in C<BACKLOG.md>. The one
+route, decided here: C<flag> (some C<findings> lens has no flag yet), C<owner> (a
+C<raised> flag, or an open flag that is not C<applied>), C<fix> (every open flag
+is C<applied>). A verified Waived owner record naming the round clears both
+classes. No round, or a latest round with no usable record, is the empty list:
+the other clauses govern those. A C<resolutions> record that is present but does
+not verify B<dies> naming its cause, as does an owner record that cannot be read.
+C<closure_refusal> and C<workflow-manager control> both call this.
+
+=cut
+
+sub finding_resolution_refusal {
+    my ($file_path, $letter) = @_;
+    croak "finding_resolution_refusal: phase '" . ($letter // '') . "' resolves no findings"
+        . " in this task's format version" unless resolves_findings($letter, $file_path);
+    my ($runs, $why) = _phase_runs($file_path, $letter);
+    die "cannot list the phase's review rounds ($why)\n" unless $runs;
+    return () unless @$runs;
+    my $latest = $runs->[-1];
+    my $rec = $latest->{record} or return ();
+    my $owner = owner_round_record($file_path, $runs);
+    return () if defined $owner && $owner eq 'waived';
+
+    my $every_terminal = _terminal_round_owed($letter, $file_path);
+    return (REFUSAL_ROUND_NOT_TERMINAL, {}) if $every_terminal && round_shape($rec) ne ROUND_TERMINAL;
+    my @findings = _flags_owed_round($letter, $runs, $owner, $every_terminal);
+    return () unless @findings;
+
+    my $task_dir = dirname(File::Spec->rel2abs($file_path));
+    my ($res, $rwhy) = resolutions_read($task_dir, family => round_family($letter, $task_dir),
+                                        letter => $letter, key => $latest->{key});
+    die "the resolutions record of round $latest->{key} cannot be trusted ($rwhy)\n"
+        if !$res && $rwhy ne 'resolutions-absent';
+    # Absent from disk but known to git is a deletion, which would otherwise
+    # erase a `raised` flag unseen. Detection only: see known_to_git's limit.
+    die "the resolutions record of round $latest->{key} was deleted after it was staged\n"
+        if !$res && known_to_git($task_dir, resolutions_path($task_dir, $letter, $latest->{key}));
+    my @flags = $res ? @{ $res->{flags} } : ();
+    my $uids  = grep({ $_->{resolution} eq 'backlog' } @flags) ? backlog_uids($file_path) : {};
+
+    my ($unflagged, @open);
+    for my $lens (@findings) {
+        my @mine = grep { $_->{lens} eq $lens } @flags;
+        unless (@mine) { $unflagged = 1; next }
+        push @open, grep { !($_->{resolution} eq 'backlog' && $uids->{ $_->{uid} }) } @mine;
+    }
+    return () unless $unflagged || @open;
+    my $route = $unflagged                                         ? 'flag'
+              : (grep { $_->{resolution} ne 'applied' } @open)      ? 'owner'
+              :                                                      'fix';
+    return (REFUSAL_FINDING_UNRESOLVED, {route => $route});
+}
+
+# The lenses of the round the gate requires a resolution record for, sorted, or
+# the empty list: the latest run of a d-/g- phase, with a usable record and a
+# `findings` lens, not cleared by a binding Waived $owner, and for g- terminal
+# (a non-terminal g- round is asked to re-run, not to be resolved). Shared by
+# finding_resolution_refusal and phase_review_audit, so the walk's `flags`
+# clause cannot drift from the gate.
+#
+# $terminal_owed: the round must be terminal (v2.1 g-; every v2.2 letter).
+# Callers have already asked resolves_findings.
+sub _flags_owed_round {
+    my ($letter, $runs, $owner, $terminal_owed) = @_;
+    return () unless $runs && @$runs;
+    return () if defined $owner && $owner eq 'waived';
+    my $rec = $runs->[-1]{record} or return ();
+    return () if $terminal_owed && round_shape($rec) ne ROUND_TERMINAL;
+    my @lenses = sort grep { $rec->{lenses}{$_} eq 'findings' } keys %{ $rec->{lenses} };
+    return @lenses;
+}
+
+=head2 phase_review_audit($wf_file)
+
+The status walk's roll-up of one phase's review rounds (Task 302.5, FR11):
+C<(\@rounds, undef, $owner)> in run order, or C<(undef, 'enumeration-failed',
+$owner)>. Pure over the records: it spawns no git. Croaks on a phase letter
+C<round_family> gives no family.
+
+Each round: C<< { key, shape, why, resolutions, resolutions_why, flags_owed } >>.
+C<shape> is C<round_shape>'s value, undef with C<why> set when the record does
+not verify. C<resolutions> is C<< { applied => n, backlog => [uids], raised => n } >>,
+or undef: absent (no C<resolutions_why>), or unreadable (C<resolutions_why> its
+reason). C<flags_owed> is true only on the round the gate requires a record for
+(C<_flags_owed_round>, under a binding owner record only).
+
+C<$owner> is undef (no owner record), C<< { kind, round } >> (no judgement: the
+disposition does not verify, or the judgement died), C<< { kind, round,
+unverified => 'enumeration-failed'|'no-runs' } >>, or C<< { kind, round, binds
+=> 1|0 } >> from the gate's own C<owner_round_record>.
+
+=cut
+
+sub phase_review_audit {
+    my ($wf_file) = @_;
+    my $letter = phase_letter_of(basename($wf_file)) // '';
+    croak "phase_review_audit: no round family for phase '$letter'"
+        unless defined round_family($letter, $wf_file);
+    my ($runs, $why) = _phase_runs($wf_file, $letter);
+    my $owner = _audit_owner($wf_file, $runs, $why);
+    return (undef, $why, $owner) unless $runs;
+
+    my $task_dir = dirname(File::Spec->rel2abs($wf_file));
+    my @owed = resolves_findings($letter, $wf_file)
+        ? _flags_owed_round($letter, $runs, $owner && $owner->{binds} ? $owner->{kind} : undef,
+                            _terminal_round_owed($letter, $wf_file))
+        : ();
+    my $owed = @owed;
+    my @rounds;
+    for my $i (0 .. $#$runs) {
+        my $run = $runs->[$i];
+        my %r = (key => $run->{key}, why => $run->{why}, flags_owed => ($owed && $i == $#$runs) ? 1 : 0,
+                 shape => $run->{record} ? round_shape($run->{record}) : undef);
+        my ($res, $rwhy) = resolutions_read($task_dir, family => round_family($letter, $task_dir),
+                                            letter => $letter, key => $run->{key});
+        if ($res) {
+            my @f = @{ $res->{flags} };
+            $r{resolutions} = { applied => scalar(grep { $_->{resolution} eq 'applied' } @f),
+                                raised  => scalar(grep { $_->{resolution} eq 'raised' } @f),
+                                backlog => [map { $_->{uid} } grep { $_->{resolution} eq 'backlog' } @f] };
+        }
+        elsif ($rwhy ne 'resolutions-absent') {
+            $r{resolutions_why} = $rwhy;
+        }
+        push @rounds, \%r;
+    }
+    return (\@rounds, undef, $owner);
+}
+
+# The phase's owner record judged against its runs by the gate's own
+# owner_round_record, never a second copy of the binding rule. A disposition
+# that does not verify is decided first and gets no judgement; the outcome of
+# the call is read from its success flag, never from $@.
+sub _audit_owner {
+    my ($wf_file, $runs, $why) = @_;
+    my $d = eval { code_review_disposition_get($wf_file) };
+    return undef unless $d && defined $d->{round} && defined $d->{kind}
+                     && ($d->{kind} eq 'waived' || $d->{kind} eq 're-review');
+    my %o = (kind => $d->{kind}, round => $d->{round});
+    return \%o unless $d->{verified};
+    return { %o, unverified => $why } unless $runs;
+    return { %o, unverified => 'no-runs' } unless @$runs;
+    my $res;
+    my $ok = eval { $res = owner_round_record($wf_file, $runs); 1 };
+    return \%o unless $ok;
+    return { %o, binds => defined $res ? 1 : 0 };
+}
+
+# The UIDs of BACKLOG.md's entries, at the root of the wf file's own working
+# tree (not the process's cwd). Dies when there is none: a flag's entry that
+# cannot be looked up is not resolved.
+#
+# Exported as backlog_uids: cwf-record-finding-resolution checks a flag's UID
+# against the same file, found the same way, as the gate that reads it.
+sub backlog_uids {
+    my ($file_path) = @_;
+    require CWF::Backlog;
+    my ($root, $code) = CWF::Common::capture_git(
+        { chdir => dirname(File::Spec->rel2abs($file_path)), stderr => 'discard' },
+        'rev-parse', '--show-toplevel');
+    chomp $root;
+    die "no repository root to find BACKLOG.md in\n" unless $code == 0 && length $root;
+    my $path = "$root/BACKLOG.md";
+    return {} unless -e $path;
+    my ($tree, $errs) = eval { CWF::Backlog::parse_backlog_tree($path) };
+    die 'BACKLOG.md cannot be read (' . one_line($@) . ")\n" unless $tree;
+    die "BACKLOG.md does not parse (" . scalar(@$errs) . " error(s))\n" if @$errs;
+    return { map { $_ => 1 } CWF::Backlog::valid_uids($tree) };
+}
+
+# Whether $abs, a path below $task_dir, is known to git — in the index or in
+# HEAD — so that its absence from disk is a deletion, not "never written". Dies
+# when git cannot say.
+#
+# Asked from the task directory, through pinned_git (literal pathspecs, no
+# replace objects or grafts), with the inherited git location variables removed,
+# so git finds the repository by discovery from there. Two checks raise the bar
+# on that discovery: a `.git` in the task directory or any directory below it on
+# the way to $abs is refused (the review tree is outside the changeset, so
+# nothing else would see one), and the repository found must track the task
+# directory's own files, which a freshly planted one does not.
+#
+# Detection, not prevention. An agent that can write the tree can still mislead
+# discovery (a `.git` planted above the task directory and populated with the
+# task's files, or removed again before anything looks), and a record removed
+# from disk AND index before it was ever committed (`git rm -f`) is
+# indistinguishable from one never written. `git log -p` shows neither.
+sub known_to_git {
+    my ($task_dir, $abs) = @_;
+    my $rel = File::Spec->abs2rel($abs, $task_dir);
+    croak "known_to_git: $abs is not below $task_dir" if $rel =~ m{\A\.\.(?:/|\z)};
+    # The task directory and every directory below it on the way to $abs.
+    my @dirs = ($task_dir);
+    for my $part (grep { length && $_ ne '.' } split m{/}, dirname($rel)) {
+        push @dirs, "$dirs[-1]/$part";
+    }
+    for my $at (@dirs) {
+        die "a nested repository at $at answers for the task's records\n" if lstat "$at/.git";
+    }
+    delete local @ENV{@GIT_LOCATION_VARS};
+    # One listing answers both: does this repository track the task, and is the
+    # record in its index (ls-files prints paths relative to where it runs).
+    my ($own, $ocode) = CWF::Common::pinned_git($task_dir, 'ls-files', '-z', '--', '.');
+    die "cannot list what git tracks in $task_dir\n" if $ocode;
+    my @tracked = grep { length } split /\0/, $own;
+    die "the repository git finds from $task_dir does not track the task\n" unless @tracked;
+    return 1 if List::Util::any { $_ eq $rel } @tracked;
+    # CWF::CommittedStore's order: ls-tree first; only its failure asks whether
+    # HEAD is unborn (nothing committed), and any other failure is no answer.
+    my ($head, $hcode) = CWF::Common::pinned_git($task_dir, 'ls-tree', '-z', 'HEAD', '--', $rel);
+    return length $head ? 1 : 0 unless $hcode;
+    my (undef, $born) = CWF::Common::pinned_git($task_dir, 'rev-parse', '--verify', '-q', 'HEAD');
+    return 0 if $born == 1;
+    die "cannot read HEAD for $rel\n";
+}
+
+=head2 owner_question(\@dj, $dj_error, \&third_round)
+
+C<workflow-manager control>'s routing for C<d-> and C<g-> (Task 302.4), pure so
+every combination of its inputs can be tested: C<undef> (no D-J question, so the
+status branch answers as before) or the two output lines. C<\@dj> is
+C<finding_resolution_refusal>'s answer, C<$dj_error> what it died with, and
+C<\&third_round> is called only for the C<fix> route and returns
+C<third_round_refusal>'s answer (or dies).
+
+=over 4
+
+=item * an error → C<ask-user> / C<owner-choice: a review record cannot be read: …>
+
+=item * route C<flag> → C<continue> / record a flag for each finding
+
+=item * route C<fix> → C<continue> / fix round, when another round may open;
+otherwise C<ask-user> / owner-choice naming the stop or the failed count
+
+=item * C<round-not-terminal> or route C<owner> → C<ask-user> / C<owner-choice:
+waive or re-review (E<lt>classE<gt>)>
+
+=back
+
+Line 2 is always one line. Nothing here ever answers C<continue> for a question
+it cannot read.
+
+=cut
+
+sub owner_question {
+    my ($dj, $dj_err, $third) = @_;
+    return ['ask-user', 'owner-choice: a review record cannot be read: ' . _one_cause($dj_err)]
+        if defined $dj_err;
+    return undef unless $dj && @$dj && defined $dj->[0];
+    my ($class, $detail) = @$dj;
+    my $route = ($detail && $detail->{route}) // 'owner';
+    return ['continue', 'record a flag for each finding (cwf-record-finding-resolution)']
+        if $route eq 'flag';
+    if ($route eq 'fix') {
+        my ($stop, $sd) = eval { $third->() };
+        $stop = 'count-failed' if $@;
+        return ['continue', 'fix round: re-run Step 8'] unless defined $stop;
+        return ['ask-user', 'fix the round limit: ' . _one_cause(_round_limit_problem($sd))]
+            if $stop eq REFUSAL_ROUND_LIMIT_INVALID;
+        $class = $stop eq 'count-failed' ? 'third-round count failed'
+               : $stop eq REFUSAL_ROUND_LIMIT_REACHED
+               ? "round limit $sd->{limit} reached, set by "
+                 . ($sd->{source} eq 'default' ? 'the default' : $sd->{source})
+               : $stop;
+    }
+    return ['ask-user', "owner-choice: waive or re-review ($class)"];
+}
+
+=head2 max_review_rounds_invalid($step, $value)
+
+THE validity rule for C<wf_step_config.E<lt>stepE<gt>.max_review_rounds> (Task
+302.6, D6), shared by C<round_limit> and C<cwf-manage validate>: C<undef> when
+valid, else why not. C<$step> must be C<review> (every reviewed phase) or one
+round-keeping step; the value a JSON integer of at least 1 (a string C<"3"> is
+not one).
+
+=cut
+
+# The steps a setting may name: `review`, or a step whose phase keeps rounds in
+# some format version, derived from the round tables.
+sub _round_limit_steps {
+    return ('review', (map { "$_-plan" } sort values %PLAN_SHAPED),
+            sort keys %{ $ROUND_LETTER{changeset} });
+}
+
+sub max_review_rounds_invalid {
+    my ($step, $value) = @_;
+    my @steps = _round_limit_steps();
+    return "'" . CWF::Common::printable($step // '') . "' is not a reviewed step (one of: @steps)"
+        unless defined $step && grep { $_ eq $step } @steps;
+    # A JSON number decodes with an integer flag; a JSON string never does, so
+    # "3" is told from 3 without re-reading the file.
+    require B;
+    my $int = defined $value && !ref $value
+           && (B::svref_2object(\$value)->FLAGS & B::SVp_IOK())
+           && "$value" =~ /\A[1-9][0-9]*\z/a;
+    return 'must be a whole number of at least 1, written without quotes' unless $int;
+    return undef;
+}
+
+# The workflow step a round-keeping letter's rounds review (`<type>-plan` for
+# a plan round, the phase itself for an exec round), or the empty list: the
+# config step its round-limit setting is under, and the producer's --wf-step.
+# step_round is its inverse.
+sub round_step_of {
+    my ($letter) = @_;
+    my $family = letter_family($letter) // return;
+    my $phase  = round_phase($family, $letter);
+    return $family eq 'plan' ? "$phase-plan" : $phase;
+}
+
+=head2 round_limit($letter)
+
+The round limit for phase C<$letter> (Task 302.6, D6): C<{limit, source}> —
+C<wf_step_config.E<lt>stepE<gt>.max_review_rounds>, else
+C<wf_step_config.review.max_review_rounds>, else C<{limit =E<gt> 3, source =E<gt>
+'default'}> — or C<{error, key}> when any C<max_review_rounds> setting is invalid,
+or C<{error, file}> when the config file cannot be parsed, so a mistyped setting
+stops every round rather than one. Config through C<load_config>, as
+C<_configured_cutover> reads it: no C<cwf-project.json>, or none setting the key,
+is the default.
+
+=cut
+
+# The one wording of an invalid round limit, from round_limit's error (the
+# refusal's detail): the setting and why, or the file that cannot be parsed.
+sub _round_limit_problem {
+    my ($rl) = @_;
+    # The key carries a config step name, so it is echoed escaped.
+    return CWF::Common::printable($rl->{file} // $rl->{key}) . " $rl->{error}";
+}
+
+sub round_limit {
+    my ($letter) = @_;
+    # The first config file present must parse: a setting is never taken from a
+    # fallback file behind a broken one.
+    my $broken = CWF::WorkflowFiles::first_config_unparseable();
+    return {error => 'cannot be parsed', file => CWF::TaskPath::diag_path($broken)}
+        if defined $broken;
+    my $cfg = load_config();
+    my $wsc = ref $cfg eq 'HASH' ? $cfg->{wf_step_config} : undef;
+    return {limit => 3, source => 'default'} unless ref $wsc eq 'HASH';
+
+    my %set;
+    for my $step (sort keys %$wsc) {
+        my $block = $wsc->{$step};
+        next unless ref $block eq 'HASH' && exists $block->{max_review_rounds};
+        my $key = "wf_step_config.$step.max_review_rounds";
+        my $why = max_review_rounds_invalid($step, $block->{max_review_rounds});
+        return {error => $why, key => $key} if defined $why;
+        $set{$step} = $block->{max_review_rounds};
+    }
+    for my $step (round_step_of($letter), 'review') {
+        return {limit => 0 + $set{$step}, source => "wf_step_config.$step.max_review_rounds"}
+            if defined $set{$step};
+    }
+    return {limit => 3, source => 'default'};
+}
+
+=head2 third_round_refusal($task_dir, $family, $letter, $file_path)
+
+The run boundary's stop (Task 302.4, parent c- D-J; Task 302.6, D6): the empty
+list when another review round may open, else the refusal. The limit and class
+are chosen by the task's format version: v2.1 stops at two rounds with
+C<(REFUSAL_THIRD_ROUND_NEEDS_OWNER, {rounds =E<gt> n})>; v2.2 at C<round_limit>
+with C<(REFUSAL_ROUND_LIMIT_REACHED, {rounds, limit, source})>, or
+C<(REFUSAL_ROUND_LIMIT_INVALID, {error, key|file})>, C<round_limit>'s own
+answer, at any count when the setting is invalid.
+C<('count-failed', {cause =E<gt> …})> when the rounds cannot be counted. A round is a terminal round, or any run directory whose record is
+unusable, so a damaged record pushes towards asking; runs the migration recorded
+as migrated count zero. A verified Re-review owner record naming the latest
+round lets one more open. Throws the task's format-version refusal.
+
+=cut
+
+sub third_round_refusal {
+    my ($task_dir, $family, $letter, $file_path) = @_;
+    my $version = CWF::TaskPath::detect_format($task_dir);
+    keeps_rounds($version, $letter);    # throws for a version with no round rules
+    my ($limit, $class, $source) = (2, REFUSAL_THIRD_ROUND_NEEDS_OWNER, undef);
+    if (shared_rounds($version)) {
+        my $rl = round_limit($letter);
+        return (REFUSAL_ROUND_LIMIT_INVALID, $rl) if defined $rl->{error};
+        ($limit, $class, $source) = ($rl->{limit}, REFUSAL_ROUND_LIMIT_REACHED, $rl->{source});
+    }
+    my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $letter);
+    return ('count-failed', {cause => $why}) unless $runs;
+    my ($migrated, $mwhy) = shared_rounds($version) ? migrated_run_keys($task_dir, $letter) : ({});
+    return ('count-failed', {cause => "the migrated-rounds record cannot be read ($mwhy)"})
+        unless $migrated;
+    # An empty lens set still counts, so a damaged record pushes towards asking.
+    my $n = grep {
+        !$migrated->{ $_->{key} }
+        && (!$_->{record} || !%{ $_->{record}{lenses} } || round_shape($_->{record}) eq ROUND_TERMINAL)
+    } @$runs;
+    return () if $n < $limit;
+    my $owner = eval { owner_round_record($file_path, $runs) };
+    return ('count-failed', {cause => _one_cause($@)}) if $@;
+    return () if defined $owner && $owner eq 're-review';
+    return ($class, {rounds => $n, (defined $source ? (limit => $limit, source => $source) : ())});
+}
+
+=head2 migrated_run_keys($task_dir, $letter)
+
+C<(\%keys, undef)>: the run keys the v2.1 → v2.2 migration recorded as migrated
+for the phase (Task 302.6, D10), which the round limit does not count; an empty
+set when the phase has no such record. C<(undef, $why)> when one is present but
+cannot be trusted.
+
+=cut
+
+my $MIGRATED_MAX_BYTES = 65536;
+my $MIGRATION_REASON = 'reason v2.2 migration backfill';
+my $MIGRATED_LINE    = 'rounds before this were migrated from v2.1';
+my $BLANK_LINE       = 'this record intentionally blank';
+
+sub migrated_run_keys {
+    my ($task_dir, $letter) = @_;
+    my $family = letter_family($letter) // return ({}, undef);
+    my $rel = CWF::Common::preserved_rel(family => $family, phase => round_phase($family, $letter));
+    return (undef, 'record-unreadable') unless defined $rel;
+    # A phase that never ran a round has no review directory, and no record.
+    return ({}, undef) if !lstat("$task_dir/$rel") && $!{ENOENT};
+    my ($octets, $why) = _round_file_octets($task_dir, $rel, 'migrated', $MIGRATED_MAX_BYTES);
+    return ({}, undef) if !defined $octets && $why eq 'record-absent';
+    return (undef, $why) unless defined $octets;
+    my ($keys, $pwhy) = parse_migrated_record($octets, num => _task_num_of_path("$task_dir/x"),
+                                              letter => $letter);
+    return ($keys, $pwhy);
+}
+
+=head2 compose_migrated_record(task => $n, letter => $x, keys => [...]) / compose_blank_record(task => $n, letter => $x)
+
+The migration's two per-phase records (Task 302.6, D10), C<($octets, undef)> or
+C<(undef, $why)>, each sealed by C<record_digest> over C<task E<lt>nE<gt> phase
+E<lt>xE<gt>>: C<migrated> names every run present at migration (they count
+zero towards the round limit, and C<previous_round> answers C<migrated> while
+every listed run is named), and C<blank> marks a finished reviewed phase that
+ran rounds with no record. Both grant nothing. Run keys must match
+C<$RUN_KEY_RE>, so no key can carry a path.
+
+=cut
+
+sub compose_migrated_record {
+    my (%a) = @_;
+    check_named_args('compose_migrated_record', \%a, [qw(task letter keys)], []);
+    my $id = record_identity($a{task}, $a{letter}) // return (undef, 'no task identity');
+    my @keys = sort @{ $a{keys} };
+    return (undef, 'bad run key') if grep { !/$CWF::Common::RUN_KEY_RE/ } @keys;
+    my @l = ($id, $MIGRATED_LINE, (map { "run $_" } @keys), $MIGRATION_REASON);
+    return (join('', map { "$_\n" } @l, 'digest ' . record_digest($id, \@l)), undef);
+}
+
+sub compose_blank_record {
+    my (%a) = @_;
+    check_named_args('compose_blank_record', \%a, [qw(task letter)], []);
+    my $id = record_identity($a{task}, $a{letter}) // return (undef, 'no task identity');
+    my @l = ($id, $BLANK_LINE, $MIGRATION_REASON);
+    return (join('', map { "$_\n" } @l, 'digest ' . record_digest($id, \@l)), undef);
+}
+
+# A migrated record's run keys as a set, verified against the identity the path
+# gives: (\%keys, undef) or (undef, $why). Pure, so the migration checks what it
+# composes before any header says 2.2.
+sub parse_migrated_record {
+    my ($octets, %a) = @_;
+    my $id = record_identity($a{num}, $a{letter}) // return (undef, 'identity-unavailable');
+    return (undef, 'record-field-invalid')
+        unless defined $octets && $octets =~ /\n\z/ && $octets !~ /\r/;
+    my @l = map { s/\n\z//r } split /^/, $octets;
+    my ($digest) = (pop @l) =~ $DIGEST_LINE_RE;
+    return (undef, 'record-field-invalid')
+        unless defined $digest && @l >= 3 && $l[1] eq $MIGRATED_LINE && $l[-1] eq $MIGRATION_REASON;
+    my %keys;
+    for my $line (@l[2 .. $#l - 1]) {
+        my ($k) = $line =~ /\Arun (\S+)\z/;
+        return (undef, 'record-field-invalid')
+            unless defined $k && $k =~ $CWF::Common::RUN_KEY_RE && !$keys{$k}++;
+    }
+    return (undef, 'digest-unverified') unless $digest eq record_digest($id, \@l);
+    return (undef, 'phase-mismatch') unless $l[0] eq $id;
+    return (\%keys, undef);
 }
 
 =head2 closure_refusal_explain($class, \%detail)
@@ -1467,6 +3693,99 @@ sub closure_refusal_explain {
                  . $remedy
                  . "  An off-record evidence marker does NOT clear this refusal.\n";
         },
+        # Task 302.4. Plain words: the reader is an agent, and the route is the
+        # part it acts on. Only closed-set tokens and counts are echoed.
+        REFUSAL_POST_ROUND_CHANGE() => sub {
+            my $n = defined $detail->{files}
+                  ? " ($detail->{files} file(s): $detail->{worktree} in the working tree,"
+                  . " $detail->{index} staged)" : '';
+            return "content changed after the last review round$n, and no reviewer has"
+                 . " seen it.\n"
+                 . "  Re-run the review step (Step 8): that is the fix round, and it reviews"
+                 . " only what\n  changed since the last round. Or the owner waives the"
+                 . " round:\n"
+                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                 . " --waive --round=<run-key> --file=… --reason=…\n";
+        },
+        REFUSAL_ROUND_END_UNUSABLE() => sub {
+            my $why = $detail->{reason} // 'record-absent';
+            return "the last review round's record cannot be used ($why), so what it"
+                 . " reviewed is unknown.\n"
+                 . "  Re-run the review step (Step 8); the new round writes a usable"
+                 . " record.\n";
+        },
+        # Addressed to a human through the agent, as the halt is: retrying closure
+        # refuses again, so the agent is told to stop rather than to retry.
+        REFUSAL_POST_ROUND_PROBE_FAILED() => sub {
+            my $cause = $detail->{cause} // 'unknown';
+            return "the check for changes since the last review round failed ($cause).\n"
+                 . "  Closure cannot tell whether unreviewed content would be committed."
+                 . " Do not retry\n"
+                 . "  closure: it will refuse again. If the helper printed a cause you can"
+                 . " fix (for\n"
+                 . "  example a configured clean filter), fix it. Otherwise put the waiver"
+                 . " to the owner\n  and wait:\n"
+                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                 . " --waive --round=<run-key> --file=… --reason=…\n";
+        },
+        REFUSAL_ROUND_NOT_TERMINAL() => sub {
+            return "the last review round is incomplete: a launched reviewer has no"
+                 . " findings / no findings verdict.\n"
+                 . "  Put the choice to the owner: waive the round, or re-review it:\n"
+                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                 . " --waive|--re-review --round=<run-key> --file=…\n";
+        },
+        REFUSAL_FINDING_UNRESOLVED() => sub {
+            my $route = $detail->{route} // 'flag';
+            my $how =
+                  $route eq 'flag'
+                ? "  Record how each finding is resolved, one flag per finding:\n"
+                . "  .cwf/scripts/command-helpers/cwf-record-finding-resolution"
+                . " --task-num=… --phase=… --run-key=… --lens=… --finding=…"
+                . " --resolution=applied|backlog|raised\n"
+                : $route eq 'owner'
+                ? "  A finding is raised for the owner, or is not resolved by a backlog"
+                . " entry. Backlog it,\n  or put the choice to the owner — waive the"
+                . " round, or re-review it:\n"
+                . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                . " --waive|--re-review --round=<run-key> --file=…\n"
+                : $route eq 'fix'
+                ? "  Every open finding is marked applied: run the fix round (re-run the"
+                . " review step,\n  Step 8), which reviews the fixes.\n"
+                : undef;
+            if (!defined $how) {    # route `unreadable`: the check itself could not run
+                return "a record the finding check needs cannot be read ("
+                     . ($detail->{cause} // 'unknown') . "), so whether the last review"
+                     . " round's\n  findings are resolved is unknown. Nothing rewrites it"
+                     . " automatically: put this to the owner.\n";
+            }
+            return "the last review round has findings that are not resolved.\n" . $how;
+        },
+        REFUSAL_THIRD_ROUND_NEEDS_OWNER() => sub {
+            my $n = $detail->{rounds} // 'two';
+            return "this phase has already had $n review rounds; a third opens only at"
+                 . " the owner's choice.\n"
+                 . "  Launch no reviewer. Put the choice to the owner — waive the last"
+                 . " round, or re-review:\n"
+                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                 . " --waive|--re-review --round=<run-key> --file=…\n";
+        },
+        REFUSAL_ROUND_LIMIT_REACHED() => sub {
+            my $n     = $detail->{rounds} // '?';
+            my $limit = $detail->{limit}  // '?';
+            my $src   = ($detail->{source} // 'default') eq 'default'
+                      ? 'the default' : $detail->{source};
+            return "this phase has had $n review rounds, and the round limit is $limit"
+                 . " (set by $src);\n  another opens only at the owner's choice.\n"
+                 . "  Launch no reviewer. Put the choice to the owner — waive the last"
+                 . " round, or re-review:\n"
+                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                 . " --waive|--re-review --round=<run-key> --file=…\n";
+        },
+        REFUSAL_ROUND_LIMIT_INVALID() => sub {
+            return 'the round limit cannot be read: ' . _round_limit_problem($detail) . ".\n"
+                 . "  No review round opens until it is fixed.\n";
+        },
         REFUSAL_CONFIGURED_STATE() => sub {
             my $where = $detail->{where} // 'a review record';
             my $token = $detail->{token} // '?';
@@ -1477,6 +3796,13 @@ sub closure_refusal_explain {
         },
     );
 
+    # Task 302.6: the format-version refusals, one body for the three classes.
+    if (($class // '') =~ /\Aformat-version-(?:mixed|unknown|mismatch)\z/) {
+        return "this task's format version cannot be read ($class): "
+             . one_line($detail->{detail} // 'no detail') . ".\n"
+             . "  No review gate can be judged until it can. Fix the Template Version"
+             . " headers, then re-run.\n";
+    }
     my $body = $BODY{ $class // '' };
     return $body ? $body->() : "closure was refused (unrecognised class: "
                              . (defined $class ? $class : 'undef') . ").\n";
@@ -1591,7 +3917,9 @@ code was in fact reviewed, rewriting the section as C<(Reviewed)>.
 B<Named arguments, not positional.> C<kind> is always required; C<window> is
 required for the two routes and optional for C<halted>; C<reason> is required
 for C<waived> and C<deferred>, B<refused> for C<halted>, and optional for
-C<clear>. A conditionally-absent positional would be an C<undef> placeholder at
+C<clear>. A C<waived> window must end C<< end <40-hex> kind waived >>, the end
+tree the owner accepted unread; a C<halted> or C<deferred> window must not carry
+that suffix. A conditionally-absent positional would be an C<undef> placeholder at
 the most frequent call site, whose meaning is recoverable only by counting
 commas.
 
@@ -1666,8 +3994,17 @@ not detect is stated once, in C<.cwf/docs/skills/security-review.md> §
 # `/aai`: `/i` is kept for legacy records written in other cases, and `/aa` is
 # what makes keeping it safe — without it a non-ASCII character case-folds onto
 # an ASCII one (U+017F onto `s`), and `\b` is Unicode.
+#
+# Two heading families since Task 302.4: the changeset one, and `d-`'s owner
+# choice, `## Plan Review — Owner Choice (Waived|Re-review)`, which carries only
+# the two owner records (parent c- D-J). The family is captured so the reader can
+# refuse a heading in the wrong file.
+#
+# A third since Task 302.6 (D3a): v2.2's one owner heading for every family and
+# kind, `## Review: Owner Choice (<Kind>)`, captured as `owner`.
+my $OWNER_CHOICE_TITLE_RE = qr/\A(?:Plan Review\b.*\b|Review: )Owner Choice\b/aai;
 my $DISPOSITION_HEAD_RE =
-    qr/\A\#\# Changeset Review\b.*\b(Halted|Waived|Deferred|Reviewed)\b/aai;
+    qr/\A\#\# (?:(?<changeset>Changeset Review)|(?<owner>Review: Owner Choice)|Plan Review\b.*\bOwner Choice)\b.*\b(?<kind>Halted|Waived|Deferred|Reviewed|Re-review)(?![\w-])/aai;
 
 # The window record, anchored and whole-string.
 #
@@ -1684,14 +4021,44 @@ my $DISPOSITION_HEAD_RE =
 # not positional — `$+{phase}` still means the phase after someone adds a group
 # for another field, where `$1` would silently become that other field. Both
 # existing uses are boolean, so the capture costs them nothing.
-my $WINDOW_RE = qr/\Awindow [0-9a-f]{40} phase (?<phase>[a-j]) production \d+ cap \d+ files \d+\z/a;
+#
+# ONE PREFIX, TWO WHOLE-LINE FORMS (Task 302.2). A waiver also records the end
+# tree it accepted unread, as ` end <40-hex> kind waived` after the window, so
+# "waived" and "reviewed" can be told apart from the record alone. Only a waiver
+# carries it: a halt or a deferral decides nothing about an end. Both forms are
+# built from the one prefix so they cannot disagree about the window itself.
+# A waiver written before Task 302.2 has no suffix and still reads, with no end.
+# The prefix is the artefact records' own (CWF::Common), so a recorded window and
+# the record it was copied from cannot be two grammars.
+my $WINDOW_RE        = qr/\A$WINDOW_PREFIX_RE\z/a;
+# A waiver may also carry ` reason <token>` (Task 302.3): the step-0 decline the
+# window it waived was measured under, copied from the changeset's `# credited
+# none` line, and a member of @DECLINE_REASONS or the record is malformed.
+my $WAIVER_WINDOW_RE = qr/\A$WINDOW_PREFIX_RE end (?<end>[0-9a-f]{40}) kind (?<kind>waived)(?: reason (?<reason>[a-z-]+))?\z/a;
 
-# The record's other two machine fields, read only from inside its fenced block.
-my $DIGEST_LINE_RE     = qr/\Adigest ([0-9a-f]{12})\z/a;
-my $SUPERSEDED_LINE_RE = qr/\Asuperseded (halted|waived|deferred|reviewed)( unverified)?\z/a;
+# The record's other two machine fields, read only from inside its fenced block
+# ($DIGEST_LINE_RE is declared with the round record, which shares it).
+#
+# A superseded WAIVER keeps what made it a step-0 candidate (Task 302.4 Decision
+# 4): an over-cap waiver its window's start commit and its end, a round waiver its
+# run key and the round record's digest. Otherwise a later round that started from
+# that end would lose its chain link.
+my $SUPERSEDED_LINE_RE = qr/\Asuperseded (?<kind>halted|waived|deferred|reviewed|re-review)(?<tag> unverified)?(?: from (?<from>[0-9a-f]{40}) end (?<end>[0-9a-f]{40})| round (?<round>$CWF::Common::RUN_KEY_ATOM) digest-of-round (?<rd>[0-9a-f]{12}))?\z/a;
 
-# The kinds `set` writes. `reviewed` is written only by clear.
-my %DISPOSITION_KIND = map { $_ => 1 } qw(halted waived deferred);
+# An owner record names a round (Task 302.4, parent c- D-J): `round <key>`, with
+# the round record's digest when it verified. A Waived record always has one; a
+# Re-review may name an unusable run directory, which has none.
+my $ROUND_LINE_RE = qr/\Around (?<key>$CWF::Common::RUN_KEY_ATOM)(?: digest-of-round (?<rd>[0-9a-f]{12}))?\z/a;
+
+# The kinds `set` writes. `reviewed` is written only by clear; `re-review` only
+# with a round.
+my %DISPOSITION_KIND = map { $_ => 1 } qw(halted waived deferred re-review);
+
+# What a round record (Waived or Re-review) may replace: none, or a verified
+# waiver, re-review or discharge (Decision 4). A halt or a deferral is an
+# over-cap bar on an unreviewed window, which a round's owner record does not
+# discharge; they keep today's transitions.
+my %ROUND_RECORD_REPLACES = map { $_ => 1 } qw(waived re-review reviewed);
 
 # Which existing kind may be replaced by which new kind.
 #
@@ -1713,6 +4080,7 @@ my %DISPOSITION_TRANSITION = (
     waived   => {halted => 1},
     deferred => {halted => 1, reviewed => 1},
     reviewed => {halted => 1},
+    're-review' => {halted => 1},
 );
 
 # The two writers' argument sets, named ONCE each. The hash slice that unpacks
@@ -1720,7 +4088,7 @@ my %DISPOSITION_TRANSITION = (
 # cannot be admitted by one and rejected by the other — the defect this pair of
 # subs exists to stop being possible for `phase` is not worth reintroducing one
 # level down as a regex alternation transcribed beside a `qw()`.
-my @SET_ARGS   = qw(kind window reason);
+my @SET_ARGS   = qw(kind window reason round round_digest);
 my @CLEAR_ARGS = qw(reason);
 
 # AN UNKNOWN ARGUMENT IS A REFUSAL, not a silent ignore. `phase` was required by
@@ -1744,7 +4112,7 @@ sub _refuse_unknown_args {
 sub code_review_disposition_set {
     my ($file_path, %args) = @_;
 
-    my ($kind, $window, $reason) = @args{@SET_ARGS};
+    my ($kind, $window, $reason, $round, $round_digest) = @args{@SET_ARGS};
     _refuse_unknown_args('code_review_disposition_set', \%args, \@SET_ARGS);
 
     _refuse(usage => 'file path is required')
@@ -1752,6 +4120,9 @@ sub code_review_disposition_set {
     _refuse(usage => "kind must be one of: "
                    . join(', ', sort keys %DISPOSITION_KIND))
         unless defined $kind && $DISPOSITION_KIND{$kind};
+    return _owner_round_set($file_path, $kind, $round, $round_digest, $reason, $window)
+        if defined $round || $kind eq 're-review';
+    _refuse(usage => 'round_digest is given only with round') if defined $round_digest;
     # THE WINDOW IS OPTIONAL FOR A HALT AND REQUIRED FOR EVERY ROUTE.
     #
     # The halt is the BAR, and a bar that cannot be recorded is not a bar. The
@@ -1771,10 +4142,22 @@ sub code_review_disposition_set {
     # for a file an agent reads, and the grammar is the whole diagnosis.
     my $window_phase;
     if (defined $window || $kind ne 'halted') {
-        _refuse(usage => 'window does not match'
-                       . ' `window <40-hex> phase <a-j> production <n> cap <n> files <n>`')
-            unless defined $window && $window =~ $WINDOW_RE;
-        $window_phase = $+{phase};
+        my $grammar = '`window <40-hex> phase <a-j> production <n> cap <n> files <n>`';
+        # %+ is block-scoped, so the phase is read inside the branch that matched.
+        if ($kind eq 'waived') {
+            _refuse(usage => "a waiver window does not match $grammar"
+                           . ' followed by ` end <40-hex> kind waived [reason <token>]`')
+                unless defined $window && $window =~ $WAIVER_WINDOW_RE;
+            $window_phase = $+{phase};
+            _refuse(usage => 'a waiver reason token is not a step-0 decline reason')
+                if defined $+{reason} && !is_decline_reason($+{reason});
+        }
+        else {
+            _refuse(usage => "window does not match $grammar"
+                           . ' (only a waiver records an end)')
+                unless defined $window && $window =~ $WINDOW_RE;
+            $window_phase = $+{phase};
+        }
     }
 
     if ($kind eq 'halted') {
@@ -1843,6 +4226,7 @@ sub code_review_disposition_set {
     # reader cannot compute over two different extents.
     my @section = _disposition_render(kind => $kind, window => $window,
                                       reason => $reason, superseded => \@superseded,
+                                      head => _disposition_head($file_path, 0),
                                       digest => '0' x 12);
     _disposition_splice($lines, $start, $end, \@section);
     _disposition_seal($lines, $file_path);
@@ -1853,18 +4237,83 @@ sub code_review_disposition_set {
     return 1;
 }
 
+# The owner's answer for one round (Task 302.4, parent c- D-J, Decisions 3-4):
+# `waived` or `re-review` naming the round by run key, bound to its record's
+# digest when it has one. Which round is the latest, and its digest, are the
+# caller's to look up (cwf-record-code-review-disposition); this checks the
+# grammar, the letter and the transition, and writes.
+sub _owner_round_set {
+    my ($file_path, $kind, $round, $round_digest, $reason, $window) = @_;
+    _refuse(usage => "a round record is waived or re-review, not '$kind'")
+        unless $kind eq 'waived' || $kind eq 're-review';
+    _refuse(usage => 'a round record takes no window') if defined $window;
+    _refuse(usage => 'round must be a run key')
+        unless defined $round && $round =~ $CWF::Common::RUN_KEY_RE;
+    _refuse(usage => 'round_digest must be 12 hex')
+        if defined $round_digest && $round_digest !~ /\A[0-9a-f]{12}\z/a;
+    _refuse(usage => 'a round waiver needs the digest of a verifying round record')
+        if $kind eq 'waived' && !defined $round_digest;
+    # Required for a waiver, optional for a re-review.
+    _validate_disposition_reason($reason, 'code_review_disposition_set')
+        if $kind eq 'waived' || defined $reason;
+
+    my $lines = _disposition_read($file_path);
+    _disposition_require_identity($file_path);
+    my $letter = phase_letter_of(basename($file_path)) // '';
+    _refuse(usage => basename($file_path) . ' keeps no round records in this task\'s format'
+                   . ' version (v2.1: d, f and g; v2.2: b, c, d, f and g)')
+        unless defined round_family($letter, $file_path);
+
+    my ($start, $end, $existing, undef, undef, $unclosed) =
+        _disposition_locate($lines, $file_path);
+    _disposition_require_closed_fence($unclosed, $file_path);
+    my @superseded;
+    if (defined $existing) {
+        my $state = _disposition_state($lines, $file_path);
+        _disposition_require_verified($state, $file_path);
+        _refuse(transition => "a '$existing' disposition is already recorded; a round"
+                            . " record may not replace it")
+            unless $ROUND_RECORD_REPLACES{$existing};
+        @superseded = _disposition_carry($state);
+    }
+
+    my @section = _disposition_render(kind => $kind, reason => $reason,
+                                      round => "round $round"
+                                             . (defined $round_digest ? " digest-of-round $round_digest" : ''),
+                                      head => _disposition_head($file_path, $letter eq 'd'),
+                                      superseded => \@superseded, digest => '0' x 12);
+    _disposition_splice($lines, $start, $end, \@section);
+    _disposition_seal($lines, $file_path);
+    eval { _write_normalised($file_path, $lines); 1 }
+        or _refuse(io => "cannot write $file_path");
+    return 1;
+}
+
 =head2 code_review_disposition_get($file_path)
 
 What C<$file_path> records about its code review, for a reader that has to
 B<surface> it rather than act on it. Returns C<undef> when the file carries no
 disposition at all, otherwise a hashref:
 
-    { kind       => 'halted'|'waived'|'deferred'|'reviewed'|undef,
+    { kind       => 'halted'|'waived'|'deferred'|'reviewed'|'re-review'|undef,
       window     => <the window record>|undef,
+      end        => <the 40-hex end tree a waiver accepted>|undef,
+      end_kind   => 'waived'|undef,
+      end_reason => <a @DECLINE_REASONS token the waiver's window carries>|undef,
+      round      => <the run key an owner record names>|undef,
+      round_digest => <that round record's 12-hex digest>|undef,
       phase      => <the path's phase letter>|undef,
       why        => <a class>|undef,
       verified   => 1|0,
-      superseded => [ { kind => <kind>, verified => 1|0 }, ... ] }
+      superseded => [ { kind => <kind>, verified => 1|0, from, end,
+                        round, round_digest }, ... ] }
+
+An owner record (Task 302.4) is C<waived> or C<re-review> with a C<round>: the
+owner's answer for that round, written by C<code_review_disposition_set> with
+C<round> (and C<round_digest>, required for a waiver). In C<d-> its heading is
+C<< ## Plan Review — Owner Choice (Waived|Re-review) >>. A superseded waiver keeps
+C<from>/C<end> (an over-cap waiver's window start commit and end) or
+C<round>/C<round_digest>, so step 0 can still read it as a candidate.
 
 B<An unparsable or unverified section is reported AS such, never skipped.>
 Silent omission is the failure that matters for a surfacing feature: a waiver
@@ -1872,9 +4321,15 @@ that does not appear in the retrospective has, for every practical purpose, not
 been recorded. C<why> names a B<class> — C<< <unreadable> >>,
 C<< <duplicated> >>, C<< <no identity> >>, C<< <no digest> >>,
 C<< <malformed> >>, C<< <digest mismatch> >> (each with C<verified> 0), or
-C<< <no window> >> (informational) — and never the offending text, which is
+C<< <no window> >> or C<< <no end> >> (informational) — and never the offending text, which is
 model-written markdown read by an agent. B<No reason text is ever returned>, so
 no projection of this value can carry one.
+
+C<end> and C<end_kind> come only from a waiver's window line, which records
+C<< end <40-hex> kind waived >> after the window (Task 302.2); a waiver written
+before that has neither, and reads with C<why> C<< <no end> >>: its undef C<end>
+accepts no end at all. Every other kind never has them: one that carries the
+suffix is C<< <malformed> >>, with neither.
 
 C<phase> comes from the path, not from the record: the digest binds the record
 to its path, so a verified record's phase is the path's by construction. Every
@@ -1897,7 +4352,9 @@ sub code_review_disposition_get {
         unless @lines;
 
     my $state = _disposition_state(\@lines, $file_path) or return undef;
-    return {map { $_ => $state->{$_} } qw(kind window phase why verified superseded)};
+    return {map { $_ => $state->{$_} }
+            qw(kind window end end_kind end_reason round round_digest phase why verified
+               superseded)};
 }
 
 =head2 code_review_disposition_clear($file_path, %args)
@@ -1954,6 +4411,7 @@ sub code_review_disposition_clear {
 
     my @section = _disposition_render(kind => 'reviewed', window => $state->{window},
                                       reason => $reason,
+                                      head => _disposition_head($file_path, 0),
                                       superseded => [_disposition_carry($state)],
                                       digest => '0' x 12);
     _disposition_splice($lines, $start, $end, \@section);
@@ -1962,6 +4420,190 @@ sub code_review_disposition_clear {
         or _refuse(io => "cannot write $file_path");
 
     return 1;
+}
+
+=head1 THE v2.1 TO v2.2 CONVERTERS (Task 302.6, D10)
+
+Pure functions over bytes or lines, with the target version explicit: the
+migration composes v2.2 forms on a tree whose headers still read 2.1, and
+checks them before anything is written. Each takes what the v2.1 readers read
+and returns the v2.2 form; none reads the disk for a version.
+
+=head2 migrate_round_record($octets, family => …, num => …, letter => …, key => …)
+
+C<($octets, $status, $old_digest, $new_digest)>, C<$status> one of
+C<unchanged> (already in the v2.2 shape, digest unchanged), C<resealed>
+(rewritten in v2.2 form: a plan record's C<masked> becomes C<start>/C<end> C<not
+recorded>), or C<unverifiable> (it did not verify under v2.1: its body is
+replaced so it grants nothing, its identity line and run key kept).
+
+=cut
+
+my $UNVERIFIABLE_LINE = 'this record could not be verified';
+
+sub migrate_round_record {
+    my ($octets, %a) = @_;
+    check_named_args('migrate_round_record', \%a, [qw(family num letter key)], []);
+    my ($old) = ($octets // '') =~ /^digest ([0-9a-f]{12})$/m;
+    my ($rec) = _round_parse($octets // '', family => $a{family}, num => $a{num},
+                             letter => $a{letter}, key => $a{key}, version => '2.1');
+    unless ($rec) {
+        my $id = record_identity($a{num}, $a{letter}) // 'task ? phase ?';
+        return ("$id\nrun $a{key}\n$UNVERIFIABLE_LINE\n", 'unverifiable', $old, undef);
+    }
+    my %trees = $a{family} eq 'plan' ? (start => $NOT_RECORDED, end => $NOT_RECORDED)
+                                     : (start => $rec->{start}, end => $rec->{end});
+    my ($new, $why) = compose_round(family => $a{family}, task => $a{num}, letter => $a{letter},
+        version => '2.2', %trees,
+        lenses  => [map { [$_, $rec->{lenses}{$_}] } @{ $rec->{lens_order} }],
+        skipped => [map { [$_, $rec->{skipped}{$_}] } sort keys %{ $rec->{skipped} }]);
+    die "migrate_round_record: cannot compose a verified record ($why)\n" unless defined $new;
+    my ($digest) = $new =~ /^digest ([0-9a-f]{12})$/m;
+    return ($new, $new eq $octets ? 'unchanged' : 'resealed', $old, $digest);
+}
+
+=head2 migrate_owner_record(\@lines, $file_path)
+
+The wf file's owner record in v2.2 form: C<(\@lines, $status, $old, $new)>,
+C<$status> C<none> (no record), C<resealed> (it verified: its heading becomes
+C<## Review: Owner Choice (E<lt>KindE<gt>)> and it is re-sealed), or
+C<unverifiable> (it did not: the heading changes, a line saying so is added,
+and the old digest no longer verifies, so it grants nothing; kind, round and
+phase are kept). C<$file_path> gives the identity, as for every writer.
+
+=cut
+
+sub migrate_owner_record {
+    my ($lines, $file_path) = @_;
+    my @l = @$lines;
+    my ($start, $end, $kind, $why, $fence, $unclosed) = _disposition_locate(\@l, $file_path, 1);
+    die "migrate_owner_record: $file_path: $why\n" if $why;
+    return (\@l, 'none') unless defined $start;
+    my $block = _disposition_block(\@l, $start, $end, $fence, $unclosed);
+    my $fail  = _disposition_fail(\@l, $start, $block, _disposition_identity($file_path));
+    my ($old) = defined $block->{digest} ? _line_text($l[ $block->{digest} ]) =~ $DIGEST_LINE_RE : ();
+    $l[$start] = '## Review: Owner Choice (' . ucfirst($kind) . ")\n";
+    if (defined $fail) {
+        splice @l, $start + 1, 0, "\n", "$UNVERIFIABLE_LINE\n";
+        return (\@l, 'unverifiable', $old, undef);
+    }
+    _disposition_seal(\@l, $file_path);
+    my (undef, undef, undef, undef, $f2, $u2) = _disposition_locate(\@l, $file_path, 1);
+    my ($s2, $e2) = CWF::MarkdownParser::section_bounds(\@l, $DISPOSITION_HEAD_RE, $f2);
+    my $b2 = _disposition_block(\@l, $s2, $e2, $f2, $u2);
+    my ($new) = _line_text($l[ $b2->{digest} ]) =~ $DIGEST_LINE_RE;
+    return (\@l, 'resealed', $old, $new);
+}
+
+=head2 migrate_review_blocks(\@lines, $letter)
+
+The wf file's review record in the v2.2 block form (D3a): C<(\@lines, undef)>,
+or C<(undef, $why)> for text the converter cannot classify. A plan file's last
+C<## Plan Review — E<lt>typeE<gt>> block becomes C<## Review: E<lt>typeE<gt>>
+(its revision line dropped); an exec file's top-level lens sections and its
+C<Run key:> line become C<## Review: E<lt>phaseE<gt>>, lens headings at level 3.
+Earlier plan blocks move, in order, under C<## Earlier reviews (migrated from
+v2.1)>, which no v2.2 reader takes for a review. Every state, summary and report
+pointer is kept; the result is checked to read the same lens states under v2.2
+as the input does under v2.1.
+
+=cut
+
+my $EARLIER_HEADING = "## Earlier reviews (migrated from v2.1)\n";
+
+sub migrate_review_blocks {
+    my ($lines, $letter) = @_;
+    my @l = @$lines;
+    my $family = letter_family($letter);
+    return (\@l, undef) unless defined $family;
+    my $phase = round_phase($family, $letter);
+    my $fence = scalar fence_map(\@l);
+    my $list  = headings(\@l, $fence);
+    my (undef, $before) = _collect_review_states(\@l, '2.1');
+    my $out;
+
+    if ($family eq 'plan') {
+        my @spans = _plan_review_spans(\@l, $list, '2.1');
+        return (\@l, undef) unless @spans;
+        return (undef, 'a review block is cut short by a heading') if grep { $_->[2] } @spans;
+        my $convert = sub {
+            my ($span, $title, $depth) = @_;
+            my @b;
+            for my $i ($span->[0] .. $span->[1]) {
+                my $t = $l[$i];
+                if ($i == $span->[0]) { push @b, "$title\n"; next }
+                next if !$fence->[$i] && _line_text($t) =~ $PLAN_REVISION_LOOSE_RE;
+                $t =~ s/^### (.+? Review\s*)$/#### $1/ if $depth && !$fence->[$i];
+                push @b, $t;
+            }
+            return @b;
+        };
+        my @earlier = map { $convert->($spans[$_], "### Earlier review: $phase", 1) } 0 .. $#spans - 1;
+        my @last = $convert->($spans[-1], "## Review: $phase", 0);
+        my @new = @l;
+        splice @new, $_->[0], $_->[1] - $_->[0] + 1 for reverse @spans;
+        my $at = $spans[0][0];
+        splice @new, $at, 0, (@earlier ? ($EARLIER_HEADING, "\n", @earlier) : ()), @last;
+        $out = \@new;
+    }
+    else {
+        my @sections;
+        for my $n (0 .. $#$list) {
+            my $h = $list->[$n];
+            next unless $h->{level} == 2 && $h->{title} =~ /\A(.+?) Review\s*\z/a
+                     && defined $lens_of{ lc $1 };
+            push @sections, [$h->{idx}, heading_extent($list, $n, $#l)];
+        }
+        my (undef, $key, $key_at) = _exec_run_key(\@l, $fence, []);
+        return (\@l, undef) unless @sections || defined $key_at;
+        return (undef, 'lens sections under a heading the converter does not know')
+            if !@sections && grep { $_->{level} == 3 && $_->{title} =~ / Review\s*\z/ } @$list;
+        my @block = ("## Review: $phase\n", "\n", (defined $key_at ? ($l[$key_at], "\n") : ()));
+        for my $s (@sections) {
+            for my $i ($s->[0] .. $s->[1]) {
+                my $t = $l[$i];
+                $t = "#$t" if $i == $s->[0];
+                push @block, $t;
+            }
+        }
+        my %drop = map { my $s = $_; map { $_ => 1 } $s->[0] .. $s->[1] } @sections;
+        $drop{$key_at} = 1 if defined $key_at;
+        my $at = @sections ? $sections[0][0] : $key_at;
+        my @new;
+        for my $i (0 .. $#l) {
+            push @new, @block if $i == $at;
+            push @new, $l[$i] unless $drop{$i};
+        }
+        $out = \@new;
+    }
+
+    my (undef, $after) = _collect_review_states($out, '2.2');
+    my $same = join('|', map { "$_=" . ($before->{$_}{state} // '') . '=' . ($before->{$_}{report} // '') }
+                         sort keys %$before)
+            eq join('|', map { "$_=" . ($after->{$_}{state} // '') . '=' . ($after->{$_}{report} // '') }
+                         sort keys %$after);
+    return (undef, 'the converted block does not read the same lens states') unless $same;
+    return ($out, undef);
+}
+
+=head2 template_version_lines(\@lines, $version)
+
+The lines with the Task Reference's C<Template Version> set to C<$version>,
+replaced where it is and inserted where the section's keys end when absent.
+Dies on a section a heading or fence cuts short.
+
+=cut
+
+sub template_version_lines {
+    my ($lines, $version) = @_;
+    my @l = @$lines;
+    my $loc = task_reference_locate(\@l, qr/^- \*\*Template Version\*\*:/);
+    die "template_version_lines: $loc->{cut}\n" if defined $loc->{cut};
+    my $new = "- **Template Version**: $version\n";
+    if (defined $loc->{in_idx}) { _replace_keeping_terminator(\@l, $loc->{in_idx}, $new) }
+    elsif (defined $loc->{insert}) { splice @l, $loc->{insert}, 0, $new }
+    else { die "template_version_lines: no ## Task Reference section\n" }
+    return \@l;
 }
 
 =head1 PRIVATE FUNCTIONS
@@ -1986,8 +4628,8 @@ sub _disposition_read {
     return $lines;
 }
 
-# ($start, $end, $kind, $why, $fence, $unclosed) for the file's one disposition
-# section. The fence map is returned so the block inside the section is found
+# ($start, $end, $kind, $why, $fence, $unclosed, $head) for the file's one
+# disposition section; $head is its heading family, 'changeset' or 'plan'. The fence map is returned so the block inside the section is found
 # from the SAME map, never a second fence scan.
 #
 # THE ONE PLACE A DISPOSITION SECTION IS FOUND, for the writers, the reader and
@@ -2012,7 +4654,9 @@ sub _disposition_locate {
     for my $i (0 .. $#$lines) {
         next if $fence->[$i];
         chomp(my $t = $lines->[$i]);
-        push @heads, [$i, lc $1] if $t =~ $DISPOSITION_HEAD_RE;
+        push @heads, [$i, lc $+{kind}, defined $+{changeset} ? 'changeset'
+                                     : defined $+{owner}     ? 'owner' : 'plan']
+            if $t =~ $DISPOSITION_HEAD_RE;
     }
 
     return (undef, undef, undef, undef, $fence, $unclosed) unless @heads;
@@ -2026,13 +4670,14 @@ sub _disposition_locate {
 
     my ($start, $end) =
         CWF::MarkdownParser::section_bounds($lines, $DISPOSITION_HEAD_RE, $fence);
-    return ($start, $end, $heads[0][1], undef, $fence, $unclosed);
+    return ($start, $end, $heads[0][1], undef, $fence, $unclosed, $heads[0][2]);
 }
 
-# A line's text without its terminator, CR included. The digest and every field
-# match go through this, so a file whose terminators were rewritten reads the
-# same, and a closing fence that gained a terminator on an append hashes the same.
-sub _disposition_text {
+# A line's text without its terminator, CR included. The disposition digest, its
+# field matches and the review-record mask go through this, so a file whose
+# terminators were rewritten reads the same, and a closing fence that gained a
+# terminator on an append hashes the same.
+sub _line_text {
     my ($line) = @_;
     $line =~ s/\x0D?\n\z//;
     return $line;
@@ -2064,11 +4709,8 @@ sub _task_num_of_path {
 sub _disposition_identity {
     my ($file_path) = @_;
     return undef unless defined $file_path && length $file_path;
-    my $abs    = File::Spec->rel2abs($file_path);
-    my $num    = _task_num_of_path($abs);
-    my $letter = phase_letter_of(basename($abs));
-    return undef unless defined $num && defined $letter;
-    return "task $num phase $letter";
+    my $abs = File::Spec->rel2abs($file_path);
+    return record_identity(_task_num_of_path($abs), phase_letter_of(basename($abs)));
 }
 
 # The section's fenced block and its digest line, found in the locator's fence
@@ -2096,7 +4738,7 @@ sub _disposition_block {
     my $dangling = defined $open && $unclosed;
     push @runs, [$open, $end] if defined $open;
 
-    my @digest = grep { _disposition_text($lines->[$_]) =~ $DIGEST_LINE_RE }
+    my @digest = grep { _line_text($lines->[$_]) =~ $DIGEST_LINE_RE }
                  $start .. $end;
 
     my %r = (runs => \@runs);
@@ -2124,26 +4766,20 @@ sub _disposition_block {
 # NAMED, CHECKED ARGUMENTS. A missing `identity` hashing as empty would silently
 # re-admit a transplanted record, which is the attack this exists to detect — so
 # the check is here, not only in the callers.
+#
+# The hash itself is CWF::ArtefactHelpers::record_digest (Task 302.2), shared
+# with the round record; this sub owns only the record's slice.
 sub _disposition_digest {
     my ($lines, %args) = @_;
-    _disposition_check_args('_disposition_digest', \%args,
+    check_named_args('_disposition_digest', \%args,
                             [qw(start end skip identity)], []);
-
-    # EACH PIECE ENCODED ON ITS OWN, never the joined buffer. The lines may be
-    # bytes (a read inside this module) while the identity carries the UTF-8
-    # flag (a path from @ARGV under -CA): joining them first upgrades the bytes
-    # as Latin-1, and the em dash in the heading is then hashed double-encoded —
-    # so the same record verifies in one process and not in another.
-    my $buf = join "\n",
-              map  { my $s = $_; utf8::encode($s) if utf8::is_utf8($s); $s }
-              $args{identity},
-              map  { _disposition_text($lines->[$_]) }
-              grep { $_ != $args{skip} } $args{start} .. $args{end};
-    return substr(sha256_hex($buf), 0, 12);
+    return record_digest($args{identity},
+                         [map  { _line_text($lines->[$_]) }
+                          grep { $_ != $args{skip} } $args{start} .. $args{end}]);
 }
 
 # Croak on a missing required argument or on any argument not named.
-sub _disposition_check_args {
+sub check_named_args {
     my ($who, $args, $required, $optional) = @_;
     my %known   = map { $_ => 1 } @$required, @$optional;
     my @unknown = grep { !$known{$_} } sort keys %$args;
@@ -2173,7 +4809,14 @@ sub _disposition_state {
     my ($lines, $file_path) = @_;
 
     my $phase = defined $file_path ? phase_letter_of(basename($file_path)) : undef;
-    my ($start, $end, $kind, $why, $fence, $unclosed) =
+    # Undef when the version cannot be read: the heading check below then
+    # cannot pass, so the record reads unverified rather than trusted.
+    my $version = defined $file_path ? eval { CWF::TaskPath::detect_format($file_path) } : undef;
+    if (defined $file_path && !defined $version) {
+        my $e = $@;
+        die $e unless CWF::TaskPath::is_format_version_refusal($e) || CWF::TaskPath::is_unreadable($e);
+    }
+    my ($start, $end, $kind, $why, $fence, $unclosed, $head) =
         _disposition_locate($lines, $file_path, 1);
     return {kind => undef, why => $why, verified => 0, window => undef,
             phase => $phase, superseded => []}
@@ -2182,42 +4825,118 @@ sub _disposition_state {
 
     my $block = _disposition_block($lines, $start, $end, $fence, $unclosed);
 
-    my ($window, @superseded);
+    my ($window, $win_end, $end_kind, $end_reason, $round, $round_digest, @superseded);
     for my $run (@{ $block->{runs} }) {
         for my $i ($run->[0] .. $run->[1]) {
-            my $t = _disposition_text($lines->[$i]);
-            $window //= $t if @{ $block->{runs} } == 1 && $t =~ $WINDOW_RE;
+            my $t = _line_text($lines->[$i]);
+            # `end` and its kind come only from the waiver form; a pre-302.2
+            # waiver reads with its window and no end.
+            if (@{ $block->{runs} } == 1 && !defined $window && !defined $round) {
+                if ($t =~ $WAIVER_WINDOW_RE) {
+                    ($window, $win_end, $end_kind, $end_reason) = ($t, @+{qw(end kind reason)});
+                }
+                elsif ($t =~ $WINDOW_RE)     { $window = $t }
+                elsif ($t =~ $ROUND_LINE_RE) { ($round, $round_digest) = @+{qw(key rd)} }
+            }
             next unless $t =~ $SUPERSEDED_LINE_RE;
-            my ($was, $tagged) = ($1, defined $2);
+            my ($was, $tagged, @ends) = ($+{kind}, defined $+{tag}, @+{qw(from end round rd)});
             # The untagged form names a ROUTE; a halt or a discharge superseded
             # while verified leaves no line, so an untagged one is not grammar.
-            next unless $tagged || $was eq 'waived' || $was eq 'deferred';
-            push @superseded, [$was, $tagged];
+            next unless $tagged || $was eq 'waived' || $was eq 'deferred' || $was eq 're-review';
+            push @superseded, [$was, $tagged, @ends];
         }
     }
 
-    my $identity = _disposition_identity($file_path);
-    my $fail = !defined $identity ? '<no identity>' : $block->{why};
-    unless ($fail) {
-        my ($recorded) = _disposition_text($lines->[ $block->{digest} ]) =~ $DIGEST_LINE_RE;
-        $fail = '<digest mismatch>'
-            unless $recorded eq _disposition_digest($lines,
-                                                    start    => $start,
-                                                    end      => $block->{close},
-                                                    skip     => $block->{digest},
-                                                    identity => $identity);
+    my $fail = _disposition_fail($lines, $start, $block, _disposition_identity($file_path));
+    # The owner-choice grammar (Task 302.4). A round line belongs only to a waiver
+    # or a re-review, a re-review needs one and a round waiver its digest; the
+    # plan heading carries only those, and only in `d-`; a superseded line's ends
+    # only on an untagged waiver. The digest is unkeyed, so these are refused here
+    # as well as by the writer.
+    $fail //= '<malformed>'
+        if (defined $round && $kind ne 'waived' && $kind ne 're-review')
+        || ($kind eq 're-review' && !defined $round)
+        || ($kind eq 'waived' && defined $round && !defined $round_digest)
+        || (defined $head && $head eq 'plan'
+            && (!defined $round || ($phase // '') ne 'd'))
+        # The heading family is the file's format version's (Task 302.6, D3a):
+        # `owner` in v2.2, the two v2.1 headings in v2.1.
+        || (defined $head && defined $file_path
+            && (!defined $version || (($head eq 'owner') xor _block_for_every_letter($version))))
+        || (grep { defined $_->[2] || defined $_->[4] } grep { $_->[1] || $_->[0] ne 'waived' }
+            @superseded);
+    # Only a waiver records an end, as the writer enforces. The digest is unkeyed,
+    # so a halt or deferral carrying one is refused here too, and never read as a
+    # waiver of that end.
+    if (defined $win_end && ($kind ne 'waived'
+                             || (defined $end_reason && !is_decline_reason($end_reason)))) {
+        $fail //= '<malformed>';
+        ($win_end, $end_kind, $end_reason) = (undef, undef, undef);
     }
     my $verified = $fail ? 0 : 1;
+    # A suffixless waiver is marked so no consumer can take its undef end as
+    # accepting any end; it still verifies, as pre-302.2 waivers must.
+    my $info = defined $round                         ? undef
+             : !defined $window                       ? '<no window>'
+             : $kind eq 'waived' && !defined $win_end ? '<no end>'
+             :                                          undef;
 
     return {
-        kind       => $kind,
-        why        => $fail // (defined $window ? undef : '<no window>'),
-        verified   => $verified,
-        window     => $window,
-        phase      => $phase,
-        superseded => [map { {kind => $_->[0], verified => ($verified && !$_->[1]) ? 1 : 0} }
-                       @superseded],
+        kind         => $kind,
+        why          => $fail // $info,
+        verified     => $verified,
+        window       => $window,
+        end          => $win_end,
+        end_kind     => $end_kind,
+        end_reason   => $end_reason,
+        round        => $round,
+        round_digest => $round_digest,
+        phase        => $phase,
+        # A superseded waiver's kept ends are reported only when they can be
+        # trusted, and only those it has.
+        superseded   => [map { _superseded_entry($_, $verified) } @superseded],
     };
+}
+
+# One parsed `superseded` line as the reader reports it: its kind, whether it
+# verified, and — only when it did — whichever kept ends it carries.
+sub _superseded_entry {
+    my ($line, $record_verified) = @_;
+    my ($kind, $tagged, @v) = @$line;
+    my %e = (kind => $kind, verified => ($record_verified && !$tagged) ? 1 : 0);
+    return \%e unless $e{verified};
+    my %kept = (from => $v[0], end => $v[1], round => $v[2], round_digest => $v[3]);
+    for my $k (grep { defined $kept{$_} } keys %kept) {
+        $e{$k} = $kept{$k};
+    }
+    return \%e;
+}
+
+# Why the record whose section starts at $start and whose block is $block does
+# not verify under $identity, or undef when it does.
+sub _disposition_fail {
+    my ($lines, $start, $block, $identity) = @_;
+    return '<no identity>' unless defined $identity;
+    return $block->{why} if $block->{why};
+    my ($recorded) = _line_text($lines->[ $block->{digest} ]) =~ $DIGEST_LINE_RE;
+    return undef if $recorded eq _disposition_digest($lines,
+                                                     start    => $start,
+                                                     end      => $block->{close},
+                                                     skip     => $block->{digest},
+                                                     identity => $identity);
+    return '<digest mismatch>';
+}
+
+# The disposition record's digest scope — heading through its block's closing
+# fence — when it verifies under $identity, else (). For review_record_masked,
+# which may hide a record only where an edit to it would be caught.
+sub _disposition_sealed_span {
+    my ($lines, $identity) = @_;
+    my ($start, $end, $kind, $why, $fence, $unclosed) = _disposition_locate($lines, undef, 1);
+    return () if $why || !defined $kind;
+    my $block = _disposition_block($lines, $start, $end, $fence, $unclosed);
+    return () if defined _disposition_fail($lines, $start, $block, $identity);
+    return ($start, $block->{close});
 }
 
 # An unclosed fence masks every line after it, so the locator sees no heading:
@@ -2260,17 +4979,40 @@ sub _disposition_require_verified {
 # needs reported. Nothing an unverified record said can be vouched for, so its
 # own kind and every line it carried are tagged. Tagging is idempotent because
 # the lines are rendered from the parsed entries rather than copied.
+#
+# A verified waiver keeps what made it a step-0 candidate (Task 302.4 Decision 4):
+# an over-cap waiver its window's start commit and end, a round waiver its key
+# and round digest. A verified re-review is an owner route, so it is kept too.
 sub _disposition_carry {
     my ($state) = @_;
-    my @out = map { "superseded $_->{kind}" . ($_->{verified} ? '' : ' unverified') }
+    my @out = map { "superseded $_->{kind}" . ($_->{verified} ? _superseded_ends($_) : ' unverified') }
               @{ $state->{superseded} };
     if (!$state->{verified}) {
         push @out, "superseded $state->{kind} unverified";
     }
-    elsif ($state->{kind} eq 'waived' || $state->{kind} eq 'deferred') {
+    elsif ($state->{kind} eq 'waived') {
+        my $from;
+        $from = $+{window}
+            if defined $state->{end} && $state->{window} =~ /\A$WINDOW_PREFIX_RE/;
+        push @out, 'superseded waived'
+                 . _superseded_ends({kind => 'waived', from => $from,
+                                     end => $state->{end}, round => $state->{round},
+                                     round_digest => $state->{round_digest}});
+    }
+    elsif ($state->{kind} eq 'deferred' || $state->{kind} eq 're-review') {
         push @out, "superseded $state->{kind}";
     }
     return @out;
+}
+
+# A superseded waiver's kept ends, as its line's suffix, or ''.
+sub _superseded_ends {
+    my ($e) = @_;
+    return '' unless $e->{kind} eq 'waived';
+    return " from $e->{from} end $e->{end}" if defined $e->{from} && defined $e->{end};
+    return " round $e->{round} digest-of-round $e->{round_digest}"
+        if defined $e->{round} && defined $e->{round_digest};
+    return '';
 }
 
 # The disposition-local reason checks, shared by set and clear.
@@ -2304,13 +5046,28 @@ sub _validate_disposition_reason {
 # NAMED, CHECKED ARGUMENTS: `kind` and `digest` required; `window`, `reason` and
 # `superseded` optional. No phase line: the phase is the path's, and a rendered
 # copy would be a second source that could disagree with it.
+my %DISPOSITION_HEADING = (
+    changeset => '## Changeset Review — Code (',
+    plan      => '## Plan Review — Owner Choice (',
+    owner     => '## Review: Owner Choice (',
+);
+
+# The heading family a writer uses for $file_path: v2.2's one owner heading,
+# else v2.1's plan heading for a d- round record, else the changeset one.
+sub _disposition_head {
+    my ($file_path, $plan_round) = @_;
+    return 'owner' if _block_for_every_letter(CWF::TaskPath::detect_format($file_path));
+    return $plan_round ? 'plan' : 'changeset';
+}
+
 sub _disposition_render {
     my (%args) = @_;
-    _disposition_check_args('_disposition_render', \%args,
-                            [qw(kind digest)], [qw(window reason superseded)]);
+    check_named_args('_disposition_render', \%args,
+                            [qw(kind digest head)], [qw(window reason superseded round)]);
     my ($kind, $window, $reason) = @args{qw(kind window reason)};
+    $window //= $args{round};
 
-    my @out = ("## Changeset Review — Code (" . ucfirst($kind) . ")\n",
+    my @out = ($DISPOSITION_HEADING{ $args{head} } . ucfirst($kind) . ")\n",
                "\n",
                "**State**: $kind\n",
                "\n");
@@ -2455,7 +5212,23 @@ sub _read_lines {
 #   5. an unusable roster is UNDECIDABLE with a diagnostic, never a degrade to
 #      the map alone: otherwise malforming the line would be the way to defeat it.
 #
-# Only then the launch test, and only then the tally.
+# Only then the launch test, and only then the tally. The tally is not
+# round_shape's: its denominator is the phase file's rosters and sections, and it
+# adds corroboration. round_shape is the same rule over round records.
+# The format version a round is judged under. A file with no phase evidence at
+# all (format-version-unknown: not in a task directory, and not itself
+# phase-named) is judged as it always was, at 2.1; a mixed or mismatched task
+# throws. closure_refusal has refused every unreadable version before this runs.
+sub _judged_version {
+    my ($file_path) = @_;
+    my $v = eval { CWF::TaskPath::detect_format($file_path) };
+    return $v if defined $v;
+    my $err = $@;
+    die $err unless CWF::TaskPath::is_format_version_refusal($err)
+                 && $err->class eq 'format-version-unknown';
+    return '2.1';
+}
+
 sub _judge_round {
     my ($file_path, $repo_root, $phase_letter) = @_;
 
@@ -2467,7 +5240,8 @@ sub _judge_round {
     return (ROUND_UNDECIDABLE, \@lines, {}) if (fence_map(\@lines))[1];
 
     my $disposition = _disposition_state(\@lines, $file_path);
-    my ($shape, $states, $undecidable) = _collect_review_states(\@lines);
+    my ($shape, $states, $undecidable) =
+        _collect_review_states(\@lines, _judged_version($file_path));
 
     # Before the roster and the launch test: an inserted heading must not reach
     # the roster-less ROUND_NONE path or the partial path, both of which close.
@@ -2597,8 +5371,10 @@ sub _judge_round {
     # discharge. It used to short-circuit the whole function, which would now
     # make such a round with non-terminal lenses read PARTIAL instead of
     # EVIDENCE_FREE.
+    # A Re-review owner record (Task 302.4) chose another round; it bars nothing.
     my $bars = $disposition
-            && !($verified_kind eq 'waived' || $verified_kind eq 'reviewed');
+            && !($verified_kind eq 'waived' || $verified_kind eq 'reviewed'
+                 || $verified_kind eq 're-review');
     return (ROUND_COMPLETE, \@lines, $states, $disposition)
         if $full == $seen && !$bars;
 
@@ -2684,15 +5460,12 @@ sub _lens_corroborated {
     # which is why `$RUN_KEY_ATOM` exists — without it this would have been a
     # third spelling of a grammar the same task relocated to have one home, and
     # a later widening of the key would silently stop the gate corroborating.
-    require CWF::Common;
-    my $family = join '|', map { quotemeta } @CWF::Common::REVIEW_FAMILIES;
+    # The tail below the task directory is CWF::Common's $REPORT_TAIL_RE, which
+    # round_record_of_wf matches too.
     return 0 unless $rec->{report} =~ m{
         (?:\A|/) \Q$vintage\E (?:\.[0-9]+)* - [a-z]+ - [^/]+ /
         (?: (?: [0-9]+ (?:\.[0-9]+)* - [a-z]+ - [^/]+ ) / )*   # nested subtasks
-        (?: $family ) -reviews /
-        [a-z-]+ /
-        $CWF::Common::RUN_KEY_ATOM /
-        [a-z-]+ \.md \z
+        $CWF::Common::REPORT_TAIL_RE
     }x;
 
     return 0 unless -f "$repo_root/$rec->{report}";
@@ -3119,6 +5892,26 @@ sub _task_reference_set {
     return 1;
 }
 
+# The removal twin of _task_reference_set: the section's line for $loose_re, the
+# one its reader takes, deleted. A line outside the section is left for the
+# reader to call invalid, as the setter leaves it. 1 when the file changed.
+sub _task_reference_delete {
+    my ($file_path, $loose_re) = @_;
+    my ($lines, $normalised) = _read_normalised_for_write($file_path);
+    my $loc = task_reference_locate($lines, $loose_re);
+    _refuse(io => "$file_path: $loc->{cut}; remove the heading inserted inside"
+                . " ## Task Reference, or close the fence, then re-run")
+        if defined $loc->{cut};
+    croak "No ## Task Reference section in $file_path" unless defined $loc->{insert};
+    unless (defined $loc->{in_idx}) {
+        _write_normalised($file_path, $lines) if $normalised;
+        return 0;
+    }
+    splice @$lines, $loc->{in_idx}, 1;
+    _write_normalised($file_path, $lines);
+    return 1;
+}
+
 # Returns ($from, $to, $level1_in_block) — the line range of the LAST
 # `## Plan Review` block, starting AFTER its own heading and ending where
 # heading_extent ends it, so a later `## Status` section cannot contribute to it.
@@ -3135,19 +5928,48 @@ sub _task_reference_set {
 # whole-file map, and a second walk here is how the block bounds and the section
 # scan come to disagree about what is inside a fence.
 sub _last_plan_review_range {
-    my ($lines, $fence) = @_;
+    my ($lines, $fence, $version) = @_;
+    my @spans = _plan_review_spans($lines, headings($lines, $fence), $version);
+    return () unless @spans;
+    my ($at, $to, $level1) = @{ $spans[-1] };
+    return ($at + 1, $to, $level1);
+}
 
-    my $list = headings($lines, $fence);
-    my ($n) = reverse grep { $list->[$_]{level} == 2 && $list->[$_]{title} =~ /\APlan Review\b/ }
-                      0 .. $#$list;
-    return () unless defined $n;
+# The review block's heading by format version (Task 302.6, D3a): v2.1's plan
+# block `## Plan Review — <type>`, v2.2's `## Review: <round phase>` for every
+# round-keeping letter. The owner-choice record shares each prefix but is no
+# review block, and a heading the migration keeps earlier blocks under (`##
+# Earlier reviews …`) matches neither.
+my %BLOCK_TITLE_RE = (
+    '2.1' => qr/\APlan Review\b/,
+    '2.2' => qr/\AReview: /,
+);
 
-    my $level1 = 0;
-    for my $j ($n + 1 .. $#$list) {
-        last if $list->[$j]{level} == 2;
-        if ($list->[$j]{level} == 1) { $level1 = $list->[$j]{idx} + 1; last }
+sub _block_title_re { return $BLOCK_TITLE_RE{ $_[0] // '2.1' } // $BLOCK_TITLE_RE{'2.1'} }
+
+# A version that has the v2.2 block shape for every letter.
+sub _block_for_every_letter { return shared_rounds($_[0]) }
+
+# Every review block, in order, as [heading index, last index, level1]: level1
+# is the 1-based line of a `# x` that ended the block early, else 0. The one
+# locator for every reader that bounds a block (Task 302.2), so none of them
+# disagrees with the others about where a block ends or whether it was cut
+# short. $version selects the heading (default 2.1).
+sub _plan_review_spans {
+    my ($lines, $list, $version) = @_;
+    my $title_re = _block_title_re($version);
+    my @spans;
+    for my $n (grep { $list->[$_]{level} == 2 && $list->[$_]{title} =~ $title_re
+                      && $list->[$_]{title} !~ $OWNER_CHOICE_TITLE_RE }
+               0 .. $#$list) {
+        my $level1 = 0;
+        for my $j ($n + 1 .. $#$list) {
+            last if $list->[$j]{level} == 2;
+            if ($list->[$j]{level} == 1) { $level1 = $list->[$j]{idx} + 1; last }
+        }
+        push @spans, [$list->[$n]{idx}, heading_extent($list, $n, $#$lines), $level1];
     }
-    return ($list->[$n]{idx} + 1, heading_extent($list, $n, $#$lines), $level1);
+    return @spans;
 }
 
 # Returns ($shape, \%states, $undecidable) where $shape is 'plan', 'exec', or
@@ -3165,8 +5987,19 @@ sub _last_plan_review_range {
 # The plan shape wins when both are present: a plan file's block is written by
 # the plan-review reduce and is the authority for that phase. Only the LAST
 # `## Plan Review` block is read — a superseded block is evidence, not a record.
+#
+# $version (default 2.1) selects the block (Task 302.6, D3a). In v2.2 every
+# round-keeping phase records its round in one `## Review: <round phase>`
+# block, lens level 3, and the shape is 'block', which corroborates as exec
+# does: the same rules for every phase.
+#
+# review_states_of_lines is its public name, for a caller outside this module
+# that has the lines and the version (the migration, which reads at HEAD).
+sub review_states_of_lines { return _collect_review_states(@_) }
+
 sub _collect_review_states {
-    my ($lines) = @_;
+    my ($lines, $version) = @_;
+    my $every = _block_for_every_letter($version);
 
     # %lens_of is the file-scope derivation above — NOT a second copy declared
     # here. Two live derivations of the same table is the drift the hoist
@@ -3184,11 +6017,14 @@ sub _collect_review_states {
     my $fence = scalar fence_map($lines);
 
     my ($shape, $from, $to, $undecidable);
-    if (my ($block_from, $block_to, $level1) = _last_plan_review_range($lines, $fence)) {
-        $shape = 'plan';
+    if (my ($block_from, $block_to, $level1) = _last_plan_review_range($lines, $fence, $version)) {
+        $shape = $every ? 'block' : 'plan';
         $from  = $block_from;
         $to    = $block_to;
         $undecidable = "level1-in-block at line $level1" if $level1;
+    }
+    elsif ($every) {
+        return (undef, {}, undef);    # v2.2 records a round only in its block
     }
     else {
         $shape = 'exec';
@@ -3196,9 +6032,9 @@ sub _collect_review_states {
         $to    = $#$lines;
     }
 
-    # Heading depth differs by shape: `### <Lens> Review` inside a plan block,
-    # `## <Lens> Review` at top level for exec.
-    my ($head_re, $lens_level) = $shape eq 'plan' ? (qr/^### (.+?) Review\s*$/, 3)
+    # Heading depth differs by shape: `### <Lens> Review` inside a block,
+    # `## <Lens> Review` at top level for v2.1 exec.
+    my ($head_re, $lens_level) = $shape ne 'exec' ? (qr/^### (.+?) Review\s*$/, 3)
                                                   : (qr/^## (.+?) Review\s*$/,  2);
 
     my %states;
@@ -3244,10 +6080,10 @@ sub _collect_review_states {
             next;
         }
 
-        if ($t =~ /^\*\*State\*\*:\s*(.+?)\s*$/) {
+        if ($t =~ $STATE_LINE_RE) {
             $states{$current}{state} //= lc $1;
         }
-        elsif ($t =~ /^Report:\s*`(.+?)`\s*$/) {
+        elsif ($t =~ $REPORT_LINE_RE) {
             $states{$current}{report} //= $1;
         }
     }
@@ -3266,10 +6102,6 @@ sub _ensure_status_map {
         $_status_map_cache = \%DEFAULT_STATUS_MAP;
     }
 }
-
-# Status-specific regexes for MarkdownParser delegation
-my $STATUS_SECTION_RE = qr/^## (?:Current )?Status\s*$/i;
-my $STATUS_KEY_RE     = qr/^\*\*Status\*\*:\s*(.+?)\s*$/;
 
 # Find the **Status**: line — delegates to MarkdownParser::find_field_line.
 # Returns: ($line_index, $status_value, @all_lines) or () if not found.

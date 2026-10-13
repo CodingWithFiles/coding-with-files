@@ -13,6 +13,7 @@ use Exporter 'import';
 use Carp qw(carp croak);
 use Errno ();
 use File::Basename;
+use Cwd ();
 use JSON::PP;
 use CWF::Common qw(find_git_root read_regular);
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
@@ -61,7 +62,7 @@ my $PHASE_SET_READ_MAX = 1_048_576;
 our @EXPORT_OK = qw(list get_template_version template_version load_config workflow_file_mappings
                     template_phase_entries phase_entry_name phase_stem_of phase_letter_of
                     duplicate_phase_letters config_file_present is_supported_type
-                    task_reference_locate recorded_phase_set);
+                    task_reference_locate recorded_phase_set layout_version_of pool_version);
 
 # Workflow file mappings for v1.0 and v2.0 formats
 our @WORKFLOW_MAPPINGS = (
@@ -592,6 +593,48 @@ sub template_version {
     return $v;
 }
 
+# The same reading over lines already in hand, or over a whole text (a blob
+# from git history).
+sub template_version_of_lines {
+    my ($lines) = @_;
+    my (undef, $v) = find_field_line_lines($lines, $TASK_REFERENCE_RE, $TEMPLATE_VERSION_RE);
+    return $v;
+}
+
+sub template_version_of_text {
+    my ($text) = @_;
+    return template_version_of_lines([split /^/, $text // '']);
+}
+
+# Format version (a task's header) to layout version (its file names and phase
+# set). The one statement that v2.2 keeps the v2.1 layout: every layout reader
+# asks this rather than special-casing a format.
+my %LAYOUT_VERSION = ('1.0' => '1.0', '2.0' => '2.0', '2.1' => '2.1', '2.2' => '2.1');
+
+sub layout_version_of {
+    my ($format) = @_;
+    return defined $format ? $LAYOUT_VERSION{$format} : undef;
+}
+
+# THE templates locator, resolved from this module's directory and deliberately
+# not caller-settable: the directory a security-relevant enumeration is read from
+# must not be settable at a distance. Not checked at load time, so a module that
+# never reads it does not fail for its absence.
+my $TEMPLATES_DIR = do {
+    my $path = File::Basename::dirname(__FILE__) . '/../../templates';
+    Cwd::abs_path($path) // $path;
+};
+
+sub templates_dir { return $TEMPLATES_DIR }
+
+# The pool's format version: the version a new task is created at.
+sub pool_version {
+    my $template = "$TEMPLATES_DIR/pool/a-task-plan.md.template";
+    my $v = template_version($template);
+    die "cannot read the current template version from $template\n" unless defined $v;
+    return $v;
+}
+
 # THE Task Reference locator, for the three writers and the readers in
 # CWF::TaskState and for recorded_phase_set below. Moved here from TaskState in
 # Task 285 so the reader could use it without CWF::TaskLayout (its caller) using
@@ -718,8 +761,7 @@ sub recorded_phase_set {
     return { state => 'malformed', %none } unless $loc && !defined $loc->{cut};
     return { state => 'no-section', %none } unless defined $loc->{insert};
 
-    my (undef, $version) = find_field_line_lines(\@lines, $TASK_REFERENCE_RE,
-                                                 $TEMPLATE_VERSION_RE);
+    my $version = template_version_of_lines(\@lines);
     my %out = (%header, names => undef, template_version => $version);
 
     return { state => 'absent', %out } unless defined $loc->{in_idx};
@@ -795,6 +837,28 @@ sub config_file_present {
     return 0;
 }
 
+# The first cwf-project.json on the search path when it exists and does not
+# parse, else undef (Task 302.6). load_config moves past such a file to the
+# next; a reader that must not take a setting from a file validate never reads
+# (the round limit) refuses on this instead.
+sub first_config_unparseable {
+    my ($path) = grep { -f $_ } _config_search_paths();
+    return if !defined $path || defined _parse_config_file($path);
+    return $path;
+}
+
+# One config file's decoded JSON, or undef when it cannot be read or parsed.
+sub _parse_config_file {
+    my ($path) = @_;
+    return eval {
+        open(my $fh, '<', $path) or die;
+        local $/;
+        my $json = <$fh>;
+        close($fh);
+        decode_json($json);
+    };
+}
+
 # Load CWF configuration from cwf-project.json
 #
 # Returns: hashref of config or undef
@@ -803,16 +867,9 @@ sub load_config {
     return $_config_cache if $_config_cache;
 
     for my $path (_config_search_paths()) {
-        if (-f $path) {
-            eval {
-                open(my $fh, '<', $path) or die;
-                local $/;
-                my $json = <$fh>;
-                close($fh);
-                $_config_cache = decode_json($json);
-            };
-            return $_config_cache if $_config_cache;
-        }
+        next unless -f $path;
+        $_config_cache = _parse_config_file($path);
+        return $_config_cache if $_config_cache;
     }
 
     return undef;

@@ -17,6 +17,10 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_file run_cmd);
 
 my $LIVE = abs_path("$FindBin::Bin/..");
+# Task chains at the pool's version: a subtask is refused under any other (Task 302.6).
+require CWF::WorkflowFiles;
+my $POOL = CWF::WorkflowFiles::pool_version();
+$CWFTest::Fixtures::CHAIN_VERSION = $POOL;
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
 
@@ -77,6 +81,38 @@ subtest 'TC-C4: a subtask task-num already in use is refused' => sub {
     is($rc, 2, 'exit 2');
     like($err, qr/task-num 5\.1 is already used by .*5\.1-bugfix-gamma/, 'names the existing subtask');
     ok(!dirs_matching("$ig/5-chore-alpha/5.1-chore-delta"), 'nothing created');
+};
+
+# Task 302.6 (D9): a subtask is created at the pool's version, so its parent
+# must be at it; one whose version cannot be read is refused too.
+subtest 'TC-C11: a subtask under a parent of another version is refused' => sub {
+    my ($repo, $ig) = fixture(['5-chore-alpha']);
+    stack($repo, '5-chore-alpha');
+    my $hdr = sub { "# x\n\n## Task Reference\n- **Template Version**: $_[0]\n" };
+    my $other = $POOL eq '2.2' ? '2.1' : '2.2';
+    write_file("$ig/5-chore-alpha/$_", $hdr->($other))
+        for grep { /\A[a-j]-/ } map { File::Basename::basename($_) } glob("$ig/5-chore-alpha/*.md");
+    my ($rc, undef, $err) = create($repo, '5.1', 'delta');
+    is($rc, 2, 'exit 2');
+    like($err, qr/parent-version-not-current: parent task 5 is v\Q$other\E, and new tasks are v\Q$POOL\E/,
+         'naming both versions');
+    ok(!dirs_matching("$ig/5-chore-alpha/5.1-*"), 'nothing created');
+
+    write_file("$ig/5-chore-alpha/a-task-plan.md", $hdr->($POOL));
+    ($rc, undef, $err) = create($repo, '5.1', 'delta');
+    is($rc, 2, 'a parent whose version cannot be read: exit 2');
+    like($err, qr/parent task 5 is unreadable \(format-version-mixed\)/, 'naming why');
+};
+
+subtest 'a new task, and a subtask of it, are at the pool version' => sub {
+    my ($repo, $ig) = fixture();
+    my ($rc, undef, $err) = create($repo, '7', 'fresh', 'feature');
+    is($rc, 0, 'top-level task created') or diag $err;
+    is(CWF::TaskPath::detect_format("$ig/7-feature-fresh"), $POOL, "top-level task is v$POOL");
+    stack($repo, '7-feature-fresh');
+    ($rc, undef, $err) = create($repo, '7.1', 'child', 'feature');
+    is($rc, 0, 'subtask created') or diag $err;
+    is(CWF::TaskPath::detect_format("$ig/7-feature-fresh/7.1-feature-child"), $POOL, "subtask is v$POOL");
 };
 
 SKIP: {

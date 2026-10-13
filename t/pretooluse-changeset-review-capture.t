@@ -98,7 +98,12 @@ sub scratch_tree {
     # Task 281 fixtures: a task directory for the capture-time preserve to land
     # in, and a capture record as the run boundary leaves it — EMPTY by default,
     # as every real run starts; `record => undef` for a record that is absent.
-    make_path("$root/implementation-guide/$task-bugfix-demo") if $o{task_dir};
+    if ($o{task_dir}) {
+        make_path("$root/implementation-guide/$task-bugfix-demo");
+        # A phase file names the task's format version (Task 302.6).
+        open my $pf, '>', "$root/implementation-guide/$task-bugfix-demo/a-task-plan.md" or die $!;
+        close $pf or die $!;
+    }
     my $record = exists $o{record} ? $o{record} : '';
     if (defined $record) {
         my $f = ($o{family} // 'changeset') eq 'plan' ? 'plan' : 'changeset';

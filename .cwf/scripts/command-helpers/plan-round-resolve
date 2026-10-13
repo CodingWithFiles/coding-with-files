@@ -260,14 +260,14 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint
-                   changeset_reviewers path_contained preserved_report_path
-                   $RUN_KEY_RE);
+                   changeset_reviewers path_contained $RUN_KEY_RE);
 use CWF::MarkdownParser qw(extract_path_tokens cited_path);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(reviewers_launched_get plan_review_header_get
-                      plan_review_states_get);
+                      plan_review_states_get previous_round);
 use CWF::WorkflowFiles qw(load_config config_file_present);
 use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::ReportPreserve qw(classify_report unknown_predecessor previous_round_disposition);
 use File::Basename ();
 use File::Path ();
 
@@ -378,6 +378,33 @@ my $plan_abs = "$task_dir/$PLAN_FILE{ $opt{plan_type} }";
 my $plan_rel = $plan_abs;
 $plan_rel =~ s{\A\Q$ROOT\E/}{};
 
+my ($scratch, $scratch_kind) = scratch_dir($task_num);
+
+# ---------------------------------------------------------------------------
+# v2.2 (Task 302.6, D4): the producer hands every reviewer the diff and the
+# previous round's reports, so this helper gives only what is plan-specific:
+# the previous phase's report per lens, from that phase's round records, and the
+# cited files' history. Its plan_change_* and same-phase inputs are v2.1's.
+# ---------------------------------------------------------------------------
+my $format_version = eval { CWF::TaskPath::detect_format($task_dir) };
+unless (defined $format_version) {
+    warn "$PROG: " . CWF::TaskPath::trap_format_version($@) . "\n";
+    exit 1;
+}
+if (CWF::TaskState::shared_rounds($format_version)) {
+    my @v22_lenses = changeset_reviewers();
+    my %cross = resolve_cross_phase_v22(@v22_lenses);
+    my ($summary, @history) = derive_source_history();
+    # `<state>: <why>` in v2.2: no disposition carries an em dash.
+    my $plain = sub { $_[0] =~ s/ \x{2014} /: /gr };
+    print "$PROG: resolved " . scalar(@v22_lenses) . " lenses for task $task_num"
+        . " ($opt{plan_type})\n";
+    print "- prior_lens_review[$_]: $cross{$_}\n" for @v22_lenses;
+    print '- plan_source_paths: ' . $plain->($summary) . "\n";
+    print "- plan_source_history[$_->[0]]: " . $plain->($_->[1]) . "\n" for @history;
+    exit 0;
+}
+
 # ---------------------------------------------------------------------------
 # The committed copy of the plan file. Two probes, because one cannot
 # discriminate: `git cat-file blob` exits 128 BOTH for a path absent from HEAD
@@ -438,7 +465,6 @@ my %cross_phase = resolve_cross_phase();
 # The change input. Its two parts degrade INDEPENDENTLY: a missing predecessor
 # commit costs the committed part only.
 # ---------------------------------------------------------------------------
-my ($scratch, $scratch_kind) = scratch_dir($task_num);
 my $bound = read_change_bound();
 
 my ($committed_state, $worktree_state);
@@ -516,8 +542,9 @@ sub resolve_same_phase {
         return %d;
     }
     for my $lens (@lenses) {
-        $d{$lens} = classify_report($lens, $opt{plan_type}, $prev_key, $prev_states,
-                                    'round');
+        $d{$lens} = classify_report(task_dir => $task_dir, family => 'plan',
+            phase => $opt{plan_type}, key => $prev_key, lens => $lens,
+            states => $prev_states, scope => 'round');
     }
     return %d;
 }
@@ -557,47 +584,30 @@ sub resolve_cross_phase {
         return %d;
     }
     for my $lens (@lenses) {
-        $d{$lens} = classify_report($lens, $prev_type, $key, $states, 'phase');
+        $d{$lens} = classify_report(task_dir => $task_dir, family => 'plan', phase => $prev_type,
+            key => $key, lens => $lens, states => $states, scope => 'phase');
     }
     return %d;
 }
 
-sub unknown_predecessor {
-    return 'predecessor state unknown — no report, and the previous phase\'s '
-         . 'record does not say it found nothing';
+# v2.2's cross-phase predecessor: the previous plan phase's latest round, from
+# its round records through the one selector (previous_round), never from a wf
+# file's `Run key:` line.
+sub resolve_cross_phase_v22 {
+    my (@l) = @_;
+    my $prev_type = $PREV_PLAN_TYPE{ $opt{plan_type} };
+    my $absent = 'absent: no previous reviewed phase';
+    return map { $_ => $absent } @l unless defined $prev_type;
+    my $prev = previous_round($task_dir, family => 'plan', phase => $prev_type);
+    return map {
+        $_ => previous_round_disposition(prev => $prev, lens => $_, task_dir => $task_dir,
+            family => 'plan', phase => $prev_type, scope => 'phase', version => $format_version)
+    } @l;
 }
 
-# The four dispositions, decided by the predecessor's RECORDED State with file
-# existence as a fail-closed check on top — never by existence alone.
-# Existence-based dispatch would hand a degraded record to the next reviewer as
-# a genuine one.
-#
-# $scope is 'phase' (cross-phase, 0f's four dispositions verbatim) or 'round'
-# (same-phase, whose vocabulary is path / none / not supplied — see D6).
-sub classify_report {
-    my ($lens, $plan_type, $key, $states, $scope) = @_;
-
-    my $heading = join '-', map { ucfirst } split /-/, $lens;
-    my $state   = $states->{$heading} && $states->{$heading}{state};
-    # The layout comes from CWF::Common, not from a second composition here: this
-    # is the READ side of a path review-report-preserve writes, and two spellings
-    # of one layout is the drift $RUN_KEY_RE was relocated to prevent.
-    my $path = preserved_report_path($task_dir, 'plan', $plan_type, $key, $lens);
-    return 'not supplied — the recorded run key or lens is malformed'
-        unless defined $path;
-
-    if (defined $state && $state eq 'no findings') {
-        return $scope eq 'phase'
-            ? "the $heading reviewer reported no findings on the previous phase"
-            : "not supplied — previous round recorded no findings for this lens";
-    }
-    if (defined $state && ($state eq 'findings' || $state eq 'error') && -f $path) {
-        return $scope eq 'phase' ? $path : "$path (run key $key)";
-    }
-    return $scope eq 'phase'
-        ? unknown_predecessor()
-        : 'not supplied — no preserved report for this lens at the previous round';
-}
+# The dispositions are CWF::ReportPreserve's classify_report (Task 302.6), so
+# every family's previous round is classified by one rule; this v2.1 path
+# supplies the states from the wf block.
 
 # `workflow.plan-review.change-max-bytes` — an OPTIONAL adopter knob. Unset is
 # the normal case: measured single-round diffs on the largest plans here are

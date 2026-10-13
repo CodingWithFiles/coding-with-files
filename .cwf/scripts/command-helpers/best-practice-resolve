@@ -290,6 +290,9 @@ sub entry_matches {
 }
 
 # The .out: one `- <tags>: <path>` line per matched entry, path verbatim.
+# A CONTRACT, not just a format: review-report-preserve's unverified_skip
+# matches the exact zero-match text (header line + the `(no matching ...)` line)
+# to verify a `no-applicable` skip. Change both together.
 sub render {
     my ($matched) = @_;
     my @tags = sort values %T;
@@ -310,7 +313,8 @@ sub render {
 # symlink reject — so this script has a single derivation point in common with
 # every other writer. Any failure maps to this script's warn+exit-1 convention,
 # augmented with scratch_fail_hint so a base-not-writable / planted-symlink cause
-# is named rather than left as a bare kind token.
+# is named rather than left as a bare kind token. review-report-preserve's
+# unverified_skip reads this same path; change both together.
 sub scratch_out_path {
     my ($scratch, $kind) = scratch_dir($resolved_num);
     unless (defined $scratch) {

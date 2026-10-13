@@ -51,6 +51,9 @@ sub fixture {
     my $phase  = $o{phase}  // ($family eq 'plan' ? 'design' : 'implementation-exec');
     my $repo = tempdir(CLEANUP => 1) . '/repo';
     make_path("$repo/implementation-guide/281-bugfix-demo");
+    # A phase file names the task's format version (Task 302.6).
+    open my $pf, '>', "$repo/implementation-guide/281-bugfix-demo/a-task-plan.md" or die $!;
+    close $pf or die $!;
     system('git', '-C', $repo, 'init', '-q') == 0 or die 'git init';
     chdir $repo or die "chdir $repo: $!";
     my $root = Cwd::abs_path($repo);
@@ -60,7 +63,8 @@ sub fixture {
     my $epoch = $o{epoch} // time - 10;
     # The production writer spells the marker, so no fixture copy can drift from it.
     my ($text, $err) = CWF::Common::run_marker_text(
-        $o{task} // '281', $phase, sprintf('%d-%d-abcdef01', $epoch, $$), $o{rev});
+        task => $o{task} // '281', phase => $phase,
+        run  => sprintf('%d-%d-abcdef01', $epoch, $$), rev => $o{rev});
     die "fixture: run_marker_text: $err" unless defined $text;
     write_raw("$parent/$CWF::Common::RUN_MARKER{$family}{basename}", $text);
     return ($root, $parent);
@@ -257,5 +261,30 @@ for my $swap (qw(task-dir task-tree)) {
     like($detail, qr/task directory lookup failed: cannot read the task tree/,
          'and carries the exception');
 }
+
+# Task 302.4 TC-L4: a kept report may gain text only right after its header's
+# `# Author Response` line, compared as octets.
+subtest 'report_matches_staged: only the Author Response block may be filled' => sub {
+    my $run = { family => 'changeset', phase => 'testing-exec', task_num => '1',
+                rev => 'a' x 40, key => 'abcdef012345-1', over_cap => 'no' };
+    my $staged = compose_header($run, 'security', 'findings')
+               . "\n## Findings\n\ncaf\xC3\xA9 one\n\n## Detail\n\nmore\n";
+    my $m = sub { CWF::ReportPreserve::report_matches_staged(@_) };
+    is($m->($staged, $staged), 1, 'unchanged matches');
+    (my $filled = $staged) =~ s/(# Author Response\n)/$1\n- applied: fixed it \xE2\x80\x94 ok\n/;
+    is($m->($filled, $staged), 1, 'filling the block, multi-byte text included, matches');
+    (my $before = $staged) =~ s/caf\xC3\xA9 one/caf\xC3\xA9 two/;
+    is($m->($before, $staged), 0, 'an edit to the body before its next heading does not');
+    (my $after = $staged) =~ s/more/less/;
+    is($m->($after, $staged), 0, 'nor one after a heading');
+    (my $cut = $staged) =~ s/(# Author Response\n)\n/$1/;
+    is($m->($cut, $staged), 0, 'nor a deletion at the boundary');
+    my $twice = compose_header($run, 'security', 'findings')
+              . "\nreal finding\n# Author Response\nbody\n";
+    (my $moved = $twice) =~ s/real finding/edited finding/;
+    is($m->($moved, $twice), 0, 'a second anchor in the body cannot move the block');
+    is($m->("no header\n", "no header\n"), 0, 'a staged blob with no header is not a kept report');
+    done_testing;
+};
 
 done_testing();

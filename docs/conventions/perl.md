@@ -228,9 +228,9 @@ commit. The check walks `.cwf/scripts/` and `.cwf/lib/CWF/` and asserts:
   and `open '-|'` forms already carried. Exempt calls live in
   `%CWF::Validate::PerlConventions::GIT_Z_CALL_EXEMPT`, which — unlike every
   other exemption set here — is keyed on the **file and the call text**, each
-  with its reason. Today that is two entries covering three call sites, all in
-  one file, which is the point: a file-keyed entry would switch the rule off for
-  that whole file including its compliant calls and every one written after it.
+  with its reason. That is the point: a file-keyed entry would switch the rule
+  off for that whole file including its compliant calls and every one written
+  after it.
   Two residuals, stated at the arm: the subcommand must be a **literal** argument
   and it must be the **first** one, so an assembled argument list and a call
   leading with `-c`/`-C` are both unmatched. Neither is signalled.

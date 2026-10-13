@@ -125,6 +125,10 @@ Inputs:
 Follow the procedure in your agent definition.
 ```
 
+In a v2.2 task, add `prior_round_lens_review: <value>` from the changeset producer's
+`prior_round_lens_review[best-practice]` line, as for every reviewer
+([Exec-phase prompt template](security-review.md#exec-phase-prompt-template)).
+
 ### Classification
 
 Identical to the security review, and `best-practice` is on the reviewer roster,

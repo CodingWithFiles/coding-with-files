@@ -111,6 +111,19 @@ subtest 'detect_version() - routes any task-id; only v2.0/v2.1 are routable' => 
         for @cases;
 };
 
+# Task 302.6: routed by layout version, so a v2.2 task reaches the v2.1 helpers.
+subtest 'detect_version() - a v2.2 task routes to v2.1' => sub {
+    plan tests => 1;
+    my $ig = tempdir(CLEANUP => 1);
+    make_path("$ig/3-feature-new");
+    for my $f (qw(a-task-plan.md f-implementation-exec.md)) {
+        open my $fh, '>', "$ig/3-feature-new/$f" or die $!;
+        print $fh "## Task Reference\n- **Template Version**: 2.2\n";
+        close $fh or die $!;
+    }
+    is(detect_version('3', $ig), 'v2.1', 'v2.2 -> v2.1');
+};
+
 #==============================================================================
 # What the default actually buys, end to end (Task 265)
 #

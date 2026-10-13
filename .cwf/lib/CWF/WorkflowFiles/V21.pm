@@ -41,31 +41,15 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use Cwd ();
-use File::Basename ();
 use CWF::WorkflowFiles ();
 
 # phase_set is deliberately absent: every caller is fully qualified, and this
 # module's own convention is `use CWF::WorkflowFiles ()`, importing nothing.
 our @EXPORT_OK = qw(get_workflow_files supported_types);
 
-# Resolved from THIS module's directory (.cwf/lib/CWF/WorkflowFiles/ -> ../../../
-# is .cwf/), not $FindBin::Bin, which is the entry-point script's directory and
-# would resolve differently for every caller. Deliberately does NOT die when the
-# directory is absent: CWF::Validate::Config and CWF::Validate::Templates import
-# only supported_types() and never read it, and a load-time die would break them
-# for a resource they do not use. The failure surfaces at first use, where
-# template_phase_entries already reports it.
-#
-# `my`, not `our`: the design ruled out a caller-settable package variable, and
-# nothing outside this file reads it. An exposed `our` here would make the
-# directory a security-relevant enumeration is read from settable at a
-# distance — and this module is deleting an `our %WORKFLOW_FILES` whose
-# external readability had already bitten once.
-my $TEMPLATES_DIR = do {
-    my $path = File::Basename::dirname(__FILE__) . '/../../../templates';
-    Cwd::abs_path($path) // $path;
-};
+# The one templates locator, CWF::WorkflowFiles::templates_dir. A missing
+# directory surfaces at first use, where template_phase_entries reports it.
+my $TEMPLATES_DIR = CWF::WorkflowFiles::templates_dir();
 
 =head1 FUNCTIONS
 

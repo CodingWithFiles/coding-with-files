@@ -474,6 +474,19 @@ sub plan_with {
     return "$dir/a-task-plan.md";
 }
 
+# Task 302.6: a record's carrier is compared by layout version, so a v2.2 task's
+# record is well-formed and a 2.0 header on a v2.1 carrier is not.
+subtest '_record_well_formed: carrier by layout version' => sub {
+    my $wf = \&CWF::TaskLayout::_record_well_formed;
+    my $rec = sub { { template_version => $_[0], names => ['a-task-plan.md'] } };
+    ok($wf->('bugfix', 'a-task-plan.md', $rec->('2.1')), 'a-task-plan.md at 2.1');
+    ok($wf->('bugfix', 'a-task-plan.md', $rec->('2.2')), 'a-task-plan.md at 2.2');
+    ok(!$wf->('bugfix', 'a-task-plan.md', $rec->('2.0')), 'a-task-plan.md at 2.0 refused');
+    ok(!$wf->('bugfix', 'a-plan.md', { template_version => $_, names => ['a-plan.md'] }),
+       "a-plan.md at $_ refused") for qw(2.1 2.2);
+    done_testing();
+};
+
 subtest 'TC-19: recorded_phase_set states' => sub {
     my $rps = \&CWF::WorkflowFiles::recorded_phase_set;
     my $good = "- **Phase Set**: a-task-plan.md, b-requirements-plan.md\n";

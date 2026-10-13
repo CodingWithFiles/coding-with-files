@@ -48,6 +48,7 @@ our @EXPORT_OK = qw(
     metadata_node
     uid_nodes
     valid_uid
+    valid_uids
     serialize_entry_body
     ensure_subsection
     set_metadata_field
@@ -423,6 +424,12 @@ sub valid_uid {
     my ($entry) = @_;
     my @n = uid_nodes($entry);
     return @n == 1 && $n[0]{key} eq 'UID' && $n[0]{value} =~ $UID_RE ? $n[0]{value} : undef;
+}
+
+# Every well-formed UID of a parsed tree's entries, in entry order.
+sub valid_uids {
+    my ($tree) = @_;
+    return grep { defined } map { valid_uid($_) } @{ $tree->{entries} };
 }
 
 #==============================================================================

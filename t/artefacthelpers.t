@@ -11,6 +11,8 @@ use File::Spec;
 use File::Find ();
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
+use Cwd ();
+use POSIX ();
 use lib File::Spec->rel2abs("$FindBin::Bin/../.cwf/lib");
 
 use CWF::ArtefactHelpers qw(
@@ -738,5 +740,58 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
     is(scalar(() = $msg =~ /Wrong kind/g), 1, 'one remedy line per cause, however many paths share it');
     unlike($msg, qr/outside Claude Code/, 'no sandbox remedy where a re-run would fail the same way');
 }
+
+# Task 302.4 TC-L1: the lifted stage(). It runs in the caller's cwd, as its
+# callers run from the repository root.
+subtest 'stage: lock retry, literal pathspec, ls-files confirmation' => sub {
+    my $repo = tempdir(CLEANUP => 1);
+    CWF::Common::run_quiet('git', 'init', '-q', $repo) == 0 or die 'git init';
+    for my $f ('a.txt', '*.txt', 'ign.log') {
+        open my $fh, '>', "$repo/$f" or die "$f: $!";
+        print {$fh} "x\n";
+        close $fh;
+    }
+    open my $gi, '>', "$repo/.gitignore" or die;
+    print {$gi} "*.log\n";
+    close $gi;
+    my $cwd = Cwd::getcwd();
+    chdir $repo or die "chdir: $!";
+
+    my $st = CWF::ArtefactHelpers::stage('*.txt');
+    ok($st->{in_index}{'*.txt'}, 'the literal path is staged');
+    ok(!$st->{in_index}{'a.txt'}, 'and the glob matched nothing else');
+
+    $st = CWF::ArtefactHelpers::stage('ign.log');
+    ok(!$st->{in_index}{'ign.log'}, 'an ignored path is not confirmed');
+    my ($cause) = CWF::ArtefactHelpers::stage_refusal('ign.log', $st);
+    is($cause, 'stage-failed', 'and git add failing names stage-failed');
+
+    # A lock released within the one-second retry window is retried through.
+    open my $lk, '>', "$repo/.git/index.lock" or die;
+    close $lk;
+    my $pid = fork() // die "fork: $!";
+    if ($pid == 0) {
+        select(undef, undef, undef, 0.4);
+        unlink "$repo/.git/index.lock";
+        POSIX::_exit(0);
+    }
+    $st = CWF::ArtefactHelpers::stage('a.txt');
+    waitpid $pid, 0;
+    ok($st->{in_index}{'a.txt'}, 'index.lock contention is retried once and succeeds');
+
+    # A lock that persists fails after exactly one retry, naming git's diagnostic.
+    open $lk, '>', "$repo/.git/index.lock" or die;
+    close $lk;
+    open my $nf, '>', "$repo/b.txt" or die;
+    close $nf;
+    $st = CWF::ArtefactHelpers::stage('b.txt');
+    unlink "$repo/.git/index.lock";
+    ($cause, my $detail) = CWF::ArtefactHelpers::stage_refusal('b.txt', $st);
+    is($cause, 'stage-failed', 'a held lock is stage-failed');
+    like($detail, qr/index\.lock/, 'and the merged diagnostic names the lock');
+
+    chdir $cwd or die;
+    done_testing;
+};
 
 done_testing();

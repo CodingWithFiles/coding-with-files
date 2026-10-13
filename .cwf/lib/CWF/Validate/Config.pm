@@ -19,6 +19,7 @@ use Exporter 'import';
 use JSON::PP;
 use CWF::WorkflowFiles::V21 qw(supported_types);
 use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
+use CWF::TaskState qw(max_review_rounds_invalid);
 
 our @EXPORT_OK = qw(validate validate_config_hash obsolete_keys);
 
@@ -208,6 +209,17 @@ sub _validate_wf_step_config_block {
             next;
         }
         for my $k (sort keys %$step_block) {
+            # The round limit (Task 302.6, D6): the gate's own rule, not a copy.
+            if ($k eq 'max_review_rounds') {
+                my $why = max_review_rounds_invalid($step, $step_block->{$k});
+                push @viol, _violation(
+                    $file, "wf_step_config.$step.$k",
+                    _scalar_repr($step_block->{$k}),
+                    'a whole number of at least 1, under review or a reviewed step',
+                    "Fix wf_step_config.$step.$k in $file: $why",
+                ) if defined $why;
+                next;
+            }
             next if _is_bool($step_block->{$k});
             push @viol, _violation(
                 $file, "wf_step_config.$step.$k",

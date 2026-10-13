@@ -4,7 +4,7 @@
 # **Template Version** field, which Task 275.3 moved onto one reading:
 #
 #   S6  CWF::WorkflowFiles::get_template_version (via template_version)
-#   S7  CWF::TaskPath::detect_format, and the mismatch warning it emits
+#   S7  CWF::TaskPath::detect_format, and the mismatch it refuses
 #   S8  .cwf/scripts/migrations/migrate-v2.1-file-order
 #
 # Each used to scan from line 1 and stop at the first `## ` line that was not
@@ -12,10 +12,7 @@
 # section, whose extent is same-or-higher level, with fenced lines ignored.
 #
 # S7 covers both halves of detect_format's contract: the value returned, and
-# the five-line diagnostic warned when a read header disagrees with what the
-# files indicate. The warning is asserted by list length plus the identifying
-# first line -- not by pinning all five texts, three of which are advisory
-# prose whose rewording is not a defect.
+# the refusal when a read header disagrees with what the file names show.
 #
 # Tier C for S8: requires git.
 #
@@ -36,15 +33,12 @@ my $tmp    = tempdir(CLEANUP => 1);
 my $script = abs_path("$FindBin::Bin/../.cwf/scripts/migrations/migrate-v2.1-file-order");
 
 # Each case: [ name, body, expected template_version (undef = absent),
-#              warnings detect_format emits for this body ].
+#              true when detect_format refuses this body as a mismatch ].
 #
 # The fourth column is stated per case rather than derived from the third. It
 # records an independent property -- that the mismatch precondition holds --
-# which a predicate such as `defined $want ? 5 : 0` would couple to the very
-# column it exists to corroborate. Five, not one: detect_format emits five
-# warn calls per mismatch. The counts hold only because S7 builds a fresh
-# directory per case; the warning is memoised once per path, so consolidating
-# the fixtures would silently drop every expectation to 0.
+# which a predicate such as `defined $want` would couple to the very column it
+# exists to corroborate.
 my @CASES = (
     [ 'normal',
       "# T\n\n## Task Reference\n- **Task**: 1\n- **Template Version**: 2.1\n\n## Goal\nx\n",
@@ -110,10 +104,12 @@ subtest 'S6 - template_version and get_template_version' => sub {
     is(get_template_version("$tmp/nonexistent.md"), '1.0', 'unreadable file: 1.0');
 };
 
-# No plan count: the assertion set is asymmetric -- three assertions for each
-# case that warns, two for each that does not -- so no multiplier of @CASES is
-# correct and a hard-coded count would assert a uniformity this subtest lacks.
-subtest 'S7 - detect_format takes the header when it is read' => sub {
+# No plan count: the assertion set is asymmetric -- two assertions for each
+# case that refuses, one for each that does not.
+#
+# Since Task 302.6 a header that disagrees with the file names is refused
+# (format-version-mismatch), not warned about and then believed.
+subtest 'S7 - detect_format refuses a header the file names contradict' => sub {
     my $n = 0;
     for my $c (@CASES) {
         my ($name, $body, $want, $want_warnings) = @$c;
@@ -122,15 +118,16 @@ subtest 'S7 - detect_format takes the header when it is read' => sub {
         make_path($dir);
         write_file("$dir/a-plan.md", $body);
         my $got;
-        my @warnings = warnings_from(sub { $got = CWF::TaskPath::detect_format($dir) });
-        is($got, $want // '2.0', "detect_format: $name");
-        # Length, not the five texts: three of the five are advisory prose, and
-        # only the first carries the identity of what mismatched. A filtered
-        # count would still pass with four fifths of the diagnostic deleted.
-        is(scalar @warnings, $want_warnings, "warnings emitted: $name");
-        next unless $want_warnings;
-        like($warnings[0], qr/^WARNING: Version mismatch in \Q$dir\E$/,
-             "first warning names the path: $name");
+        my @warnings = warnings_from(sub { $got = eval { CWF::TaskPath::detect_format($dir) } });
+        my $err = $@;
+        is(scalar @warnings, 0, "nothing warned: $name");
+        if ($want_warnings) {
+            ok(CWF::TaskPath::is_format_version_refusal($err) && $err->class eq 'format-version-mismatch',
+               "refused as a mismatch: $name");
+            like("$err", qr/\Q$dir\E/, "the refusal names the path: $name");
+        } else {
+            is($got, '2.0', "detect_format: $name");
+        }
     }
     # The other thing `plan tests` was doing: asserting every case ran. This
     # counts iterations, not assertions, so it is immune to the asymmetry that

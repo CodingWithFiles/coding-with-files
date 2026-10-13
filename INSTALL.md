@@ -235,6 +235,29 @@ prefixes and re-lay the new trees with no merge commit, leaving them — and the
 Claude Code's sandboxed Bash tool (see above). Review the CWF CHANGELOG for
 breaking changes before upgrading.
 
+#### Format v2.2: migrating task trees
+
+From the version that introduces task-file format v2.2, `cwf-manage validate` reports how
+many task trees still use the deprecated v2.1 format. Ask the agent to migrate them, in steps:
+
+1. **Report.** `.cwf/scripts/migrations/migrate-v2.1-to-v2.2` writes, per tree, a migration
+   record (`implementation-guide/.migrations/v2.2/<tree>.md`) listing what will change and
+   every judgement item, each with an empty `reason:` line. It changes nothing else.
+2. **Judgement.** The agent resolves each item (finishes a phase that is still open under
+   v2.1, or edits only the text the converter cannot classify, or gives a reason) and fills
+   its `reason:`, or you exclude the tree (`--exclude=<tree>`). Commit these edits and the
+   records: the judgement commit.
+3. **Write.** `.cwf/scripts/migrations/migrate-v2.1-to-v2.2 --write`. CwF ships no
+   allowlist entry for it, so its permission prompt is your confirmation; allowing it in your
+   own settings removes that confirmation. It refuses a tree with an open item or with
+   uncommitted changes, converts review blocks and records, and writes the `2.2` headers
+   last. An interrupted run resumes when re-run with `--write`, before anything is committed.
+   Commit all its changes in one commit: the mechanical commit. `cwf-manage validate` accepts
+   a migrated or blank review record only from that commit, unchanged since.
+
+Finished trees are migrated too. Subtasks still at v1.0 or v2.0 are left as they are and
+listed.
+
 ### Remove
 
 ```bash
@@ -296,7 +319,8 @@ This copies:
 Run the symlink check from [Install](#install-1) against the newer source first; if it
 passes, run [Remove](#remove-1), then the rest of Install. Removing first would leave no
 working install if the new source fails the check. Review the CWF CHANGELOG for breaking
-changes before upgrading.
+changes before upgrading. Then migrate any v2.1 task trees as in
+[Format v2.2: migrating task trees](#format-v22-migrating-task-trees).
 
 ### Remove
 

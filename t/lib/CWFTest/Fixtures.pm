@@ -12,6 +12,7 @@ package CWFTest::Fixtures;
 
 use strict;
 use warnings;
+use utf8;
 use Exporter 'import';
 use File::Basename ();
 use File::Path qw(make_path);
@@ -28,7 +29,7 @@ our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_con
                     sealed_disposition add_phase_set_record commit_all
                     provision_manifest_paths repo_with validate_repo install_cwf
                     isolate_git write_file read_file file_mode run_cmd repo_root reseal
-                    scratch_leaf $FREE_TEXT_PROBE);
+                    scratch_leaf changeset_artefact $FREE_TEXT_PROBE);
 
 # Free text that the shell would act on if it ever reached one: quotes, a
 # command substitution, backticks, a variable, a heredoc word, a leading dash
@@ -101,6 +102,34 @@ sub read_file {
 }
 
 sub file_mode { my @st = lstat $_[0]; return @st ? $st[2] & 07777 : undef }
+
+# changeset_artefact(%o) - a changeset artefact's context block as
+# security-review-changeset writes it, legend lines included: their indent alone
+# keeps them from reading as records. %o:
+#   task          the header's task path (default `x`)
+#   records       [[window-prefix, end], ...] — `# window-record` lines (default none)
+#   breach        window-prefix — a `# breach` line, and `breach yes` in `# cap`
+#   anchor        rev12 — an `# anchor` line
+#   credited      [text, ...] — `# credited` lines (default one, `none record-absent`,
+#                 as the producer writes on every run since Task 302.3)
+#   unterminated  drop the `# changeset-context: end` line
+#   body          the text after the block (the diff)
+sub changeset_artefact {
+    my (%o) = @_;
+    my @credited = exists $o{credited} ? @{ $o{credited} } : ('none record-absent');
+    return join '',
+        '# changeset-context: v1 ' . ($o{task} // 'x') . "\n",
+        "#   breach window <sha> phase <a-j> production <n> cap <n> files <n>\n",
+        "#   window-record window <sha> phase <a-j> production <n> cap <n> files <n> end <tree>\n",
+        "#   credited none <reason>\n",
+        (defined $o{anchor} ? "# anchor $o{anchor} step 1 recorded-field\n" : ()),
+        (map { "# credited $_\n" } @credited),
+        (defined $o{breach} ? "# breach $o{breach}\n" : ()),
+        (map { "# window-record $_->[0] end $_->[1]\n" } @{ $o{records} || [] }),
+        '# cap production 10 cap 1000 breach ' . (defined $o{breach} ? 'yes' : 'no') . "\n",
+        ($o{unterminated} ? () : "# changeset-context: end\n"),
+        $o{body} // '';
+}
 
 # Re-record $rel's sha256 in $root's script-hashes.json after a fixture changed it
 # (or drop the entry when the fixture removed the file), so the laid-down tree
@@ -193,8 +222,10 @@ sub sealed_disposition {
         return $path;
     }
 
+    # A waiver carries the end it accepted unread (Task 302.2).
     my $window = exists $opt{window} ? $opt{window}
-               : 'window ' . ('a' x 40) . " phase $phase production 1200 cap 1000 files 9";
+               : 'window ' . ('a' x 40) . " phase $phase production 1200 cap 1000 files 9"
+               . ($kind eq 'waived' ? ' end ' . ('e' x 40) . ' kind waived' : '');
     my $reason = exists $opt{reason} ? $opt{reason}
                : $kind eq 'halted'   ? undef
                :                       'fixture: sealed disposition';
@@ -340,6 +371,11 @@ sub add_phase_set_record {
 #
 # Returns: the directories, top-level first
 #
+# $CHAIN_VERSION: when set, every chain file carries that Template Version (Task
+# 302.6: a subtask's parent must be at the pool's version, so the copier tests
+# set it to the pool's). Unset, files are header-less and read as v2.1.
+our $CHAIN_VERSION;
+
 sub create_task_chain {
     my ($base, @elements) = @_;
     my ($dir, @dirs) = ($base);
@@ -350,8 +386,10 @@ sub create_task_chain {
         make_path($dir);
         for my $file (@{ CWF::WorkflowFiles::V21::get_workflow_files($type) }) {
             open my $fh, '>', "$dir/$file" or die "Cannot create $dir/$file: $!";
-            print $fh "# Test Workflow File\n**Task**: $num ($type)\n\n## Status\n"
-                    . "**Status**: $status\n";
+            print $fh "# Test Workflow File\n**Task**: $num ($type)\n\n"
+                    . (defined $CHAIN_VERSION
+                       ? "## Task Reference\n- **Template Version**: $CHAIN_VERSION\n\n" : '')
+                    . "## Status\n**Status**: $status\n";
             close $fh;
         }
         push @dirs, $dir;

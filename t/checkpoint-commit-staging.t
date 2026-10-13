@@ -30,7 +30,11 @@ use File::Path qw(make_path);
 use FindBin;
 use Cwd ();
 use lib "$FindBin::Bin/lib";
+use lib "$FindBin::Bin/../.cwf/lib";
 use CWFTest::Fixtures qw(run_cmd mode_guard permissions_enforced);
+use CWF::TaskState ();
+use CWF::ReportPreserve ();
+use CWF::Common ();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
 my $ATTR   = '--co-developed-by=Test Model test-model';
@@ -61,13 +65,45 @@ sub fixture {
                "# Plan\n\n## Task Reference\n- **Branch**: bugfix/277-demo\n"
              . "- **Template Version**: 2.1\n\n## Status\n**Status**: Finished\n");
     write_file("$task/f-implementation-exec.md",
-               "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n"
-             . "- **Reviewers launched**: security\n\n"
-             . "## Security Review\n\n**State**: no findings\n\n"
+               "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
              . "## Status\n**Status**: Testing\n");
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'seed');
     return ($repo, $task);
+}
+
+# One recorded review round of phase f, as Step 8 leaves it (Task 302.4: the
+# closure gate reads the round): the producer's end tree, the sealed round
+# record, the preserved `findings` report (header and $body) staged, and the wf
+# file naming the round. Returns the run directory.
+sub reviewed_round {
+    my ($repo, $task, $body) = @_;
+    my $producer = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset";
+    my ($rc, $out, $err) = run_cmd({ cwd => $repo }, $producer, '--wf-step=implementation-exec',
+                                   '--task-num=277');
+    die "producer: $err" unless $rc == 0;
+    my ($art) = $out =~ /wrote \d+ lines to (\S+)/;
+    my ($recs) = CWF::Common::context_records_of($art, 'window-record');
+    my $wr = $recs->{'window-record'};
+    my $start = `git -C '$repo' rev-parse '$wr->{window}^{tree}'`;
+    chomp $start;
+    my $key = substr($start, 0, 12) . '-1700000000';
+    my $dir = "$task/changeset-reviews/implementation-exec/$key";
+    my ($round) = CWF::TaskState::compose_round(family => 'changeset', task => '277', letter => 'f',
+        start => $start, end => $wr->{end}, lenses => [[security => 'findings']]);
+    write_file("$dir/round", $round);
+    my $run = { family => 'changeset', phase => 'implementation-exec', task_num => '277',
+                rev => 'a' x 40, key => $key, over_cap => 'no' };
+    write_file("$dir/security.md", CWF::ReportPreserve::compose_header($run, 'security', 'findings')
+                                 . "\n$body");
+    git_in($repo, 'add', '--', $dir);
+    my $rel = "implementation-guide/277-bugfix-demo/changeset-reviews/implementation-exec/$key";
+    write_file("$task/f-implementation-exec.md",
+               "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n"
+             . "- **Reviewers launched**: security\n\nRun key: `$key`\n\n"
+             . "## Security Review\n\n**State**: findings\n\nReport: `$rel/security.md`\n\n"
+             . "## Status\n**Status**: Testing\n");
+    return $dir;
 }
 
 sub run_helper {
@@ -77,19 +113,18 @@ sub run_helper {
 
 subtest 'TC-20: an Author Response written after preservation reaches the commit' => sub {
     my ($repo, $task) = fixture();
-    my $dir = "$task/changeset-reviews/implementation-exec/abc123abc123-1700000000";
-
     # Exactly the sequence review-report-preserve leaves behind: the report is
     # written and staged, and only then is the response written into it.
-    write_file("$dir/security.md", "# Author Response\n\nthe reviewer's bytes\n");
-    git_in($repo, 'add', '--', "$dir/security.md");
-    write_file("$dir/security.md",
-               "# Author Response\n\n- finding 1: applied\n\nthe reviewer's bytes\n");
+    my $dir = reviewed_round($repo, $task, "the reviewer's bytes\n");
+    my $staged = do { local $/; open my $h, '<:raw', "$dir/security.md" or die; <$h> };
+    (my $answered = $staged) =~ s/(# Author Response\n)/$1\n- finding 1: applied\n/ or die;
+    write_file("$dir/security.md", $answered);
 
     is(run_helper($repo, 'implementation-guide/277-bugfix-demo', 'f', 'why'), 0,
        'the checkpoint committed');
 
-    my $committed = `git -C '$repo' show 'HEAD:implementation-guide/277-bugfix-demo/changeset-reviews/implementation-exec/abc123abc123-1700000000/security.md' 2>/dev/null`;
+    (my $rel = $dir) =~ s{\A\Q$repo\E/}{};
+    my $committed = `git -C '$repo' show 'HEAD:$rel/security.md' 2>/dev/null`;
     like($committed, qr/finding 1: applied/,
          'the response written AFTER preservation is in the commit');
     like($committed, qr/the reviewer's bytes/, 'and the reviewer\'s own bytes are still there');
@@ -97,9 +132,7 @@ subtest 'TC-20: an Author Response written after preservation reaches the commit
 
 subtest 'TC-20b: a stray under the review directories is NOT swept in' => sub {
     my ($repo, $task) = fixture();
-    my $dir = "$task/changeset-reviews/implementation-exec/abc123abc123-1700000000";
-    write_file("$dir/security.md", "# Author Response\n\nbytes\n");
-    git_in($repo, 'add', '--', "$dir/security.md");
+    my $dir = reviewed_round($repo, $task, "bytes\n");
 
     # Never staged by anything, and nothing in CwF wrote it. `git add <dir>`
     # would commit it; `git add -u` does not. The material under these paths is
