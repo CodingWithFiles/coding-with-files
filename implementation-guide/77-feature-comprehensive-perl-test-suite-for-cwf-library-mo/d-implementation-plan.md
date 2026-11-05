@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/77-comprehensive-perl-test-suite-for-cwf-library-mo
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Create 16 new `.t` files, migrate 1 existing `.t` file, and add 1 shared helper

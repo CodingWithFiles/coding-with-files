@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/285-status-drops-missing-phase-files-reports-100
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -435,9 +435,8 @@ format and must land together for the census to hold.
       recorded in `script-hashes.json`, and `cwf-manage validate` on this repository
       after its run prints no FR15 line.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `b3d35f6896940417c1874c514a1540798a0d341b`
 Run key: `b3d35f689694-1790420102`
 
 ### Security Review

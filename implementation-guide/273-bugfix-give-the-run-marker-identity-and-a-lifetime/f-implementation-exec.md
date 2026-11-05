@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/273-give-the-run-marker-identity-and-a-lifetime
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 7db6371cb2271ac105c013ce25ff7d4a6860298d
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -332,7 +332,9 @@ registration must be run by the owner outside the sandbox
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 
@@ -374,7 +376,9 @@ it. Since the review, `ledger-absent` and `ledger-unavailable` were split into
 two tokens; this round would now print `ledger-absent`, which is the more precise
 of the two.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -394,7 +398,7 @@ directory-wide gap, not a per-file judgement).
 Finding #2 acted on directly: the deployment step is now marked owner-only.
 Findings #4, #5, #6 and #7 go to BACKLOG.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -413,7 +417,7 @@ is the cheapest of the seven and the one whose absence was silent. **Recorded**:
 plan's "no existing test modified" rule was crossed and the rule not amended),
 #7 (AC9 has no cited TC).
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -432,7 +436,7 @@ the ledger is opened three times per boundary where one read does, and the
 stopping point at two copies, but the precedent should be named so the third
 copy triggers derivation rather than a third test).
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -450,7 +454,7 @@ outliving its marker), #4 (one ledger, two families, no cross-family case — th
 active, and is untested), #5 (TC-34/35/36 are parentheticals no step accounts
 for; TC-17 names a distinction without a direction).
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

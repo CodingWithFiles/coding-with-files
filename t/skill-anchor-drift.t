@@ -20,6 +20,11 @@ use utf8;
 use Test::More;
 use File::Spec;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO   = File::Spec->rel2abs("$FindBin::Bin/..");
 my $SKILLS = "$REPO/.claude/skills";
@@ -28,7 +33,7 @@ opendir(my $dh, $SKILLS) or do { plan skip_all => "no skills dir"; };
 my @skills = sort grep { -f "$SKILLS/$_/SKILL.md" } readdir $dh;
 closedir $dh;
 
-sub slurp { open(my $fh, '<:encoding(UTF-8)', $_[0]) or return ''; local $/; <$fh> }
+sub slurp { return CWFTest::Fixtures::read_file($_[0]) // '' }
 
 plan tests => 2 + @skills;
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/241-multi-check-pretooluse-hook-plugin-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Ship the plugin-composed tool-check — `CWF::ToolCheck` composition core, the `bash-rules`

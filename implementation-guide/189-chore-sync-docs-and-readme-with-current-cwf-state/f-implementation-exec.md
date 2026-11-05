@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/189-sync-docs-and-readme-with-current-cwf-state
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -151,7 +151,9 @@ Before marking status=Finished, verify:
 ## Actual Results
 *To be filled upon completion*
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: error
 

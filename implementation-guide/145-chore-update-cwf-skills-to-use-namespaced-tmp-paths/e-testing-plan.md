@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/145-update-cwf-skills-to-use-namespaced-tmp-paths
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the new `docs/conventions/tmp-paths.md` doc, its discovery-surface cross-reference, the security-review.md annotation, and the agent-memory updates are coherent, byte-correct, and that the documented derivation snippet actually produces non-colliding paths across simulated repo roots.

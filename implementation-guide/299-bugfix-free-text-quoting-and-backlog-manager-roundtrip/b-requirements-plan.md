@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/299-free-text-quoting-and-backlog-manager-roundtrip
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -241,9 +241,8 @@ Same two signals as the plan. The owner asked for one task, so it stays one.
 - [ ] AC6: any new free-text file input refuses a path outside scratch/repo (NFR4).
 - [ ] AC7: `prove -r t/` green; `cwf-manage validate` OK; hashes refreshed.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `3d049e47d7e4306e6f65cfb533680759c9b93ca0`
 Run key: `3d049e47d7e4-1791200459`
 
 ### Security Review

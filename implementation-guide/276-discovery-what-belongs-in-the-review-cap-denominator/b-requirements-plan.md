@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/276-what-belongs-in-the-review-cap-denominator
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -283,9 +283,8 @@ they drift, which is the hazard the Standing Requirements block above warns abou
       meeting that requirement's own `*Acceptance*` clause — including "deliberately out of
       scope, because …" where that is the answer. No (M) requirement is left silently unanswered.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `7c8446c38b612021fa430deaeaa49867d2ed3c7c`
 Run key: `7c8446c38b61-1789725783`
 
 **Round-level note — four of five captures are unusable, and the reports were received in

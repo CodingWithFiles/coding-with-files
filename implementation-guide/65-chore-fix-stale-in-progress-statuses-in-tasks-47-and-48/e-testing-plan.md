@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/65-fix-stale-in-progress-statuses-in-tasks-47-and-48
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify all 10 status fields are corrected and no regressions introduced.

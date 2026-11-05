@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/293-adopter-visible-release-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,improvements,robustness,misalignment,best-practice
 
 ## Goal
@@ -188,9 +188,8 @@ Same conclusion as `a-task-plan.md`: a deliberate bundle of small fixes; kept as
       the restart notice; a failed one does not; `INSTALL.md` states it for update.
 - [ ] AC6: `prove -r t/` green; `cwf-manage validate` OK; the five BACKLOG entries retired.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `e7d3cb79679d232269e7b0e157cbfb7f390acdc7`
 Run key: `e7d3cb79679d-1791112024`
 
 ### Security Review

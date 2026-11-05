@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/128-audit-perl-vs-bash-helpers-and-migrate
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the deletions and inline planned in d-implementation-plan.md, validating the integrity surface and `/cwf-config` smoke per e-testing-plan.md.
@@ -80,7 +80,9 @@ None.
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: error
 

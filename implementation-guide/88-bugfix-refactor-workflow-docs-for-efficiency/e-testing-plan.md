@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/88-refactor-workflow-docs-for-efficiency
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that all duplicated content has been removed and every removal has a working reference chain to its canonical source.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/100-identify-deterministic-ops-handled-by-agent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the audit across all 18 CWF skills and produce the findings table, rankings, and backlog items.

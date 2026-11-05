@@ -17,6 +17,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
@@ -24,8 +25,10 @@ use File::Temp qw(tempdir tempfile);
 use Cwd qw(getcwd abs_path);
 use JSON::PP ();
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures ();   # reseal; write_file over a read-only fixture file
+use CWFTest::Fixtures qw(read_file);   # reseal; write_file over a read-only fixture file
+use CWF::IO ();
 use CWF::ArtefactHelpers ();
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 
@@ -37,38 +40,21 @@ local $ENV{GIT_COMMITTER_NAME}  = 'CWF Test';
 local $ENV{GIT_COMMITTER_EMAIL} = 'test@example.invalid';
 
 # Bash 4+ and git are prerequisites of install.bash; skip cleanly if absent.
-my $bash_ok = `bash -c 'echo \$BASH_VERSINFO' 2>/dev/null`;
-chomp $bash_ok;
-plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && $bash_ok >= 4;
+my (undef, $bash_ok) = CWFTest::Fixtures::run_cmd({}, 'bash', '-c', 'echo $BASH_VERSINFO');
+plan skip_all => 'bash 4+ required for install.bash'
+    unless ($bash_ok // '') =~ /\A(\d+)/ && $1 >= 4;
 
 # Task 256: install.bash arms the agent-scope permitted set under $HOME, and that
 # write is CREATE-ONCE — an unpinned $HOME would consume the maintainer's one
 # write and leave the real host unre-seedable.
 local $ENV{HOME} = tempdir(CLEANUP => 1);
 
+# cmd => [...], dir => path (optional). One stream: stderr merged into stdout.
 sub run {
-    my (%a) = @_;            # cmd => [...], dir => path (optional)
-    my $cwd = getcwd();
-    chdir $a{dir} if $a{dir};
-
-    # Redirect the real fd 1/2 (not just the Perl filehandles) so child
-    # processes' output is captured into a temp file. 2>&1 combined.
-    my ($tfh, $tname) = tempfile(UNLINK => 1);
-    close $tfh;
-    open(my $savout, '>&', \*STDOUT) or die "save stdout: $!";
-    open(my $saverr, '>&', \*STDERR) or die "save stderr: $!";
-    open(STDOUT, '>',  $tname)        or die "redirect stdout: $!";
-    open(STDERR, '>&', \*STDOUT)      or die "redirect stderr: $!";
-
-    my $rc = system(@{$a{cmd}});
-
-    open(STDOUT, '>&', $savout) or die "restore stdout: $!";
-    open(STDERR, '>&', $saverr) or die "restore stderr: $!";
-    chdir $cwd;
-
-    my $buf = slurp($tname) // '';
-    unlink $tname;
-    return ($rc >> 8, $buf, $rc);
+    my (%a) = @_;
+    my ($rc, $out) = CWFTest::Fixtures::run_cmd(
+        { ($a{dir} ? (chdir => $a{dir}) : ()), stderr => 'merge' }, @{$a{cmd}});
+    return ($rc, $out);
 }
 
 # Copy a path with cp -rp (preserve perms so recorded perms survive).
@@ -76,18 +62,9 @@ sub cp_rp { system('cp', '-rp', $_[0], $_[1]) == 0 or die "cp -rp $_[0] $_[1]: $
 
 sub write_file {
     my ($path, $content) = @_;
-    (my $dir = $path) =~ s{/[^/]+$}{};
-    system('mkdir', '-p', $dir) if length $dir;
-    open my $fh, '>', $path or die "write $path: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/; my $c = <$fh>; close $fh; return $c;
-}
 
 # git helper: run git in $dir, die on failure.
 sub git_ok {
@@ -206,13 +183,13 @@ subtest 'FR2/FR3/FR5: cross-version-gap update runs target laydown' => sub {
 
     my ($irc, $iout) = install_consumer($consumer, $upstream, 'v0.0.1');
     is($irc, 0, 'install v0.0.1 succeeds') or diag $iout;
-    is(slurp("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'installed marker is v0.0.1');
+    is(read_file("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'installed marker is v0.0.1');
 
     # Update across a gap (v0.0.1 -> v0.0.3): the target version's laydown runs.
     my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.3');
     is($urc, 0, 'update v0.0.1 -> v0.0.3 succeeds') or diag $uout;
     unlike($uout, qr/conflict|CONFLICT/, 'no conflict markers in update output');
-    is(slurp("$consumer/.cwf/E2E-MARKER"), "v0.0.3\n",
+    is(read_file("$consumer/.cwf/E2E-MARKER"), "v0.0.3\n",
        'marker now v0.0.3 — target version laydown ran (FR2)');
 
     # Exact laydown sets perms to recorded; recorded == ceiling, so the
@@ -230,7 +207,7 @@ subtest 'FR6: manifest-SHA pin survives a second update' => sub {
 
     my ($u1, $u1out) = consumer_manage($consumer, 'update', 'v0.0.2');
     is($u1, 0, 'first update writes the pin') or diag $u1out;
-    like(slurp("$consumer/.cwf/version"), qr/cwf_install_manifest_sha=\w+/,
+    like(read_file("$consumer/.cwf/version"), qr/cwf_install_manifest_sha=\w+/,
          '.cwf/version carries cwf_install_manifest_sha');
 
     # Real usage commits the update before the next one (the update modifies
@@ -252,7 +229,7 @@ subtest 'FR6: downgrade to an earlier tag succeeds' => sub {
 
     my ($drc, $dout) = consumer_manage($consumer, 'update', 'v0.0.1');
     is($drc, 0, 'downgrade v0.0.3 -> v0.0.1 succeeds') or diag $dout;
-    is(slurp("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'marker downgraded to v0.0.1');
+    is(read_file("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'marker downgraded to v0.0.1');
 };
 
 subtest 'FR10: unrelated staged work is not swept into the reinstall commit' => sub {
@@ -293,7 +270,8 @@ subtest 'Task 156: laydown failure says to re-run' => sub {
 
     # Tag v0.0.2 with a failing install.bash so the update's delegated laydown
     # errors *after* clone/checkout — i.e. past the $update_in_progress set point.
-    write_file("$upstream/scripts/install.bash", "#!/usr/bin/env bash\nexit 1\n");
+    # Executable, as the real installer is: it runs by its own shebang.
+    CWFTest::Fixtures::write_file("$upstream/scripts/install.bash", "#!/usr/bin/env bash\nexit 1\n", 0755);
     git_ok($upstream, 'add', '-A');
     git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (broken install.bash)');
     git_ok($upstream, 'tag', 'v0.0.2');
@@ -307,6 +285,29 @@ subtest 'Task 156: laydown failure says to re-run' => sub {
          'points at INSTALL.md recovery section');
     ok(-f resume_marker($consumer), 'the resume marker is left for the re-run');
     unlike($uout, qr/restart Claude Code/i, 'Task 293 TC-5.5: no restart notice on failure');
+};
+
+subtest 'TC-16: a release whose install.bash cannot be run' => sub {
+    my $base = tempdir(CLEANUP => 1);
+    my $consumer = "$base/consumer";
+    my $upstream = build_upstream("$base/upstream", 1);
+    my ($irc, $iout) = install_consumer($consumer, $upstream, 'v0.0.1');
+    is($irc, 0, 'install v0.0.1 succeeds') or diag $iout;
+    my $version = read_file("$consumer/.cwf/version");
+
+    # The index mode, not the worktree's: the clone checks out what was
+    # committed, whatever core.fileMode says here.
+    git_ok($upstream, 'update-index', '--chmod=-x', 'scripts/install.bash');
+    git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (installer not executable)');
+    git_ok($upstream, 'tag', 'v0.0.2');
+    like(git_ok($upstream, 'ls-tree', 'v0.0.2', 'scripts/install.bash'), qr/\A100644 /,
+         'v0.0.2 records install.bash as 100644');
+
+    my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.2');
+    isnt($urc, 0, 'update fails');
+    like($uout, qr/install\.bash could not be run/, 'names install.bash and that it could not be run');
+    is(read_file("$consumer/.cwf/version"), $version, '.cwf/version, cwf_ref included, is unchanged');
+    ok(-f resume_marker($consumer), 'the resume marker is left for the re-run');
 };
 
 subtest 'Task 156: pre-flight ref rejection shows no hint' => sub {
@@ -337,7 +338,7 @@ subtest 'Task 156: clone/resolve failure shows no hint' => sub {
 };
 
 subtest 'Task 156: $update_in_progress is set in exactly one place' => sub {
-    my $src = slurp("$REPO_ROOT/.cwf/scripts/cwf-manage");
+    my $src = read_file("$REPO_ROOT/.cwf/scripts/cwf-manage");
     my $count = () = $src =~ /\$update_in_progress = 1/g;
     is($count, 1, 'flag assigned to 1 in exactly one place (cmd_update)');
 };
@@ -356,7 +357,7 @@ subtest 'FR1: update latest → cwf_version=highest tag, cwf_ref=latest' => sub 
     my ($urc, $uout) = consumer_manage($consumer, 'update', 'latest');
     is($urc, 0, "update 'latest' succeeds") or diag $uout;
 
-    my $vf = slurp("$consumer/.cwf/version") // '';
+    my $vf = read_file("$consumer/.cwf/version") // '';
     like($vf, qr/^cwf_version=v0\.0\.3$/m, 'cwf_version is the resolved highest tag');
     like($vf, qr/^cwf_ref=latest$/m,       "cwf_ref preserves the requested 'latest'");
 };
@@ -374,7 +375,7 @@ subtest 'FR1: update by SHA-on-a-tag → cwf_version=tag, cwf_ref=the SHA' => su
     my ($urc, $uout) = consumer_manage($consumer, 'update', $sha);
     is($urc, 0, 'update pinned to a tagged commit SHA succeeds') or diag $uout;
 
-    my $vf = slurp("$consumer/.cwf/version") // '';
+    my $vf = read_file("$consumer/.cwf/version") // '';
     # Pre-fix behaviour wrote the SHA into BOTH fields; the fix derives the tag
     # for cwf_version while cwf_ref keeps the requested SHA.
     like($vf, qr/^cwf_version=v0\.0\.2$/m, 'cwf_version describes the SHA to its tag');
@@ -389,7 +390,7 @@ subtest 'TC-5 (Task 161): copy-method update over an existing install succeeds' 
 
     my ($irc, $iout) = install_consumer($consumer, $upstream, 'v0.0.1', 'copy');
     is($irc, 0, 'copy install v0.0.1 succeeds') or diag $iout;
-    like(slurp("$consumer/.cwf/version") // '', qr/^cwf_method=copy$/m,
+    like(read_file("$consumer/.cwf/version") // '', qr/^cwf_method=copy$/m,
         'installed method is copy');
 
     # The copy update path delegates to install.bash, which runs install_copy
@@ -397,13 +398,20 @@ subtest 'TC-5 (Task 161): copy-method update over an existing install succeeds' 
     my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.2');
     is($urc, 0, 'copy-method update succeeds (no "already installed" abort)') or diag $uout;
 
-    my $vf = slurp("$consumer/.cwf/version") // '';
+    my $vf = read_file("$consumer/.cwf/version") // '';
     like($vf, qr/^cwf_method=copy$/m,  'method remains copy after update');
     like($vf, qr/^cwf_ref=v0\.0\.2$/m, 'cwf_ref records the update target');
     ok(-d "$consumer/.cwf" && -d "$consumer/.cwf-rules",
         '.cwf and .cwf-rules present after the converged copy update');
-    ok(-l "$consumer/.claude/rules/cwf-workflow-files.md",
-        'rules symlink regenerated (run_apply_artefacts parity with subtree)');
+    # Every shipped rule, not one named file: a rule added later must be linked
+    # too. readdir, not glob, which splits a path with spaces.
+    opendir(my $dh, "$REPO_ROOT/.claude/rules") or die "opendir rules: $!";
+    my @rules = sort grep { /^cwf-.*\.md\z/ } readdir $dh;
+    closedir $dh;
+    ok(@rules > 0, 'at least one shipped rule to check');
+    ok(-l "$consumer/.claude/rules/$_",
+        "rules symlink $_ regenerated (run_apply_artefacts parity with subtree)")
+        for @rules;
 };
 
 # --- Task 292 -----------------------------------------------------------------
@@ -451,7 +459,7 @@ subtest 'Task 292 TC-12: update refuses a read-only .claude target before any ch
     like($uout, qr/outside Claude Code/, 'names the remedy');
     unlike($uout, qr/stopped part-way/, 'no partial-state banner');
     is(git_ok($consumer, 'status', '--porcelain'), '', 'working tree unchanged');
-    is(slurp("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'still on v0.0.1');
+    is(read_file("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'still on v0.0.1');
 };
 
 # --- Task 292 Pass 3: preflight and resume -------------------------------------
@@ -467,7 +475,7 @@ sub consumer_with_releases {
     my $upstream = build_upstream("$base/upstream", 1);
     my ($irc, $iout) = install_consumer($consumer, $upstream, 'v0.0.1');
     die "install v0.0.1 failed: $iout" if $irc != 0;
-    my $real = slurp("$upstream/scripts/install.bash");
+    my $real = read_file("$upstream/scripts/install.bash");
     release($upstream, 'v0.0.2', $v2);
     release($upstream, 'v0.0.3', sub {
         CWFTest::Fixtures::write_file("$_[0]/scripts/install.bash", $real, 0755);
@@ -482,7 +490,7 @@ sub failing_installer {
     my ($where) = @_;
     return sub {
         my $path = "$_[0]/scripts/install.bash";
-        my $text = slurp($path);
+        my $text = read_file($path);
         if ($where eq 'end') { $text .= "exit 7\n" }
         else { $text =~ s/^(    # Write version file\n)/    exit 7\n$1/m or die 'no version write' }
         CWFTest::Fixtures::write_file($path, $text, 0755);
@@ -502,7 +510,7 @@ subtest 'TC-19: a malformed CLAUDE.md is refused before laydown' => sub {
          'says nothing was changed');
     unlike($out, qr/stopped part-way/, 'no re-run banner');
     is(git_ok($consumer, 'status', '--porcelain'), '', 'working tree unchanged');
-    is(slurp("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'still on v0.0.1');
+    is(read_file("$consumer/.cwf/E2E-MARKER"), "v0.0.1\n", 'still on v0.0.1');
     ok(!-e resume_marker($consumer), 'no resume marker');
 };
 
@@ -539,7 +547,7 @@ for my $where ('before-version', 'end') {
         if ($where eq 'before-version') {
             ok(!-e "$consumer/.cwf/version", 'the laydown removed .cwf/version');
         } else {
-            like(slurp("$consumer/.cwf/version"), qr/^cwf_source=file:\/\/.*cwf-source$/m,
+            like(read_file("$consumer/.cwf/version"), qr/^cwf_source=file:\/\/.*cwf-source$/m,
                  'the on-disk version names the temporary clone');
         }
         isnt(git_ok($consumer, 'status', '--porcelain', '--', '.cwf'), '', 'the laydown is on disk');
@@ -551,9 +559,9 @@ for my $where ('before-version', 'end') {
              'lists what the resume replaces');
         like($out, qr/Cloning CWF source from file:\/\/\Q$upstream\E /, 'clones the real source');
         ok(!-e resume_marker($consumer), 'resume marker removed');
-        like(slurp("$consumer/.cwf/version"), qr/^cwf_source=file:\/\/\Q$upstream\E$/m, 'real source recorded');
-        like(slurp("$consumer/.cwf/version"), qr/^cwf_install_manifest_sha=[0-9a-f]{64}$/m, 'manifest pinned');
-        is(slurp("$consumer/.cwf/E2E-MARKER"), "v0.0.3\n", 'on v0.0.3');
+        like(read_file("$consumer/.cwf/version"), qr/^cwf_source=file:\/\/\Q$upstream\E$/m, 'real source recorded');
+        like(read_file("$consumer/.cwf/version"), qr/^cwf_install_manifest_sha=[0-9a-f]{64}$/m, 'manifest pinned');
+        is(read_file("$consumer/.cwf/E2E-MARKER"), "v0.0.3\n", 'on v0.0.3');
         my ($vrc, $vout) = consumer_manage($consumer, 'validate');
         is($vrc, 0, 'validate passes') or diag $vout;
     };
@@ -604,7 +612,7 @@ subtest 'TC-23: resume marker states' => sub {
     # Forged: the marker claims a resume and the on-disk version names another source.
     my $evil = build_upstream(tempdir(CLEANUP => 1) . '/evil', 1);
     my $head = git_ok($consumer, 'rev-parse', 'HEAD'); $head =~ s/\s+//g;
-    (my $vtext = slurp("$consumer/.cwf/version")) =~ s{^cwf_source=.*$}{cwf_source=file://$evil}m;
+    (my $vtext = read_file("$consumer/.cwf/version")) =~ s{^cwf_source=.*$}{cwf_source=file://$evil}m;
     CWFTest::Fixtures::write_file("$consumer/.cwf/version", $vtext);
     write_file(resume_marker($consumer), "resume_head=$head\n");
     ($rc, $out) = consumer_manage($consumer, 'update', 'v0.0.2');
@@ -614,9 +622,9 @@ subtest 'TC-23: resume marker states' => sub {
     # Forged, with HEAD's manifest not matching HEAD's pin: refused before the clone.
     git_ok($consumer, 'add', '-A');
     git_ok($consumer, 'commit', '-q', '-m', 'v0.0.2 with pin');
-    like(slurp("$consumer/.cwf/version"), qr/^cwf_install_manifest_sha=/m, 'pin recorded');
+    like(read_file("$consumer/.cwf/version"), qr/^cwf_install_manifest_sha=/m, 'pin recorded');
     CWFTest::Fixtures::write_file("$consumer/.cwf/install-manifest.json",
-                                  slurp("$consumer/.cwf/install-manifest.json") . "\n");
+                                  read_file("$consumer/.cwf/install-manifest.json") . "\n");
     git_ok($consumer, 'commit', '-q', '-am', 'tamper the manifest');
     write_file("$consumer/.cwf/stray", "dirt\n");
     $head = git_ok($consumer, 'rev-parse', 'HEAD'); $head =~ s/\s+//g;
@@ -651,9 +659,9 @@ subtest 'TC-24: a changed preamble replaces an untouched block, unprompted' => s
     release($upstream, 'v0.0.2', sub {
         my ($up) = @_;
         my $tpl = '.cwf/templates/install/claude-md-preamble.md';
-        CWFTest::Fixtures::write_file("$up/$tpl", slurp("$up/$tpl") . "> A line new in v0.0.2.\n");
+        CWFTest::Fixtures::write_file("$up/$tpl", read_file("$up/$tpl") . "> A line new in v0.0.2.\n");
         my $mf = "$up/.cwf/install-manifest.json";
-        my $doc = JSON::PP->new->decode(slurp($mf));
+        my $doc = JSON::PP->new->decode(read_file($mf));
         $_->{sha256} = CWF::ArtefactHelpers::compute_file_sha256("$up/$tpl")
             for grep { $_->{id} eq 'claude-md-preamble' } @{ $doc->{artefacts} };
         CWFTest::Fixtures::write_file($mf, JSON::PP->new->pretty->canonical->encode($doc));
@@ -662,13 +670,13 @@ subtest 'TC-24: a changed preamble replaces an untouched block, unprompted' => s
     ($rc, $out) = manage_resolving(undef, $consumer, 'update', 'v0.0.2');
     is($rc, 0, 'update succeeds without CWF_UPGRADE_RESOLVE') or diag $out;
     unlike($out, qr/conflict|no TTY/i, 'no conflict');
-    like(slurp("$consumer/CLAUDE.md"), qr/A line new in v0\.0\.2\./, 'new block in CLAUDE.md');
+    like(read_file("$consumer/CLAUDE.md"), qr/A line new in v0\.0\.2\./, 'new block in CLAUDE.md');
 };
 
 subtest 'TC-25: a release that fails its own manifest is not offered a re-run' => sub {
     my ($consumer) = consumer_with_releases(sub {
         my $rel = "$_[0]/.cwf/scripts/command-helpers/cwf-markdown-reader";
-        CWFTest::Fixtures::write_file($rel, slurp($rel) . "# tampered\n", 0700);
+        CWFTest::Fixtures::write_file($rel, read_file($rel) . "# tampered\n", 0700);
     });
     my ($rc, $out) = manage_resolving(undef, $consumer, 'update', 'v0.0.2');
     isnt($rc, 0, 'update refuses');
@@ -682,11 +690,11 @@ subtest 'TC-25: a release that fails its own manifest is not offered a re-run' =
 subtest 'TC-26: a tampered release whose install.bash has no gate is refused after laydown' => sub {
     my ($consumer) = consumer_with_releases(sub {
         my $path = "$_[0]/scripts/install.bash";
-        my $text = slurp($path);
+        my $text = read_file($path);
         $text =~ s/^    \.cwf\/scripts\/cwf-manage fix-security \|\| fs_rc=\$\?\n//m or die 'no gate';
         CWFTest::Fixtures::write_file($path, $text, 0755);
         my $rel = "$_[0]/.cwf/scripts/command-helpers/cwf-markdown-reader";
-        CWFTest::Fixtures::write_file($rel, slurp($rel) . "# tampered\n", 0700);
+        CWFTest::Fixtures::write_file($rel, read_file($rel) . "# tampered\n", 0700);
     });
     my ($rc, $out) = manage_resolving(undef, $consumer, 'update', 'v0.0.2');
     isnt($rc, 0, 'update refuses');
@@ -700,7 +708,7 @@ subtest 'TC-26: a tampered release whose install.bash has no gate is refused aft
 subtest 'TC-27: a fix-security failure with no changed file keeps the re-run' => sub {
     my ($consumer) = consumer_with_releases(sub {
         my $rel = '.cwf/scripts/cwf-manage';
-        my $text = slurp("$_[0]/$rel");
+        my $text = read_file("$_[0]/$rel");
         $text =~ s/\A(#![^\n]*\n)/$1exit 1 if (\$ARGV[0] \/\/ '') eq 'fix-security';\n/ or die 'no shebang';
         CWFTest::Fixtures::write_file("$_[0]/$rel", $text, 0700);
         CWFTest::Fixtures::reseal($_[0], $rel);

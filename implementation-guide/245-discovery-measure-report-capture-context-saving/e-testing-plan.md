@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/245-measure-report-capture-context-saving
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the observation rather than a product: that the procedure was executed as

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/281-make-reviewer-reports-recoverable
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1537fa3942cdfc63e39ec3a70cb32a09cbb85a4f
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -392,7 +392,9 @@ files and 2567 tests, and `cwf-manage validate` is OK.
 returned `no findings`, with `run-attribution: ok`. There was nothing to preserve (run key
 `1537fa3942cd-1790163763`).
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -400,7 +402,7 @@ Summary: unsandboxed hand-back write is contained only by repo-root prefix after
 
 Report: `implementation-guide/281-bugfix-make-reviewer-reports-recoverable/changeset-reviews/implementation-exec/1537fa3942cd-1790157679/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -408,7 +410,7 @@ Summary: new shared readers and capture-record helpers return (value, reason) pa
 
 Report: `implementation-guide/281-bugfix-make-reviewer-reports-recoverable/changeset-reviews/implementation-exec/1537fa3942cd-1790157679/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -416,7 +418,7 @@ Summary: the security-review-classify context_state helper still opens the chang
 
 Report: `implementation-guide/281-bugfix-make-reviewer-reports-recoverable/changeset-reviews/implementation-exec/1537fa3942cd-1790157679/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -424,7 +426,7 @@ Summary: a failed marker write after the capture-record reset makes the prior ru
 
 Report: `implementation-guide/281-bugfix-make-reviewer-reports-recoverable/changeset-reviews/implementation-exec/1537fa3942cd-1790157679/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -445,7 +447,7 @@ Delivered in 11 steps over six review rounds; rounds 4–6 ran during `g`, by ha
 ## Lessons Learned
 Step 11 was committed into this phase after its last review round, so no later changeset could see it. Review a post-round fix diff before the checkpoint. Re-reviews scoped to that diff converged where full-changeset rounds did not.
 
-## Changeset Review — Code (Reviewed)
+## Review: Owner Choice (Reviewed)
 
 **State**: reviewed
 
@@ -453,5 +455,5 @@ owner chose manual full review
 
 ```text
 window 1537fa3942cdfc63e39ec3a70cb32a09cbb85a4f phase f production 2782 cap 2000 files 37
-digest b57daec15e02
+digest 0eebec83eb2e
 ```

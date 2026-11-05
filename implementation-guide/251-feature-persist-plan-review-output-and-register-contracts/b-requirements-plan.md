@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/251-persist-plan-review-output-and-register-contracts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what must be true for review evidence to be complete and classifiable: the four
@@ -590,9 +590,8 @@ shape-independent: FR1's AC1a–AC1d, FR2's AC2a–AC2f, FR5's AC5a–AC5d, FR4,
 left standing by the six corrections above. They are recorded in § "Requirements Review"
 rather than restated here.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `49f58278c807b24aeac59a2df31e0bcf61695f2a`
 
 Pass 2. Five reviewers launched, five captured, all `findings`; sixteen findings applied,
 one rejected. Per-finding Author Response is in each preserved section.

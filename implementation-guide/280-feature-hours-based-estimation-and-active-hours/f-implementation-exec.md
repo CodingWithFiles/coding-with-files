@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/280-hours-based-estimation-and-active-hours
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: ff5b2db735ddc3d9a86c4e00f659e266d3919521
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -142,31 +142,33 @@ either. Recorded at g-; the owner decides whether a supplementary round is wante
   `cwf-manage validate` is OK. Live rerun: 26 files, 3549 entries, total 0.9 h
   (f- open 0.3), wall 5.0 s, no shape change.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
 Summary: transcript-hours helper runs git without a shell, checks the baseline sha before passing it to git, requires the config-dir and HOME variables to be absolute with no dot-dot, never echoes transcript content, refuses symlinked or FIFO transcripts and recorded hashes match
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/280-feature-hours-based-estimation-and-active-hours/changeset-reviews/implementation-exec/ff5b2db735dd-1790147867/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/280-feature-hours-based-estimation-and-active-hours/changeset-reviews/implementation-exec/ff5b2db735dd-1790147867/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/280-feature-hours-based-estimation-and-active-hours/changeset-reviews/implementation-exec/ff5b2db735dd-1790147867/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

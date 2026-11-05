@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/141-security-review-changeset-blind-to-uncommitted
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the design from c-design-plan.md: drop `..HEAD` from both diff specs in `security-review-changeset`, add the `includes uncommitted` stderr disclosure via list-form `git_check('diff', '--quiet', 'HEAD')`, and add the `TC-Task141-uncommitted` regression test.

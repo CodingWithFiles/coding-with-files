@@ -21,6 +21,10 @@ use warnings;
 use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 use File::Spec;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
@@ -29,7 +33,10 @@ use JSON::PP;
 my $REPO = File::Spec->rel2abs("$FindBin::Bin/..");
 my $SRC  = "$REPO/.cwf/scripts/hooks/pretooluse-planning-write-guard";
 
-plan skip_all => 'git not available' if system('git --version >/dev/null 2>&1') != 0;
+CWFTest::Fixtures::tap_utf8();
+
+plan skip_all => 'git not available'
+    unless CWFTest::Fixtures::have_git();
 
 # Build a hermetic git repo. %o: knob => off|observe|enforce|'bogus' (string) or
 # undef (knob absent), no_config => 1 (omit cwf-project.json entirely).
@@ -37,19 +44,17 @@ plan skip_all => 'git not available' if system('git --version >/dev/null 2>&1') 
 sub mkrepo {
     my (%o) = @_;
     my $tmp = tempdir(CLEANUP => 1);
-    system("git -C '$tmp' init -q") == 0 or die "git init failed";
+    # nonascii => 1: the checkout path holds a non-ASCII byte sequence (é).
+    if ($o{nonascii}) { $tmp .= "/r\xc3\xa9po"; make_path($tmp) }
+    (CWFTest::Fixtures::run_cmd({ chdir => $tmp }, 'git', 'init', '-q'))[0] == 0 or die "git init failed";
 
     make_path("$tmp/.cwf/scripts/hooks");
     make_path("$tmp/.claude/skills");
     make_path("$tmp/implementation-guide");
 
-    # Install a runnable copy of the hook.
-    open(my $in, '<:raw', $SRC) or die "open $SRC: $!";
-    my $body = do { local $/; <$in> }; close $in;
+    # Install a runnable copy of the hook, byte-for-byte.
     my $hook = "$tmp/.cwf/scripts/hooks/pretooluse-planning-write-guard";
-    open(my $out, '>:raw', $hook) or die "write $hook: $!";
-    print $out $body; close $out;
-    chmod 0700, $hook;
+    CWFTest::Fixtures::write_file_bytes($hook, CWFTest::Fixtures::must_read_bytes($SRC), 0700);
 
     unless ($o{no_config}) {
         my %sandbox = (enabled => JSON::PP::true);
@@ -58,25 +63,21 @@ sub mkrepo {
             'supported-task-types' => [qw(feature bugfix hotfix chore discovery)],
             sandbox                => \%sandbox,
         );
-        open(my $cf, '>:raw', "$tmp/implementation-guide/cwf-project.json") or die $!;
-        print $cf JSON::PP->new->pretty->canonical->encode(\%cfg); close $cf;
+        CWFTest::Fixtures::write_file("$tmp/implementation-guide/cwf-project.json",
+            JSON::PP->new->pretty->canonical->encode(\%cfg));
     }
     return ($tmp, $hook);
 }
 
 # Run the hook with cwd at the repo subdir implementation-guide/. Returns
-# ($exit, $stdout, $stderr).
+# ($exit, $stdout, $stderr). bytes => 1: $stdin is bytes (a payload that is
+# not UTF-8), and the output comes back as bytes.
 sub run_guard {
-    my ($tmp, $hook, $stdin) = @_;
-    my $cwd = "$tmp/implementation-guide";
-    my $i = "$tmp/.in"; my $so = "$tmp/.out"; my $se = "$tmp/.err";
-    open(my $fh, '>:raw', $i) or die $!; print $fh $stdin; close $fh;
+    my ($tmp, $hook, $stdin, %opt) = @_;
     local $ENV{PERL5LIB} =
         "$REPO/.cwf/lib" . (defined $ENV{PERL5LIB} ? ":$ENV{PERL5LIB}" : '');
-    my $rc = system("cd '$cwd' && '$hook' <'$i' >'$so' 2>'$se'");
-    my $out = do { open(my $o,'<:raw',$so) or die $!; local $/; <$o> } // '';
-    my $err = do { open(my $e,'<:raw',$se) or die $!; local $/; <$e> } // '';
-    return ($rc >> 8, $out, $err);
+    my $run = $opt{bytes} ? \&CWFTest::Fixtures::run_cmd_bytes : \&CWFTest::Fixtures::run_cmd;
+    return $run->({ chdir => "$tmp/implementation-guide", stdin => $stdin }, $hook);
 }
 
 sub payload {
@@ -94,8 +95,7 @@ sub read_log {
     my ($tmp) = @_;
     my $p = "$tmp/.cwf/sandbox-violations.log";
     return undef unless -e $p;
-    open(my $fh, '<:raw', $p) or die $!; local $/; my $b = <$fh>; close $fh;
-    return $b;
+    return CWFTest::Fixtures::must_read_text($p);
 }
 
 # ----- TC-10(hook): tool-name gate first ------------------------------------
@@ -209,6 +209,62 @@ subtest 'knob off/absent → allow passthrough; invalid → enforce' => sub {
          qr/\Qcrown-jewel\E/, 'fail-closed deny carries the crown token');
 };
 
+# ----- D14 / b- AC7 (Task 303.1.2): input that does not decode takes the path a
+# malformed input takes: a deny under `enforce`, a pass under `off`. A config
+# that is not valid UTF-8 reads `enforce`, whatever it says.
+subtest 'D14: undecodable payload, surrogate file_path, undecodable config' => sub {
+    plan tests => 6;
+    my $deny = sub {
+        my ($out) = @_;
+        my $d = eval { JSON::PP->new->decode($out) };
+        return ($d->{hookSpecificOutput}{permissionDecision} // '') eq 'deny';
+    };
+    my ($tmp, $hook) = mkrepo(knob => 'enforce');
+    my (undef, $o1) = run_guard($tmp, $hook,
+        qq({"tool_name":"Edit","tool_input":{"file_path":"$tmp/.cwf/x\xff"}}),
+        bytes => 1);   # the payload is deliberately not UTF-8
+    ok($deny->($o1), 'a payload that is not valid UTF-8 is denied under enforce');
+    my (undef, $o2) = run_guard($tmp, $hook,
+        qq({"tool_name":"Edit","tool_input":{"file_path":"$tmp/.cwf/\\ud800x"}}));
+    ok($deny->($o2), 'a file_path holding a lone surrogate is denied');
+
+    my ($t3, $h3) = mkrepo(no_config => 1);
+    # Bytes: the config is deliberately not UTF-8.
+    CWFTest::Fixtures::write_file_bytes("$t3/implementation-guide/cwf-project.json",
+        qq({"sandbox":{"planning-write-guard":"off"},"x":"\xff"}));
+    my (undef, $o3) = run_guard($t3, $h3, payload('Edit', "$t3/.cwf/x"));
+    ok($deny->($o3), 'an undecodable config that sets off still denies (reads enforce)');
+    CWFTest::Fixtures::write_file_bytes("$t3/implementation-guide/cwf-project.json", qq({"x":"\xff"}));   # not UTF-8
+    my (undef, $o4) = run_guard($t3, $h3, payload('Edit', "$t3/.cwf/x"));
+    ok($deny->($o4), 'an undecodable config with no knob denies too');
+
+    my ($t5, $h5) = mkrepo(knob => 'off');
+    my ($e5, $o5) = run_guard($t5, $h5,
+        qq({"tool_name":"Edit","tool_input":{"file_path":"$t5/.cwf/x\xff"}}),
+        bytes => 1);   # the payload is deliberately not UTF-8
+    is($o5, '', 'the same invalid payload under a valid off passes');
+    is($e5, 0, 'exit 0');
+};
+
+# D3 / 303.1 AC4a: a crown-jewel target under a non-ASCII root, in each
+# environment: a byte/character mismatch would classify it non-crown and pass.
+subtest 'D3: a crown write under a non-ASCII root is denied in every environment' => sub {
+    my ($tmp, $hook) = mkrepo(knob => 'enforce', nonascii => 1);
+    for my $env ([PERL5OPT => '-CDSLA', LC_ALL => 'C.UTF-8'], [PERL5OPT => undef],
+                 [PERL5OPT => undef, LC_ALL => 'C']) {
+        local %ENV = %ENV;
+        my %e = @$env;
+        for (keys %e) { defined $e{$_} ? ($ENV{$_} = $e{$_}) : delete $ENV{$_} }
+        my $p = JSON::PP->new->encode({ tool_name => 'Edit',
+            tool_input => { file_path => CWF::IO::decode_text("$tmp/.cwf/x") } });
+        my (undef, $out) = run_guard($tmp, $hook, $p);
+        my $d = eval { JSON::PP->new->decode($out) };
+        is(($d->{hookSpecificOutput}{permissionDecision} // ''), 'deny',
+           'denied (' . join(' ', map { $_ // '(unset)' } @$env) . ')');
+    }
+    done_testing;
+};
+
 # ----- TC-13: TCI/git STDERR contained — never on the decision stream --------
 subtest 'no STDERR leak into the decision (stdout is clean JSON)' => sub {
     plan tests => 2;
@@ -231,15 +287,11 @@ subtest 'a corrupt task stack denies a crown write; the repaired stack allows it
     make_path($dir);
     for my $f (@{ CWF::WorkflowFiles::V21::get_workflow_files('feature') }) {
         my $status = $f =~ /\A[a-e]-/ ? 'Finished' : $f =~ /\Af-/ ? 'In Progress' : 'Backlog';
-        open(my $fh, '>:raw', "$dir/$f") or die $!;
-        print $fh "# x\n\n## Status\n**Status**: $status\n";
-        close $fh;
+        CWFTest::Fixtures::write_file("$dir/$f", "# x\n\n## Status\n**Status**: $status\n");
     }
     system('git', '-C', $tmp, 'checkout', '-q', '-b', 'feature/9-guarded') == 0 or die;
     my $write_stack = sub {
-        open(my $fh, '>:raw', "$tmp/.cwf/task-stack") or die $!;
-        print $fh $_[0];
-        close $fh;
+        CWFTest::Fixtures::write_file("$tmp/.cwf/task-stack", $_[0]);
     };
     my $decision = sub {
         my (undef, $out) = run_guard($tmp, $hook, payload('Edit', "$tmp/.cwf/scripts/x"));

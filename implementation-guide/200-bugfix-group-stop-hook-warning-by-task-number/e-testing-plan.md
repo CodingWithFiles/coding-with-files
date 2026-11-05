@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/200-group-stop-hook-warning-by-task-number
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define test strategy and validation approach for Group Stop-hook warning by task number.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/134-intent-cta-skill-descriptions-with-reference-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define concrete validation steps for the convention doc, the reference-doc

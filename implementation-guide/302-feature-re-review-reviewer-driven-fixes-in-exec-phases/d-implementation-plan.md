@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/302-re-review-reviewer-driven-fixes-in-exec-phases
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c46e8d818cbf15b388250b5425cd3f0b5f4029fe
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -281,9 +281,8 @@ Already decomposed into five subtasks (`a-`), each with its own exit criterion. 
 carries two related concerns (the exec gate and the `d-`/finding-resolution gate); splitting
 it was weighed at review and rejected — it adds a subtask's overhead without reducing code.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `cba6eceb06cdd207811b5282deea2a00bd59c16e`
 Run key: `a7c4be148279-1791450298`
 
 Round 4 — every lens `no findings`, so every finding of rounds 1–3 is fully resolved (fixed

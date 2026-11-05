@@ -18,9 +18,13 @@ use File::Basename ();
 use File::Path qw(make_path);
 use File::Spec;
 use POSIX ();
+use Time::HiRes ();
 use lib File::Spec->catdir(
     File::Basename::dirname(__FILE__), '..', '..', '..', '.cwf', 'lib');
 use CWF::WorkflowFiles::V21;
+use Carp ();
+use Encode ();
+use CWF::IO ();
 use CWF::Common ();
 
 our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_config
@@ -29,7 +33,19 @@ our @EXPORT_OK = qw(create_task_dir create_task_chain create_git_repo create_con
                     sealed_disposition add_phase_set_record commit_all
                     provision_manifest_paths repo_with validate_repo install_cwf
                     isolate_git write_file read_file file_mode run_cmd repo_root reseal
-                    scratch_leaf changeset_artefact $FREE_TEXT_PROBE);
+                    scratch_leaf changeset_artefact $FREE_TEXT_PROBE
+                    tap_utf8 must_read_bytes must_read_text must_read_json
+                    write_file_bytes run_cmd_bytes collect_sink text_sink record_sink);
+
+# tap_utf8() - UTF-8 layers on Test::More's output handles. A TAP test calls it
+# in place of CWF::IO::init_script: Test::Builder duplicates STDOUT and STDERR
+# when it loads, so a later binmode of those leaves its own handles without the
+# layer, and a non-ASCII test name then prints as Latin-1 unless PERL5OPT is set.
+sub tap_utf8 {
+    binmode $_, ':encoding(UTF-8)'
+        for map { Test::More->builder->$_ } qw(output failure_output todo_output);
+    return;
+}
 
 # Free text that the shell would act on if it ever reached one: quotes, a
 # command substitution, backticks, a variable, a heredoc word, a leading dash
@@ -79,26 +95,64 @@ sub isolate_git {
     return;
 }
 
-# Write $content raw, creating parents; replaces an existing (possibly
-# read-only) file; sets $mode when given.
+# write_file($path, $text, $mode) / write_file_bytes($path, $bytes, $mode) - write
+# through CWF::IO, creating parents; replaces an existing (possibly read-only)
+# file. $mode when given, else what a plain create under this umask would give.
+# Text is encoded as UTF-8; bytes are written as they are.
 sub write_file {
-    my ($path, $content, $mode) = @_;
-    make_path(File::Basename::dirname($path));
-    unlink $path;
-    open my $fh, '>:raw', $path or die "write_file($path): $!";
-    print {$fh} $content or die "write_file($path): $!";
-    close $fh or die "close($path): $!";
-    if (defined $mode) { chmod $mode, $path or die "chmod($path): $!" }
+    my ($path, $text, $mode) = @_;
+    _replaceable($path);
+    CWF::IO::write_text($path, $text, mode => $mode // (0666 & ~umask));
     return $path;
 }
 
+sub write_file_bytes {
+    my ($path, $bytes, $mode) = @_;
+    _replaceable($path);
+    CWF::IO::write_bytes($path, $bytes, mode => $mode // (0666 & ~umask));
+    return $path;
+}
+
+sub _replaceable {
+    my ($path) = @_;
+    make_path(File::Basename::dirname($path));
+    unlink $path;
+    return;
+}
+
+# A file's text, or undef when it is absent; any other failure, invalid UTF-8
+# included, croaks naming the path, so `read_file(...) // ''` cannot read a
+# corrupt file as empty. follow => 1: a test reads through a fixture's symlink.
 sub read_file {
     my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return $blob;
+    my ($text, $why, undef, $detail) = CWF::IO::read_text($path, follow => 1);
+    return $text if defined $text;
+    return undef if $why eq 'absent';
+    Carp::croak("$path: $why ($detail)");
+}
+
+# must_read_bytes($path) / must_read_text($path) - a file's bytes or decoded
+# text through CWF::IO, or die naming the path and why. For a fixture the test
+# needs: a read that fails is the test's own failure, never an empty string.
+sub must_read_bytes {
+    my ($path) = @_;
+    my ($b, $why, undef, $detail) = CWF::IO::read_bytes($path);
+    Carp::croak("$path: $why ($detail)") unless defined $b;
+    return $b;
+}
+
+sub must_read_text {
+    my ($path) = @_;
+    my ($t, $why, undef, $detail) = CWF::IO::read_text($path);
+    Carp::croak("$path: $why ($detail)") unless defined $t;
+    return $t;
+}
+
+sub must_read_json {
+    my ($path) = @_;
+    my ($d, $why, undef, $detail) = CWF::IO::read_json($path);
+    Carp::croak("$path: $why ($detail)") unless defined $d;
+    return $d;
 }
 
 sub file_mode { my @st = lstat $_[0]; return @st ? $st[2] & 07777 : undef }
@@ -136,10 +190,10 @@ sub changeset_artefact {
 # still passes its own integrity check.
 sub reseal {
     my ($root, $rel) = @_;
-    require JSON::PP;
     require CWF::ArtefactHelpers;
     my $mf  = "$root/.cwf/security/script-hashes.json";
-    my $doc = JSON::PP->new->decode(read_file($mf) // die "reseal: cannot read $mf\n");
+    my ($doc) = CWF::IO::read_json($mf);
+    die "reseal: cannot read $mf\n" unless $doc;
     for my $section (grep { ref eq 'HASH' } values %$doc) {   # scripts, lib, data, agents
         for my $k (keys %$section) {
             next unless ref $section->{$k} eq 'HASH' && ($section->{$k}{path} // '') eq $rel;
@@ -150,41 +204,201 @@ sub reseal {
             }
         }
     }
-    write_file($mf, JSON::PP->new->pretty->canonical->encode($doc));
+    CWF::IO::write_json($mf, $doc, mode => 'preserve');
     return;
 }
 
-# run_cmd(\%opt, @cmd) -> ($exit, $stdout, $stderr), no shell. $exit is -1 for
-# a child killed by a signal. %opt: stdin => bytes (default: /dev/null),
-# cwd => dir.
+# run_cmd(\%opt, @cmd) -> ($exit, $out, $err): run @cmd with no shell, even for
+# one string, and return its output as text; invalid UTF-8 on either stream
+# dies naming the command, the stream and the exit status. run_cmd_bytes is the
+# same with bytes in and out. The environment passes through unchanged: tests
+# arm variables the product must scrub. The option names follow
+# CWF::IO::capture_cmd's; any other croaks.
+#   stdin       => text (bytes for run_cmd_bytes); default /dev/null
+#   chdir       => run the child there
+#   stderr      => 'merge': stderr joins stdout in write order; $err is ''
+#   stdout_sink => $sink, stderr_sink => $sink: a stream given its own sink
+#                  returns undef (see collect_sink, text_sink, record_sink)
+# $exit is the exit code, -2 for a child that did not exit normally, as in
+# CWF::IO::capture_cmd. A failed fork dies, unlike capture_cmd's -1: a test
+# checking only for a non-zero exit would pass without the command having run.
+my %RUN_OPTS = map { $_ => 1 } qw(stdin chdir stderr stdout_sink stderr_sink);
+
+# Fixed at load, so a test may set the child's TMPDIR to anything, a relative
+# or unwritable one included, without moving the runner's own stdin file.
+my $RUN_TMPDIR = File::Spec->tmpdir;
+
 sub run_cmd {
     my ($opt, @cmd) = @_;
+    my %o = _run_opts($opt);
+    $o{stdin} = CWF::IO::encode_text($o{stdin}, 'run_cmd stdin') if defined $o{stdin};
+    my ($out, $err) = (undef, $o{stderr} ? '' : undef);
+    $o{stdout_sink} //= text_sink(\$out, "$cmd[0] stdout");
+    $o{stderr_sink} //= text_sink(\$err, "$cmd[0] stderr") unless $o{stderr};
+    return (_spawn(\%o, @cmd), $out, $err);
+}
+
+sub run_cmd_bytes {
+    my ($opt, @cmd) = @_;
+    my %o = _run_opts($opt);
+    my ($out, $err) = (undef, $o{stderr} ? '' : undef);
+    $o{stdout_sink} //= collect_sink(\$out);
+    $o{stderr_sink} //= collect_sink(\$err) unless $o{stderr};
+    return (_spawn(\%o, @cmd), $out, $err);
+}
+
+sub _run_opts {
+    my ($opt) = @_;
+    my %o = %{ $opt // {} };
+    for my $k (sort keys %o) { Carp::croak("run_cmd: unrecognised option '$k'") unless $RUN_OPTS{$k} }
+    Carp::croak("run_cmd: stderr must be 'merge'")
+        if defined $o{stderr} && $o{stderr} ne 'merge';
+    Carp::croak('run_cmd: stderr => merge leaves stderr_sink nothing to read')
+        if $o{stderr} && $o{stderr_sink};
+    return %o;
+}
+
+# The child writes to two pipes (one under merge); the parent hands each chunk
+# to its stream's sink, then undef at end of stream. Whatever dies in the read
+# loop or the final wait (a sink, an alarm handler, a read error) ends the child
+# and reaps it before the error goes on, with the exit status appended. The
+# capture ends at end of stream, so a process the child leaves holding its
+# stdout or stderr keeps it open; a test that starts one closes those first.
+sub _spawn {
+    my ($o, @cmd) = @_;
     require File::Temp;
-    my ($ifh, $in)  = File::Temp::tempfile(UNLINK => 1);
-    my ($ofh, $out) = File::Temp::tempfile(UNLINK => 1);
-    my ($efh, $err) = File::Temp::tempfile(UNLINK => 1);
-    binmode $ifh, ':raw';
-    if (defined $opt->{stdin}) { print {$ifh} $opt->{stdin} or die "run_cmd stdin: $!" }
-    # Checked: a failed flush would hand the child a truncated stdin, and the
-    # failure would look like the code under test.
-    close $ifh or die "run_cmd stdin: $!";
-    close $ofh or die "run_cmd stdout: $!";
-    close $efh or die "run_cmd stderr: $!";
+    require IO::Select;
+    my $in;
+    if (defined $o->{stdin}) {
+        # A file, not a pipe: the parent never writes and reads at once.
+        (my $ifh, $in) = File::Temp::tempfile(DIR => $RUN_TMPDIR, UNLINK => 1);
+        binmode $ifh, ':raw';
+        print {$ifh} $o->{stdin} or die "run_cmd stdin: $!";
+        close $ifh or die "run_cmd stdin: $!";
+    }
+    pipe(my $or, my $ow) or die "run_cmd pipe: $!";
+    my ($er, $ew);
+    pipe($er, $ew) or die "run_cmd pipe: $!" unless $o->{stderr};
 
     my $pid = fork;
-    die "fork: $!" unless defined $pid;
+    die "run_cmd: fork for $cmd[0]: $!\n" unless defined $pid;
     if ($pid == 0) {
-        if (defined $opt->{cwd}) { chdir $opt->{cwd} or POSIX::_exit(126) }
-        open STDIN,  '<', (defined $opt->{stdin} ? $in : '/dev/null') or POSIX::_exit(126);
-        open STDOUT, '>', $out or POSIX::_exit(126);
-        open STDERR, '>', $err or POSIX::_exit(126);
+        # POSIX::_exit on every failure: a die here would run the test's code and
+        # its END blocks in the child.
+        close $or;
+        close $er if $er;
+        if (defined $o->{chdir}) { chdir $o->{chdir} or POSIX::_exit(126) }
+        open STDIN, '<', (defined $in ? $in : '/dev/null') or POSIX::_exit(126);
+        open STDOUT, '>&', $ow or POSIX::_exit(126);
+        open STDERR, '>&', ($ew // $ow) or POSIX::_exit(126);
         { no warnings 'exec'; exec { $cmd[0] } @cmd; }
         POSIX::_exit(127);
     }
+    close $ow;
+    close $ew if $ew;
+    my %sink = (fileno $or => $o->{stdout_sink}, ($er ? (fileno $er => $o->{stderr_sink}) : ()));
+    my $sel = IO::Select->new($or, $er // ());
+    my $ok = eval {
+        while ($sel->count) {
+            for my $fh ($sel->can_read) {
+                my $n = sysread $fh, my $buf, 65536;
+                unless (defined $n) {
+                    next if $!{EINTR};
+                    die "run_cmd: read from $cmd[0]: $!\n";
+                }
+                my $sink = $sink{ fileno $fh };
+                if ($n) { $sink->($buf); next }
+                $sel->remove($fh);
+                close $fh;
+                $sink->(undef);
+            }
+        }
+        waitpid($pid, 0) == $pid or die "run_cmd: waitpid $pid: $!\n";
+        1;
+    };
+    unless ($ok) {
+        my $e = $@;
+        close $_ for $sel->handles;
+        my $st = _end_child($pid);
+        chomp $e;
+        die "$e ($cmd[0]: " . _status_text($st) . ")\n";
+    }
+    return POSIX::WIFEXITED($?) ? POSIX::WEXITSTATUS($?) : -2;
+}
+
+# TERM, a short wait, then KILL; reaped either way. Returns the raw status.
+sub _end_child {
+    my ($pid) = @_;
+    kill 'TERM', $pid;
+    for (1 .. 40) {
+        return $? if waitpid($pid, POSIX::WNOHANG()) == $pid;
+        Time::HiRes::sleep(0.05);
+    }
+    kill 'KILL', $pid;
     waitpid($pid, 0);
-    my $st   = $?;
-    my $exit = POSIX::WIFEXITED($st) ? POSIX::WEXITSTATUS($st) : -1;
-    return ($exit, read_file($out) // '', read_file($err) // '');
+    return $?;
+}
+
+sub _status_text {
+    my ($st) = @_;
+    return POSIX::WIFEXITED($st)   ? 'exit ' . POSIX::WEXITSTATUS($st)
+         : POSIX::WIFSIGNALED($st) ? 'signal ' . POSIX::WTERMSIG($st)
+         :                           "status $st";
+}
+
+# Sinks: each is called with a chunk of bytes, then once with undef at end of
+# stream. collect_sink keeps the bytes.
+sub collect_sink {
+    my ($ref) = @_;
+    $$ref = '';
+    return sub { $$ref .= $_[0] if defined $_[0]; return };
+}
+
+# text_sink(\$text, $label) decodes as it goes, holding back a character split
+# across chunks; a held tail longer than a character can be, or any tail at end
+# of stream, is not UTF-8 and dies naming $label.
+sub text_sink {
+    my ($ref, $label) = @_;
+    $$ref = '';
+    my $pending = '';
+    return sub {
+        my ($chunk) = @_;
+        unless (defined $chunk) {
+            die "$label: not valid UTF-8\n" if length $pending;
+            return;
+        }
+        $pending .= $chunk;
+        # No chunked decoder in CWF::IO yet (BACKLOG "Move the sink-based command
+        # runner into CWF::IO ..."): FB_QUIET leaves an undecoded tail in $pending.
+        $$ref .= Encode::decode('UTF-8', $pending, Encode::FB_QUIET());
+        die "$label: not valid UTF-8\n" if length $pending > 3;
+        return;
+    };
+}
+
+# record_sink($sep, \&each, %opt) splits the bytes on $sep ("\n" or "\0", which
+# never occurs inside a UTF-8 character) and passes each record, without $sep,
+# to each: as text, or as bytes with bytes => 1. A final record with no
+# terminator is passed on at end of stream.
+sub record_sink {
+    my ($sep, $each, %opt) = @_;
+    Carp::croak('record_sink: empty separator') unless defined $sep && length $sep;
+    my $pending = '';
+    my $emit = sub { $each->($opt{bytes} ? $_[0] : CWF::IO::decode_text($_[0], 'record')) };
+    return sub {
+        my ($chunk) = @_;
+        unless (defined $chunk) {
+            $emit->($pending) if length $pending;
+            $pending = '';
+            return;
+        }
+        $pending .= $chunk;
+        while ((my $i = index $pending, $sep) >= 0) {
+            $emit->(substr $pending, 0, $i);
+            substr($pending, 0, $i + length $sep, '');
+        }
+        return;
+    };
 }
 
 # sealed_disposition($wf_path, $kind, %opt)
@@ -325,16 +539,14 @@ sub create_task_dir {
         my $file   = "$task_dir/$files->[$i]";
         my $status = $statuses[$i] // 'Backlog';
 
-        open my $fh, '>', $file or die "Cannot create $file: $!";
-        print $fh "# Test Workflow File\n";
-        print $fh "**Task**: 1 (${type})\n\n";
-        print $fh "## Task Reference\n";
-        print $fh "- **Task ID**: internal-1\n";
-        print $fh "- **Branch**: ${type}/1-test-task\n\n";
-        print $fh "## Goal\nTest goal.\n\n";
-        print $fh "## Status\n";
-        print $fh "**Status**: $status\n";
-        close $fh;
+        write_file($file, "# Test Workflow File\n"
+            . "**Task**: 1 (${type})\n\n"
+            . "## Task Reference\n"
+            . "- **Task ID**: internal-1\n"
+            . "- **Branch**: ${type}/1-test-task\n\n"
+            . "## Goal\nTest goal.\n\n"
+            . "## Status\n"
+            . "**Status**: $status\n");
     }
 
     return $task_dir;
@@ -385,12 +597,10 @@ sub create_task_chain {
         $dir = "$dir/$name";
         make_path($dir);
         for my $file (@{ CWF::WorkflowFiles::V21::get_workflow_files($type) }) {
-            open my $fh, '>', "$dir/$file" or die "Cannot create $dir/$file: $!";
-            print $fh "# Test Workflow File\n**Task**: $num ($type)\n\n"
+            write_file("$dir/$file", "# Test Workflow File\n**Task**: $num ($type)\n\n"
                     . (defined $CHAIN_VERSION
                        ? "## Task Reference\n- **Template Version**: $CHAIN_VERSION\n\n" : '')
-                    . "## Status\n**Status**: $status\n";
-            close $fh;
+                    . "## Status\n**Status**: $status\n");
         }
         push @dirs, $dir;
     }
@@ -428,9 +638,7 @@ sub create_templates_tree {
     my @regulars = @{ $opts{regular_files} // [] };
 
     for my $name (@entries, @regulars) {
-        open my $fh, '>', "$pool/$name" or die "Cannot create $pool/$name: $!";
-        print $fh "# template\n";
-        close $fh;
+        write_file("$pool/$name", "# template\n");
     }
 
     for my $name (@entries) {
@@ -438,10 +646,7 @@ sub create_templates_tree {
             or die "Cannot symlink $type_dir/$name: $!";
     }
     for my $name (@regulars) {
-        open my $fh, '>', "$type_dir/$name"
-            or die "Cannot create $type_dir/$name: $!";
-        print $fh "# regular file, not a symlink\n";
-        close $fh;
+        write_file("$type_dir/$name", "# regular file, not a symlink\n");
     }
 
     return $templates;
@@ -464,7 +669,7 @@ sub create_templates_tree {
 # POSIX::WEXITSTATUS — never $!, which is meaningless after a child process.
 sub _git_or_undef {
     my ($repo, @args) = @_;
-    my ($code, $raw) = CWF::Common::run_quiet('git', '-C', $repo, @args);
+    my ($code, $raw) = CWF::IO::run_quiet('git', '-C', $repo, @args);
     my $what = join(' ', 'git', @args);
 
     if ($code == -1) {
@@ -489,11 +694,18 @@ sub _git_or_undef {
     return 0;
 }
 
+# True when git runs. A failed fork or a signal dies: read as "no git", it
+# would skip a whole test file and report it passed.
+sub have_git {
+    my $rc = CWF::IO::run_quiet('git', '--version');
+    die "have_git: `git --version` could not run (status $rc)\n" if $rc < 0;
+    return $rc == 0;
+}
+
 sub create_git_repo {
     my ($base) = @_;
 
-    # Verify git is available
-    return undef if CWF::Common::run_quiet('git', '--version') != 0;
+    return undef unless have_git();
 
     my $repo = "$base/repo";
     make_path($repo);
@@ -504,12 +716,10 @@ sub create_git_repo {
     return undef unless _git_or_undef($repo, 'config', 'user.name', 'CWFTest');
 
     # Create an initial commit
-    open my $fh, '>', "$repo/README.md" or do {
-        warn "CWFTest::Fixtures: cannot write $repo/README.md: $!\n";
+    eval { write_file("$repo/README.md", "# Test repo\n"); 1 } or do {
+        warn "CWFTest::Fixtures: cannot write $repo/README.md: $@";
         return undef;
     };
-    print $fh "# Test repo\n";
-    close $fh;
 
     return undef unless _git_or_undef($repo, 'add', 'README.md');
     return undef unless _git_or_undef($repo, 'commit', '-q', '-m', 'Initial commit');
@@ -529,7 +739,7 @@ sub provision_manifest_paths {
     my ($dst) = @_;
     require JSON::PP;
     my $root = repo_root();
-    my $data = JSON::PP->new->decode(read_file("$root/.cwf/security/script-hashes.json"));
+    my ($data) = CWF::IO::read_json("$root/.cwf/security/script-hashes.json");
     for my $section (sort keys %$data) {
         next unless ref $data->{$section} eq 'HASH';
         for my $name (sort keys %{ $data->{$section} }) {
@@ -671,8 +881,7 @@ sub create_config {
     make_path($dir);
 
     my $path = "$dir/cwf-project.json";
-    open my $fh, '>', $path or die "Cannot create $path: $!";
-    print $fh <<'END_JSON';
+    write_file($path, <<'END_JSON');
 {
   "project-name": "Test Project",
   "supported-task-types": ["feature", "bugfix", "hotfix", "chore", "discovery"],
@@ -689,7 +898,6 @@ sub create_config {
   }
 }
 END_JSON
-    close $fh;
     return $path;
 }
 
@@ -806,8 +1014,8 @@ sub create_fence_fixtures {
             '## Also Fenced',
         ) . "\n",
 
-        # Leading UTF-8 BOM. Three bytes, not a character: the file has no
-        # `use utf8`, so this string is already the byte sequence.
+        # Leading UTF-8 BOM. Three bytes, not a character: the corpus is written
+        # as bytes.
         'bom' => "\xEF\xBB\xBF" . join("\n", @plain) . "\n",
 
         # A fence-like line inside YAML frontmatter. The oracle classifies
@@ -855,10 +1063,7 @@ sub create_fence_fixtures {
     my %path;
     for my $name (sort keys %body) {
         my $p = "$dir/$name.md";
-        open my $fh, '>', $p or die "Cannot create $p: $!";
-        binmode $fh, ':raw';
-        print $fh $body{$name} or die "Cannot write $p: $!";
-        close $fh              or die "Cannot write $p: $!";
+        write_file_bytes($p, $body{$name});   # byte properties: see above
         $path{$name} = $p;
     }
     return \%path;

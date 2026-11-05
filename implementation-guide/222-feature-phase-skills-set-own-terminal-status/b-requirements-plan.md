@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/222-phase-skills-set-own-terminal-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what "every phase resolves its own wf-step file to a terminal status at

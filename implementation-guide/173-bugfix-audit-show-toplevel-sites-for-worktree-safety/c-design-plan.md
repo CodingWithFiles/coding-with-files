@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/173-audit-show-toplevel-sites-for-worktree-safety
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how to make CWF's repo-root resolution worktree-safe: a classification of the 13 sites by *how the resolved root is used*, a single shared resolution primitive for the sites that want the canonical (main) tree, and explicit no-change rationale for sites that are worktree-local by design.

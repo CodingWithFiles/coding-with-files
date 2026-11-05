@@ -44,7 +44,7 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use JSON::PP ();
+use CWF::IO qw(read_bytes read_json);
 
 our @EXPORT_OK = qw(validate derive_plugin_matcher);
 
@@ -100,10 +100,8 @@ sub derive_plugin_matcher {
 
     my %tools;
     for my $f (@files) {
-        next unless -f $f && !-l $f;
-        open my $fh, '<:raw', $f or next;
-        my $blob = do { local $/; <$fh> };
-        close $fh;
+        my ($blob) = read_bytes($f);
+        next unless defined $blob;
         next unless $blob =~ /use\s+constant\s+SCOPE\s*=>\s*\[([^\]]*)\]/;
         my $list = $1;
         $tools{$1} = 1 while $list =~ /['"]([A-Za-z0-9_-]+)['"]/g;
@@ -122,10 +120,8 @@ sub derive_plugin_matcher {
 sub _listed_plugin_files {
     my ($git_root, $present) = @_;
     my $hook = "$git_root/$TOOLCHECK_HOOK";
-    return () unless -f $hook && !-l $hook;
-    open my $fh, '<:raw', $hook or return ();
-    my $blob = do { local $/; <$fh> };
-    close $fh;
+    my ($blob) = read_bytes($hook);
+    return () unless defined $blob;
     return () unless $blob =~ /use\s+constant\s+PLUGINS\s*=>\s*\[(.*?)\]\s*;/s;
     my $list = $1;
 
@@ -141,15 +137,14 @@ sub _listed_plugin_files {
 sub _declared_matcher {
     my ($git_root) = @_;
     my $path = "$git_root/$TOOLCHECK_HOOK";
-    return undef unless -f $path && !-l $path;
-    open my $fh, '<:raw', $path or return undef;
+    my ($blob) = read_bytes($path);
+    return undef unless defined $blob;
     my $n = 0;
-    while (my $line = <$fh>) {
+    for my $line (split /^/, $blob) {
         $n++;
         last if $n > 1 && $line !~ /^\s*#/ && $line !~ /^\s*$/;
-        if ($line =~ /^#\s*cwf-hook-matcher:\s*(\S+)/) { close $fh; return $1 }
+        return $1 if $line =~ /^#\s*cwf-hook-matcher:\s*(\S+)/;
     }
-    close $fh;
     return undef;
 }
 
@@ -184,11 +179,7 @@ sub command_is_rooted {
 # in pretooluse-bash-tool-check: degrade a bad file to nothing, never die.
 sub _read_settings {
     my ($abs) = @_;
-    return (undef, 0) unless -f $abs && !-l $abs;
-    open my $fh, '<:raw', $abs or return (undef, 0);
-    my $blob = do { local $/; <$fh> };
-    close $fh;
-    my $decoded = eval { JSON::PP->new->decode($blob) };
+    my ($decoded) = read_json($abs);
     return (undef, 0) unless ref $decoded eq 'HASH';
     return ($decoded, 1);
 }

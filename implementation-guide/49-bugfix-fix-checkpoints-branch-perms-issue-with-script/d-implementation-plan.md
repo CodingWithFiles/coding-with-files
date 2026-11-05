@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/49-fix-checkpoints-branch-perms-issue-with-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Create `checkpoints-branch-manager` script and update Step 10 instructions to eliminate permission prompts.

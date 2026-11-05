@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/93-readme-problem-and-benefits-section
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Insert the `## Why CWF?` section into README.md between `## Overview` and `## Project Status`.

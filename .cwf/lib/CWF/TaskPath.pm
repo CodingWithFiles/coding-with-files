@@ -16,7 +16,8 @@ use Errno ();
 use File::Basename;
 use Cwd 'abs_path';
 use Scalar::Util ();
-use CWF::Common qw(capture_git find_git_root run_quiet);
+use CWF::Common qw(capture_git find_git_root);
+use CWF::IO qw(read_bytes run_quiet);
 use CWF::WorkflowFiles ();
 
 our @EXPORT_OK = qw(
@@ -1596,15 +1597,14 @@ sub find_first_free {
         $anchor = resolve($num, $base_dir);
     } else {
         # Read from stack (.git/cwf-current-task)
-        my $stack_file = `git rev-parse --git-dir 2>/dev/null`;
+        my ($stack_file) = capture_git({ stderr => 'discard' }, 'rev-parse', '--git-dir');
         chomp $stack_file;
         $stack_file .= "/cwf-current-task" if $stack_file;
 
         if ($stack_file && -f $stack_file) {
-            open(my $fh, '<', $stack_file) or return undef;
-            my $current_num = <$fh>;
-            chomp $current_num if $current_num;
-            close($fh);
+            my ($bytes) = read_bytes($stack_file);
+            return undef unless defined $bytes;
+            my ($current_num) = $bytes =~ /\A([^\n]*)/;
             $anchor = resolve($current_num, $base_dir) if $current_num;
         }
     }

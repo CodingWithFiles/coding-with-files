@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/231-scrub-private-data-from-docs-and-history
 - **Baseline Commit**: 04348fdac060bdf1d02c2a94548f57a6f645f02b
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

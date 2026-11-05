@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/125-expand-script-hashes-to-helpers-and-hooks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Register every executable script under `.cwf/scripts/command-helpers/` (top-level trampolines + `*.d/` subcommands, Perl and POSIX shell alike) and `.cwf/scripts/hooks/` in `.cwf/security/script-hashes.json`, lower recorded permissions to a `0500` minimum (default; per-file override only if it would break execution), and add a regression test so the integrity surface stays complete.

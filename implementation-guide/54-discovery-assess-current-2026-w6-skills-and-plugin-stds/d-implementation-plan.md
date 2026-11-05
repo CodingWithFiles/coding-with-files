@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/54-assess-current-2026-w6-skills-and-plugin-stds
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Plan the concrete research steps for each phase defined in the design, with specific search queries, URLs, tools, and validation criteria.

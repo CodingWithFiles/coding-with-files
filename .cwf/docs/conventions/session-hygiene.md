@@ -114,6 +114,11 @@ The target is what is loaded *without* being asked for.
     spill-and-not-followed — an agent reads the preview, never opens the path, and reports
     a `cwf-manage validate` or `prove -r t/` run as clean on partial evidence.
   - *Vendor-stated and unverified*; the gate consequences are this project's reasoning.
+- **Question timeout** (`askUserQuestionTimeout`: `60s`, `5m`, `10m` or the default
+  `never`). Claude Code reads it from user settings (`/config`), never from a project's.
+  On a timeout it tells the model to carry on, so set one only with CwF's question-stop
+  hook registered (`cwf-claude-settings-merge`). While Remote Control is on, a question
+  never times out whatever the setting. *Measured on Claude Code 2.1.302 (Task 303.2).*
 
 ## Hooks, agents and skills load at session start
 

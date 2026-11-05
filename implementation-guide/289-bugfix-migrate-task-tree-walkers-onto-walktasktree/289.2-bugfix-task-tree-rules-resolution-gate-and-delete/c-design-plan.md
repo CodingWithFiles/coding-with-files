@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.2-task-tree-rules-resolution-gate-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 9a24fb2bfe3a54d0fa52ffd19f8c7ef5207c64c6
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -322,9 +322,8 @@ the check wired in its own commit.
 - [ ] Integration points verified in `d-` (the S4 re-grep, S9's `_safe` and clamp
       checks)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `3df530945a040f4e464c9dafa5f36d0a487bedcc`
 Run key: `3df530945a04-1790806413`
 
 ### Security Review

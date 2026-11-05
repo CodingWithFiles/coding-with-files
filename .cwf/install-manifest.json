@@ -30,6 +30,7 @@
       "source": ".claude/rules/",
       "dest": ".cwf-rules/",
       "files": {
+        "cwf-owner-questions.md": "5b09ec29232fdab09a96fd0a7a39e07706c4c99fa2e92a0b95729c45b7ec34a9",
         "cwf-workflow-files.md": "069e6501d8ed1349a60c932f48738270347898f5e53b0eaf1c59b480df41f18b"
       }
     },

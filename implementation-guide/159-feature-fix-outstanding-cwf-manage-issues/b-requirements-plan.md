@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/159-fix-outstanding-cwf-manage-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define functional and non-functional specifications for resolving the four outstanding `cwf-manage` backlog items.

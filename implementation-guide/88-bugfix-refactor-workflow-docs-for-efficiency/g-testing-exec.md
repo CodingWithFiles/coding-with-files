@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/88-refactor-workflow-docs-for-efficiency
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute all test cases from e-testing-plan.md and confirm the reference chains are intact.

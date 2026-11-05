@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/173-audit-show-toplevel-sites-for-worktree-safety
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -63,7 +63,9 @@ Execute the implementation following the plan in d-implementation-plan.md and e-
 ## Blockers Encountered
 None. (Initial full-suite run showed 3 `cwf-manage` test failures: one real — the `File::Spec` invariant, fixed per Deviation 2; the others were expected pre-hash-refresh drift, cleared by Step 6.)
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

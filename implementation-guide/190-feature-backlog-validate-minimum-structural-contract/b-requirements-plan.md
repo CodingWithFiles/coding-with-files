@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/190-backlog-validate-minimum-structural-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what it means for `backlog-manager validate` to assert a **minimum structural

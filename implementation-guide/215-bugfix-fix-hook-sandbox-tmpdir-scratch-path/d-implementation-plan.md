@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/215-fix-hook-sandbox-tmpdir-scratch-path
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement **Approach A** (chosen at review): a self-validating uid-path probe in `CWF::Common::scratch_parent` so the unsandboxed hook emits the in-sandbox writable scratch base.

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/175-record-commit-sha-not-tag-object-sha
 - **Baseline Commit**: 841e8b08884bd0c49ef7806cd7231521fbf335ce
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

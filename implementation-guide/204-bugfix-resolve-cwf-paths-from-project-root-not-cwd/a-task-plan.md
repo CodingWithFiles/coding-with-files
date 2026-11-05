@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/204-resolve-cwf-paths-from-project-root-not-cwd
 - **Baseline Commit**: c41649ee4f86572f9ef3c70e3ea639388e26c9f9
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

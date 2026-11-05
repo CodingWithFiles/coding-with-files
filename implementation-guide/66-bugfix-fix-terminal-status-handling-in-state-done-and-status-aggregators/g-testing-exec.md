@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/66-fix-terminal-status-handling-in-state-done-and-status-aggregators
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Test Results
 

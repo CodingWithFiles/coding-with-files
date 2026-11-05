@@ -13,6 +13,7 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(isolate_git create_git_repo commit_all write_file run_cmd);
+CWFTest::Fixtures::tap_utf8();
 
 use_ok('CWF::CommittedStore', qw(load load_worktree));
 
@@ -129,13 +130,13 @@ subtest 'load_worktree' => sub {
 
     write_file($p, 'ok:' . ('a' x 1_048_577));
     eval { load_worktree($p, \&parser) };
-    is($@, "[CWF] ERROR: store.json cannot be read (oversize)\n", 'over the cap dies');
+    is($@, "[CWF] ERROR: store.json cannot be read: oversize\n", 'over the cap dies');
 
     unlink $p or die "unlink: $!";
     symlink "$d/elsewhere", $p or die "symlink: $!";
     write_file("$d/elsewhere", "ok:a\n");
     eval { load_worktree($p, \&parser) };
-    is($@, "[CWF] ERROR: store.json cannot be read (unreadable)\n", 'a symlink is never followed');
+    is($@, "[CWF] ERROR: store.json cannot be read: it is a symlink\n", 'a symlink is never followed');
 };
 
 done_testing();

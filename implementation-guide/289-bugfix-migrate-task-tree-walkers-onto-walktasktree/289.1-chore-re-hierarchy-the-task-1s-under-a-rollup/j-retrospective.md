@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: chore/289.1-re-hierarchy-the-task-1s-under-a-rollup
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-30
 - **Review Anchor**: 85fe3d0b6547f4959d13a1553526f900bc70c77b
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/242-simplicity-reviewer-questions-the-premise
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Decide what changes so that `cwf-plan-reviewer-improvements` answers the premise half of

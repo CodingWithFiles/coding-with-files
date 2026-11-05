@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/158-fix-install-bash-reinstall-and-settings-merge
 - **Baseline Commit**: 2affc9b13b6e21042afd084985d638f200f7fcc4
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

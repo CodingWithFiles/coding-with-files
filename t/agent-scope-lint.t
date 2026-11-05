@@ -35,11 +35,13 @@ use utf8;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use JSON::PP ();
 use CWF::Validate::Security qw(verified_paths);
 
-binmode(Test::More->builder->$_, ':encoding(UTF-8)')
-    for qw(output failure_output todo_output);
+CWFTest::Fixtures::tap_utf8();
 
 # The repo root, spelled once. Everything below this line that needs a path uses
 # it rather than a second $FindBin::Bin expression.
@@ -72,14 +74,9 @@ sub verdict_for {
 # The shipped agent definitions: the manifest entries validate() verifies, so
 # "shipped" means "verified". Feeds both FR3 subtests.
 my @SHIPPED_AGENTS = do {
-    open my $fh, '<:raw', "$ROOT/.cwf/security/script-hashes.json"
-        or die "cannot read script-hashes.json: $!";
-    my $manifest = JSON::PP->new->decode(do { local $/; <$fh> });
-    close $fh;
+    my $manifest = CWFTest::Fixtures::must_read_json("$ROOT/.cwf/security/script-hashes.json");
     map {
-        open my $af, '<:encoding(UTF-8)', "$ROOT/$_" or die "cannot read $_: $!";
-        my $txt = do { local $/; <$af> };
-        close $af;
+        my $txt = CWFTest::Fixtures::must_read_text("$ROOT/$_");
         my $fm = $txt =~ /\A---\n(.*?)\n---\n/s ? $1 : '';
         my ($name)  = $fm =~ /^name:[ \t]*(\S+)[ \t]*$/m;
         my ($tools) = $fm =~ /^tools:[ \t]*(.+?)[ \t]*$/m;
@@ -700,9 +697,7 @@ subtest 'FR3: dispatched types equal shipped names, both ways' => sub {
     ok(@skills && @docs, 'both corpus globs are non-empty');
     my (%q, %u, %t);
     for my $f (@skills, @docs) {
-        open my $fh, '<:encoding(UTF-8)', $f or die "cannot read $f: $!";
-        my $txt = do { local $/; <$fh> };
-        close $fh;
+        my $txt = CWFTest::Fixtures::must_read_text($f);
         $q{$_} = 1 for $txt =~ /subagent_type="([^"]+)"/g;
         $u{$_} = 1 for $txt =~ /subagent_type=([^\s"`,)]+)/g;
         # The Agent tool's own parameter shape; none today, so no floor.
@@ -922,11 +917,7 @@ subtest 'D7: the shipped instructions and the permitted set agree, both ways' =>
     # sits in. No filename test, no marker, no exception list.
     my @corpus;
     {
-        open my $fh, '<:raw', "$ROOT/.cwf/security/script-hashes.json"
-            or die "cannot read script-hashes.json: $!";
-        local $/;
-        my $manifest = JSON::PP->new->decode(scalar <$fh>);
-        close $fh;
+        my $manifest = CWFTest::Fixtures::must_read_json("$ROOT/.cwf/security/script-hashes.json");
         for my $section (values %$manifest) {
             next unless ref $section eq 'HASH';
             for my $entry (values %$section) {
@@ -961,12 +952,7 @@ subtest 'D7: the shipped instructions and the permitted set agree, both ways' =>
             push @unread, "$rel: recorded in the manifest but not a file";
             next;
         }
-        my $text;
-        if (open my $fh, '<:encoding(UTF-8)', $abs) {
-            local $/;
-            $text = <$fh>;
-            close $fh;
-        }
+        my $text = eval { CWFTest::Fixtures::must_read_text($abs) };
         unless (defined $text) {
             push @unread, "$rel: could not be read";
             next;
@@ -1150,14 +1136,7 @@ subtest 'D7 TC-29: the new input is DECLARED in every reviewer, and identically'
                      "$ROOT/.cwf/docs/skills/plan-review.md");
     plan tests => 2 * (scalar(@agents) + scalar(@templates)) + 2;
 
-    my $slurp = sub {
-        my ($f) = @_;
-        return '' unless open my $fh, '<:encoding(UTF-8)', $f;
-        local $/;
-        my $t = <$fh> // '';
-        close $fh;
-        return $t;
-    };
+    my $slurp = sub { return CWFTest::Fixtures::read_file($_[0]) // '' };
 
     my @blocks;
     for my $f (@agents, @templates) {
@@ -1238,9 +1217,7 @@ subtest 'D7: a STALE seeded permit is caught; a narrowed one is not an alarm' =>
     }
 
     my $decoded = eval {
-        open my $fh, '<:raw', $path or die "$!\n";
-        local $/;
-        JSON::PP->new->decode(scalar <$fh>);
+        CWFTest::Fixtures::must_read_json($path);
     };
     # A layer that does not parse is the hook's problem, not this check's: it has
     # its own recorded state and its own deny.
@@ -1316,16 +1293,13 @@ subtest 'FR7: the fourteen recorded calls, re-classified by the plugin itself' =
 
     my ($declared, @cmds);
     {
-        open my $fh, '<:encoding(UTF-8)', $cmds_file
-            or die "cannot read the recorded call set: $!";
-        while (my $line = <$fh>) {
+        for my $line (split /^/m, CWFTest::Fixtures::must_read_text($cmds_file)) {
             $declared = $1 if $line =~ /\A#\s*calls:\s*([0-9]+)\s*\z/;
             next if $line =~ /\A#/;
             $line =~ s/\R\z//;
             next unless length $line;
             push @cmds, $line;
         }
-        close $fh;
     }
 
     # The ten with a complete tool substitute: nine grep / ls|grep, and one

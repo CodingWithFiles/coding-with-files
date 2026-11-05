@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/202-report-whether-parent-branch-is-direct-ancestor
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following d-implementation-plan.md: hoist `run_quiet`
@@ -86,7 +86,9 @@ once hashes were refreshed and perms clamped. A `git stash` cross-check confirme
 no pre-existing source-level failures; the residual "4 violations on the stashed
 tree" were Edit-tool perms drift that `git stash` cannot revert, not repo issues.)
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

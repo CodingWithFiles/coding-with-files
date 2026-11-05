@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/263-normalise-copier-phase-filter-unique-letters
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define test strategy and validation approach for Normalise copier phase filter, unique letters.

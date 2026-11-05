@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 #
-# atomic-write-fchmod.t — atomic_write_text sets the mode on the OPEN HANDLE
+# atomic-write-fchmod.t — CWF::IO::write_bytes (atomic_write_text, ported in
+# Task 303.1.2) sets the mode on the OPEN HANDLE
 # (fchmod), never by the temp file's name (Task 281 round 3/4).
 #
 # The name sits in a directory another same-uid process may write; a by-name
@@ -8,7 +9,7 @@
 # unsandboxed hooks reach this code. The final mode is the same either way, so
 # a mode assertion cannot tell the two apart — and there is no seam to swap the
 # name between the write and the chmod. So chmod is overridden before
-# CWF::ArtefactHelpers compiles, and every call's target is recorded: a handle
+# CWF::IO compiles, and every call's target is recorded: a handle
 # passes, a string fails.
 #
 # Isolation: writes only under a throwaway tempdir.
@@ -30,10 +31,13 @@ BEGIN {
         return CORE::chmod($mode, @targets);
     };
 }
-use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::IO qw(write_bytes);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 my $t = tempdir(CLEANUP => 1);
-atomic_write_text("$t/out", "data\n", mode => 0640);
+write_bytes("$t/out", "data\n", mode => 0640);
 
 is(scalar @CHMOD_TARGETS, 1, 'one chmod');
 ok(ref $CHMOD_TARGETS[0], 'on the open handle, not on the temp file\'s name');

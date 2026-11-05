@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/104-build-stale-status-detector-stop-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what the stale status detector must do, how it must perform, and how we verify it works.

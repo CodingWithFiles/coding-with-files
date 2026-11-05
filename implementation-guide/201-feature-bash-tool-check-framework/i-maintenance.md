@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/201-bash-tool-check-framework
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define ongoing maintenance and support for the Bash tool-check framework. This is a

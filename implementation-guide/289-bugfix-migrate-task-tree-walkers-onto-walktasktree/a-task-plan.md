@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/289-migrate-task-tree-walkers-onto-walktasktree
 - **Baseline Commit**: 70c0fefd8ad3aaa5e597a310556f5112de83dba7
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

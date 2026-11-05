@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/269-hand-plan-reviewers-the-plan-diffs-as-an-input
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 588ee14bb948a676c378815fbb7f13da7a8de217
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -643,9 +643,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 
 **Result**: no decomposition.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `5f8912299daf498609c4faa54e510218dacd4401`
 Run key: `5f8912299daf`
 
 Round 2 of this phase, run with this task's own feature supplied by hand — and the first

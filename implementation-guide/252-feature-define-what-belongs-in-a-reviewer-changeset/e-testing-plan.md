@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/252-define-what-belongs-in-a-reviewer-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Turn `d-implementation-plan.md` § "Test coverage" into executable cases with stated

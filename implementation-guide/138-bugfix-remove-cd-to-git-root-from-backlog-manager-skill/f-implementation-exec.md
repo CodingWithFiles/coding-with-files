@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/138-remove-cd-to-git-root-from-backlog-manager-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the three Edit-tool calls specified in `d-implementation-plan.md` against `.claude/skills/cwf-backlog-manager/SKILL.md`.
@@ -47,7 +47,9 @@ None.
 - [x] All design guidance in c-design-plan.md followed
 - [x] No planned work deferred
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 

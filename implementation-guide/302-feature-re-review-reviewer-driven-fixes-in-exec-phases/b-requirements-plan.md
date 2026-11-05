@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/302-re-review-reviewer-driven-fixes-in-exec-phases
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -325,9 +325,8 @@ Decomposition already decided by the owner at `a-`; no change.
       fix round over the fix only → closure succeeds.
 - [ ] AC4: `prove -rQ t/` passes and `cwf-manage validate` is clean.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `068c6b89e36f1d51771d19b65eaaab59d8544ff1`
 Run key: `068c6b89e36f-1791446877`
 
 Round 2. Round 1 (`adb3cd4c7eb1-1791441429`) is superseded; its reports stay in its run

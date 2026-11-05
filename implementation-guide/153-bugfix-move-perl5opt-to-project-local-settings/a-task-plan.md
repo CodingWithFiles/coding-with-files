@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/153-move-perl5opt-to-project-local-settings
 - **Baseline Commit**: 0819aafda3419177b4e19670b8216a9b7b7b43e5
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

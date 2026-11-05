@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/182-harden-security-review-changeset-agent-contract
 - **Baseline Commit**: 26e95c5411a4788ddc77728b0a13c2944aeab8a4
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

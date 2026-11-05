@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/170-enforce-recorded-permissions-as-upper-bound
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what the integrity check and repair must do so that a tracked file can never be *more* permissive than its recorded permissions, and repair clears only the excess.

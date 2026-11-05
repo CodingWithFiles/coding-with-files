@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/198-specify-low-effort-level-for-retrospective-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -47,7 +47,9 @@ None. All four functional test cases passed.
 100% of the change surface (one frontmatter key in one file) exercised. No code paths added,
 so no line/branch coverage metric applies.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/161-converge-cwf-manage-copy-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute TC-1..TC-8 from e-testing-plan.md and verify FR1-FR5 / AC1-AC9.
@@ -60,7 +60,9 @@ None. Two issues hit during test development (both fixed before the suite run):
 ## Coverage Report
 Critical path (the symlink-escape guard) covered at unit, CLI, fresh-install, and update levels — both escaping forms plus the source-root-equal branch. Every AC maps to ≥1 passing TC.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

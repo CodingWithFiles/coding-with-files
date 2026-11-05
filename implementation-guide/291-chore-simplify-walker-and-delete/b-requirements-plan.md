@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/291-simplify-walker-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -140,9 +140,8 @@ Kept as one task, at the owner's explicit request. The net-SLOC requirement is j
 - [ ] AC4: NFR3. The scratch counter, run from the Baseline Commit to the final commit, reports below zero. This is recorded in g-testing-exec.md.
 - [ ] AC5: `prove -r t/` and `cwf-manage validate` pass.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `55c5b4b9f188c840486a40c508dd5f49abeb917f`
 Run key: `55c5b4b9f188-1790982302`
 
 ### Security Review

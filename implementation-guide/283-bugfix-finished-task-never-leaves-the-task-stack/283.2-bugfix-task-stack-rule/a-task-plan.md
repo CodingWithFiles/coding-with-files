@@ -7,7 +7,7 @@
 - **Parent Task**: 283
 - **Branch**: bugfix/283.2-task-stack-rule
 - **Baseline Commit**: bf32e72e07d6bbc0594e54aa7c0a0e110ae33722
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

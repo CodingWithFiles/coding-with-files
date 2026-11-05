@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/243-reviewer-writes-its-own-report
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Record the verdicts for the D0 probe round against `e-testing-plan.md`, and confirm the probe
@@ -433,7 +433,9 @@ Four items are booked-but-not-discharged and the reviewer is right that those ar
 things: spike findings unpromoted into tests, the `fix-security` reproduction, the plan family's
 unproven configuration path, and per-agent `model:`.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -451,7 +453,7 @@ The reviewer also confirmed this file is clean of the hazard it names: it reprod
 lines only, never a `disposition:` line, and no fenced `cwf-review` block with a literal state
 token appears anywhere in the changeset.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

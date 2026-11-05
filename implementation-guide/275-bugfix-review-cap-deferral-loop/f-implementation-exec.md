@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/275-review-cap-deferral-loop
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0dc151fca7a16f22e7753d782209b82c1ec131df
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -567,31 +567,33 @@ the reviewers concluded, not what was done afterwards; what was applied, what wa
 recorded, and the one finding that computation refuted are all in the two sections
 named above.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/changeset-reviews/implementation-exec/0dc151fca7a1-1789718381/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/changeset-reviews/implementation-exec/0dc151fca7a1-1789718381/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/changeset-reviews/implementation-exec/0dc151fca7a1-1789718381/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/changeset-reviews/implementation-exec/0dc151fca7a1-1789718381/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -616,7 +618,7 @@ mismatch. Correct behaviour, no warning, and indistinguishable at a glance from 
 their own disposition meant ~85% of the 5326-line breach was already-read code — so the
 segment that had never been reviewed fitted in one round.
 
-## Changeset Review — Code (Reviewed)
+## Review: Owner Choice (Reviewed)
 
 **State**: reviewed
 
@@ -625,5 +627,5 @@ two manual rounds, five lenses each, reports preserved; findings applied or reco
 ```text
 window 0dc151fca7a16f22e7753d782209b82c1ec131df phase f production 5522 cap 2000 files 261
 superseded halted unverified
-digest b907688f5f37
+digest b737e43fb062
 ```

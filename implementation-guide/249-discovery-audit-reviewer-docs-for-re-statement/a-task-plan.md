@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/249-audit-reviewer-docs-for-re-statement
 - **Baseline Commit**: 7120163eb5448a176885ca0b7e7761b169f76481
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/283-finished-task-never-leaves-the-task-stack
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: ad3f290cc4aa90b19d54a76d86fa79c4ffac4d42
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -307,9 +307,8 @@ keeps creation correct without it.
 - [ ] Integration points verified: the two `status_set` callers, create's refusal
       point, delete's step order, inference's correlation, the artefact pipeline
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `4d6675d66d88a15930d1bc02640f5d4d6f8c02a7`
 Run key: `4d6675d66d88-1790321415`
 
 ### Improvements Review

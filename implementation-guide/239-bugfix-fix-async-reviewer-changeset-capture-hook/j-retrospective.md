@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/239-fix-async-reviewer-changeset-capture-hook
 - **Baseline Commit**: 46ed2acd5daac57305e1407dc75f476066afcdf6
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-08-15
 
 ## Executive Summary

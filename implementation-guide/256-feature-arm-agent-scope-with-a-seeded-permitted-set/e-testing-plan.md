@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/256-arm-agent-scope-with-a-seeded-permitted-set
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 10c417f61f4628fecbfa40b2faaa889102263236
 
 ## Goal

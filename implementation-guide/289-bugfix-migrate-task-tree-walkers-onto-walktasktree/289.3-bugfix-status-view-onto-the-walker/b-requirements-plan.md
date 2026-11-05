@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.3-status-view-onto-the-walker
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,improvements,robustness,misalignment,best-practice
 
 ## Goal
@@ -227,9 +227,8 @@ under root.
       Shown by the diff in `f-`; the parent's AC12 row (289.4) enforces it from then
       on.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `3fbb780289c4c8da13f9e162897376b67dffa1d1`
 Run key: `3fbb780289c4-1790839632`
 
 ### Security Review

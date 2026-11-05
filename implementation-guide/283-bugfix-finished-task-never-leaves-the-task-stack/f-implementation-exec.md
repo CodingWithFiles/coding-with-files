@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/283-finished-task-never-leaves-the-task-stack
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 201ff1ad1352f25fa4c5041e7f745a35faa4ec44
 
 ## Goal
@@ -113,7 +113,7 @@ added the glossary entries for the git hook terms.
 ## Lessons Learned
 A parent change after its subtasks merge is measured against the whole subtask diff, so it goes over the review cap; see the retrospective.
 
-## Changeset Review — Code (Waived)
+## Review: Owner Choice (Waived)
 
 **State**: waived
 
@@ -122,5 +122,5 @@ Owner waived pass 2: owner reviewed the hook change by hand; fresh-session integ
 ```text
 window 201ff1ad1352f25fa4c5041e7f745a35faa4ec44 phase f production 2996 cap 2000 files 157
 superseded waived
-digest 06eac625db42
+digest a50100e448de
 ```

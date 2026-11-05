@@ -10,6 +10,8 @@ use CWF::TaskState qw(status_set status_is_terminal
 use CWF::WorkflowFiles qw(phase_letter_of);
 use CWF::TaskPath qw(task_type_of);
 use CWF::TaskStack qw(end_guard);
+use CWF::IO qw(init_script);
+init_script();
 
 my $PROG = 'cwf-set-status';
 

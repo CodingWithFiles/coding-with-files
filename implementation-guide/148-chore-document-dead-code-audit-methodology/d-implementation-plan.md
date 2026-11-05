@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/148-document-dead-code-audit-methodology
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Land a language-agnostic dead-code-audit methodology doc that ships with CWF, a thin Perl/POSIX recipe sibling that does not ship (CWF-dev internal), and the two integration points (`cwf-plan-reviewer-misalignment` agent, `i-maintenance` template) that connect the methodology to the shift-left and shift-right surfaces. Settle the design decisions that the chore step set deferred from b/c phases inline below.

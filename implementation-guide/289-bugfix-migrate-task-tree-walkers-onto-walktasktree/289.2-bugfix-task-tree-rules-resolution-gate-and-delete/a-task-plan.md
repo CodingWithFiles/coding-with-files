@@ -7,7 +7,7 @@
 - **Parent Task**: 289
 - **Branch**: bugfix/289.2-task-tree-rules-resolution-gate-and-delete
 - **Baseline Commit**: c4c8dea592be86bc91a3fcaa528dadbba07329c9
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

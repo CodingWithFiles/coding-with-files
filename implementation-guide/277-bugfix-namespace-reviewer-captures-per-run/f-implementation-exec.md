@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/277-namespace-reviewer-captures-per-run
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 7cfe101fbc20f0f5b364512b02745d71fc73cee6
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -147,31 +147,33 @@ the bytes are on the right handle and not on stdout; they cannot assert the sess
 them. If the harness discards it, FR6's fail-open is still open with a green suite over
 it. Raised by the robustness lens.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/277-bugfix-namespace-reviewer-captures-per-run/changeset-reviews/implementation-exec/7cfe101fbc20-1789827008/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/277-bugfix-namespace-reviewer-captures-per-run/changeset-reviews/implementation-exec/7cfe101fbc20-1789827008/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/277-bugfix-namespace-reviewer-captures-per-run/changeset-reviews/implementation-exec/7cfe101fbc20-1789827008/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/277-bugfix-namespace-reviewer-captures-per-run/changeset-reviews/implementation-exec/7cfe101fbc20-1789827008/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/155-converge-cwf-manage-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what a converged install/update lifecycle must do: one shared laydown consumed by both `install.bash` and `cwf-manage update`, with update running the target version's laydown, while preserving the update-only steps that `install.bash` lacks.

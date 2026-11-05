@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/105-consolidate-status-extraction-to-cwf-taskstate
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that the generalised `MarkdownParser::extract_field()` produces identical results for all existing callers, that `TaskState` correctly layers on top, and that all 4 duplicated parsing loops are eliminated.

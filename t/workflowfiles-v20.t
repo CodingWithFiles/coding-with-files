@@ -4,10 +4,14 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 use_ok('CWF::WorkflowFiles::V20');
 
@@ -103,16 +107,13 @@ subtest 'list() - a linked phase file is not listed, and not shadowed (Task 289.
     require File::Temp;
     my $dir = File::Temp::tempdir(CLEANUP => 1);
     for my $f (qw(a-plan.md target.md)) {
-        open my $fh, '>', "$dir/$f" or die $!;
-        print $fh "## Status\n**Status**: Finished\n";
-        close $fh;
+        CWFTest::Fixtures::write_file("$dir/$f", "## Status\n**Status**: Finished\n");
     }
     symlink("$dir/target.md", "$dir/b-requirements.md") or die $!;
     my $names = sub { [ map { $_->{name} } @{ CWF::WorkflowFiles::list($dir) } ] };
     is_deeply($names->(), ['a-plan.md'], 'the linked new name is not listed');
 
-    open my $fh, '>', "$dir/requirements.md" or die $!;
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/requirements.md", '');
     is_deeply($names->(), ['a-plan.md'],
               'beside a regular old name, neither is listed: no fallback past a link');
 };

@@ -31,10 +31,11 @@ use FindBin;
 use Cwd ();
 use lib "$FindBin::Bin/lib";
 use lib "$FindBin::Bin/../.cwf/lib";
-use CWFTest::Fixtures qw(run_cmd mode_guard permissions_enforced);
+use CWFTest::Fixtures qw(run_cmd mode_guard permissions_enforced must_read_text);
 use CWF::TaskState ();
 use CWF::ReportPreserve ();
 use CWF::Common ();
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
 my $ATTR   = '--co-developed-by=Test Model test-model';
@@ -43,11 +44,7 @@ sub git_in { my ($d, @a) = @_; system('git', '-C', $d, @a) == 0 or die "git @a f
 
 sub write_file {
     my ($path, $content) = @_;
-    (my $dir = $path) =~ s{/[^/]+$}{};
-    make_path($dir) if length $dir && !-d $dir;
-    open my $f, '>:raw', $path or die "open $path: $!";
-    print $f $content;
-    close $f or die "close $path: $!";
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
 # A minimal CWF-layout repo with one task, its f- wf file carrying a terminal
@@ -79,13 +76,13 @@ sub fixture {
 sub reviewed_round {
     my ($repo, $task, $body) = @_;
     my $producer = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset";
-    my ($rc, $out, $err) = run_cmd({ cwd => $repo }, $producer, '--wf-step=implementation-exec',
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, $producer, '--wf-step=implementation-exec',
                                    '--task-num=277');
     die "producer: $err" unless $rc == 0;
     my ($art) = $out =~ /wrote \d+ lines to (\S+)/;
     my ($recs) = CWF::Common::context_records_of($art, 'window-record');
     my $wr = $recs->{'window-record'};
-    my $start = `git -C '$repo' rev-parse '$wr->{window}^{tree}'`;
+    my (undef, $start) = run_cmd({ chdir => $repo }, 'git', 'rev-parse', "$wr->{window}^{tree}");
     chomp $start;
     my $key = substr($start, 0, 12) . '-1700000000';
     my $dir = "$task/changeset-reviews/implementation-exec/$key";
@@ -108,7 +105,7 @@ sub reviewed_round {
 
 sub run_helper {
     my ($repo, @args) = @_;
-    return (run_cmd({ cwd => $repo }, $HELPER, @args, $ATTR))[0];
+    return (run_cmd({ chdir => $repo }, $HELPER, @args, $ATTR))[0];
 }
 
 subtest 'TC-20: an Author Response written after preservation reaches the commit' => sub {
@@ -116,7 +113,7 @@ subtest 'TC-20: an Author Response written after preservation reaches the commit
     # Exactly the sequence review-report-preserve leaves behind: the report is
     # written and staged, and only then is the response written into it.
     my $dir = reviewed_round($repo, $task, "the reviewer's bytes\n");
-    my $staged = do { local $/; open my $h, '<:raw', "$dir/security.md" or die; <$h> };
+    my $staged = must_read_text("$dir/security.md");
     (my $answered = $staged) =~ s/(# Author Response\n)/$1\n- finding 1: applied\n/ or die;
     write_file("$dir/security.md", $answered);
 
@@ -124,7 +121,7 @@ subtest 'TC-20: an Author Response written after preservation reaches the commit
        'the checkpoint committed');
 
     (my $rel = $dir) =~ s{\A\Q$repo\E/}{};
-    my $committed = `git -C '$repo' show 'HEAD:$rel/security.md' 2>/dev/null`;
+    my (undef, $committed) = run_cmd({ chdir => $repo }, 'git', 'show', "HEAD:$rel/security.md");
     like($committed, qr/finding 1: applied/,
          'the response written AFTER preservation is in the commit');
     like($committed, qr/the reviewer's bytes/, 'and the reviewer\'s own bytes are still there');
@@ -143,7 +140,7 @@ subtest 'TC-20b: a stray under the review directories is NOT swept in' => sub {
     is(run_helper($repo, 'implementation-guide/277-bugfix-demo', 'f', 'why'), 0,
        'the checkpoint committed');
 
-    my $tree = `git -C '$repo' ls-tree -r --name-only HEAD`;
+    my (undef, $tree) = run_cmd({ chdir => $repo }, 'git', 'ls-tree', '-r', '--name-only', 'HEAD');
     like($tree, qr{changeset-reviews/.*/security\.md}, 'the real report is committed');
     unlike($tree, qr/stray\.md/, 'the stray is not');
 };
@@ -155,12 +152,12 @@ subtest 'TC-20b: a stray under the review directories is NOT swept in' => sub {
 # ($exit, $stderr) of the helper run in $repo.
 sub run_err {
     my ($repo, @args) = @_;
-    my ($rc, undef, $err) = run_cmd({ cwd => $repo }, $HELPER, @args, $ATTR);
+    my ($rc, undef, $err) = run_cmd({ chdir => $repo }, $HELPER, @args, $ATTR);
     return ($rc, $err);
 }
 
 # git's stdout in $repo, list form: no path reaches a shell.
-sub git_out { my ($repo, @a) = @_; return (run_cmd({ cwd => $repo }, 'git', @a))[1] }
+sub git_out { my ($repo, @a) = @_; return (run_cmd({ chdir => $repo }, 'git', @a))[1] }
 
 sub state_of { my ($repo) = @_; return join "\0", git_out($repo, 'rev-parse', 'HEAD'), git_out($repo, 'ls-files', '-s') }
 

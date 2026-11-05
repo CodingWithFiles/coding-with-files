@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.4-exec-phases-refuse-closure-over-unreviewed-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -550,9 +550,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 As `a-`: one signal, two related gates. The parent's review weighed splitting 302.4 and
 rejected it, because the gates share the mask, the round enumerator and the owner route.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `ad80353a2dfd29439fd5fb91f41969226a5e53cd`
 Run key: `ad80353a2dfd-1791729582`
 
 Round 9 of 9. Rounds 1–8, superseded: `ec2786af7e46-1791726234`, `74d4ab93dd9e-1791726604`,

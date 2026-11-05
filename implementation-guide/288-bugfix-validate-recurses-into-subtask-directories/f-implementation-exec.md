@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/288-validate-recurses-into-subtask-directories
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c6482013b4d845d2180a2f3c64408f7ea06e6a80
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -107,29 +107,31 @@ Before marking status=Finished, verify:
 - [x] If work deferred: Follow-up task created and linked (walker migration stays in
       BACKLOG by owner decision; the three retirements happen at `j-`)
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/288-bugfix-validate-recurses-into-subtask-directories/changeset-reviews/implementation-exec/c6482013b4d8-1790665871/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/288-bugfix-validate-recurses-into-subtask-directories/changeset-reviews/implementation-exec/c6482013b4d8-1790665871/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/288-bugfix-validate-recurses-into-subtask-directories/changeset-reviews/implementation-exec/c6482013b4d8-1790665871/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

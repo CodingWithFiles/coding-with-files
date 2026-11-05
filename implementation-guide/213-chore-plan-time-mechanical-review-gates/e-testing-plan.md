@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/213-plan-time-mechanical-review-gates
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the `plan-mechanical-check` helper: both scans reproduce the Task-150 and Task-174

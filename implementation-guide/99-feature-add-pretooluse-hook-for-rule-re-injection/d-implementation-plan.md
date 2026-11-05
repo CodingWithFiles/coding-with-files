@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/99-add-pretooluse-hook-for-rule-re-injection
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Create the rules injection file, configure the hook, and update cwf-init to install it.

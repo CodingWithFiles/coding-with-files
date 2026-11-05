@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/185-replace-git-subtree-with-read-tree-laydown
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the merge-free read-tree laydown, subtree deprecation + migrate-on-update, and

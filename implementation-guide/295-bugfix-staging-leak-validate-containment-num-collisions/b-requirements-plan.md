@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/295-staging-leak-validate-containment-num-collisions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -200,9 +200,8 @@ Unchanged from planning; the owner accepted one task.
 - [ ] AC9 (FR7): re-running creation for an existing task succeeds as before.
 - [ ] AC10: `prove -r t/` green; `cwf-manage validate` clean.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `f6a3724b0862fea32437ed3a8f7be3b3d1615e42`
 Run key: `f6a3724b0862-1791128334`
 
 ### Security Review

@@ -7,7 +7,7 @@
 - **Parent Task**: 302
 - **Branch**: chore/302.2-round-record-and-waiver-end-are-recorded
 - **Baseline Commit**: faf0d5a039bdef422cb014f2eda296a418bdcfdc
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

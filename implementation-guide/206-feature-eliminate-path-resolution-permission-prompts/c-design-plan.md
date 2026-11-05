@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/206-eliminate-path-resolution-permission-prompts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Choose the concrete mechanism that delivers the requirements' zero-prompt outcome for both jobs (cwd-anchoring and scratch derivation), with the fewest moving parts and zero/near-zero new allowlist entries.

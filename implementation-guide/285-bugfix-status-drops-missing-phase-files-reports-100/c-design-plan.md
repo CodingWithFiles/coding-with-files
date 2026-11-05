@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/285-status-drops-missing-phase-files-reports-100
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d7857bb1ee1acc97d2a371ffaa9338945e494635
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -464,9 +464,8 @@ they keep 100.
 - [ ] Design review completed
 - [ ] Integration points verified (consumers table above)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `931e267a0641ecdffc6aac1186831e861bc7a9cc`
 Run key: `931e267a0641-1790420859`
 
 ### Security Review

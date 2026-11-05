@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/127-upgrade-installs-cwf-init-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Land the design's seven new components and three integration changes with minimum churn, in an order that keeps `cwf-manage validate` green at every checkpoint and lets the test plan exercise each step independently.

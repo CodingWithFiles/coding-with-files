@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.3-one-section-extent-function
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 01aa9e21133d8d391920f27db7f5ab0f3e220a13
 
 ## Goal

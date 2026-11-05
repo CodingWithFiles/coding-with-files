@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/189-sync-docs-and-readme-with-current-cwf-state
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Correct every user- and maintainer-facing document so it agrees with the CWF that

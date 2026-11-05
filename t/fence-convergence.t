@@ -13,26 +13,24 @@ use strict;
 use warnings;
 use utf8;
 use Test::More;
-use Encode qw(encode);
 use File::Temp qw(tempdir);
 use FindBin;
 use File::Path qw(make_path);
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(sealed_disposition);
+use CWFTest::Fixtures qw(sealed_disposition tap_utf8);
 
+use CWF::IO ();
 use CWF::TaskState ();
 use CWF::MarkdownParser qw(fence_map fence_unclosed);
+tap_utf8();
 
 my $tmp = tempdir(CLEANUP => 1);
 
 sub write_wf {
     my ($name, $content) = @_;
     my $p = "$tmp/$name";
-    open my $fh, '>:raw', $p or die "$p: $!";
-    # The fixture headings carry an em dash, and the handle is :raw.
-    print $fh encode('UTF-8', $content) or die "$p: $!";
-    close $fh or die "$p: $!";
+    CWFTest::Fixtures::write_file($p, $content);
     return $p;
 }
 
@@ -111,9 +109,7 @@ $REVIEW
 ```markdown
 an opener with no closer
 MD
-    open my $fh, '<', $p or die;
-    my @lines = <$fh>;
-    close $fh;
+    my @lines = split /(?<=\n)/, CWFTest::Fixtures::must_read_text($p);
     is((fence_map(\@lines))[1], 1, 'fence_map reports the file unclosed');
     is(CWF::TaskState::review_complete($p, $tmp, 'f'), 0,
        'and review_complete refuses to advance the anchor');
@@ -173,9 +169,7 @@ subtest 'TC-47: the INSERT path normalises too' => sub {
         '## Status', '**Status**: In Progress') . "\r\n");
     CWF::TaskState::anchor_set($crlf, 'a' x 40);
 
-    open my $fh, '<:raw', $crlf or die;
-    my $got = do { local $/; <$fh> };
-    close $fh;
+    my $got = slurp_raw($crlf);   # bytes: the line terminators are the subject
     unlike($got, qr/\r/, 'CRLF insert: no CR survives anywhere');
     like($got, qr/- \*\*Review Anchor\*\*: a{40}\n/,
          'CRLF insert: the inserted line is LF-terminated like the rest');
@@ -288,9 +282,7 @@ $line
 MD
         CWF::TaskState::status_set($p, 'In Progress');
 
-        open my $fh, '<:raw', $p or die "$p: $!";
-        my $got = do { local $/; <$fh> };
-        close $fh;
+        my $got = slurp_raw($p);   # bytes: the assertions are byte patterns
 
         like($got, qr/\Q$want_bytes\E/,
              "$name: the original bytes survive the rewrite");
@@ -312,13 +304,10 @@ MD
 # assertion and the thing it is about.
 #==============================================================================
 
+# Bytes: the encoding cases assert the octets written.
 sub slurp_raw {
     my ($p) = @_;
-    open my $fh, '<:raw', $p or die "$p: $!";
-    local $/;
-    my $c = <$fh>;
-    close $fh;
-    return $c;
+    return CWFTest::Fixtures::must_read_bytes($p);
 }
 
 sub wf_body {
@@ -426,7 +415,7 @@ subtest 'TC-21 - the terminator transform is NARROW' => sub {
         my $p = write_wf("tc21-$name.md",
             "# T\n\nbody${char}more\n\n## Status\n**Status**: Backlog\n");
         CWF::TaskState::status_set($p, 'Finished');
-        like(slurp_raw($p), qr/\Qbody${\ encode('UTF-8', $char) }more\E/,
+        like(slurp_raw($p), qr/\Qbody${\ CWF::IO::encode_text($char) }more\E/,
              "$name: U+" . sprintf('%04X', ord $char) . ' survives the write unchanged');
     }
 
@@ -496,9 +485,7 @@ subtest 'TC-27 - a failed write leaves the target byte-identical' => sub {
     my $dir = "$tmp/tc27";
     mkdir $dir or die "mkdir: $!";
     my $p = "$dir/wf.md";
-    open my $fh, '>:raw', $p or die;
-    print $fh encode('UTF-8', wf_body("\n"));
-    close $fh;
+    CWFTest::Fixtures::write_file($p, wf_body("\n"));
     my $before = slurp_raw($p);
 
     chmod 0500, $dir or die "chmod: $!";

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/143-adopt-claude-agents-format-with-shared-rules
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define deployment strategy and rollout plan for Adopt .claude/agents format with shared rules.

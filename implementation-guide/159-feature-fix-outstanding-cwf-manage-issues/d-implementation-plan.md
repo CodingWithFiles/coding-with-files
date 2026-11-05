@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/159-fix-outstanding-cwf-manage-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement FR1 (`cwf_version` semver derivation), FR2 (`fix-security --dry-run`), FR4 (backtick→`IPC::Open3`) per the design. FR3 is deferred (see c-design D3). Implementation order **FR4 → FR1 → FR2** (FR4's `git_capture` is FR1's dependency).

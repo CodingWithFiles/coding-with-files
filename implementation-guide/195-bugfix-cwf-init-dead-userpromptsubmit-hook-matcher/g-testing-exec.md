@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/195-cwf-init-dead-userpromptsubmit-hook-matcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -82,7 +82,9 @@ migrated agent" — both PASS, confirming the same-commit hash refresh is consis
 - **Regression**: full `t/` green except the documented in-flight `validate` artefact;
   zero behaviour change for non-UserPromptSubmit paths.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

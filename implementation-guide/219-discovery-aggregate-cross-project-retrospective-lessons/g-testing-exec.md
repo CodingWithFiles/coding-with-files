@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/219-aggregate-cross-project-retrospective-lessons
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the TC assertion checks from e-testing-plan.md against the deliverable
@@ -51,7 +51,9 @@ Deterministic checks (`jq`/`grep` over the JSON artefacts + the deliverable).
   scratch-persistence deviation).
 - Corpus coverage: 541/601 tracked retros (~90%); residual ~60 subtask retros logged.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -59,7 +61,7 @@ Docs-only discovery changeset; no executable/perm/hash change; untrusted-corpus 
 posture correctly designed (read-only agents, sole-writer orchestrator, dispatch-key
 filenames, human-gated follow-up titles).
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

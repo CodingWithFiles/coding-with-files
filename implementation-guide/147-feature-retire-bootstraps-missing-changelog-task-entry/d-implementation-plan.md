@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/147-retire-bootstraps-missing-changelog-task-entry
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the two new `CWF::Backlog` helpers (`resolve_task_title_from_dir`, `bootstrap_changelog_entry`) and the one-branch change to `cmd_retire` per c-design D1-D7.

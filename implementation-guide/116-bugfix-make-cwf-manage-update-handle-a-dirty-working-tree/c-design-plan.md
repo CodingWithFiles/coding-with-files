@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/116-make-cwf-manage-update-handle-a-dirty-working-tree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Detect uncommitted changes under `.cwf/` and `.cwf-skills/` before `cwf-manage update` runs destructive operations, and abort with a clear, actionable message. Replace the current opaque `git subtree` failure (subtree method) and silent `rmtree`-then-overwrite (copy method) with a single CWF-prefixed error.

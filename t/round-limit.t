@@ -25,6 +25,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(write_file run_cmd);
 use CWF::TaskState ();
+CWFTest::Fixtures::tap_utf8();
 
 my $LIB = "$FindBin::Bin/../.cwf/lib";
 
@@ -53,7 +54,7 @@ sub repo {
 # Run $code in a child in $root; it sees $dir as $ARGV[0] and prints JSON.
 sub child {
     my ($root, $dir, $code) = @_;
-    my ($rc, $out, $err) = run_cmd({ cwd => $root }, $^X, "-I$LIB", '-MCWF::TaskState',
+    my ($rc, $out, $err) = run_cmd({ chdir => $root }, $^X, "-I$LIB", '-MCWF::TaskState',
         '-MJSON::PP', '-e', $code, $dir);
     die "child exited $rc: $err" if $rc;
     return JSON::PP->new->allow_nonref->decode($out);
@@ -63,7 +64,7 @@ my $LIMIT = 'print JSON::PP->new->canonical->encode(CWF::TaskState::round_limit(
 sub limit_of {
     my ($config, $letter) = @_;
     my ($root, $dir) = repo(config => $config);
-    my ($rc, $out, $err) = run_cmd({ cwd => $root }, $^X, "-I$LIB", '-MCWF::TaskState',
+    my ($rc, $out, $err) = run_cmd({ chdir => $root }, $^X, "-I$LIB", '-MCWF::TaskState',
         '-MJSON::PP', '-e', $LIMIT, $dir, $letter // 'g');
     die "child exited $rc: $err" if $rc;
     return JSON::PP->new->decode($out);
@@ -109,6 +110,36 @@ subtest 'round_limit: every invalid setting names its key' => sub {
         ok(!exists $got->{limit}, "$name: and no limit");
     }
     done_testing;
+};
+
+# Task 303.1.2: a symlinked config is reported with its reason, never read as
+# "not configured" and never as "cannot be parsed".
+subtest 'round_limit: a symlinked config names the file and why' => sub {
+    my ($root, $dir) = repo();
+    write_file("$root/real.json", '{"wf_step_config":{"review":{"max_review_rounds":2}}}');
+    symlink("$root/real.json", "$root/implementation-guide/cwf-project.json") or die $!;
+    my ($rc, $out, $err) = run_cmd({ chdir => $root }, $^X, "-I$LIB", '-MCWF::TaskState',
+        '-MJSON::PP', '-e', $LIMIT, $dir, 'g');
+    die "child exited $rc: $err" if $rc;
+    my $got = JSON::PP->new->decode($out);
+    is($got->{error}, 'cannot be read (symlink)', 'the reason, not "cannot be parsed"');
+    like($got->{file}, qr{cwf-project\.json\z}, 'names the file');
+    ok(!exists $got->{limit}, 'and no limit');
+    done_testing;
+};
+
+# Task 303.1.2: only ENOENT is "no config". A lookup that fails another way
+# (here ENOTDIR: implementation-guide is a file) is a config present but
+# unreadable, as first_config_unparseable reports it, never "unconfigured".
+subtest 'config_file_present: a non-ENOENT lookup failure is present' => sub {
+    my $root = tempdir(CLEANUP => 1);
+    system('git', 'init', '-q', $root) == 0 or die 'git init: exit status ' . ($? >> 8);
+    write_file("$root/implementation-guide", "not a directory\n");
+    my ($rc, $out, $err) = run_cmd({ chdir => $root }, $^X, "-I$LIB", '-MCWF::WorkflowFiles', '-e',
+        'print CWF::WorkflowFiles::config_file_present(), " ",
+               (CWF::WorkflowFiles::first_config_unparseable())[1] // "none"');
+    die "child exited $rc: $err" if $rc;
+    is($out, '1 unreadable', 'present, and reported unreadable');
 };
 
 subtest 'validate reports each invalid setting through the same predicate' => sub {

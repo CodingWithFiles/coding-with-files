@@ -1,0 +1,14 @@
+task 303.1.3 phase f run 3da0781233d7-1792166088
+finding security 264337e2d92a applied
+finding security 373c83951bb7 applied
+finding security 65ebcdd765b7 applied
+finding best-practice 7045d23bd4d9 applied
+finding best-practice 9f0b37893c2f applied
+finding improvements d3fa2fee6544 applied
+finding robustness cf6c6df52920 applied
+finding robustness cc0de2f0fee9 applied
+finding robustness 3fb42c86c5c7 applied
+finding robustness 340dcbf49318 applied
+finding misalignment 0bf32acf5a95 applied
+finding misalignment 20407691d909 applied
+digest 7af231e3cf19

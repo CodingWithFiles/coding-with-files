@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/238-apply-anthropic-token-efficiency-recommendations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Get the token-efficiency changes onto main and into installed projects, and confirm the

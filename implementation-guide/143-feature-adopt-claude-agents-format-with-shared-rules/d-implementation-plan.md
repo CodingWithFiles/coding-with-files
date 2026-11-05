@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/143-adopt-claude-agents-format-with-shared-rules
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Land the design's two-agent setup, the shared-rules surface, the install lifecycle for `.claude/agents/cwf-*.md`, the security-review-changeset prefix extension, the integrity-ledger entries, and the SKILL call-site migration — in that order, with verifiable checkpoints between.

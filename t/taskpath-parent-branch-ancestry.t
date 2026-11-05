@@ -10,6 +10,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
@@ -19,10 +20,12 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
 use JSON::PP ();
-use CWFTest::Fixtures qw(create_git_repo);
+use CWFTest::Fixtures qw(create_git_repo run_cmd tap_utf8);
 use CWF::TaskPath ();
 
-my $git_available = (system("git --version >/dev/null 2>&1") == 0);
+tap_utf8();
+
+my $git_available = (CWFTest::Fixtures::have_git());
 
 plan skip_all => 'git not available' unless $git_available;
 
@@ -55,8 +58,8 @@ sub git { my ($repo, @a) = @_; system('git', '-C', $repo, @a) == 0 or die "git @
 
 sub default_branch {
     my ($repo) = @_;
-    open my $p, '-|', 'git', '-C', $repo, 'rev-parse', '--abbrev-ref', 'HEAD' or die $!;
-    chomp(my $b = <$p>); close $p; return $b;
+    my (undef, $b) = run_cmd({ chdir => $repo }, 'git', 'rev-parse', '--abbrev-ref', 'HEAD');
+    chomp $b; return $b;
 }
 
 # Call parent_branch_ancestry with cwd inside $repo (the function resolves the
@@ -75,13 +78,9 @@ sub anc {
 # no shell), capturing stdout.
 sub run_hier {
     my ($repo, @args) = @_;
-    my $orig = Cwd::cwd();
-    chdir $repo or die "chdir $repo: $!";
-    open my $p, '-|', $CM, 'hierarchy', @args
-        or do { chdir $orig; die "run hierarchy: $!" };
-    local $/; my $out = <$p>; close $p;
-    chdir $orig;
-    return defined $out ? $out : '';
+    my (undef, $out, $err) = run_cmd({ chdir => $repo }, $CM, 'hierarchy', @args);
+    diag $err if length $err;   # it reached the terminal before
+    return $out;
 }
 
 #==============================================================================

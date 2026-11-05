@@ -15,10 +15,11 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
-use CWF::Common qw(check_perl5opt);
+use CWF::Common ();
 use CWF::VersionRouter qw(detect_version route_to_version);
+use CWF::IO qw(init_script);
+init_script();
 
-check_perl5opt();
 my ($id) = grep { !/\A-/ } @ARGV;
 # A named task defaults to its per-phase view. Both aggregators apply
 # `workflow && !no-workflow`, so an explicit --no-workflow still wins.

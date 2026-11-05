@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.3-one-section-extent-function
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 01aa9e21133d8d391920f27db7f5ab0f3e220a13
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -644,25 +644,27 @@ the plan-shape check at `t/review-round-headings.t:138` could assert the class.
 The owner waived the halted window on that basis (record below). The review
 sections above stay as round 2 recorded them.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/changeset-reviews/implementation-exec/01aa9e21133d-1789648752/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/changeset-reviews/implementation-exec/01aa9e21133d-1789648752/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/changeset-reviews/implementation-exec/01aa9e21133d-1789648752/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -671,7 +673,7 @@ Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-o
 In both rounds the first capture held the reviewer's acknowledgement (`error`);
 the reviewer was resumed and re-sent the report, which classified `findings`.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -709,7 +711,7 @@ The manual review route the owner then chose produces real verdicts and no captu
 evidence: the hook never fires, so the waiver's basis lives in the session transcript
 rather than on disk. Also filed.
 
-## Changeset Review — Code (Waived)
+## Review: Owner Choice (Waived)
 
 **State**: waived
 
@@ -717,5 +719,5 @@ Pass 3 fixes (7316e27f..a13ef27b) reviewed manually by all five reviewers: no fi
 
 ```text
 window 01aa9e21133d8d391920f27db7f5ab0f3e220a13 phase f production 2080 cap 2000 files 118
-digest 1e099924172a
+digest 29014150f9f4
 ```

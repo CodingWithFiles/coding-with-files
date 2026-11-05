@@ -15,6 +15,10 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use JSON::PP;
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 use_ok('CWF::ToolCheck',
        qw(load_layer merge_rules compile_perl rule_matches decide_repeat

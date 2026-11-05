@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/148-document-dead-code-audit-methodology
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute d-implementation-plan.md steps 1-5 (step 6 self-test runs in g-testing-exec; step 7 validation runs here).
@@ -70,7 +70,9 @@ None.
 - [x] All design guidance in d-implementation-plan.md followed except where deviations above are documented
 - [x] No work deferred without rationale
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

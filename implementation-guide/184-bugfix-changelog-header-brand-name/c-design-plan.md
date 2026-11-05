@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/184-changelog-header-brand-name
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how the stale brand string is corrected in two places: this repo's `CHANGELOG.md` intro line, and the changelog validation tooling (as a regression guard).

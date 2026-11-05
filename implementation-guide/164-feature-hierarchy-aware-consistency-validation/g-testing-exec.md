@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/164-hierarchy-aware-consistency-validation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -98,7 +98,9 @@ exec-phase security reviews `no findings`.
 Asserting on a single violation field (`**Task**`/`**Status**`/`**Branch**`) lets
 completeness and FR1 cases run git-free without branch-noise interference.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

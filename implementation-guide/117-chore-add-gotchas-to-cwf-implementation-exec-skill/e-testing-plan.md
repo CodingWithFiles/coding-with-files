@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/117-add-gotchas-to-cwf-implementation-exec-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that the new `## Gotchas` section is correctly inserted into

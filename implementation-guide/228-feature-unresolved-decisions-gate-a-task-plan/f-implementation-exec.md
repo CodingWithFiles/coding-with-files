@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/228-unresolved-decisions-gate-a-task-plan
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -69,7 +69,9 @@ no new code, no new script.
 
 None.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -78,7 +80,7 @@ env-var, or new prompt-injection surface introduced. Zero executable surface acr
 FR4(a–e) threat categories. The posture asserted in this exec file (no new script/exec/env-var
 surface, no hash-tracked file, validate clean) matches the diff.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
@@ -86,7 +88,7 @@ Matched sources (golang, postgres, perl) are language-specific code best practic
 Markdown-only changeset introduces none of those languages, so nothing is in scope. Genuine
 "consistent" result — all sources were readable.
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
@@ -96,7 +98,7 @@ single-sourced in `planning.md`; template and skill reference it rather than res
 duplicated or re-added code; `## Open Decisions` is genuinely new (no prior open-questions
 section in the pool).
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
@@ -107,7 +109,7 @@ it. The `None open — <justification>` escape hatch defends the gate-bypass edg
 Guidance-only enforcement (D1) is a documented correctness>mechanism trade-off, not a fragile
 path.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings — **resolved in this phase**
 

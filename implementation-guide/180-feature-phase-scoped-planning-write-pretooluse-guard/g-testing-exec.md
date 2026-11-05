@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/180-phase-scoped-planning-write-pretooluse-guard
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -92,7 +92,9 @@ TC-9 + the doc-confirmed schema.
 ## Lessons Learned
 *To be captured during retrospective*
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

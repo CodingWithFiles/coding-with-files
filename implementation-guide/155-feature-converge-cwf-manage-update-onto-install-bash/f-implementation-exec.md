@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/155-converge-cwf-manage-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -71,7 +71,9 @@ Before marking status=Finished, verify:
 ## Actual Results
 See per-step Actual Results above. All 8 steps executed; 3 deviations documented (subtree-only convergence, apply-artefacts un-narrowed, exact-perms after artefacts). Suite green, validate clean.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

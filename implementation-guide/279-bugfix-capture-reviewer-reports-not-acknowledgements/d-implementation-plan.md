@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/279-capture-reviewer-reports-not-acknowledgements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -718,9 +718,8 @@ not part of this task*, pointing at a section that no longer carries that name. 
 it **is** part of this task and it is decision (1) above — the contract change follows the
 behavioural choice rather than standing apart from it.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `d8f4fa1360a8cb8a7763f4b9632d3311c8fdd52b`
 Run key: `d8f4fa1360a8-1789986060`
 
 **Four of five captures failed; one lens survived, so the round is not evidence-free.**

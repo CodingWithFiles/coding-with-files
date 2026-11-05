@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/228-unresolved-decisions-gate-a-task-plan
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the three surfaces from c-design-plan (D2): `planning.md` (authority),

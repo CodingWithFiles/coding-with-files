@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/259-record-clustering-findings-as-backlog-entries
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: efd94f901a6d0725a6e5b17b8df8806d6d3a4c6f
 - **Reviewers launched**: security,best-practice
 
@@ -316,7 +316,9 @@ Both reviewers returned `findings`, and both sets were acted on rather than note
 | The body-text-is-argv invariant, unstated | security | Folded into C8 as the rule that must travel with it |
 | Detector must match structurally, not by metacharacter | security | Folded into C3 |
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -331,7 +333,7 @@ see.
 
 Report: `<scratch>/task-259/security-review-output-testing-exec.out`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

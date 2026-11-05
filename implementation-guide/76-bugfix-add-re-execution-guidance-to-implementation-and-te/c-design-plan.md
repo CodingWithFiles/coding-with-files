@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/76-add-re-execution-guidance-to-exec-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Document the design for re-execution guidance: where it lives, what it says,

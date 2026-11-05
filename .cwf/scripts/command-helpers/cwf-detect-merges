@@ -26,32 +26,20 @@
 #     git-root   optional; chdir there first (callers may invoke from elsewhere).
 #                Falls back to the current directory.
 #
-# Launched from cwf-manage via system(), so it cannot rely on a
-# harness-injected PERL5OPT; it reads only ASCII-safe git porcelain.
+# It reads only ASCII-safe git porcelain, through CWF::Common::capture_git (no
+# shell; git's stderr discarded). It takes the library like every other script
+# (owner decision, Task 303.1.2): cwf-manage ignores its exit status anyway.
 #
 use strict;
 use warnings;
 use utf8;
-use POSIX ();
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use CWF::Common ();
+use CWF::IO qw(init_script);
+init_script();
 
-# capture_git(@args) — run `git @args`, return (stdout, raw $?). List-form
-# fork/exec (no shell, so refs/args are never metacharacter-exposed); child
-# stderr is sent to /dev/null. The forked child bails with POSIX::_exit so an
-# inherited END block cannot run (see CWF Perl conventions).
-sub capture_git {
-    my (@args) = @_;
-    my $pid = open(my $fh, '-|');
-    return ('', -1) unless defined $pid;
-    if ($pid == 0) {
-        open(STDERR, '>', '/dev/null');
-        exec('git', @args) or POSIX::_exit(127);
-    }
-    local $/;
-    my $out = <$fh>;
-    $out = '' unless defined $out;
-    close($fh);
-    return ($out, $?);
-}
+sub capture_git { return CWF::Common::capture_git({ stderr => 'discard' }, @_) }
 
 # second_parent_is_squash($parents) — true iff the merge's second parent has a
 # subtree-squash subject. $parents is the space-separated %P field.
@@ -70,7 +58,7 @@ sub main {
     if (defined $root && length $root) {
         chdir $root or do {
             # Cannot reach the repo: report nothing, never abort the caller.
-            print "[CWF] Merge-commit scan skipped: cannot enter $root.\n";
+            print "[CWF] Merge-commit scan skipped: cannot enter " . CWF::IO::display($root) . ".\n";
             return 0;
         };
     }

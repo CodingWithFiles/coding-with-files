@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/117-add-gotchas-to-cwf-implementation-exec-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the 8 test cases defined in e-testing-plan.md against the implementation

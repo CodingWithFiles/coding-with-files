@@ -9,19 +9,22 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 
 use CWF::Validate::Agents qw(validate);
 
+CWFTest::Fixtures::tap_utf8();
+
 sub write_file {
     my ($path, $content) = @_;
-    open my $fh, '>', $path or die "Cannot write $path: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
 # Build $root/<subdir>/<name> with the given content, creating parents.

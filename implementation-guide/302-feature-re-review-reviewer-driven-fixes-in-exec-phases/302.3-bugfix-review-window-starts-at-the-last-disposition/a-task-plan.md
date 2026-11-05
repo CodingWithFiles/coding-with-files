@@ -7,7 +7,7 @@
 - **Parent Task**: 302
 - **Branch**: bugfix/302.3-review-window-starts-at-the-last-disposition
 - **Baseline Commit**: 7f5709b3444e113c5c5a0c1887c1335d7da3de3f
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

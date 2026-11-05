@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/239-fix-async-reviewer-changeset-capture-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the capture mechanism that survives asynchronous reviewer launch, the loud
@@ -565,7 +565,7 @@ fallback, which is a genuinely different change.
       entry — hook or `permissions.allow` — naming the old hook path
 - [ ] Probe hook and its registration are gone (grep + clean `git status --porcelain`)
 
-## Plan Review Disposition
+## Review: design
 
 ### Third round (second implementation-plan MAP, folded back here)
 

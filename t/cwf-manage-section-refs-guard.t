@@ -22,9 +22,14 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use File::Spec;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 use Cwd ();
 use POSIX ();
 use Digest::SHA qw(sha256_hex);   # core, and the idiom six sibling tests use
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO    = File::Spec->rel2abs("$FindBin::Bin/..");
 my $MANAGE  = "$REPO/.cwf/scripts/cwf-manage";
@@ -36,9 +41,7 @@ sub _write {
     my ($abs, $content, $mode) = @_;
     my ($dir) = $abs =~ m{^(.*)/[^/]+$};
     make_path($dir) if $dir && !-d $dir;
-    open my $fh, '>:encoding(UTF-8)', $abs or die "write $abs: $!";
-    print $fh $content;
-    close $fh or die "close $abs: $!";
+    CWFTest::Fixtures::write_file($abs, $content);
     chmod $mode, $abs if defined $mode;
 }
 
@@ -51,7 +54,11 @@ sub fixture {
 
     my $marker = "$root/reader-was-spawned";
     _write("$root/$READER",
-        "#!/usr/bin/env perl\nopen my \$m, '>', '$marker'; close \$m;\nprint '[]';\nexit 1;\n",
+        # The marker's path arrives by FindBin (the stub sits four levels under
+        # $root), never in the stub's text.
+        "#!/usr/bin/env perl\nuse FindBin;\n"
+      . "open my \$m, '>', \"\$FindBin::Bin/../../../reader-was-spawned\"; close \$m;\n"
+      . "print '[]';\nexit 1;\n",
         0755);
     _write("$root/.cwf/docs/target.md", "# T\n\n## Real\n");
     _write("$root/.cwf/docs/cite.md",   "See `.cwf/docs/target.md` \x{a7} \"Real\".\n");
@@ -64,45 +71,23 @@ sub fixture {
 # Run `cwf-manage validate` with the fixture as cwd (find_git_root shells out
 # to git rev-parse, which honours cwd).
 #
-# List-form fork/exec, never a shell string: paths here come from File::Temp
+# List form, never a shell string: paths here come from File::Temp
 # and FindBin, and single-quoting a path into a shell command survives every
 # metacharacter except a literal ' - which a CI workspace named from a branch
 # or a ticket title can easily contain. This is also a test whose whole subject
 # is a module that refuses bare command names for exactly this class of reason.
 #
-# Returns (output, exit_status). A minimal fixture legitimately fails the other
+# Returns (output, exit code), stderr merged into the output. A minimal fixture legitimately fails the other
 # nine validators, so callers assert on the parts they own.
 sub run_validate {
     my ($root) = @_;
-    my $cwd = Cwd::getcwd();
-    chdir $root or die "chdir $root: $!";
-
-    my $pid = open my $fh, '-|';
-    defined $pid or die "fork: $!";
-    if (!$pid) {                       # child
-        open STDERR, '>&', \*STDOUT or POSIX::_exit(127);
-        # POSIX::_exit, never exit(): a failed exec must not run the END blocks
-        # this child inherited - File::Temp's CLEANUP would rmtree the PARENT's
-        # tempdirs. The `or` form also keeps perl from warning that a statement
-        # after exec is unreachable.
-        exec($MANAGE, 'validate') or POSIX::_exit(127);
-    }
-    my $out = do { local $/; <$fh> };
-    close $fh;
-    my $status = $?;
-
-    chdir $cwd or die "chdir back: $!";
-    return (defined $out ? $out : '', $status);
+    my ($status, $out) = CWFTest::Fixtures::run_cmd(
+        { chdir => $root, stderr => 'merge' }, $MANAGE, 'validate');
+    return ($out, $status);
 }
 
-sub sha_of {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or die "read $path: $!";
-    local $/;
-    my $bytes = <$fh>;
-    close $fh;
-    return sha256_hex($bytes);
-}
+# Bytes: the manifest records a sha256 over the file's octets.
+sub sha_of { return sha256_hex(CWFTest::Fixtures::must_read_bytes($_[0])) }
 
 sub manifest_with {
     my ($sha) = @_;
@@ -322,7 +307,7 @@ subtest 'TC-2.5..2.10: the disengaged-gate note' => sub {
         chmod 0000, "$root/implementation-guide" or die "chmod: $!";
         my ($o11, $s11) = run_validate($root);
         chmod 0700, "$root/implementation-guide";
-        is($s11 >> 8, 1, 'TC-2.11: unsearchable root: validate exits 1, not a crash') or diag $o11;
+        is($s11, 1, 'TC-2.11: unsearchable root: validate exits 1, not a crash') or diag $o11;
         like($o11, qr/\d+ violation\(s\) found/, 'TC-2.11: and completes');
     }
 };

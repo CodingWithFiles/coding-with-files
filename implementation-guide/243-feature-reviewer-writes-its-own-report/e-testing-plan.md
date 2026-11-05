@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/243-reviewer-writes-its-own-report
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how **round two** — Alternative A, built on monotonic capture — is validated.

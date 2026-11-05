@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/257-correct-task-256-post-finish-artefacts
 - **Baseline Commit**: 6b60e729c981c99c112949f590a6b2f648bb13ae
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal

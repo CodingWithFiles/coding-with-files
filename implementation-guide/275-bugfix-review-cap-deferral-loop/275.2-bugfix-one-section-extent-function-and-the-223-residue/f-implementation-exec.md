@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.2-one-section-extent-function-and-the-223-residue
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -133,7 +133,9 @@ only the kept history and the `extra_sweep` name.
 - **Deviations**: the window was measured once rather than after both S3 and S5. It was under
   cap after S5, so it was under after S3 as well.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -141,7 +143,7 @@ Summary: capture-hook diagnostics fall back to a shared scratch-base log that no
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.2-bugfix-one-section-extent-function-and-the-223-residue/changeset-reviews/implementation-exec/be71192510a1-1789567716/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -149,7 +151,7 @@ Summary: `render_context_block` takes twelve positional arguments with two adjac
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.2-bugfix-one-section-extent-function-and-the-223-residue/changeset-reviews/implementation-exec/be71192510a1-1789567716/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -157,7 +159,7 @@ Summary: the unused `include` pathspec is explained, not deleted, and the commen
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.2-bugfix-one-section-extent-function-and-the-223-residue/changeset-reviews/implementation-exec/be71192510a1-1789567716/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -165,7 +167,7 @@ Summary: the fallback log is written but every reader pointer names only the per
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.2-bugfix-one-section-extent-function-and-the-223-residue/changeset-reviews/implementation-exec/be71192510a1-1789567716/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

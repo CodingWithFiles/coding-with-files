@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/277-namespace-reviewer-captures-per-run
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-19
 - **Review Anchor**: bb4b199de14243fba15d589351cfac5bd01393d6
 

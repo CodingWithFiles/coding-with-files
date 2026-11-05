@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/155-converge-cwf-manage-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what keeps the converged updater healthy over time. CWF is a per-repo tooling system with no server, uptime, or telemetry — "maintenance" here means the integrity gates, the regression sentinel, and the documented follow-up that prevent the convergence from silently drifting.

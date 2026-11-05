@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/298-plan-mechanical-check-pathline-false-positives
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -182,9 +182,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - [ ] AC5: the five BACKLOG entries named in `a-task-plan.md` are retired to CHANGELOG
       under Task 298.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `03809ac38bd087b9c07749420723668d67e412c4`
 Run key: `03809ac38bd0-1791193362`
 
 ### Security Review

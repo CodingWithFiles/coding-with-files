@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/135-preserve-template-symlinks-in-cwf-manage
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the two changes scoped in `c-design-plan.md`: (1) preserve symlinks in `copy_tree`, rejecting absolute or escaping targets; (2) add `CWF::Validate::Templates` and wire it into `cmd_validate`.

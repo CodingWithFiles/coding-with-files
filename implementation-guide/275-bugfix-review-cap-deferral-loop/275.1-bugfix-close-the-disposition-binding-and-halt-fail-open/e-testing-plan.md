@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.1-close-the-disposition-binding-and-halt-fail-open
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: ead017ff45909f37be5b64950715ba418d6b2cda
 
 ## Goal

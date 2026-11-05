@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/163-subtask-retrospective-must-not-version-bump-or-tag
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Make a subtask's retrospective skip version-bump and version-tag deterministically, with a clean no-op rather than the current misleading "unknown argument" error.
@@ -71,7 +71,7 @@ Output contract additions (all three helpers, subtask input):
 - `.cwf` script/lib edits require a hash refresh to `.cwf/security/script-hashes.json` in the same commit as the edit (`docs/conventions/hash-updates.md`); the implementation plan must disclose this. Working perms restored to 0700 after edit (`feedback_hashed_script_working_perms`).
 - `CWF::Versioning` must remain core-Perl only (`feedback_perl_core_only`); the predicate is a bare regex, no new deps.
 
-## Plan Review Outcomes (Step 8)
+## Review: design
 Four parallel reviewers (improvements, misalignment, robustness, security). Applied:
 - **Third consumer `cwf-version-next`** (misalignment/robustness/improvements): corrected the "sole consumers" error; added it to scope (Decision 3).
 - **Decision 2 resolved to shared predicate** (misalignment/robustness): three sites + reuse-over-duplication memory.

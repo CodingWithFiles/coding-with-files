@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/180-phase-scoped-planning-write-pretooluse-guard
 - **Baseline Commit**: fbcbfb7d9b68388d2f74ab6345846795f72a05c1
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

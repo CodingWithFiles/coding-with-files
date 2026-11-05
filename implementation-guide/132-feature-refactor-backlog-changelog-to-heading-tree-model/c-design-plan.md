@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/132-refactor-backlog-changelog-to-heading-tree-model
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Settle the architecture and design decisions that satisfy the requirements: a structured-down-to-H3 entry tree, the writer/parser round-trip contract, the validator-rule remap, the mutator API, the migration mechanics, and the `/cwf-backlog-manager` skill shape. Leaves no ODQ open before implementation.

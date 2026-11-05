@@ -11,13 +11,15 @@ use CWF::TaskLayout ();
 use CWF::TaskState ();
 use CWF::WorkflowFiles ();
 use File::Basename ();
+use CWF::IO qw(init_script);
+init_script();
 
 # Compute script path once at module level
 my $SCRIPT_PATH = get_script_rel_path();
 
 sub get_script_rel_path {
     use Cwd 'abs_path';
-    my $git_root = `git rev-parse --show-toplevel 2>/dev/null`;
+    my ($git_root) = CWF::Common::capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
     chomp $git_root;
     my $script_path = abs_path($0);
     return $1 if $git_root && $script_path =~ m{^\Q$git_root\E/(.+)$};
@@ -25,9 +27,9 @@ sub get_script_rel_path {
 }
 
 sub get_current_branch {
-    my $branch = `git rev-parse --abbrev-ref HEAD 2>&1`;
+    my ($branch, $code) = CWF::Common::capture_git({ stderr => 'merge' }, 'rev-parse', '--abbrev-ref', 'HEAD');
     chomp $branch;
-    die "$SCRIPT_PATH: error: not on a branch\n" if $? != 0 || $branch eq 'HEAD';
+    die "$SCRIPT_PATH: error: not on a branch\n" if $code != 0 || $branch eq 'HEAD';
     return $branch;
 }
 

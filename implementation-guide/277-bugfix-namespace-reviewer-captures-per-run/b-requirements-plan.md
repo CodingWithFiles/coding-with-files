@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/277-namespace-reviewer-captures-per-run
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -259,9 +259,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - [ ] AC9: Both backlog entries retired against task 277, the CHANGELOG updated, and every
       documented spelling of the report location named in Constraints updated.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `89f68d6bd528b9184eea0dd52d75ceeab5bac413`
 Run key: `89f68d6bd528-1789820599`
 
 ### Security Review

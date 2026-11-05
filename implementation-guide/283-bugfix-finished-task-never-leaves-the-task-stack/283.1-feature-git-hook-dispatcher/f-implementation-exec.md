@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: feature/283.1-git-hook-dispatcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8bf1fc2396152226c3010d8641da6ba1e5021c9c
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -178,31 +178,33 @@ Author Response records what was done. The fixes applied after round 1:
   - validate: OK;
   - 5 hashes refreshed.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.1-feature-git-hook-dispatcher/changeset-reviews/implementation-exec/8bf1fc239615-1790331227/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.1-feature-git-hook-dispatcher/changeset-reviews/implementation-exec/8bf1fc239615-1790331227/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.1-feature-git-hook-dispatcher/changeset-reviews/implementation-exec/8bf1fc239615-1790331227/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.1-feature-git-hook-dispatcher/changeset-reviews/implementation-exec/8bf1fc239615-1790331227/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

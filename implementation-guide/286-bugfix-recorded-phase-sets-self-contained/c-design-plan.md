@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/286-recorded-phase-sets-self-contained
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1f705be6dd62274f3dad1bb6970ffbbb9fcaaadf
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -609,9 +609,8 @@ No decomposition.
 - [x] Owner decisions D-A, D-B, D-D, D-E, D-F, D-G decided (2026-09-26)
 - [ ] The shipped module reproduces the prototype evidence (g-)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `9f0408545f37f546a67aad56a9ce15b90ac25b52`
 Run key: `9f0408545f37-1790437449`
 
 ### Security Review

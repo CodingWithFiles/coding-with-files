@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/28-enhance-workflow-scope-and-control-instructions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define ongoing maintenance, monitoring, and support requirements for Enhance workflow scope and control instructions.

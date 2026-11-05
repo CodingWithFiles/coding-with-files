@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/42-refactor-task-plan-success-guidelines
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design minimal guidance additions to planning phase that encourage simplicity without adding complexity.

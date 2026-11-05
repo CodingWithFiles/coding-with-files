@@ -16,43 +16,24 @@ use POSIX ();
 use JSON::PP;
 use Digest::SHA qw(sha256_hex);
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(read_file);
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO   = File::Spec->rel2abs("$FindBin::Bin/..");
 my $HELPER = "$REPO/.cwf/scripts/command-helpers/cwf-check-tree-symlinks";
 
 sub write_file {
     my ($path, $content) = @_;
-    my (undef, $dir) = File::Spec->splitpath($path);
-    make_path($dir) if length $dir && !-d $dir;
-    open my $fh, '>:raw', $path or die "write_file($path): $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
-sub read_file {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return $blob;
-}
 
 # Run the helper as a CLI; capture exit status and STDERR.
 sub run_helper {
     my (@roots) = @_;
-    my $errfile = File::Spec->catfile(tempdir(CLEANUP => 1), 'err');
-    my $pid = fork();
-    die "fork: $!" unless defined $pid;
-    if ($pid == 0) {
-        # POSIX::_exit, not exit: a forked child must not run the parent's
-        # inherited END blocks (File::Temp CLEANUP would rmtree parent tempdirs).
-        open(STDERR, '>', $errfile) or POSIX::_exit(127);
-        exec($HELPER, @roots) or POSIX::_exit(127);   # exec failed
-    }
-    waitpid($pid, 0);
-    my $exit = $? >> 8;
-    my $err  = read_file($errfile) // '';
+    my ($exit, undef, $err) = CWFTest::Fixtures::run_cmd({}, $HELPER, @roots);
     return ($exit, $err);
 }
 
@@ -140,12 +121,14 @@ subtest 'CLI: no roots is a usage error (exit 2)' => sub {
 # --- TC-7: integrity coverage + tamper detection ---------------------------
 subtest 'TC-7 (Task 161): guard is in the ledger and tamper-detected' => sub {
     # (a) ledger entry exists and matches the on-disk helper.
-    my $ledger = JSON::PP->new->decode(read_file("$REPO/.cwf/security/script-hashes.json"));
+    my $ledger = CWFTest::Fixtures::must_read_json("$REPO/.cwf/security/script-hashes.json");
     my $entry  = $ledger->{scripts}{'cwf-check-tree-symlinks'};
     ok($entry, 'cwf-check-tree-symlinks has a script-hashes.json entry');
     is($entry->{path}, '.cwf/scripts/command-helpers/cwf-check-tree-symlinks', 'recorded path');
     is($entry->{permissions}, '0500', 'recorded permissions 0500');
-    is($entry->{sha256}, sha256_hex(read_file($HELPER)), 'recorded sha256 matches the on-disk helper');
+    # Bytes: the sha256 is over the file's octets.
+    is($entry->{sha256}, sha256_hex(CWFTest::Fixtures::must_read_bytes($HELPER)),
+       'recorded sha256 matches the on-disk helper');
 
     # (b) The guard is auto-reviewed by the exec-phase security review because,
     # as of Task 174, security-review-changeset reviews EVERY changed file —
@@ -157,20 +140,19 @@ subtest 'TC-7 (Task 161): guard is in the ledger and tamper-detected' => sub {
     my $tmp = tempdir(CLEANUP => 1);
     make_path("$tmp/.cwf/security", "$tmp/.cwf/scripts/command-helpers");
     my $dst = "$tmp/.cwf/scripts/command-helpers/cwf-check-tree-symlinks";
-    write_file($dst, read_file($HELPER));
-    chmod 0500, $dst;
+    # Bytes: a byte-identical copy, recorded by a sha256 over its octets.
+    CWFTest::Fixtures::write_file_bytes($dst, CWFTest::Fixtures::must_read_bytes($HELPER), 0500);
     write_file("$tmp/.cwf/security/script-hashes.json",
         JSON::PP->new->encode({ scripts => { 'cwf-check-tree-symlinks' => {
             path        => '.cwf/scripts/command-helpers/cwf-check-tree-symlinks',
-            sha256      => sha256_hex(read_file($dst)),
+            sha256      => sha256_hex(CWFTest::Fixtures::must_read_bytes($dst)),
             permissions => '0500',
         } } }));
     is(scalar(CWF::Validate::Security::validate($tmp)), 0, 'clean fixture → no violations');
 
     chmod 0700, $dst;   # 0500 is read-only; make writable to tamper
-    open my $fh, '>>', $dst or die "append: $!";
-    print $fh "# tamper\n";
-    close $fh;
+    my ($ok, $why) = CWF::IO::append_text($dst, "# tamper\n", create => 1);
+    $ok or die "append $dst: $why";
     chmod 0500, $dst;
     my @v = CWF::Validate::Security::validate($tmp);
     ok(scalar @v > 0,            'tampered helper → violation reported');

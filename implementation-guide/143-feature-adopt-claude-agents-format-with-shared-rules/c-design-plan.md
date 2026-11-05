@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/143-adopt-claude-agents-format-with-shared-rules
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Lock the architecture and per-file design for migrating CWF's review subagents to `.claude/agents/cwf-*.md`, including the shared-rules surface, install lifecycle, integrity-ledger structure, and reference mechanism. All five design-deferred decisions from `b-requirements-plan.md` § "Design-phase-deferred decisions" are resolved here.

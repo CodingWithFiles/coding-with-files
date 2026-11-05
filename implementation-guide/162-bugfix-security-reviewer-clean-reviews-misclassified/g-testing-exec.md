@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/162-security-reviewer-clean-reviews-misclassified
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test plan in e-testing-plan.md and record results.
@@ -76,7 +76,9 @@ Per e-testing-plan, a live re-run of the subagent is corroborating, not a gate. 
 - [x] `cwf-manage validate` clean.
 - [~] System corroboration (best-effort): **inconclusive this session** — agent definition cached at session start; needs a fresh session. Documented above.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

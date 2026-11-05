@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/265-own-the-phase-set-task-directory-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 6f9a0aca0d331b681c5649b085713e4655a5713b
 
 ## Goal

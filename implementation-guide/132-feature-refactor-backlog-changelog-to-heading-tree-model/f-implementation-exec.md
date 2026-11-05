@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/132-refactor-backlog-changelog-to-heading-tree-model
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute d-implementation-plan.md's 10 steps. Each step ends in a checkpoint commit; live-file migration (Step 6) is gated by green parsers, validators, and mutators (Steps 2-5).
@@ -169,7 +169,9 @@ Net: -82 lines in `CWF::Backlog`, -40 lines in `backlog-manager`. 412 tests stil
 
 Skipped (deferred): test-scaffolding lift to `CWFTest::Fixtures` (wider scope), `CWF::Options` adoption for arg parsing (non-trivial — current `parse_args` handles unbounded `--key=value`), `parse_backlog_tree`/`parse_changelog_tree` collapse to single function with kind enum (would change public API).
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: error
 

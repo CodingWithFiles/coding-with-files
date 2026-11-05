@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.2-one-section-extent-function-and-the-223-residue
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -367,9 +367,8 @@ with 275.3.
   the two inverted passages keep their conclusions and lose their reasons.
 - `prove -r t/` green; `cwf-manage validate` clean.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `e3c4553c6213b88dc9d33ee52609db64e327df16`
 Run key: `e3c4553c6213-1789562855`
 
 Round 2 on this file, against the post-split revision. The round-1 block is superseded and not

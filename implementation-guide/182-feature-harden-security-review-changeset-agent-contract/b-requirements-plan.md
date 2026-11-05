@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/182-harden-security-review-changeset-agent-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define functional and non-functional specifications for hardening the `security-review-changeset` invocation contract and output handling so it is a single, deterministic, agent-invoked command.

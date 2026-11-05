@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/50-add-new-skipped-wf-step-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define ongoing maintenance, monitoring, and support requirements for add-new-skipped-wf-step-status.

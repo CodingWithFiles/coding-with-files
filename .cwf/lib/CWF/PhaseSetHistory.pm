@@ -33,7 +33,7 @@ use Exporter 'import';
 use JSON::PP ();
 use CWF::Common qw(pinned_git path_contained);
 use CWF::CommittedStore ();
-use CWF::ArtefactHelpers qw(atomic_write_json);
+use CWF::IO qw(decode_text write_json);
 use CWF::TaskPath ();
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles ();
@@ -613,7 +613,7 @@ sub load_approvals {
 # or undef when anything is off: unknown keys, a bad name, a duplicate task.
 sub _parse_approvals {
     my ($octets) = @_;
-    my $data = eval { JSON::PP->new->utf8->decode($octets) };
+    my $data = eval { JSON::PP->new->decode(decode_text($octets, 'the approvals store')) };
     return undef unless ref $data eq 'HASH' && ref $data->{approvals} eq 'ARRAY';
     return undef if grep { $_ ne 'approvals' } keys %$data;
     my (%seen, @entries);
@@ -682,8 +682,8 @@ sub write_approval {
     my @keep = grep { $_->{task} ne $task_path } @$entries;
     push @keep, { task => $task_path, phase_set => [ @$names ],
                   (defined $from_type ? (from_type => $from_type) : ()) };
-    atomic_write_json($path, { approvals => [ sort { $a->{task} cmp $b->{task} } @keep ] },
-                      mode => 'preserve');
+    write_json($path, { approvals => [ sort { $a->{task} cmp $b->{task} } @keep ] },
+               mode => 'preserve');
     return 1;
 }
 

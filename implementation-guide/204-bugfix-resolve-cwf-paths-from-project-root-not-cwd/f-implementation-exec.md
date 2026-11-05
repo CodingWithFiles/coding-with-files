@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/204-resolve-cwf-paths-from-project-root-not-cwd
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Anchor each skill's cwd to the main repo root (surfaces 1+2) and re-link hook
@@ -109,7 +109,9 @@ None unresolved. (Perl lexical-ordering bug in the prune — fixed in-exec.)
 - [x] All design guidance in c-design-plan.md followed (incl. round-2 amendments)
 - [x] No planned work deferred
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

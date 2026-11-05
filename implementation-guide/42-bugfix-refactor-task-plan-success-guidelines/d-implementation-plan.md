@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/42-refactor-task-plan-success-guidelines
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add "Simplicity Principles" subsection to Planning phase in workflow-steps.md to prevent scope gaps.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/267-gate-phase-closure-on-all-absent-review-round
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -301,9 +301,8 @@ Review these signals to determine if this task should be broken into subtasks:
       qualified plan-family state string; the roster shapes (absent, empty, malformed,
       out-of-section); marker present / absent / malformed; and re-run idempotency.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `812c7de89edeb89735f4815414641d4b039efe3f`
 Run key: `812c7de89ede`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/49-fix-checkpoints-branch-perms-issue-with-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design `checkpoints-branch-manager` script to handle compound git commands deterministically, eliminating Step 10 permission prompts.

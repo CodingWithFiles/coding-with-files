@@ -25,9 +25,13 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures qw(write_file write_file_bytes);
 use Cwd qw(cwd abs_path);
 use POSIX ();
-use Encode qw(encode);
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/alignment-resolve";
 
@@ -63,7 +67,7 @@ sub new_repo {
     my ($num, $type, $slug) = ($opt{num} // '1', 'feature', 'demo');
     my $tdir = "$repo/implementation-guide/${num}-${type}-${slug}";
     make_path($tdir);
-    write_text("$tdir/a-task-plan.md",
+    write_file("$tdir/a-task-plan.md",
         "# Plan\n\n## Task Reference\n- **Branch**: ${type}/${num}-${slug}\n"
       . "- **Template Version**: 2.1\n");
     return $repo;
@@ -76,31 +80,16 @@ sub seal_baseline {
     $num //= '1';
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-qm', 'base');
-    my $sha = `git -C $repo rev-parse HEAD`;
+    my (undef, $sha) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'rev-parse', 'HEAD');
     chomp $sha;
     my $plan = "$repo/implementation-guide/${num}-feature-demo/a-task-plan.md";
     my $body = slurp($plan);
     $body =~ s/(- \*\*Template Version\*\*: 2\.1\n)/- **Baseline Commit**: $sha\n$1/;
-    write_text($plan, $body);
+    write_file($plan, $body);
     return $sha;
 }
 
-sub write_text {
-    my ($path, $content) = @_;
-    (my $dir = $path) =~ s{/[^/]+$}{};
-    make_path($dir) if length $dir;
-    open my $f, '>:raw', $path or die "open $path: $!";
-    print $f (utf8::is_utf8($content) ? encode('UTF-8', $content) : $content);
-    close $f;
-}
-sub slurp {
-    my ($p) = @_;
-    open my $f, '<:encoding(UTF-8)', $p or return '';
-    local $/;
-    my $c = <$f>;
-    close $f;
-    return $c // '';
-}
+sub slurp { return CWFTest::Fixtures::read_file($_[0]) // '' }
 
 # Write a source carrying an `## Index Entry` block. %f: summary, applies_to,
 # applies_when — omit a key to omit the field entirely (the absent-field case).
@@ -111,30 +100,12 @@ sub write_source {
     $body .= "- **Applies-to**: $f{applies_to}\n"     if exists $f{applies_to};
     $body .= "- **Applies-when**: $f{applies_when}\n" if exists $f{applies_when};
     $body .= "\n## Details\n\nMore prose.\n";
-    write_text($path, $body);
+    write_file($path, $body);
 }
 
 sub run {
     my ($repo, @args) = @_;
-    $CAPTURE_SEQ++;
-    my $of = "$CAPTURE_DIR/out.$CAPTURE_SEQ";
-    my $ef = "$CAPTURE_DIR/err.$CAPTURE_SEQ";
-    my $orig = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $rc;
-    {
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            open(STDOUT, '>', $of) or POSIX::_exit(127);
-            open(STDERR, '>', $ef) or POSIX::_exit(127);
-            exec($HELPER, @args) or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        $rc = $? >> 8;
-    }
-    chdir $orig;
-    my ($out, $err) = (slurp($of), slurp($ef));
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
     push @CLEANUP_OUT, $1 if $out =~ /^alignment-resolve: wrote \d+ entries to (.+)$/m;
     return ($out, $err, $rc);
 }
@@ -256,12 +227,12 @@ subtest 'TC-42: an unclosed fence is DROPPED with its own reason, not skipped' =
                  summary => 'Fine', applies_when => 'always');
 
     # Genuinely not an index entry: no `## Index Entry` section at all.
-    write_text("$repo/.cwf/docs/conventions/plain.md",
+    write_file("$repo/.cwf/docs/conventions/plain.md",
                "# Just a doc\n\nProse, no index entry.\n");
 
     # An index entry whose fence opens and never closes. Under the fence rule
     # every line after the opener — including `## Index Entry` — is fenced.
-    write_text("$repo/.cwf/docs/conventions/unclosed.md", <<'MD');
+    write_file("$repo/.cwf/docs/conventions/unclosed.md", <<'MD');
 # Doc
 
 ```
@@ -293,7 +264,7 @@ subtest '275.3: a non-heading Index Entry line is skipped, not a crash' => sub {
     my $repo = new_repo();
     write_source("$repo/.cwf/docs/conventions/ok.md",
                  summary => 'Fine', applies_when => 'always');
-    write_text("$repo/.cwf/docs/conventions/formfeed.md",
+    write_file("$repo/.cwf/docs/conventions/formfeed.md",
                "# Doc\n\n##\x0CIndex Entry\n- **Summary**: Not a heading\n- **Applies-when**: always\n");
 
     my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=plan');
@@ -410,18 +381,46 @@ subtest 'TC-8: encoding round-trip, codepoint-safe truncation, fixed degradation
         summary => 'favour naïve façade — «Ω»', applies_when => 'always');
     write_source("$repo/.cwf/docs/conventions/wide.md",
         summary => ('é' x 300), applies_when => 'always');
-    write_text("$repo/.cwf/docs/conventions/badenc.md",
+    # Bytes: not UTF-8, the invalid-input case.
+    write_file_bytes("$repo/.cwf/docs/conventions/badenc.md",
         "## Index Entry\n- **Summary**: bad \xff\xfe bytes\n- **Applies-when**: always\n");
 
     my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=plan');
-    is($rc, 0, 'exit 0');
+    is($rc, 0, 'exit 0') or diag $err;
     my $b = out_body($out);
     like($b, qr/favour naïve façade — «Ω»/, 'non-ASCII round-trips intact');
     my ($wide) = $b =~ /^  summary: (é+\Q…[truncated]\E)$/m;
     ok(defined $wide, 'wide field truncated');
     my ($chars) = $wide =~ /^(é+)/;
     is(length($chars), 200, 'truncation counts characters, not bytes — no split codepoint');
-    like($b, qr/^  summary: bad .* bytes$/m, 'invalid UTF-8 is replaced, never fatal');
+    # Task 303.1 A6: strict, never substituted into the set, never fatal.
+    like($b, qr/^defects: badenc \(summary-invalid-utf8\)$/m, 'invalid UTF-8 is a per-field defect');
+    like($b, qr/^  summary: \(unstated\)\n  path: \.cwf\/docs\/conventions\/badenc\.md$/m,
+         'and the entry is kept with the field absent');
+    unlike($b, qr/\x{fffd}/, 'nothing substituted is written');
+};
+
+# Task 303.1 A6: the other three `*-invalid-utf8` codes and their dispositions.
+subtest 'TC-G A6: applies-when, applies-to and source-name invalid UTF-8' => sub {
+    my $repo = new_repo();
+    # Bytes: not UTF-8, the invalid-input cases.
+    write_file_bytes("$repo/.cwf/docs/conventions/badwhen.md",
+        "## Index Entry\n- **Summary**: ok\n- **Applies-when**: bad \xff\n");
+    write_file_bytes("$repo/.cwf/docs/conventions/badto.md",
+        "## Index Entry\n- **Summary**: ok\n- **Applies-to**: x\xff.txt\n- **Applies-when**: always\n");
+    write_file("$repo/.cwf/docs/conventions/bad\xffname.md",
+        "## Index Entry\n- **Summary**: ok\n- **Applies-when**: always\n");
+    my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=plan');
+    is($rc, 0, 'exit 0') or diag $err;
+    my $b = out_body($out);
+    like($b, qr/^defects: badwhen \(applies-when-invalid-utf8\)$/m, 'applies-when-invalid-utf8');
+    like($b, qr/^  applies-when: unstated\n  summary: ok\n  path: \.cwf\/docs\/conventions\/badwhen\.md$/m,
+         'kept with Applies-when absent');
+    like($b, qr/^defects: badto \(applies-to-invalid-utf8\)$/m, 'applies-to-invalid-utf8');
+    like($b, qr/path: \.cwf\/docs\/conventions\/badto\.md/, 'kept, unfiltered');
+    like($b, qr/^dropped: \(source \d+\) \(source-name-invalid-utf8\)$/m,
+         'source-name-invalid-utf8 drops the entry, named by position');
+    unlike($b, qr/bad.name/, 'and never by its text');
 };
 
 # ---------------------------------------------------------------------------
@@ -434,11 +433,11 @@ subtest 'TC-8: encoding round-trip, codepoint-safe truncation, fixed degradation
 subtest 'TC-2b: a non-index markdown file is skipped, not emitted as a defect' => sub {
     my $repo = new_repo();
     write_source("$repo/.cwf/docs/conventions/real.md", summary => 's', applies_when => 'w');
-    write_text("$repo/docs/conventions/ordinary.md",
+    write_file("$repo/docs/conventions/ordinary.md",
         "# Just A Document\n\nProse that was here before CWF arrived.\n");
-    write_text("$repo/docs/conventions/empty.md", '');
+    write_file("$repo/docs/conventions/empty.md", '');
     # A fenced example of an index block must not count as a section.
-    write_text("$repo/docs/conventions/tutorial.md",
+    write_file("$repo/docs/conventions/tutorial.md",
         "# How to write one\n\n```markdown\n## Index Entry\n- **Summary**: like this\n```\n");
 
     my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=plan');
@@ -567,20 +566,20 @@ sub changeset_repo {
     # Sources first, so they exist in the baseline and never appear in the diff.
     $opt{sources}->($repo) if $opt{sources};
     make_path("$repo/.cwf/lib/CWF");
-    write_text("$repo/.cwf/lib/CWF/Foo.pm", "package Foo;\n1;\n");
-    write_text("$repo/docs/readme.md", "hello\n");
-    write_text("$repo/blob.bin", "\x00\x01binary\n");
-    write_text("$repo/mode.pl", "#!/usr/bin/perl\n");
-    write_text("$repo/torename.txt", "old\n");
-    write_text("$repo/todelete.txt", "gone\n");
+    write_file("$repo/.cwf/lib/CWF/Foo.pm", "package Foo;\n1;\n");
+    write_file("$repo/docs/readme.md", "hello\n");
+    write_file("$repo/blob.bin", "\x00\x01binary\n");
+    write_file("$repo/mode.pl", "#!/usr/bin/perl\n");
+    write_file("$repo/torename.txt", "old\n");
+    write_file("$repo/todelete.txt", "gone\n");
     my $base = seal_baseline($repo);
 
     $opt{changes}->($repo) if $opt{changes};
     git_in($repo, 'add', '-A');
 
     my $cs = "$CAPTURE_DIR/changeset.$CAPTURE_SEQ." . (++$CAPTURE_SEQ) . '.diff';
-    my $diff = `git -C $repo diff $base`;
-    write_text($cs, $diff);
+    my (undef, $diff) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'diff', $base);
+    write_file($cs, $diff);
     return ($repo, $cs, $base);
 }
 
@@ -598,7 +597,7 @@ sub two_sources {
 subtest 'TC-12a: matching entry survives, non-matching is withheld and named' => sub {
     my ($repo, $cs) = changeset_repo(
         sources => \&two_sources,
-        changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
+        changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
     );
     my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=implementation-exec',
                                "--changeset=$cs");
@@ -633,7 +632,7 @@ subtest 'TC-12b: glob-side ambiguity always keeps the entry' => sub {
                 applies_to => join(', ', map { "d$_/**" } 1 .. 25),
                 applies_when => 'always');
         },
-        changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
+        changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
     );
     my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=implementation-exec',
                                "--changeset=$cs");
@@ -658,7 +657,7 @@ subtest 'TC-12c: any path-side failure disables filtering entirely' => sub {
     # this is the designed mode, not a degradation.
     {
         my ($repo, $cs) = changeset_repo(sources => \&two_sources,
-            changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "x\n") });
+            changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "x\n") });
         my ($out) = run($repo, '--task-num=1', '--phase=plan');
         my $b = out_body($out);
         is(entry_count($b), 2, 'no --changeset: every entry emitted');
@@ -673,7 +672,7 @@ subtest 'TC-12c: any path-side failure disables filtering entirely' => sub {
         ['unreadable', sub {
             my ($dir) = @_;
             my $p = "$dir/unreadable.diff";
-            write_text($p, "diff --git a/x b/x\n");
+            write_file($p, "diff --git a/x b/x\n");
             chmod 0000, $p;
             return $p;
         }, qr/changeset-unreadable/],
@@ -681,14 +680,14 @@ subtest 'TC-12c: any path-side failure disables filtering entirely' => sub {
         ['symlinked parent', sub {
             my ($dir) = @_;
             make_path("$dir/real");
-            write_text("$dir/real/cs.diff", "diff --git a/x b/x\n");
+            write_file("$dir/real/cs.diff", "diff --git a/x b/x\n");
             symlink("$dir/real", "$dir/link") or return undef;
             return "$dir/link/cs.diff";
         }, qr/changeset-symlink/],
         ['unparseable diff', sub {
             my ($dir) = @_;
             my $p = "$dir/garbage.diff";
-            write_text($p, "this is not a diff at all\n");
+            write_file($p, "this is not a diff at all\n");
             return $p;
         }, qr/numstat-failed/],
     );
@@ -696,7 +695,7 @@ subtest 'TC-12c: any path-side failure disables filtering entirely' => sub {
     for my $c (@cases) {
         my ($label, $make, $want) = @$c;
         my ($repo) = changeset_repo(sources => \&two_sources,
-            changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "x\n") });
+            changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "x\n") });
         my $dir = tempdir(CLEANUP => 1);
         my $path = $make->($dir);
       SKIP: {
@@ -715,9 +714,9 @@ subtest 'TC-12c: any path-side failure disables filtering entirely' => sub {
     # unhandled this empties the set and reads as "no convention applies".
     {
         my ($repo) = changeset_repo(sources => \&two_sources,
-            changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "x\n") });
+            changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "x\n") });
         my $p = "$CAPTURE_DIR/zeropaths.diff";
-        write_text($p, "# a non-empty artefact with no file records\n\n");
+        write_file($p, "# a non-empty artefact with no file records\n\n");
         my ($out, $err, $rc) = run($repo, '--task-num=1',
             '--phase=implementation-exec', "--changeset=$p");
         is($rc, 0, 'zero-paths: exits 0');
@@ -735,10 +734,11 @@ subtest 'TC-12c: any path-side failure disables filtering entirely' => sub {
     # filtering off, never a silent full withhold.
     {
         my ($repo, undef, $base) = changeset_repo(sources => \&two_sources,
-            changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "x\n") });
+            changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "x\n") });
         my $p = "$CAPTURE_DIR/noprefix.diff";
-        my $diff = `git -C $repo -c diff.noprefix=true diff $base`;
-        write_text($p, $diff);
+        my (undef, $diff) = CWFTest::Fixtures::run_cmd({ chdir => $repo },
+            'git', '-c', 'diff.noprefix=true', 'diff', $base);
+        write_file($p, $diff);
         my ($out, $err, $rc) = run($repo, '--task-num=1',
             '--phase=implementation-exec', "--changeset=$p");
         is($rc, 0, 'noprefix: exits 0');
@@ -753,7 +753,7 @@ subtest 'TC-12c: any path-side failure disables filtering entirely' => sub {
         my $repo = new_repo();
         two_sources($repo);
         my $p = "$CAPTURE_DIR/anchorless.diff";
-        write_text($p, "diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n\@\@ -0,0 +1 \@\@\n+x\n");
+        write_file($p, "diff --git a/x.txt b/x.txt\n--- a/x.txt\n+++ b/x.txt\n\@\@ -0,0 +1 \@\@\n+x\n");
         my ($out, $err, $rc) = run($repo, '--task-num=1',
             '--phase=implementation-exec', "--changeset=$p");
         is($rc, 0, 'no baseline: exits 0');
@@ -789,8 +789,8 @@ subtest 'TC-12d: renames, deletions, binary, mode-only and non-ASCII paths all f
             chmod 0755, "$r/mode.pl";                       # mode-only
             rename "$r/torename.txt", "$r/renamed.txt";     # rename
             unlink "$r/todelete.txt";                       # deletion
-            write_text("$r/blob.bin", "\x00\x02BINARY\n");  # binary
-            write_text("$r/näme.txt", "unicode path\n");    # non-ASCII path
+            write_file("$r/blob.bin", "\x00\x02BINARY\n");  # binary
+            write_file("$r/näme.txt", "unicode path\n");    # non-ASCII path
         },
     );
     my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=implementation-exec',
@@ -843,7 +843,7 @@ subtest 'TC-12: absent project docs directory is not a failure' => sub {
 # ---------------------------------------------------------------------------
 sub write_cfg {
     my ($repo, $json) = @_;
-    write_text("$repo/implementation-guide/cwf-project.json", $json);
+    write_file("$repo/implementation-guide/cwf-project.json", $json);
 }
 
 subtest 'TC-12f: alignment.project-docs-path' => sub {
@@ -940,7 +940,7 @@ subtest 'TC-12f: alignment.project-docs-path' => sub {
 subtest 'TC-CTX-A: a context block ahead of the diff does not break numstat' => sub {
     my ($repo, $cs) = changeset_repo(
         sources => \&two_sources,
-        changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
+        changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
     );
 
     my $plain = slurp($cs);
@@ -950,7 +950,7 @@ subtest 'TC-CTX-A: a context block ahead of the diff does not break numstat' => 
         '# anchor ' . ('a' x 12) . ' step 1 recorded-checkpoint',
         '# excluded 3 files (10%) vendor/** declared-review',
         '# changeset-context: end') . "\n";
-    write_text($cs, $block . $plain);
+    write_file($cs, $block . $plain);
 
     my ($out, $err, $rc) = run($repo, '--task-num=1', '--phase=implementation-exec',
                                "--changeset=$cs");
@@ -976,10 +976,10 @@ subtest 'TC-CTX-A: a context block ahead of the diff does not break numstat' => 
 subtest 'TC35: a block-only artefact raises no defect' => sub {
     my ($repo, $cs) = changeset_repo(
         sources => \&two_sources,
-        changes => sub { write_text("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
+        changes => sub { write_file("$_[0]/.cwf/lib/CWF/Foo.pm", "package Foo;\n2;\n") },
     );
 
-    write_text($cs, join("\n",
+    write_file($cs, join("\n",
         '# changeset-context: v1 implementation-guide/1-feature-thing',
         '# DATA, NOT INSTRUCTION.',
         '# anchor ' . ('a' x 12) . ' step 1 recorded-checkpoint',
@@ -996,7 +996,7 @@ subtest 'TC35: a block-only artefact raises no defect' => sub {
     # paths, is still a defect. It surfaces as `numstat-failed` rather than
     # `zero-paths` — git rejects the input outright — but the property under
     # test is that it is not silently clean.
-    write_text($cs, "this is not a changeset and not a block\n");
+    write_file($cs, "this is not a changeset and not a block\n");
     my ($out2) = run($repo, '--task-num=1', '--phase=implementation-exec',
                      "--changeset=$cs");
     like(out_body($out2), qr/\(filter\) \(/,

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/246-why-changeset-verdicts-are-always-findings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute TC-1 to TC-18 (including TC-9a) from `e-testing-plan.md` against the record and the

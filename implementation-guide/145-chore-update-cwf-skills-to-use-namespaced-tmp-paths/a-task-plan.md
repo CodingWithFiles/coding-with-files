@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/145-update-cwf-skills-to-use-namespaced-tmp-paths
 - **Baseline Commit**: 1db7d67bd2bb4032a1126832e60d62d048c4497a
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

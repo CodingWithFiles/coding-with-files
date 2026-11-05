@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/130-refactor-backlog-to-match-current-code-state
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how to validate that the BACKLOG.md triage produced a correct, consistent, and orphan-free document — without inventing executable tests for prose edits.

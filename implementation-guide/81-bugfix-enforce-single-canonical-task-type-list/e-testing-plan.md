@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/81-enforce-single-canonical-task-type-list
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the canonical type list export, bidirectional validation, template fix,

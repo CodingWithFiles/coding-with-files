@@ -16,7 +16,8 @@ use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(write_file read_file permissions_enforced mode_guard);
+use CWFTest::Fixtures qw(write_file read_file permissions_enforced mode_guard tap_utf8);
+tap_utf8();
 use CWF::GitHooks qw(cwf_hook_copies copy_sha256 dispatch_line load_template_hashes
                      TEMPLATE_DIR STUB_TEMPLATE);
 
@@ -154,7 +155,7 @@ subtest 'O4: manifest keys are validated before use' => sub {
 subtest 'O5: the manifest read is bounded and never follows a link' => sub {
     my $root = tempdir(CLEANUP => 1);
     my $m = "$root/.cwf/security/script-hashes.json";
-    write_file($m, JSON::PP::encode_json({ t => { a => { path => $PKEY, sha256 => $HASHES{$PKEY} } } }));
+    write_file($m, JSON::PP->new->encode({ t => { a => { path => $PKEY, sha256 => $HASHES{$PKEY} } } }));
     my ($h) = load_template_hashes($root);
     is($h->{$PKEY}, $HASHES{$PKEY}, 'a regular manifest reads');
 

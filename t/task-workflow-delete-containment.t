@@ -17,6 +17,8 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_file
                          read_file run_cmd mode_guard permissions_enforced install_cwf);
 
+CWFTest::Fixtures::tap_utf8();
+
 my $DELETE = "$FindBin::Bin/../.cwf/scripts/command-helpers/task-workflow.d/delete";
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
@@ -24,7 +26,7 @@ isolate_git(tempdir(CLEANUP => 1));
 my $TASK   = '5-feature-p';
 my $BRANCH = 'feature/5-p';
 
-sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ cwd => $repo }, 'git', @a); die "git @a: $e" if $x; chomp $o; return $o }
+sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ chdir => $repo }, 'git', @a); die "git @a: $e" if $x; chomp $o; return $o }
 
 # A repo on main with the task tree committed, checked out on the task's branch,
 # the task directory on top of the task stack. Untracked unless commit => 1.
@@ -73,7 +75,8 @@ sub delete_task {
         if defined $o{shim};
     local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, "-MCWFTestShim::$o{shim}"
         if defined $o{shim};
-    return run_cmd({ cwd => $repo }, $o{script} // $DELETE, $o{id} // '5');
+    my $script = $o{script} // $DELETE;
+    return run_cmd({ chdir => $repo }, $script, $o{id} // '5');
 }
 
 # Assert a refusal that changed nothing.

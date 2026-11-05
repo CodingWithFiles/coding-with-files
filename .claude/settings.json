@@ -3,6 +3,18 @@
     "PERL5OPT" : "-CDSLA"
   },
   "hooks" : {
+    "PostToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "${CLAUDE_PROJECT_DIR}/.cwf/scripts/hooks/posttooluse-owner-question-stop",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "AskUserQuestion"
+      }
+    ],
     "PreToolUse" : [
       {
         "hooks" : [
@@ -142,7 +154,8 @@
       "Bash(.cwf/scripts/hooks/pretooluse-changeset-review-capture)",
       "Bash(.cwf/scripts/command-helpers/cwf-active-hours:*)",
       "Bash(.cwf/scripts/hooks/sessionstart-hooks-check)",
-      "Bash(.cwf/scripts/command-helpers/cwf-record-finding-resolution:*)"
+      "Bash(.cwf/scripts/command-helpers/cwf-record-finding-resolution:*)",
+      "Bash(.cwf/scripts/hooks/posttooluse-owner-question-stop)"
     ],
     "deny" : [
       "Bash(.cwf/scripts/cwf-manage approve-phase-set:*)",

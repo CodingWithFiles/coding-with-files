@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/295-staging-leak-validate-containment-num-collisions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 5cf9da225bb372443693db8e44cd6718ff692245
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -250,9 +250,8 @@ Unchanged from planning; one task (owner accepted).
 - [ ] Architecture approved by team
 - [ ] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `b3afdc89966b4c84af575db5185c00a81a15c57c`
 Run key: `b3afdc89966b-1791128734`
 
 Mechanical check: one `path-advisory` for `.claude/skills/cwf-new-task/SKILL.md:47`, a

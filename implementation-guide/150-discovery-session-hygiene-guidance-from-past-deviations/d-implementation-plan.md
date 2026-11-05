@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/150-session-hygiene-guidance-from-past-deviations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Detail the concrete edits to land the design from c-design-plan, with exact paths, anchors, and validation gates.

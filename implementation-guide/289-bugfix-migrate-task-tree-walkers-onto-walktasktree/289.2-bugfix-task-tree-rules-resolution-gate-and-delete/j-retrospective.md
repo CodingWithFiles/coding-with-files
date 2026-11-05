@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.2-task-tree-rules-resolution-gate-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-01
 - **Review Anchor**: 48301e74794cd2ee6379ace4d6efc0d792ef7d73
 

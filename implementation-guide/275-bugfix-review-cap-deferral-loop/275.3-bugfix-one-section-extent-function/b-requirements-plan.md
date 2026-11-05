@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.3-one-section-extent-function
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -507,9 +507,10 @@ per step.
 - [ ] **AC12** (NFR2/NFR4): refusal and truncation messages carry a class and a path, and no
       heading text.
 
-## Plan Review — requirements (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `3fec81dc580c164d7e10b02a153ba65c38ce07a5`
+### Earlier review: requirements
+
 Run key: `3fec81dc580c-1789629331`
 
 The first capture held each reviewer's post-hand-back acknowledgement, not its report, so all
@@ -518,7 +519,7 @@ resumed to end on its full report, using the workaround recorded there, and the 
 classified as below. That workaround costs the round's age check:
 `run-attribution: ledger-absent`.
 
-### Security Review
+#### Security Review
 
 Recorded state (round 1): findings
 
@@ -526,7 +527,7 @@ Summary: converging section extents can widen a review-state lens record past a 
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/requirements/3fec81dc580c-1789629331/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 Recorded state (round 1): findings
 
@@ -534,7 +535,7 @@ Summary: the tests for the two live fail-open defects (inserted heading above a 
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/requirements/3fec81dc580c-1789629331/best-practice.md`
 
-### Improvements Review
+#### Improvements Review
 
 Recorded state (round 1): findings
 
@@ -542,7 +543,7 @@ Summary: Remove NFR1/AC11, merge AC1 into the FR6 fixtures, replace AC3's caller
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/requirements/3fec81dc580c-1789629331/improvements.md`
 
-### Robustness Review
+#### Robustness Review
 
 Recorded state (round 1): findings
 
@@ -550,7 +551,7 @@ Summary: heading grammar is undefined, so legitimate indent/tab diffs break the 
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/requirements/3fec81dc580c-1789629331/robustness.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 Recorded state (round 1): findings
 
@@ -558,9 +559,8 @@ Summary: a task risk labelled R6 reads as a standing requirement; security-revie
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/requirements/3fec81dc580c-1789629331/misalignment.md`
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `21cc3fb5341af9220af3055102c913af14ed15bc`
 Run key: `21cc3fb5341a-1789631269`
 
 Round 2 follows the owner's scope widening (FR12–FR14). The capture defect recurred five of five

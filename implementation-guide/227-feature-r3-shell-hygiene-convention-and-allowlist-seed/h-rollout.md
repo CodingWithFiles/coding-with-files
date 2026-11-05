@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/227-r3-shell-hygiene-convention-and-allowlist-seed
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define deployment strategy and rollout plan for R3 shell-hygiene convention and allowlist seed.

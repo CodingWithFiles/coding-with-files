@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
 - **Baseline Commit**: 3a88ea8c239a8a2e5fe833f963debc149570d5b9
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

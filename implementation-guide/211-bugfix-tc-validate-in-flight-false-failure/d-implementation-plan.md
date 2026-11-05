@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/211-tc-validate-in-flight-false-failure
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Remove the fragile whole-repo `is($rc, 0)` aggregate assertion from both
@@ -99,7 +99,7 @@ TC-10 (`t/exec-changeset-reviewers.t:210`) gets the identical treatment: drop
 `my $pid`/`my $rc`/`is($rc,0)`, add the same liveness `like` and comment above its
 `for my $lens (@LENSES)` `unlike` loop.
 
-## Plan Review Notes
+## Review: implementation
 - **Robustness (load-bearing, applied)**: `or die` guards only fork failure, not a
   validate that runs-but-dies-early — `unlike` would pass vacuously. Added an
   environment-independent liveness `like` on the always-present verdict banner and

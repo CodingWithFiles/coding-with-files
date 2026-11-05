@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/122-create-design-alignment-conventions-document
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `docs/conventions/design-alignment.md` is present, accurate, well-wired, and consistent with current CWF reality.

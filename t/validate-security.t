@@ -4,6 +4,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
@@ -14,9 +15,11 @@ use lib "$FindBin::Bin/lib";
 
 use File::Path qw(remove_tree);
 use CWFTest::Fixtures qw(create_git_repo permissions_enforced mode_guard isolate_git
-                         write_file run_cmd repo_root);
+                         write_file write_file_bytes run_cmd repo_root);
 use CWFTest::GitHooks qw(write_hashes);
 use JSON::PP ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO_ROOT = repo_root();
 
@@ -24,11 +27,8 @@ BEGIN { use_ok('CWF::Validate::Security', qw(validate)) }
 
 sub file_sha256 {
     my ($path) = @_;
-    open my $fh, '<:raw', $path or die "Cannot read $path: $!";
-    local $/;
-    my $content = <$fh>;
-    close $fh;
-    return sha256_hex($content);
+    # Bytes: the manifest's sha256 is over the file's octets.
+    return sha256_hex(CWFTest::Fixtures::must_read_bytes($path));
 }
 
 #==============================================================================
@@ -252,7 +252,7 @@ subtest 'TC-A9: the accumulator is reset per validate() call' => sub {
     my $allowlist = sub {
         my ($entry) = @_;
         my $src = tempdir(CLEANUP => 1);
-        write_file("$src/.cwf/install-manifest.json", JSON::PP::encode_json(
+        write_file("$src/.cwf/install-manifest.json", JSON::PP->new->encode(
             { schema_version => 1, artefacts => [ $entry ] }));
         my @v = grep { $_->{field} =~ /\Aartefact:/ }
                 CWF::Validate::Security::validate_install_manifest($src);
@@ -291,7 +291,7 @@ subtest 'TC-A9: the accumulator is reset per validate() call' => sub {
         write_hashes($repo);
         write_file("$repo/.githooks/post-checkout", $STUB, 0500);
         write_file("$repo/.githooks/post-checkout.d/10-cwf-x", $PART, 0500);
-        run_cmd({ cwd => $repo }, 'git', 'config', 'core.hooksPath', '.githooks');
+        run_cmd({ chdir => $repo }, 'git', 'config', 'core.hooksPath', '.githooks');
         return $repo;
     };
     my $gh = sub { grep { index($_->{file}, '/.githooks') >= 0 } validate($_[0]) };
@@ -397,12 +397,12 @@ subtest 'TC-A9: the accumulator is reset per validate() call' => sub {
     subtest 'TC-V9: the check runs only when core.hooksPath is .githooks' => sub {
         my $repo = $hooks_repo->();
         write_file("$repo/.githooks/post-checkout", "$STUB# edited\n", 0500);
-        run_cmd({ cwd => $repo }, 'git', 'config', '--unset', 'core.hooksPath');
+        run_cmd({ chdir => $repo }, 'git', 'config', '--unset', 'core.hooksPath');
         my @v = $gh->($repo);
         is(scalar @v, 0, 'unset: not checked');
-        run_cmd({ cwd => $repo }, 'git', 'config', 'core.hooksPath', '.git/hooks');
+        run_cmd({ chdir => $repo }, 'git', 'config', 'core.hooksPath', '.git/hooks');
         is(scalar(@v = $gh->($repo)), 0, 'elsewhere: not checked');
-        run_cmd({ cwd => $repo }, 'git', 'config', 'core.hooksPath', "$repo/.githooks/");
+        run_cmd({ chdir => $repo }, 'git', 'config', 'core.hooksPath', "$repo/.githooks/");
         is(scalar(@v = $gh->($repo)), 1, 'absolute path to .githooks: checked');
     };
 
@@ -417,6 +417,42 @@ subtest 'TC-A9: the accumulator is reset per validate() call' => sub {
         like($v[0]{actual}, qr/unreadable/, 'names it unreadable');
     };
 }
+
+# Task 303.1.2: a .cwf/version or manifest the strict read refuses is a
+# violation. Skipping would turn the SHA pin off and still report OK.
+subtest 'install manifest: an unreadable version file or manifest is a violation' => sub {
+    my $mk = sub {
+        my $src = tempdir(CLEANUP => 1);
+        write_file("$src/.cwf/install-manifest.json",
+                   JSON::PP->new->encode({ schema_version => 1, artefacts => [] }));
+        return $src;
+    };
+    my $src = $mk->();
+    write_file_bytes("$src/.cwf/version", "cwf_install_manifest_sha=" . ('0' x 64) . "\n\xff\n");   # not UTF-8
+    my @v = CWF::Validate::Security::validate_install_manifest($src);
+    ok((grep { $_->{actual} =~ /unreadable: invalid-utf8/ } @v), 'a non-UTF-8 .cwf/version');
+
+    $src = $mk->();
+    write_file("$src/real", "cwf_install_manifest_sha=" . ('0' x 64) . "\n");
+    symlink("$src/real", "$src/.cwf/version") or die $!;
+    @v = CWF::Validate::Security::validate_install_manifest($src);
+    ok((grep { $_->{actual} =~ /unreadable: symlink/ } @v), 'a symlinked .cwf/version');
+
+    $src = tempdir(CLEANUP => 1);
+    write_file("$src/m.json", JSON::PP->new->encode({ schema_version => 1, artefacts => [] }));
+    make_path("$src/.cwf");
+    symlink("$src/m.json", "$src/.cwf/install-manifest.json") or die $!;
+    @v = CWF::Validate::Security::validate_install_manifest($src);
+    ok((grep { $_->{actual} =~ /unreadable: symlink/ } @v), 'a symlinked manifest');
+
+    for my $case (['[]', 'an array'], ['null', 'null'], ['{not json', 'not JSON']) {
+        $src = tempdir(CLEANUP => 1);
+        write_file("$src/.cwf/install-manifest.json", $case->[0]);
+        @v = CWF::Validate::Security::validate_install_manifest($src);
+        my $want = $case->[1] eq 'not JSON' ? '(parse error)' : '(not a JSON object)';
+        is(join(',', map { $_->{actual} } @v), $want, "a manifest holding $case->[1]: $want");
+    }
+};
 
 # The owner-only manifest invariant that D1 and the drift report both rest on
 # lives in t/validate-security-coverage.t — the file whose stated job is

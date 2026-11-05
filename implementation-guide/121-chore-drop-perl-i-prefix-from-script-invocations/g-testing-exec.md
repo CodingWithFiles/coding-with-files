@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/121-drop-perl-i-prefix-from-script-invocations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Test Results — Automated
 

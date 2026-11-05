@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/132-refactor-backlog-changelog-to-heading-tree-model
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the test cases that gate each AC1–AC8 from b-requirements-plan.md, organised by test file and scope. Concrete enough that g-testing-exec can execute against this plan without re-deriving cases.

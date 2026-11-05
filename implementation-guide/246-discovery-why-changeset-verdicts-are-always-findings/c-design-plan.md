@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/246-why-changeset-verdicts-are-always-findings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the method for deciding whether the 100% `findings` rate is thoroughness or

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/254-fix-the-review-anchor-tracked-file-guard
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: cf32dccf1eecd5a570c3d56976f45fe8d8f54a2d
 
 ## Goal
@@ -208,7 +208,9 @@ a line-coverage figure was the misleading signal that let Task 252 ship.
   this task; +4 subtests).
 - **Gate**: `.cwf/scripts/cwf-manage validate` → `[CWF] validate: OK`.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -252,7 +254,7 @@ Report: `<scratch>/task-254/security-review-output-testing-exec.out`
 - **Finding 3 (reviewer scaffolding still in the worktree) — carried, still live.** See
   § Incident below. This phase's checkpoint again stages **explicit paths only**.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

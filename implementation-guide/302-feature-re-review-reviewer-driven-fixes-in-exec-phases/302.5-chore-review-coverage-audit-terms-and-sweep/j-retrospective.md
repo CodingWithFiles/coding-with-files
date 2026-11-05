@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.5-review-coverage-audit-terms-and-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-12
 - **Review Anchor**: 95a1fb63a3ef3ff41a52c324fdf696bb0718f84c
 

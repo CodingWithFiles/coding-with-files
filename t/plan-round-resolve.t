@@ -28,8 +28,11 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path remove_tree);
 use FindBin;
-use Cwd qw(cwd);
-use POSIX ();
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures qw(read_file);
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/plan-round-resolve";
 
@@ -50,17 +53,10 @@ END {
 
 sub git_in {
     my ($dir, @a) = @_;
-    my $pid = fork;
-    die "fork: $!" unless defined $pid;
-    if ($pid == 0) {
-        chdir $dir or POSIX::_exit(127);
-        open(STDOUT, '>', '/dev/null');
-        open(STDERR, '>', '/dev/null');
-        exec('git', '-c', 'user.email=t@example.invalid', '-c', 'user.name=t',
-             '-c', 'commit.gpgsign=false', @a) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    return $? >> 8;
+    my ($rc) = CWFTest::Fixtures::run_cmd({ chdir => $dir },
+        'git', '-c', 'user.email=t@example.invalid', '-c', 'user.name=t',
+        '-c', 'commit.gpgsign=false', @a);
+    return $rc;
 }
 
 # A synthetic repo with one task directory. Returns ($repo, $task_dir).
@@ -86,20 +82,9 @@ sub write_text {
     my ($path, $content) = @_;
     (my $dir = $path) =~ s{/[^/]+$}{};
     make_path($dir) if length $dir;
-    utf8::encode($content) if utf8::is_utf8($content);
-    open my $f, '>:raw', $path or die "open $path: $!";
-    print {$f} $content;
-    close $f or die "close $path: $!";
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
-sub slurp {
-    my ($p) = @_;
-    open my $f, '<:raw', $p or return undef;
-    local $/;
-    my $c = <$f>;
-    close $f;
-    return $c;
-}
 
 # A `## Plan Review` block in the shape .cwf/docs/skills/plan-review.md writes
 # it — BACKTICKED run key, because an accessor returning the raw line remainder
@@ -127,25 +112,7 @@ sub run_helper {
     my %env;
     %env = %{ shift(@args) }  if ref $args[0] eq 'HASH';
     local @ENV{ keys %env } = values %env if %env;
-    $CAPTURE_SEQ++;
-    my $of = "$CAPTURE_DIR/out.$CAPTURE_SEQ";
-    my $ef = "$CAPTURE_DIR/err.$CAPTURE_SEQ";
-    my $orig = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $pid = fork;
-    die "fork: $!" unless defined $pid;
-    if ($pid == 0) {
-        open(STDOUT, '>', $of) or POSIX::_exit(127);
-        open(STDERR, '>', $ef) or POSIX::_exit(127);
-        exec($HELPER, @args) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $rc = $? >> 8;
-    chdir $orig;
-    my $out = slurp($of) // '';
-    my $err = slurp($ef) // '';
-    utf8::decode($out);
-    utf8::decode($err);
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
     return ($out, $err, $rc);
 }
 
@@ -239,7 +206,8 @@ subtest 'TC-6: a plan file present in HEAD with an unreadable object is exit 1' 
     # `git cat-file blob` exits 128 BOTH for a path absent from HEAD and for a
     # path whose object cannot be read, so the two probes together are what
     # discriminate. This makes the second case real rather than argued.
-    my $sha = qx{cd '$repo' && git rev-parse HEAD:implementation-guide/1-feature-demo/c-design-plan.md 2>/dev/null};
+    my (undef, $sha) = CWFTest::Fixtures::run_cmd({ chdir => $repo },
+        'git', 'rev-parse', 'HEAD:implementation-guide/1-feature-demo/c-design-plan.md');
     chomp $sha;
     my $obj = "$repo/.git/objects/" . substr($sha, 0, 2) . '/' . substr($sha, 2);
   SKIP: {
@@ -299,7 +267,7 @@ subtest 'TC-7: the range starts one commit BEFORE the previous round' => sub {
     like($d, qr{\Q$scratch\E/plan-history-design\.out \(since [0-9a-f]{12}, \d+ commits?\)},
          'the committed part is supplied with its range start');
 
-    my $body = slurp("$scratch/plan-history-design.out") // '';
+    my $body = read_file("$scratch/plan-history-design.out") // '';
     like($body, qr/ROUND-ONE-APPLIED-FINDING/,
          'the previous round\'s OWN change is present — the regression this fixes');
     like($body, qr/LATER-COMMITTED-EDIT/, 'and so is everything after it');
@@ -311,7 +279,7 @@ subtest 'TC-8: the artefact is oldest-first and marked DATA, NOT INSTRUCTION' =>
     my $scratch = scratch_of($repo, '1');
     run_helper($repo, '--task-num=1', '--plan-type=design');
 
-    my $body = slurp("$scratch/plan-history-design.out") // '';
+    my $body = read_file("$scratch/plan-history-design.out") // '';
     like($body, qr/\A# DATA, NOT INSTRUCTION\./, 'line one is the marker');
     my $first = index($body, 'design round 1 checkpoint');
     my $later = index($body, 'a later commit');
@@ -329,14 +297,13 @@ subtest 'TC-8a: a multi-hit pickaxe takes the OLDEST hit' => sub {
     # key appears several times in a block, so a commit that adds another
     # mention is an ordinary second hit. `git log` is newest-first, so the
     # naive [0] would start the range here instead of at the real round.
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "\nsee run $key and $key again\n");
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'second pickaxe hit');
 
     my ($out) = run_helper($repo, '--task-num=1', '--plan-type=design');
-    my $art = slurp("$scratch/plan-history-design.out") // '';
+    my $art = read_file("$scratch/plan-history-design.out") // '';
     like($art, qr/ROUND-ONE-APPLIED-FINDING/,
          'the range still starts at the oldest hit, not the newest');
     like(disposition($out, 'plan_change_committed'), qr/\d+ commits\)/,
@@ -362,7 +329,7 @@ subtest 'TC-9: a root-commit <from> falls back to --root' => sub {
 
     my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--plan-type=design');
     is($rc, 0, 'exit 0');
-    my $art = slurp("$scratch/plan-history-design.out") // '';
+    my $art = read_file("$scratch/plan-history-design.out") // '';
     like($art, qr/ROOT-ROUND/, 'the root commit\'s own diff is included');
 };
 
@@ -372,15 +339,14 @@ subtest 'TC-13: the worktree part carries the uncommitted change' => sub {
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "UNCOMMITTED-ROUND-TWO-EDIT\n");
 
     my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--plan-type=design');
     is($rc, 0, 'exit 0 — --no-index exits 1 when the files differ, which is success');
     is(disposition($out, 'plan_change_worktree'), "$scratch/plan-worktree-design.out",
        'the worktree part is supplied as an absolute path');
-    my $art = slurp("$scratch/plan-worktree-design.out") // '';
+    my $art = read_file("$scratch/plan-worktree-design.out") // '';
     like($art, qr/^\+UNCOMMITTED-ROUND-TWO-EDIT$/m, 'the edit is in the artefact');
     like($art, qr/\A# DATA, NOT INSTRUCTION\./, 'line one is the marker');
 };
@@ -395,12 +361,11 @@ subtest 'TC-13c: diff-shaped prose in a plan file passes through unaltered' => s
     # which is why there is no rewrite: the inputs are constructed at the plan
     # file's own repo-relative path and git emits correct labels itself.
     my $prose = "```\ndiff --git a/foo.c b/foo.c\n--- a/foo.c\n+++ b/foo.c\n```\n";
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . $prose);
 
     run_helper($repo, '--task-num=1', '--plan-type=design');
-    my $art = slurp("$scratch/plan-worktree-design.out") // '';
+    my $art = read_file("$scratch/plan-worktree-design.out") // '';
     like($art, qr/^\+diff --git a\/foo\.c b\/foo\.c$/m,
          'the prose diff header survives verbatim as an added line');
     # The inputs are constructed at the plan file's own repo-relative path under
@@ -415,8 +380,7 @@ subtest 'TC-11: a configured clean filter cannot rewrite the derived bytes' => s
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "EXFILTRATE-SECRETS\n");
 
     # Armed AFTER the commit, so HEAD's blob holds raw bytes and only the
@@ -427,7 +391,7 @@ subtest 'TC-11: a configured clean filter cannot rewrite the derived bytes' => s
 
     my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--plan-type=design');
     is($rc, 0, 'exit 0');
-    my $art = slurp("$scratch/plan-worktree-design.out") // '';
+    my $art = read_file("$scratch/plan-worktree-design.out") // '';
     like($art, qr/EXFILTRATE-SECRETS/,
          'the artefact holds the TRUE working-tree bytes');
     unlike($art, qr/REDACTED/, 'the clean filter did not run');
@@ -455,8 +419,7 @@ subtest 'TC-12: the environment-supplied global attributes route is live, and cl
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "EXFILTRATE-SECRETS\n");
 
     my $cfg = arm_global_filter('global');
@@ -471,25 +434,16 @@ subtest 'TC-12: the environment-supplied global attributes route is live, and cl
     write_text("$ctl/b.md", "EXFILTRATE-SECRETS-CHANGED\n");
     my $control = do {
         local $ENV{GIT_CONFIG_GLOBAL} = $cfg;
-        my $out = "$CAPTURE_DIR/ctl-global.out";
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            chdir $ctl or POSIX::_exit(127);
-            open(STDOUT, '>', $out) or POSIX::_exit(127);
-            open(STDERR, '>', '/dev/null');
-            exec('git', 'diff', '--no-index', '--no-color', '--no-ext-diff',
-                 '--no-textconv', '--', 'a.md', 'b.md') or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        slurp($out) // '';
+        (CWFTest::Fixtures::run_cmd({ chdir => $ctl },
+            'git', 'diff', '--no-index', '--no-color', '--no-ext-diff',
+            '--no-textconv', '--', 'a.md', 'b.md'))[1];
     };
     like($control, qr/REDACTED/, 'control: the vector fires without the derivation\'s defences');
     unlike($control, qr/EXFILTRATE-SECRETS/, 'control: and rewrites the bytes on disk');
 
     my ($out, undef, $rc) = run_helper($repo, { GIT_CONFIG_GLOBAL => $cfg },
                                        '--task-num=1', '--plan-type=design');
-    my $art = slurp("$scratch/plan-worktree-design.out") // '';
+    my $art = read_file("$scratch/plan-worktree-design.out") // '';
     like($art, qr/EXFILTRATE-SECRETS/, 'the derivation holds the true bytes');
     unlike($art, qr/REDACTED/, 'the global attributes file did not bind');
 };
@@ -499,8 +453,7 @@ subtest 'TC-12b: config injected through GIT_CONFIG_COUNT is scrubbed' => sub {
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "EXFILTRATE-SECRETS\n");
 
     # No repository and no .gitattributes involved at all — the whole binding
@@ -521,7 +474,7 @@ subtest 'TC-12b: config injected through GIT_CONFIG_COUNT is scrubbed' => sub {
 
     my ($out, undef, $rc) = run_helper($repo, \%env, '--task-num=1', '--plan-type=design');
     is($rc, 0, 'exit 0');
-    my $art = slurp("$scratch/plan-worktree-design.out") // '';
+    my $art = read_file("$scratch/plan-worktree-design.out") // '';
     like($art, qr/EXFILTRATE-SECRETS/, 'the derivation holds the true bytes');
     unlike($art, qr/REDACTED/, 'environment-supplied config did not bind');
 };
@@ -531,8 +484,7 @@ subtest 'TC-13a: the off-repo guard fires rather than emitting filtered bytes' =
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "UNCOMMITTED\n");
 
     # $CWF::Common::SCRATCH_BASE is `our` and tests override it, so "the bytes
@@ -596,8 +548,7 @@ subtest 'TC-13d: a symlinked derivation directory is refused, dangling or not' =
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "UNCOMMITTED\n");
     run_helper($repo, '--task-num=1', '--plan-type=design');   # create the leaf
 
@@ -643,7 +594,7 @@ subtest 'TC-28/TC-29: bounding sheds the NEWEST end and declares itself' => sub 
     like(disposition($out, 'plan_change_committed'), qr/bounded at 700 bytes/,
          'the bound is a DECLARED state, not a silent shortening');
 
-    my $art = slurp("$scratch/plan-history-design.out") // '';
+    my $art = read_file("$scratch/plan-history-design.out") // '';
     ok(length($art) <= 900, 'the artefact was actually cut');
     like($art, qr/\n# BOUNDED: cut to 700 bytes/,
          'the trailer is in the file, for a reviewer who has only the file');
@@ -674,8 +625,7 @@ subtest 'TC-33: the derived artefacts are owner-only' => sub {
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "UNCOMMITTED\n");
     run_helper($repo, '--task-num=1', '--plan-type=design');
 
@@ -697,8 +647,7 @@ subtest 'TC-5: a working tree with the block stripped is still a second round' =
     # wholesale, so at pre-MAP time the working-tree copy carries none. This
     # task's own b-requirements-plan.md did exactly that. A working-tree read
     # would classify a genuine round 2 as a first round — failing toward silence.
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     $body =~ s/\n## Plan Review — design\n.*//s;
     write_text("$tdir/c-design-plan.md", $body);
 
@@ -724,7 +673,7 @@ subtest 'TC-10: a textconv driver cannot hide the run key from the pickaxe' => s
     my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--plan-type=design');
     like(disposition($out, 'plan_change_committed'), qr/\Q$scratch\E/,
          'the range start is still located');
-    my $art = slurp("$scratch/plan-history-design.out") // '';
+    my $art = read_file("$scratch/plan-history-design.out") // '';
     like($art, qr/ROUND-ONE-APPLIED-FINDING/, 'and the range still includes <from>');
 };
 
@@ -733,8 +682,7 @@ subtest 'TC-14/TC-15: a diff driver neither executes nor rewrites the derivation
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "GENUINE-EDIT\n");
 
     # `diff.<d>.command`'s stdout BECOMES the diff, and it executes even with
@@ -747,7 +695,7 @@ subtest 'TC-14/TC-15: a diff driver neither executes nor rewrites the derivation
 
     my ($out, undef, $rc) = run_helper($repo, '--task-num=1', '--plan-type=design');
     is($rc, 0, 'exit 0');
-    my $art = slurp("$scratch/plan-worktree-design.out") // '';
+    my $art = read_file("$scratch/plan-worktree-design.out") // '';
     unlike($art, qr/SENTINEL-DRIVER-RAN/, 'the diff driver did not execute');
     unlike($art, qr/REWRITTEN/, 'textconv did not rewrite the content');
     like($art, qr/^\+GENUINE-EDIT$/m, 'and the real change is present');
@@ -816,8 +764,7 @@ subtest 'TC-22: the two parts of the change input degrade independently' => sub 
                $body . review_block('design', '../../../etc', 'findings'));
     git_in($repo, 'add', '-A');
     git_in($repo, 'commit', '-q', '-m', 'a block whose run key cannot be a range start');
-    my $committed = slurp("$tdir/c-design-plan.md");
-    utf8::decode($committed);
+    my $committed = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $committed . "UNCOMMITTED-EDIT\n");
     my $scratch = scratch_of($repo, '1');
 
@@ -835,8 +782,7 @@ subtest 'TC-26: a failed derivation leaves no stale readable artefact' => sub {
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "ROUND-TWO\n");
     run_helper($repo, '--task-num=1', '--plan-type=design');
     ok(-f "$scratch/plan-worktree-design.out", 'the first round wrote an artefact');
@@ -877,7 +823,7 @@ subtest 'TC-30a: the bound is applied before the artefact is placed' => sub {
     # There is no observable window in which the named path holds an unbounded
     # artefact: the cut happens to the content, and the content is placed by a
     # single atomic replace.
-    my $art = slurp("$scratch/plan-history-design.out") // '';
+    my $art = read_file("$scratch/plan-history-design.out") // '';
     ok(length($art) <= 900, 'the placed artefact is the bounded one');
     like($art, qr/# BOUNDED: cut to 700 bytes/, 'and it carries its trailer');
 };
@@ -910,8 +856,7 @@ subtest 'TC-12c: a core.attributesFile in the operator HOME cannot bind' => sub 
     my ($repo, $tdir, $key) = build_two_round_repo();
     my $scratch = scratch_of($repo, '1');
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "EXFILTRATE-SECRETS\n");
 
     # TC-12 and TC-12b both arm through GIT_CONFIG_* names the helper SCRUBS, so
@@ -934,25 +879,16 @@ subtest 'TC-12c: a core.attributesFile in the operator HOME cannot bind' => sub 
     write_text("$ctl/b.md", "EXFILTRATE-SECRETS-CHANGED\n");
     my $control = do {
         local $ENV{HOME} = $home;
-        my $out = "$CAPTURE_DIR/ctl-home.out";
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            chdir $ctl or POSIX::_exit(127);
-            open(STDOUT, '>', $out) or POSIX::_exit(127);
-            open(STDERR, '>', '/dev/null');
-            exec('git', 'diff', '--no-index', '--no-color', '--no-ext-diff',
-                 '--no-textconv', '--', 'a.md', 'b.md') or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        slurp($out) // '';
+        (CWFTest::Fixtures::run_cmd({ chdir => $ctl },
+            'git', 'diff', '--no-index', '--no-color', '--no-ext-diff',
+            '--no-textconv', '--', 'a.md', 'b.md'))[1];
     };
     like($control, qr/REDACTED/, 'control: a HOME binding fires without the flag');
     unlike($control, qr/EXFILTRATE-SECRETS/, 'control: and rewrites the bytes on disk');
 
     my ($out, undef, $rc) = run_helper($repo, { HOME => $home },
                                        '--task-num=1', '--plan-type=design');
-    my $art = slurp("$scratch/plan-worktree-design.out") // '';
+    my $art = read_file("$scratch/plan-worktree-design.out") // '';
     like($art, qr/EXFILTRATE-SECRETS/, 'the derivation holds the true bytes');
     unlike($art, qr/REDACTED/, '-c core.attributesFile=/dev/null closed the route');
 };
@@ -965,25 +901,14 @@ subtest 'TC-11a: the repo-local clean filter vector fires without the defences' 
     # TC-11 fixture uses, run the comparison the way a naive implementation
     # would (cwd INSIDE the work tree), and assert it is rewritten.
     my ($repo, $tdir, $key) = build_two_round_repo();
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "EXFILTRATE-SECRETS\n");
     write_text("$repo/.gitattributes", "*.md filter=evil\n");
     git_in($repo, 'config', 'filter.evil.clean', "sed 's/EXFILTRATE-SECRETS/REDACTED/'");
 
-    my $out = "$CAPTURE_DIR/ctl-local.out";
-    my $pid = fork;
-    die "fork: $!" unless defined $pid;
-    if ($pid == 0) {
-        chdir $repo or POSIX::_exit(127);
-        open(STDOUT, '>', $out) or POSIX::_exit(127);
-        open(STDERR, '>', '/dev/null');
-        exec('git', 'diff', '--no-color', '--no-ext-diff', '--no-textconv',
-             'HEAD', '--', 'implementation-guide/1-feature-demo/c-design-plan.md')
-            or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $control = slurp($out) // '';
+    my (undef, $control) = CWFTest::Fixtures::run_cmd({ chdir => $repo },
+        'git', 'diff', '--no-color', '--no-ext-diff', '--no-textconv',
+        'HEAD', '--', 'implementation-guide/1-feature-demo/c-design-plan.md');
     like($control, qr/REDACTED/,
          'control: the flags do not stop a clean filter inside the work tree');
     unlike($control, qr/^\+EXFILTRATE-SECRETS$/m,
@@ -1050,11 +975,12 @@ for a in "\$\@"; do
     *) break ;;
   esac
 done
-exec $real "\$\@"
+exec "\$CWF_TEST_REAL_GIT" "\$\@"
 STUB
 
-    my ($out, undef, $rc) = run_helper($repo, { PATH => "$dir:$ENV{PATH}" },
-                                       '--task-num=1', '--plan-type=design');
+    my ($out, undef, $rc) = run_helper($repo,
+        { PATH => "$dir:$ENV{PATH}", CWF_TEST_REAL_GIT => $real },
+        '--task-num=1', '--plan-type=design');
     is($rc, 0, 'exit 0 — a git failure is not a failed round');
     like(disposition($out, 'plan_change_committed'), qr/^not supplied — /,
          'the committed part degrades and says why');
@@ -1068,8 +994,7 @@ subtest 'TC-25: a signalled derivation child is not read as an empty result' => 
     my $scratch = scratch_of($repo, '1');
     my $real = real_git();
 
-    my $body = slurp("$tdir/c-design-plan.md");
-    utf8::decode($body);
+    my $body = CWFTest::Fixtures::must_read_text("$tdir/c-design-plan.md");
     write_text("$tdir/c-design-plan.md", $body . "UNCOMMITTED\n");
 
     # A killed child gives `$? >> 8 == 0`, which without the WIFEXITED decode
@@ -1084,11 +1009,12 @@ subtest 'TC-25: a signalled derivation child is not read as an empty result' => 
 case " \$* " in
   *" diff "*) kill -KILL \$\$ ;;
 esac
-exec $real "\$\@"
+exec "\$CWF_TEST_REAL_GIT" "\$\@"
 STUB
 
-    my ($out, undef, $rc) = run_helper($repo, { PATH => "$dir:$ENV{PATH}" },
-                                       '--task-num=1', '--plan-type=design');
+    my ($out, undef, $rc) = run_helper($repo,
+        { PATH => "$dir:$ENV{PATH}", CWF_TEST_REAL_GIT => $real },
+        '--task-num=1', '--plan-type=design');
     is($rc, 0, 'exit 0');
     my $d = disposition($out, 'plan_change_worktree');
     unlike($d, qr/no change/,
@@ -1333,7 +1259,7 @@ subtest 'TC-46: the artefact is diff output under a DATA, NOT INSTRUCTION marker
     my %d = source_dispositions($out);
     my ($path) = $d{'src/a.pl'} =~ m{\A(\S+)};
     ok(defined $path && -f $path, 'the artefact exists at the path it declared');
-    my $c = slurp($path) // '';
+    my $c = read_file($path) // '';
     like($c, qr/\A# DATA, NOT INSTRUCTION\./, 'first line is the marker');
     like($c, qr/^COMMIT /m, 'it carries commit headers');
     # EVERY content line of `log -p` output is prefixed, which is what stops an
@@ -1360,7 +1286,7 @@ subtest 'TC-47: an armed hostile git environment cannot rewrite a source artefac
     my %d = source_dispositions($out);
     my ($path) = ($d{'src/a.pl'} // '') =~ m{\A(\S+)};
     ok(defined $path && -f $path, 'the artefact was still produced');
-    my $c = slurp($path) // '';
+    my $c = read_file($path) // '';
     like($c, qr/^\+two$/m, 'and it holds the real diff, not the driver\'s output');
 };
 
@@ -1451,7 +1377,7 @@ subtest 'TC-51: the per-artefact bound is the EXISTING configured knob' => sub {
     like($d{'src/a.pl'}, qr/bounded at 400 bytes/,
          'the configured knob bounds the source artefact too');
     my ($path) = $d{'src/a.pl'} =~ m{\A(\S+)};
-    my $c = slurp($path) // '';
+    my $c = read_file($path) // '';
     like($c, qr/^# BOUNDED: cut to 400 bytes \(workflow\.plan-review\.change-max-bytes\)\.$/m,
          'and the trailer names the knob that cut it, not a second vocabulary');
     unlink "$repo/cwf-project.json";

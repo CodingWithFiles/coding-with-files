@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/268-make-permission-ceiling-semantics-consistent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 93ebb29294b43cc4002054cf84c3c995e121aac3
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -476,9 +476,8 @@ splitting: the halves that look separable are the ones that must ship together.
 - [ ] Architecture approved by team
 - [ ] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `6a3f8392be143eb3940eecfb4014db69ee7ef169`
 Run key: `6a3f8392be14`
 
 ### Security Review

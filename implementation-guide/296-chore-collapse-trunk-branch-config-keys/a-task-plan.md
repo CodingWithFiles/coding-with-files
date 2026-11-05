@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/296-collapse-trunk-branch-config-keys
 - **Baseline Commit**: 6783f80740237c6f9dfe10c40487bb5e2fb7cb62
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/155-converge-cwf-manage-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 `cmd_update` orchestrates update-only concerns but delegates **all laydown** to the target ref's `scripts/install.bash`, sharing a single clone, so install and update cannot drift and the target version's laydown governs.

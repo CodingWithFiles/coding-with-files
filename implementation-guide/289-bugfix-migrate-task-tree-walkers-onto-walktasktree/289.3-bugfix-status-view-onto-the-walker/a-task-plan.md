@@ -7,7 +7,7 @@
 - **Parent Task**: 289
 - **Branch**: bugfix/289.3-status-view-onto-the-walker
 - **Baseline Commit**: 027edc58ac18b583c2e353cbc2d0c77c53d9ec30
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

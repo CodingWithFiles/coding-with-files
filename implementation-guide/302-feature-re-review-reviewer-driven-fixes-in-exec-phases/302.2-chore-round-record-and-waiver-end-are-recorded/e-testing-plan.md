@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.2-round-record-and-waiver-end-are-recorded
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f916eb92e6443bfd8da9b5bab7a84270b86fd7b0
 
 ## Goal

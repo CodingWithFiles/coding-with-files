@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/267-gate-phase-closure-on-all-absent-review-round
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-03
 - **Review Anchor**: 350b8476edb2c47b0a2ff1e4742c91a31e1fa9d4
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/52-clean-up-backlog
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Remove 3 obsolete BACKLOG items that have already been completed in previous tasks.

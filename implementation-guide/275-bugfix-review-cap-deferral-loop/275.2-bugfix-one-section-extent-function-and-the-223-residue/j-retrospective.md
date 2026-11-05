@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.2-one-section-extent-function-and-the-223-residue
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-16
 - **Review Anchor**: ee5be41a5d2d0e0de3e2fc80a4278037d1a878eb
 

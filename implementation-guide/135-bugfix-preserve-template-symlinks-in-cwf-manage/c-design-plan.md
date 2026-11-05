@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/135-preserve-template-symlinks-in-cwf-manage
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Two narrow changes to `.cwf/scripts/cwf-manage`: (1) make `copy_tree` preserve symlinks instead of dereferencing them, fixing `update_copy`; (2) add a new validator module `CWF::Validate::Templates` that asserts the structural invariant "every `.cwf/templates/{bugfix,chore,discovery,feature,hotfix}/*.template` entry is a symlink whose target resolves inside `.cwf/templates/pool/`". Wire the new validator into `cmd_validate`.

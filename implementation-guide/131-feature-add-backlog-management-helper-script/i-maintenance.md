@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/131-add-backlog-management-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define ongoing maintenance, monitoring, and support requirements for Add backlog management helper script.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/255-make-the-review-lens-denominator-phase-aware
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-08-26
 - **Review Anchor**: c3b0d50850676a10ed0cd37847974991df05f1a6
 

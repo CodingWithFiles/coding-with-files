@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/162-security-reviewer-clean-reviews-misclassified
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the `cwf-review` container + `security-review-classify` correctly classify reviews regardless of prose position/markdown (fixing the misclassification), that genuinely malformed output still yields `error`, that the SubagentStop hook fails open, and that the merge-helper extension registers the hook without regressing existing Stop-hook behaviour.

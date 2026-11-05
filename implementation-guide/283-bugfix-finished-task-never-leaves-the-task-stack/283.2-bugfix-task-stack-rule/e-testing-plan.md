@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: bugfix/283.2-task-stack-rule
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 687e5cf6d8617c7e6058bc2321744d79e60bc2b9
 
 ## Goal

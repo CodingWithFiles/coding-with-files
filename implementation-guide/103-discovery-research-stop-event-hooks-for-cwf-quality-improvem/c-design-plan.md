@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/103-research-stop-event-hooks-for-cwf-quality-improvem
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the structure of the discovery output document — what sections it contains, how the framework is organised, and what format makes it actionable for future implementation tasks.

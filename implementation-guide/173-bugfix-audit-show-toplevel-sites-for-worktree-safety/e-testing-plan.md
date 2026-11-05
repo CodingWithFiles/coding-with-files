@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/173-audit-show-toplevel-sites-for-worktree-safety
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the test strategy proving the repointed `find_git_root` (and `cwf-manage`'s independent resolver) return the **main** worktree root from inside a linked worktree, while the main-tree and outside-repo paths are unchanged — and that no routed/transitive caller regresses.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/147-retire-bootstraps-missing-changelog-task-entry
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what `backlog-manager retire` must do when CHANGELOG has no entry for `--task=N`, so the helper fulfils its stated purpose (mechanically move an item from BACKLOG to CHANGELOG) without preconditions it does not enforce itself.

@@ -37,6 +37,8 @@ use Exporter 'import';
 use File::Spec;
 use CWF::WorkflowFiles ();
 use CWF::TaskLayout ();
+use CWF::Common qw(capture_git);
+use CWF::IO qw(read_bytes);
 
 our @EXPORT_OK = qw(validate);
 
@@ -68,7 +70,8 @@ sub validate {
     }
 
     for my $rel (@$files) {
-        my $src = _slurp("$git_root/$rel");
+        # Not through a symlink: a tracked link's target is scanned as itself.
+        my ($src) = read_bytes("$git_root/$rel");
         next unless defined $src;
         my $lineno = 0;
         # Scan-only: $TOKEN cannot reach a retained terminator, so this is
@@ -137,39 +140,16 @@ sub _known_names {
 # List-form invocation (no shell); -z because ls-files emits paths.
 #
 # Returns (\@files, undef) on success, or (undef, $why) when the enumeration
-# could not be trusted. The exit status is the whole contract: a list-form
-# open '-|' returns a pid as soon as the FORK succeeds, so an execvp failure -
-# a missing git, a non-repo root, a rejected pathspec - happens afterwards in
-# the child and leaves this looking like a clean, empty tree.
+# could not be trusted. The exit status is the whole contract: a missing git, a
+# non-repo root or a rejected pathspec would otherwise look like a clean, empty
+# tree.
 sub _scoped_files {
     my ($git_root) = @_;
-    my $pid = open my $fh, '-|', 'git', '-C', $git_root, 'ls-files', '-z', '--',
+    my ($out, $code, $detail) = capture_git({}, '-C', $git_root, 'ls-files', '-z', '--',
         '*.md', '*.pl', '*.pm',
-        ':!implementation-guide', ':!BACKLOG.md', ':!CHANGELOG.md';
-    return (undef, "cannot run 'git ls-files': $!") unless $pid;
-
-    local $/ = "\0";
-    my @files;
-    while (my $path = <$fh>) {
-        chomp $path;                 # drop the trailing NUL ($/)
-        push @files, $path if length $path;
-    }
-    close $fh;
-    my $status = $?;
-    return (undef, sprintf("'git ls-files' died on signal %d", $status & 127))
-        if $status & 127;
-    return (undef, sprintf("'git ls-files' exited %d", $status >> 8))
-        if $status >> 8;
-    return (\@files, undef);
-}
-
-sub _slurp {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return;
-    local $/;
-    my $c = <$fh>;
-    close $fh;
-    return $c;
+        ':!implementation-guide', ':!BACKLOG.md', ':!CHANGELOG.md');
+    return (undef, CWF::Common::git_failed(q(ls-files), $code, $detail)) if $code;
+    return ([grep { length } split /\0/, $out], undef);
 }
 
 sub _violation {

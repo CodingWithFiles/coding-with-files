@@ -343,7 +343,7 @@ post_install() {
         exit 4   # cwf-manage update reads 4 as "the release fails its own manifest"
     fi
 
-    # Merge .claude/settings.json (PERL5OPT + Bash allowlist + Stop hooks).
+    # Merge .claude/settings.json (Bash allowlist + hooks).
     # install.bash is otherwise laydown-only; this mirrors cwf-manage's
     # run_settings_merge so a raw `CWF_FORCE=1 bash install.bash` migration —
     # which has no /cwf-init or `cwf-manage update` completion caller — still

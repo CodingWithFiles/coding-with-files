@@ -20,6 +20,7 @@ use Errno ();
 use Digest::SHA qw(sha256_hex);
 use JSON::PP ();
 use CWF::ArtefactHelpers qw(compute_file_sha256);
+use CWF::IO ();
 use CWF::Common ();
 
 use constant {
@@ -125,17 +126,16 @@ sub dir_entries {
     return (\@names);
 }
 
-# True when $path (symlinks followed) is a regular file carrying $line as a
-# whole line near its top. The read is capped: both markers sit in a hook's
-# first lines, and a large project file must not be slurped to be told so.
+# True when $path is a regular file carrying $line as a whole line near its
+# top: only the first 4096 octets are searched, as both markers sit in a hook's
+# first lines. A symlinked hook reads as "line absent" (read_bytes does not
+# follow it); the callers test -l themselves.
 sub file_has_line {
     my ($path, $line) = @_;
     return 0 unless -f $path;
-    open my $fh, '<:raw', $path or return 0;
-    my $n = read $fh, my $head, 4096;
-    close $fh;
-    return 0 unless $n;
-    return $head =~ /^\Q$line\E\r?$/m ? 1 : 0;
+    my ($bytes) = CWF::IO::read_bytes($path, head => 4096);
+    return 0 unless defined $bytes && length $bytes;
+    return $bytes =~ /^\Q$line\E\r?$/m ? 1 : 0;
 }
 
 sub has_stub_marker { return file_has_line($_[0], STUB_MARKER) }
@@ -148,15 +148,13 @@ sub has_stub_marker { return file_has_line($_[0], STUB_MARKER) }
 # this codebase keeps for files planted at a predictable path.
 sub load_template_hashes {
     my ($root) = @_;
-    my ($blob, undef, undef, $detail) =
-        CWF::Common::read_regular("$root/.cwf/security/script-hashes.json", max => MANIFEST_MAX);
-    my $data = defined $blob ? eval { JSON::PP->new->decode($blob) } : undef;
+    my ($data, undef, undef, $detail) =
+        CWF::IO::read_json("$root/.cwf/security/script-hashes.json", max => MANIFEST_MAX);
     unless (ref $data eq 'HASH') {
         # The cause, not just the fact: a missing file and a corrupt one are
         # repaired differently.
-        (my $why = defined $blob ? ($@ || 'not a JSON object') : $detail) =~ s/\s+\z//;
-        $why =~ s/[\x00-\x1f\x7f]/?/g;
-        return (undef, "script-hashes.json unusable: $why");
+        my $why = defined $data ? 'not a JSON object' : $detail;
+        return (undef, 'script-hashes.json unusable: ' . CWF::IO::display($why));
     }
     require CWF::Validate::Security;
     return (CWF::Validate::Security::verified_paths($data));
@@ -374,7 +372,7 @@ sub copy_sha256 {
 
 sub _read_copy {
     my ($path) = @_;
-    my ($octets, $why, undef, $detail) = CWF::Common::read_regular($path, max => HOOK_COPY_MAX);
+    my ($octets, $why, undef, $detail) = CWF::IO::read_bytes($path, max => HOOK_COPY_MAX);
     return ($octets, undef) if defined $octets;
     return (undef, "larger than @{[ HOOK_COPY_MAX ]} octets") if $why eq 'oversize';
     return (undef, 'a symlink or not a regular file')

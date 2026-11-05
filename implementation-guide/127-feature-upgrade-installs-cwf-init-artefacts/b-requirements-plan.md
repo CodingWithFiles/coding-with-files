@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/127-upgrade-installs-cwf-init-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the behaviour `cwf-manage update` must guarantee so that every upgrade re-applies the artefacts `/cwf-init` and `install.bash` produce, with safe (Debian-style) handling when an on-disk artefact has diverged from what the previously-installed CWF version shipped.

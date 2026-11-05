@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/238-apply-anthropic-token-efficiency-recommendations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Keep the two things this task created that decay: a byte budget that regresses silently,

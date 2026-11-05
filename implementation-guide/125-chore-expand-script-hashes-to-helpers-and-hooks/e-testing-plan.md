@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/125-expand-script-hashes-to-helpers-and-hooks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that the 17 newly registered hash entries (12 Perl + 5 POSIX shell) and the 4 perms-drift fixes are accepted by `cwf-manage validate`, that the new coverage test (`t/validate-security-coverage.t`) is a real regression guard, and that no existing test regresses.

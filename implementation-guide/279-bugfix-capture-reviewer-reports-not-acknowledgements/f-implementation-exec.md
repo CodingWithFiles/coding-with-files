@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/279-capture-reviewer-reports-not-acknowledgements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -708,35 +708,37 @@ between here and any production line; it is still ahead, not behind.
 *(Pass 1's five sections named reports under run key `c23e74ec6b48-1789936669`; those files
 remain on disk and in git. The sections below are Pass 2's round, which is the live record.)*
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/279-bugfix-capture-reviewer-reports-not-acknowledgements/changeset-reviews/implementation-exec/c23e74ec6b48-1790083359/security.md`
 Summary: the new hand-back capture hook logs five named abstentions before its roster check, so any subagent can append to an uncapped repo-local log — the silence invariant the code and two shipped docs both assert is not actually enforced
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/279-bugfix-capture-reviewer-reports-not-acknowledgements/changeset-reviews/implementation-exec/c23e74ec6b48-1790083359/best-practice.md`
 Summary: the new hand-back capture hook declares "fail-open but not fail-silent" yet swallows empty stdin, JSON decode failures and non-object payloads with no diagnostic and no inspection of $@, so a payload-shape change would be indistinguishable from a quiet success and would be misreported as registration drift
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/279-bugfix-capture-reviewer-reports-not-acknowledgements/changeset-reviews/implementation-exec/c23e74ec6b48-1790083359/improvements.md`
 Summary: a second payload recorder repeats ~45 lines of the first one's knob-read, sink-gate, sentinel and ceiling logic instead of sharing them through the truncation module both already import, and two new test files copy an existing fixture rather than moving it into the shared test library
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/279-bugfix-capture-reviewer-reports-not-acknowledgements/changeset-reviews/implementation-exec/c23e74ec6b48-1790083359/robustness.md`
 Summary: the hand-back hook warns and logs on five field guards placed ahead of its roster gate, so a wrong agent_id inference floods the closure-gate log with one line per subagent hand-back project-wide; the matcher-miss warning also fires on the legitimate upgrade path, and the verdict-less-report correction request is gated on which hook wrote rather than on what is on disk, leaving no recovery on the primary path
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

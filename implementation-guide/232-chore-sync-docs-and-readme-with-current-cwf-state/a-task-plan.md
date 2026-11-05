@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/232-sync-docs-and-readme-with-current-cwf-state
 - **Baseline Commit**: d3d465e0e66b211a31cccce1127f7c34f16d41c9
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

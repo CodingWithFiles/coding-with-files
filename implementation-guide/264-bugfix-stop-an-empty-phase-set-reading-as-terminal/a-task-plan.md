@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/264-stop-an-empty-phase-set-reading-as-terminal
 - **Baseline Commit**: ea8567fe2baab93738ef7c1c1f42ef63d5414be4
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

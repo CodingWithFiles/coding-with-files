@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/260-seed-all-tasks-with-correct-clear-simple-efficient
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -1220,12 +1220,13 @@ under the line.
 - [ ] Task 260's own `b-requirements-plan.md` carries `R1`–`R4` **verbatim**, not merely
       exists (D6)
 
-## Plan Review — design (SUPERSEDED — first run, before the owner moved the requirements into the requirements file)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `2f99974c554112c0500fe2504e6d7bae3d100359`
+### Earlier review: design
+
 Run key: `2f99974c5541`
 
-### Security Review
+#### Security Review
 
 State recorded at the time: findings (superseded)
 
@@ -1233,13 +1234,13 @@ Summary: Constraints misidentifies which files are hash-tracked (pool templates 
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/2f99974c5541/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 State recorded at the time: findings (superseded)
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/2f99974c5541/best-practice.md`
 
-### Improvements Review
+#### Improvements Review
 
 State recorded at the time: findings (superseded)
 
@@ -1247,7 +1248,7 @@ Summary: D3's answer-or-fix duplicates the existing Author Response rule in plan
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/2f99974c5541/improvements.md`
 
-### Robustness Review
+#### Robustness Review
 
 State recorded at the time: findings (superseded)
 
@@ -1255,7 +1256,7 @@ Summary: the answer-or-fix obligation is written into reviewer agents that canno
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/2f99974c5541/robustness.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 State recorded at the time: findings (superseded)
 
@@ -1263,12 +1264,11 @@ Summary: Hash constraint inverted (templates unrecorded, the two agent files are
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/2f99974c5541/misalignment.md`
 
-## Plan Review — design (SUPERSEDED — second run; c- corrected against d-/e- and re-reviewed, see the current block below)
+### Earlier review: design
 
-Plan revision reviewed: `113dca2064ce0a690ebd4b13d58b07514bbe58f6`
 Run key: `113dca2064ce`
 
-### Security Review
+#### Security Review
 
 State recorded at the time: findings (superseded)
 
@@ -1276,13 +1276,13 @@ Summary: R1-R4's home is stated two contradictory ways (D3 says agent bodies, Co
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/113dca2064ce/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 State recorded at the time: findings (superseded)
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/113dca2064ce/best-practice.md`
 
-### Improvements Review
+#### Improvements Review
 
 State recorded at the time: findings (superseded)
 
@@ -1290,7 +1290,7 @@ Summary: the four standing requirements are given two definitional homes at once
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/113dca2064ce/improvements.md`
 
-### Robustness Review
+#### Robustness Review
 
 State recorded at the time: findings (superseded)
 
@@ -1298,7 +1298,7 @@ Summary: adding template symlinks alone will not give bugfix/chore/hotfix a work
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/113dca2064ce/robustness.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 State recorded at the time: findings (superseded)
 
@@ -1306,9 +1306,8 @@ Summary: Four unnamed restatements of the per-type step set (one hash-recorded �
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/113dca2064ce/misalignment.md`
 
-## Plan Review — design (SUPERSEDED — third run; the project override was withdrawn to a backlog feature and enforcement moved to code, see the current block below)
+### Earlier review: design
 
-Plan revision reviewed: `afa11629cd489c549c646dbcfe81af2109b24601`
 Run key: `afa11629cd48`
 
 Reviewers launched: improvements, misalignment, robustness, security, best-practice.
@@ -1317,7 +1316,7 @@ the roster. Mechanical check (0b): 11 findings, 10 adjudicated false positives
 (`path:line` citation suffixes, `../pool/` as a symlink target); the one genuine defect
 was corrected before the MAP, which is why this run key differs from the first hash taken.
 
-### Security Review
+#### Security Review
 
 State recorded at the time: findings (superseded)
 
@@ -1325,7 +1324,7 @@ Summary: the plan tells the implementer to refresh five hash entries while its o
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/afa11629cd48/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 State recorded at the time: findings (superseded)
 
@@ -1333,7 +1332,7 @@ Summary: the two-list drift the plan identifies as its silent failure mode has n
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/afa11629cd48/best-practice.md`
 
-### Improvements Review
+#### Improvements Review
 
 State recorded at the time: findings (superseded)
 
@@ -1341,7 +1340,7 @@ Summary: the reviewer-scoping gate reuses the workflow-file format version that 
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/afa11629cd48/improvements.md`
 
-### Robustness Review
+#### Robustness Review
 
 State recorded at the time: findings (superseded)
 
@@ -1349,7 +1348,7 @@ Summary: making the requirements phase universal silently changes what every pre
 
 Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simple-efficient/plan-reviews/design/afa11629cd48/robustness.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 State recorded at the time: findings (superseded)
 
@@ -1362,9 +1361,8 @@ Report: `implementation-guide/260-bugfix-seed-all-tasks-with-correct-clear-simpl
 lens line). Both change a decision the owner has already reviewed once, so they are put
 back rather than taken unilaterally.
 
-## Plan Review — design (current)
+## Review: design
 
-Plan revision reviewed: `27987063245942bddf39deea3fa8e1c2f1d3e300`
 Run key: `279870632459`
 
 Reviewers launched: improvements, misalignment, robustness, security, best-practice.

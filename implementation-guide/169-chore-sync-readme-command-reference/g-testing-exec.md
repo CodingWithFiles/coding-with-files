@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/169-sync-readme-command-reference
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the diff-based verification from e-testing-plan.md against the edited README.
@@ -43,7 +43,9 @@ audited gaps closed, zero new discrepancies introduced.
 ## Blockers Encountered
 None.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/280-hours-based-estimation-and-active-hours
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a0ec833179e9a8eea65229c0b00668bfbba69f55
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -338,9 +338,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - [x] Evidence gathered from the real transcript corpus (structure only).
 - [x] Design review completed (below); all five lenses' findings applied.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `60be634d571450c0a507055becc02538475f1d8c`
 Run key: `60be634d5714-1790106519`
 
 ### Security Review

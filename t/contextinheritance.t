@@ -4,11 +4,14 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 use_ok('CWF::ContextInheritance::Core');
 
@@ -17,9 +20,7 @@ my $tmp = tempdir(CLEANUP => 1);
 sub write_md {
     my ($name, $content) = @_;
     my $path = "$tmp/$name";
-    open my $fh, '>', $path or die $!;
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
     return $path;
 }
 
@@ -143,13 +144,8 @@ subtest 'generate_context() - returns parent data with files' => sub {
     plan tests => 3;
 
     my $task_dir = "$tmp/1-feature-parent";
-    require File::Path;
-    File::Path::make_path($task_dir);
-
-    # Write a workflow file
-    open my $fh, '>', "$task_dir/a-plan.md" or die $!;
-    print $fh "# Plan\n\n## Status\n**Status**: Finished\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$task_dir/a-plan.md",
+        "# Plan\n\n## Status\n**Status**: Finished\n");
 
     my $mappings = CWF::WorkflowFiles::workflow_file_mappings()
         if eval { require CWF::WorkflowFiles; CWF::WorkflowFiles->import('workflow_file_mappings'); 1 };

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/159-fix-outstanding-cwf-manage-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the e-testing-plan.md TC matrix (TC-1..TC-12) and record results. Scope FR1/FR2/FR4 (FR3 deferred; TC-5/TC-6 AC mapping note: AC5/AC6 belong to FR3 and are out of scope).
@@ -43,7 +43,9 @@ Execute the e-testing-plan.md TC matrix (TC-1..TC-12) and record results. Scope 
 ## Failures
 None.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/262-only-copy-symlink-templates-warn-on-non-symlink
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: ce594f0560e4e5df9a2ff4fe3f9ab5265f1ddcd1
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -517,9 +517,8 @@ decomposition.
   task — but it is *not* closed, and the abstraction-doc edit above is scoped accordingly.
   Whether to validate pool entries is a separate question, not opened here.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `59557e269adf45cc87c5c937e523728bc910f1e6`
 Run key: `59557e269adf`
 
 **All five lenses returned findings, and four of the five independently reached the same

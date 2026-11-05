@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/48-fix-nextaction-template-substitution-in-template-copier
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `compute_next_action()` correctly derives command names from template filenames for all 5 task types and handles all edge cases, with zero regression in existing template functionality.

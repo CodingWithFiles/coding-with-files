@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/200-group-stop-hook-warning-by-task-number
 - **Baseline Commit**: 5d92c63a9a88803ecc908ac74958df4944bedb0f
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

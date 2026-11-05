@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/294-release-polish-adopter-friction
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 90aa86a2944bfef0a8265d3ba0219ef8d71e9a59
 - **Reviewers launched**: security,best-practice
 
@@ -70,7 +70,9 @@ characters, the `@ARGV` decode and `permute` each reverted in the helper, all th
 red and the other seven stayed green. The helper was restored from `90aa86a2`, at its
 recorded mode, and `cwf-manage validate` was OK.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -78,7 +80,7 @@ The harness neutralised one instruction-shaped pattern (`settings-json`) in the 
 It is the reviewer's quotation of the `git diff … .claude/settings.json` check, not a
 directive.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

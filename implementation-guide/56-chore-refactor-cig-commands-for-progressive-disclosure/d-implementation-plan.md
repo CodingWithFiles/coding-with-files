@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/56-refactor-cig-commands-for-progressive-disclosure
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Extract shared instruction patterns from 17 CIG commands into `.cig/docs/commands/` reference files, then slim each command to a thin dispatcher that references those docs.

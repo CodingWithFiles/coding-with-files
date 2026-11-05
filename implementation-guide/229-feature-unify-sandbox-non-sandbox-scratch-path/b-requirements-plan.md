@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/229-unify-sandbox-non-sandbox-scratch-path
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the observable behaviour of scratch-path resolution so that one path-based

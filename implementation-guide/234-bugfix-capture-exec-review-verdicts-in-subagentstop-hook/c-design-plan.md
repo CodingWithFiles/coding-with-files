@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/234-capture-exec-review-verdicts-in-subagentstop-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design a mechanism by which the exec-phase changeset review obtains each reviewer's

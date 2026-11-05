@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/119-reject-overlong-task-slugs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the design from `c-design-plan.md`: add slug-length validation in `template-copier-v2.1` (script-level, fail-fast, no filesystem writes on rejection); remove silent truncation from `generate_slug`; update the two SKILL.md files to stop instructing the LLM to pre-truncate; add unit tests; refresh script hash.

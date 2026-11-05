@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/86-remove-decomposition-checks-from-non-planning-workflo
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Remove Step 7 (decomposition check) from `cwf-rollout` and `cwf-maintenance` skill

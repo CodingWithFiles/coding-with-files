@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/205-best-practice-reviewer
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -71,7 +71,9 @@ step (live agent verification) — the dog-fooding 0-match branch was exercised 
 f; a populated `best-practices.json` live-agent run is left to a consuming repo
 (no fixture repo with matching docs is committed here).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -86,7 +88,7 @@ Review). Re-invoking the agent on identical code would add no signal; the cap
 breach is surfaced here rather than smoothed, and the standing verdict carries
 forward.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

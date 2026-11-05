@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/250-document-fork-prompt-cache-measurements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how a documentation-only change is validated when the repo's own integrity gate

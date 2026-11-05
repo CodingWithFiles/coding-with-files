@@ -36,6 +36,7 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
+use CWF::IO qw(display read_text);
 
 our @EXPORT_OK = qw(validate);
 
@@ -68,10 +69,9 @@ sub validate {
 # Inspect one file's frontmatter block; return at most one violation.
 sub _scan_file {
     my ($path, $rel) = @_;
-    open my $fh, '<', $path
-        or die "[CWF] Validate::Agents: cannot open $path: $!\n";
-    my @lines = <$fh>;
-    close $fh;
+    my ($text, $why, undef, $detail) = read_text($path);
+    die "[CWF] Validate::Agents: cannot read " . display($path) . ": $why ($detail)\n" unless defined $text;
+    my @lines = split /^/, $text;
 
     # Line 1 must be an opening frontmatter marker, else no frontmatter.
     return () unless @lines && $lines[0] =~ /^---\s*$/;

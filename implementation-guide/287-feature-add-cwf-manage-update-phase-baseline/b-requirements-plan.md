@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/287-add-cwf-manage-update-phase-baseline
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,improvements,misalignment,robustness,best-practice
 
 ## Goal
@@ -283,9 +283,8 @@ this repository, where the warnings change over time.
       0.2 s.
 - [ ] AC16: `prove -r t/` passes, and `cwf-manage validate` is OK.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `488d34cad544f38fd41062232439bdb253f41bb4`
 Run key: `488d34cad544-1790449500`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/49-fix-checkpoints-branch-perms-issue-with-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate `checkpoints-branch-manager` script eliminates Step 10 permission prompts and handles all edge cases correctly.

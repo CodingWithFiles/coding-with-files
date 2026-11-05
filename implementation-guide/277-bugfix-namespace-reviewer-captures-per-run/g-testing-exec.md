@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/277-namespace-reviewer-captures-per-run
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 9dd2c1aaa8962b9e58b55711c987458bec5582fd
 - **Reviewers launched**: security,best-practice
 
@@ -129,13 +129,15 @@ earlier version of this line did not say so. **New assertion sites written: 24**
 counts each *execution*, and several new sites sit inside loops — TC-9 alone runs one
 `$mk_round` fixture over seven attribution causes with three assertions each.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/277-bugfix-namespace-reviewer-captures-per-run/changeset-reviews/testing-exec/9dd2c1aaa896-1789828812/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

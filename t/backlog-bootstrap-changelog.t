@@ -20,6 +20,8 @@ use File::Temp qw(tempdir);
 use Cwd qw(getcwd);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
 use lib File::Spec->catdir($FindBin::Bin, 'lib');
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 # Cross-test fixture isolation comes from chdir-and-back per subtest.
 
@@ -45,10 +47,7 @@ sub make_project {
     chmod 0700, $dir;
     system('git', 'init', '-q', $dir) == 0 or die "git init: $?";
     make_path("$dir/implementation-guide") or die "mkdir: $!";
-    open(my $fh, '>', "$dir/implementation-guide/cwf-project.json")
-        or die "open cwf-project.json: $!";
-    print $fh $CWF_PROJECT_JSON;
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/implementation-guide/cwf-project.json", $CWF_PROJECT_JSON);
     return $dir;
 }
 
@@ -59,38 +58,18 @@ sub touch_dir {
 }
 
 sub write_file {
-    my ($path, $bytes) = @_;
-    open(my $fh, '>:raw', $path) or die "$path: $!";
-    require Encode;
-    print {$fh} Encode::encode('UTF-8', $bytes);
-    close $fh;
+    my ($path, $text) = @_;
+    CWFTest::Fixtures::write_file($path, $text);
 }
 
 sub slurp {
-    open(my $fh, '<:encoding(UTF-8)', $_[0]) or die "$_[0]: $!";
-    local $/;
-    my $b = <$fh>;
-    close $fh;
-    return $b;
-}
-
-sub _shell_quote {
-    my $s = shift;
-    return q{''} if $s eq '';
-    return "'" . ($s =~ s/'/'\\''/gr) . "'" if $s =~ /[^A-Za-z0-9_\-=\.]/;
-    return $s;
+    return CWFTest::Fixtures::must_read_text($_[0]);
 }
 
 sub run_bm {
     my ($dir, @args) = @_;
-    my $cmd = sprintf('cd %s && %s %s 2>%s/.stderr',
-        _shell_quote($dir), _shell_quote($SCRIPT),
-        join(' ', map { _shell_quote($_) } @args), _shell_quote($dir));
-    my $stdout = `$cmd`;
-    my $rc = $? >> 8;
-    my $err = '';
-    if (open(my $fh, '<', "$dir/.stderr")) { local $/; $err = <$fh>; close $fh; }
-    return ($rc, $stdout, $err);
+    return CWFTest::Fixtures::run_cmd({ chdir => $dir }, $SCRIPT,
+                                      map { CWF::IO::encode_text($_) } @args);
 }
 
 my $BACKLOG_WITH_OLD = <<'END';

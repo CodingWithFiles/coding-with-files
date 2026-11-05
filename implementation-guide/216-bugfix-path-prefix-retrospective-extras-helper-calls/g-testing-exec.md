@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/216-path-prefix-retrospective-extras-helper-calls
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -43,7 +43,9 @@ None. All 5 test cases passed.
 All 5 planned test cases (TC-1…TC-5) executed; 5/5 PASS. The grep gate covers both
 fenced and inline invocation forms; `cwf-manage validate` confirms no hash/permission drift.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -52,7 +54,7 @@ shell/Perl/env/injection surface. The edited lines prepend a fixed literal path 
 helper names inside doc examples — no new interpolation. Reduces risk by matching the
 settings.json Bash allowlist keys.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

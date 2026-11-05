@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/95-fix-bare-workflow-manager-path-in-wf-step-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Test Results
 

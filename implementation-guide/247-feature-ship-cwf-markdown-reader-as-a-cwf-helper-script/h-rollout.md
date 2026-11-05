@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/247-ship-cwf-markdown-reader-as-a-cwf-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how the vendored helper, its reference doc and the new preamble validate rule

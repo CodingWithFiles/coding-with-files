@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/274-make-the-exec-skills-own-report-preservation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1443fb00d70156c02ee7104545e153e974d7a6d5
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -339,7 +339,7 @@ owner has directed that on an exit-2 breach the changeset reviewers are launched
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Plan Review — implementation
+## Review: implementation
 
 **Plan revision reviewed**: 92176e4fc9f8378762381839a1e4dd00944267cd
 **Run key**: 92176e4fc9f8

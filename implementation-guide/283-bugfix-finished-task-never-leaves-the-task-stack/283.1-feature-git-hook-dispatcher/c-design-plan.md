@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: feature/283.1-git-hook-dispatcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d7f1bcf7312be292613aac8f46f3ff836aece9a6
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -376,9 +376,8 @@ overrides the E-section it names.
     `kind` = `hooks-dispatch`.
   - Any other entry with a `.githooks/` dest is refused in both.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `699ee82141c90e9e88a7ad76f22b99296e5bff0d`
 Run key: `699ee82141c9-1790326419`
 
 ### Improvements Review

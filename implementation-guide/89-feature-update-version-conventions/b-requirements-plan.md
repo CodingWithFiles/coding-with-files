@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/89-update-version-conventions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what the versioning convention must specify, and what `cwf-manage list-releases` must show, to satisfy both the developer (who controls releases) and users (who need a clear upgrade signal).

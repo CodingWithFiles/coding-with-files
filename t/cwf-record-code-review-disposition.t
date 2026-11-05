@@ -24,11 +24,11 @@ use File::Path qw(make_path);
 use File::Spec;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_task_dir changeset_artefact);
 
-binmode $_, ':encoding(UTF-8)'
-    for map { Test::More->builder->$_ } qw(output failure_output todo_output);
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers"
            . "/cwf-record-code-review-disposition";
@@ -57,38 +57,19 @@ sub make_task {
         my $text = slurp($p);
         $text =~ s{(^- \*\*Task ID\*\*.*\n)}{$1- **Review Anchor**: @{['b' x 40]}\n}m
             or die "fixture $on carries no Task ID line to anchor beside";
-        open my $fh, '>:encoding(UTF-8)', $p or die $!;
-        print $fh $text;
-        close $fh;
+        write_file($p, $text);
     }
     return ($root, $dir);
 }
 
 sub run_helper {
     my (@args) = @_;
-    my $err = File::Temp->new(SUFFIX => '.err');
-    my $out = File::Temp->new(SUFFIX => '.out');
-    my $pid = fork;
-    die "fork: $!" unless defined $pid;
-    unless ($pid) {
-        open STDOUT, '>&', $out or die $!;
-        open STDERR, '>&', $err or die $!;
-        # POSIX::_exit, never exit(): an inherited END block would rmtree the
-        # parent's tempdir on the way out.
-        require POSIX;
-        exec { $HELPER } $HELPER, @args or POSIX::_exit(127);
-    }
-    waitpid $pid, 0;
-    my $rc = $? >> 8;
-    return ($rc, slurp("$out"), slurp("$err"));
+    # Fixtures' run_cmd: no shell, STDIN on /dev/null, its own capture files.
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({}, $HELPER, @args);
+    return ($rc, $out, $err);
 }
 
-sub slurp {
-    my ($p) = @_;
-    open my $fh, '<:encoding(UTF-8)', $p or return '';
-    local $/;
-    return <$fh> // '';
-}
+sub slurp { return CWFTest::Fixtures::read_file($_[0]) // '' }
 
 sub wf_text {
     my ($dir, $name) = @_;
@@ -97,9 +78,7 @@ sub wf_text {
 
 sub write_file {
     my ($p, $text) = @_;
-    open my $fh, '>:encoding(UTF-8)', $p or die "cannot write $p: $!";
-    print {$fh} $text;
-    close $fh or die "cannot close $p: $!";
+    CWFTest::Fixtures::write_file($p, $text);
     return;
 }
 
@@ -513,9 +492,7 @@ subtest 'path confinement is on CANONICALISED paths' => sub {
     # A prefix test on the raw argument admits this. abs_path resolves it first,
     # so the comparison is between two real paths.
     my $outside = File::Spec->catfile($root, 'f-implementation-exec.md');
-    open my $fh, '>:encoding(UTF-8)', $outside or die $!;
-    print $fh "# outside\n\n## Task Reference\n- **Task ID**: x\n";
-    close $fh;
+    write_file($outside, "# outside\n\n## Task Reference\n- **Task ID**: x\n");
     my $traversal = File::Spec->catfile($dir, File::Spec->updir,
                                         'f-implementation-exec.md');
     my ($rc) = run_helper('--file', $traversal, '--halt',
@@ -616,9 +593,7 @@ subtest 'TC-L3 (302.3): the waiver reason is copied from `# credited none`' => s
         my (undef, $dir) = make_task();
         my $art = artefact($scratch, name => $a{name}, credited => $a{credited});
         if (defined $a{body}) {
-            open my $fh, '>>:encoding(UTF-8)', $art or die $!;
-            print $fh $a{body};
-            close $fh;
+            write_file($art, CWFTest::Fixtures::must_read_text($art) . $a{body});
         }
         my ($rc, $out, $err) = run_helper('--file', f_of($dir), ($a{route} // '--waive'),
             "--window=$WIN", "--from-changeset=$art",
@@ -667,10 +642,9 @@ subtest 'exit 2 — the write did not happen' => sub {
 
     my (undef, $dir) = make_task();
     my $f = f_of($dir);
-    open my $fh, '>>:encoding(UTF-8)', $f or die $!;
-    print $fh "\n## Changeset Review — Code (Halted)\n\n**State**: halted\n"
-            . "\n## Changeset Review — Code (Waived)\n\n**State**: waived\n";
-    close $fh;
+    write_file($f, CWFTest::Fixtures::must_read_text($f)
+        . "\n## Changeset Review — Code (Halted)\n\n**State**: halted\n"
+        . "\n## Changeset Review — Code (Waived)\n\n**State**: waived\n");
 
     my ($rc, undef, $err) = run_helper('--file', $f, '--defer',
                                        "--window=$WIN", '--reason=split it');
@@ -764,7 +738,7 @@ subtest 'the POD is syntactically valid — it IS the help text' => sub {
     my $ok = eval { require Pod::Checker; 1 };
     SKIP: { skip 'Pod::Checker unavailable', 2 unless $ok;
         my $checker = Pod::Checker->new(-warnings => 0);
-        my $out = File::Temp->new(SUFFIX => '.pod');
+        my $out = File::Temp::tempdir(CLEANUP => 1) . '/' . 'out';
         $checker->parse_from_file($HELPER, "$out");
         is($checker->num_errors, 0, 'Pod::Checker reports no errors');
 
@@ -820,9 +794,8 @@ sub put_round {
         family => 'changeset', task => '1', letter => 'f', start => 'a' x 40, end => $END,
         lenses => [[security => 'findings']]);
     $octets = "corrupt\n" if $o{corrupt};
-    open my $fh, '>:raw', "$run/round" or die $!;
-    print {$fh} $octets;
-    close $fh;
+    # compose_round returns the record's bytes, as the writer stores them.
+    CWFTest::Fixtures::write_file_bytes("$run/round", $octets);
     return ($key, ($octets =~ /^digest ([0-9a-f]{12})$/m)[0]);
 }
 

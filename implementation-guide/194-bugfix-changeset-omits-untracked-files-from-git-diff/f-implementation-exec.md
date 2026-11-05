@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/194-changeset-omits-untracked-files-from-git-diff
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -103,7 +103,9 @@ repo's own untracked f/g/j guide files exercised the new path on real data
 before a single unit test was written, catching nothing but confirming the
 end-to-end shape (9 files reviewed, index restored). Eating the dogfood paid off.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

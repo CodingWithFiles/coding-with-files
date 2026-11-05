@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/261-derive-workflow-file-set-from-template-symlinks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 33ef55396bc490ccb0d4c3fe0f4e5cfb510e166c
 - **Reviewers launched**: security,best-practice
 
@@ -193,13 +193,15 @@ well-formed entry with a newline-bearing target, which is the path the old asser
 Both reviewers independently declined to re-raise the `SubtaskGate` fail-open path (disclosed,
 deferred, named successor) and both accepted Assertion 3b's retirement as not a weakening.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/261-bugfix-derive-workflow-file-set-from-template-symlinks/changeset-reviews/testing-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

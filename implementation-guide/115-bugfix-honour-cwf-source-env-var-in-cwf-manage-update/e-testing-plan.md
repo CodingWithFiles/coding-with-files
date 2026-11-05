@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/115-honour-cwf-source-env-var-in-cwf-manage-update
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that `resolve_source` returns the correct source/origin pair across all env-var/file-value combinations, that `cmd_update` and `cmd_list_releases` route through it correctly, and that an env-driven update never persists `CWF_SOURCE` into `.cwf/version`.

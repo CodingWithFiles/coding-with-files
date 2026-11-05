@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/264-stop-an-empty-phase-set-reading-as-terminal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-01
 - **Review Anchor**: 4a8f241172201d7bcb57fa01aba0a6da8262b98b
 

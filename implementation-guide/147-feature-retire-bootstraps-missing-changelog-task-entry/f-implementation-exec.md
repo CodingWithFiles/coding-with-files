@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/147-retire-bootstraps-missing-changelog-task-entry
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation per d-implementation-plan.md: add `_load_supported_types`, `_scan_task_dirs`, `resolve_task_title_from_dir`, and `bootstrap_changelog_entry` to `CWF::Backlog`; replace the `die_user` branch in `cmd_retire`; add tests; record a follow-up BACKLOG entry for the cross-module scan consolidation.
@@ -71,7 +71,9 @@ None. One incidental discovery (pre-existing `t/backlog-roundtrip-live.t` UTF-8 
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: error
 

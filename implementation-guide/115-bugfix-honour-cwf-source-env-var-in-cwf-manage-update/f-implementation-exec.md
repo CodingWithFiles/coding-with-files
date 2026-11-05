@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/115-honour-cwf-source-env-var-in-cwf-manage-update
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following d-implementation-plan.md and verify integration end-to-end.

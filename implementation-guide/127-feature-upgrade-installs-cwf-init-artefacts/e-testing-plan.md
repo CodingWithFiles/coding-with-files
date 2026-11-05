@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/127-upgrade-installs-cwf-init-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Map every requirement (FR1-FR12, NFR1-NFR5) and acceptance criterion (AC1-AC8) to a concrete TAP test, organised by file, with the fixture and assertion shape. Match the patterns already in use by `t/cwf-claude-settings-merge.t` so the new tests fit the existing harness.

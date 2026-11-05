@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.5-review-coverage-audit-terms-and-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 **Skipped** — this subtask has no requirements of its own. Per the parent `d-` § Subtasks, it

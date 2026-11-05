@@ -24,6 +24,8 @@ use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
 use lib File::Spec->catdir($FindBin::Bin, 'lib');
 use CWFTest::Fixtures qw(create_git_repo);
 
+CWFTest::Fixtures::tap_utf8();
+
 plan tests => 4;
 
 my $HOOK = File::Spec->catfile($FindBin::Bin, '..', '.cwf', 'scripts', 'hooks',
@@ -33,11 +35,6 @@ my $HOOK = File::Spec->catfile($FindBin::Bin, '..', '.cwf', 'scripts', 'hooks',
 # (value undef => delete the var). Returns ($stdout, $exit_code).
 sub run_hook {
     my %opt = @_;
-    my $stdin_file = File::Spec->catfile(tempdir(CLEANUP => 1), 'in.json');
-    open(my $w, '>', $stdin_file) or die "open $stdin_file: $!";
-    print {$w} (defined $opt{stdin} ? $opt{stdin} : '');
-    close $w;
-
     local %ENV = %ENV;
     if ($opt{env}) {
         for my $k (keys %{$opt{env}}) {
@@ -46,20 +43,12 @@ sub run_hook {
         }
     }
 
-    my $orig = cwd();
-    chdir $opt{process_cwd} if defined $opt{process_cwd};
-    my $pid = open(my $rd, '-|');
-    defined $pid or die "fork: $!";
-    if ($pid == 0) {
-        open(STDIN, '<', $stdin_file) or POSIX::_exit(127);
-        exec($HOOK) or POSIX::_exit(127);
-    }
-    local $/;
-    my $out = <$rd>;
-    close $rd;
-    my $exit = $? >> 8;
-    chdir $orig;
-    return (defined $out ? $out : '', $exit);
+    my ($exit, $out, $err) = CWFTest::Fixtures::run_cmd(
+        { stdin => $opt{stdin} // '',
+          (defined $opt{process_cwd} ? (chdir => $opt{process_cwd}) : ()) },
+        $HOOK);
+    diag $err if length $err;
+    return ($out, $exit);
 }
 
 subtest 'TC-9: happy path emits three literals, exit 0, no shell-expansion tokens' => sub {

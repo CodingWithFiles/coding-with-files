@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/208-fix-normalise-wrapped-field-stranding
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the e-testing-plan.md cases (TC-1..TC-7) and confirm no regressions across the

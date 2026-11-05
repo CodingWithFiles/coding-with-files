@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.2-one-section-extent-function-and-the-223-residue
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: feb6983080d464abfb0d968d7c5cb3122d360788
 - **Reviewers launched**: security,best-practice
 
@@ -70,7 +70,9 @@ Every row of `c-` D2's table has a case, apart from `no-rev`, which is unreachab
 Both destinations have an availability case and a failed-write case (TC-31b/c for the first;
 TC-31a/d/d2 for the second).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -78,7 +80,7 @@ Summary: TC-31d2 asserts only that one named log file is absent from the symlink
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.2-bugfix-one-section-extent-function-and-the-223-residue/changeset-reviews/testing-exec/feb6983080d4-1789568036/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

@@ -27,6 +27,8 @@ use CWF::TaskPath ();
 use CWF::TaskLayout ();
 use CWF::TaskState qw(status_get baseline_get);
 use CWF::ActiveHours qw(parse_boundaries measure plain_abs_path);
+use CWF::IO qw(init_script);
+init_script();
 
 my $PROG = 'cwf-active-hours';
 

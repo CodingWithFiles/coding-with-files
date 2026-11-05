@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/282-fix-context-manager-inheritance-path-arg
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f9926d9c0e916d12c14c8c442bb579e15dce3991
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -474,18 +474,18 @@ group (code, then sweep).
       review" above).
 - [ ] Integration points verified (e-plan)
 
-## Plan Review — design (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `a60681ef7f9f76860a66e2fc3422fb4adf4a3af2`
+### Earlier review: design
+
 Run key: `a60681ef7f9f-1790173060`
 
 Retained as evidence; states stripped. Round 1 outcome, as prose: security, improvements,
 robustness and misalignment reported findings, all applied (Author Response blocks in each
 lens file); best-practice reported none. It reviewed the design before owner decisions 1–6.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `17f5149daca1da01e373994c462e441ca6a84692`
 Run key: `17f5149daca1-1790197320`
 
 ### Security Review

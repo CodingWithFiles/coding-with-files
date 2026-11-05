@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/66-fix-terminal-status-handling-in-state-done-and-status-aggregators
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the approved design: introduce `_is_closed`, fix `state_done` MIN calculation, remove dead code from `state_achievable`, update both aggregator warning regexes, and update script hashes.

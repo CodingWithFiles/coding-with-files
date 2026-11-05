@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/245-measure-report-capture-context-saving
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the observation per `d-implementation-plan.md`. Q0, Q1 and Q2 are all answered here —

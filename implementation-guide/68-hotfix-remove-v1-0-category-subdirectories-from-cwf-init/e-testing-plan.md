@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/68-remove-v1-0-category-subdirectories-from-cwf-init
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that the category-subdir instruction is gone from cwf-init, README reflects v2.1 layout, and BACKLOG entries are retired.

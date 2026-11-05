@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/275-review-cap-deferral-loop
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 448e361b72c34e1878f4cac40e73e0aca2665e7d
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
@@ -675,7 +675,9 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: implementation
 
 Round 1 reviewed plan revision `6db69503ede4` and ran to five `findings` verdicts, all
 applied. Its subject was the from-scratch plan this revision replaces, so its findings
@@ -691,9 +693,8 @@ created, and neither was a defect. And one reviewer claim was measured rather th
 adopted — the design's "17 existing command-helpers use `Getopt::Long`" was **1**,
 against 8 hand-parsers; the figure is now **2**, this helper having landed.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `e638bd17e65f537f6c91b41e039f14fe18858981`
 Run key: `e638bd17e65f-1789126183`
 
 ### Security Review

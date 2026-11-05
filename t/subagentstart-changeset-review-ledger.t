@@ -18,7 +18,12 @@ use File::Temp qw(tempdir);
 use File::Spec;
 use FindBin;
 use lib File::Spec->rel2abs("$FindBin::Bin/../.cwf/lib");
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(read_file);
 use CWF::Common ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $HOOK = File::Spec->rel2abs(
     "$FindBin::Bin/../.cwf/scripts/hooks/subagentstart-changeset-review-ledger");
@@ -60,41 +65,19 @@ sub parent_for {
 sub run_hook {
     my ($root, $payload, $hook) = @_;
     $hook ||= $HOOK;
-    # Per-process scratch names: the concurrency case forks five of these at
-    # once, and a shared payload file would have them overwrite each other's
-    # input — producing a "lost entries" failure that says nothing about the
-    # hook's write discipline, which is the only thing that case is testing.
-    my $in = "$root/.payload.$$.json";
-    open(my $fh, '>:raw', $in) or die $!;
-    print $fh $payload;
-    close $fh or die $!;
-    my $out = `cd '$root' && '$hook' < '$in' 2>'$root/.err.$$'`;
-    my $rc = $? >> 8;
-    open(my $eh, '<:encoding(UTF-8)', "$root/.err.$$") or die $!;
-    my $err = do { local $/; <$eh> };
-    close $eh;
-    return ($rc, $out, $err // '');
+    return CWFTest::Fixtures::run_cmd({ chdir => $root, stdin => $payload }, $hook);
 }
 
 sub plant_marker {
     my ($parent, $family, $task, $phase, $run) = @_;
     make_path($parent, { mode => 0700 }) unless -d $parent;
     my $base = $CWF::Common::RUN_MARKER{$family}{basename};
-    open(my $fh, '>:encoding(UTF-8)', "$parent/$base") or die $!;
-    print $fh scalar(CWF::Common::run_marker_text(task => $task, phase => $phase, run => $run));
-    close $fh or die $!;
+    CWFTest::Fixtures::write_file("$parent/$base",
+        scalar(CWF::Common::run_marker_text(task => $task, phase => $phase, run => $run)));
 }
 
 sub ledger_path_for { return parent_for($_[0]) . '/review-run-ledger' }
 
-sub slurp {
-    my ($p) = @_;
-    open(my $fh, '<:encoding(UTF-8)', $p) or return undef;
-    local $/;
-    my $t = <$fh>;
-    close $fh;
-    return $t;
-}
 
 my $now_run = sprintf('%d-%d-abcdef01', time, $$);
 
@@ -160,7 +143,7 @@ subtest 'fail-open on an unusable marker, with a named reason' => sub {
     my ($rc) = run_hook($root,
         qq({"agent_type":"cwf-security-reviewer-changeset","agent_id":"ag-a"}));
     is($rc, 0, 'absent marker: exit 0');
-    ok(!defined slurp(ledger_path_for($root)), 'and no ledger is created');
+    ok(!defined read_file(ledger_path_for($root)), 'and no ledger is created');
 
     # (b) expired
     plant_marker($parent, 'changeset', '273', 'implementation-exec',
@@ -168,17 +151,15 @@ subtest 'fail-open on an unusable marker, with a named reason' => sub {
     my ($rc2) = run_hook($root,
         qq({"agent_type":"cwf-security-reviewer-changeset","agent_id":"ag-b"}));
     is($rc2, 0, 'expired marker: exit 0');
-    ok(!defined slurp(ledger_path_for($root)), 'and still no entry');
+    ok(!defined read_file(ledger_path_for($root)), 'and still no entry');
 
     # (c) malformed
-    open(my $fh, '>:encoding(UTF-8)',
-         "$parent/$CWF::Common::RUN_MARKER{changeset}{basename}") or die $!;
-    print $fh "not a marker at all\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$parent/$CWF::Common::RUN_MARKER{changeset}{basename}",
+                                  "not a marker at all\n");
     my ($rc3) = run_hook($root,
         qq({"agent_type":"cwf-security-reviewer-changeset","agent_id":"ag-c"}));
     is($rc3, 0, 'malformed marker: exit 0');
-    ok(!defined slurp(ledger_path_for($root)), 'and still no entry');
+    ok(!defined read_file(ledger_path_for($root)), 'and still no entry');
 
     # The per-refusal diagnostics are deliberately NOT asserted here. They land
     # in .cwf/changeset-review-capture.log, which is the live repo's file, and a
@@ -221,11 +202,9 @@ subtest 'no untrusted value can forge a line in the diagnostics log' => sub {
     plant_marker(parent_for($root), 'changeset', '273', 'implementation-exec', $now_run);
     my $LOG = File::Spec->rel2abs("$FindBin::Bin/../.cwf/changeset-review-capture.log");
     my $count = sub {
-        open(my $fh, '<:encoding(UTF-8)', $LOG) or return 0;
-        my $n = 0;
-        $n++ while <$fh>;
-        close $fh;
-        return $n;
+        my $t = CWFTest::Fixtures::read_file($LOG) // '';
+        my $n = () = $t =~ /^/mg;
+        return length $t ? $n : 0;
     };
     my $before = $count->();
     # A refusal is guaranteed here (the charset rejects this id), so exactly one
@@ -250,7 +229,7 @@ subtest 'a charset-invalid agent_id is refused by rule, not written' => sub {
     my ($rc) = run_hook($root,
         qq({"agent_type":"cwf-security-reviewer-changeset","agent_id":"$evil"}));
     is($rc, 0, 'exit 0 — refusing is not dying');
-    ok(!defined slurp(ledger_path_for($root)),
+    ok(!defined read_file(ledger_path_for($root)),
        'nothing was written, so no forged entry exists');
 };
 
@@ -261,14 +240,9 @@ subtest 'the start and stop hooks match the same agent types' => sub {
     plan tests => 3;
     my $read_matcher = sub {
         my ($path) = @_;
-        open(my $fh, '<:encoding(UTF-8)', $path) or die "$path: $!";
-        while (my $l = <$fh>) {
-            next unless $l =~ /^#\s*cwf-hook-matcher:\s*(\S+)/;
-            close $fh;
-            return $1;
-        }
-        close $fh;
-        return undef;
+        my ($text) = CWF::IO::read_text($path);
+        die "$path: unreadable" unless defined $text;
+        return $text =~ /^#\s*cwf-hook-matcher:\s*(\S+)/m ? $1 : undef;
     };
     my $start = $read_matcher->($HOOK);
     my $stop  = $read_matcher->($CAPTURE);

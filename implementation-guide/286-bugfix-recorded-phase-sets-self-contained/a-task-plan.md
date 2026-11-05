@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/286-recorded-phase-sets-self-contained
 - **Baseline Commit**: 683b96605ac283bba1e776a59e8151fe2c5fe2e6
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

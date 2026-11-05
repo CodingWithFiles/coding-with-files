@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/30-fix-format-detector-for-v2.1-format
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement header-based format detection with file fallback, update templates to v2.1, consolidate trampoline detection, and migrate existing v2.1 tasks.

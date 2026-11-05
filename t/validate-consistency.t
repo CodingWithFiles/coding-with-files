@@ -6,6 +6,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
@@ -15,13 +16,13 @@ use lib "$FindBin::Bin/lib";
 
 use CWFTest::Fixtures qw(create_git_repo mode_guard);
 
+CWFTest::Fixtures::tap_utf8();
+
 BEGIN { use_ok('CWF::Validate::Consistency', qw(validate)) }
 
 sub write_md {
     my ($path, $content) = @_;
-    open my $fh, '>', $path or die "Cannot write $path: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
 # Build a single-file task node at $repo/implementation-guide/$rel.
@@ -41,7 +42,9 @@ sub mknode {
 # Create and switch to $branch in the test repo (Tier C helper).
 sub set_branch {
     my ($repo, $branch) = @_;
-    return system("git -C '$repo' checkout -q -b '$branch'") == 0;
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'checkout', '-q', '-b', $branch);
+    diag $err if $rc;
+    return $rc == 0;
 }
 
 #==============================================================================
@@ -60,7 +63,7 @@ subtest 'validate() - missing implementation-guide returns empty list' => sub {
 # validate() - git-dependent tests (Tier C)
 #==============================================================================
 
-my $git_available = (system("git --version >/dev/null 2>&1") == 0);
+my $git_available = (CWFTest::Fixtures::have_git());
 
 SKIP: {
     skip 'git not available', 3 unless $git_available;

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/201-bash-tool-check-framework
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -76,7 +76,9 @@ guarantee. Edge cases covered: dup-id, absent-id override, over-cap, malformed
 session_id, per-layer malformed/symlinked files, symlink-safe state writes, the
 ReDoS bound under an external timeout.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

@@ -17,9 +17,10 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo isolate_git write_file read_file run_cmd
-                         repo_root permissions_enforced mode_guard);
+                         repo_root permissions_enforced mode_guard tap_utf8);
 use CWFTest::GitHooks qw(write_hashes);
 use CWF::GitHooks qw(dispatch_line);
+tap_utf8();
 
 my $LIVE = repo_root();
 my $HOOK = "$LIVE/.cwf/scripts/hooks/sessionstart-hooks-check";
@@ -28,7 +29,7 @@ my $PART = 'post-checkout.d/10-cwf-task-stack';
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
 
-sub git { my ($repo, @a) = @_; my ($x, undef, $e) = run_cmd({ cwd => $repo }, 'git', @a); die "git @a: $e" if $x }
+sub git { my ($repo, @a) = @_; my ($x, undef, $e) = run_cmd({ chdir => $repo }, 'git', @a); die "git @a: $e" if $x }
 sub hook { my ($path) = @_; return write_file($path, "#!/bin/sh\ntrue\n", 0700) }
 
 # A repo whose manifest records CwF's stub and part; %o: path => core.hooksPath,
@@ -51,9 +52,9 @@ sub repo {
 sub told {
     my ($cwd, %o) = @_;
     my $stdin = exists $o{stdin} ? $o{stdin}
-              : JSON::PP::encode_json({ hook_event_name => 'SessionStart', cwd => $cwd,
+              : JSON::PP->new->encode({ hook_event_name => 'SessionStart', cwd => $cwd,
                                         source => $o{source} // 'startup' });
-    my ($x, $out, $err) = run_cmd({ stdin => $stdin, cwd => $o{run_in} // '/' }, $HOOK);
+    my ($x, $out, $err) = run_cmd({ stdin => $stdin, chdir => $o{run_in} // '/' }, $HOOK);
     is($x, 0, 'exit 0') unless $o{quiet};
     return $out . $err unless length $out;
     my $json = JSON::PP->new->decode($out);

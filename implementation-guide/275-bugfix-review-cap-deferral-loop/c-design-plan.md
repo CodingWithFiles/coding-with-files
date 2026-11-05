@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/275-review-cap-deferral-loop
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 75a8456733d9b2714a62368d3dfeb32546b35296
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
@@ -985,7 +985,9 @@ Assessed in full at `a-task-plan.md`; the owner decided against decomposition
       `off_record_evidence_set`'s reason validation, the exit-2 branch of
       `security-review-changeset`.
 
-## Plan Review — design (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: design
 
 Round 1 reviewed revision `2792de7269049edfee1f12e4e2ed7169df86ca25` under run key
 `2792de726904-1788941194`. All five lenses reported findings; all were applied, and the
@@ -1011,9 +1013,8 @@ itself remains unjudged — see § "Alignment re-assessment", which now says so,
 after D2 the defer route replaces the `(Halted)` section rather than appending, so dropping
 the flag means hand-editing a section several predicates key on. Recorded in D3.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `2c92a9d5b0d9e01dc9b7c21d272cda3e19fd77ff`
 Run key: `2c92a9d5b0d9-1789123543`
 
 ### Security Review

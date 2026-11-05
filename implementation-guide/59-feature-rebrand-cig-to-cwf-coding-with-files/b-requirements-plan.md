@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/59-rebrand-cig-to-cwf-coding-with-files
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the complete set of rename operations, content updates, and exclusions needed to rebrand from "Code Implementation Guide" (CIG) to "Coding with Files" (CWF, pronounced "swiff").

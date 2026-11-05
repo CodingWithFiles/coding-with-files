@@ -4,49 +4,18 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 use File::Temp ();
 use Cwd ();
+CWFTest::Fixtures::tap_utf8();
 
-BEGIN { use_ok('CWF::Common', qw(check_perl5opt format_error parse_semver version_cmp generate_slug)) }
-
-#==============================================================================
-# check_perl5opt()
-#==============================================================================
-
-subtest 'check_perl5opt() - warns when PERL5OPT missing -C' => sub {
-    plan tests => 1;
-
-    local $ENV{PERL5OPT} = '';
-    my @warnings;
-    local $SIG{__WARN__} = sub { push @warnings, @_ };
-    CWF::Common::check_perl5opt();
-    ok(@warnings > 0, 'emits warning when PERL5OPT does not contain -C');
-};
-
-subtest 'check_perl5opt() - no warning when PERL5OPT contains -C' => sub {
-    plan tests => 1;
-
-    local $ENV{PERL5OPT} = '-CDSLA';
-    my @warnings;
-    local $SIG{__WARN__} = sub { push @warnings, @_ };
-    CWF::Common::check_perl5opt();
-    is(scalar @warnings, 0, 'no warning when PERL5OPT contains -C');
-};
-
-subtest 'check_perl5opt() - warns when PERL5OPT is undef' => sub {
-    plan tests => 1;
-
-    local $ENV{PERL5OPT};
-    delete $ENV{PERL5OPT};
-    my @warnings;
-    local $SIG{__WARN__} = sub { push @warnings, @_ };
-    CWF::Common::check_perl5opt();
-    ok(@warnings > 0, 'emits warning when PERL5OPT is unset');
-};
+BEGIN { use_ok('CWF::Common', qw(format_error parse_semver version_cmp generate_slug)) }
 
 #==============================================================================
 # format_error()
@@ -241,9 +210,7 @@ subtest 'append_diagnostic() - 0600, no symlink, fail-open' => sub {
 
     ok(CWF::Common::append_diagnostic($log, 'first'),  'writes a line');
     ok(CWF::Common::append_diagnostic($log, "second\n"), 'appends, trailing newline tolerated');
-    open my $fh, '<', $log or die $!;
-    my @lines = <$fh>;
-    close $fh;
+    my @lines = split /^/m, CWFTest::Fixtures::must_read_text($log);
     is_deeply([@lines], ["first\n", "second\n"], 'one line each, appended in order');
     is(sprintf('%04o', (stat $log)[2] & 07777), '0600', 'created 0600');
 
@@ -256,8 +223,8 @@ subtest 'append_diagnostic() - 0600, no symlink, fail-open' => sub {
 # The appender declares :encoding(UTF-8) rather than inheriting an ambient
 # layer: callers interpolate repo-derived paths, so a non-ASCII path would put
 # wide characters on a raw handle and warn — breaching the sub's documented
-# "never dies, never warns" contract. Hooks are harness-launched and do not call
-# check_perl5opt, so nothing in-process guarantees a default layer.
+# "never dies, never warns" contract. Hooks are harness-launched and may not
+# call init_script, so nothing in-process guarantees a default layer.
 subtest 'append_diagnostic() - wide characters are encoded, not warned about' => sub {
     plan tests => 3;
     require File::Temp;
@@ -273,9 +240,7 @@ subtest 'append_diagnostic() - wide characters are encoded, not warned about' =>
     ok($ok, 'writes a line containing wide characters');
     is_deeply(\@warnings, [], 'no "Wide character in print" warning');
 
-    open my $fh, '<:encoding(UTF-8)', $log or die $!;
-    my $got = do { local $/; <$fh> };
-    close $fh;
+    my $got = CWFTest::Fixtures::must_read_text($log);
     is($got, "capture skipped: /tmp/caf\x{e9}/task-1\n",
        'round-trips as UTF-8, so the byte stream is well-formed');
 };
@@ -297,7 +262,7 @@ subtest 'owned_and_private — type, ownership and the group/other bits' => sub 
     ok(!CWF::Common::owned_and_private($dir, 0), 'a dir fails the file check');
 
     my $file = "$base/f";
-    open(my $fh, '>', $file) or die "open $file: $!"; close $fh;
+    CWFTest::Fixtures::write_file($file, '');
     chmod(0600, $file) or die "chmod $file: $!";
     ok(CWF::Common::owned_and_private($file, 0), 'owned 0600 file passes as a file');
     ok(!CWF::Common::owned_and_private($file, 1), 'a file fails the dir check');
@@ -319,7 +284,7 @@ subtest 'owned_and_private — symlink and absent both fail' => sub {
     ok(!CWF::Common::owned_and_private("$tmp/nope", 0), 'absent path fails');
 
     my $target = "$tmp/real";
-    open(my $fh, '>', $target) or die "open $target: $!"; close $fh;
+    CWFTest::Fixtures::write_file($target, '');
     chmod(0600, $target) or die "chmod $target: $!";
     my $link = "$tmp/link";
     SKIP: {
@@ -339,9 +304,7 @@ subtest 'owned_and_private — symlink and absent both fail' => sub {
 
 sub _write_md {
     my ($path, $text) = @_;
-    open my $fh, '>:encoding(UTF-8)', $path or die "open $path: $!";
-    print { $fh } $text;
-    close $fh or die "close $path: $!";
+    CWFTest::Fixtures::write_file($path, $text);
     return $path;
 }
 
@@ -455,14 +418,11 @@ subtest 'md_section() - a signal-killed reader is readfail, not a short section'
     my $f = _write_md("$tmp/ok.md", "# T\n\n## Target\n\nbody line\n");
 
     my $fake = "$tmp/dying-reader";
-    open my $fh, '>', $fake or die "open $fake: $!";
-    print { $fh } "#!/usr/bin/env perl\n",
-                  "print \"    3  ## Target\\n\";\n",
-                  "\$| = 1;\n",
-                  "kill 'TERM', \$\$;\n",
-                  "sleep 5;\n";
-    close $fh or die "close $fake: $!";
-    chmod 0700, $fake or die "chmod $fake: $!";
+    CWFTest::Fixtures::write_file($fake, "#!/usr/bin/env perl\n"
+                  . "print \"    3  ## Target\\n\";\n"
+                  . "\$| = 1;\n"
+                  . "kill 'TERM', \$\$;\n"
+                  . "sleep 5;\n", 0700);
 
     local $CWF::Common::MARKDOWN_READER = $fake;
     my ($err, $text) = CWF::Common::md_section($f, 'Target');
@@ -472,7 +432,7 @@ subtest 'md_section() - a signal-killed reader is readfail, not a short section'
     # Prove the fixture really died by signal rather than merely exiting
     # non-zero — otherwise this case would pass for the wrong reason, and the
     # bare `>> 8` it exists to reject would have handled it correctly.
-    my (undef, $raw) = CWF::Common::run_quiet($fake);
+    my (undef, $raw) = CWF::IO::run_quiet($fake);
     ok(($raw & 127) != 0 && ($raw >> 8) == 0,
        'the fixture dies on a signal, and `$? >> 8` really is 0 for it');
 };
@@ -513,11 +473,7 @@ sub _stub_git {
     unless (-d $dir) {
         mkdir($dir) or die "mkdir $dir: $!";
     }
-    my $bin = "$dir/git";
-    open my $fh, '>', $bin or die "open $bin: $!";
-    print { $fh } "#!/usr/bin/env perl\n", $body;
-    close $fh or die "close $bin: $!";
-    chmod 0700, $bin or die "chmod $bin: $!";
+    CWFTest::Fixtures::write_file("$dir/git", "#!/usr/bin/env perl\n" . $body, 0700);
     return $dir;
 }
 
@@ -528,8 +484,8 @@ sub _marked_repo {
     unless (-d $dir) {
         mkdir($dir) or die "mkdir $dir: $!";
     }
-    CWF::Common::run_quiet('git', 'init', '-q', $dir) == 0 or die "git init $dir failed";
-    CWF::Common::run_quiet('git', '-C', $dir, 'config', 'cwf.marker', $marker) == 0
+    CWF::IO::run_quiet('git', 'init', '-q', $dir) == 0 or die "git init $dir failed";
+    CWF::IO::run_quiet('git', '-C', $dir, 'config', 'cwf.marker', $marker) == 0
         or die "git config in $dir failed";
     return $dir;
 }
@@ -620,9 +576,7 @@ subtest 'capture_git() - the child gets /dev/null on stdin, not the parent strea
     my $bin = _stub_git("$tmp/bin", "my \@all = <STDIN>;\nprint scalar(\@all), \"\\n\";\n");
 
     my $feed = "$tmp/feed";
-    open my $wfh, '>', $feed or die "open $feed: $!";
-    print { $wfh } "one\ntwo\n";
-    close $wfh or die "close $feed: $!";
+    CWFTest::Fixtures::write_file($feed, "one\ntwo\n");
 
     open my $oldin, '<&', \*STDIN or die "dup stdin: $!";
     open STDIN, '<', $feed or die "reopen stdin: $!";
@@ -666,8 +620,9 @@ subtest 'capture_git() - GIT_CONFIG_PARAMETERS cannot inject config into the chi
     local $ENV{GIT_CONFIG_PARAMETERS} = "'cwf.probe=injected'";
 
     # The control: real git really does honour it, so a pass below is the scrub
-    # working rather than the vector not existing on this git.
-    my ($ctl) = CWF::Common::run_quiet('git', '-C', $repo, 'config', '--get', 'cwf.probe');
+    # working rather than the vector not existing on this git. run_cmd, not
+    # run_quiet: run_quiet scrubs too (Task 303.1), so it is no control.
+    my ($ctl) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'config', '--get', 'cwf.probe');
     is($ctl, 0, 'the vector is live on this git — an unscrubbed child would see it');
 
     my (undef, $code) =
@@ -703,9 +658,7 @@ subtest 'capture_git() - stderr is inherited by default and discarded on request
     CWF::Common::capture_git({ stderr => 'discard' }, 'whatever');
     open STDERR, '>&', $olderr or die "restore stderr: $!";
 
-    open my $rfh, '<', $log or die "open $log: $!";
-    my @lines = <$rfh>;
-    close $rfh;
+    my @lines = split /^/m, CWFTest::Fixtures::must_read_text($log);
     is(scalar(@lines), 1, 'exactly one of the two calls let its diagnostic through');
     like($lines[0], qr/fatal: diagnostic/, 'and it is the default-inherit one');
 };
@@ -747,13 +700,10 @@ subtest 'capture_cmd() - unset/chdir are child-only; scrub and env still apply' 
     plan tests => 5;
     my $tmp = File::Temp->newdir(CLEANUP => 1);
     my $prog = "$tmp/probe";
-    open my $fh, '>', $prog or die "open $prog: $!";
-    print {$fh} "#!/usr/bin/env perl\nuse Cwd;\n"
+    CWFTest::Fixtures::write_file($prog, "#!/usr/bin/env perl\nuse Cwd;\n"
       . "for my \$n (qw(GIT_WORK_TREE GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_ATTR_NOSYSTEM)) {\n"
       . "    print \"\$n=\", (defined \$ENV{\$n} ? \$ENV{\$n} : '<unset>'), \"\\n\";\n}\n"
-      . "print 'cwd=', Cwd::getcwd(), \"\\n\";\n";
-    close $fh or die "close $prog: $!";
-    chmod 0700, $prog or die "chmod $prog: $!";
+      . "print 'cwd=', Cwd::getcwd(), \"\\n\";\n", 0700);
     my $dir = "$tmp/d";
     mkdir $dir or die "mkdir $dir: $!";
     my $real_dir = Cwd::realpath($dir);
@@ -762,7 +712,7 @@ subtest 'capture_cmd() - unset/chdir are child-only; scrub and env still apply' 
     local $ENV{GIT_CONFIG_KEY_0}   = 'core.pager';
     local $ENV{GIT_CONFIG_VALUE_0} = 'sh -c evil';
     my $cwd = Cwd::getcwd();
-    my ($out, $code) = CWF::Common::capture_cmd(
+    my ($out, $code) = CWF::IO::capture_cmd(
         { unset => ['GIT_WORK_TREE'], chdir => $dir, env => { GIT_ATTR_NOSYSTEM => '1' } }, $prog);
     is($code, 0, 'the program ran');
     is($out, "GIT_WORK_TREE=<unset>\nGIT_CONFIG_KEY_0=<unset>\nGIT_CONFIG_VALUE_0=<unset>\n"
@@ -771,7 +721,7 @@ subtest 'capture_cmd() - unset/chdir are child-only; scrub and env still apply' 
     is($ENV{GIT_WORK_TREE}, '/elsewhere', "the parent's environment is untouched");
     is(Cwd::getcwd(), $cwd, "and so is the parent's cwd");
 
-    my ($sig_out, $sig_code) = CWF::Common::capture_cmd({}, '/bin/sh', '-c', 'kill -TERM $$');
+    my ($sig_out, $sig_code) = CWF::IO::capture_cmd({}, '/bin/sh', '-c', 'kill -TERM $$');
     is($sig_code, -2, 'a signalled child decodes to -2');
 };
 
@@ -785,7 +735,7 @@ subtest 'capture record: line grammar, digests, and what counts as unknown' => s
     require Digest::SHA;
     my $RUN  = '1790000000-42-abcdef01';
     my $body = "Report \x{2014} one finding\n";   # non-ASCII: octets and characters differ
-    utf8::encode(my $octets = $body);
+    my $octets = CWF::IO::encode_text($body);
 
     my ($line, $why) = CWF::Common::capture_record_line($RUN, 'design', 'robustness', $octets);
     is($line, "run=$RUN phase=design reviewer=robustness sha256="
@@ -800,9 +750,7 @@ subtest 'capture record: line grammar, digests, and what counts as unknown' => s
     my $tmp = File::Temp->newdir(CLEANUP => 1);
     my $rec = "$tmp/review-capture-record-plan";
     my $write = sub {
-        open my $fh, '>:raw', $rec or die "open $rec: $!";
-        print {$fh} @_;
-        close $fh or die "close $rec: $!";
+        CWFTest::Fixtures::write_file($rec, join('', @_));
     };
     my ($other) = CWF::Common::capture_record_line($RUN, 'design', 'security', 'x');
     my ($older) = CWF::Common::capture_record_line('1780000000-1-abcdef01', 'design', 'robustness', 'y');
@@ -854,9 +802,7 @@ subtest 'capture_record_admits: a known yes, a known no, and unknown' => sub {
     my $tmp = File::Temp->newdir(CLEANUP => 1);
     my $rec = "$tmp/record";
     my ($line) = CWF::Common::capture_record_line($RUN, 'design', 'robustness', "genuine\n");
-    open my $fh, '>:raw', $rec or die "open $rec: $!";
-    print {$fh} $line;
-    close $fh or die "close $rec: $!";
+    CWFTest::Fixtures::write_file($rec, $line);
 
     my ($ok) = CWF::Common::capture_record_admits($RUN, 'design', 'robustness', "genuine\n",
                                                   path => $rec);
@@ -901,27 +847,26 @@ subtest 'read_regular and append_diagnostic: FIFO, symlink, oversize, short' => 
         return $@ eq "timeout\n" ? ('HUNG') : @r;
     };
 
-    my ($o, $why) = $bounded->(sub { CWF::Common::read_regular($fifo) });
-    ok(!defined $o && $why eq 'unreadable', 'a FIFO is unreadable, and the read did not hang');
+    my ($o, $why) = $bounded->(sub { CWF::IO::read_bytes($fifo) });
+    ok(!defined $o && $why eq 'not-regular', 'a FIFO is not-regular, and the read did not hang');
     is(($bounded->(sub { CWF::Common::append_diagnostic($fifo, 'x') }))[0], 0,
        'an append to a FIFO fails, and did not hang');
 
-    open my $fh, '>:raw', "$tmp/f" or die $!;
-    print {$fh} "abc";
-    close $fh or die $!;
-    my ($octets, undef, $st) = CWF::Common::read_regular("$tmp/f");
+    # Bytes: read_bytes's octets are the subject.
+    CWFTest::Fixtures::write_file_bytes("$tmp/f", 'abc');
+    my ($octets, undef, $st) = CWF::IO::read_bytes("$tmp/f");
     is($octets, 'abc', 'a regular file reads its octets');
     is($st->[7], 3, 'with the stat of the descriptor read');
-    ($o, $why) = CWF::Common::read_regular("$tmp/f", max => 2);
+    ($o, $why) = CWF::IO::read_bytes("$tmp/f", max => 2);
     is($why, 'oversize', 'max refuses a larger file');
 
     symlink "$tmp/f", "$tmp/l" or die $!;
-    ($o, $why) = CWF::Common::read_regular("$tmp/l");
-    ok(!defined $o && $why eq 'unreadable', 'a symlink is never followed');
-    ($o, $why) = CWF::Common::read_regular("$tmp/none");
+    ($o, $why) = CWF::IO::read_bytes("$tmp/l");
+    ok(!defined $o && $why eq 'symlink', 'a symlink is never followed, and says so');
+    ($o, $why) = CWF::IO::read_bytes("$tmp/none");
     is($why, 'absent', 'ENOENT is absent');
-    ($o, $why) = CWF::Common::read_regular($tmp);
-    is($why, 'unreadable', 'a directory is unreadable');
+    ($o, $why) = CWF::IO::read_bytes($tmp);
+    is($why, 'not-regular', 'a directory is not-regular');
 
     ok(CWF::Common::append_diagnostic("$tmp/log", 'line'), 'an append to a new file succeeds');
     is(CWF::Common::append_diagnostic("$tmp/l", 'line'), 0, 'an append through a symlink fails');

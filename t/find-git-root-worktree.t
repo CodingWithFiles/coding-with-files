@@ -22,7 +22,8 @@ use Cwd qw(cwd);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
 use lib File::Spec->catdir($FindBin::Bin, 'lib');
 use CWF::Common qw(find_git_root);
-use CWFTest::Fixtures qw(create_git_repo);
+use CWFTest::Fixtures qw(create_git_repo run_cmd tap_utf8);
+tap_utf8();
 
 plan tests => 4;
 
@@ -65,7 +66,7 @@ subtest 'TC-2: inside the main tree -> equals git rev-parse --show-toplevel' => 
     my $orig = cwd();
     chdir $main or die "chdir $main: $!";
     my $got = find_git_root();
-    my $top = `git rev-parse --show-toplevel 2>/dev/null`;
+    my (undef, $top) = run_cmd({}, 'git', 'rev-parse', '--show-toplevel');
     chomp $top;
     chdir $orig;
 

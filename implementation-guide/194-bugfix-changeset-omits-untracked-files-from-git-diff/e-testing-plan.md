@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/194-changeset-omits-untracked-files-from-git-diff
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define test strategy and validation approach for changeset omits untracked files from git diff.

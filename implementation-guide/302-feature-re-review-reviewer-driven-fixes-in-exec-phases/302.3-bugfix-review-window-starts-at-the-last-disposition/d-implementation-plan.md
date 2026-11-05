@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: bugfix/302.3-review-window-starts-at-the-last-disposition
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: da2f714824cb8986b9d0b9a97e88500ddd369846
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -264,9 +264,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 - [ ] **Independence**: Steps 3–6 are independent of Steps 1–2, but the owner kept them
       together (`a-`).
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `d4bf59ecace87c5599e95ace3c307c213f86f285`
 Run key: `d4bf59ecace8-1791718522`
 
 Mechanical check (0a): four findings, all expected. Two are new paths: the new test file, and

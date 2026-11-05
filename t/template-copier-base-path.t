@@ -18,6 +18,8 @@ use CWFTest::Fixtures qw(create_git_repo write_file read_file run_cmd repo_root)
 use CWF::TaskPath qw(resolve_any);
 use JSON::PP ();
 
+CWFTest::Fixtures::tap_utf8();
+
 my $LIVE = abs_path(repo_root());
 
 # A fixture repo whose cwf-project.json has had $edit applied to its decoded form.
@@ -42,7 +44,7 @@ sub make_repo {
 # Run the copier with cwd = $repo. Returns (stdout, stderr, rc).
 sub copier {
     my ($repo, $num) = @_;
-    my ($rc, $out, $err) = run_cmd({ cwd => $repo },
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo },
         "$repo/.cwf/scripts/command-helpers/template-copier-v2.1",
         q(--task-type=chore), "--task-num=$num", q(--description=base path));
     return ($out, $err, $rc);

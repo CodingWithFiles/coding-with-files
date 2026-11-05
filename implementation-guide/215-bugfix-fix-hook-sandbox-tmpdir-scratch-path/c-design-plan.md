@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/215-fix-hook-sandbox-tmpdir-scratch-path
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Make the `CWF PATHS` hook emit a scratch path that is writable inside Claude Code's bash sandbox, despite the hook running **outside** the sandbox (where `$TMPDIR` is unset).

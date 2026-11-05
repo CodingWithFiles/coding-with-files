@@ -9,15 +9,17 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
 use File::Temp qw(tempdir);
 use Cwd qw(getcwd);
 use Fcntl qw(:mode);
-use JSON::PP qw(decode_json);
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(provision_manifest_paths);
+use CWFTest::Fixtures qw(provision_manifest_paths run_cmd write_file write_file_bytes
+                         must_read_bytes must_read_json file_mode tap_utf8);
+tap_utf8();
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 
@@ -27,10 +29,7 @@ my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 sub _read_recorded_perms {
     my ($tmp, $entry_name) = @_;
     my $hashes = "$tmp/.cwf/security/script-hashes.json";
-    open my $fh, '<', $hashes or die "$hashes: $!";
-    local $/;
-    my $json = decode_json(<$fh>);
-    close $fh;
+    my $json = CWFTest::Fixtures::must_read_json($hashes);
     my $perms = $json->{scripts}{$entry_name}{permissions}
         or die "no permissions recorded for $entry_name";
     return oct($perms);
@@ -68,11 +67,9 @@ sub build_fixture {
 sub _run_cwf_manage {
     my ($tmp, $subcmd) = @_;
     _ensure_cwf_manage_executable($tmp);
-    my $cwd = getcwd();
-    chdir $tmp or die "chdir $tmp: $!";
-    my $output = `.cwf/scripts/cwf-manage $subcmd 2>&1`;
-    my $rc = $? >> 8;
-    chdir $cwd or die "chdir back: $!";
+    # One stream: stderr merged into stdout, as the old `2>&1` did.
+    my ($rc, $output) = run_cmd({ chdir => $tmp, stderr => 'merge' },
+                                '.cwf/scripts/cwf-manage', split / /, $subcmd);
     return ($rc, $output);
 }
 
@@ -95,19 +92,13 @@ sub append_byte {
     my ($path) = @_;
     # Source scripts ship read-only (0500); make writable before appending so
     # the mutation does not die "Permission denied" on a copied 0500 fixture.
-    chmod((stat($path))[2] & 07777 | 0200, $path) if -e $path;
-    open my $fh, '>>', $path or die "append $path: $!";
-    print $fh "X";
-    close $fh;
+    # Bytes: a one-byte tamper, seen by a sha256 over the file's octets.
+    write_file_bytes($path, must_read_bytes($path) . "X", file_mode($path) | 0200);
 }
 
 sub slurp {
     my ($path) = @_;
-    open my $fh, '<:raw', $path or die "read $path: $!";
-    local $/;
-    my $c = <$fh>;
-    close $fh;
-    return $c;
+    return CWFTest::Fixtures::must_read_text($path);
 }
 
 #==============================================================================
@@ -217,9 +208,7 @@ subtest 'TC-6: unparseable hashes file — exit 1, recovery hint' => sub {
     plan tests => 4;
     my $tmp = build_fixture();
     my $hashes = "$tmp/.cwf/security/script-hashes.json";
-    open my $fh, '>', $hashes or die "overwrite hashes: $!";
-    print $fh "not-json\n";
-    close $fh;
+    write_file($hashes, "not-json\n", file_mode($hashes));
 
     my ($rc, $out) = run_fix_security($tmp);
     is($rc, 1, 'exit 1 on unparseable hashes file');
@@ -320,11 +309,7 @@ subtest 'the ceiling assertion discriminates (bite pin)' => sub {
 subtest 'TC-8: fixture provisions non-.cwf/ manifest paths (drift pin)' => sub {
     my $tmp = build_fixture();
 
-    my $manifest = "$REPO_ROOT/.cwf/security/script-hashes.json";
-    open my $fh, '<', $manifest or die "$manifest: $!";
-    local $/;
-    my $data = decode_json(<$fh>);
-    close $fh;
+    my $data = must_read_json("$REPO_ROOT/.cwf/security/script-hashes.json");
 
     my @entries;
     for my $section (sort keys %$data) {

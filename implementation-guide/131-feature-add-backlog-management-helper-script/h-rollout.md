@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/131-add-backlog-management-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Dogfood the new helper against the live BACKLOG.md and CHANGELOG.md, surfacing any rough edges and capturing the immediate cleanup opportunities.

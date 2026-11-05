@@ -7,7 +7,7 @@
 - **Parent Task**: 289
 - **Branch**: bugfix/289.5-fix-the-f-review-findings
 - **Baseline Commit**: f61c587bb2a21c9e112d1f3680a6029fb39de22e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

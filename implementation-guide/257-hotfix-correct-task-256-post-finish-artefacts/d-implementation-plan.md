@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/257-correct-task-256-post-finish-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -371,9 +371,8 @@ which is precisely `a-`'s own Risk 2. It needs restating as: *no artefact
 adjacent to an addendum stating the measured result.* To be corrected via
 `/cwf-task-plan 257`, and `e-` asserts the restated form.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `cd262d688ab253409e88f8e1382b82f9ccd6a72b`
 Run key: `cd262d688ab2`
 
 ### Security Review

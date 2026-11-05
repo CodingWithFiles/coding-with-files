@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/163-subtask-retrospective-must-not-version-bump-or-tag
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -51,7 +51,9 @@ All e-testing-plan validation criteria met (TC-U1/U2, TC-1..TC-6). New behaviour
 predicate contract are covered at both unit (predicate truth table) and integration
 (real-script subprocess) levels; integer/regression paths unchanged.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/219-aggregate-cross-project-retrospective-lessons
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the extraction-and-synthesis pipeline that turns ~558 retrospectives

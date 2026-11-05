@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/257-correct-task-256-post-finish-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1d646ab4870b26b33a2f1cce74d2e4d8bb871e48
 
 ## Goal

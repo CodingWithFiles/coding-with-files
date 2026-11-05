@@ -18,12 +18,18 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures qw(read_file);
 use File::Spec;
 use File::Temp qw(tempdir tempfile);
 use Cwd qw(getcwd);
 use Digest::SHA qw(sha256_hex);
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 
@@ -32,54 +38,35 @@ local $ENV{GIT_AUTHOR_EMAIL}    = 'test@example.invalid';
 local $ENV{GIT_COMMITTER_NAME}  = 'CWF Test';
 local $ENV{GIT_COMMITTER_EMAIL} = 'test@example.invalid';
 
-my $bash_ok = `bash -c 'echo \$BASH_VERSINFO' 2>/dev/null`;
-chomp $bash_ok;
-plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && $bash_ok >= 4;
+my (undef, $bash_ok) = CWFTest::Fixtures::run_cmd({}, 'bash', '-c', 'echo $BASH_VERSINFO');
+plan skip_all => 'bash 4+ required for install.bash'
+    unless ($bash_ok // '') =~ /\A(\d+)/ && $1 >= 4;
 
 # Task 256: install.bash arms the agent-scope permitted set under $HOME, and that
 # write is CREATE-ONCE — an unpinned $HOME would consume the maintainer's one
 # write and leave the real host unre-seedable.
 local $ENV{HOME} = tempdir(CLEANUP => 1);
 plan skip_all => 'git subtree not available'
-    unless system("git subtree --help >/dev/null 2>&1") == 0;
+    unless (CWFTest::Fixtures::run_cmd({}, 'git', 'subtree', '--help'))[0] == 0;
 
 # --- harness ------------------------------------------------------------------
 
+# One stream: stderr merged into stdout in write order.
 sub run {
     my (%a) = @_;
-    my $cwd = getcwd();
-    chdir $a{dir} if $a{dir};
-    my ($tfh, $tname) = tempfile(UNLINK => 1);
-    close $tfh;
-    open(my $savout, '>&', \*STDOUT) or die "save stdout: $!";
-    open(my $saverr, '>&', \*STDERR) or die "save stderr: $!";
-    open(STDOUT, '>',  $tname)       or die "redirect stdout: $!";
-    open(STDERR, '>&', \*STDOUT)     or die "redirect stderr: $!";
-    my $rc = system(@{$a{cmd}});
-    open(STDOUT, '>&', $savout) or die "restore stdout: $!";
-    open(STDERR, '>&', $saverr) or die "restore stderr: $!";
-    chdir $cwd;
-    my $buf = slurp($tname) // '';
-    unlink $tname;
-    return ($rc >> 8, $buf);
+    my ($rc, $out) = CWFTest::Fixtures::run_cmd(
+        { ($a{dir} ? (chdir => $a{dir}) : ()), stderr => 'merge' }, @{$a{cmd}});
+    return ($rc, $out);
 }
 
 sub cp_rp { system('cp', '-rp', $_[0], $_[1]) == 0 or die "cp -rp $_[0] $_[1]: $?"; }
 
 sub write_file {
     my ($path, $content) = @_;
-    (my $dir = $path) =~ s{/[^/]+$}{};
-    system('mkdir', '-p', $dir) if length $dir;
     chmod((stat($path))[2] & 07777 | 0200, $path) if -e $path;
-    open my $fh, '>', $path or die "write $path: $!";
-    print $fh $content; close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/; my $c = <$fh>; close $fh; return $c;
-}
 
 sub git_ok {
     my ($dir, @args) = @_;
@@ -136,7 +123,7 @@ sub copy_install_consumer {
 # Rewrite the recorded method to subtree (the pre-migration state).
 sub record_method_subtree {
     my ($consumer) = @_;
-    my $vf = slurp("$consumer/.cwf/version") // die "no .cwf/version";
+    my $vf = read_file("$consumer/.cwf/version") // die "no .cwf/version";
     $vf =~ s/^cwf_method=.*$/cwf_method=subtree/m;
     write_file("$consumer/.cwf/version", $vf);
     git_ok($consumer, 'add', '-A');
@@ -175,14 +162,14 @@ subtest 'TC-6 (AC4 +): subtree install migrates to read-tree on update' => sub {
 
     craft_subtree_merge($consumer, $base, 'legacy', 'core');   # a real subtree merge
     record_method_subtree($consumer);
-    like(slurp("$consumer/.cwf/version") // '', qr/^cwf_method=subtree$/m,
+    like(read_file("$consumer/.cwf/version") // '', qr/^cwf_method=subtree$/m,
          'precondition: recorded method is subtree');
     my $head_before = git_ok($consumer, 'rev-parse', 'HEAD');
 
     my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.1');
     is($urc, 0, 'update of a subtree install succeeds (migrates, not refuses)') or diag $uout;
 
-    like(slurp("$consumer/.cwf/version") // '', qr/^cwf_method=read-tree$/m,
+    like(read_file("$consumer/.cwf/version") // '', qr/^cwf_method=read-tree$/m,
          'cwf_method rewritten to read-tree');
     is(git_ok($consumer, 'rev-list', '--merges', "$head_before..HEAD"), '',
        'migration introduces no new merge commit');
@@ -201,14 +188,15 @@ subtest 'TC-7 (AC4 -): a failed laydown leaves cwf_method=subtree (fail-closed)'
 
     # Tag v0.0.2 whose install.bash fails: the delegated laydown errors after
     # the migration began, before the version write.
-    write_file("$upstream/scripts/install.bash", "#!/usr/bin/env bash\nexit 1\n");
+    # Executable, as the real installer is: it runs by its own shebang.
+    CWFTest::Fixtures::write_file("$upstream/scripts/install.bash", "#!/usr/bin/env bash\nexit 1\n", 0755);
     git_ok($upstream, 'add', '-A');
     git_ok($upstream, 'commit', '-q', '-m', 'release v0.0.2 (broken install.bash)');
     git_ok($upstream, 'tag', 'v0.0.2');
 
     my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.2');
     isnt($urc, 0, 'update fails when the target laydown errors');
-    like(slurp("$consumer/.cwf/version") // '', qr/^cwf_method=subtree$/m,
+    like(read_file("$consumer/.cwf/version") // '', qr/^cwf_method=subtree$/m,
          'recorded method stays subtree — never a half-migrated read-tree label');
 };
 
@@ -244,7 +232,7 @@ subtest 'TC-12: a detection failure does not abort the migration' => sub {
     write_file($helper, $stub);
     chmod 0755, $helper or die "chmod stub: $!";
     my $hashes = "$upstream/.cwf/security/script-hashes.json";
-    my $json = slurp($hashes);
+    my $json = read_file($hashes);
     my $new_sha = sha256_hex($stub);
     $json =~ s/("cwf-detect-merges"\s*:\s*\{[^}]*?"sha256"\s*:\s*")[0-9a-f]{64}(")/$1$new_sha$2/s
         or die "could not patch cwf-detect-merges hash";
@@ -255,7 +243,7 @@ subtest 'TC-12: a detection failure does not abort the migration' => sub {
 
     my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.2');
     is($urc, 0, 'migration completes despite a failing detector') or diag $uout;
-    like(slurp("$consumer/.cwf/version") // '', qr/^cwf_method=read-tree$/m,
+    like(read_file("$consumer/.cwf/version") // '', qr/^cwf_method=read-tree$/m,
          'method still migrated to read-tree (detector rc ignored)');
 };
 

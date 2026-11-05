@@ -4,12 +4,16 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use JSON::PP;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 BEGIN { use_ok('CWF::Validate::Config', qw(validate validate_config_hash obsolete_keys)) }
 
@@ -120,11 +124,8 @@ subtest 'validate() - valid config file returns no violations' => sub {
     plan tests => 1;
 
     my $tmp = tempdir(CLEANUP => 1);
-    require File::Path;
-    File::Path::make_path("$tmp/implementation-guide");
-    open my $fh, '>', "$tmp/implementation-guide/cwf-project.json" or die $!;
-    print $fh '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}';
-    close $fh;
+    CWFTest::Fixtures::write_file("$tmp/implementation-guide/cwf-project.json",
+        '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}');
 
     my @v = validate($tmp);
     is(scalar @v, 0, 'valid config → no violations');

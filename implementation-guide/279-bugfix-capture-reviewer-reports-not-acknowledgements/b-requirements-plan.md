@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/279-capture-reviewer-reports-not-acknowledgements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -659,9 +659,8 @@ owner reopens the D0 branch.
 - [ ] **AC11**: `prove -r t/` green, or every failure attributed to a pre-existing, separately
       recorded cause — scored against the bar as written, not a reworded bar.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `abc73575927b5247cd08c221075e00a6ff49bd20`
 Run key: `abc73575927b-1789980012`
 
 ### Security Review

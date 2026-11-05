@@ -17,8 +17,10 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(isolate_git create_git_repo create_templates_tree commit_all
-                         write_file read_file file_mode mode_guard permissions_enforced run_cmd);
+                         write_file read_file file_mode mode_guard permissions_enforced run_cmd
+                         tap_utf8);
 use CWF::Common qw(capture_git);
+tap_utf8();
 use CWF::WorkflowFiles::V21 ();
 use CWF::WorkflowFiles::V20 ();
 
@@ -914,11 +916,11 @@ subtest 'Task 302.6: format-version-changed and migration provenance' => sub {
     %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
     is($p{'implementation-guide/6-bugfix-kept/plan-reviews/design/migrated'}, 'not-committed',
        'a record no commit holds is reported');
-    run_cmd({ cwd => $repo }, 'git', 'add', '--', "$kept/plan-reviews/design/migrated");
+    run_cmd({ chdir => $repo }, 'git', 'add', '--', "$kept/plan-reviews/design/migrated");
     %p = map { $_->{path} => $_->{why} } @{ chk($repo)->{provenance} };
     is($p{'implementation-guide/6-bugfix-kept/plan-reviews/design/migrated'}, 'not-committed',
        'and so is one staged but not committed');
-    run_cmd({ cwd => $repo }, 'git', 'rm', '-q', '--cached', '--', "$kept/plan-reviews/design/migrated");
+    run_cmd({ chdir => $repo }, 'git', 'rm', '-q', '--cached', '--', "$kept/plan-reviews/design/migrated");
 
     # Round 5: a record git ignores, and a committed one hidden by an index flag.
     write_file("$repo/.git/info/exclude", "migrated\n");
@@ -940,8 +942,8 @@ subtest 'Task 302.6: a committed record is judged by its bytes, not the stat cac
     is_deeply(chk($repo)->{provenance}, [], 'clean once committed');
 
     my $rel = 'implementation-guide/1-bugfix-flagged/plan-reviews/design';
-    run_cmd({ cwd => $repo }, 'git', 'update-index', '--skip-worktree', '--', "$t/plan-reviews/design/migrated");
-    run_cmd({ cwd => $repo }, 'git', 'update-index', '--assume-unchanged', '--', "$t/plan-reviews/design/blank");
+    run_cmd({ chdir => $repo }, 'git', 'update-index', '--skip-worktree', '--', "$t/plan-reviews/design/migrated");
+    run_cmd({ chdir => $repo }, 'git', 'update-index', '--assume-unchanged', '--', "$t/plan-reviews/design/blank");
     is_deeply(chk($repo)->{provenance}, [], 'an index flag on an unchanged record is no violation');
     write_file("$t/plan-reviews/design/migrated", "z\n");
     write_file("$t/plan-reviews/design/blank", "y\n");

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/295-staging-leak-validate-containment-num-collisions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-04
 - **Review Anchor**: 824a5430d6c66e4e8a448ec335795f87f47c110f
 

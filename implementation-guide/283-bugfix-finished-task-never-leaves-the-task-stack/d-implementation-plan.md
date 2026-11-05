@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/283-finished-task-never-leaves-the-task-stack
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 4dd29da326cea2dbc9d7825a6df917225181f7dd
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -213,9 +213,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `2e1ee97fb0373e6a1a28736dc1332c8178c57998`
 Run key: `2e1ee97fb037-1790322810`
 
 ### Improvements Review

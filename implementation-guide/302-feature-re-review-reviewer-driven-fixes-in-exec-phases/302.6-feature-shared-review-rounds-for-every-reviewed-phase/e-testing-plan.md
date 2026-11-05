@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: feature/302.6-shared-review-rounds-for-every-reviewed-phase
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: de29ad502286b28dd806ade56ce58ae7ada2ebba
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/267-gate-phase-closure-on-all-absent-review-round
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 950734315272ef288b5a0f8f8e454cabaf885d29
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -831,7 +831,9 @@ cwf-set-status: refusing to set <status> on <file> — <same five classes, same 
       reports present, plan with reports swept, exec, zero-launched/over-cap — and an
       unresolvable `$repo_root` does not cause one
 
-## Plan Review — design (run 1, SUPERSEDED — retained as evidence)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: design
 
 Reviewed revision `9c1883600674dd4d2eecf18e8084eedcda0f9499`, run key `9c1883600674`, before
 D9 existed. All five lenses returned findings and all were applied; the reports are preserved
@@ -840,9 +842,8 @@ under `plan-reviews/design/9c1883600674/`. **States stripped to prose** per
 reader reaches this run instead of the current one. The dispositions are in each preserved
 report's Author Response block. The current block is the last one in this file.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `c2d7f732017d19830b967c8dd1a1081e3b00f8b3`
 Run key: `c2d7f732017d`
 
 Re-review of the **D9 amendment** (`workflow.closure.refuse-on-states`). D1–D8 unchanged

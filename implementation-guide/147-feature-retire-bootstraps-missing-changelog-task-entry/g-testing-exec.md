@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/147-retire-bootstraps-missing-changelog-task-entry
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test cases planned in e-testing-plan.md and record results.
@@ -69,7 +69,9 @@ None.
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/34-add-task-stack-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define ongoing maintenance, monitoring, and support requirements for add-task-stack-script.

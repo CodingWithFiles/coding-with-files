@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/252-define-what-belongs-in-a-reviewer-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what a stated membership rule for a reviewer's changeset must say, what the tooling
@@ -542,14 +542,13 @@ would reproduce the deferral pattern the entry exists to stop. Unchanged from `a
 - [ ] **AC8** (FR13): BACKLOG.md retires the three named entries (the second by its exclusion half
       only) and records why 244 was not merged.
 
-## Plan Review — requirements
+## Review: requirements
 
 **Superseded run**: revision `4d0fd27f875a61a1d3e4af8e6f7af5307e82b062` (run key `4d0fd27f875a`,
 all five lenses `findings`) reviewed the pre-root-cause revision. Its reports are preserved under
 `plan-reviews/requirements/4d0fd27f875a/`. Dispositions for all five lenses are recorded in
 § "Requirements withdrawn on root-cause grounds".
 
-Plan revision reviewed: `71aed0cb6e32e6a5c6fc50259c6a91d88950e313`
 Run key: `71aed0cb6e32`
 
 ### Security Review

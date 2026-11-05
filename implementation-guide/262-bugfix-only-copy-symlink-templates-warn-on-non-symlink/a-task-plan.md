@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/262-only-copy-symlink-templates-warn-on-non-symlink
 - **Baseline Commit**: 156d14322c7664ce4a3aee1a00f7bcaa3e804b28
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

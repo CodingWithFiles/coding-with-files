@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/270-admit-reviewer-git-history-and-composed-reads
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: e24318f8
 - **Reviewers launched**: security,best-practice
 

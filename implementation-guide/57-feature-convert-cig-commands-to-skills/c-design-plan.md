@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/57-convert-cig-commands-to-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define architecture and design decisions for converting 17 CIG commands to SKILL.md format.

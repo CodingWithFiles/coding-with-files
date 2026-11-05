@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/265-own-the-phase-set-task-directory-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -425,9 +425,8 @@ either answer costs nothing here.
       counted present and no unclamped entry name is echoed (NFR4); every condition in
       the closed space states throw-or-return (NFR5).
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `e980f44bb8feaa095348d930db750a704c056085`
 Run key: `e980f44bb8fe`
 
 ### Security Review

@@ -13,20 +13,20 @@ use FindBin;
 use File::Spec;
 use Encode qw(encode decode);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 
 use CWF::Backlog qw(parse_backlog_tree parse_changelog_tree serialize_tree);
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $BL   = File::Spec->catfile($REPO, 'BACKLOG.md');
 my $CL   = File::Spec->catfile($REPO, 'CHANGELOG.md');
 
+# Bytes: the round trip is asserted byte for byte.
 sub slurp {
     my ($path) = @_;
-    open my $fh, '<:raw', $path or die "$path: $!";
-    local $/;
-    my $bytes = <$fh>;
-    close $fh;
-    return $bytes;
+    return CWFTest::Fixtures::must_read_bytes($path);
 }
 
 subtest 'TC-ROUNDTRIP-LIVE-BACKLOG: parse → serialize byte-identical' => sub {

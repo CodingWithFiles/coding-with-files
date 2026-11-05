@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/172-adapt-cwf-to-new-claude-code-harness
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute TC-1…TC-8 from e-testing-plan.md against the §1–§7 assessment in
@@ -67,7 +67,9 @@ dir after a `cd` (the persistent-CWD effect — the very mechanism-(a) hazard un
 assessment), caught immediately when a `.cwf/...` relative path failed; corrected by
 `cd` back to repo root. Recorded as live dogfooding evidence reinforcing §3(a)/R1.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

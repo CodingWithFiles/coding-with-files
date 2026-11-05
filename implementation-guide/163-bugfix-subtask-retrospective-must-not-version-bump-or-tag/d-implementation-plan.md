@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/163-subtask-retrospective-must-not-version-bump-or-tag
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add a shared `is_subtask_num` predicate and route subtask task numbers to a clean skip in all three version helpers, per the approved design.

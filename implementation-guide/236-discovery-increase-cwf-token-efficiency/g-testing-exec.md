@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/236-increase-cwf-token-efficiency
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test cases in `e-testing-plan.md` and record results.
@@ -330,7 +330,9 @@ lower bound, not as a contradiction.
 - No test failed. TC-12 was not exercised; four gates were not exercised; both are recorded
   above rather than presumed.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -351,7 +353,7 @@ the psql escape surface by grep, the widened live-tree read-onlyness check, and 
    right that it does not travel with the two backlog entries that depend on the store.
    Recorded as an owner action rather than silently left.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

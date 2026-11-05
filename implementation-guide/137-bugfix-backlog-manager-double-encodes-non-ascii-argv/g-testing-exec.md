@@ -4,7 +4,7 @@
 ## Task Reference
 - **Task ID**: internal-137
 - **Branch**: bugfix/137-backlog-manager-double-encodes-non-ascii-argv
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify the implementation from d-implementation-plan.md.
@@ -52,7 +52,9 @@ This confirms the test is sensitive to the specific fix being tested.
 - Total new test subtests: 3 (TC-F1, TC-F2 in new file; TC-U3c in existing file).
 - Total tests in suite: 461 (was 458 before this task).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/116-make-cwf-manage-update-handle-a-dirty-working-tree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute every test case in e-testing-plan.md and record results.

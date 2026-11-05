@@ -18,6 +18,7 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_file
                          read_file run_cmd mode_guard permissions_enforced
                          repo_with validate_repo);
+CWFTest::Fixtures::tap_utf8();
 
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
@@ -26,12 +27,12 @@ my $ROOT = "$FindBin::Bin/..";
 my $H    = "$ROOT/.cwf/scripts/command-helpers";
 my $BANNER = qr/\A\[CWF\] BROKEN TASK TREE\n=+\n/;
 
-sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ cwd => $repo }, 'git', @a); die "git @a: $e" if $x; return $o }
+sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ chdir => $repo }, 'git', @a); die "git @a: $e" if $x; return $o }
 
 # validate, with STDERR merged into STDOUT in the order the two were written.
 sub validate_merged {
     my ($repo) = @_;
-    return run_cmd({ cwd => $repo }, 'sh', '-c', 'exec "$0" validate 2>&1',
+    return run_cmd({ chdir => $repo }, 'sh', '-c', 'exec "$0" validate 2>&1',
                    "$repo/.cwf/scripts/cwf-manage");
 }
 
@@ -47,7 +48,7 @@ subtest 'TC-5.1: every entry point exits 65 with the banner and no output' => su
     );
     for my $c (@cmds) {
         my ($what, @argv) = @$c;
-        my ($rc, $out, $err) = run_cmd({ cwd => $dup }, @argv);
+        my ($rc, $out, $err) = run_cmd({ chdir => $dup }, @argv);
         is($rc, 65, "$what: exit 65") or diag $err;
         like($err, $BANNER, "$what: the banner");
         like($err, qr/duplicate: [^\n]*5\.1-feature-b/, "$what: names the breach");
@@ -88,7 +89,7 @@ subtest 'TC-5.5: a breach below an unreadable directory is reported as unreadabl
     plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($locked);
     my $g = mode_guard($locked);
     chmod 0000, $locked or die "chmod: $!";
-    my ($rc, $out, $err) = run_cmd({ cwd => $repo }, "$H/context-manager", 'hierarchy', '5');
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, "$H/context-manager", 'hierarchy', '5');
     isnt($rc, 65, 'not a broken tree: the breach is not visible');
     like($err, qr/could not be read|unreadable/, 'the unreadable subtree is reported');
     unlike($err, qr/BROKEN TASK TREE/, 'no banner');
@@ -100,7 +101,7 @@ subtest 'TC-5.7 (AC13): a zero-padded number exits 65; the documented fix clears
     my ($bad) = create_task_chain($ig, '01-feature-x');
     git($repo, 'add', '-A');
     git($repo, 'commit', '-q', '-m', 'fixture');
-    my ($rc, undef, $err) = run_cmd({ cwd => $repo }, "$H/context-manager", 'hierarchy', '1');
+    my ($rc, undef, $err) = run_cmd({ chdir => $repo }, "$H/context-manager", 'hierarchy', '1');
     is($rc, 65, 'zero-top: exit 65');
     like($err, qr/bad-name: [^\n]*01-feature-x/, 'naming the entry');
 
@@ -108,7 +109,7 @@ subtest 'TC-5.7 (AC13): a zero-padded number exits 65; the documented fix clears
     for my $f (glob("$ig/1-feature-x/*.md")) {
         write_file($f, read_file($f) =~ s/^\*\*Task\*\*: 01 /**Task**: 1 /mr);
     }
-    ($rc, undef, $err) = run_cmd({ cwd => $repo }, "$H/context-manager", 'hierarchy', '1');
+    ($rc, undef, $err) = run_cmd({ chdir => $repo }, "$H/context-manager", 'hierarchy', '1');
     is($rc, 0, 'after the fix: hierarchy resolves') or diag $err;
     my ($vrc, $out) = validate_merged($repo);
     isnt($vrc, 65, 'after the fix: validate is not a broken tree') or diag $out;

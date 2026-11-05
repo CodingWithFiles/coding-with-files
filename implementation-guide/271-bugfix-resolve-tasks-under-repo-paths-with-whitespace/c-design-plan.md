@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/271-resolve-tasks-under-repo-paths-with-whitespace
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 118be7e10b193696ed60752c1ef52963fdc23ee7
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -680,7 +680,9 @@ than scope creep here:
       says so — a new case, since no existing test covers the D14 traps
 - [ ] Every behaviour delta is in the Constraints list (D2, D13, D14 ×2)
 
-## Plan Review — design (round 1, superseded — evidence only)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: design
 
 Round 1 reviewed revision `daaf57cdfa2d890182aa71115da7837d1997b591` under run key
 `daaf57cdfa2d`. Its five reports are retained at
@@ -700,9 +702,8 @@ scope, diagnostic identity, benchmark); improvements — findings (FR6, the
 Round 1's mechanical check returned 13 `path-advisory` findings, all the
 citation-form class; the repo-relative prefixes were applied.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `2e4c33c420459e7d45bf64572f5d519f91ec5d8f`
 Run key: `2e4c33c42045`
 
 ### Security Review

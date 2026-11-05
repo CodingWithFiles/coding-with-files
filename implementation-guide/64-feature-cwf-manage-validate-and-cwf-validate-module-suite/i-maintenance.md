@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/64-cwf-manage-validate-and-cwf-validate-module-suite
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define ongoing maintenance requirements for cwf-manage validate and CWF::Validate module suite.

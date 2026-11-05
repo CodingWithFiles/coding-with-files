@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/212-backlog-audit-and-dedup
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the audit mutated BACKLOG/CHANGELOG correctly: the format stays valid, no

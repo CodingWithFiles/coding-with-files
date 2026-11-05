@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/134-intent-cta-skill-descriptions-with-reference-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation
@@ -50,7 +50,9 @@ TC-1 through TC-12. No new code paths introduced (docs-only task), so
 line/branch coverage is not applicable. The existing test suite (`prove t/`)
 provides regression coverage for the broader CWF system; all 441 tests pass.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 

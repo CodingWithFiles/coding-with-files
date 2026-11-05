@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/271-resolve-tasks-under-repo-paths-with-whitespace
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d3d2cda223574edbcee2ca4ac8256918bd457d0f
 - **Reviewers launched**: security,best-practice
 
@@ -343,13 +343,15 @@ caller that ignores them gets a case that passes before the fix" — a helper
 whose correct use depends on undocumented extra work is the wrong side of the
 boundary, and that trap had already fired once during this phase.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/271-bugfix-resolve-tasks-under-repo-paths-with-whitespace/changeset-reviews/testing-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

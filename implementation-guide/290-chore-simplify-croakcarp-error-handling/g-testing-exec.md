@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/290-simplify-croakcarp-error-handling
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 397fa419be5c864e6248aa1e74053b740d429c68
 - **Reviewers launched**: security,best-practice
 
@@ -50,11 +50,13 @@ None.
 
 Every FR/NFR acceptance criterion maps to a test case above. No coverage tool is used in this repo.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

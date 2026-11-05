@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/281-make-reviewer-reports-recoverable
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-23
 - **Review Anchor**: ce37eb96ecfc2d0de1e7f2e5fad7498f8f1b2b51
 

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/285-status-drops-missing-phase-files-reports-100
 - **Baseline Commit**: 42d32df0504f6c57993f7dbec77073fa4b18fd10
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -131,12 +131,14 @@ both match on them.
 |---|---|
 | `containment` | *(dropped)* the path resolved outside the repository |
 | `unreadable` | *(dropped)* the file could not be opened |
+| `source-name-invalid-utf8` | *(dropped)* a source's name is not valid UTF-8 |
 | `summary-unstated` | no `**Summary**` in the index block |
 | `applies-when-unstated` | no `**Applies-when**` (the glossary is exempt) |
 | `summary-truncated` / `applies-when-truncated` | the value exceeded the 200-character cap |
+| `summary-invalid-utf8` / `applies-when-invalid-utf8` | the value is not valid UTF-8; the field reads as absent |
 | `name-collision` | the same basename appears under both provenances |
 | `entry-ceiling-exceeded` | more than 200 entries — all kept, none dropped |
-| `applies-to-empty` / `-malformed` / `-length-cap` / `-count-cap` | the glob list was unusable; the entry is kept unfiltered |
+| `applies-to-empty` / `-malformed` / `-length-cap` / `-count-cap` / `-invalid-utf8` | the glob list was unusable; the entry is kept unfiltered |
 | `applies-to-unmatchable` | git rejected the pathspec; the entry is kept unfiltered |
 | `changeset-*`, `no-baseline-anchor`, `numstat-failed`, `zero-paths`, `path-universe-failed`, `path-list-disagrees-with-anchor` | filtering was **disabled wholesale** for the reason named |
 | `project-docs-path-*` | the configured root was rejected; the default was used |

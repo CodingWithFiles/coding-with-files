@@ -21,6 +21,7 @@ use strict;
 use warnings;
 use utf8;
 use File::Basename;
+use CWF::IO qw(read_bytes read_text);
 use CWF::TaskState qw(status_get);
 use CWF::MarkdownParser qw(fence_map headings heading_extent);
 
@@ -43,9 +44,9 @@ Returns:
 
 sub extract_headers {
     my ($file_path) = @_;
-    open(my $fh, '<', $file_path) or return ();
-    my @lines = <$fh>;
-    close($fh);
+    my ($text) = read_text($file_path);
+    return () unless defined $text;
+    my @lines = split /^/, $text;
     return map { { level => $_->{level}, title => $_->{title}, line => $_->{idx} + 1 } }
            @{ headings(\@lines, scalar fence_map(\@lines)) };
 }
@@ -89,11 +90,10 @@ Returns:
 
 sub count_lines {
     my ($file_path) = @_;
-    open(my $fh, '<', $file_path) or return 0;
-    my $count = 0;
-    $count++ while <$fh>;
-    close($fh);
-    return $count;
+    my ($bytes) = read_bytes($file_path);
+    return 0 unless defined $bytes && length $bytes;
+    # As many lines as `<$fh>` would read: one per newline, plus an unterminated last.
+    return ($bytes =~ tr/\n//) + ($bytes =~ /\n\z/ ? 0 : 1);
 }
 
 =head2 generate_context(\@parent_tasks, $workflow_mappings)

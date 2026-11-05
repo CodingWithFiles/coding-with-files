@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/131-add-backlog-management-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what `backlog-manager` must do (subcommand contracts) and the format contract it enforces against BACKLOG.md and CHANGELOG.md. **BACKLOG = active items only; CHANGELOG = history.** No marker tombstones, no struck-through entries — the helper produces and validates a clean, two-file model.

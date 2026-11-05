@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/296-collapse-trunk-branch-config-keys
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-05
 - **Review Anchor**: b44d78adfab93664f774c3d39d140a9d73ba8031
 

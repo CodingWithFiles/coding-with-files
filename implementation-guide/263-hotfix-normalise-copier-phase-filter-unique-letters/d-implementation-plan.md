@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/263-normalise-copier-phase-filter-unique-letters
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -386,9 +386,8 @@ Unchanged from `a-` and `b-`: 0 of 5 signals. Seven implementation steps, but th
 one concern (the shared definition of a phase entry and its set-level twin) touching
 three files in a fixed dependency order.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `7adf257999df09a8dddabb43d5356072d2c92417`
 Run key: `7adf257999df`
 
 Mechanical check: 1 finding, adjudicated as a false positive —

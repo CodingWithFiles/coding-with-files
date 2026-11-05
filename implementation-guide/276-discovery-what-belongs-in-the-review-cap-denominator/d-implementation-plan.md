@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/276-what-belongs-in-the-review-cap-denominator
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -251,9 +251,10 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 **Verdict**: 0 of 5. Do not decompose. The follow-on task is already scoped as a separate task by
 the owner's Option B decision, which is the decomposition that mattered and it has been taken.
 
-## Plan Review — implementation
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `705ba195b2770f76bda3275d6f2acf72b6255479`
+### Earlier review: implementation
+
 Run key: missing — see below
 
 **Round-level note — the author destroyed this round's captured evidence.** All five reviewers ran
@@ -313,7 +314,7 @@ that would normally carry an `# Author Response` disposition list do not exist f
   buried the retraction of the "strictly wider" guarantee: **applied**, `c-` now requires it under
   the doc's caveat heading.
 
-## Plan Review — implementation (round 2)
+## Review: implementation
 
 Round 2 ran on the revised file after every round-1 finding was applied, so it is a genuine second
 review rather than a re-run for the record. It found nine further defects, including two that
@@ -327,7 +328,6 @@ exists at `BACKLOG.md:2092`, and the shape-4 bullet inside the denominator entry
 thing (the content was folded in; the standalone entry was marked subsumed). The robustness lens
 had it right, and Step 1 now cites the line explicitly.
 
-Plan revision reviewed: `8238fd9912b8715c8f01c352fd753a9bf9167b0f`
 Run key: `8238fd9912b8-1789734243`
 
 **Capture: 4 of 5 lost again**, same hook defect as `b-` and `c-`; the **security** lens captured

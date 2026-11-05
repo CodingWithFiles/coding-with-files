@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/237-conventions-terminology-and-system-metaphors
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the derived alignment set and its consumption by the misalignment reviewers,

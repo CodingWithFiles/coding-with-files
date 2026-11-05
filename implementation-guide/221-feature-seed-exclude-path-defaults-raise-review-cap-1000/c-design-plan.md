@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/221-seed-exclude-path-defaults-raise-review-cap-1000
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Architecture Overview
 No new code paths, modules, or runtime logic. The feature is entirely (a) seeded

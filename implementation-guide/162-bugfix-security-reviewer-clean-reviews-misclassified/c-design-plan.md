@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/162-security-reviewer-clean-reviews-misclassified
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Replace the fragile line-1-sentinel contract between the `cwf-security-reviewer-changeset` subagent and its callers with a deterministic, position-independent verdict container parsed by a single helper script — so clean reviews are no longer misclassified as `error`/`findings`, while genuinely malformed output still surfaces as `error`.

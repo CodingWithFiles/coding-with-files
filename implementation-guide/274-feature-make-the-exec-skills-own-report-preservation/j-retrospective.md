@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/274-make-the-exec-skills-own-report-preservation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-08
 - **Review Anchor**: 0f1c6db559372857f36af610b02b96cdd01245ff
 

@@ -85,8 +85,8 @@ file ending mid-character lost its last byte at exit 0. That second one is conte
 corruption of exactly the kind this section exists to prevent, and it is not detectable
 by counting warnings, because no warning fires. `FB_CROAK` makes both cases one
 exception, so "one diagnostic, exit 2" is structural rather than a count that has to be
-kept in step. STDIN is read `:raw` and decoded the same way: under `PERL5OPT=-CDSLA` it
-carries a non-validating `:utf8` layer, which would otherwise let malformed input
+kept in step. STDIN is read `:raw` and decoded the same way: a `:utf8` layer, whether from a
+`-C` flag or `PERL5OPT`, does not validate, and would otherwise let malformed input
 through. Invalid UTF-8 via `-` behaves identically to invalid UTF-8 in a file.
 
 **All three input doors are strict, including `@ARGV`.** The fork originally kept
@@ -173,9 +173,10 @@ helper takes no `.cwf/lib` dependency, so there is no `CWF::Versioning` to ask.
 
 ### Help text
 
-The `usage()` heredoc moved verbatim into POD, and `usage()` calls `pod2usage` with
-`-exitval => 'NOEXIT'` so the exit still runs through the checked `finish`.
-`-noperldoc => 1` is passed on **every** call — see the audit below.
+The `usage()` heredoc moved verbatim into POD, and `usage()` calls `CWF::IO::pod_usage`
+with `-exitval => 'NOEXIT'` so the exit still runs through the checked `finish`.
+`pod_usage` passes `-noperldoc => 1` to `pod2usage` on **every** call and renders into
+memory before writing the encoded text — see the audit below.
 
 `--help`, `-h`, `--usage` and `--version` are accepted. There is deliberately **no
 `--man`**: `Pod::Usage`'s perldoc/pager spawn is the thing `-noperldoc` disables, and
@@ -271,12 +272,16 @@ checked in its installed source.
 | `Getopt::Long` | no | `POSIXLY_CORRECT` (`Getopt/Long.pm:80`) — **present and pinned**, not absent; the explicit `Configure` sets the mode so the variable cannot reach the parser |
 | `Pod::Usage` | **yes** | `PAGER`, `PATH` |
 | `lib` | no | no |
-| `CWF::MarkdownParser` | no | no — `use`s only `Carp` and `Exporter` |
+| `CWF::MarkdownParser` | no | no — `use`s `Carp`, `Exporter` and `CWF::IO` |
+| `CWF::IO` | its `capture_cmd`/`run_quiet` can; this helper calls neither | only to build a spawned child's environment, which this helper never does |
+| `Errno`, `Fcntl` | no | no — `CWF::IO`'s open flags and reasons |
+| `PerlIO`, `PerlIO::encoding` | no | no — the `:encoding(UTF-8)` layer `init_script` sets on STDOUT/STDERR |
 | `Carp` | no | no |
 | `Exporter` | no | no |
 
-The full loaded set on the reference build (Perl 5.38) is 39 modules, all core,
-and `t/cwf-markdown-reader.t` pins it: `CWF/*` exactly `CWF/MarkdownParser.pm`,
+The full loaded set on the reference build (Perl 5.38) is all core apart from
+`CWF/*`, and `t/cwf-markdown-reader.t` pins it: `CWF/*` exactly
+`CWF/IO.pm` and `CWF/MarkdownParser.pm`,
 `CWF/Common.pm` and `FindBin.pm` absent by name, everything else within a literal
 superset. `Cwd` is in that set, loaded by `File::Spec`/`Pod::Usage` as it was before
 this dependency; nothing calls its `cwd()`. A module outside the superset is a new

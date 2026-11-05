@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/174-review-all-changed-files-not-just-cwf-internal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -101,7 +101,9 @@ TC-7 also asserting on the deleted `@CWF_INTERNAL_PREFIXES`. Both reconciled
 (symlink test's part (b) replaced with a note; install test's obsolete subtest
 removed with explanation). Repo-wide grep confirms no other live references.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

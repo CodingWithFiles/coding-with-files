@@ -4,11 +4,8 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use JSON::PP;
-use File::Basename qw(dirname);
-use File::Temp ();
 use CWF::Common qw(capture_git find_git_root git_failed printable);
-use CWF::ArtefactHelpers ();
+use CWF::IO qw(display is_content_fault is_not_object read_json write_json);
 
 our @EXPORT_OK = qw(
     read_config
@@ -51,14 +48,9 @@ sub read_config {
     -f $path
         or die "cwf-project.json not found at $path\n";
 
-    open my $fh, '<', $path
-        or die "Cannot read $path: $!\n";
-    local $/;
-    my $json = <$fh>;
-    close $fh;
-
-    my $cfg = eval { decode_json($json) };
-    die "Invalid JSON in $path: $@" if $@;
+    my ($cfg, $why, undef, $detail) = read_json($path);
+    die 'Invalid JSON in ' . display($path) . ": $detail\n" if !defined $cfg && is_content_fault($why);
+    die 'Cannot read ' . display($path) . ": $why ($detail)\n" unless defined $cfg;
 
     my $mm = $cfg->{versioning}{major_minor};
     die "versioning.major_minor missing in $path — add e.g. \"v1.0\"\n"
@@ -108,10 +100,14 @@ sub main_branch {
 sub trunk_ref {
     my ($path, %o) = @_;
     my $cfg = {};
-    if (lstat($path) || !$!{ENOENT}) {
-        eval { $cfg = CWF::ArtefactHelpers::read_json_file($path); 1 }
-            or die printable($@ =~ s/\A\[CWF\] ERROR: //r =~ s/\n.*//sr) . "\n";
-        die printable($path) . " is not a JSON object\n" unless ref $cfg eq 'HASH';
+    my ($data, $why, undef, $detail) = read_json($path);
+    if (ref $data eq 'HASH') {
+        $cfg = $data;
+    } elsif (is_not_object($data, $why)) {
+        die printable($path) . " is not a JSON object\n";
+    } elsif ($why ne 'absent') {
+        die "cannot " . (is_content_fault($why) ? 'parse' : 'open') . ' '
+          . printable($path) . ': ' . printable($detail) . "\n";
     }
     my $name = eval { main_branch($cfg) };
     die "cannot read the trunk name from the project config ("
@@ -294,25 +290,7 @@ sub bump_to {
 
     $cfg->{versioning}{last_released} = $version;
 
-    my $path = config_path();
-    my $dir  = dirname($path);
-    my $tmp  = File::Temp->new(
-        DIR      => $dir,
-        TEMPLATE => '.cwf-project.json.XXXXXX',
-        UNLINK   => 0,
-    );
-
-    my $encoder = JSON::PP->new->pretty->indent_length(2)->canonical;
-    my $blob    = $encoder->encode($cfg);
-
-    print {$tmp} $blob or die "Cannot write $tmp: $!\n";
-    close $tmp        or die "Cannot close $tmp: $!\n";
-
-    rename "$tmp", $path
-        or do {
-            unlink "$tmp";
-            die "Cannot rename $tmp → $path: $!\n";
-        };
+    write_json(config_path(), $cfg, mode => 'preserve');
 
     return { status => 'bumped', message => "bumped: $version" };
 }
@@ -335,7 +313,7 @@ sub tag_at {
         unless $on;
 
     my $main = main_branch($cfg);
-    my $head = `git rev-parse --abbrev-ref HEAD 2>/dev/null`;
+    my ($head) = capture_git({ stderr => 'discard' }, 'rev-parse', '--abbrev-ref', 'HEAD');
     chomp $head;
     return {
         status  => 'error',

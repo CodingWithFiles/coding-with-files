@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/177-assess-harness-worktree-tools-vs-cwf-code
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how the discovery's outputs are verified. There is no code to unit-test;

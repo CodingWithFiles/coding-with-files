@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/176-split-workflow-steps-into-per-anchor-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -53,7 +53,9 @@ Every artefact the task ships is checked: 10 new files (existence + content + up
 ## Lessons Learned
 *To be captured during retrospective*
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

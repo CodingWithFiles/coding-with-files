@@ -1,0 +1,12 @@
+task 303.2 phase d run 38f4fb8f7ab8-1792340363
+finding security 264337e2d92a applied
+finding security 373c83951bb7 applied
+finding security 65ebcdd765b7 applied
+finding robustness cf6c6df52920 applied
+finding robustness cc0de2f0fee9 applied
+finding robustness 3fb42c86c5c7 applied
+finding robustness 340dcbf49318 applied
+finding misalignment 0bf32acf5a95 applied
+finding misalignment 20407691d909 applied
+finding misalignment 93d62cd01a87 applied
+digest cca82d71137a

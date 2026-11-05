@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/79-update-branding-and-documentation-for-skills-architectur
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Fix stale "commands" terminology and outdated v2.0 skill names in CLAUDE.md and README.md.

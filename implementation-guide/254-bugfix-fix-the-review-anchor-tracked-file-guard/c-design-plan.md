@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/254-fix-the-review-anchor-tracked-file-guard
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Make `cwf-checkpoint-commit`'s refusal to advance a review anchor rest on a condition that
@@ -257,9 +257,8 @@ The only interface delta is one line of human-readable output per invocation.
 - [ ] Architecture approved by team
 - [ ] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `9cdaf0e86f16c8cf6f92084a63bafbaba6dc7c8e`
 Run key: `9cdaf0e86f16`
 
 ### Security Review

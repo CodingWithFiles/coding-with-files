@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/150-session-hygiene-guidance-from-past-deviations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the 16 test cases from e-testing-plan.md against the f-exec output.
@@ -72,7 +72,9 @@ None.
 - Pre-extracting the three target sections to `/tmp` files via a small Perl helper made the per-section greps trivial and avoided shell-quoting fragility (sections have backticks and special chars in their headings).
 - The d-plan's anti-pattern first-filter regexes auto-passed because the doc's `/clear` mentions are wrapped in backticks (`` `/clear` ``) or followed by hyphens, so `/clear\s+` never matches — a structural property that fell out of normal prose, not a contortion.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

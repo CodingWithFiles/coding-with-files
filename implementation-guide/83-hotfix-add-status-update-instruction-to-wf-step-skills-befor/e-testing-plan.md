@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/83-add-status-update-instruction-to-wf-step-skills-befor
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that `checkpoint-commit.md` now contains a clear status-update step as its first instruction, correctly positioned before staging.

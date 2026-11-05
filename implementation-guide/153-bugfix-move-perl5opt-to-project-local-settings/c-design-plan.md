@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/153-move-perl5opt-to-project-local-settings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Decide *how* `env.PERL5OPT=-CDSLA` becomes a project-scoped, auto-installed setting, and which surfaces change.

@@ -7,7 +7,7 @@
 - **Parent Task**: 289
 - **Branch**: chore/289.1-re-hierarchy-the-task-1s-under-a-rollup
 - **Baseline Commit**: c7cc87616d70acf99df4a8d4f4ee4221c92890c4
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

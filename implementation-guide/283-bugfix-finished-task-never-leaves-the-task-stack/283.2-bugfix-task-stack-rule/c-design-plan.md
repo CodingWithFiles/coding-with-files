@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: bugfix/283.2-task-stack-rule
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d68e6a648b8cfbd9ef610372195ad13f0e61defa
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -397,9 +397,8 @@ One signal; no further decomposition.
       already-`.githooks` return before the removal phase, `INSTALL.md`'s fresh-clone
       advice
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `b8e8cea3d03fdfe6182e08cc4a4c6e489ff8c1ed`
 Run key: `b8e8cea3d03f-1790338242`
 
 ### Improvements Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/301-expand-backlog-manager-modify-beyond-priority
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 9fc4dd76fd33ba0867fb043a100a5ea543ca1096
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -540,9 +540,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - [ ] Integration points verified against the code read in this phase. Line references
       are to the baseline `fb56289e`.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `405b9570626de33c2e7b025f0b746b345d588ff4`
 Run key: `405b9570626d-1791270970`
 
 ### Security Review

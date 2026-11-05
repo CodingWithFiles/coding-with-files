@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/198-specify-low-effort-level-for-retrospective-skill
 - **Baseline Commit**: c0fd77ea01d6952c2ac703331803b86bc4a6c51e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

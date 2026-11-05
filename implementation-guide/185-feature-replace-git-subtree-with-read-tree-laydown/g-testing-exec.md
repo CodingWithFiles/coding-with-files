@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/185-replace-git-subtree-with-read-tree-laydown
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -75,7 +75,9 @@ matter surfaced in f-exec is **not** newly asserted here: per the established co
 asserts validate post-update), validate-clean is asserted on the migration/update path
 (TC-6), where `apply_exact_perms_or_die` runs — matching the existing copy behaviour.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

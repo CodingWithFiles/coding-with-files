@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/225-gate-exec-phases-on-terminal-subtask-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -198,7 +198,9 @@ the checkpoint commit; the resulting code changes are recorded in Step 10 above,
 verbatim text below refers in places to line numbers and code that the fixes have since
 changed.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -234,7 +236,7 @@ Relevant files:
 
 > verdict: `state: no findings` — "Gate code is fail-closed; status text clamped against prompt injection, dir-derived fields constrained by parse_dirname regex, no shell-string or env surface."
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -271,7 +273,7 @@ reachable path was the `cwf-checkpoint-commit` `@ARGV` read the reviewer set asi
 "out of this changeset's newly-added lines", which the gate call it now hosts made live.
 Findings 2 and 3 fixed. Finding 4 declined.
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -295,7 +297,7 @@ This is the only avoidable duplication I found; it is a 2-3 line block and a con
 **Disposition** (see Step 10): fixed. `CWF::TaskState::expected_files` extracted exactly as
 prescribed; `_get_all_statuses` and the gate now share it.
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
@@ -320,7 +322,7 @@ No mishandled errors, no inverted correctness ordering, and no fragile failure p
 
 > verdict: `state: no findings` — "Fail-closed subtask gate; errors and fail-open edge cases handled soundly, untrusted status text clamped, no fragile paths introduced."
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/118-add-tool-selection-and-composition-guidance-to-su
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation per d-implementation-plan.md: create `.cwf/docs/conventions/subagent-tool-selection.md` and inline a brief rubric in `.cwf/docs/skills/plan-review.md`.

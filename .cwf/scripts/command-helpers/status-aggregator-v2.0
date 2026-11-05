@@ -34,7 +34,9 @@ use CWF::WorkflowFiles qw(list);
 use CWF::TaskState qw(state_done status_percent status_get);
 use CWF::StatusAggregator::Core qw(view_scope unreadable_text EX_UNREADABLE);
 use CWF::Options;
-use POSIX ();
+use CWF::IO qw(init_script);
+use CWF::Common qw(capture_git);
+init_script();
 
 # Parse arguments using CWF::Options
 my $spec = {
@@ -122,25 +124,6 @@ sub calculate_progress {
     return $progress;
 }
 
-# Run git with an ARGUMENT LIST and return its first output line, chomped, or
-# undef. No shell, so no metacharacter in a path or a pathspec is interpreted;
-# stderr goes to /dev/null in the child, which is what the old `2>/dev/null` did
-# without needing a shell to do it.
-sub _git_line {
-    my (@args) = @_;
-    my $pid = open(my $ph, '-|');
-    return undef unless defined $pid;
-    if (!$pid) {
-        open(STDERR, '>', '/dev/null');
-        exec('git', @args) or POSIX::_exit(127);
-    }
-    my $line = <$ph>;
-    close($ph);
-    return undef unless defined $line;
-    chomp $line;
-    return $line;
-}
-
 # Get task timestamps from git log or filesystem
 sub get_task_timestamps {
     my ($task_dir) = @_;
@@ -158,11 +141,13 @@ sub get_task_timestamps {
     # called for the population the task unblocks.
     my @md = list_md_files($task_dir);
     if (@md) {
-        my $git_created = _git_line('log', '--diff-filter=A', '--format=%ct',
-                                    '--reverse', '-1', '--', @md);
+        # The first output line, if any; no shell, git's stderr discarded.
+        my ($git_created) = (capture_git({ stderr => 'discard' }, 'log', '--diff-filter=A',
+                          '--format=%ct', '--reverse', '-1', '--', @md))[0] =~ /\A([^\n]+)/;
         $created = $git_created if defined $git_created && $git_created =~ /^\d+$/;
 
-        my $git_modified = _git_line('log', '-1', '--format=%ct', '--', @md);
+        my ($git_modified) = (capture_git({ stderr => 'discard' }, 'log', '-1', '--format=%ct',
+                           '--', @md))[0] =~ /\A([^\n]+)/;
         $modified = $git_modified if defined $git_modified && $git_modified =~ /^\d+$/;
     }
 
@@ -334,7 +319,7 @@ if ($format eq "json") {
     # `unreadable` only when something was skipped, so a complete view's
     # document is unchanged.
     print JSON::PP->new->pretty->indent_length(2)->canonical
-                  ->encode({ tasks => \@tasks, ($partial ? (unreadable => $scope->{unreadable}) : ()) });
+                  ->encode(CWF::Common::json_text({ tasks => \@tasks, ($partial ? (unreadable => $scope->{unreadable}) : ()) }));
 } else {
     print "Task Progress:\n\n";
     for my $t (@tree) {

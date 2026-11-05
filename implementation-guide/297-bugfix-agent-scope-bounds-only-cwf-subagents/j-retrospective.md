@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/297-agent-scope-bounds-only-cwf-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-05
 - **Review Anchor**: 1ac6c057ce39dc68586eebca0e2a05f06e5f40b8
 

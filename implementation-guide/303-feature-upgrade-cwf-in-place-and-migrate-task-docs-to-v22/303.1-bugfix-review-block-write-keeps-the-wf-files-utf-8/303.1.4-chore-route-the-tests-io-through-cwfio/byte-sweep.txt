@@ -1,0 +1,124 @@
+t/alignment-resolve.t:419:        "## Index Entry\n- **Summary**: bad \xff\xfe bytes\n- **Applies-when**: always\n");
+t/alignment-resolve.t:440:        "## Index Entry\n- **Summary**: ok\n- **Applies-when**: bad \xff\n");
+t/alignment-resolve.t:442:        "## Index Entry\n- **Summary**: ok\n- **Applies-to**: x\xff.txt\n- **Applies-when**: always\n");
+t/alignment-resolve.t:443:    write_text("$repo/.cwf/docs/conventions/bad\xffname.md",
+t/apply-artefacts-read-failures.t:27:              ['not UTF-8', "{\"k\":\"\xff\"}\n", qr/cannot parse \S+install-manifest\.json: invalid-utf8 \(/]) {
+t/artefacthelpers.t:65:    eval { write_bytes("$tmp/out.txt", "caf\x{e9} \x{2014}", mode => 0600) };
+t/artefacthelpers.t:75:    my $octets = Encode::encode('UTF-8', "caf\x{e9} \x{2014}");
+t/artefacthelpers.t:77:    is((read_bytes("$tmp/u.txt"))[0], "caf\xc3\xa9 \xe2\x80\x94", 'UTF-8 octets unchanged');
+t/artefacthelpers.t:86:    write_json("$tmp/u.json", { k => "caf\x{e9} \x{2014}" }, mode => 0600);
+t/artefacthelpers.t:89:    like($raw, qr/\xc3\xa9/, 'é as c3 a9');
+t/artefacthelpers.t:90:    like($raw, qr/\xe2\x80\x94/, '— as e2 80 94');
+t/artefacthelpers.t:91:    is(JSON::PP->new->utf8->decode($raw)->{k}, "caf\x{e9} \x{2014}", 'round-trips through ->utf8');
+t/artefacthelpers.t:315:    my $bytes = "\x00\x01\xff\nhello";
+t/backlog-manager-argv-utf8.t:82:my $ARROW   = "\xe2\x86\x92";   # raw bytes, not character string
+t/backlog-manager-argv-utf8.t:83:my $SECTION = "\xc2\xa7";
+t/backlog-manager-argv-utf8.t:84:my $EMDASH  = "\xe2\x80\x94";
+t/backlog-manager-argv-utf8.t:90:my $ARROW_MOJI   = "\xc3\xa2\xc2\x86\xc2\x92";
+t/backlog-manager-argv-utf8.t:91:my $SECTION_MOJI = "\xc3\x82\xc2\xa7";
+t/backlog-manager-argv-utf8.t:92:my $EMDASH_MOJI  = "\xc3\xa2\xc2\x80\xc2\x94";
+t/backlog-manager.t:155:    my $with_bom = "\xef\xbb\xbf" . $VALID_BACKLOG_MIN;
+t/backlog-manager.t:675:        ['BOM-like',  "\xEF\xBB\xBFnope"],
+t/best-practice-resolve.t:171:        'active-tags'    => ["caf\x{e9}"],
+t/best-practice-resolve.t:172:        'best-practices' => [ { documentation => "docs/caf\x{e9}\x{2014}.md", tags => ["caf\x{e9}"] } ],
+t/best-practice-resolve.t:177:    like(out_body($out), qr{^- caf\x{e9}: docs/caf\x{e9}\x{2014}\.md$}m, 'decodes back to the original');
+t/capture-git-migration.t:230:    _git('-C', $repo, 'branch', "caf\xc3\xa9");
+t/checkpoints-branch-manager.t:348:    unlike($err, qr/\x{200b}|\xe2\x80\x8b/, 'no raw format character');
+t/common-read-free-text-file.t:66:    for my $c ("\x1b", "\x{9b}", "\x{2028}", "\0") {
+t/common-read-free-text-file.t:138:    refused(put("$leaf/bad.txt", "\xff\n", 1), qr/not valid UTF-8/, '\xff');
+t/common-read-free-text-file.t:163:    is($content->(put("$leaf/c.txt", "\xff\n", 1)), 'content', 'UTF-8');
+t/common.t:238:        CWF::Common::append_diagnostic($log, "capture skipped: /tmp/caf\x{e9}/task-1");
+t/common.t:247:    is($got, "capture skipped: /tmp/caf\x{e9}/task-1\n",
+t/common.t:575:    my $bin = _stub_git("$tmp/bin", "binmode STDOUT, ':raw';\nprint \"\\xc3\\xa9\\n\";\n");
+t/common.t:580:    is($out, "\xc3\xa9\n", 'and the bytes are the ones the child wrote');
+t/cwf-claude-settings-merge.t:157:    print $fh qq({"note":"caf\xc3\xa9","dash":"\\u2014"}\n);
+t/cwf-claude-settings-merge.t:166:    is($s->{note}, "caf\x{e9}", 'the raw UTF-8 value is unchanged');
+t/cwf-git-hook-dispatch.t:85:    my $stdin = "refs/heads/a 1 refs/heads/a 2\n\0binary\xff\n";
+t/cwf-manage-section-refs-guard.t:59:    _write("$root/.cwf/docs/cite.md",   "See `.cwf/docs/target.md` \x{a7} \"Real\".\n");
+t/cwf-markdown-reader.t:194:    my $nbsp = fixture("# Alpha\n\n```\n```\x{A0}\n# Hidden\n```\n\n# Beta\n");
+t/cwf-markdown-reader.t:304:    my $bad = fixture("# Alpha\n\xff\xfe bad bytes\n", raw => 1);
+t/cwf-markdown-reader.t:315:    my $truncated = fixture("# Alpha\nca\xc3", raw => 1);
+t/cwf-markdown-reader.t:325:        stdin => "# Alpha\n\xff\xfe bad bytes\n",
+t/cwf-markdown-reader.t:590:        raw_args => [ 'section', "Caf\xe9", $f ],   # lone \xe9: not valid UTF-8
+t/fence-convergence.t:269:        ['em-dash',   "an em dash \x{2014} here",  "\xE2\x80\x94"],
+t/fence-convergence.t:270:        ['pm-sign',   "plus-minus \x{00B1} here",  "\xC2\xB1"],
+t/fence-convergence.t:271:        ['above-ff',  "beyond latin1 \x{2764}",    "\xE2\x9D\xA4"],
+t/fence-convergence.t:297:        unlike($got, qr/\xC3\xA2\xC2|\xC3\x82\xC2/,
+t/fence-convergence.t:417:    for my $case (['nel', "\x{0085}"], ['ls', "\x{2028}"], ['ff', "\x{000C}"]) {
+t/lib/CWFTest/Fixtures.pm:1003:        'bom' => "\xEF\xBB\xBF" . join("\n", @plain) . "\n",
+t/markdownparser.t:662:        ["## T\x{00A0}\n",   2, "T\x{00A0}",  'U+00A0 is not a trimmed blank'],
+t/markdownparser.t:670:        ["#\x{00A0}T\n",     'U+00A0 is not a separator'],
+t/pretooluse-bash-tool-check.t:224:            qq({"tool_name":"Bash","session_id":"s","tool_input":{"command":"sed -n '1p' \xff"}}));
+t/pretooluse-planning-write-guard.t:45:    if ($o{nonascii}) { $tmp .= "/r\xc3\xa9po"; make_path($tmp) }
+t/pretooluse-planning-write-guard.t:229:        qq({"tool_name":"Edit","tool_input":{"file_path":"$tmp/.cwf/x\xff"}}));
+t/pretooluse-planning-write-guard.t:238:        qq({"sandbox":{"planning-write-guard":"off"},"x":"\xff"}));
+t/pretooluse-planning-write-guard.t:241:    CWFTest::Fixtures::write_file_bytes("$t3/implementation-guide/cwf-project.json", qq({"x":"\xff"}));   # not UTF-8
+t/pretooluse-planning-write-guard.t:247:        qq({"tool_name":"Edit","tool_input":{"file_path":"$t5/.cwf/x\xff"}}));
+t/report-preserve.t:271:               . "\n## Findings\n\ncaf\xC3\xA9 one\n\n## Detail\n\nmore\n";
+t/report-preserve.t:274:    (my $filled = $staged) =~ s/(# Author Response\n)/$1\n- applied: fixed it \xE2\x80\x94 ok\n/;
+t/report-preserve.t:276:    (my $before = $staged) =~ s/caf\xC3\xA9 one/caf\xC3\xA9 two/;
+t/review-report-preserve.t:475:    like($err, qr/^\s*State: error \xE2\x80\x94 this capture holds no verdict; it is NOT the reviewer's report$/m,
+t/review-report-preserve.t:493:    my $broken = "# Report \xC3\x28 \xFF\n\n```cwf-review\nstate: findings\n```\n";
+t/security-review-changeset.t:384:    print $fh "\xff\xfe\x00\x00binarystuff\xa3\xa4";
+t/security-review-changeset.t:402:    print $fh "\xff\xfe\x00\x00not-a-script";
+t/security-review-changeset.t:1007:    print $b "\xff\xfe\x00\x00binarystuff\xa3\xa4" x 100;   # large binary
+t/security-review-changeset.t:3410:        . $lens->('Security',      "fine \xe2\x80\x94 ok")
+t/security-review-changeset.t:3411:        . $lens->('Robustness',    "bidi \xe2\x80\xae x")
+t/security-review-changeset.t:3412:        . $lens->('Improvements',  "sep \xe2\x80\xa8 x")
+t/security-review-changeset.t:3413:        . $lens->('Misalignment',  "bad \xff x")
+t/security-review-changeset.t:3421:        . "A body line with a bad byte \xff here.\n\n"
+t/security-review-changeset.t:3434:    like($block, qr{^# verdict requirements-plan security no-findings \S+ fine \xe2\x80\x94 ok$}m,
+t/security-review-changeset.t:4420:    (my $filled = $orig) =~ s/(# Author Response\n)/$1\n- applied: caf\xC3\xA9 fixed\n/;
+t/security-review-module.t:132:    $put->("misalignment-review-output-$P.out", "caf\xe9\n```cwf-review\nstate: no findings\n```\n");
+t/status-aggregator-walker.t:279:        my $name = "3-feature-a\e[2J\x9bb";
+t/status-aggregator-walker.t:283:        mk_task($v, $base, '4-feature-s', "In\e[2J\xc2\x9bProgress");   # U+009B, as UTF-8: the file must decode (Task 303.1)
+t/status-aggregator-walker.t:288:            unlike($out, qr/[\x1b\x9b]/, "$what: stdout has no ESC or CSI byte");
+t/status-aggregator-walker.t:289:            unlike($err, qr/[\x1b\x9b]/, "$what: stderr has no ESC or CSI byte");
+t/subagentstop-changeset-review-capture.t:288:        . qq("last_assistant_message":"prose \xff no block"}), $repo, 1);
+t/task-state.t:1906:    is($with->('Summary: one finding', "Summary: " . ("\xC3\xA9" x 250)), $base,
+t/task-state.t:1908:    isnt($with->('Summary: one finding', "Summary: " . ("\xC3\xA9" x 250) . 'x'), $base,
+t/task-state.t:1946:    my $chars = exec_recorded("$EXEC_RECORD\x{A0}\n\n");
+t/task-state.t:1947:    (my $octets = $chars) =~ s/\x{A0}/\xC2\xA0/;
+t/tasklayout.t:550:    is($rps->(plan_with($REF . "- **Phase Set**: a-task-plan.md,\x{a0}b-requirements-plan.md\n"))->{state},
+t/template-copier-branch.t:170:                                    "--destination=$ig/x\xC2\x85y/7.1-bugfix-fix-a-thing" ], "x\x{85}y", undef,
+t/template-copier-standing-requirements.t:214:    unlike($decoded, qr/\x{c3}\x{a2}|\x{e2}\x{80}\x{94}/,
+t/template-copier-symlink-refusal.t:573:    plant_entry($repo, $TYPE, "a-t\x{c3}\x{a4}sk-plan.md.template", 'regular');
+t/v22-rounds.t:180:    $bad =~ s/Summary: fine/Summary: fine \xFF/;
+t/v22-rounds.t:468:      . "## Goal\nx \x{2014} y \x{2013} z \x{a7}1 \x{2192} w\n\n## Status\n**Status**: In Progress\n");
+t/v22-rounds.t:484:    like($after, qr/^Summary: done \xE2\x80\x94 ok$/m, 'the summary is UTF-8, encoded once');
+t/v22-rounds.t:485:    unlike($after, qr/\xC3[\x80-\xBF]\xC2[\x80-\xBF]/, 'nothing is double-encoded');
+t/v22-rounds.t:515:    $bad_bytes =~ s/bad byte/bad \xFF byte/;
+t/v22-rounds.t:564:            write_file_bytes($f, must_read_bytes($f) . "\xFF\n");
+t/v22-rounds.t:581:        before_preserve => sub { write_file_bytes($f, must_read_bytes($f) . "\xFF\n") });   # made invalid UTF-8
+t/v22-rounds.t:611:    for my $c (['empty.md', '', qr/is empty/], ['invalid.md', "# T\n\xFF\n", qr/Cannot decode/],
+t/validate-section-refs.t:101:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Report contract\".\n",
+t/validate-section-refs.t:113:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Report contract\".\n",
+t/validate-section-refs.t:122:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Report contract\".\n",
+t/validate-section-refs.t:135:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Report contract\".\n",
+t/validate-section-refs.t:197:        '.cwf/docs/tick.md'   => "```\n`.cwf/docs/target.md` \x{a7} \"Nope\"\n```\n",
+t/validate-section-refs.t:210:        '.cwf/docs/cite.md'   => "intro\n```\n`.cwf/docs/target.md` \x{a7} \"Nope\"\n```\n\n`.cwf/docs/target.md` \x{a7} \"Absent\"\n",
+t/validate-section-refs.t:222:        '.cwf/docs/cite.md' => "See `.cwf/docs/nowhere.md` \x{a7} \"Whatever\".\n",
+t/validate-section-refs.t:231:        '.cwf/docs/cite.md' => "See `../../../../etc/passwd.md` \x{a7} \"root\".\n",
+t/validate-section-refs.t:250:            '.cwf/docs/cite.md' => "See `.cwf/docs/link/secret.md` \x{a7} \"Secret\".\n",
+t/validate-section-refs.t:265:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"-n dashes\".\n",
+t/validate-section-refs.t:279:        files  => { '.cwf/docs/cite.md' => "See `.cwf/docs/target.md` \x{a7} \"Anything\".\n",
+t/validate-section-refs.t:293:        files  => { '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Anything\".\n",
+t/validate-section-refs.t:306:        files  => { '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Anything\".\n",
+t/validate-section-refs.t:317:        files  => { '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Anything\".\n",
+t/validate-section-refs.t:332:        '.cwf/docs/sec.md'    => "See `.cwf/docs/target.md` \x{a7} \"na\x{ef}ve gr\x{f6}\x{df}e\".\n",
+t/validate-section-refs.t:333:        '.cwf/docs/anc.md'    => "Read `.cwf/docs/target.md#na\x{ef}ve-gr\x{f6}\x{df}e`.\n",
+t/validate-section-refs.t:347:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Plain neighbour\".\n",
+t/validate-section-refs.t:357:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Back\\slash\".\n",
+t/validate-section-refs.t:380:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7} \"Real\".\n",
+t/validate-section-refs.t:398:        '.cwf/docs/cite.md'   => "```\nopened and never closed\n\n`.cwf/docs/target.md` \x{a7} \"Absent\"\n",
+t/validate-section-refs.t:415:        '.cwf/docs/cite.md'   => "    ```\n`.cwf/docs/target.md` \x{a7} \"Absent\"\n",
+t/validate-section-refs.t:431:        'src/notes.md'               => "See `.cwf/docs/target.md` \x{a7} \"Nope\".\n",
+t/validate-section-refs.t:437:        '.claude/skills/theirs/SKILL.md' => "See `.cwf/docs/target.md` \x{a7} \"Nope\".\n",
+t/validate-section-refs.t:447:my $BROKEN = "See `.cwf/docs/t.md` \x{a7} \"Missing\".\n";
+t/validate-section-refs.t:573:        '.cwf/docs/cite.md'   => "See `.cwf/docs/target.md` \x{a7}1 and [text](#nope).\n",
+t/validate-security.t:432:    write_file_bytes("$src/.cwf/version", "cwf_install_manifest_sha=" . ('0' x 64) . "\n\xff\n");   # not UTF-8
+t/validate-workflow.t:603:    ok(!(grep { my $x = $_; grep { /\e|\x{202E}|\xE2\x80\xAE/ } @$x{qw(file actual fix)} } @v),
+t/validate-workflow.t:645:        ok(index($v[0]{fix}, $s) < 0 && $v[0]{fix} !~ /\e|\x{202E}|\xE2\x80\xAE/,
+t/workflowfiles-duplicate-phase-letters.t:140:        "a-t\x{00e4}sk-plan.md.template",
+t/workflowfiles.t:158:    is($rps->("# T\n**Task**: 1\xd9\xa3 (bugfix)\n$ref")->{type_state}, 'malformed',   # U+0663
+t/workflowfiles.t:168:    is($rps->("# T\n**Task**: 12 (bugfix)\n\xff\xfe$ref")->{type_state}, 'unreadable',

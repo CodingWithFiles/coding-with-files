@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/185-replace-git-subtree-with-read-tree-laydown
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -99,7 +99,9 @@ None blocking. Two findings surfaced for review (not smoothed):
    per e-testing-plan (which names these files and the crafted-subtree fixture explicitly).
    Addressed in the testing-exec phase that follows.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

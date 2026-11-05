@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/206-eliminate-path-resolution-permission-prompts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the e-testing-plan.md test cases and record results — without the test
@@ -77,7 +77,9 @@ hook was verified with canned stdin, not a live turn.
 - Full suite (874 tests) green — no regressions in adjacent helpers
   (`find-git-root-worktree`, `security-review-*`, `cwf-manage-fix-security`).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -95,7 +97,7 @@ state: no findings
 summary: Test files use list-form git/exec, validate-before-FS, localised env, and temp-only symlink fixtures; verbatim cwd injection is safe under the single-user trust model (audit if cwd source or the -d gate changes).
 ```
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

@@ -29,6 +29,7 @@ use FindBin;
 use Cwd qw(cwd);
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(sealed_disposition);
 
@@ -41,6 +42,7 @@ use CWF::TaskState qw(
     REFUSAL_MARKER_UNUSABLE REFUSAL_CONFIGURED_STATE
 );
 use CWF::WorkflowFiles qw(phase_letter_of);
+CWFTest::Fixtures::tap_utf8();
 
 my $CHECKPOINT = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
 my $SET_STATUS = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-set-status";
@@ -56,19 +58,14 @@ my $SENTINEL_REASON = 'ZZQX-sentinel-reason-do-not-echo';
 
 sub write_file {
     my ($path, $text) = @_;
-    open my $fh, '>:encoding(UTF-8)', $path or die "write $path: $!";
-    print $fh $text;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $text);
     return $path;
 }
 
 sub slurp {
     my ($path) = @_;
-    open my $fh, '<:raw', $path or die "read $path: $!";
-    local $/;
-    my $t = <$fh>;
-    close $fh;
-    return $t // '';
+    local $Carp::CarpLevel = 1;    # a failure names the test, not this line
+    return CWFTest::Fixtures::must_read_text($path);
 }
 
 sub wf_file {
@@ -122,24 +119,15 @@ subtest 'TC-16/TC-17: round-trip, and the marker is a single key' => sub {
 
     ok(off_record_evidence_set($f, 'reviewers run by hand, see the log'),
        'first write reports a change');
-    my ($v, $why) = off_record_evidence_get([split /^/, slurp_lines($f)]);
+    my ($v, $why) = off_record_evidence_get([split /^/, slurp($f)]);
     ok(defined $v,  'reads back');
     is($why, undef, 'with no failure class');
 
     off_record_evidence_set($f, 'a different reason entirely');
-    my @hits = grep { /^- \*\*Off-record evidence\*\*:/ } split /^/, slurp_lines($f);
+    my @hits = grep { /^- \*\*Off-record evidence\*\*:/ } split /^/, slurp($f);
     is(scalar @hits, 1, 'exactly one marker line survives a second write');
     like($hits[0], qr/a different reason entirely/, 'and it carries the newer value');
 };
-
-sub slurp_lines {
-    my ($path) = @_;
-    open my $fh, '<', $path or die "read $path: $!";
-    local $/;
-    my $t = <$fh>;
-    close $fh;
-    return $t;
-}
 
 subtest 'TC-18: a reason cannot forge a second Task Reference line' => sub {
     plan tests => 4;
@@ -192,7 +180,7 @@ subtest 'TC-20/TC-22: read-side classes name a class, never the text' => sub {
     # `return (undef)` would make $why true and every absent marker read as a
     # failure.
     my $clean = scratch_wf();
-    my ($v0, $w0) = off_record_evidence_get([split /^/, slurp_lines($clean)]);
+    my ($v0, $w0) = off_record_evidence_get([split /^/, slurp($clean)]);
     is($v0, undef, 'absent: value is undef');
     is($w0, undef, 'absent: why is undef too');
 
@@ -204,7 +192,7 @@ subtest 'TC-20/TC-22: read-side classes name a class, never the text' => sub {
     my @whys;
     for my $class (sort keys %cases) {
         my $f = scratch_wf(marker_raw => $cases{$class});
-        my ($v, $w) = off_record_evidence_get([split /^/, slurp_lines($f)]);
+        my ($v, $w) = off_record_evidence_get([split /^/, slurp($f)]);
         is($v, undef, "$class: no value");
         is($w, $class, "$class: the class is named");
         push @whys, $w;
@@ -213,15 +201,15 @@ subtest 'TC-20/TC-22: read-side classes name a class, never the text' => sub {
     # A digest with no reason after it is malformed, not empty — the reason is
     # the one field that makes the exemption auditable.
     my $noreason = scratch_wf(marker_raw => '- **Off-record evidence**: ' . ('a' x 12) . "\n");
-    my (undef, $w2) = off_record_evidence_get([split /^/, slurp_lines($noreason)]);
+    my (undef, $w2) = off_record_evidence_get([split /^/, slurp($noreason)]);
     is($w2, '<malformed>', 'a digest with no reason is malformed');
 
     # Sited outside ## Task Reference. Reading it as ABSENT would make
     # relocating the line the way to clear a marker's own validation.
     my $out = scratch_wf();
-    write_file($out, slurp_lines($out) . "\n## Elsewhere\n- **Off-record evidence**: "
+    write_file($out, slurp($out) . "\n## Elsewhere\n- **Off-record evidence**: "
                    . ('a' x 12) . " $secret\n");
-    my (undef, $w3) = off_record_evidence_get([split /^/, slurp_lines($out)]);
+    my (undef, $w3) = off_record_evidence_get([split /^/, slurp($out)]);
     is($w3, '<outside Task Reference>', 'a marker outside the section is named as such');
 
     # The $why values ONLY — not the fixture lines, which of course contain the
@@ -238,7 +226,7 @@ subtest 'TC-21: a fenced example of the marker is documentation, not data' => su
     # defect the roster's own reader was fixed for.
     my $f = scratch_wf(body => "Example:\n\n```\n- **Off-record evidence**: "
                              . ('b' x 12) . " quoted\n```\n");
-    my ($v, $w) = off_record_evidence_get([split /^/, slurp_lines($f)]);
+    my ($v, $w) = off_record_evidence_get([split /^/, slurp($f)]);
     is($v, undef, 'a fenced marker is not read as a value');
     is($w, undef, 'and not as an out-of-section one either');
 };
@@ -270,7 +258,7 @@ subtest 'TC-24: any later edit invalidates the marker' => sub {
     off_record_evidence_set($f, $SENTINEL_REASON);
     is(closure_refusal($f, 'f'), undef, 'valid before the edit');
 
-    write_file($f, slurp_lines($f) . "\nan unrelated later edit\n");
+    write_file($f, slurp($f) . "\nan unrelated later edit\n");
     is(closure_refusal($f, 'f'), REFUSAL_MARKER_UNUSABLE,
        'and stale after it — a marker is effectively single-use');
 };
@@ -430,7 +418,7 @@ subtest 'TC-35: cwf-set-status adds no subprocess of its own' => sub {
 
     # A grep-shaped assertion, and stated as such: the claim is about this
     # script's own source, which is where the constraint lives.
-    my $src = slurp_lines($SET_STATUS);
+    my $src = slurp($SET_STATUS);
     unlike($src, qr/^use CWF::Common/m, 'it imports no CWF::Common');
     # Code only: a backtick in a comment or POD is prose, and matching it here
     # would make this assertion fire on documentation.
@@ -641,7 +629,7 @@ subtest 'TC-42/TC-43/TC-44: the match rule is the corpus, not a colon split' => 
     is($rc2, 0, "'findings' does not match 'no findings'");
 
     my ($r3, $d3, $f3) = closing_repo();
-    write_file($f3, slurp_lines($f3) =~ s/\*\*State\*\*: no findings/**State**: no findings — all clear/r);
+    write_file($f3, slurp($f3) =~ s/\*\*State\*\*: no findings/**State**: no findings — all clear/r);
     with_config($r3, knob('["findings"]'));
     my ($rc3) = run($r3, $SET_STATUS, $f3, 'Finished');
     is($rc3, 0, "nor a QUALIFIED 'no findings — …'");
@@ -864,14 +852,14 @@ subtest '275.1 TC-13: the refusal order' => sub {
     my $fence = scratch_wf(roster => $ROSTER,
                            body => exec_block(state => {all_of('no findings')}));
     sealed_disposition($fence, 'halted');
-    write_file($fence, slurp_lines($fence) . "\n```\nan unclosed fence\n");
+    write_file($fence, slurp($fence) . "\n```\nan unclosed fence\n");
     is(closure_refusal($fence, 'f'), REFUSAL_UNDECIDABLE_FENCE,
        'an unclosed fence answers before the halt');
 
     my $edited = scratch_wf(roster => $ROSTER,
                             body => exec_block(state => {all_of('no findings')}));
     sealed_disposition($edited, 'halted');
-    my $t = slurp_lines($edited);
+    my $t = slurp($edited);
     $t =~ s/production 1200/production 12/ or die 'fixture';
     write_file($edited, $t);
     my ($class, $detail) = closure_refusal($edited, 'f');
@@ -1165,26 +1153,8 @@ sub make_repo {
 # config search and find_git_root both start from it.
 sub run {
     my ($dir, @cmd) = @_;
-    my $orig = cwd();
-    chdir $dir or die "chdir: $!";
-    # Outside the repository: a capture file inside it is content the producer
-    # would review, and the notice a v2.1 fixture draws makes it non-empty.
-    my $cap = tempdir(CLEANUP => 1);
-    my ($out_f, $err_f) = ("$cap/run.out", "$cap/run.err");
-    my $pid = fork;
-    die 'fork' unless defined $pid;
-    if ($pid == 0) {
-        open(STDOUT, '>', $out_f) or POSIX::_exit(127);
-        open(STDERR, '>', $err_f) or POSIX::_exit(127);
-        exec(@cmd) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $rc = $? >> 8;
-    chdir $orig;
-    my $out = -f $out_f ? slurp_lines($out_f) : '';
-    my $err = -f $err_f ? slurp_lines($err_f) : '';
-    unlink $out_f, $err_f;
-    return ($rc, $err // '', $out // '');
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $dir }, @cmd);
+    return ($rc, $err, $out);
 }
 
 # TC-2.8 (Task 302.2, FR7a): only the owner waives. The degraded paths — the
@@ -1265,6 +1235,7 @@ sub stub_probe {
         . ($o{need_unset} ? "exit 9 if grep { defined \$ENV{\$_} } qw(@CWF::TaskState::GIT_LOCATION_VARS);\n"
                           : '')
         . ($o{signal} ? "kill 'TERM', \$\$; sleep 5;\n" : '')
+        . (defined $o{warn} ? "print STDERR qq($o{warn}\\n);\n" : '')
         . "print qq($line\\n);\nexit " . ($o{rc} // 0) . ";\n");
     chmod 0700, $p or die;
     return $p;
@@ -1309,9 +1280,8 @@ sub rounded_wf {
                 ? (masked => CWF::TaskState::review_record_masked_hash(slurp($wf), 'd', '1'))
                 : (start => 'a' x 40, end => 'b' x 40)));
         die "compose_round: $why" unless defined $octets;
-        open my $fh, '>:raw', "$run/round" or die;
-        print {$fh} $octets;
-        close $fh;
+        # Bytes: compose_round returns the sealed record's octets.
+        CWFTest::Fixtures::write_file_bytes("$run/round", $octets);
         ($digest) = $octets =~ /^digest ([0-9a-f]{12})$/m;
     }
     return ($wf, $dir, $keys[-1], $digest);
@@ -1340,6 +1310,17 @@ subtest 'TC-L5: D-E maps the probe\'s answer, and fails closed' => sub {
     like($d->{cause}, qr/signal 15/, '...naming the signal');
     $is->(stub_probe(line => 'garbage'), 'post-round-probe-failed', 'output outside the grammar refuses');
     $is->('relative/probe', 'post-round-probe-failed', 'a relative helper path is refused');
+
+    # LC-40 (Task 303.5): the probe's own warning (an unordered round key) reaches
+    # the owner; a later `stderr => 'discard'` fails this.
+    my $log = tempdir(CLEANUP => 1) . '/err.log';
+    open my $olderr, '>&', \*STDERR or die "dup stderr: $!";
+    open STDERR, '>', $log or die "reopen stderr: $!";
+    $is->(stub_probe(line => 'end-unusable record-field-invalid', warn => 'probe: warning: w1'),
+          'round-end-unusable', 'LC-40: a warning probe still refuses');
+    open STDERR, '>&', $olderr or die "restore stderr: $!";
+    like(CWFTest::Fixtures::must_read_text($log), qr/^probe: warning: w1$/m,
+         'LC-40: and its stderr reaches the gate\'s caller');
 
     # The list is the specification, so its contents are pinned here once; the
     # cases below read it, and would pass vacuously were it to shrink.
@@ -1381,9 +1362,7 @@ subtest 'TC-L5: D-I compares the plan as reviewed' => sub {
     is(closure_refusal($wf, 'd'), undef, 'unchanged since the round: closes');
     my $text = slurp($wf);
     (my $edited = $text) =~ s/## Goal\nx\n/## Goal\nx, edited\n/ or die;
-    open my $fh, '>:raw', $wf or die;
-    print {$fh} $edited;
-    close $fh;
+    CWFTest::Fixtures::write_file($wf, $edited);
     is(closure_refusal($wf, 'd'), 'post-round-change', 'an edit after the round refuses');
     CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
                                                 round_digest => $digest, reason => 'accepted');
@@ -1411,9 +1390,8 @@ subtest 'TC-L5: D-J — resolution routes, the Waived record, and an untrusted r
     my $flags = sub {
         my ($octets) = CWF::TaskState::compose_resolutions(task => '1', letter => 'g', key => $key,
             flags => [map { [security => CWF::TaskState::finding_key($_->[0]), @$_[1 .. $#$_]] } @_]);
-        open my $fh, '>:raw', "$run/resolutions" or die;
-        print {$fh} $octets;
-        close $fh;
+        # Bytes: compose_resolutions returns the sealed record's octets.
+        CWFTest::Fixtures::write_file_bytes("$run/resolutions", $octets);
     };
     $flags->(['f1', 'applied']);
     is_deeply([CWF::TaskState::finding_resolution_refusal($wf, 'g')],
@@ -1512,9 +1490,8 @@ subtest 'TC-L5: D-J — resolution routes, the Waived record, and an untrusted r
     rename "$index.saved", $index or die "restore $index: $!";
 
     $flags->(['f1', 'applied']);
-    open my $fh, '>>', "$run/resolutions" or die;
-    print {$fh} "x\n";
-    close $fh;
+    my ($ok, $why) = CWF::IO::append_text("$run/resolutions", 'x', create => 1);
+    $ok or die "append: $why";
     ok(!eval { CWF::TaskState::finding_resolution_refusal($wf, 'g'); 1 }, 'an untrusted record dies');
     like($@, qr/cannot be trusted \(record-field-invalid\)/, '...naming its cause');
     my ($class, $detail) = closure_refusal($wf, 'g');
@@ -1587,14 +1564,14 @@ subtest 'TC-S2: phase_review_audit — shapes, flags, unverified rounds' => sub 
     write_resolutions($dir, $key, ['f1', 'applied'], ['f2', 'backlog', $uid]);
     is_deeply(audit($wf)->[0][1]{resolutions}, {applied => 1, raised => 0, backlog => [$uid]},
               'flags counted, the backlog UID named');
-    open my $fh, '>>', "$dir/changeset-reviews/testing-exec/$key/resolutions" or die;
-    print {$fh} "x\n";
-    close $fh;
+    my ($ok, $why) = CWF::IO::append_text("$dir/changeset-reviews/testing-exec/$key/resolutions",
+                                          'x', create => 1);
+    $ok or die "append: $why";
     is(audit($wf)->[0][1]{resolutions_why}, 'record-field-invalid', 'an unreadable record names its cause');
 
-    open $fh, '>>', "$dir/changeset-reviews/testing-exec/$key/round" or die;
-    print {$fh} "x\n";
-    close $fh;
+    ($ok, $why) = CWF::IO::append_text("$dir/changeset-reviews/testing-exec/$key/round",
+                                       'x', create => 1);
+    $ok or die "append: $why";
     my $r = audit($wf)->[0][1];
     ok(!defined $r->{shape} && $r->{why} eq 'record-field-invalid', 'a tampered round: no shape, its reason');
     is($r->{flags_owed}, 0, '...and no flags owed: the gate asks for none');
@@ -1719,15 +1696,16 @@ subtest 'TC-4.1/4.4: both entry points refuse post-round content, and pass after
         my ($art) = $out =~ /wrote \d+ lines to (\S+)/;
         my ($recs) = CWF::Common::context_records_of($art, 'window-record');
         my $wr = $recs->{'window-record'};
-        my $start = do { my $s = `git -C '$repo' rev-parse '$wr->{window}^{tree}'`; chomp $s; $s };
+        my (undef, $start) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'rev-parse',
+                                                        "$wr->{window}^{tree}");
+        chomp $start;
         my $key = substr($wr->{window}, 0, 12) . '-' . ++$epoch;    # later round, later epoch
         my $run = "$task/changeset-reviews/implementation-exec/$key";
         make_path($run);
         my ($octets) = CWF::TaskState::compose_round(family => 'changeset', task => '1', letter => 'f',
             start => $start, end => $wr->{end}, lenses => \@lenses);
-        open my $fh, '>:raw', "$run/round" or die;
-        print {$fh} $octets;
-        close $fh;
+        # Bytes: compose_round returns the sealed record's octets.
+        CWFTest::Fixtures::write_file_bytes("$run/round", $octets);
         wf_file($task, 'f-implementation-exec.md', status => 'In Progress',
                 roster => join(',', map { $_->[0] } @lenses),
                 body => "Run key: `$key`\n\n" . join '', map {
@@ -1751,15 +1729,14 @@ subtest 'TC-4.1/4.4: both entry points refuse post-round content, and pass after
 
     # TC-4.9/4.10: the round file deleted after a terminal round (equally, lens
     # states recorded with no round file) refuses; one more round clears it.
-    # With an earlier verifiable round on disk the gate measures from that one,
-    # so the content the deleted round covered counts as changed: still a
-    # refusal, as post-round-change. With no earlier round the gate has no tip
-    # (record-absent), which TC-L5 maps to round-end-unusable.
+    # The deleted round is still the latest run, and the gate never falls back
+    # to an earlier round in its place (Task 303.5, FR6), so its own decline
+    # refuses: round-end-unusable, even with an earlier verifiable round on disk.
     git_in($repo, 'rm', '-q', '--cached', '--', "$run/round") == 0 or die 'git rm';
     unlink "$run/round" or die "unlink $run/round: $!";
     ($rc, $err) = run($repo, $SET_STATUS, $wf, 'Finished');
     is($rc, 4, 'TC-4.9: a deleted round file refuses with exit 4');
-    is(closure_refusal($wf, 'f'), 'post-round-change', '...measured from the earlier round');
+    is(closure_refusal($wf, 'f'), 'round-end-unusable', '...as the latest round, not an earlier one');
     $round->();
     ($rc, $err) = run($repo, $SET_STATUS, $wf, 'Finished');
     is($rc, 0, 'TC-4.10: one more round clears it') or diag $err;

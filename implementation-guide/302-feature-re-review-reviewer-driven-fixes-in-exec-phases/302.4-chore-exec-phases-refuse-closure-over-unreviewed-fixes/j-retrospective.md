@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.4-exec-phases-refuse-closure-over-unreviewed-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-11
 - **Review Anchor**: c0a375df1b876dca70d1c755dabcca7474423a83
 

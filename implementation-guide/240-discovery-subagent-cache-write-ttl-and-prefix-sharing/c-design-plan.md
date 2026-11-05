@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/240-subagent-cache-write-ttl-and-prefix-sharing
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the evidence pipeline that produces the verdicts `b` requires: observation first, and

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/143-adopt-claude-agents-format-with-shared-rules
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify each acceptance criterion from `b-requirements-plan.md` with a concrete test, prove the SKILL classifier contracts survive the migration, and exercise the install lifecycle in a scratch repo.

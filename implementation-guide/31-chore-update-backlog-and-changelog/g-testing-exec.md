@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/31-update-backlog-and-changelog
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the validation tests defined in e-testing-plan.md and verify documentation accuracy.

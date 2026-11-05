@@ -19,8 +19,16 @@ use lib "$FindBin::Bin/../../.cwf/lib";
 { no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
 
 # git keeps the checkout whatever this exits with, so a failure says what was
-# not done and how to do it.
-unless (eval { require CWF::TaskStack; CWF::TaskStack::sync_head(@ARGV); 1 }) {
+# not done and how to do it. init_script decodes the standard streams and
+# @ARGV; inside the eval, so a lib that cannot load is reported like any other
+# failure.
+unless (eval {
+    require CWF::IO;
+    CWF::IO::init_script();
+    require CWF::TaskStack;
+    CWF::TaskStack::sync_head(@ARGV);
+    1;
+}) {
     my ($why) = split /\n/, ($@ || 'unknown error');
     $why =~ s/[\x00-\x1f\x7f]/?/g;
     print STDERR "[CWF] ERROR: the task stack was not updated for this checkout ($why); "

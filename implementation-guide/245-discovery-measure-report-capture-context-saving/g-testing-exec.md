@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/245-measure-report-capture-context-saving
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute `e-testing-plan.md`: run the integrity gate, validate the method, complete the backlog

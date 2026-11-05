@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/291-simplify-walker-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: efd4f4b5645bea0865a4ebce07cfcd86d5492b5b
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -124,9 +124,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `18f0d19267f087d564d6f9f1aae3b90e44385a69`
 Run key: `18f0d19267f0-1790982527`
 
 ### Security Review

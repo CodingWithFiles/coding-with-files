@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/98-add-path-scoped-rules-for-wf-file-protection
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what the path-scoped rules must do, how they integrate with the install pipeline, and how we verify they work.

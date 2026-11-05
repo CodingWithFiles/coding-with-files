@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/265-own-the-phase-set-task-directory-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8bc795b7c61ccd4e04a1dec5af165c607c7e4736
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -536,9 +536,8 @@ lost, because the tranche boundaries are the commit boundaries either way.
       5. A **missing task directory** moves from `state_done` `0` to `undef`
          (`.cwf/lib/CWF/TaskState.pm:956`).
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `bf45f41529bdd9748fb77eb71e90e2553c930bb0`
 Run key: `bf45f41529bd`
 
 Mechanical check: 8 `path-advisory` findings, **all adjudicated as false positives** — the

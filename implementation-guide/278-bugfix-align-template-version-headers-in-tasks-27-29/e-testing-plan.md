@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/278-align-template-version-headers-in-tasks-27-29
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d5864a7ffa38100c3e259ebc551857b377873f53
 
 ## Goal

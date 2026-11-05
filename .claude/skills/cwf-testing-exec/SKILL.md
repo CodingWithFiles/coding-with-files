@@ -77,8 +77,10 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
        - **The cross-check could not run** (artefact removed, unreadable, truncated, not a changeset, or no `# breach ` record in it): re-run **without** `--from-changeset` so the bar lands, then report the discrepancy to the owner. A halt that is recorded but unverified beats no halt at all.
        - **The write itself failed** (exit 2, or any refusal naming the wf file): **STOP** and report the exit code and message. There is nothing to retry around.
      - Then **STOP** and put the four routes (review / waive / defer / discuss) to the owner. Record **no** review sections: no reviewer ran, so there is no verdict to record, and writing `no findings` into any of them would state that something was reviewed. The `(Halted)` record is the phase's review evidence until a route is taken, and the closure gate reads it as such.
+       If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
      - Author no `## Changeset Review — Code (…)` markdown yourself. The bar may not be skipped, rationalised away, or discharged by self-assessment — see § "The over-cap halt" for the routes, the resume rule and the gotchas.
    - **exit 3** (`third-round-needs-owner`: two rounds already) or **exit 4** (the rounds could not be counted): **stop**. Launch no reviewer, record no section, and put the choice to the owner — `ask-user` / owner-choice: waive the last round, or re-review (`cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`, which prompts: it is the owner's act). On exit 4, name the failed count. Neither is an error to record, and neither is "proceed".
+     If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
    - **any other non-zero**: record `## Security Review` `error` (`error: changeset construction failed (<helper stderr>)`); no security agent.
    - **Regardless of exit code**: surface any stderr `warning:` line (e.g. the deprecated `security.review.test-paths` key) to the user verbatim and note it under `## Security Review`.
 
@@ -193,15 +195,18 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 - **applied** — it derives from a requirement: fix it. The fix round reviews it.
 - **backlog** — it does not, and is clearly out of scope: create the `BACKLOG.md` entry first (`backlog-manager`), then pass its UID.
 - **raised** — it does not, and is not clearly out of scope: the helper prints `ask-user` / `owner-choice: …`. Stop and put waive or re-review to the owner.
+  If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 Then run `workflow-manager control --current-step=g-testing-exec --task-num=<num>` and do what its two lines say: record the flags, run the fix round (re-run Step 8), or `ask-user` with the owner-choice line. Never decide the owner's answer yourself.
 
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — both reviewers `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **The round's own gates also block (Task 302.4).** Each refusal names its route; take it:
 - `post-round-change` — re-run Step 8 (the fix round), or the owner waives the round.
 - `round-end-unusable` — the round's record is missing, edited, unstaged or not the one the file names: re-run Step 8.
 - `post-round-probe-failed` — fix a cause it names (a clean filter, say); otherwise put the waiver to the owner and wait. Do not retry closure.
+  If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 - `round-not-terminal` — a launched reviewer has no terminal verdict: the owner waives the round or re-reviews.
 - `finding-unresolved` — by its route: record the flags; or the owner (a `raised` flag); or the fix round (every open flag `applied`).
 - `third-round-needs-owner` (exit 3 from Step 8's helper) — the owner waives or re-reviews.

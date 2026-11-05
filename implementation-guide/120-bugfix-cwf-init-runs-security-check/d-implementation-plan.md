@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/120-cwf-init-runs-security-check
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the design from `c-design-plan.md`: add a deterministic `cwf-manage fix-security` subcommand that repairs fixable permission violations (sha256 matches) and refuses to act on unfixable ones (missing/tampered); refresh the `cwf-manage` hash; insert SKILL step `1a` that calls the subcommand and aborts init on non-zero exit.

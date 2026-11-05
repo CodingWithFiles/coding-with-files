@@ -5,7 +5,7 @@
 - **Task ID**: internal-137
 - **Branch**: bugfix/137-backlog-manager-double-encodes-non-ascii-argv
 - **Baseline Commit**: 8555ddae33237d17643af7a8b1d0edd17a2e8cb3
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-05-15
 
 ## Executive Summary

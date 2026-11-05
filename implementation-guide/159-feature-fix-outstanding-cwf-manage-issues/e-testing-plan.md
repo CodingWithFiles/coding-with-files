@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/159-fix-outstanding-cwf-manage-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the test cases that verify FR1/FR2/FR4 and guard against regression. Each acceptance criterion from b-requirements (AC1-AC4, AC7-AC10) maps to ≥1 test case. AC5/AC6 belong to the deferred FR3 and are out of scope.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/200-group-stop-hook-warning-by-task-number
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -83,7 +83,9 @@ sibling hook's established lib-loading pattern. The fix-on-sight convention paid
 off: the unrelated permission drift would otherwise have lingered as "not my
 change" — clamping it immediately kept `validate` green for the checkpoint.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/253-bound-the-reviewer-role-to-read-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 

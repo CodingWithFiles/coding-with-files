@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/260-seed-all-tasks-with-correct-clear-simple-efficient
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -308,9 +308,8 @@ the failure mode the design was written to prevent.
       SKILL; and `cwf-agent-shared-rules.md` carries the cite-by-identifier
       instruction with both improvements-lens agents pointed at it rather than past it
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `8a69d03fc6af92d481295473d99d459b074977bb`
 Run key: `8a69d03fc6af`
 
 All five lenses returned `findings`; all five reports were captured and reconciled from

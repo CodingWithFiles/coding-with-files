@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/194-changeset-omits-untracked-files-from-git-diff
 - **Baseline Commit**: dd0e7c8fef0833392370e035649ca13c11f548ab
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

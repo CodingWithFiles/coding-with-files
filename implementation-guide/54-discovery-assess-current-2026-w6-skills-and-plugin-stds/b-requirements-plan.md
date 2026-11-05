@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/54-assess-current-2026-w6-skills-and-plugin-stds
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the research deliverables, quality standards, and acceptance criteria for assessing the current state of Claude Code skills and plugin architecture (Feb 2026 W6), building on Task 16's baseline (Jan 2026) to inform CIG's migration strategy.

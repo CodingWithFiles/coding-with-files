@@ -19,8 +19,9 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
-use Cwd qw(cwd);
-use POSIX ();
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 
 # The helper's path-token extractor now lives in CWF::MarkdownParser (Task 270),
 # and TC-40 asserts the lift is behaviour-preserving. Loaded here at compile time
@@ -29,11 +30,9 @@ use POSIX ();
 # `lib->import` inside a subtest changes @INC process-wide while reading as if it
 # were scoped to that block.
 use CWF::MarkdownParser qw(extract_path_tokens cited_path);
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/plan-mechanical-check";
-
-my $CAPTURE_DIR = tempdir(CLEANUP => 1);
-my $CAPTURE_SEQ = 0;
 
 # The .out files hang off a dashified /tmp namespace outside the fixture
 # tempdirs, so File::Temp CLEANUP misses them — track and remove explicitly.
@@ -55,9 +54,7 @@ sub write_raw {
     my ($path, $content) = @_;
     (my $dir = $path) =~ s{/[^/]+$}{};
     make_path($dir) if length $dir && !-d $dir;
-    open my $f, '>:encoding(UTF-8)', $path or die "open $path: $!";
-    print $f $content;
-    close $f;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
 # Build a synthetic repo. %opt:
@@ -90,32 +87,13 @@ sub new_repo {
 # Run the helper inside $repo; capture (stdout, stderr, exit). Tracks the .out.
 sub run {
     my ($repo, @args) = @_;
-    $CAPTURE_SEQ++;
-    my $of = "$CAPTURE_DIR/out.$CAPTURE_SEQ";
-    my $ef = "$CAPTURE_DIR/err.$CAPTURE_SEQ";
-    my $orig = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $rc;
-    {
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            open(STDOUT, '>', $of) or POSIX::_exit(127);
-            open(STDERR, '>', $ef) or POSIX::_exit(127);
-            exec($HELPER, @args) or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        $rc = $? >> 8;
-    }
-    chdir $orig;
-    my $out = slurp($of);
-    my $err = slurp($ef);
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
     if ($out =~ /^plan-mechanical-check: wrote \d+ findings to (.+)$/m) {
         push @CLEANUP_OUT, $1;
     }
     return ($out, $err, $rc);
 }
-sub slurp { my ($p) = @_; open my $f, '<:encoding(UTF-8)', $p or return ''; local $/; my $c = <$f>; close $f; return $c // '' }
+sub slurp { return CWFTest::Fixtures::read_file($_[0]) // '' }
 
 # Convenience: run a standard implementation-phase scan and return
 # ($out, $err, $rc, $findings_text, $count).
@@ -509,7 +487,7 @@ subtest 'TC-274: the run marker carries the plan file\'s identity as rev' => sub
     my ($parent) = CWF::Common::scratch_parent($repo);
     my $marker = "$parent/plan-review-run";
     push @CLEANUP_OUT, $marker;
-    my $body = do { open my $m, '<', $marker or die "open $marker: $!"; local $/; <$m> };
+    my $body = CWFTest::Fixtures::must_read_text($marker);
     like($body, qr/^rev=[0-9a-f]{40}$/m, 'the marker carries a rev');
 
     my ($rev) = $body =~ /^rev=([0-9a-f]{40})$/m;
@@ -544,7 +522,7 @@ subtest 'TC-2.14 (302.2): the marker carries masked= for implementation only' =>
     is($rc, 0, 'design exits 0') or diag($err);
     unlike(slurp($marker), qr/^masked=/m, 'and a design marker carries none');
 
-    # A plan file read_regular refuses (a symlink) records no masked= and says why.
+    # A plan file read_bytes refuses (a symlink) records no masked= and says why.
     my $d = "$repo/implementation-guide/${num}-chore-demo/d-implementation-plan.md";
     rename $d, "$d.real" or die "rename: $!";
     symlink("$d.real", $d) or die "symlink: $!";
@@ -570,9 +548,8 @@ subtest 'TC-4.20: a third implementation-plan round needs the owner' => sub {
         my ($octets) = CWF::TaskState::compose_round(
             family => 'plan', task => $num, letter => 'd', masked => 'e' x 64,
             lenses => [[security => 'findings']]);
-        open my $fh, '>:raw', "$run/round" or die;
-        print {$fh} ($o{corrupt} ? "corrupt\n" : $octets);
-        close $fh;
+        # compose_round returns the record's octets, written as they are.
+        CWFTest::Fixtures::write_file_bytes("$run/round", $o{corrupt} ? "corrupt\n" : $octets);
         return ($key, ($octets =~ /^digest ([0-9a-f]{12})$/m)[0]);
     };
     $put->(100);

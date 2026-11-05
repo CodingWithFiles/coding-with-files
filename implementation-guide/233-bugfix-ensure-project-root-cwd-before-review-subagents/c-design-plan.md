@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/233-ensure-project-root-cwd-before-review-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design a guidance-only fix: instruct the harness to reach the project root — via one

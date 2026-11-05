@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/287-add-cwf-manage-update-phase-baseline
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 46b6baf07c3e311c7c384b4296af3dc995352010
 - **Reviewers launched**: security,improvements,misalignment,robustness,best-practice
 
@@ -336,9 +336,8 @@ No subtasks.
 - [ ] Architecture approved by team
 - [ ] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `dbb9eaffa4672fe1154e53b4ea16479b48c2110e`
 Run key: `dbb9eaffa467-1790450023`
 
 ### Security Review

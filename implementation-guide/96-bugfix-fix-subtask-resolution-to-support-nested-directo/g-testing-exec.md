@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/96-fix-subtask-resolution-nested-hierarchy
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Test Fixtures
 Created temporary nested structure at `implementation-guide/900-feature-test-parent/` with 3 levels (900, 900.1, 900.1.1). Cleaned up after testing.

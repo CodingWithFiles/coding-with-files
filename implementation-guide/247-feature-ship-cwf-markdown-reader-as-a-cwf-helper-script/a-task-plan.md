@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/247-ship-cwf-markdown-reader-as-a-cwf-helper-script
 - **Baseline Commit**: c22f846a3480c241acfe6b17ec0df3f4eb54d548
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/167-install-manifest-baselines-disagree-with-subtree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Design Priorities
 Testability → Readability → Consistency → Simplicity → Reversibility

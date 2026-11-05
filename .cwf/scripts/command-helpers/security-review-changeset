@@ -150,23 +150,23 @@ use lib "$FindBin::Bin/../../lib";
 use Errno ();
 use POSIX ();
 use File::Copy ();
-use Encode qw(encode_utf8);
-use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint scratch_parent
-                   window_prefix_text $REV_RE $STATE_LINE_RE $SUMMARY_LINE_RE
+use CWF::Common qw(find_git_root scratch_dir scratch_fail_hint scratch_parent
+                   window_prefix_text record_free_text_ok $REV_RE $STATE_LINE_RE $SUMMARY_LINE_RE
                    $REPORT_LINE_RE $WINDOW_PREFIX_RE);
+use CWF::IO qw(decode_text encode_text init_script print_bytes read_bytes read_text run_quiet write_bytes);
 use CWF::TaskPath qw(parse_branch resolve_num);
 use CWF::TaskState qw(anchor_get latest_end phase_round_records round_shape round_phase round_letter
                       round_record_of_wf code_review_disposition_get resolutions_read
                       third_round_refusal closure_refusal_explain review_record_masked_hash
                       step_round resolves_findings round_family previous_round
-                      shared_rounds records_windows);
+                      shared_rounds records_windows latest_run migrated_run_keys);
 use CWF::ReportPreserve qw(report_matches_staged previous_round_disposition);
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles qw(phase_stem_of phase_letter_of);
 use File::Basename qw(basename);
-use CWF::ArtefactHelpers qw(atomic_write_text begin_review_run);
+use CWF::ArtefactHelpers qw(begin_review_run);
+init_script();
 
-check_perl5opt();
 
 my $PROG = 'security-review-changeset';
 
@@ -607,7 +607,7 @@ my @changed = list_changed_files($anchor);
 # ---------------------------------------------------------------------------
 my $short = substr($anchor, 0, 7);
 # Dirty probe BEFORE any add (an add of an untracked file would flip this 0->1).
-my $dirty_rc = git_check('diff', '--quiet', 'HEAD');
+my $dirty_rc = run_quiet('git', @NO_HOOKS, 'diff', '--quiet', 'HEAD');
 
 my @untracked = list_untracked_files();
 # @included = tracked changes + untracked. Disjoint by construction (a path is
@@ -726,8 +726,9 @@ my @cap_specs  = (@body_specs, map { $_->{spec} } @cap_only_rules);
 # --- Prior review verdicts ---------------------------------------------------
 # Summaries cross the boundary; bodies never do. Read from the wf files of this
 # task's EARLIER phases, whose content is now outside the window.
-my @verdicts = collect_prior_verdicts($task_dir, $rel_task_dir,
-                                      $task_info->{type}, $opt{wf_step});
+my ($verdicts, $verdict_notes) = collect_prior_verdicts($task_dir, $rel_task_dir,
+                                                        $task_info->{type}, $opt{wf_step});
+my @verdicts = @$verdicts;
 
 # The candidate total, for the disclosure fraction. One call, unconditioned by
 # any rule, so a percentage means "of what changed" rather than "of what
@@ -953,7 +954,7 @@ my $block = defined $rel_task_dir
           cap        => $opt{max_lines},
           over_cap   => $over_cap,
           masked     => \%masked,
-          notes      => [ $keepalive_failed ? ('keepalive-failed') : () ],
+          notes      => [ @$verdict_notes, $keepalive_failed ? ('keepalive-failed') : () ],
       )
     : '';
 
@@ -961,7 +962,7 @@ my $block = defined $rel_task_dir
 # from E, so no exclude pathspec is needed. --no-ext-diff --no-textconv: the
 # body is the raw diff, whatever drivers the repository configures.
 #
-# atomic_write_text uses a same-dir temp + rename, which REPLACES a pre-planted
+# write_bytes uses a same-dir temp + rename, which REPLACES a pre-planted
 # symlink rather than writing through it (referent untouched), and truncates any
 # prior .out. It dies on failure; map that to this script's warn+exit-1
 # convention.
@@ -976,14 +977,15 @@ $body .= "\n" if length $body && $body !~ /\n\z/;
 my $line_count = ($body =~ tr/\n//);
 my $diff = $block . $body;
 
-eval { atomic_write_text($out, $diff, mode => 0600); 1 } or do {
+# Bytes: the diff body is repository content, never decoded (D5).
+eval { write_bytes($out, $diff, mode => 0600); 1 } or do {
     warn "$PROG: cannot write $out: $@";
     exit 1;
 };
 
 # The one confirmation line on stdout, on every exit. No diff is ever written to
 # stdout (the agent Reads the .out file).
-print "$PROG: wrote $line_count lines to $out\n";
+print_bytes("$PROG: wrote $line_count lines to $out\n");
 
 # v2.2 (Task 302.6, D4): one previous-round disposition per lens, for the skill
 # to hand each reviewer its own. Paths come from the verified record's run key;
@@ -1173,7 +1175,7 @@ sub argv_batches {
 # configured filter before this check.
 #
 # CWF::Common::capture_git directly, because none of the wrappers fits:
-# git_check discards stdout, capture_git exits on 1 (= none configured), and
+# run_quiet discards stdout, capture_git exits on 1 (= none configured), and
 # capture_git_soft folds every failure to "nothing".
 #
 # check-attr takes PATHNAMES, not pathspecs: a `:(top,literal)` prefix is read
@@ -1340,7 +1342,7 @@ sub resolve_anchor_recorded {
         push @$note, 'anchor-malformed';
         return (undef, undef);
     }
-    if (git_check('merge-base', '--is-ancestor', $sha, 'HEAD') != 0) {
+    if (run_quiet('git', @NO_HOOKS, 'merge-base', '--is-ancestor', $sha, 'HEAD') != 0) {
         push @$note, 'anchor-not-ancestor';
         return (undef, undef);
     }
@@ -1430,13 +1432,15 @@ sub resolve_anchor_end {
     for my $name (@{ $before->{names} }, basename($wf_step_file)) {
         my $letter = phase_letter_of($name) // next;
         my $abs = "$task_dir/$name";
-        my @mine;
+        my (@mine, $latest_key);
         if (defined(my $family = window_family($letter))) {
             $tracked //= tracked_reports();
-            push @mine, round_records($abs, $letter, $family, $tracked,
-                                      $accept eq 'gate' && $letter eq $cur);
+            my $rounds;
+            ($rounds, $latest_key) = round_records($abs, $letter, $family, $tracked,
+                                                   $accept eq 'gate' && $letter eq $cur);
+            push @mine, @$rounds;
         }
-        push @mine, waiver_records($abs, $letter);
+        push @mine, waiver_records($abs, $letter, $latest_key);
         next unless @mine;
         push @records, @mine;
         $ladder{$letter} = tree_of($letter eq $cur ? $ladder_commit
@@ -1482,27 +1486,48 @@ sub window_family {
 # write, and its digest is unkeyed, so only what has been staged may narrow a
 # window. Staging is a bar, not an authentication. The round the wf file names
 # must also agree with the file. Otherwise the round is declined.
+#
+# Returns (\@records, $latest_key): the one owner of the latest key (Task 303.5,
+# D2), whose record is flagged `latest`. A check that stands for the whole
+# letter returns one `phase` decline in place of the runs (D3).
 sub round_records {
     my ($abs, $letter, $family, $tracked, $gate) = @_;
+    my $whole = sub { ([{letter => $letter, kind => 'reviewed', phase => 1, decline => $_[0]}], undef) };
     my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $letter);
-    return ({letter => $letter, kind => 'reviewed', decline => $why}) unless $runs;
+    return $whole->($why) unless $runs;
+    my ($migrated) = migrated_run_keys($task_dir, $letter);
+    return $whole->('record-unreadable') unless $migrated;
+    # phase_round_records sorts an epoch-less key as epoch 0, so such a run
+    # would silently lose "latest" to any keyed one. Every one is named, so the
+    # owner repairs them all in one go.
+    my @unordered = grep { !$migrated->{ $_->{key} } && !defined CWF::Common::run_key_epoch($_->{key}) }
+                    @$runs;
+    warn "$PROG: warning: round $_->{key} is unordered: its key has no epoch, so the closure "
+       . "gate cannot place it. Restore its directory from git history, or remove it; naming "
+       . "it in the phase file is not enough here.\n" for @unordered;
+    return $whole->('record-field-invalid') if @unordered;
+    my $latest = latest_run($runs, $migrated);
+    my $latest_key = $latest ? $latest->{key} : undef;
 
     # The round the wf file names, and whether the file agrees with it, from one
     # read. A file or key line that cannot be read leaves no round checkable
     # against the file, so the phase is declined (decline_reason_of maps it).
     my (undef, $named_why, $named) = round_record_of_wf($abs);
-    return ({letter => $letter, kind => 'reviewed', decline => $named_why})
+    return $whole->($named_why)
         if defined $named_why
         && ($named_why eq 'wf-unreadable' || $named_why eq 'run-key-unreadable');
     # The gate trusts only the round the wf file names, and only when it is the
     # latest: an older key, or none, means the file's record is not the round's.
-    return ({letter => $letter, kind => 'reviewed', decline => 'run-key-absent'})
+    # With every run migrated it stays today's plain decline (FR8).
+    return ([{letter => $letter, kind => 'reviewed', decline => 'run-key-absent',
+              ($latest ? (phase => 1) : ())}], undef)
         if $gate && @$runs && !(defined $named && $named eq $runs->[-1]{key});
     my $phase = round_phase($family, $letter);
     my @out;
     for my $run (@$runs) {
         my $rec = $run->{record};
         my %r = (letter => $letter, kind => 'reviewed', decline => $run->{why});
+        $r{latest} = 1 if defined $latest_key && $run->{key} eq $latest_key;
         if ($rec) {
             @r{qw(start end)} = @$rec{qw(start end)};
             $r{round} = round_shape($rec);
@@ -1532,7 +1557,7 @@ sub round_records {
         }
         push @out, \%r;
     }
-    return @out;
+    return (\@out, $latest_key);
 }
 
 # What the index holds under the task's changeset reviews — round files and
@@ -1571,7 +1596,7 @@ sub staged_as_on_disk {
         return 0 if grep { $got[$_] ne $blob->{ $exact->[$_] } } 0 .. $#got;
     }
     for my $p (@$reports) {
-        my ($disk, $rwhy) = CWF::Common::read_regular($p);
+        my ($disk, $rwhy) = CWF::IO::read_bytes($p);
         return 0 unless defined $disk;
         my ($staged, $ok) = capture_git_soft('cat-file', 'blob', $blob->{$p});
         return undef unless $ok;
@@ -1586,19 +1611,27 @@ sub staged_as_on_disk {
 # record — and each verified superseded waiver that kept its ends. A waiver with
 # no end is no candidate; any other kind is none of step 0's business. An
 # unverified record is one decline, whatever it says.
+#
+# With $latest_key (round_records' latest run), the current disposition's waiver
+# is flagged `latest` when it names that run or comes back declined (Task 303.5,
+# D2); a superseded or over-cap waiver never is.
 sub waiver_records {
-    my ($abs, $letter) = @_;
+    my ($abs, $letter, $latest_key) = @_;
     my $d = code_review_disposition_get($abs);
     return () unless $d;
+    my @latest = defined $latest_key ? (latest => 1) : ();
     unless ($d->{verified}) {
         return () unless !defined $d->{kind} || $d->{kind} eq 'waived';
-        return ({letter => $letter, kind => 'waived', decline => $d->{why}});
+        return ({letter => $letter, kind => 'waived', decline => $d->{why}, @latest});
     }
     my @out;
-    for my $w (($d->{kind} eq 'waived' ? ({ %$d, from => undef }) : ()),
+    for my $w (($d->{kind} eq 'waived' ? ({ %$d, from => undef, current => 1 }) : ()),
                grep { $_->{kind} eq 'waived' && $_->{verified} } @{ $d->{superseded} }) {
         if (defined $w->{round}) {
-            push @out, round_waiver_record($letter, $w->{round}, $w->{round_digest});
+            my $r = round_waiver_record($letter, $w->{round}, $w->{round_digest});
+            $r->{latest} = 1
+                if @latest && $w->{current} && ($w->{round} eq $latest_key || defined $r->{decline});
+            push @out, $r;
             next;
         }
         next unless defined $w->{end};
@@ -1652,7 +1685,7 @@ sub tree_of {
 sub probe_end {
     my ($r) = @_;
     return unless defined $r->{end};
-    my $rc = git_check('cat-file', '-e', $r->{end});
+    my $rc = run_quiet('git', @NO_HOOKS, 'cat-file', '-e', $r->{end});
     if ($rc != 0) {
         $r->{decline} = $rc == 1 ? 'tree-absent' : 'probe-failed';
         return;
@@ -1991,19 +2024,22 @@ sub rule_matches {
 # misparse costs context rather than coverage. That is what bounds the trust
 # surface of reading author-editable prose here at all.
 # ---------------------------------------------------------------------------
+#
+# Returns (\@verdicts, \@notes): a note `wf-undecodable <path>` for each file
+# with a line that is not valid UTF-8 outside a Summary: line (FR5).
 sub collect_prior_verdicts {
     my ($abs_dir, $rel_dir, $type, $step) = @_;
-    return () unless defined $rel_dir;
+    return ([], []) unless defined $rel_dir;
 
-    my $layout = phase_layout($abs_dir, $type) or return ();
+    my $layout = phase_layout($abs_dir, $type) or return ([], []);
 
     # Every phase BEFORE this one, which is what the owner's phases_before
     # answers. Not prev_phase: this wants the whole prefix, not the immediate
     # predecessor.
     my $before = CWF::TaskLayout::phases_before($layout, $step);
-    return () unless $before->{names};
+    return ([], []) unless $before->{names};
 
-    my @out;
+    my (@out, @notes);
     for my $name (@{ $before->{names} }) {
         my $path = "$abs_dir/$name";
         # lstat, not -f: -f follows symlinks, and read_verdicts below lifts
@@ -2015,9 +2051,11 @@ sub collect_prior_verdicts {
         next unless lstat($path) && -f _;
         my $phase = phase_stem_of($name);
         next unless defined $phase;
-        push @out, map { { phase => $phase, %$_ } } read_verdicts($path);
+        my ($verdicts, $undecodable) = read_verdicts($path);
+        push @out, map { { phase => $phase, %$_ } } @$verdicts;
+        push @notes, ['wf-undecodable', "$rel_dir/$name"] if $undecodable;
     }
-    return @out;
+    return (\@out, \@notes);
 }
 
 # One wf file's per-lens records. Recognises both record shapes: `### <Lens>
@@ -2030,14 +2068,28 @@ sub collect_prior_verdicts {
 # row and the `git grep 'split /\n/'` check are both blind to it. See
 # `.cwf/docs/reference/cwf-markdown-reader.md#the-fence-rule-roster`, which is
 # the only place that records the mechanism.
+#
+# Read as bytes and decoded LINE BY LINE (Task 303.1.2, FR5), so one bad byte
+# never drops the file's verdicts: a `Summary:` line that does not decode loses
+# only its summary (the record keeps its report path), and a bad byte anywhere
+# else costs that line and is reported, as the second return value, so the
+# caller can add `# note wf-undecodable <path>`. Returns (\@verdicts, $undecodable).
 sub read_verdicts {
     my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or return ();
+    my ($bytes) = read_bytes($path);
+    return ([], 0) unless defined $bytes;
 
     my @out;
-    my ($cur, $in_code);
-    while (my $line = <$fh>) {
-        chomp $line;
+    my ($cur, $in_code, $undecodable);
+    for my $raw (split /^/, $bytes) {
+        $raw =~ s/\n\z//;
+        my $line = eval { decode_text($raw, $path) };
+        unless (defined $line) {
+            # The structure is ASCII, so the bytes say what the line was.
+            if ($cur && $raw =~ /\ASummary:/) { $cur->{summary_seen} = 1 }
+            else                              { $undecodable = 1 }
+            next;
+        }
         if ($line =~ /^```/) { $in_code = !$in_code; next }
         next if $in_code;
         if ($line =~ /^#{2,3} (.+?) Review\s*$/) {
@@ -2053,11 +2105,11 @@ sub read_verdicts {
         if ($line =~ /\A[ ]{0,3}#{1,6}(?:[ \t]|\z)/a) { $cur = undef; next }
         next unless $cur;
         if    ($line =~ $STATE_LINE_RE)   { $cur->{state}   //= $1 }
-        elsif ($line =~ $SUMMARY_LINE_RE) { $cur->{summary} //= $1 }
+        elsif ($line =~ $SUMMARY_LINE_RE) { $cur->{summary} //= $1 unless $cur->{summary_seen}++ }
         elsif ($line =~ $REPORT_LINE_RE)  { $cur->{report}  //= $1 }
     }
-    close $fh;
-    return @out;
+    delete $_->{summary_seen} for @out;
+    return (\@out, $undecodable ? 1 : 0);
 }
 
 # ---------------------------------------------------------------------------
@@ -2116,7 +2168,7 @@ sub render_context_block {
         '#   breach window <sha> phase <a-j> production <n> cap <n> files <n>',
         '#   window-record window <sha> phase <a-j> production <n> cap <n> files <n> end <tree>',
         '#   unrepresentable <path> <n> paths',
-        '#   note <token>',
+        '#   note <token> [<path>]',
         '#   cap production <n> cap <n> breach <yes|no>',
         '# See .cwf/docs/skills/security-review.md for what each field means.',
     );
@@ -2227,7 +2279,10 @@ sub render_context_block {
     for my $node (sort keys %{ $masked || {} }) {
         push @out, sprintf('# unrepresentable %s %d paths', $scrub->($node), $masked->{$node});
     }
-    push @out, '# note ' . $scrub->($_) for @{ $notes || [] };
+    # A note is a token, or a token and a path (`wf-undecodable <path>`), each
+    # word scrubbed to the closed set on its own.
+    push @out, '# note ' . join(' ', map { $scrub->($_) } ref $_ ? @$_ : $_)
+        for @{ $notes || [] };
 
     # THE CAP RECORD. Unconditional, so review-report-preserve reads the over-cap
     # fact positively instead of inferring `no` from an absent `# breach`.
@@ -2239,11 +2294,10 @@ sub render_context_block {
                        $production, $cap, $scrub->($over_cap ? 'yes' : 'no'));
 
     push @out, '# changeset-context: end';
-    # Encoded to UTF-8 BYTES on the way out. The verdict summaries are read
-    # through a decoded handle while the diff body comes from a `:raw` one, and
-    # concatenating decoded text with raw bytes is what produces "Wide character
-    # in print" — and, worse, a mojibake artefact the reviewer then reads.
-    return encode_utf8(join("\n", @out) . "\n");
+    # Encoded to UTF-8 BYTES on the way out: the summaries are characters and
+    # the diff body is bytes, and concatenating the two unencoded is what
+    # produces a mojibake artefact the reviewer then reads.
+    return encode_text(join("\n", @out) . "\n", 'the context block');
 }
 
 # One record field, scrubbed to the SAME closed set $SAFE_PATH enforces, not
@@ -2282,7 +2336,10 @@ sub contained_report_path {
     return 'unresolvable';
 }
 
-# The byte layer of the three-layer summary contract. Collapses to a single
+# The summary contract, in order (Task 303.1.2, FR5): the line was decoded
+# strictly by read_verdicts; it must pass record_free_text_ok, the rule the
+# writer applies (no line break, nothing invisible, reordering or unassigned, no
+# fence or comment opener); then the byte layer below collapses it to a single
 # line, caps the length, and removes anything that could open a block delimiter
 # or forge a record line. Returns '' when there is nothing usable — the consumer
 # then records the report path with no summary text, which is the stated failure
@@ -2290,6 +2347,7 @@ sub contained_report_path {
 sub scrub_summary {
     my ($s) = @_;
     return '' unless defined $s;
+    return '' unless record_free_text_ok($s);
     $s =~ s/[\r\n\0]+/ /g;                 # single line, always
     $s =~ s/[`#]//g;                       # no fence, no record-line opener
     $s =~ s/\s+/ /g;
@@ -2300,28 +2358,6 @@ sub scrub_summary {
     # than a half-sentence read as half.
     $s = substr($s, 0, $SUMMARY_MAX) . ' ...' if length($s) > $SUMMARY_MAX;
     return $s;
-}
-
-# ---------------------------------------------------------------------------
-# Run git with stdout/stderr suppressed; return exit status (0 = ok).
-# ---------------------------------------------------------------------------
-sub git_check {
-    my @args = @_;
-    my $pid = fork;
-    unless (defined $pid) {
-        warn "$PROG: fork failed: $!\n";
-        exit 1;
-    }
-    if ($pid == 0) {
-        # child: redirect stdout & stderr to /dev/null
-        open(STDOUT, '>', '/dev/null');
-        open(STDERR, '>', '/dev/null');
-        # POSIX::_exit, never exit(): a forked child must not run the END blocks
-        # or File::Temp cleanup it inherited from the parent.
-        exec('git', @NO_HOOKS, @args) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    return $? == 0 ? 0 : ($? >> 8);
 }
 
 # ---------------------------------------------------------------------------
@@ -2345,11 +2381,11 @@ sub _baseline_of {
     my $plan = "$dir/a-task-plan.md";
     return undef unless -f $plan;
 
-    open(my $fh, '<:encoding(UTF-8)', $plan)
-        or return undef;
+    my ($text) = read_text($plan);
+    return undef unless defined $text;
     my $found_line;
     my $found_sha;
-    while (my $line = <$fh>) {
+    for my $line (split /^/, $text) {
         next unless $line =~ /^- \*\*Baseline Commit\*\*:/;
         $found_line = $line;
         if ($line =~ /^- \*\*Baseline Commit\*\*:\s+([0-9a-f]{40})\s*$/) {
@@ -2357,7 +2393,6 @@ sub _baseline_of {
         }
         last;  # only consider the first such line
     }
-    close $fh;
 
     return undef unless defined $found_line;
 
@@ -2368,7 +2403,7 @@ sub _baseline_of {
     }
 
     # Validate SHA points at a real commit reachable in this repo.
-    my $rc = git_check('rev-parse', '--verify', '--quiet', "${found_sha}^{commit}");
+    my $rc = run_quiet('git', @NO_HOOKS, 'rev-parse', '--verify', '--quiet', "${found_sha}^{commit}");
     unless ($rc == 0) {
         warn "$PROG: warning: Baseline Commit '$found_sha' is not a valid commit object; falling back to merge-base\n";
         return undef;

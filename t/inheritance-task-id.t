@@ -21,8 +21,10 @@ use Cwd qw(abs_path);
 use POSIX ();
 use JSON::PP ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(create_git_repo);
+use CWFTest::Fixtures qw(create_git_repo run_cmd write_file tap_utf8);
+tap_utf8();
 
 my $H = abs_path("$FindBin::Bin/../.cwf/scripts/command-helpers");
 
@@ -32,9 +34,7 @@ my $IG = "$repo/implementation-guide";
 
 sub stub {
     my ($path) = @_;
-    open my $fh, '>:encoding(UTF-8)', $path or die "$path: $!";
-    print $fh "# stub\n\n## Status\n\n**Status**: Backlog\n";
-    close $fh;
+    write_file($path, "# stub\n\n## Status\n\n**Status**: Backlog\n");
 }
 my %tree = (
     '1-chore-parent'                     => [qw(a-task-plan.md f-implementation-exec.md)],
@@ -53,25 +53,11 @@ for my $d (sort keys %tree) {
     stub("$IG/$d/$_") for @{ $tree{$d} };
 }
 
-sub slurp { my ($p) = @_; open my $fh, '<', $p or return ''; local $/; scalar <$fh> }
-
 # Run a live helper with cwd = the fixture repo. Returns (stdout, stderr, rc).
 sub run {
     my (@cmd) = @_;
-    # The objects stay alive until return, so the child reopens files that still
-    # exist and are ours rather than a freed name in a shared tmp.
-    my $out = File::Temp->new(UNLINK => 1);
-    my $err = File::Temp->new(UNLINK => 1);
-    my $pid = fork // die "fork: $!";
-    if (!$pid) {
-        chdir $repo or POSIX::_exit(127);
-        open STDOUT, '>', $out->filename or POSIX::_exit(127);
-        open STDERR, '>', $err->filename or POSIX::_exit(127);
-        exec(@cmd) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $rc = $? >> 8;
-    return (slurp($out->filename), slurp($err->filename), $rc);
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, @cmd);
+    return ($out, $err, $rc);
 }
 sub inh { run("$H/context-manager", 'inheritance', @_) }
 sub st  { run("$H/workflow-manager", 'status', @_) }

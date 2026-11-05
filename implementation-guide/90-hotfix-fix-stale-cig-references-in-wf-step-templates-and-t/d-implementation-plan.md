@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/90-fix-stale-cig-references-in-wf-step-templates-and-t
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Two targeted string replacements to fix stale CIG references missed by Task 59.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/61-cwf-install-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the bootstrap install script and management script work correctly for both install methods, ref resolution, symlink creation, and lifecycle management.

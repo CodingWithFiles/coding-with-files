@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/141-security-review-changeset-blind-to-uncommitted
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the c-design / d-implementation fix at three levels: the new regression test demonstrating the bug is gone; the full regression suite proving committed-state behaviour is unchanged; and an end-to-end smoke during f-implementation-exec proving the fix works on the canonical "agent invokes helper before checkpoint" scenario.

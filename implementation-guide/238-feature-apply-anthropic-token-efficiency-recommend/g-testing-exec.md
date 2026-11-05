@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/238-apply-anthropic-token-efficiency-recommendations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test cases in `e-testing-plan.md` and record each outcome, including the ones
@@ -368,7 +368,9 @@ Items 4 and 5 are the ones worth carrying into the retrospective: both are defec
 added *during* this task, and both were caught by review rather than by the tests written
 for them.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings. As at implementation-exec, the PostToolUse capture hook did not fire
 (both reviewers were launched asynchronously — the defect is already filed High), so the
@@ -421,7 +423,7 @@ the vim patterns, closing the same hole for the other common editor.
 Regression coverage added for all of it, including a test asserting a space-containing base
 path allocates 238 rather than 1.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings. Same capture caveat as above; verdict block reads `state: findings` /
 "4 findings — vacuous gap-reuse test with misordered/unchecked teardown (t/taskpath.t),

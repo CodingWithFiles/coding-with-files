@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/204-resolve-cwf-paths-from-project-root-not-cwd
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Anchor each skill's shell cwd to the main repo root at its first Bash action, so
@@ -225,7 +225,7 @@ rest on documentation alone; the live gate-fires assertion is the Step 5 test.
 ## Validation Criteria
 **See e-testing-plan.md for validation criteria and test results**
 
-## Plan Review Synthesis
+## Review: implementation
 ### Round 1 (4 reviewers, original cwd-anchor scope)
 - **F1 (robustness, blocking) — applied**: the 3 no-`First` skills reference
   `.cwf/` only in per-subcommand examples; added explicit unconditional First

@@ -4,10 +4,14 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
-use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(run_cmd write_file must_read_text tap_utf8);
+tap_utf8();
 
 my $SCRIPT = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-set-status";
 
@@ -32,16 +36,10 @@ sub make_fixture {
     my ($status) = @_;
     $status //= 'Backlog';
     my $dir = tempdir(CLEANUP => 1);
-    my $cfg_dir = "$dir/implementation-guide";
-    make_path($cfg_dir);
-
-    open my $cfh, '>', "$cfg_dir/cwf-project.json" or die "Cannot write config: $!";
-    print $cfh $CONFIG_JSON;
-    close $cfh;
+    write_file("$dir/implementation-guide/cwf-project.json", $CONFIG_JSON);
 
     my $wf = "$dir/test-file.md";
-    open my $fh, '>', $wf or die "Cannot write wf file: $!";
-    print $fh <<EOF;
+    write_file($wf, <<EOF);
 # Test File
 
 ## Status
@@ -49,23 +47,18 @@ sub make_fixture {
 **Next Action**: /cwf-testing-exec
 **Blockers**: None
 EOF
-    close $fh;
 
     return ($dir, $wf);
 }
 
 sub slurp {
-    open my $fh, '<', $_[0] or die "Cannot read $_[0]: $!";
-    my $c = do { local $/; <$fh> };
-    close $fh;
-    return $c;
+    return must_read_text($_[0]);
 }
 
+# One stream: stderr merged into stdout, as the old `2>&1` did.
 sub run_script {
-    my (@args) = @_;
-    my $cmd = join ' ', map { "'$_'" } ($SCRIPT, @args);
-    my $output = `$cmd 2>&1`;
-    return ($? >> 8, $output);
+    my ($exit, $output) = run_cmd({ stderr => 'merge' }, $SCRIPT, @_);
+    return ($exit, $output);
 }
 
 subtest 'TC-F1: successful update' => sub {

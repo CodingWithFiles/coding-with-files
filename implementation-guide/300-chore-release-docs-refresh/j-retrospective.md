@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/300-release-docs-refresh
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-06
 - **Review Anchor**: 0b3473e3d4ca233c39e609250f738b06b88f3606
 

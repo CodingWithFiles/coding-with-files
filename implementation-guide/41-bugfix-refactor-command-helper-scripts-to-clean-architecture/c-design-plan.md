@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/41-refactor-command-helper-scripts-to-clean-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Eliminate 220+ lines of code duplication by extracting common functionality to shared libraries, transforming Task 40's 3-layer architecture into Task 39's intended clean 2-layer architecture.

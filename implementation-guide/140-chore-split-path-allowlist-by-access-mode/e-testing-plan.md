@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/140-split-path-allowlist-by-access-mode
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the API split — `validate_path_allowlist` → `validate_write_path_allowlist` + `validate_read_path_allowlist` — at unit and integration level, with explicit regression coverage for the three migrated call sites.

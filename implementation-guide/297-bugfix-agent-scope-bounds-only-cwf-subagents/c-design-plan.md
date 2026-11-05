@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/297-agent-scope-bounds-only-cwf-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 408f1863889ad19f124208e33cd1b70741e561d9
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
@@ -184,9 +184,8 @@ No signals triggered.
 - [ ] Architecture approved by team
 - [ ] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `daeeb71db817791ca7564a072f0d3f2b82a22ba4`
 Run key: `daeeb71db817-1791185979`
 
 ### Security Review

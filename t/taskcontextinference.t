@@ -7,14 +7,18 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 
 use Cwd ();
 use File::Temp ();
 use File::Path ();
+
+CWFTest::Fixtures::tap_utf8();
 
 use_ok('CWF::TaskContextInference', qw(correlate_signals format_output get_all_signals));
 
@@ -37,9 +41,7 @@ sub _build_fixture {
 # regression (the guard keys on state_done >= 100).
 sub _write_status {
     my ($rel, $status) = @_;
-    open my $fh, '>', $rel or die "open $rel: $!";
-    print $fh "# fixture task\n\n## Status\n**Status**: $status\n";
-    close $fh;
+    CWFTest::Fixtures::write_file($rel, "# fixture task\n\n## Status\n**Status**: $status\n");
 }
 
 #==============================================================================
@@ -64,7 +66,7 @@ subtest 'A6: a corrupt stack gives confidence: error naming the line; a valid on
         '259-chore-record-clustering-findings-as-backlog-entries',
         '275.1-bugfix-close-the-disposition-binding-and-halt-fail-open',
         '275.2-bugfix-one-section-extent-function-and-the-223-residue');
-    run_cmd({ cwd => $repo }, 'git', 'checkout', '-q', '-b',
+    run_cmd({ chdir => $repo }, 'git', 'checkout', '-q', '-b',
             'bugfix/275.2-one-section-extent-function-and-the-223-residue');
     my $saved = Cwd::getcwd();
     chdir $repo or die;
@@ -80,7 +82,7 @@ subtest 'A6: a corrupt stack gives confidence: error naming the line; a valid on
     is($ctx->{task_num}, '275.2', '...on it');
 
     # D12: DETACHED on top with HEAD detached names no task.
-    run_cmd({ cwd => $repo }, 'git', 'checkout', '-q', '--detach');
+    run_cmd({ chdir => $repo }, 'git', 'checkout', '-q', '--detach');
     write_file("$repo/.cwf/task-stack", "275-bugfix-parent\n"
         . "275.2-bugfix-one-section-extent-function-and-the-223-residue\nDETACHED\n");
     ok(CWF::TaskContextInference::_get_state_file_signal()->{null},
@@ -436,22 +438,16 @@ subtest 'TC-8a: get_all_signals — recency surfaces subtask via descendant enum
     ]);
 
     # Touch a file inside the subtask dir so it has the most recent mtime.
-    # Plain-old "system touch" avoided — write via open() for portability.
     chdir $tmp;
     for my $rel ('implementation-guide/28-feature-p/a.md',
                  'implementation-guide/30-chore-x/a.md') {
-        open my $fh, '>', $rel or die "open $rel: $!";
-        print $fh "x\n";
-        close $fh;
+        CWFTest::Fixtures::write_file($rel, "x\n");
     }
     # Make the subtask file newest.
     my $now = time();
     utime $now - 100, $now - 100, 'implementation-guide/28-feature-p/a.md';
     utime $now - 100, $now - 100, 'implementation-guide/30-chore-x/a.md';
-    open my $sfh, '>', 'implementation-guide/28-feature-p/28.2-bugfix-c/a.md'
-      or die "open subtask file: $!";
-    print $sfh "x\n";
-    close $sfh;
+    CWFTest::Fixtures::write_file('implementation-guide/28-feature-p/28.2-bugfix-c/a.md', "x\n");
     utime $now, $now, 'implementation-guide/28-feature-p/28.2-bugfix-c/a.md';
 
     my @signals = get_all_signals();
@@ -650,9 +646,8 @@ subtest 'Task 289.2 (exec review): an empty Status line does not borrow the next
     my $tmp = File::Temp::tempdir(CLEANUP => 1);
     my $dir = "$tmp/5-feature-p";
     File::Path::make_path($dir);
-    open my $fh, '>', "$dir/a-task-plan.md" or die;
-    print $fh "## Status\n**Status**:\nIn Progress is not this line's status\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/a-task-plan.md",
+        "## Status\n**Status**:\nIn Progress is not this line's status\n");
     _write_status("$dir/b-requirements-plan.md", 'In Progress');
     is(CWF::TaskContextInference::_infer_workflow_step($dir), 'b-requirements-plan',
        'the In Progress match stays on its line');

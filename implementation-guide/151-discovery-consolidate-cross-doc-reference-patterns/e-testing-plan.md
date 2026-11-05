@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/151-consolidate-cross-doc-reference-patterns
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the test strategy and Given/When/Then test cases for verifying b-requirements AC1-AC8 and the c-design hardening invariants against the artefacts produced by f-implementation-exec.

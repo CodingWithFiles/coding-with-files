@@ -33,6 +33,10 @@ BEGIN {
 }
 
 use CWF::SecurityReview qw(classify_message);
+# After the BEGIN above: the fixtures load CWF::IO, which must see the override.
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(write_file write_file_bytes tap_utf8);
+tap_utf8();
 
 sub block {
     my ($state) = @_;
@@ -72,6 +76,17 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
        'TC-M3: missing classifier -> undef (not a token)');
 }
 
+# ----- TC-H (Task 303.1.2): a failed classifier is no classification -------
+# A classifier that prints a token but exits non-zero without reading its input
+# has not classified anything; its token must not be taken.
+{
+    my $stub = File::Temp::tempdir(CLEANUP => 1) . '/stub-classifier';
+    write_file($stub, "#!/bin/sh\necho 'no findings'\nexit 3\n", 0700);
+    local $CWF::SecurityReview::CLASSIFIER = $stub;
+    is(classify_message(block('findings')), undef,
+       'TC-H: a classifier exiting non-zero unread -> undef, not its token');
+}
+
 # ---------------------------------------------------------------------------
 # classify_dir — the discovery enumeration (Task 274)
 #
@@ -87,11 +102,10 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     my $P = 'implementation-exec';
     my $d = tempdir(CLEANUP => 1) . '/task-274';
     mkdir $d or die "mkdir $d: $!";
+    # Bytes: one case below seeds a report that is not valid UTF-8.
     my $put = sub {
         my ($name, $body) = @_;
-        open my $f, '>:raw', "$d/$name" or die "open $name: $!";
-        print $f $body;
-        close $f;
+        write_file_bytes("$d/$name", $body);
     };
     $put->("security-review-output-$P.out",     "```cwf-review\nstate: findings\n```\n");
     $put->("improvements-review-output-$P.out", "```cwf-review\nstate: no findings\n```\n");
@@ -113,6 +127,14 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     is($res->{attribution}, undef,
        'a caller that supplied its own epoch gets no attribution line invented for it');
 
+    # STRICT DECODE (Task 303.1, D5): a report that is not valid UTF-8 has no
+    # verdict to read, whatever block it carries.
+    $put->("misalignment-review-output-$P.out", "caf\xe9\n```cwf-review\nstate: no findings\n```\n");
+    my $bad = classify_dir($d, $P, ['misalignment'], run => { epoch => 1 }, prog => 'test');
+    my %bad = map { $_->[0] => $_->[1] } @{ $bad->{states} };
+    is($bad{misalignment}, 'error', 'classify_dir: an undecodable report is error, not its block');
+    unlink "$d/misalignment-review-output-$P.out";
+
     # THE AGE DEMOTION. A report older than the run did not come from it — the
     # marker rotated under it, or it is a previous round's. It must be `missing`,
     # not classified: classifying it would report a previous round's verdict as
@@ -125,7 +147,7 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     is_deeply($demoted->{missing}, ['security'], 'it is reported missing instead');
 
     # AN UNDETERMINABLE MTIME FAILS CLOSED. Task 277 made it stale (`missing:`);
-    # since Task 281 the report is read through CWF::Common::read_regular, which
+    # since Task 281 the report is read through CWF::IO::read_bytes, which
     # cannot test a descriptor it cannot fstat for a regular file, so it is an
     # unreadable report: `error`, found and loud. Either way its verdict is never
     # classified. The capture hook's opposite disposition — where a wrong
@@ -167,10 +189,8 @@ is(classify_message("Café findings — naïve façade.\n\n```cwf-review\nstate:
     (my $copy_dir = $copy) =~ s{/[^/]+\z}{};
     File::Path::make_path($copy_dir);
     my %hdr = (%$round, task_num => '1', rev => 'e' x 40, over_cap => 'no');
-    open my $cfh, '>:raw', $copy or die "$copy: $!";
-    print {$cfh} CWF::ReportPreserve::compose_header(\%hdr, 'security', 'error'), "\n",
-                 "Report written.\n";
-    close $cfh or die $!;
+    write_file($copy, CWF::ReportPreserve::compose_header(\%hdr, 'security', 'error') . "\n"
+                    . "Report written.\n");
     my $err_copy = classify_dir("$d/nope", $P, ['security'], run => $round, prog => 'test');
     is_deeply($err_copy->{states}, [['security', 'error']],
               'a declared-error copy with no scratch report is error');

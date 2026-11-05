@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/292-install-and-upgrade-release-blockers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a13d0bd0a0a92eb23b9d4f1c5373b4783dd4f5a9
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -471,9 +471,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `6a60f07388050c2b2f47cc7090f46f785fa3bbbd`
 Run key: `6a60f0738805-1791068594`
 
 This round reviewed the Pass 3 material (Steps 8–12). The previous round

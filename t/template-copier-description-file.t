@@ -11,11 +11,12 @@ use File::Temp qw(tempdir);
 use File::Path ();
 use FindBin;
 use Cwd qw(abs_path);
-use Encode qw(encode decode);
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo isolate_git write_file read_file run_cmd
                          scratch_leaf $FREE_TEXT_PROBE);
+
+CWFTest::Fixtures::tap_utf8();
 
 my $LIVE = abs_path("$FindBin::Bin/..");
 local %ENV = %ENV;
@@ -37,18 +38,18 @@ sub fixture {
 
 sub create {
     my ($repo, @args) = @_;
-    return run_cmd({ cwd => $repo }, "$repo/.cwf/scripts/command-helpers/task-workflow",
+    return run_cmd({ chdir => $repo }, "$repo/.cwf/scripts/command-helpers/task-workflow",
                    'create', '--task-type=bugfix', '--task-num=1', @args);
 }
 
 subtest 'TC-C1 the probe line reaches the wf files literally' => sub {
     my ($repo, $leaf) = fixture();
-    my $f = write_file("$leaf/description.txt", encode('UTF-8', "$LINE\n"));
+    my $f = write_file("$leaf/description.txt", "$LINE\n");
     my ($rc, $out, $err) = create($repo, "--description-file=$f");
     is($rc, 0, 'exit 0') or diag $err;
     my ($dir) = glob("$repo/implementation-guide/1-bugfix-*");
     ok($dir, 'task directory created');
-    my $a = decode('UTF-8', read_file("$dir/a-task-plan.md") // '');
+    my $a = read_file("$dir/a-task-plan.md") // '';
     ok(index($a, $LINE) >= 0, 'description rendered byte-equal');
     unlike($out . $err, qr/^(A|B)$/m, 'nothing was executed');
     ok(!-e $f, 'the file was removed');
@@ -84,7 +85,7 @@ subtest 'TC-C4 a failed copy keeps the file' => sub {
 
 subtest 'TC-C5 usage names --description-file' => sub {
     my ($repo) = fixture();
-    my ($rc, $out) = run_cmd({ cwd => $repo },
+    my ($rc, $out) = run_cmd({ chdir => $repo },
         "$repo/.cwf/scripts/command-helpers/template-copier-v2.1", '--help');
     is($rc, 0, 'exit 0');
     like($out, qr/--description-file=PATH/, 'usage names it');

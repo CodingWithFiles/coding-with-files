@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/91-readme-updates
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply 5 targeted edits to README.md per c-design-plan.md. Single file, no logic changes.

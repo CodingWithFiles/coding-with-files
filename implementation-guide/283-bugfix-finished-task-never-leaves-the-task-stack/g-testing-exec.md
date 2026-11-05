@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/283-finished-task-never-leaves-the-task-stack
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 201ff1ad1352f25fa4c5041e7f745a35faa4ec44
 
 ## Goal
@@ -97,7 +97,7 @@ it was shown.
 ## Lessons Learned
 Testing where the user looks (a fresh session, a new clone path) found that the note was not shown to the user.
 
-## Changeset Review — Code (Waived)
+## Review: Owner Choice (Waived)
 
 **State**: waived
 
@@ -106,5 +106,5 @@ Owner waived pass 2: owner reviewed the hook change by hand; fresh-session integ
 ```text
 window 201ff1ad1352f25fa4c5041e7f745a35faa4ec44 phase g production 2996 cap 2000 files 157
 superseded waived
-digest 914968681542
+digest 5f9e817807e5
 ```

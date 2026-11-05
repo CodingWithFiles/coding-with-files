@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/77-comprehensive-perl-test-suite-for-cwf-library-mo
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the structure, conventions, and fixture strategy for the CWF Perl test suite

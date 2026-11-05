@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/175-record-commit-sha-not-tag-object-sha
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -66,7 +66,9 @@ Both SHA-resolution sites covered by the annotated-tag discriminator: `scripts/i
 ## Lessons Learned
 *To be captured during retrospective*
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

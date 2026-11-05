@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/251-persist-plan-review-output-and-register-contracts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how this change reaches installed CwF projects, what to watch once it does, and how

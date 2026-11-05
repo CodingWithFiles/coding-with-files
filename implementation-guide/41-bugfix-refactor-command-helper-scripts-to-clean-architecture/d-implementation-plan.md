@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/41-refactor-command-helper-scripts-to-clean-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Extract 220+ lines of duplicated code to two new shared libraries (CIG::VersionRouter, CIG::Common) and refactor 7 modules to use them, achieving Task 39's clean 2-layer architecture.

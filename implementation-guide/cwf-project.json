@@ -69,7 +69,7 @@
     "system" : "github-issues"
   },
   "versioning" : {
-    "last_released" : "v1.1.302",
+    "last_released" : "v1.1.303",
     "major_minor" : "v1.1"
   },
   "wf_step_config" : {

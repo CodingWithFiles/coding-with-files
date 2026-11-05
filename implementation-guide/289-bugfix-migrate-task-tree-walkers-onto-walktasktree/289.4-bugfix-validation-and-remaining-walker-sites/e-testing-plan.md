@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.4-validation-and-remaining-walker-sites
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 159e05dcd0987147aaab8b8df2a45395df4fe324
 
 ## Goal

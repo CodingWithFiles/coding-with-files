@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.2-task-tree-rules-resolution-gate-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -258,9 +258,8 @@ each proves is in brackets. Fixture names are the parent `e-` § "Shared fixture
       banner's fix (`git mv` to `1-feature-x`, `**Task**:` field updated) resolution and
       `validate` no longer exit 65.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `563129d8f89b84945e75b03d533d92ed545c7866`
 Run key: `563129d8f89b-1790805950`
 
 ### Security Review

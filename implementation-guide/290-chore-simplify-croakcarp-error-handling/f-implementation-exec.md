@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/290-simplify-croakcarp-error-handling
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1cdc3001281934283bc6660180ce2573b3c41b4c
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -79,29 +79,31 @@ Execute the implementation following the plan in d-implementation-plan.md and e-
   deleted symbols. The part still open is the `eval { …; 1 } or` form, which some traps
   here still read from `$@`. Trim it to that, or retire it at j-.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/290-chore-simplify-croakcarp-error-handling/changeset-reviews/implementation-exec/1cdc30012819-1790969739/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/290-chore-simplify-croakcarp-error-handling/changeset-reviews/implementation-exec/1cdc30012819-1790969739/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/290-chore-simplify-croakcarp-error-handling/changeset-reviews/implementation-exec/1cdc30012819-1790969739/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

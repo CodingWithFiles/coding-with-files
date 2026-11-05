@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/248-nudge-agents-to-use-cwf-markdown-reader
 - **Baseline Commit**: 8e33c1438c7203a6b6843989db87b6831ea35986
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

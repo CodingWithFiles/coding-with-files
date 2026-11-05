@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/259-record-clustering-findings-as-backlog-entries
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-08-29
 - **Review Anchor**: db969506f96e173a483aa8caeb8628d420f61247
 

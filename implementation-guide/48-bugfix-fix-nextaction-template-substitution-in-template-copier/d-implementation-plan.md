@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/48-fix-nextaction-template-substitution-in-template-copier
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Modify `compute_next_action()` in template-copier-v2.1 to derive command names from template filenames instead of hardcoded mapping, establishing directory structure as single source of truth.

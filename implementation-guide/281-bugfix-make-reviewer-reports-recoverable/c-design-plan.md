@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/281-make-reviewer-reports-recoverable
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 4a87ebb8ff7d42143464c411daf83eb4f05c9e2c
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -313,9 +313,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - [ ] Architecture approved by team
 - [ ] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `89939aa7d477a74b1dba44e4aec996517f864f00`
 Run key: `89939aa7d477-1790150256`
 
 ### Security Review

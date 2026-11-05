@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/189-sync-docs-and-readme-with-current-cwf-state
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -73,7 +73,9 @@ hits in the docs grep set. Generated-artefact smoke test confirms template outpu
 ## Actual Results
 *To be filled upon completion*
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

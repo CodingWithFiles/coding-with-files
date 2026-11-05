@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/170-enforce-recorded-permissions-as-upper-bound
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the ceiling-only permission model: `validate` flags over-permissive and allows under-permissive; `fix-security` strips excess (clamp) without raising; the dev tree and all harnesses stay green after the `0500` flip.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.5-review-coverage-audit-terms-and-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
 ## Goal
@@ -647,9 +647,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 ## Decomposition Check
 No signal: audit, sweep and docs are each small (see `a-`).
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `e968fa5425ffd425730094d4fc8b86d74ac9697b`
 Run key: `e968fa5425ff-1791800966`
 
 ### Improvements Review
@@ -703,7 +702,7 @@ Summary: the keepalive-ref sweep and review-audit plan follows the applicable Pe
 ## Lessons Learned
 Fix rounds that cannot see their predecessor oscillate (18% of tagged findings); 302.6 fixes the cause.
 
-## Plan Review — Owner Choice (Waived)
+## Review: Owner Choice (Waived)
 
 **State**: waived
 
@@ -730,5 +729,5 @@ superseded re-review
 superseded re-review
 superseded re-review
 superseded re-review
-digest d672d6e43273
+digest 9ff2b69e16b2
 ```

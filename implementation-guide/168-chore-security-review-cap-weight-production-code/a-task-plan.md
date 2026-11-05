@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/168-security-review-cap-weight-production-code
 - **Baseline Commit**: ed9865573258f8764169e4f85838f1f8b6694d07
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

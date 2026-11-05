@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/121-drop-perl-i-prefix-from-script-invocations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the invocation-style cleanup: confirm zero `perl -I.cwf/lib` hits in active source after the change, confirm `cwf-manage validate` is clean (no hash drift), and confirm `cwf-manage-fix-security.t` still passes after switching from `perl -I.cwf/lib …` to `chmod u+x` + direct invocation.

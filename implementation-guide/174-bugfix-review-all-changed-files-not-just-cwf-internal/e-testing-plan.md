@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/174-review-all-changed-files-not-just-cwf-internal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Reconcile `t/security-review-changeset.t` to the review-all-files behaviour (D5), and add the three new cases the design requires: widening regression, cap fail-safe direction, and guard-removal safety.

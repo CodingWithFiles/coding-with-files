@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/229-unify-sandbox-non-sandbox-scratch-path
 - **Baseline Commit**: 7c99067eeaea292ae28754d941146c5805dbae2b
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

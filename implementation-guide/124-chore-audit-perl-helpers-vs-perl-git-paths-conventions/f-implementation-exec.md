@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/124-audit-perl-helpers-vs-perl-git-paths-conventions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -65,7 +65,9 @@ Before marking status=Finished, verify:
 - [x] No planned work deferred without user approval
 - [x] If work deferred: planted-breakage and runtime-smoke tests deferred to g-testing-exec — that's their planned home, not a deferral
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 

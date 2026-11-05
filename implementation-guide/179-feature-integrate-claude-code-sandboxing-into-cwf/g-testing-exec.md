@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/179-integrate-claude-code-sandboxing-into-cwf
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the e-testing-plan TC-1..TC-13 against the f-exec build (TDD — cases were
@@ -74,7 +74,9 @@ full suite + `cwf-manage validate`.
 ## Lessons Learned
 *To be captured during retrospective*
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

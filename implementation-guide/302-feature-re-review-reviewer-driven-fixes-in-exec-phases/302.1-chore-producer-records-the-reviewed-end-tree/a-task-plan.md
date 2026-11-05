@@ -7,7 +7,7 @@
 - **Parent Task**: 302
 - **Branch**: chore/302.1-producer-records-the-reviewed-end-tree
 - **Baseline Commit**: b3b119bdb70c6aa97c23afda72817f3fe0bdbbd3
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -8,10 +8,13 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(tap_utf8);
+tap_utf8();
 
 BEGIN { use_ok('CWF::Options', qw(parse)) }
 

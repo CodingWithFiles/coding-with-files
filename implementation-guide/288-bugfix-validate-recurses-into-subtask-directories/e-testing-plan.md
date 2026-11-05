@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/288-validate-recurses-into-subtask-directories
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c6482013b4d845d2180a2f3c64408f7ea06e6a80
 
 ## Goal

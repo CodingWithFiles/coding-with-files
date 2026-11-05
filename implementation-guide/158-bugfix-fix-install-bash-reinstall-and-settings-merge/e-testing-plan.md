@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/158-fix-install-bash-reinstall-and-settings-merge
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the three Option-B fixes: item 1 (force-reinstall commit), item 2

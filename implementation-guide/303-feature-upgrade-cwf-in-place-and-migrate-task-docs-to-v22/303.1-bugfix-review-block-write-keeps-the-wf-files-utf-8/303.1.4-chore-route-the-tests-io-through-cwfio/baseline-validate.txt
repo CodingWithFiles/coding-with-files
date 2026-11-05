@@ -1,0 +1,4 @@
+[CWF] validate: WORKFLOW - 275 task tree(s) use the deprecated v2.1 format (reported, not a violation); run .cwf/scripts/migrations/migrate-v2.1-to-v2.2 (INSTALL.md, Update) to migrate them
+[CWF] validate: WORKFLOW - 1 task(s) differ from history by owner approval: 260
+[CWF] validate: WORKFLOW - 10 warning(s) baselined (reported, not a violation); --verbose lists them
+[CWF] validate: OK

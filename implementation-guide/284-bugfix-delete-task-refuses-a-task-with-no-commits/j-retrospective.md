@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/284-delete-task-refuses-a-task-with-no-commits
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-25
 - **Review Anchor**: 559bcf8395ff01fda758ceb9483766a9e69a7324
 

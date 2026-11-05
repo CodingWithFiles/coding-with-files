@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/271-resolve-tasks-under-repo-paths-with-whitespace
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -324,9 +324,8 @@ Review these signals to determine if this task should be broken into subtasks:
       location (NFR5).
 - [ ] AC11: `prove -r t/` passes and `cwf-manage validate` reports no violations.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `8d6d7371702da497d384eb0c3195050bb40d7c2e`
 Run key: `8d6d7371702d`
 
 ### Security Review

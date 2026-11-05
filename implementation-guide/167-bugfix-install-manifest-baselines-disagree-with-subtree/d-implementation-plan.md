@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/167-install-manifest-baselines-disagree-with-subtree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the design's D1+D2+D3 in a single commit on the bugfix branch, refresh four `script-hashes.json` sha256s in-commit, and demonstrate that the new `t/installmanifest-integrity.t` fails on HEAD (pre-fix) and passes post-fix.

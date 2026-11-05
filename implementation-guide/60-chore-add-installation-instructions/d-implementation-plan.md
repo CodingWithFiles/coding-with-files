@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/60-add-installation-instructions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Create INSTALL.md with two first-class installation methods (git subtree, file copy) and update README.md to reference it.

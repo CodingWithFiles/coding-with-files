@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/119-reject-overlong-task-slugs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the slug-length rejection works correctly at all surfaces, atomically (no filesystem writes on failure), with a useful error message, and without breaking any existing CWF behaviour.

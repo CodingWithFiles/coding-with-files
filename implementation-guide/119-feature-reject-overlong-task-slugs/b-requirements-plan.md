@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/119-reject-overlong-task-slugs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what `/cwf-new-task` and `/cwf-new-subtask` must do when a user-supplied task description would slugify to more than the 50-character limit.

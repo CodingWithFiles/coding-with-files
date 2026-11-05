@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/192-fresh-session-reviewer-grant-acceptance-tc-8910
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -65,7 +65,9 @@ One failure surfaced and was fixed during this phase (not a defect in the verifi
 - **Critical path** (grant live on all five reviewers): 100% (TC-8).
 - **Regression**: full suite, 726 tests, green.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

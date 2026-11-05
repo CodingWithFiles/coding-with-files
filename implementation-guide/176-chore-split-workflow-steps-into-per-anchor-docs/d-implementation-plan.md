@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/176-split-workflow-steps-into-per-anchor-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Relocate each phase section of `.cwf/docs/workflow/workflow-steps.md` into its own

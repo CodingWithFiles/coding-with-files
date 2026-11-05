@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/259-record-clustering-findings-as-backlog-entries
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -352,9 +352,8 @@ their whole purpose is to stop the next clustering run re-raising a settled ques
 
 **0 of 5 triggered — no decomposition.** Unchanged from `a-task-plan.md`.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `838651cc77b325e0a10288826f108cf97d14ff49`
 Run key: `838651cc77b3`
 
 **Amended after this review.** Decision 6 and entry C8 were added to the plan *after* the

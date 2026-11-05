@@ -5,6 +5,8 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Versioning qw(read_config next_version tag_at is_subtask_num);
+use CWF::IO qw(init_script);
+init_script();
 
 my $PROG = 'cwf-version-tag';
 

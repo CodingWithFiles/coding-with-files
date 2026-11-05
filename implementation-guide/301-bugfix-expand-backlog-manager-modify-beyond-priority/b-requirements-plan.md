@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/301-expand-backlog-manager-modify-beyond-priority
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -384,9 +384,8 @@ Check). The requirements raise no new signal.
   - Both source entries are retired under Task 301.
 - [ ] AC10: `prove -rQ t/` passes; `cwf-manage validate` is OK.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `4743dc6863404f262fe5ee4a4f67acce24641d99`
 Run key: `4743dc686340-1791270700`
 
 ### Security Review

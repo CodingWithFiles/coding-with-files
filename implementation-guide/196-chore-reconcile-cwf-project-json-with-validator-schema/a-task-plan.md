@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/196-reconcile-cwf-project-json-with-validator-schema
 - **Baseline Commit**: f0bc9826fd34258a9f7f375d69ce4bbec45c803d
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

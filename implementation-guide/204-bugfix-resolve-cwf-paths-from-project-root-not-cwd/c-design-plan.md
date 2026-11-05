@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/204-resolve-cwf-paths-from-project-root-not-cwd
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Make CWF resolve `.cwf/...` correctly regardless of the agent's working directory
@@ -320,7 +320,7 @@ if [ -n "$gcd" ]; then r=$(cd "$(dirname "$gcd")" && pwd); [ "$PWD" = "$r" ] || 
 For surface (3) the generator emits the literal hook-command prefix
 `${CLAUDE_PROJECT_DIR}/` (D6). No new script, no new config key, no new data model.
 
-## Plan Review Synthesis
+## Review: design
 ### Round 1 (4 reviewers, original cwd-anchor scope)
 - **Scope challenge (robustness/misalignment/improvements)** — "helpers already
   self-resolve via `find_git_root`, so invocations don't break." **Rebutted with

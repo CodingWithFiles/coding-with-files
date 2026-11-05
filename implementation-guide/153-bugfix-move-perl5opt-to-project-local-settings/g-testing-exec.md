@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/153-move-perl5opt-to-project-local-settings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test cases from `e-testing-plan.md` and record PASS/FAIL.
@@ -49,7 +49,9 @@ subtests TC-U7…TC-U13. 0 FAIL. One pre-existing, unrelated suite failure
 ## Failures / Reproduction
 None attributable to this task. The `cwf-manage-fix-security.t` failure is pre-existing (above).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/243-reviewer-writes-its-own-report
 - **Baseline Commit**: e4827ea550f5bf51dfdb39afa00f17993c80237c
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-08-17
 
 ## Executive Summary

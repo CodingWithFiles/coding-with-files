@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/182-harden-security-review-changeset-agent-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the architecture for the four-site contract migration: the `security-review-changeset` script self-manages a worktree-safe output file and reports it, and its callers/agent/doc consume the file instead of stdout.

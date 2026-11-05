@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/223-always-review-docs-regardless-of-line-cap
 - **Baseline Commit**: 9056c9de916ba3b4ebcdcf33a0f842376289755a
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

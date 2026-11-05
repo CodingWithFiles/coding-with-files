@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/123-add-security-review-subagent-to-plan-exec-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the new `.cwf/docs/skills/security-review.md`, the 4-row plan-review.md, and the new Step 8 in both exec SKILLs are correctly wired, internally consistent, and behave as designed — including the dogfood AC8 case.

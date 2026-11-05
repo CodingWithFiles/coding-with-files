@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/205-best-practice-reviewer
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the tag-aware best-practice reviewer per the approved design (c-design-plan KD1–KD9):

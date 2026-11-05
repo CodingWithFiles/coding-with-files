@@ -4,6 +4,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use FindBin;
@@ -12,6 +13,8 @@ use lib "$FindBin::Bin/lib";
 use Carp ();
 use CWFTest::Fixtures qw(create_templates_tree);
 use CWF::WorkflowFiles ();
+
+CWFTest::Fixtures::tap_utf8();
 
 use_ok('CWF::WorkflowFiles::V21');
 
@@ -134,9 +137,7 @@ subtest 'template_phase_entries() - a symlink change moves the enumeration' => s
     is_deeply(\@before, ['a-task-plan.md', 'j-retrospective.md'],
         'derives the seeded set, sorted');
 
-    open my $fh, '>', "$dir/pool/c-design-plan.md.template"
-        or die "cannot create pool/c-design-plan.md.template: $!";
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/pool/c-design-plan.md.template", '');
     symlink('../pool/c-design-plan.md.template',
             "$dir/feature/c-design-plan.md.template")
         or die "cannot symlink feature/c-design-plan.md.template: $!";
@@ -286,9 +287,7 @@ subtest 'template_phase_entries() - pool is not a task type' => sub {
     my $dir = create_templates_tree($tmp, 'feature', entries =>
         ['a-task-plan.md.template', 'j-retrospective.md.template']);
     # Give pool/ an entry the feature set does not have, as the real tree does.
-    open my $fh, '>', "$dir/pool/h-rollout.md.template"
-        or die "cannot create pool/h-rollout.md.template: $!";
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/pool/h-rollout.md.template", '');
 
     my (@got, @install, @warnings);
     {
@@ -508,8 +507,8 @@ subtest 'phase_set_from_dir() - C5 diagnostic carries no filesystem-derived text
 # the croak texts literal does NOT secure. carp emits Carp's RENDERING of the
 # message, and in verbose mode that is longmess — a stack dump carrying each
 # frame's arguments, i.e. the templates directory and the offending type.
-# PERL5OPT='-CDSLA -MCarp=verbose' sets it process-wide and satisfies
-# CWF::Common::check_perl5opt, which only asserts /-C/. Without this case TC-6
+# PERL5OPT='-MCarp=verbose' sets it process-wide, and nothing in CwF checks for
+# or refuses such a value. Without this case TC-6
 # passes while documenting a guarantee that holds only by default.
 subtest 'phase_set_from_dir() - C5 diagnostic is clean under $Carp::Verbose'
       => sub {

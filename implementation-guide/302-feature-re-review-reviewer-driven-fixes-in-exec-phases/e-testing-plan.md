@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/302-re-review-reviewer-driven-fixes-in-exec-phases
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 16774660b84c985ec60a300ba2c84c23cf5ced31
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/290-simplify-croakcarp-error-handling
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-02
 - **Review Anchor**: 82ffa190214dee57d5e1c3fd1a6a66c78aab5473
 

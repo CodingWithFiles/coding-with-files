@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/207-simplify-best-practice-review-to-pointers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test plan in e-testing-plan.md and record results.
@@ -79,7 +79,9 @@ three changed tracked files (resolver + both agent defs).
 ## Test Failures
 None.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings (advisory — carried forward from the revised exec review)
 
@@ -92,7 +94,7 @@ read-only advisory feature because the reviewer agents are read-only, with audit
 guidance to restore confinement if any future consumer gains a write/exec/network
 sink. No blocking defect. Full text in f-implementation-exec.md § Revision.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

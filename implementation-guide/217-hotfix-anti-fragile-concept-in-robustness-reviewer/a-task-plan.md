@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/217-anti-fragile-concept-in-robustness-reviewer
 - **Baseline Commit**: 5f051f7112005c1db50af687fe63cde13dd4d92e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal

@@ -24,7 +24,6 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use File::Spec;
-use Encode qw(encode);
 use CWF::Common qw(find_git_root read_free_text_file free_text_refusal_is_content printable
                    $LINE_BREAKING);
 use CWF::Backlog qw(
@@ -45,6 +44,8 @@ use CWF::Backlog qw(
     $VALID_PRIORITIES $UID_RE $UID_COMMENT_RE
 );
 use CWF::MarkdownParser qw(fence_map);
+use CWF::IO qw(decode_text encode_text init_script);
+init_script();
 
 #==============================================================================
 # Setup
@@ -98,7 +99,7 @@ sub assert_structure {
 sub canonical_refusal {
     my ($errs, $tree, $path) = @_;
     return if @$errs || !canonical_diff($tree);
-    my ($copy) = parse_tree_string(encode('UTF-8', join '', @{$tree->{_source_lines}}),
+    my ($copy) = parse_tree_string(encode_text(join('', @{$tree->{_source_lines}}), 'the source'),
                                    $tree->{_kind}, $path);
     _convert_legacy($copy);
     my $v = $copy->{_kind} eq 'backlog' ? validate_backlog_tree($copy, $path)
@@ -170,8 +171,14 @@ sub parse_args {
             or die_user("$sub does not take --$name; see `backlog-manager $sub --help`");
         die_user("--$name takes no value") if $kind eq 'flag' && defined $value;
         die_user("--$name needs a value (--$name=...)") if $kind eq 'value' && !defined $value;
+        # A file option is a path, and stays bytes; every other value is text,
+        # decoded once here (Task 303.1, D3).
         if ($name =~ /\A(.+)-file\z/ && $FREE_TEXT_KEYS{$1}) { $opts{_files}{$1} = $value }
-        else                                                  { $opts{$name} = $value // 1 }
+        elsif (defined $value) {
+            $opts{$name} = eval { decode_text($value, "--$name") }
+                // die_user("--$name is not valid UTF-8");
+        }
+        else                                                  { $opts{$name} = 1 }
     }
     for my $k (sort keys %{ $opts{_files} // {} }) {
         die_user("give --$k or --$k-file, not both") if exists $opts{$k};
@@ -608,7 +615,7 @@ sub build_entry {
         return $k < 1 ? $s->{label} : "$s->{label} line $k";
     };
 
-    my ($t, $errs) = parse_tree_string(encode('UTF-8', $text), $a{kind}, '<new entry>');
+    my ($t, $errs) = parse_tree_string(encode_text($text, 'the new entry'), $a{kind}, '<new entry>');
     if (@$errs) {
         my $e = $errs->[0];
         my $at = $e->{rule} eq 'GLOBAL-001' ? ($seg[0] ? $seg[0]{label} : '--title') : $where->($e->{line});
@@ -1255,7 +1262,7 @@ sub _normalise_check {
     # the first difference lies before the first entry.
     my $first = @{$tree->{entries}} ? $tree->{entries}[0]{header_lineno} : $diff->{line} + 1;
     my $intro = $diff->{line} < $first ? ', and the intro' : '';
-    my $post_bytes = length(encode('UTF-8', serialize_tree($tree)));
+    my $post_bytes = length(encode_text(serialize_tree($tree), 'the tree'));
     my $verb = $dry ? 'would normalise' : 'normalised';
     my @report = (sprintf("%s: %s %d of %d entries%s (%d -> %d bytes); %d UIDs %s",
         $path, $verb, scalar @changed, $pre_count, $intro, -s $path, $post_bytes,

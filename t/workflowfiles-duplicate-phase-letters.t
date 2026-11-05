@@ -18,6 +18,10 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use CWF::WorkflowFiles qw(duplicate_phase_letters);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 # U-1 ------------------------------------------------------------------------
 {

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/161-converge-cwf-manage-copy-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define functional and non-functional specifications for converging the `cwf-manage` copy update method onto `scripts/install.bash`, preserving the upstream symlink-escape guard and extending it to the fresh copy-install path.

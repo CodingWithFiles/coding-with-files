@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/167-install-manifest-baselines-disagree-with-subtree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in `d-implementation-plan.md`
@@ -200,7 +200,9 @@ choice (which path to reconcile), resolved via `AskUserQuestion`.
   plan-vs-reality gaps when the right answer is binary or trinary;
   expanding scope unilaterally would have been worse.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

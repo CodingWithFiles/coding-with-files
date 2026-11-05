@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/57-convert-cig-commands-to-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Fast-forward main to include Task 57 changes (commands → skills conversion).

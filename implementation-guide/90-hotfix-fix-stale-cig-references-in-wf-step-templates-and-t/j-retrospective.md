@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/90-fix-stale-cig-references-in-wf-step-templates-and-t
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Reflect on task 90 — fixing stale `.cig/` and `/cig-` references missed by the Task 59 rebrand.

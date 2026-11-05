@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/259-record-clustering-findings-as-backlog-entries
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: eb8fa5435e3183bb75e0fc9440628978c216e365
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -492,7 +492,9 @@ Every gate re-run after the corrective pass, not assumed to have survived it:
 The full suite is green, so the Step 0 baseline comparison is unambiguous: there is no
 pre-existing failure set to subtract, and nothing this task did introduced one.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -504,7 +506,7 @@ was reproduced with a probe before acting.
 
 Report: `<scratch>/task-259/security-review-output-implementation-exec.out`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -516,7 +518,7 @@ the argument count that denotes the *unsafe* form; C8's prose-only fix did not r
 
 Report: `<scratch>/task-259/best-practice-review-output-implementation-exec.out`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -527,7 +529,7 @@ plus a uniqueness check the delete path already enforces. All three corrected.
 
 Report: `<scratch>/task-259/improvements-review-output-implementation-exec.out`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -539,7 +541,7 @@ Both added; the completeness gap is now named in Step 3.
 
 Report: `<scratch>/task-259/robustness-review-output-implementation-exec.out`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

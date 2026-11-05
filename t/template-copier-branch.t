@@ -20,10 +20,13 @@ use FindBin;
 use Cwd qw(abs_path);
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo);
 use CWF::TaskPath qw(format_branch);
 use JSON::PP ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $LIVE = abs_path("$FindBin::Bin/..");
 
@@ -34,42 +37,25 @@ sub make_repo {
     # Not this checkout's task stack: creation checks it (Task 283.2).
     unlink "$repo/.cwf/task-stack", "$repo/.cwf/task-stack.lock";
     make_path("$repo/implementation-guide/7-chore-parent");
-    open my $fh, '>', "$repo/implementation-guide/7-chore-parent/a-task-plan.md" or die $!;
     # At the pool's version: a subtask is refused under any other (Task 302.6).
     require CWF::WorkflowFiles;
-    print $fh "# parent\n\n## Task Reference\n- **Template Version**: "
-            . CWF::WorkflowFiles::pool_version() . "\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/implementation-guide/7-chore-parent/a-task-plan.md",
+        "# parent\n\n## Task Reference\n- **Template Version**: "
+            . CWF::WorkflowFiles::pool_version() . "\n");
     system('cp', "$LIVE/implementation-guide/cwf-project.json",
            "$repo/implementation-guide/cwf-project.json") == 0 or die "cp config: $?";
     return $repo;
 }
 
-sub slurp {
-    my ($p) = @_;
-    open my $fh, '<:encoding(UTF-8)', $p or return '';
-    local $/;
-    return scalar <$fh>;
-}
+sub slurp { return CWFTest::Fixtures::read_file($_[0]) // '' }
 
 # Run a fixture helper with cwd = $repo. Returns (stdout, stderr, rc).
 our $CWD;   # optional working directory override (default: the repo root)
 sub run_in {
     my ($repo, $helper, @args) = @_;
-    # The objects stay alive until return, so the child reopens files that still
-    # exist and are ours rather than a freed name in a shared tmp.
-    my $out = File::Temp->new(UNLINK => 1);
-    my $err = File::Temp->new(UNLINK => 1);
-    my $pid = fork // die "fork: $!";
-    if (!$pid) {
-        chdir($CWD // $repo) or POSIX::_exit(127);
-        open STDOUT, '>', $out->filename or POSIX::_exit(127);
-        open STDERR, '>', $err->filename or POSIX::_exit(127);
-        exec("$repo/.cwf/scripts/command-helpers/$helper", @args) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $rc = $? >> 8;
-    return (slurp($out->filename), slurp($err->filename), $rc);
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $CWD // $repo },
+        "$repo/.cwf/scripts/command-helpers/$helper", @args);
+    return ($out, $err, $rc);
 }
 
 # Everything under implementation-guide/, plus the repo's top level (where a
@@ -106,9 +92,7 @@ subtest 'TC-12/TC-13: Branch from format_branch at any depth; tracker field rena
            "$num: expected value is format_branch's");
         # A subtask is created onto its parent (Task 283.2); a top-level task
         # onto an empty stack.
-        open my $sfh, '>', "$repo/.cwf/task-stack" or die $!;
-        print $sfh $num =~ /\./ ? "7-chore-parent\n" : '';
-        close $sfh;
+        CWFTest::Fixtures::write_file("$repo/.cwf/task-stack", $num =~ /\./ ? "7-chore-parent\n" : '');
         my ($out, $err, $rc) = run_in($repo, 'task-workflow', 'create',
             "--task-type=$type", "--task-num=$num", "--description=$desc");
         is($rc, 0, "$num: create succeeds") or diag $err;

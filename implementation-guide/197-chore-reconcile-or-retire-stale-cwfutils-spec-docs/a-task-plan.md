@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/197-reconcile-or-retire-stale-cwfutils-spec-docs
 - **Baseline Commit**: 38599830c5990310c0e101820b445b457b70056d
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

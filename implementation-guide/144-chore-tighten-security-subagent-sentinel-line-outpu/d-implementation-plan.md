@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/144-tighten-security-subagent-sentinel-line-output
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Edit the `cwf-security-reviewer-changeset` agent definition so the
@@ -117,7 +117,7 @@ clean review as `findings`.
 ## Validation Criteria
 **See e-testing-plan.md for validation criteria and test results**
 
-## Plan Review
+## Review: implementation
 
 All four `cwf-plan-reviewer-*` subagents (improvements, misalignment,
 robustness, security) returned "Agent type … not found" — the agent

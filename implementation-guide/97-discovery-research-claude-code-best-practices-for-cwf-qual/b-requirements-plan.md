@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/97-research-claude-code-best-practices-for-cwf-qual
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what the discovery must produce: a reviewed best practices corpus, gap analysis, and prioritised backlog items for CWF improvements.

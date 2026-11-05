@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/153-move-perl5opt-to-project-local-settings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute `d-implementation-plan.md` and validate against `e-testing-plan.md`.
@@ -69,7 +69,9 @@ None.
 - [x] All design guidance in c-design-plan.md followed
 - [x] No planned work deferred without user approval
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

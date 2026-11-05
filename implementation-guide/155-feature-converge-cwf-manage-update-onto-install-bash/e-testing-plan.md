@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/155-converge-cwf-manage-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the converged subtree update (delegation to target `install.bash`) satisfies FR1-FR10 without regressing the existing `cwf-manage` prelude/laydown behaviour, primarily via a new end-to-end fixture harness plus targeted unit/integration tests.

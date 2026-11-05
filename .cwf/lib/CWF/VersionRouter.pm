@@ -71,7 +71,10 @@ sub route_to_version {
     my $script_dir = get_script_dir();
     my $script_path = "$script_dir/$base_name-$version";
 
-    exec($script_path, @args) or die "Failed to exec $script_path: $!\n";
+    # Block form: with no @args a one-string exec reaches the shell, and the
+    # checkout path may hold a space, `;` or `$` (Task 303.1 A1).
+    { no warnings 'exec'; exec { $script_path } $script_path, @args; }
+    die "Failed to exec $script_path: $!\n";
 }
 
 # Get command-helpers directory path

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/297-agent-scope-bounds-only-cwf-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 461ec47e69d15dd7ee27b45393896ed2fd64304f
 - **Reviewers launched**: best-practice,security
 
@@ -54,11 +54,13 @@ None. Every red check failed only while the deliberate edit was in place.
 
 Every b- AC maps to a TC above. No line-coverage tooling (core-Perl only).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

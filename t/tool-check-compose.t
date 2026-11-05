@@ -15,8 +15,10 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 
-binmode(Test::More->builder->$_, ':encoding(UTF-8)')
-    for qw(output failure_output todo_output);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 # Imported at COMPILE time: the constants below are used as barewords, which
 # use_ok's run-time import cannot satisfy. use_ok still runs, and still asserts

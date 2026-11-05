@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/80-fix-install-latest-and-env-handling
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the `file://` default-to-HEAD fix and the INSTALL.md local clone section.

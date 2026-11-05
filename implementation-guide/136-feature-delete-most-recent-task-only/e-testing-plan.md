@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/136-delete-most-recent-task-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the `task-workflow delete` helper and `/cwf-delete-task` skill behave per the requirements (b-requirements-plan.md FR1-FR8) and design (c-design-plan.md refusal checks 1-10 + cleanup A-E), with particular focus on the refusal cases that protect the project from renumbering, history rewrites, and lost work.

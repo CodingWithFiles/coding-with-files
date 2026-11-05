@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/127-upgrade-installs-cwf-init-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the architecture, file layout, manifest schema, and integration points for the artefact-apply mechanism that closes the gap requirements b- identified between `/cwf-init` and `cwf-manage update`.

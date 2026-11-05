@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/131-add-backlog-management-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the test surface that proves all 17 acceptance criteria from b-requirements pass under the redesigned model (BACKLOG = active only, retire moves entries), the parser round-trips byte-identically against the live BACKLOG/CHANGELOG, and no existing CWF test regresses.

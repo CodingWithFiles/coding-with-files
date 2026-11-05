@@ -17,6 +17,10 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use JSON::PP;
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $repo = "$FindBin::Bin/..";
 
@@ -25,10 +29,7 @@ my $repo = "$FindBin::Bin/..";
 # second copy of the open/decode/iterate block with it.
 sub manifest_entries {
     my ($path) = @_;
-    open(my $fh, '<:raw', $path) or die "open $path: $!";
-    my $data = do { local $/; <$fh> };
-    close($fh);
-    my $json = JSON::PP->new->decode($data);
+    my $json = CWFTest::Fixtures::must_read_json($path);
     my @entries;
     for my $section (sort keys %$json) {
         next unless ref $json->{$section} eq 'HASH';
@@ -131,9 +132,7 @@ subtest 'TC-U4: walker skips symlinks' => sub {
     plan tests => 2;
     my $tmp = tempdir(CLEANUP => 1);
     make_path("$tmp/sub");
-    open(my $real, '>', "$tmp/sub/real-file") or die "open: $!";
-    print $real "real\n";
-    close($real);
+    CWFTest::Fixtures::write_file("$tmp/sub/real-file", "real\n");
     my $linked = symlink("$tmp/sub/real-file", "$tmp/sub/link-file");
     SKIP: {
         skip 'symlink not supported on this platform', 2 unless $linked;

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/78-fix-progress-signal-non-determinism-in-task-contex
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Filter zero-score candidates from the progress signal so completed tasks no longer

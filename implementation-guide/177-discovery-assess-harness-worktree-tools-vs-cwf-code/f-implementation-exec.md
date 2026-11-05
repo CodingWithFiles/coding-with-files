@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/177-assess-harness-worktree-tools-vs-cwf-code
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Replace Task-172-era inference with cited evidence: verify every harness-semantics
@@ -187,7 +187,9 @@ None. (No probe run — by design, Decision 4, not a blocker.)
 - [x] Step 7 (backlog rewrite) completed via helper after the explicit operator-review gate.
 - [x] No production code touched (findings + helper-mediated `BACKLOG.md` only).
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

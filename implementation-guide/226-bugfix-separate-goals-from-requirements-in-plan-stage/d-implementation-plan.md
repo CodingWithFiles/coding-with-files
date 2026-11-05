@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/226-separate-goals-from-requirements-in-plan-stage
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply the KD1–KD5 edits from `c-design-plan.md` — five files, all instruction text — to

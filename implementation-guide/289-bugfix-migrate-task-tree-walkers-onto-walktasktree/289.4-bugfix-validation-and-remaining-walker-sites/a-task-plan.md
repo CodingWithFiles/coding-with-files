@@ -7,7 +7,7 @@
 - **Parent Task**: 289
 - **Branch**: bugfix/289.4-validation-and-remaining-walker-sites
 - **Baseline Commit**: 5e7508ae37b13b4ddb0a6eeb76f5b723091555c2
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/268-make-permission-ceiling-semantics-consistent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -421,9 +421,8 @@ entry.
       and no prose statement in the repository contradicts it — including the
       restrictive-umask case and the `exact`-mode carve-out. (FR1, NFR4)
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `e0ad6e343c4932fd02191503a4a5132a70835c32`
 Run key: `e0ad6e343c49`
 
 ### Security Review

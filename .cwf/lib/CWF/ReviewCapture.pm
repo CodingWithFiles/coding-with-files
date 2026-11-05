@@ -61,13 +61,12 @@ use utf8;
 use Exporter 'import';
 use File::Basename qw(basename);
 use Digest::SHA qw(sha256_hex);
-use Encode ();
 use CWF::SecurityReview qw(classify_message classify_text overwrite_licensed);
-use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::IO qw(decode_text encode_text read_bytes write_bytes);
 use CWF::Common qw(scratch_dir reviewer_and_family_from_agent_type
                    review_report_path append_diagnostic append_record
                    read_run_marker run_ledger_path read_ledger_entry
-                   read_regular capture_record_path capture_record_line
+                   capture_record_path capture_record_line
                    capture_record_admits);
 use CWF::ReportPreserve qw(preserved_run_dir preserve_lens);
 
@@ -216,7 +215,7 @@ sub belongs_to_run {
 # RAW OCTETS (Task 281), not decoded text: the capture record's digest is over
 # the octets written, and hashing decoded text would make every non-ASCII report
 # read as a plant. The caller decodes for classification. Read through
-# CWF::Common::read_regular, so a FIFO planted at the path cannot hang the hook,
+# CWF::IO::read_bytes, so a FIFO planted at the path cannot hang the hook,
 # and it and every other non-regular file is "could not tell", not absent.
 #
 # The three-way return matters. "Absent" is the only state that licenses a
@@ -233,7 +232,7 @@ sub belongs_to_run {
 # UPGRADEABLE rather than jamming this reviewer's slot for the run.
 sub read_existing {
     my ($target) = @_;
-    my ($octets, $why, $st, $detail) = read_regular($target);
+    my ($octets, $why, $st, $detail) = read_bytes($target);
     return (1, $octets, $st->[9]) if defined $octets;
     return (0, undef) if $why eq 'absent';
     return (-1, $detail);                                 # ELOOP for a symlink, EACCES, …
@@ -372,9 +371,11 @@ sub capture_report {
         }
     }
     if ($state == 1) {
-        # Decoded into its own variable: $existing stays octets throughout. A
-        # malformed byte is substituted, never fatal, as in classify_dir.
-        my $on_disk  = classify_message(Encode::decode('UTF-8', $existing));
+        # Decoded into its own variable: $existing stays octets throughout.
+        # Strictly, as in classify_dir: a report that does not decode has no
+        # verdict, so it reads `error` and stays upgradeable.
+        my $text     = eval { decode_text($existing, $target) };
+        my $on_disk  = defined $text ? classify_message($text) : 'error';
         my $incoming = classify_message($msg);
         # Write ONLY to upgrade a verdict-less report to one with a verdict.
         # A classifier that returns undef is not an `error` verdict, it is no
@@ -390,11 +391,15 @@ sub capture_report {
         }
     }
 
-    # atomic_write_text writes :raw and DIES on failure, so encode to UTF-8
-    # octets first and wrap the call. Its same-dir temp + rename REPLACES a
-    # pre-planted symlink rather than writing through it.
-    my $octets = $msg;
-    utf8::encode($octets) if utf8::is_utf8($octets);
+    # write_bytes DIES on failure, so encode to UTF-8 octets first and wrap the
+    # call. Its same-dir temp + rename REPLACES a pre-planted symlink rather
+    # than writing through it. A message that cannot be encoded (a lone
+    # surrogate from a JSON escape) is not written.
+    my $octets = eval { encode_text($msg, 'review report') };
+    unless (defined $octets) {
+        warn_nonwrite("capture skipped: the report for $reviewer cannot be encoded as UTF-8");
+        return;
+    }
 
     # RECORD, THEN WRITE. When the line cannot be appended the report is STILL
     # written, and the bytes survive. Where the record is absent or not a regular
@@ -421,7 +426,7 @@ sub capture_report {
           . "report for $reviewer, which verifiers will not trust");
     }
 
-    unless (eval { atomic_write_text($target, $octets, mode => 0600); 1 }) {
+    unless (eval { write_bytes($target, $octets, mode => 0600); 1 }) {
         warn_nonwrite("capture failed: cannot write $target for $reviewer");
         return;
     }

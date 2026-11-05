@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify how the 2-arg form of `/cwf-new-task` and `/cwf-new-subtask` resolves a task type without invoking a new helper script: a shared rubric doc, LLM reasoning inside the skill, and the existing `task-workflow create` helper for the actual file copy.

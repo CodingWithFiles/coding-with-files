@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/131-add-backlog-management-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the module split, parser model, subcommand dispatch, and the few interesting algorithmic details (slug derivation, two-file atomic-write sequence, `### Retired Backlog Items` subsection insertion) so f-implementation-exec is mechanical.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/188-retire-vestigial-cwf-projectjson-version-field
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Delete the vestigial top-level `version` field (and the orphaned note that documents it) from the shipped template and this repo's config, plus a regression guard.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/71-fix-checkpoint-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute tests from e-testing-plan.md and verify both SKILL.md edits are correct.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/239-fix-async-reviewer-changeset-capture-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -153,7 +153,9 @@ the block-decision assertion added to the scope.
   The fifth — **fail-open exit 0** — is at 100% for the *branches that reach a normal
   return* and 0% for the write-failure branch, which is exactly the TC-5 hole.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -173,7 +175,7 @@ anchored `/a` pattern, `glob` forbidden — and this is a *deleter*, so it matte
 usual), FR4(b) git/untrusted output, FR4(d) environment handling (`$TMPDIR` surface removed
 by construction), and D10's diagnostics discipline.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -189,7 +191,9 @@ Acted on immediately: finding 4 (this file ticked "green apart from the pre-exis
 failure" against a criterion that said "green overall") — the tick is now removed and the
 rewording called out in place. Findings 1, 2, 3 and 5 are recorded above and backlogged.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

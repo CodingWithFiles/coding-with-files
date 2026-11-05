@@ -89,8 +89,8 @@ sub guard_matrix {
 sub agg {
     my ($repo, $version, @args) = @_;
     local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($repo);
-    return run_cmd({ cwd => $repo },
-        repo_root() . "/.cwf/scripts/command-helpers/status-aggregator-$version", @args);
+    my $agg = repo_root() . "/.cwf/scripts/command-helpers/status-aggregator-$version";
+    return run_cmd({ chdir => $repo }, $agg, @args);
 }
 
 1;

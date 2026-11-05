@@ -13,19 +13,16 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Carp qw(croak);
-use Errno ();          # populates %! for the ENOENT test in _resolve_mode
+use Errno ();          # populates %! for the ENOENT tests below
 use Digest::SHA qw(sha256_hex);
-use JSON::PP;
-use File::Temp ();
 use File::Basename qw(dirname basename);
+use CWF::IO qw(encode_text read_bytes read_text write_bytes);
 
+# read_json_file, atomic_write_json, atomic_write_text and read_file_raw moved
+# into CWF::IO (read_json, write_json, write_bytes, read_bytes; Task 303.1.2).
 our @EXPORT_OK = qw(
-    read_json_file
-    atomic_write_json
-    atomic_write_text
     validate_write_path_allowlist
     compute_file_sha256
-    read_file_raw
     begin_review_run
     record_identity
     record_digest
@@ -35,181 +32,6 @@ our @EXPORT_OK = qw(
     stage_refusal
     one_line
 );
-
-# read_json_file($path) -> decoded JSON ref, or dies on error.
-# Not ->utf8, deliberately: non-ASCII arrives as one Latin-1 character per
-# octet, which its callers write back unchanged. It is not the reader for
-# atomic_write_json output, which is UTF-8 and read with ->utf8.
-sub read_json_file {
-    my ($path) = @_;
-    open(my $fh, '<:raw', $path)
-        or die "[CWF] ERROR: cannot open $path: $!\n";
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    my $obj = eval { JSON::PP->new->decode($blob) };
-    die "[CWF] ERROR: cannot parse $path: $@\n" if $@;
-    return $obj;
-}
-
-# atomic_write_json($path, $data, %opts) -> dies on error.
-# Writes pretty-printed canonical JSON via same-directory temp + rename.
-sub atomic_write_json {
-    my ($path, $data, %opts) = @_;
-    my $encoder = JSON::PP->new->utf8->pretty->indent_length(2)->canonical;
-    my $blob    = $encoder->encode($data);
-    return atomic_write_text($path, $blob, %opts);
-}
-
-# _resolve_mode($path, $requested) -> a numeric mode, or croaks.
-#
-# The single place a caller's permission intent is turned into the mode the new
-# inode will carry. Every branch that can croak is a CALLER fault, which is why
-# they croak rather than die: the useful line number is the call site's.
-#
-# `'preserve'` is the destination's own mode, unmodified apart from the 07000
-# strip. It deliberately does NOT narrow: a wide mode on a host-owned file is
-# the host's choice, and rewriting it would be an unrequested change to a file
-# CwF does not own. The name has to mean what it says, because it is what six
-# call sites will trust.
-#
-# The setuid/setgid/sticky strip applies to both branches, so it is a property
-# of this helper rather than of one value: carrying those bits onto a NEW inode
-# CwF creates is CwF's act, not the host's.
-#
-# The symlink and non-regular refusals belong to `'preserve'` ALONE. Numeric
-# callers keep today's replace-the-destination semantics, which TWO call sites
-# document a reliance on — `security-review-changeset`'s run marker and
-# `plan-mechanical-check`'s — where the same-directory temp plus rename REPLACES
-# a pre-planted symlink rather than following it. Refusing unconditionally would
-# convert that defence into an availability defect.
-#
-# (`backlog-manager` is deliberately NOT in that list, though it looks like it
-# belongs: it refuses a symlink itself before writing, and its write now takes
-# the `'preserve'` branch, which refuses one again. It relies on the refusal,
-# not on the replacement.)
-#
-# Under `'preserve'` the refusal is required instead, because lstat reports 0777
-# on a symlink and "preserving" that would publish a world-writable file.
-sub _resolve_mode {
-    my ($path, $requested) = @_;
-
-    croak "atomic_write_text: mode must be a numeric mode or 'preserve', not undef"
-        unless defined $requested;
-    croak "atomic_write_text: mode must be a numeric mode or 'preserve', not a "
-        . ref($requested) . " reference"
-        if ref $requested;
-
-    if ($requested !~ /\A[0-9]+\z/) {
-        croak "atomic_write_text: mode must be a numeric mode or 'preserve', "
-            . "not '$requested'"
-            unless $requested eq 'preserve';
-
-        # ENOENT is "nothing to preserve"; every other lstat failure means the
-        # destination may well exist and we simply could not look at it
-        # (EACCES on a parent, ELOOP, ENAMETOOLONG, EIO). Falling back to 0600
-        # there would NARROW a file this branch exists to leave alone — the one
-        # thing 'preserve' promises not to do — so the distinction is checked
-        # rather than assumed.
-        my @st = lstat $path;
-        if (!@st) {
-            croak "atomic_write_text: cannot lstat $path: $!" unless $!{ENOENT};
-            return 0600;   # absent destination: nothing to preserve
-        }
-        croak "atomic_write_text: refusing to preserve the mode of a symlink: $path"
-            if -l _;
-        croak "atomic_write_text: mode => 'preserve' needs a regular file at $path"
-            unless -f _;
-        return $st[2] & 07777 & ~07000;
-    }
-
-    # Catches a LEADING-ZERO string: '0600' numifies to DECIMAL 600, so it does
-    # not round-trip and is refused rather than silently read in the wrong base.
-    # It does NOT catch '600' or '384' — those round-trip, and Perl cannot tell
-    # them from the corresponding numbers without B. Stated rather than chased:
-    # the guard is a leading-zero guard, which is the mistake an octal literal
-    # invites, not a general string check.
-    croak "atomic_write_text: mode must be a numeric mode or 'preserve', "
-        . "not the string '$requested' (a leading zero is not an octal literal here)"
-        if $requested ne $requested + 0;
-
-    croak sprintf("atomic_write_text: mode 0%o has bits outside 07777", $requested)
-        if $requested & ~07777;
-    croak sprintf("atomic_write_text: mode 0%o sets setuid/setgid/sticky", $requested)
-        if $requested & 07000;
-
-    return $requested;
-}
-
-# atomic_write_text($path, $blob, %opts) -> dies on error.
-# Writes via same-directory temp + rename.
-#
-# $blob is OCTETS: the caller encodes (Encode::encode('UTF-8', ...)). It is
-# printed :raw, so a decoded string with a code point above 0xFF would be
-# written as Perl's internal bytes with only a "Wide character" warning; that
-# is refused here instead. Characters in 0x80-0xFF cannot be told apart from
-# octets, so encoding those stays the caller's job.
-#
-# %opts: mode is REQUIRED — either a numeric mode (07777 at most, and none of
-# setuid/setgid/sticky) or the string 'preserve', which takes the destination's
-# own mode and uses 0600 when the destination is absent. There is no default:
-# the old 0644 default was wider than every recorded ceiling, so forgetting
-# `mode` silently published a group- and world-readable file. Caller faults
-# (an omitted, mistyped or out-of-range mode, and a failed chmod) croak, so the
-# reported line is the call site's; the module's own internal invariants —
-# mkdir, temp write, temp close, rename — keep plain `die`.
-sub atomic_write_text {
-    my ($path, $blob, %opts) = @_;
-    utf8::downgrade(my $octets = $blob, 1)
-        or croak "atomic_write_text: content for $path is not bytes; encode it first";
-    # `exists`, not truth: mode => 0 is a legal request.
-    croak "atomic_write_text: 'mode' is required (a numeric mode, or 'preserve')"
-        unless exists $opts{mode};
-    my $mode = _resolve_mode($path, $opts{mode});
-
-    my $dir = dirname($path);
-    unless (-d $dir) {
-        require File::Path;
-        File::Path::make_path($dir)
-            or die "[CWF] ERROR: cannot mkdir $dir: $!\n";
-    }
-
-    my $base = basename($path);
-    my $tmp  = File::Temp->new(
-        DIR      => $dir,
-        TEMPLATE => ".${base}.XXXXXX",
-        UNLINK   => 0,
-    );
-    binmode($tmp, ':raw');
-    print {$tmp} $blob
-        or do { my $e = $!; unlink "$tmp"; die "[CWF] ERROR: cannot write $tmp: $e\n" };
-
-    # `die`, with this module's existing dialect, like the four sites around it.
-    # The design phase had this croaking on the grounds that "the mode came from
-    # the caller" — true of the VALUE, but not of the failure: by the time this
-    # runs the value has already been validated by _resolve_mode, so a failure
-    # here is EPERM or EROFS, an environment fault no caller could have
-    # prevented, and the caller's line number explains nothing about it. This
-    # phase produced the live counter-example — ten `chmod failed: Read-only
-    # file system` events under a sandbox.
-    #
-    # ON THE HANDLE (fchmod), before close, never by name: the temp name sits in
-    # a directory another same-uid process may write, and a name swapped for a
-    # symlink would carry a by-path chmod to any file that uid owns — reachable
-    # from the unsandboxed hooks (Task 281 round-3 security review).
-    chmod $mode, $tmp
-        or do { my $e = $!; unlink "$tmp"; die "[CWF] ERROR: cannot chmod $tmp: $e\n" };
-    close $tmp
-        or do { my $e = $!; unlink "$tmp"; die "[CWF] ERROR: cannot close $tmp: $e\n" };
-
-    rename "$tmp", $path
-        or do {
-            my $err = $!;
-            unlink "$tmp";
-            die "[CWF] ERROR: cannot rename $tmp -> $path: $err\n";
-        };
-    return;
-}
 
 # validate_write_path_allowlist($path, \@allowed_prefixes) -> dies on rejection.
 # Use when the caller writes content to $path drawn from untrusted data
@@ -230,15 +52,13 @@ sub validate_write_path_allowlist {
     die "[CWF] ERROR: path does not match any allowed prefix: $path\n";
 }
 
-# compute_file_sha256($path) -> hex string, or '' if file unreadable.
-# Binary-safe; matches CWF::Validate::Security::_sha256.
+# compute_file_sha256($path, %o) -> hex string, or '' if file unreadable.
+# Binary-safe; %o goes to read_bytes (follow => 1 hashes a symlink's target).
+# The one file digest: the validator, fix-security and the install pin use it.
 sub compute_file_sha256 {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return '';
-    local $/;
-    my $content = <$fh>;
-    close $fh;
-    return sha256_hex($content);
+    my ($path, %o) = @_;
+    my ($content) = read_bytes($path, %o);
+    return defined $content ? sha256_hex($content) : '';
 }
 
 # --- The record binding, in one place (Task 302.2) ---------------------------
@@ -278,20 +98,9 @@ sub record_digest {
         unless defined $identity && length $identity;
     croak 'record_digest: lines must be an arrayref' unless ref $lines eq 'ARRAY';
     my $buf = join "\n",
-              map { my $s = $_; utf8::encode($s) if utf8::is_utf8($s); $s }
+              map { utf8::is_utf8($_) ? encode_text($_, 'a record line') : $_ }
               $identity, @$lines;
     return substr(sha256_hex($buf), 0, 12);
-}
-
-# read_file_raw($path) -> binary scalar of file content, or dies.
-sub read_file_raw {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path
-        or die "[CWF] ERROR: cannot open $path: $!\n";
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return $blob;
 }
 
 # claude_targets_unwritable($git_root, @rel) -> list of [rel, reason] pairs.
@@ -361,16 +170,14 @@ sub claude_targets_message {
 
 # --- The review run boundary, in one place (Task 273) -----------------------
 #
-# WHY THIS IS HERE AND NOT IN CWF::Common. Both callers already import
-# atomic_write_text from this module, and ArtefactHelpers may `use CWF::Common`
-# without a cycle; putting it in Common would drag File::Temp and this module's
-# write path into a module whose whole discipline is core-only and dependency-
-# free. The marker CONTRACT stays in Common — this is only the procedure.
+# WHY THIS IS HERE AND NOT IN CWF::Common. ArtefactHelpers may `use
+# CWF::Common` without a cycle, and the procedure is the callers' rather than
+# the marker's. The marker CONTRACT stays in Common — this is only the procedure.
 #
 # WHY IT IS FACTORED AT ALL. security-review-changeset and plan-mechanical-check
 # each owned a near-identical copy: same opendir/readdir/anchored match, same
 # symlink-skip and ENOENT-tolerant unlink, same warn-and-exit posture, same
-# atomic_write_text marker write. Task 273 would have applied three more
+# write_bytes marker write. Task 273 would have applied three more
 # parallel edits to each. It also makes the boundary testable under a localised
 # $CWF::Common::SCRATCH_BASE instead of only by invoking a live helper — which
 # is not a nicety: Task 272 destroyed five real reviewer reports with a test
@@ -492,21 +299,21 @@ sub begin_review_run {
     # signal in itself. AFTER the marker text is known to be valid — a run start
     # that fails there must leave the previous run's record, or its genuine
     # reports read as plants — and BEFORE the marker is written, so no capture of
-    # the new run can append to a file this then empties. atomic_write_text
+    # the new run can append to a file this then empties. write_bytes
     # replaces a planted symlink rather than writing through it, as below.
     my ($record, $cerr) = CWF::Common::capture_record_path($args{family});
     return (undef, "scratch parent unavailable ($cerr)") unless defined $record;
-    unless (eval { atomic_write_text($record, '', mode => 0600); 1 }) {
+    unless (eval { write_bytes($record, '', mode => 0600); 1 }) {
         my $e = $@ || 'unknown error';
         chomp $e;
         return (undef, "cannot reset capture record $record: $e");
     }
 
-    # atomic_write_text, not a hand-rolled sysopen: its same-dir temp + rename
+    # write_bytes, not a hand-rolled sysopen: its same-dir temp + rename
     # REPLACES a pre-planted symlink rather than writing through one, and a
     # partial write here would leave a truncated marker that every reader would
     # then parse. The marker must appear whole or not at all.
-    unless (eval { atomic_write_text($marker, $text, mode => 0600); 1 }) {
+    unless (eval { write_bytes($marker, $text, mode => 0600); 1 }) {
         my $e = $@ || 'unknown error';
         chomp $e;
         # The record is now empty but the previous run's marker still stands, so
@@ -574,9 +381,9 @@ sub _compact_ledger {
         $kept .= $line;
     }
     # Nothing to drop: leave the file, and its inode, alone. An unreadable
-    # current value compares unequal and falls through to the rewrite, which is
-    # the safe direction.
-    my $current = _ledger_bytes($path);
+    # current value (undef from read_text) compares unequal and falls through
+    # to the rewrite, which is the safe direction.
+    my ($current) = read_text($path);
     return undef if defined $current && $kept eq $current;
 
     if ($kept eq '') {
@@ -586,23 +393,12 @@ sub _compact_ledger {
     # in the old inode (and is lost) or after the rename (and survives). The
     # window is the run boundary itself, before any reviewer of THIS run has
     # been launched, which is the one moment no append is expected.
-    unless (eval { atomic_write_text($path, $kept, mode => 0600); 1 }) {
+    unless (eval { write_bytes($path, $kept, mode => 0600); 1 }) {
         my $e = $@ || 'unknown error';
         chomp $e;
         return "cannot compact ledger $path: $e";
     }
     return undef;
-}
-
-# The ledger's current bytes, or a value that can never equal a rewrite, so the
-# "nothing changed" short-circuit above fails safe towards rewriting.
-sub _ledger_bytes {
-    my ($path) = @_;
-    open(my $fh, '<:encoding(UTF-8)', $path) or return undef;
-    local $/;
-    my $t = <$fh>;
-    close $fh;
-    return $t;
 }
 
 # `git add` the paths and ask the index which of them it now holds:

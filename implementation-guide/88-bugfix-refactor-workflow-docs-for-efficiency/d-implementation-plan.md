@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/88-refactor-workflow-docs-for-efficiency
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the doc changes specified in the design: fix placeholders, remove duplicated blocks, replace with canonical references and skill calls.

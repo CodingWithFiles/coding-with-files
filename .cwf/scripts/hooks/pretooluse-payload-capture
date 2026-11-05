@@ -73,6 +73,8 @@ use constant CAPTURE_RECORD_MAX_CHARS => 8192;
 # Sink ceiling. Checked with a single -s stat rather than by counting records,
 # which would mean reading the whole file on every Bash call.
 use constant CAPTURE_FILE_MAX_BYTES => 1024 * 1024;
+use CWF::IO qw(decode_text init_script read_json read_stdin_bytes);
+init_script();
 
 # The tool-check state dir, derived exactly as pretooluse-bash-tool-check derives
 # it (${TMPDIR:-/tmp}/<dashified-repo-root>-tool-check). Duplicated rather than
@@ -102,20 +104,16 @@ eval {
     # Same path the merge helper and the planning-write guard read — the config
     # lives under implementation-guide/, not at the repo root.
     my $cfg = "$root/implementation-guide/cwf-project.json";
-    return unless -f $cfg && !-l $cfg;
-    open(my $cf, '<:raw', $cfg) or return;
-    my $blob = do { local $/; <$cf> };
-    close $cf;
-    my $conf = JSON::PP->new->decode($blob);
+    my ($conf) = read_json($cfg);
     return unless ref $conf eq 'HASH';
     my $tc = $conf->{'tool-check'};
     return unless ref $tc eq 'HASH';
     my $on = $tc->{'payload-capture'};
     return unless defined $on && JSON::PP::is_bool($on) && $on;
 
-    my $raw = do { local $/; <STDIN> };
+    my $raw = read_stdin_bytes();
     return unless defined $raw && length $raw;
-    my $data = JSON::PP->new->decode($raw);
+    my $data = JSON::PP->new->decode(decode_text($raw, q(the hook payload)));
     return unless ref $data eq 'HASH';
 
     my $dir = state_dir($root);

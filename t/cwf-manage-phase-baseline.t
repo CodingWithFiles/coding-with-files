@@ -20,10 +20,18 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(isolate_git commit_all run_cmd write_file read_file repo_root
-                         provision_manifest_paths);
+                         provision_manifest_paths tap_utf8);
 use CWF::WorkflowFiles::V21 ();
+tap_utf8();
 
 my $REPO = repo_root();
+
+# Perl for a child that loads cwf-manage (main() does not run under do) and
+# exits with a testable body's status, the body writing to STDOUT. @ARGV is the
+# script, the body's name, then its arguments.
+my $BODY = 'my ($cm, $sub, @args) = @ARGV; my $r = do $cm; '
+         . 'die "cannot load $cm: " . ($@ || $!) . "\n" if $@ || !defined $r; '
+         . 'CWF::IO::init_script(); exit main->can($sub)->(@args, \*STDOUT);';
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
 
@@ -81,7 +89,7 @@ sub manage {
     my $cm = "$repo/.cwf/scripts/cwf-manage";
     chmod((stat $cm)[2] & 07777 | 0100, $cm) unless -x $cm;
     my @pre = $opt->{preload} ? ($^X, "-I$opt->{preload}", '-MFault') : ();
-    return run_cmd({ cwd => $repo }, @pre, $cm, @args);
+    return run_cmd({ chdir => $repo }, @pre, $cm, @args);
 }
 
 sub violations { return join "\n\n", grep { /\A\[[A-Z_]+\] / } split /\n\n/, $_[0] }
@@ -280,19 +288,11 @@ subtest 'TC-11, TC-14: the command and help' => sub {
     { package main; my $r = do $cm; die "cannot load $cm: " . ($@ || $!) . "\n" if $@ || !defined $r; }
     my $plain = tempdir(CLEANUP => 1);
     make_path("$plain/implementation-guide");
-    my $buf = '';
-    open my $fh, '>', \$buf or die "in-memory handle: $!";
-    # At the descriptor: git children write to fd 2, which an in-memory STDERR
-    # does not replace.
-    my $errf = File::Temp->new;
-    open my $saved, '>&', \*STDERR or die "dup: $!";
-    open STDERR, '>', $errf->filename or die "redirect: $!";
-    my $ran = eval { $x = main::_update_phase_baseline($plain, $fh); 1 };
-    my $died = $@;
-    open STDERR, '>&', $saved or die "restore: $!";
-    close $saved or die "close dup: $!";
-    die $died unless $ran;
-    ($err = read_file($errf->filename)) =~ s/^(?:fatal|Stopping|hint): .*\n//mg;   # git's own
+    # In a child, so its stderr and its git children's are captured together;
+    # the command itself refuses to run without a terminal.
+    ($x, undef, $err) = run_cmd({}, $^X, "-I$REPO/.cwf/lib", '-e', $BODY,
+                                $cm, '_update_phase_baseline', $plain);
+    $err =~ s/^(?:fatal|Stopping|hint): .*\n//mg;   # git's own
     is($x, 1, 'a refusal: exit 1');
     is($err, "[CWF] ERROR: update-phase-baseline: the phase-set history check could not run (not-a-work-tree)\n",
        'reported on one line, with the command named');

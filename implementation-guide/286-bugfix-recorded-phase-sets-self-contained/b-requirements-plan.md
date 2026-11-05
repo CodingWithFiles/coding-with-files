@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/286-recorded-phase-sets-self-contained
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -422,9 +422,8 @@ No decomposition.
 - [ ] AC7 (NFR1): the check's wall time on this repository is recorded.
 - [ ] AC8: `prove -r t/` and `cwf-manage validate` green.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `d4890a56646ae2a3f3da68e4e675d9aa27630567`
 Run key: `d4890a56646a-1790437163`
 
 ### Security Review

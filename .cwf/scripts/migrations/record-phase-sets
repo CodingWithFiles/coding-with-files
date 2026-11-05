@@ -29,7 +29,6 @@ use File::Spec;
 use Cwd ();
 use Scalar::Util ();
 use Getopt::Long qw(GetOptions);
-use Pod::Usage qw(pod2usage);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(find_git_root);
@@ -44,16 +43,18 @@ use CWF::DirWalk ();
 # be read at all is EX_USAGE, as an absent one is, and as the status view gives
 # it (Task 289.5): nothing ran, so it is not partial.
 use constant { EX_OK => 0, EX_USAGE => 1, EX_WRITE => 2, EX_UNREADABLE => 3 };
+use CWF::IO qw(init_script pod_usage);
+init_script();
 
 my $RUN = '.cwf/scripts/migrations/record-phase-sets';
 
 my %opt;
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
 GetOptions(\%opt, 'write', 'include=s', 'base-dir=s', 'help', 'usage')
-    or pod2usage(-exitval => EX_USAGE, -verbose => 0);
-pod2usage(-exitval => EX_OK, -verbose => 0) if $opt{usage};
-pod2usage(-exitval => EX_OK, -verbose => 1) if $opt{help};
-pod2usage(-exitval => EX_USAGE, -verbose => 0) if @ARGV;
+    or pod_usage(-exitval => EX_USAGE, -verbose => 0);
+pod_usage(-exitval => EX_OK, -verbose => 0) if $opt{usage};
+pod_usage(-exitval => EX_OK, -verbose => 1) if $opt{help};
+pod_usage(-exitval => EX_USAGE, -verbose => 0) if @ARGV;
 
 # A task number, or a task directory name for when two tasks share a number
 # (early trees have several task 1s). Each is matched exactly, never echoed.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/167-install-manifest-baselines-disagree-with-subtree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Run every validation gate listed in `e-testing-plan.md` §Validation
@@ -192,13 +192,15 @@ follow-on iteration required.
   git-historical fixture plumbing, and the same defect mode is now
   guarded by INV-2 at the schema level (where the bug actually lived).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
 Now I'll review this changeset for security concerns.
 
-## Security Review
+### Security Review
 
 This is a testing-phase changeset that:
 1. Removes the `rules-inject` artefact from the install-manifest inventory (in `cwf-apply-artefacts`, `CWF::Validate::Security`, `cwf-manage`, the empty template file, and `cwf-init` SKILL.md docs).

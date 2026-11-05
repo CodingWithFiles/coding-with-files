@@ -7,8 +7,11 @@ use utf8;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(tap_utf8);
 
 use CWF::TaskState qw(latest_end decline_reason_of @DECLINE_REASONS);
+tap_utf8();
 
 my ($L, $A, $B, $C, $W) = map { $_ x 40 } qw(1 a b c d);    # ladder tree, then ends
 
@@ -130,6 +133,122 @@ subtest 'TC-3.11: a later letter\'s record is not read past its letter' => sub {
                           accept => 'mark', ladder => { f => $L })],
               [$A, 'reviewed', 'f'];
     is_deeply \@FIELD_READS, [], 'no field of it was read';
+};
+
+# ---------------------------------------------------------------------------
+# Task 303.5: only the latest round's chain is judged (e- LC-n). `latest` and
+# `phase` are set by hand here; the builder that sets them is pinned in
+# t/security-review-changeset.t.
+# ---------------------------------------------------------------------------
+my ($M, $P, $Q, $X, $Y, $Z) = map { $_ x 40 } qw(2 3 4 5 6 7);
+sub latest { return round(@_, latest => 1) }
+sub gate { return [latest_end(shift, phase => 'f', accept => 'gate', ladder => { f => $M, @_ })] }
+sub mmark { return [latest_end(shift, phase => 'f', accept => 'mark', ladder => { f => $M, @_ })] }
+
+subtest 'FR1: only the latest chain' => sub {
+    is_deeply gate([round(start => $P, end => $Q), latest(start => $M, end => $X)]),
+              [$X, 'reviewed', 'f'], 'LC-1: an older chain cut off from the mark is not judged';
+    is_deeply gate([(map { round(start => $M, end => $_) } $P, $Q, $Y), latest(start => $M, end => $X)]),
+              [$X, 'reviewed', 'f'], 'LC-2: K rounds from the mark: the latest one\'s end';
+    is_deeply gate([round(start => $M, end => $A), latest(start => $M, end => $B, decline => 'tree-absent')]),
+              [undef, 'tree-absent'], 'LC-3: a declined latest round refuses with its reason';
+    is_deeply gate([latest(start => $M, end => $X), waiver(start => $X, end => $Y),
+                    round(start => $Y, end => $Z, round => 'partial')]),
+              [$Z, 'reviewed', 'f'], 'LC-4: a newer round reached through a waiver is the tip';
+    is_deeply mmark([latest(start => $M, end => $X), waiver(start => $X, end => $Y)]),
+              [$Y, 'waived', 'f'], 'LC-5: an over-cap waiver after the latest round';
+    is_deeply mmark([latest(start => $M, end => $X), waiver(start => $Q, end => $P)]),
+              [$X, 'reviewed', 'f'], 'LC-6: a superseded waiver on a side chain';
+    is_deeply gate([round(start => $A, end => $B), round(start => $C, end => $P),
+                    latest(start => $P, end => $Q, round => 'partial'),
+                    waiver(start => $P, end => $Q, latest => 1)], f => $C),
+              [$Q, 'reviewed', 'f'], 'LC-7: 303 g- shape, the round waiver of the latest round';
+};
+
+subtest 'FR2: walk edge cases' => sub {
+    is_deeply gate([latest(start => $M, end => $X), round(start => $X, end => $X)]),
+              [$X, 'reviewed', 'f'], 'LC-8: a self-loop after L is skipped';
+    is_deeply gate([round(start => $M, end => $X), latest(start => $X, end => $X)]),
+              [$X, 'reviewed', 'f'], 'LC-8: L itself a self-loop is judged';
+    is_deeply gate([latest(start => $P, end => $X), round(start => $Q, end => $P),
+                    round(start => $M, end => $P)]),
+              [$X, 'reviewed', 'f'], 'LC-9: the back walk tries every branch';
+    is_deeply gate([latest(start => $M, end => $X), round(start => $X, end => $Y),
+                    round(start => $X, end => $Z)]),
+              [undef, 'end-ambiguous'], 'LC-10: a fork after L';
+    is_deeply gate([round(start => $X, end => $Y), latest(start => $Y, end => $X)], f => $X),
+              [$X, 'reviewed', 'f'], 'LC-11: a revert to the mark';
+    is_deeply gate([latest(start => $M, end => $X), round(start => $X, end => $Y),
+                    round(start => $Y, end => $X)]),
+              [undef, 'end-ambiguous'], 'LC-12: a revisit of an end';
+    is_deeply gate([round(start => $M, end => $B, round => 'partial'), latest(start => $M, end => $M)]),
+              [$M, 'reviewed', 'f'], 'LC-13: older work from L\'s own start is off the chain';
+};
+
+subtest 'FR5/FR6: refusals' => sub {
+    is_deeply gate([latest(start => $P, end => $X)]), [undef, 'start-not-the-mark'],
+              'LC-21: a chain reaching neither mark nor ladder';
+    my @e = (round(letter => 'e', start => $L, end => $A), latest(start => $P, end => $X));
+    is_deeply [latest_end(\@e, phase => 'f', accept => 'gate', ladder => { e => $L, f => $M })],
+              [undef, 'start-not-the-mark'], 'LC-22: with an earlier mark, never the mark\'s kind';
+    is_deeply gate([round(start => $M, end => $A),
+                    latest(start => $A, end => $B, decline => 'reports-uncorroborated')]),
+              [undef, 'reports-uncorroborated'], 'LC-24: L declined beside an older terminal chain';
+    is_deeply gate([round(start => $M, decline => 'record-absent'), latest(start => $M, end => $X)]),
+              [$X, 'reviewed', 'f'], 'LC-26: an aborted older round is not judged';
+    my @p = (latest(start => $M, end => $X, round => 'partial'));
+    is_deeply mmark(\@p), [undef, 'no-terminal-round'], 'LC-27: a partial L, no waiver';
+    is_deeply mmark([@p, waiver(start => $M, end => $X, latest => 1)]), [$X, 'waived', 'f'],
+              'LC-27: with the current waiver of it';
+    is_deeply mmark([@p, waiver(latest => 1, decline => 'digest-unverified')]),
+              [undef, 'digest-unverified'], 'LC-27: with that waiver declined';
+    my @ef = (round(letter => 'e', start => $L, end => $A), latest(start => $A, end => $X, round => 'partial'));
+    is_deeply [latest_end(\@ef, phase => 'f', accept => 'mark', ladder => { e => $L, f => $M })],
+              [undef, 'no-terminal-round'], 'LC-28: never the earlier letter\'s tip';
+};
+
+subtest 'FR7: window, gate and mark agree' => sub {
+    my $g = sub { [latest_end(shift, phase => shift, accept => 'gate', ladder => shift)] };
+    is_deeply $g->([round(letter => 'e', start => $P, end => $Q),
+                    latest(letter => 'e', start => $L, end => $A),
+                    latest(start => $A, end => $B)], 'f', { e => $L, f => $M }),
+              [$B, 'reviewed', 'f'], 'LC-30: the mark is the previous letter\'s latest-chain tip';
+    is_deeply $g->([latest(letter => 'e', start => $L, end => $A, decline => 'tree-absent'),
+                    latest(start => $M, end => $B)], 'f', { e => $L, f => $M }),
+              [$B, 'reviewed', 'f'], 'LC-31: a refusing earlier letter, L from the ladder';
+    is_deeply $g->([latest(letter => 'e', start => $L, end => $A, decline => 'tree-absent'),
+                    latest(start => $P, end => $B)], 'f', { e => $L, f => $M }),
+              [undef, 'tree-absent'], 'D6: no mark reached: the earlier letter\'s refusal';
+    my $ph = sub { { letter => $_[0], kind => 'reviewed', phase => 1, decline => 'record-field-invalid' } };
+    is_deeply $g->([$ph->('b'), latest(letter => 'c', start => $L, end => $A),
+                    latest(letter => 'd', start => $P, end => $B)], 'd', { b => $L, c => $L, d => $M }),
+              [undef, 'start-not-the-mark'], 'LC-32: c\'s tip clears b\'s reason';
+    is_deeply mmark([$ph->('f'), latest(start => $M, end => $X)]), [undef, 'record-field-invalid'],
+              'LC-33: a phase decline on the current letter declines the credit';
+    is_deeply [latest_end([round(letter => 'd', start => $L, end => $A), $ph->('e')], phase => 'f',
+                          accept => 'mark', ladder => { d => $L, e => $L, f => $M })],
+              [undef, 'record-field-invalid'], 'LC-34a: no current records: the decline\'s reason';
+    is_deeply [latest_end([round(letter => 'd', start => $L, end => $A), $ph->('e'),
+                           round(start => $A, end => $B)], phase => 'f',
+                          accept => 'mark', ladder => { d => $L, e => $L, f => $M })],
+              [$B, 'reviewed', 'f'], 'LC-34b: an unflagged letter from the older tip closes';
+    for my $f (round(start => $A, end => $B), latest(start => $A, end => $B)) {
+        is_deeply $g->([round(letter => 'd', start => $L, end => $A), $ph->('e'), $f], 'f',
+                       { d => $L, e => $L, f => $M }),
+                  [$B, 'reviewed', 'f'],
+                  'LC-34b, gate: the mark kept across the decline is the gate\'s too'
+                  . ($f->{latest} ? ' (flagged)' : '');
+    }
+    is_deeply gate([$ph->('f'), waiver(latest => 1, decline => 'digest-unverified')]),
+              [undef, 'record-field-invalid'], 'LC-35: the phase reason, not the waiver\'s';
+};
+
+subtest 'FR8: today\'s rule when nothing is flagged' => sub {
+    is_deeply [latest_end([round(letter => 'd', start => $L, end => $A),
+                           round(letter => 'e', start => $A, end => $B, round => 'partial'),
+                           round(start => $A, end => $C)], phase => 'f',
+                          accept => 'mark', ladder => { d => $L, e => $L, f => $M })],
+              [$C, 'reviewed', 'f'], 'LC-38: an earlier letter with no candidate is skipped';
 };
 
 done_testing;

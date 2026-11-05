@@ -10,10 +10,35 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(mode_guard);
 
+CWFTest::Fixtures::tap_utf8();
+
 BEGIN { use_ok('CWF::Validate::PerlConventions', qw(validate)) }
+
+# Fixture roots hold none of the files the real exemption tables name, so a
+# fixture run would report every entry as unused. Fixture runs see empty
+# tables (TC-14c puts the real Git -z one back); validate_tree runs the real
+# ones on the live tree.
+my %REAL_GIT_Z = %CWF::Validate::PerlConventions::GIT_Z_CALL_EXEMPT;
+our (%FIXTURE_GIT_Z, %FIXTURE_IO);
+sub validate_tree { return CWF::Validate::PerlConventions::validate(@_) }
+{
+    no warnings 'redefine';
+    *validate = sub {
+        local %CWF::Validate::PerlConventions::IO_BYTES_EXEMPT = %FIXTURE_IO;
+        local %CWF::Validate::PerlConventions::GIT_Z_CALL_EXEMPT = %FIXTURE_GIT_Z;
+        return CWF::Validate::PerlConventions::validate(@_);
+    };
+}
+
+# The violations of the rules that predate the walk: TC-U3..TC-U10 assert on
+# those, and their qx{git} and raw-open fixtures trip the per-match rows too.
+sub legacy {
+    return grep { $_->{field} !~ /\A(?:no_shell_spawn|io_boundary|init_script)\z/ } validate(@_);
+}
 
 # Build a fixture file under $root at $rel with $content.
 sub write_fixture {
@@ -21,9 +46,7 @@ sub write_fixture {
     my $abs = "$root/$rel";
     my ($dir) = $abs =~ m{^(.*)/[^/]+$};
     make_path($dir) if $dir && !-d $dir;
-    open my $fh, '>:encoding(UTF-8)', $abs or die "Cannot write $abs: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($abs, $content);
     return $abs;
 }
 
@@ -130,7 +153,7 @@ use warnings;
 use utf8;
 my $out = qx{git status --porcelain};
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 1, 'exactly one violation for missing -z');
     is($v[0]{field}, 'git_z', 'violation field = git_z');
 };
@@ -145,7 +168,7 @@ use warnings;
 use utf8;
 my $out = qx{git status --porcelain -z};
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 0, 'no violations when -z is present');
 };
 
@@ -160,7 +183,7 @@ use utf8;
 open(my $fh, '-|', 'git', '-C', '/tmp', 'status', '--porcelain', '-z')
     or die $!;
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 0, 'open-pipe form with -z is recognised');
 };
 
@@ -175,7 +198,7 @@ use utf8;
 open my $fh, '-|', 'git', 'status', '--porcelain', '-z'
     or die $!;
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 0, 'bareword open form with -z is also recognised');
 };
 
@@ -190,7 +213,7 @@ use utf8;
 open my $fh, '-|', 'git', 'status', '--porcelain'
     or die $!;
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 1, 'bareword open without -z is flagged');
     is($v[0]{field}, 'git_z', 'violation field = git_z');
 };
@@ -212,7 +235,7 @@ Run something like C<git status --porcelain> to see the working tree.
 
 print "no actual git invocation here\n";
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 0, 'POD-only mention is not a violation');
 };
 
@@ -226,7 +249,7 @@ use warnings;
 use utf8;
 system('git', 'log', '--oneline', '--', '/tmp/some/path');
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 0, 'arg-only path use (no captured output) is out of scope');
 };
 
@@ -244,7 +267,7 @@ use warnings;
 use utf8;
 my $out = qx{git status --porcelain -z};
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 1, 'exactly one violation (shebang); -z is present so no git_z complaint');
     is($v[0]{field}, 'shebang', 'violation field = shebang');
     is($v[0]{expected}, '#!/usr/bin/env perl', 'expected literal = env perl');
@@ -260,7 +283,7 @@ use warnings;
 use utf8;
 my $out = qx{git status --porcelain};
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 1, 'env shebang passes; only -z violation remains');
     is($v[0]{field}, 'git_z', 'sole violation field = git_z');
 };
@@ -282,7 +305,7 @@ my $out = qx{git diff --name-only};
 my $em = "—";
 PERL
     local @CWF::Validate::PerlConventions::GRANDFATHERED = ($rel);
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 1, 'exactly one violation (use_utf8) — git-z skipped by grandfathering, shebang already env perl');
     is($v[0]{field}, 'use_utf8', 'allowlist does not silence source-pragma');
     like($v[0]{file}, qr/legacy-hook$/, 'violation cites the grandfathered file');
@@ -302,7 +325,7 @@ use warnings;
 use utf8;
 my $out = qx{git status --porcelain -z};
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 0, 'canonical-form script has no violations');
 };
 
@@ -316,7 +339,7 @@ use warnings;
 use utf8;
 my $out = qx{git status --porcelain -z};
 PERL
-    my @v = validate($root);
+    my @v = legacy($root);
     is(scalar @v, 1, '-z is present so no git_z; only shebang violation');
     is($v[0]{field}, 'shebang', 'violation field = shebang');
     is($v[0]{expected}, '#!/usr/bin/env perl', 'expected literal = env perl');
@@ -462,7 +485,7 @@ PERL
     # against the REAL repo, because that is where the canonical sniff lives —
     # a fixture copy would be testing the exemption list against itself.
     my @owner = grep { $_->{field} eq 'task_type_sniff' }
-                validate("$FindBin::Bin/..");
+                validate_tree("$FindBin::Bin/..");
     is(scalar @owner, 0, 'the canonical implementation is not flagged as a copy');
 };
 
@@ -588,7 +611,7 @@ subtest 'TC-12b: the rule does not fire on its own definition' => sub {
     # those, to avoid mangling qr/#/), which is why this is asserted rather than
     # trusted.
     my $repo = "$FindBin::Bin/..";
-    my @v = grep { $_->{field} eq 'glob_enumeration' } validate($repo);
+    my @v = grep { $_->{field} eq 'glob_enumeration' } validate_tree($repo);
     is(scalar @v, 0, 'the live tree has no glob_enumeration violation')
         or diag(explain([map { $_->{file} } @v]));
 };
@@ -622,7 +645,7 @@ subtest 'TC-20/20b/20c: task_tree_listing fires on a call outside TaskPath.pm, a
 
 subtest 'TC-20d: the live tree, PerlConventions.pm included, has no task_tree_listing violation' => sub {
     plan tests => 1;
-    my @v = grep { $_->{field} eq 'task_tree_listing' } validate("$FindBin::Bin/..");
+    my @v = grep { $_->{field} eq 'task_tree_listing' } validate_tree("$FindBin::Bin/..");
     is(scalar @v, 0, 'none') or diag(explain([map { $_->{file} } @v]));
 };
 
@@ -644,119 +667,8 @@ subtest 'Task 291 TC-21/22: task_tree_second_listing fires on a second opendir i
         my $hit = grep { $_->{field} eq 'task_tree_second_listing' } validate($root);
         is($hit ? 1 : 0, $expect, ($expect ? 'fires: ' : 'does not fire: ') . $label);
     }
-    my @v = grep { $_->{field} eq 'task_tree_second_listing' } validate("$FindBin::Bin/..");
+    my @v = grep { $_->{field} eq 'task_tree_second_listing' } validate_tree("$FindBin::Bin/..");
     is(scalar @v, 0, 'the live tree: none') or diag(explain([map { $_->{file} } @v]));
-};
-
-#==============================================================================
-# Row 7 (Task 272) — interpolating git capture
-#==============================================================================
-
-subtest 'TC-13: an interpolating backticked git capture fires' => sub {
-    plan tests => 2;
-    my $root = fresh_root();
-    write_fixture($root, '.cwf/scripts/s13', <<'PERL');
-#!/usr/bin/env perl
-use strict;
-use warnings;
-use utf8;
-my $branch = shift;
-my $sha = `git rev-parse $branch 2>/dev/null`;
-PERL
-    my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($root);
-    is(scalar @v, 1, 'exactly one violation');
-    is($v[0]{file}, '.cwf/scripts/s13', 'named at the file that carries it');
-};
-
-subtest 'TC-13b: the three interpolating qx spellings fire' => sub {
-    plan tests => 3;
-    my %spelling = (
-        brace  => 'my $out = qx{git tag -l $v};',
-        paren  => 'my $out = qx(git tag -l $v);',
-        square => 'my $out = qx[git tag -l $v];',
-    );
-    for my $name (sort keys %spelling) {
-        my $root = fresh_root();
-        write_fixture($root, '.cwf/scripts/s13b', <<"PERL");
-#!/usr/bin/env perl
-use strict;
-use warnings;
-use utf8;
-my \$v = shift;
-$spelling{$name}
-PERL
-        my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($root);
-        is(scalar @v, 1, "qx $name form fires");
-    }
-};
-
-# The five shapes the rule must leave alone. Four are real code measured in the
-# scan roots during design; the fifth is the form the rule exists to steer people
-# towards, so firing on it would be worse than not firing at all.
-subtest 'TC-13c: the five negatives do not fire' => sub {
-    my %negative = (
-        'escaped backtick in a string literal'
-            => 'my $msg = "a lone \\` in prose";',
-        'backticked prose with a sigil in a message string'
-            => 'my $msg = "symbol `$sym` is declared for deletion";',
-        'backticked prose with a sigil in a trailing comment'
-            => 'my $n = 1;   # `$tok` is the symbol under scan',
-        'non-interpolating qx'
-            => "my \$out = qx'git tag -l v1.0';",
-        'the argument-passing equivalent'
-            => "my (\$out, \$code) = capture_git({}, 'tag', '-l', \$v);",
-    );
-    plan tests => scalar keys %negative;
-    for my $label (sort keys %negative) {
-        my $root = fresh_root();
-        write_fixture($root, '.cwf/scripts/s13c', <<"PERL");
-#!/usr/bin/env perl
-use strict;
-use warnings;
-use utf8;
-my \$v = shift; my \$sym = shift; my \$tok = shift;
-$negative{$label}
-PERL
-        my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($root);
-        is(scalar @v, 0, "does not fire: $label");
-    }
-};
-
-# The brace-delimited spelling of the same defect. It escaped the first cut of the
-# row, which required a word character immediately after the sigil — so the tidier
-# spelling of the banned construct was the one that got through.
-subtest 'TC-13e: the ${name} spelling fires too' => sub {
-    plan tests => 2;
-    my %spelling = (
-        'backtick'  => 'my $sha = `git rev-parse ${branch} 2>/dev/null`;',
-        'qx brace'  => 'my $out = qx{git tag -l "${branch}"};',
-    );
-    for my $name (sort keys %spelling) {
-        my $root = fresh_root();
-        write_fixture($root, '.cwf/scripts/s13e', <<"PERL");
-#!/usr/bin/env perl
-use strict;
-use warnings;
-use utf8;
-my \$branch = shift;
-$spelling{$name}
-PERL
-        my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($root);
-        is(scalar @v, 1, "\${name} fires: $name");
-    }
-};
-
-subtest 'TC-13d: the rule does not fire on its own definition' => sub {
-    plan tests => 1;
-    # PerlConventions.pm is inside its own scan roots and this row's exemption is
-    # a flat 0, so its own regex literals and message strings must not match it.
-    # They contain backticks, the token git and a sigil; what keeps them out is
-    # that the character after the subcommand position is an escape rather than
-    # a space. That is a fine distinction, so it is asserted rather than trusted.
-    my $repo = "$FindBin::Bin/..";
-    my @v = grep { $_->{field} eq 'git_capture_interpolation' } validate($repo);
-    is(scalar @v, 0, 'the live tree has no git_capture_interpolation violation')
-        or diag(explain([map { $_->{file} } @v]));
 };
 
 #==============================================================================
@@ -818,6 +730,7 @@ PERL
 # including every call written after.
 subtest 'TC-14c: the exemption is call-site-granular, not file-wide' => sub {
     plan tests => 3;
+    local %FIXTURE_GIT_Z = %REAL_GIT_Z;
     my $root = fresh_root();
     my $rel  = '.cwf/scripts/command-helpers/security-review-changeset';
     write_fixture($root, $rel, <<'PERL');
@@ -869,7 +782,7 @@ subtest 'Task 289.2 TC-4.1: every hook sets the broken-tree trap (AC11)' => sub 
     is_deeply(\@v, [ '.cwf/scripts/hooks/no-trap',
                      '.cwf/templates/install/githooks/post-checkout.d/20-no-trap' ],
               'a Claude Code hook and a git part without it are flagged; a shell stub is not');
-    my @repo = grep { $_->{field} eq 'hook_trap' } validate("$FindBin::Bin/..");
+    my @repo = grep { $_->{field} eq 'hook_trap' } validate_tree("$FindBin::Bin/..");
     is(scalar @repo, 0, 'this repository passes') or diag explain \@repo;
 };
 
@@ -883,12 +796,15 @@ subtest 'Task 289.5 TC-6: the trap line counts only where it runs' => sub {
         'after-end'  => $head . "exit 0;\n__END__\n$trap",
         'after-end2' => $head . "exit 0;\n  __END__ trailing\n$trap",
         'comment'    => $head . "# $trap" . "exit 0;\n",
+        'in-sub'     => $head . "sub never {\n    $trap}\nexit 0;\n",
+        'in-sub-col0' => $head . "sub never {\n$trap}\nexit 0;\n",
+        'heredoc'    => $head . "my \$s = <<EOT;\n${trap}EOT\nexit 0;\n",
         'live'       => $head . $trap . "exit 0;\n\n=head1 NOTES\n\nx\n",
     );
     write_fixture($root, ".cwf/scripts/hooks/$_", $hook{$_}) for keys %hook;
     my @v = sort map { $_->{file} } grep { $_->{field} eq 'hook_trap' } validate($root);
-    is_deeply(\@v, [ map { ".cwf/scripts/hooks/$_" } qw(after-end after-end2 comment pod-closed pod-open) ],
-              'POD (closed or open), a comment and text after __END__ do not count; live code does');
+    is_deeply(\@v, [ map { ".cwf/scripts/hooks/$_" } qw(after-end after-end2 comment heredoc in-sub in-sub-col0 pod-closed pod-open) ],
+              'POD, a comment, a heredoc, a named sub and text after __END__ do not count; live code does');
     done_testing();
 };
 
@@ -900,7 +816,7 @@ subtest 'Task 289.5 TC-6: an unreadable hook, hook directory or hook root is a v
         my ($root) = @_;
         my @w;
         local $SIG{__WARN__} = sub { push @w, @_ };
-        my @v = sort map { $_->{file} } grep { $_->{field} eq 'hook_unreadable' } validate($root);
+        my @v = sort map { $_->{file} } grep { $_->{field} eq 'unreadable' } validate($root);
         return (\@v, \@w);
     };
 
@@ -940,7 +856,7 @@ subtest 'Task 289.5 TC-6: an unreadable hook, hook directory or hook root is a v
         my @all;
         {
             local $SIG{__WARN__} = sub { push @$w, @_ };
-            @all = grep { $_->{field} eq 'hook_unreadable' } validate($r5);
+            @all = grep { $_->{field} eq 'unreadable' } validate($r5);
         }
         ok(@all && !(grep { my $x = $_; grep { defined && /[\x00-\x1f\x7f]/ } @$x{qw(file actual fix)} } @all),
            'a crafted unreadable name: reported, and no control byte in any field') or diag explain \@all;
@@ -958,7 +874,7 @@ subtest 'Task 289.5 TC-6: an unreadable hook, hook directory or hook root is a v
     write_fixture($r4, ".cwf/scripts/hooks/fine", $ok);
     ($v) = $unreadable->($r4);
     is_deeply($v, [], 'a readable hook tree: none (regression)');
-    my @repo = grep { $_->{field} eq 'hook_unreadable' } validate("$FindBin::Bin/..");
+    my @repo = grep { $_->{field} eq 'unreadable' } validate_tree("$FindBin::Bin/..");
     is(scalar @repo, 0, 'this repository: none') or diag explain \@repo;
     done_testing();
 };
@@ -978,6 +894,403 @@ my $files = get_workflow_files('x');
 PERL
     ok((grep { $_->{field} eq 'phase_set_contract' } validate($root)),
        'a rule still flags code after a heredoc holding __END__ (regression)');
+};
+
+#==============================================================================
+# Task 303.1.3 — the shell and I/O rules, on the scanned text
+#==============================================================================
+
+my $HEAD = "#!/usr/bin/env perl\nuse strict;\nuse warnings;\nuse utf8;\n";
+my %KNOWN_FIELD = map { $_ => 1 } qw(
+    use_strict use_warnings use_utf8 shebang git_z pod_wellformed hook_trap
+    phase_set_contract phase_set_owner task_type_sniff state_metric_context
+    line_model glob_enumeration task_tree_listing task_tree_second_listing
+    no_shell_spawn io_boundary unreadable unparsed exemption_ambiguous
+    exemption_unused init_script
+);
+my %emitted;
+
+# One Perl file holding $body after the four-line head, at $rel.
+sub seed {
+    my ($body, $rel, $head) = @_;
+    my $root = fresh_root();
+    write_fixture($root, $rel // '.cwf/scripts/seed', ($head // $HEAD) . $body);
+    my @v = validate($root);
+    $emitted{ $_->{field} }++ for @v;
+    return @v;
+}
+
+# The reported lines of $field's violations.
+sub lines_of {
+    my ($field, @v) = @_;
+    return map { $_->{actual} =~ /\Aline (\d+):/ ? $1 : "?($_->{actual})" }
+           grep { $_->{field} eq $field } @v;
+}
+
+my @SHELL_FAIL = (
+    'system($x);', 'system $x;', 'exec(@cmd);', 'exec("$d/prog", @ARGV);',
+    'exec "$d/prog", @ARGV;', "system('a|b', \@x);",
+    "system('sh','-c',\$s);", "system { 'sh' } 'sh','-c',\$s;",
+    "system('/bin/sh','-c',\$s);", "system('/usr/bin/env','sh');",
+    'my $o = qx{id $x};', "my \$o = qx'id';", "my \$o = <<`EOT`;\nid\nEOT",
+    'my $s = "@{[ `id` ]}";', '$s =~ s/x/system($c)/e;', '$s =~ s/x/@{[ `id` ]}/;',
+    'open($fh,$x);', 'open($fh,"$x");', 'open($fh,$mode,@cmd);', 'open($fh,"$m",@cmd);',
+    'open3($w,$r,$e,"cmd $x");', 'IPC::Cmd::run(command=>"cmd $x");',
+    'IO::Pipe->new->reader("cmd $x");', 'my $o = readpipe($c);',
+    # Round 1 security: any delimiter, a layered pipe mode, IO::File, a
+    # wrapper program, and code after an escaped backslash.
+    'my $o = qx=id $x=;', 'my $o = qx,id $x,;', "open(my \$fh, '-|:raw', \"id \$x\");",
+    'my $fh = IO::File->new("id $x |");', "system('timeout', '5', 'sh', '-c', \$s);",
+    'my $s = "\\\\@{[ `id` ]}";',
+    # Round 2 security: IO::File forms that end past the `)`, the function
+    # form, a bare new, and a word delimiter after whitespace.
+    'my $fh = IO::File->new("id $x |") || die "no";', 'my @l = IO::File->new("id $x |")->getlines;',
+    'IO::File::open($fh, "id $x |");', 'my $g = IO::File->new;', 'my $o = qx Xid $yX;',
+    # Round 3: IO::File's subclass, a later ->open, POSIX::system, a far delimiter.
+    'my $fh = FileHandle->new("id $x |");', '$fh->open("id $x |");', "POSIX::system('id');",
+    'my $o = qx' . (' ' x 70) . '{id $x};',
+    # Round 4: ->open split across lines, or package-qualified.
+    '$fh->SUPER::open("id $x |");',
+);
+
+subtest 'TC-1 (AC5): each shell spawn is one no_shell_spawn, on its line' => sub {
+    for my $s (@SHELL_FAIL) {
+        my @l = lines_of('no_shell_spawn', seed("$s\n"));
+        is_deeply(\@l, [5], "fires once: $s");
+    }
+    my %context = (
+        'after a comment holding a quote'  => "foo(); # don't\nsystem \$x;\n",
+        'after \$#a'                       => "for (0 .. \$#a) {\nsystem \$x;\n}\n",
+        'after a pattern holding a quote'  => "next if /'/;\nsystem \$x;\n",
+        'after local \$/'                  => "local \$/;\nsystem \$x;\n",
+        'after a modifier control word'    => "return if length(\$s) / 2 > \$n;\nsystem \$x;\n",
+        'after a bracketed modifier'       => "return 1 if (\$n) / 2 > \$m;\nsystem \$x;\nmy \$r = \$q / 3;\n",
+        'after a modifier after a block'   => "return { ok => 0 } if (\$u) / \$t > \$x;\nsystem \$x;\nmy \$r = \$q / 3;\n",
+        'after a do block divided'         => "my \$avg = do { sum(\@x) } / \$n;\nsystem \$x;\nmy \$r = \$q / 3;\n",
+    );
+    for my $label (sort keys %context) {
+        my @l = lines_of('no_shell_spawn', seed($context{$label}));
+        is_deeply(\@l, [6], "a raw system on the next line, $label");
+    }
+    my @l = lines_of('no_shell_spawn',
+        seed("sub f { return 1 if \$x }\nmy \$avg = (\$a + \$b) / 2;\nsystem \$x;\nmy \$h = \$t / 2;\n"));
+    is_deeply(\@l, [7], 'a modifier control word does not arm a later bracket');
+    @l = lines_of('no_shell_spawn',
+        seed("my \@k;\n# walk\nE: for my \$e (\@a) {\n    \$n++;\n}\n-s \$f && system \$x;\nmy \$y = \$f;\n"));
+    is_deeply(\@l, [10], 'a labelled loop after a comment is a block');
+    @l = lines_of('no_shell_spawn',
+        seed("for my (\$k, \$v) (\%h) {\n    \$n++;\n}\n-s \$f && system \$x;\nmy \$y = \$f;\n"));
+    is_deeply(\@l, [8], 'a multi-variable foreach is a block');
+    @l = lines_of('no_shell_spawn', seed("my \$avg = do # n\n{ sum(\@x) } / \$n;\nsystem \$x;\nmy \$r = \$q / 3;\n"));
+    is_deeply(\@l, [7], 'a do block after a comment is a value');
+    @l = lines_of('no_shell_spawn',
+        seed("for my # c\n(\$k, \$v) (\%h) {\n    \$n++;\n}\n-s \$f && system \$x;\nmy \$y = \$f;\n"));
+    is_deeply(\@l, [9], 'a foreach with a comment before its variables is a block');
+    for my $head ('for my$x (@a) {', 'for my($k, $v) (%h) {') {
+        @l = lines_of('no_shell_spawn', seed("$head\n    \$n++;\n}\n/\"/ and next;\nsystem \$x;\nmy \$y = \"a\";\n"));
+        is_deeply(\@l, [9], "no space after the declarator: $head");
+    }
+    @l = lines_of('no_shell_spawn',
+        seed("if (\$x) # a long note\n{\n    \$n++;\n}\n-s \$f && system \$x;\nmy \$y = \$f;\n"));
+    is_deeply(\@l, [9], 'a condition with its block after a comment and a newline');
+    @l = lines_of('no_shell_spawn', seed("\$fh->\n        open(\"id \$x |\");\n"));
+    is_deeply(\@l, [6], 'an ->open split across lines, on the line of open');
+    done_testing();
+};
+
+subtest 'TC-2 (AC5): inside CWF::IO the shell rule still fires' => sub {
+    my $head = "package CWF::IO;\nuse strict;\nuse warnings;\nuse utf8;\n";
+    my @in_io = (
+        'my $o = `id`;', 'my $o = qx(id);', 'my $o = qx{id};', 'my $o = readpipe($c);',
+        "my \$o = <<`EOT`;\nid\nEOT", 'open(my $fh, "| $c");', "open(my \$fh, '-|', \"cmd \$x\");",
+        'open($fh,$x);', 'open($fh,$mode,@cmd);', 'open3($w,$r,$e,"cmd $x");',
+        'IPC::Cmd::run(command=>"cmd $x");', 'IO::Pipe->new->reader("cmd $x");',
+        "open(my \$fh, '-|:raw', \"id \$x\");", 'my $fh = IO::File->new("id $x |");',
+        'my $fh = IO::File->new("id $x |") || die "no";', 'IO::File::open($fh, "id $x |");',
+    );
+    for my $s (@in_io) {
+        my @v = seed("$s\n1;\n", '.cwf/lib/CWF/IO.pm', $head);
+        is_deeply([lines_of('no_shell_spawn', @v)], [5], "fires in IO.pm: $s");
+        is((grep { $_->{field} eq 'io_boundary' } @v), 0, "and IO.pm stays exempt from io_boundary: $s");
+    }
+    done_testing();
+};
+
+subtest 'TC-3 (AC5): list-form spawns and words that are not calls pass' => sub {
+    my @pass = (
+        "system('git',\@a);", 'system("git",@a);', 'system { $p } @a;',
+        "open(\$fh,'-|');", "open(my \$fh,'-|','git',\@a);",
+        'my $m = "exec system";', "my \$shape='exec';", 'my @w = qw(system exec);',
+        'my $v = $h{exec};', "no warnings 'exec';",
+        '-s $f;', 'my %h = (y => 1);', 'my ($s) = /\A(.*)\.md\z/;', "my \@p = split /'/, \$s;",
+        'my %o = (format => $x);', "if (\$x) {\n    system('git', \@a);\n}",
+        # Round 1 robustness: block positions and the shift/heredoc split.
+        "print STDERR <<EOT;\nhello\nEOT", 'my $n = $x << 2;', "if (\$x) { bar }\n-s \$f;",
+        "else { bar }\nmy \$s = <<EOT;\nx\nEOT", "my \$fh = IO::File->new(\$f, '<');",
+        # Round 2: IO::File with a fallback, a comma inside a literal, the use line.
+        "my \$fh = IO::File->new(\$f, '<') || die;", 'my $fh = IO::File->new("a, b", "<");',
+        'use IO::File;', "\$fh->open(\$f, '<');", "LOOP: for (\@a) {\n    \$x++;\n}\n-s \$f;",
+        "do { \$i++ } while (\$i < 3);\nmy \$h = \$t / 2;",
+    );
+    for my $s (@pass) {
+        my @v = seed("$s\n");
+        is((grep { $_->{field} =~ /\A(?:no_shell_spawn|unparsed)\z/ } @v), 0, "passes: $s")
+            or diag explain \@v;
+    }
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/templates/install/githooks/hook-stub', "#!/bin/sh\nexec \"\$0.d\" \"\$@\"\n");
+    is((grep { $_->{field} eq 'no_shell_spawn' } validate($root)), 0, 'a shell hook stub is not Perl');
+    my @tree = grep { $_->{field} =~ /\A(?:no_shell_spawn|unparsed)\z/ } validate_tree("$FindBin::Bin/..");
+    is(scalar @tree, 0, 'the live tree, PerlConventions.pm included: none') or diag explain \@tree;
+    done_testing();
+};
+
+# Task 303.1.4: a CwF runner execs its program with no shell, so only a shell or
+# wrapper named as the program can parse a value, and a shell only through its
+# script text.
+subtest 'a shell named as a CwF runner\'s program runs only a literal script' => sub {
+    my @fail = (
+        "run_cmd({}, 'sh', '-c', \"echo \$x\");", "run_cmd_bytes({}, '/bin/sh', '-c', \$s);",
+        "CWFTest::Fixtures::run_cmd({ chdir => \$d }, 'bash', '-c', 'x' . \$y);",
+        "CWF::IO::capture_cmd({}, 'sh', '-c', \$s);", "CWF::IO::run_quiet('sh', '-c', \"id \$x\");",
+        "run_cmd({}, 'sh', \$file);", "run_quiet('env', 'A=1', \$prog);",
+        "capture_cmd(undef, 'timeout', '5', 'sh', '-c', 'id');",
+        "run_cmd({}, qw(sh -c), \$s);", "run_cmd({}, q{sh}, '-c', \$s);",
+        "run_cmd({}, \"\$bin/sh\", '-c', \$s);",
+        "run_cmd({}, \$c ? 'sh' : 'git', '-c', \$s);", "run_cmd({}, \$bin . '/sh', '-c', \$s);",
+        "run_quiet(\$x // 'sh', '-c', \$s);", "my \$o = \\&CWFTest::Fixtures::run_cmd({}, 'sh', '-c', \$s);",
+        "my \$r = \\&CWFTest::Fixtures::run_cmd; run_cmd({}, 'sh', '-c', \$s);",
+        "my \$o = \\&run_cmd({}, 'sh', '-c', \$s);", "&run_cmd({}, 'sh', '-c', \$s);",
+        "my \$r = 2 * run_quiet 'sh', '-c', \$s;", "run_cmd({}, \$o{'script'}, \$x);",
+        "my \$r = 2*CWF::IO::run_quiet('sh', '-c', \$s);", "&system(\"id \$x\");",
+        "run_cmd({}, 'script', '-qec', \"\$p --write\", '/dev/null');",
+        "run_cmd({}, 'script', '-c', 'true', \$f);",
+        # open2/open3 with a literal program and more arguments take the same rule.
+        "IPC::Open3::open3(\$w, \$r, undef, 'sh', '-c', \$s);",
+        "open3(\$w, \$r, undef, 'script', '-qec', \"\$p --write\", '/dev/null');",
+        "open3(\$w, \$r, undef, 'sh -c id');",
+    );
+    for my $s (@fail) {
+        is_deeply([lines_of('no_shell_spawn', seed("$s\n"))], [5], "fires once: $s");
+    }
+    my @pass = (
+        "run_cmd({}, 'sh', '-c', 'echo \$0', \$x);", "run_cmd({}, 'bash', '-c', \"echo hi\");",
+        "run_cmd({}, \$HELPER, \@args);", "run_cmd({ chdir => \$d }, 'git', 'status');",
+        "CWF::IO::capture_cmd({}, 'git', \@a);", "run_quiet('git', '--version');",
+        "run_cmd(\\\%o, \@cmd);", "sub run_cmd { return }", "run_cmd({}, \$^X, '-e', \$code);",
+        "run_cmd({}, \"\$repo/.cwf/scripts/helper\", \$x);",
+        "my \$r = \\&CWFTest::Fixtures::run_cmd;", "run_cmd({}, \@{ \$a{cmd} });",
+        "local *CWF::IO::run_quiet = sub { 0 };",
+        "run_cmd({}, \$o{script}, \$x);",
+        "my \$r = Other::run_cmd({}, 'sh', '-c', \$s);",
+        "my \$r = \\&run_cmd;", "run_cmd({}, \$a[0], \$x);", "run_cmd({}, \$x->{k}, \$y);",
+        "local *CORE::GLOBAL::system = sub { 0 };", "foreach my \$system (\@c) { }",
+        "run_cmd({}, 'script', '-c', '\"\$P\" --write', '-qe', '/dev/null');",
+        "IPC::Open3::open3(my \$to, my \$from, undef, 'script', '-c', '\"\$P\" --write', '-qe', '/dev/null');",
+        "open3(\$w, \$r, undef, 'sh', '-c', 'echo \$0', \$x);",
+    );
+    for my $s (@pass) {
+        is((grep { $_->{field} =~ /\A(?:no_shell_spawn|unparsed)\z/ } seed("$s\n")), 0, "passes: $s");
+    }
+    done_testing();
+};
+
+subtest 'TC-4 (AC4): each raw I/O form is one io_boundary, on its line' => sub {
+    my @fail = (
+        "open(my \$fh, '<', \$f);", "open my \$fh, '<', \$f;", 'sysopen(my $fh, $f, 0);',
+        'sysread($fh, $b, 10);', 'syswrite($fh, $b);', 'binmode($fh);', "binmode STDOUT, ':utf8';",
+        "my \$t = Encode::decode('UTF-8', \$b);", 'utf8::encode($s);', 'utf8::decode($s);',
+        'utf8::upgrade($s);', 'utf8::downgrade($s);', 'my $j = decode_json($t);',
+        'my $t = encode_json($h);', 'my $h = JSON::PP->new->utf8->decode($t);',
+        "my \$fh = IO::File->new(\$f, '<');", 'use IPC::Open3;', 'use IPC::Cmd;', 'use IO::Pipe;',
+        'my $t = File::Temp->new;', 'my ($fh, $n) = tempfile();', 'pipe(my $r, my $w);',
+        'my ($b) = read_bytes($p, follow => 1);', "&open(my \$fh, '<', \$f);",
+        "my \$r = \\&CORE::open(my \$fh, '<', \$f);",
+    );
+    for my $s (@fail) {
+        is_deeply([lines_of('io_boundary', seed("$s\n"))], [5], "fires once: $s");
+    }
+    my @after_pod = lines_of('io_boundary', seed("\n=head1 X\n\nopen\n\n=cut\n\nopen(my \$fh, '<', \$f);\n"));
+    is_deeply(\@after_pod, [12], 'a seed after a POD block reports its own line');
+    my $trap = "{ no warnings 'once'; \$CWF::TaskPath::TRAP_BROKEN_TREE = 1 }\n";
+    for my $rel ('.cwf/templates/install/githooks/post-checkout.d/30-x', '.cwf/scripts/hooks/x') {
+        is_deeply([lines_of('io_boundary', seed("${trap}open(my \$fh, '<', \$f);\n", $rel))], [6],
+                  "a hook seed is reported exactly once: $rel");
+    }
+    done_testing();
+};
+
+subtest 'TC-5 (AC4): names that are not raw I/O pass' => sub {
+    my @pass = (
+        'utf8::is_utf8($s);', 'my $d = tempdir();', 'my $d = File::Temp->newdir;', '$j->utf8(0);',
+        'my $t = read_text($p);', 'write_bytes($p, $b);', 'my $h = JSON::PP->new->decode($t);',
+        'my $t = JSON::PP->new->canonical->encode($h);', "my \$w = 'open';",
+        'die "cannot open $f";', 'my @open = ();', 'my %h = (open => 1);', 'my $v = $h{open};',
+        'my $r = \&CORE::open;', 'local *CORE::GLOBAL::open = sub { 0 };',
+        'for my $pipe (@p) { }', 'foreach my $open (@x) { }',
+    );
+    for my $s (@pass) {
+        is((grep { $_->{field} eq 'io_boundary' } seed("$s\n")), 0, "passes: $s");
+    }
+    done_testing();
+};
+
+subtest 'TC-6 (AC4, NFR4): exemptions are per call, counted' => sub {
+    local %FIXTURE_IO = (
+        '.cwf/scripts/seed' => [
+            { sub => 'a', call => qr/\Aopen\(my \$fh, '<', 'f1'\)\z/ },
+            { sub => 'b', call => qr/\Abinmode\(\$x\)\z/, count => 2 },
+            { sub => 'c', call => qr/\Asysread/ },
+            { call => qr/\Anothing\z/ },
+        ],
+        '.cwf/scripts/absent' => [ { call => qr/x/ } ],
+    );
+    my @v = seed(<<'PERL');
+sub a { open(my $fh, '<', 'f1'); open(my $fh2, '<', 'f2'); }
+sub b { binmode($x); binmode($x); }
+sub c { sysread($a, $b, 1); sysread($a, $b, 1); }
+PERL
+    my @io = grep { $_->{field} eq 'io_boundary' } @v;
+    is(scalar @io, 1, 'only the variant of the exempt call is reported');
+    like($io[0]{actual}, qr/'f2'/, 'and it is the variant');
+    is((grep { $_->{field} eq 'exemption_ambiguous' } @v), 1, 'an entry over its count is ambiguous');
+    is_deeply([sort map { $_->{file} } grep { $_->{field} eq 'exemption_unused' } @v],
+              ['.cwf/scripts/absent', '.cwf/scripts/seed'],
+              'an entry matching nothing, and one for a file not walked, are unused');
+};
+
+subtest 'TC-7 (AC7): what cannot be read is a violation, in every root' => sub {
+    plan skip_all => 'modes do not bind root' if $> == 0;
+    my $ok = "package CWF::X;\nuse strict;\nuse warnings;\nuse utf8;\n1;\n";
+    my $unreadable = sub {
+        my ($root) = @_;
+        local $SIG{__WARN__} = sub {};
+        return [sort map { $_->{file} } grep { $_->{field} eq 'unreadable' } validate($root)];
+    };
+
+    my $r1 = fresh_root();
+    my $f = write_fixture($r1, '.cwf/lib/CWF/X.pm', $ok);
+    my $g1 = mode_guard($f);
+    chmod 0000, $f or die $!;
+    is_deeply($unreadable->($r1), ['.cwf/lib/CWF/X.pm'], 'a mode-0000 module');
+
+    my $r2 = fresh_root();
+    write_fixture($r2, '.cwf/lib/CWF/D/Y.pm', $ok);
+    my $g2 = mode_guard("$r2/.cwf/lib/CWF/D");
+    chmod 0000, "$r2/.cwf/lib/CWF/D" or die $!;
+    is_deeply($unreadable->($r2), ['.cwf/lib/CWF/D'], 'a mode-0000 directory, once');
+
+    my $r3 = fresh_root();
+    my $real = fresh_root();
+    write_fixture($real, 'Z.pm', $ok);
+    make_path("$r3/.cwf/lib/CWF");
+    symlink("$real/Z.pm", "$r3/.cwf/lib/CWF/Z.pm") or die "symlink: $!";
+    is_deeply($unreadable->($r3), ['.cwf/lib/CWF/Z.pm'], 'a symlinked file');
+
+    my $r4 = fresh_root();
+    make_path("$r4/.cwf");
+    symlink("$real", "$r4/.cwf/lib") or die "symlink: $!";
+    is_deeply($unreadable->($r4), ['.cwf/lib'], 'a symlinked root');
+};
+
+subtest 'TC-8: what the scanner cannot read is unparsed, never a pass' => sub {
+    my %bad = (
+        'an unterminated string at EOF' => "my \$s = 'abc\n",
+        'unbalanced brackets at EOF'    => "foo(\n",
+        'an indented heredoc'           => "my \$s = <<~EOT;\n  x\n  EOT\n",
+        'a format'                      => "format STDOUT =\n.\n",
+        'a code block in a pattern'     => "m/(?{ system \$x })/;\n",
+        'a call reaching EOF'           => "open my \$fh, '<', \$f",
+        'a << after a term, WORD line'  => "my \$y = \$x <<EOT;\nEOT\n",
+        'a <<~ after a filehandle'      => "print \$fh <<~EOT;\n  don't\n  EOT\n",
+        'a comment before a delimiter'  => "my \$o = qx # c\n(id);\n",
+    );
+    for my $label (sort keys %bad) {
+        my @u = grep { $_->{field} eq 'unparsed' } seed($bad{$label});
+        is(scalar @u, 1, "unparsed: $label");
+        like($u[0]{actual} // '', qr/\Aline \d+: /, "names the line: $label");
+    }
+    done_testing();
+};
+
+subtest 'TC-8: an unparsed file does not report its exemptions as unused' => sub {
+    local %FIXTURE_IO = ('.cwf/scripts/seed' => [ { call => qr/\Aopen/ } ]);
+    my @v = seed("open(my \$fh, '<', \$f);\nmy \$s = 'abc\n");
+    is((grep { $_->{field} eq 'unparsed' } @v), 1, 'the file is unparsed');
+    is((grep { $_->{field} =~ /\Aexemption_/ } @v), 0, 'and its exemption is not called stale');
+};
+
+subtest 'TC-9: an exempt call inside a condition covers only the condition' => sub {
+    local %FIXTURE_IO = (
+        '.cwf/scripts/seed' => [ { call => qr/\Aopen my \$s, '>', \\\$r\z/ } ],
+    );
+    my @v = seed("if (open my \$s, '>', \\\$r) {\n    open(my \$t, '<', \$f);\n}\n");
+    is_deeply([lines_of('io_boundary', @v)], [6], 'the raw open in the block is reported');
+    is((grep { $_->{field} =~ /\Aexemption_/ } @v), 0, 'and the entry matched exactly once');
+};
+
+subtest 'every Perl script calls init_script; a module need not' => sub {
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/scripts/without', $HEAD . "print 1;\n");
+    write_fixture($root, '.cwf/scripts/with', $HEAD . "use CWF::IO qw(init_script);\ninit_script();\n");
+    write_fixture($root, '.cwf/scripts/qualified', $HEAD . "CWF::IO::init_script();\n");
+    write_fixture($root, '.cwf/scripts/in-comment', $HEAD . "# init_script();\n");
+    write_fixture($root, '.cwf/templates/install/githooks/post-checkout.d/20-x', $HEAD . "exit 0;\n");
+    write_fixture($root, '.cwf/lib/CWF/M.pm', "package CWF::M;\nuse strict;\nuse warnings;\nuse utf8;\n1;\n");
+    my @v = sort map { $_->{file} } grep { $_->{field} eq 'init_script' } validate($root);
+    is_deeply(\@v, [ '.cwf/scripts/in-comment', '.cwf/scripts/without',
+                     '.cwf/templates/install/githooks/post-checkout.d/20-x' ],
+              'a script without the call, or with it only in a comment, in any walked root');
+    is((grep { $_->{field} eq 'init_script' } validate_tree("$FindBin::Bin/..")), 0,
+       'the live tree: none');
+};
+
+subtest 'an exemption for a walked file that is not checked is still reported' => sub {
+    local %FIXTURE_IO = ('.cwf/scripts/notes.txt' => [ { call => qr/x/ } ]);
+    my $root = fresh_root();
+    write_fixture($root, '.cwf/scripts/notes.txt', "not perl\n");
+    is_deeply([map { $_->{file} } grep { $_->{field} eq 'exemption_unused' } validate($root)],
+              ['.cwf/scripts/notes.txt'], 'counted after the walk, not per checked file');
+};
+
+subtest 'TC-10 (AC6): row 7 is gone; its case is a shell spawn' => sub {
+    my @v = seed("my \$o = `git log \$x`;\n");
+    is_deeply([lines_of('no_shell_spawn', @v)], [5], 'an interpolated git capture is no_shell_spawn');
+    my ($pm) = CWF::IO::read_bytes("$FindBin::Bin/../.cwf/lib/CWF/Validate/PerlConventions.pm");
+    unlike($pm, qr/git_capture_interpolation/, 'the row and its field name are gone');
+};
+
+# Task 303.1.4 (owner decision 3): a module is checked by its `package` line,
+# whatever its namespace, so a module outside CWF:: under a walked root is no
+# longer skipped.
+subtest 'a non-CWF package module is checked' => sub {
+    my $root = fresh_root();
+    my $mod = "package Foo::Bar;\nuse strict;\nuse warnings;\nuse utf8;\n";
+    write_fixture($root, '.cwf/lib/Foo/Bar.pm', $mod . "sub f { open(my \$fh, '<', \$_[0]) }\n1;\n");
+    is_deeply([lines_of('io_boundary', validate($root))], [5], 'a raw open reports io_boundary');
+    write_fixture($root, '.cwf/lib/Foo/Bar.pm',
+        $mod . "use CWF::IO qw(read_text);\nsub f { my (\$t) = read_text(\$_[0]); \$t }\n1;\n");
+    is_deeply([validate($root)], [], 'the same module through read_text passes');
+};
+
+# The suite's own t/ is not under a product root: an install-shaped tree that
+# carries one validates clean (AC2).
+subtest 'an installed tree with its own t/ reports nothing on t/' => sub {
+    my $repo = CWFTest::Fixtures::validate_repo();
+    plan skip_all => 'git unavailable' unless $repo;
+    CWFTest::Fixtures::write_file("$repo/t/x.t",
+        "#!/usr/bin/env perl\nuse strict;\nuse warnings;\nopen(my \$fh, '<', 'f');\n");
+    my @t = grep { $_->{file} =~ m{\At/} } validate_tree($repo);
+    is_deeply(\@t, [], 'no violation on any t/ path') or diag explain \@t;
+};
+
+subtest 'every field the checker reported is one it is known to emit' => sub {
+    $emitted{ $_->{field} }++ for validate_tree("$FindBin::Bin/..");
+    my @unknown = grep { !$KNOWN_FIELD{$_} } sort keys %emitted;
+    is_deeply(\@unknown, [], 'no unknown field');
+    my @live = grep { $_->{field} =~ /\A(?:no_shell_spawn|io_boundary|unreadable|unparsed|exemption_\w+)\z/ }
+               validate_tree("$FindBin::Bin/..");
+    is(scalar @live, 0, 'the live tree passes the 303.1.3 rules') or diag explain \@live;
 };
 
 done_testing();

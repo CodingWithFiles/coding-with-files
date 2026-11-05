@@ -6,9 +6,9 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/279-capture-reviewer-reports-not-acknowledgements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
-- **Off-record evidence**: c7b567e9757a Round 4b1e2adaa475-1789980792 ran; 5/5 captures took acknowledgements (defect under repair). Findings per lens Author Response; transcript paths in Plan Review block. Owner authorised.
+- **Off-record evidence**: ad8bfbe3d159 Round 4b1e2adaa475-1789980792 ran; 5/5 captures took acknowledgements (defect under repair). Findings per lens Author Response; transcript paths in Plan Review block. Owner authorised.
 
 ## Goal
 Define architecture and design decisions for Capture reviewer reports, not acknowledgements.
@@ -803,9 +803,8 @@ containment anchor, split assertions, identity correlation, record-wise read bou
 as inert rather than omitted, so a later reader sees a decision and not a gap.
 **AC8** is unreached by design (D1). **Probe restore gate**: not owed — technique 1/2 was taken.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `4b1e2adaa475c8ba467fadee7aed02662b7953ed`
 Run key: `4b1e2adaa475-1789980792`
 
 **This round is EVIDENCE-FREE on disk, and the closure gate refuses the phase.** All five
@@ -960,3 +959,5 @@ measures either way. That is the same over-reach as the requirements round's "th
 therefore a file named in the payload", in the opposite direction: both stated a conclusion the
 evidence did not carry. **The check is the same in both directions — what measurement would
 change this sentence, and has it been taken?**
+
+_Resealed by the history rewrite at the owner's request: this record's seal did not verify before the rewrite. The new seal is an acknowledgement of that, not evidence for the record's past; the original commits keep the record as it was._

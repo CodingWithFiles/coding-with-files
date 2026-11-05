@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/215-fix-hook-sandbox-tmpdir-scratch-path
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the Approach A probe branch in `scratch_parent` across every path, with no regression to the existing `($parent,$err)` behaviour.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.1-producer-records-the-reviewed-end-tree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0a61e8244d8608e48187a402a969f2f9be9dda9b
 - **Reviewers launched**: security,best-practice
 
@@ -60,11 +60,13 @@ uid-0 namespace remap), not this task's.
 case and every `d-` addition has a passing test; the reset-spec guard has none (unreachable
 from today's rule sources, recorded in `f-`).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

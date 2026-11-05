@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/280-hours-based-estimation-and-active-hours
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -305,16 +305,17 @@ The per-requirement ACs above are the criteria; this list only indexes them.
 - [ ] AC6: FR7 R-list refresh committed in the retrospective.
 - [ ] AC7: `prove -r t/` is green and `cwf-manage validate` is clean.
 
-## Plan Review — requirements (superseded: chore 280 round, retained as evidence)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: requirements
 
 This round reviewed the chore's file before its findings were applied; each lens file's
 `# Author Response` records what was done. Its States are stripped to prose so the round
 below is the only live record.
 
-Plan revision reviewed: `eaafaa6f4bd9d432c8add38388fe49afd58daa89`
 Run key: `eaafaa6f4bd9-1790102345`
 
-### Security Review
+#### Security Review
 
 Recorded state in that round: findings.
 
@@ -322,7 +323,7 @@ Summary: the transcript-hours measure lacks shell-safety rules for its git calls
 
 Report: `implementation-guide/280-feature-hours-based-estimation-and-active-hours/plan-reviews/requirements/eaafaa6f4bd9-1790102345/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 Recorded state in that round: findings.
 
@@ -330,7 +331,7 @@ Summary: time in concurrent subagents has no rule for adding versus merging over
 
 Report: `implementation-guide/280-feature-hours-based-estimation-and-active-hours/plan-reviews/requirements/eaafaa6f4bd9-1790102345/best-practice.md`
 
-### Improvements Review
+#### Improvements Review
 
 Recorded state in that round: findings.
 
@@ -338,7 +339,7 @@ Summary: per-type phase rows in the hours templates force new template-copier ge
 
 Report: `implementation-guide/280-feature-hours-based-estimation-and-active-hours/plan-reviews/requirements/eaafaa6f4bd9-1790102345/improvements.md`
 
-### Robustness Review
+#### Robustness Review
 
 Recorded state in that round: findings.
 
@@ -346,7 +347,7 @@ Summary: parallel subagent time could be summed not merged, the always-open retr
 
 Report: `implementation-guide/280-feature-hours-based-estimation-and-active-hours/plan-reviews/requirements/eaafaa6f4bd9-1790102345/robustness.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 Recorded state in that round: findings.
 
@@ -354,9 +355,8 @@ Summary: per-type phase rows in shared pool templates break the pool's no-per-ty
 
 Report: `implementation-guide/280-feature-hours-based-estimation-and-active-hours/plan-reviews/requirements/eaafaa6f4bd9-1790102345/misalignment.md`
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `0184217cbc97a30d35153ba22d3ac0833ac76d19`
 Run key: `0184217cbc97-1790105008`
 
 ### Security Review

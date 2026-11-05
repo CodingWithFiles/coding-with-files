@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/256-arm-agent-scope-with-a-seeded-permitted-set
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 39f704396902ac4082bf2436a0e7b131aabdbea4
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -360,9 +360,8 @@ Three things here are the most likely to be quietly dropped, so they are named:
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `c5a51d9a39a50b4e7dd8c6cfe40d687082e25664`
 Run key: `c5a51d9a39a5`
 
 ### Security Review

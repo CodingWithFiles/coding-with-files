@@ -10,7 +10,7 @@
 - **Source**: BACKLOG entry *"Close the permission-model contradiction once and for all:
   ceiling semantics consistent across validate, fix-security, the suite and git checkout"*
   (Very High; `BACKLOG.md:5484-5728`)
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

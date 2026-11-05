@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/36-fix-cig-commands-to-work-from-any-directory
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add git root detection to all CIG commands enabling execution from any directory within the repository.

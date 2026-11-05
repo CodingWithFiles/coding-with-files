@@ -25,6 +25,10 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use CWF::Validate::Templates qw(classify_entry);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $root = tempdir(CLEANUP => 1);
 my $type = 'feature';
@@ -32,9 +36,7 @@ my $dir  = "$root/.cwf/templates/$type";
 make_path($dir, "$root/.cwf/templates/pool");
 
 my $name = 'a-task-plan.md.template';
-open my $fh, '>', "$root/.cwf/templates/pool/$name" or die "open pool: $!";
-print { $fh } "pool\n";
-close $fh or die "close pool: $!";
+CWFTest::Fixtures::write_file("$root/.cwf/templates/pool/$name", "pool\n");
 symlink("../pool/$name", "$dir/$name") or die "symlink: $!";
 
 my @clean = classify_entry($dir, $type, $name);

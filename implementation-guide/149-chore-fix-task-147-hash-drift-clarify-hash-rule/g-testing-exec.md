@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/149-fix-task-147-hash-drift-clarify-hash-rule
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute TC-1 through TC-13 from e-testing-plan.md and record results.
@@ -74,7 +74,9 @@ None. e-testing-plan.md TC-1/TC-2 baseline SHAs and expected outputs matched exa
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

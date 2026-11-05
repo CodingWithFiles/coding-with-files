@@ -11,11 +11,11 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use File::Temp ();
 use Cwd ();
 use POSIX ();
-use Encode qw(encode);
 
 use lib "$FindBin::Bin/lib";
 use CWF::Common qw(read_free_text_file scratch_parent $LINE_BREAKING);
 use CWFTest::Fixtures qw($FREE_TEXT_PROBE);
+CWFTest::Fixtures::tap_utf8();
 
 my $PROBE = $FREE_TEXT_PROBE;
 
@@ -35,9 +35,8 @@ mkdir $leaf, 0700 or die $!;
 
 sub put {
     my ($path, $text, $raw) = @_;
-    open my $fh, '>:raw', $path or die "open $path: $!";
-    print {$fh} $raw ? $text : encode('UTF-8', $text);
-    close $fh or die $!;
+    # $raw: the bytes are the subject (not UTF-8).
+    $raw ? CWFTest::Fixtures::write_file_bytes($path, $text) : CWFTest::Fixtures::write_file($path, $text);
     return $path;
 }
 
@@ -97,7 +96,7 @@ subtest 'TC-R8 symlinks' => sub {
     refused("$leaf/link.txt", qr/not under|unreadable/, 'leaf symlink out');
     put("$leaf/real.txt", "x\n");
     symlink "$leaf/real.txt", "$leaf/inlink.txt" or die $!;
-    refused("$leaf/inlink.txt", qr/unreadable/, 'leaf symlink inside scratch (O_NOFOLLOW)');
+    refused("$leaf/inlink.txt", qr/symlink/, 'leaf symlink inside scratch (O_NOFOLLOW)');
     mkdir "$tmp/other/d";
     put("$tmp/other/d/f.txt", "x\n");
     symlink "$tmp/other/d", "$leaf/dirlink" or die $!;

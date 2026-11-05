@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/265-own-the-phase-set-task-directory-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice
 
 ## Goal
@@ -339,13 +339,15 @@ ones that were deleted after Step 0.
   each of the three checkpoint commits, not only at the end; `script-hashes.json`
   was refreshed in the same commit as the files it covers, three times.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/265-feature-own-the-phase-set-task-directory-contract/changeset-reviews/testing-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -387,7 +389,9 @@ Both reviewers returned findings. `changeset-context: present`.
   ordering. Carried into `h-` as a named acceptance rather than left as
   narrative.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

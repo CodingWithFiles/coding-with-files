@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/253-bound-the-reviewer-role-to-read-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 
@@ -1367,7 +1367,9 @@ Four deferral temptations, named in advance:
   TC-11 under Step 5 is the sharp case, because it goes on passing while testing the wrong
   thing.
 
-## Plan Review — implementation (rounds 1–2 — SUPERSEDED, retained as evidence)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: implementation
 
 Condensed under DD16 clause 3; the reports are the record.
 
@@ -1376,9 +1378,8 @@ Condensed under DD16 clause 3; the reports are the record.
 | 1 | `bc1f4e093e3e` | all findings applied | `implementation-guide/253-feature-bound-the-reviewer-role-to-read-only/plan-reviews/implementation/bc1f4e093e3e/` |
 | 2 | `91721b3676d8` | probe pass removed, L8 added, Step 2's blanket deny withdrawn. Security and best-practice resolved to `predecessor state unknown` — the cost of round 3 of the *design* review having been narrowed to three lenses | `implementation-guide/253-feature-bound-the-reviewer-role-to-read-only/plan-reviews/implementation/91721b3676d8/` |
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `826dc74e730e886f1697bd657abd1684886fe68b`
 Run key: `826dc74e730e`
 
 Mechanical check: 3 findings, all the same `:line`-suffix false positive

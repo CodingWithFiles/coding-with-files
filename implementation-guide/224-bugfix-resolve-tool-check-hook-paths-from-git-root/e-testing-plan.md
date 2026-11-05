@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/224-resolve-tool-check-hook-paths-from-git-root
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Prove that `CWF::Validate::Hooks` flags an unrooted `.cwf/` hook command, stays silent on

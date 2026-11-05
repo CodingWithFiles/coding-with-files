@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/160-remove-sed-extraction-guidance-from-cwf-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply the staged `sed`→grep+read doc edits to `COMMANDS.md` and `DESIGN.md`. The change is already authored in `stash@{0}`; this plan records what it touches and how it is verified.

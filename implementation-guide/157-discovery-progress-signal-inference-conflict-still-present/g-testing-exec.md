@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/157-progress-signal-inference-conflict-still-present
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the discovery evidence captured in f-implementation-exec.md against the
@@ -47,7 +47,9 @@ None. All six functional test cases and both applicable NFR checks passed.
 - Three of the four `state_achievable` branches the verdict touches are exercised by fixtures: CLIFF (`201`), FRESH (`202`), ACTIVE (`203`). The DORMANT branch (`int(completion*0.3)`) is not exercised — it is not load-bearing for the premise (a dormant task is non-finished, so it does not bear on whether a *finished* task can be a candidate). BLOCKED→0 is likewise out of scope.
 - The falsifying condition (TC-6) is checked explicitly, not only the confirming one.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

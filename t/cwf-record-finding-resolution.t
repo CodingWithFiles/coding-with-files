@@ -10,8 +10,11 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(create_git_repo create_config create_task_dir run_cmd);
+use CWFTest::Fixtures qw(create_git_repo create_config create_task_dir run_cmd write_file
+                         write_file_bytes must_read_text must_read_bytes tap_utf8);
 use CWF::TaskState ();
+use CWF::IO ();
+tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-record-finding-resolution";
 plan skip_all => "helper not executable: $HELPER" unless -x $HELPER;
@@ -25,9 +28,7 @@ sub fixture {
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) or plan skip_all => 'no git';
     create_config($repo);
     my $task_dir = create_task_dir("$repo/implementation-guide", 'chore');
-    open my $fh, '>', "$repo/BACKLOG.md" or die;
-    print {$fh} $BACKLOG;
-    close $fh;
+    write_file("$repo/BACKLOG.md", $BACKLOG);
     my @keys;
     for my $epoch (@{ $o{epochs} // [100] }) {
         my $key = ('c' x 12) . "-$epoch";
@@ -36,20 +37,19 @@ sub fixture {
         my ($octets) = CWF::TaskState::compose_round(
             family => 'changeset', task => '1', letter => 'g', start => 'a' x 40,
             end => 'b' x 40, lenses => [[security => 'findings'], [robustness => 'no findings']]);
-        open my $rf, '>:raw', "$run/round" or die;
-        print {$rf} $octets;
-        close $rf;
+        # Bytes: compose_round returns the record's octets, which its digest binds.
+        write_file_bytes("$run/round", $octets);
         push @keys, $key;
     }
-    run_cmd({ cwd => $repo }, 'git', 'add', '-A');
-    run_cmd({ cwd => $repo }, 'git', 'commit', '-q', '-m', 'fixture');
+    run_cmd({ chdir => $repo }, 'git', 'add', '-A');
+    run_cmd({ chdir => $repo }, 'git', 'commit', '-q', '-m', 'fixture');
     my $key = $keys[-1];
     return ($repo, $task_dir, $key, "$task_dir/changeset-reviews/testing-exec/$key", @keys);
 }
 
 sub record {
     my ($repo, $key, %o) = @_;
-    return run_cmd({ cwd => $repo }, $HELPER, '--task-num=1', '--phase=g', "--run-key=$key",
+    return run_cmd({ chdir => $repo }, $HELPER, '--task-num=1', '--phase=g', "--run-key=$key",
                    '--lens=' . ($o{lens} // 'security'), '--finding=' . ($o{finding} // 'security-1'),
                    '--resolution=' . ($o{res} // 'applied'),
                    (defined $o{uid} ? ("--backlog-uid=$o{uid}") : ()));
@@ -65,7 +65,7 @@ sub flags {
 
 sub staged {
     my ($repo, $path) = @_;
-    my (undef, $out) = run_cmd({ cwd => $repo }, 'git', 'diff', '--cached', '--name-only');
+    my (undef, $out) = run_cmd({ chdir => $repo }, 'git', 'diff', '--cached', '--name-only');
     return $out =~ /^\Q$path\E$/m ? 1 : 0;
 }
 
@@ -102,9 +102,8 @@ subtest 'a flag is recorded, staged and replaced' => sub {
     my $rel = "implementation-guide/1-chore-test-task/changeset-reviews/testing-exec/$key/resolutions";
     ok(staged($repo, $rel), 'and is staged');
 
-    open my $fh, '>>', "$repo/BACKLOG.md" or die;
-    print {$fh} "\n## Task: Two\n\n### UID: $B\n\nbody two\n";
-    close $fh;
+    write_file("$repo/BACKLOG.md",
+        must_read_text("$repo/BACKLOG.md") . "\n## Task: Two\n\n### UID: $B\n\nbody two\n");
     ($rc, $out, $err) = record($repo, $key, res => 'backlog', uid => $B);
     is($rc, 0, 'backlog') or diag $err;
     is_deeply(flags($task_dir, $key), ["security backlog $B"], 're-recording replaces the line');
@@ -147,14 +146,14 @@ subtest 'the label is the author\'s own, never reviewer text' => sub {
 subtest 'a record that cannot be trusted is not rewritten; a symlinked run dir is refused' => sub {
     my ($repo, $task_dir, $key, $run) = fixture();
     record($repo, $key);
-    open my $fh, '>>', "$run/resolutions" or die;
-    print {$fh} "tampered\n";
-    close $fh;
-    my $before = do { local $/; open my $h, '<', "$run/resolutions" or die; <$h> };
+    my ($ok, $why) = CWF::IO::append_text("$run/resolutions", "tampered\n", create => 1);
+    $ok or die "append $run/resolutions: $why";
+    # Bytes: the record must be left byte-identical.
+    my $before = must_read_bytes("$run/resolutions");
     my ($rc, undef, $err) = record($repo, $key, finding => 'security-2');
     is($rc, 1, 'a non-verifying record is refused');
     like($err, qr/cannot be trusted/, '...naming why');
-    is(do { local $/; open my $h, '<', "$run/resolutions" or die; <$h> }, $before, 'and left as it was');
+    is(must_read_bytes("$run/resolutions"), $before, 'and left as it was');
 
     my ($repo2, $task2, $key2, $run2) = fixture();
     my $real = tempdir(CLEANUP => 1);

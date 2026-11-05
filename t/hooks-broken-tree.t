@@ -20,7 +20,8 @@ use JSON::PP;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_file
-                         read_file run_cmd);
+                         read_file run_cmd tap_utf8);
+tap_utf8();
 
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
@@ -87,7 +88,7 @@ sub run_hooks {
     for my $h (@HOOKS) {
         my $name = basename($h);
         my @argv = $name eq '10-cwf-task-stack' ? ('HEAD', 'HEAD', 1) : ();
-        $r{$name} = [ run_cmd({ cwd => $repo, stdin => payload($name, $repo) },
+        $r{$name} = [ run_cmd({ chdir => $repo, stdin => payload($name, $repo) },
                               "$repo/.cwf/scripts/hooks/$name", @argv) ];
     }
     return \%r;
@@ -140,7 +141,7 @@ subtest 'TC-5.6: the write guard denies a broken tree with its own token' => sub
         sandbox => { enabled => JSON::PP::true, 'planning-write-guard' => 'observe' },
     }));
     local $ENV{PERL5LIB} = join ':', grep { defined && length } "$ROOT/.cwf/lib", $ENV{PERL5LIB};
-    my ($rc, $out) = run_cmd({ cwd => $repo, stdin => payload($guard, $repo) },
+    my ($rc, $out) = run_cmd({ chdir => $repo, stdin => payload($guard, $repo) },
                              "$repo/.cwf/scripts/hooks/$guard");
     is($rc, 0, 'observe: exit 0');
     is($out, '', 'observe: permitted');

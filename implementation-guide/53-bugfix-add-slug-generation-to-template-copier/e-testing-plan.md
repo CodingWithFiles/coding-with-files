@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/53-add-slug-generation-to-template-copier
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify slug generation correctness, destination auto-construction, and backward compatibility through manual function testing.

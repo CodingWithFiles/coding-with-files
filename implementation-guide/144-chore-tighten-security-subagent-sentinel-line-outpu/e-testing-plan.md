@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/144-tighten-security-subagent-sentinel-line-output
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that the tightened sentinel-line instruction in

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/236-increase-cwf-token-efficiency
 - **Baseline Commit**: c6f39769aaa08d51097216354aa79702019bcc5e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

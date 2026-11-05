@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/187-specify-low-effort-level-for-exec-wf-step-skills
 - **Baseline Commit**: 4fc910c7a1f09fc93c0ff0f227c9c311004b75ff
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

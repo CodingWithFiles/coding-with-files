@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/288-validate-recurses-into-subtask-directories
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 3ca23c041f067432ef0e0c88e0ecfcf50a48a269
 
 ## Goal
@@ -329,9 +329,8 @@ updates, marked the task complete anyway, and created Task 38 to fix the deferre
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `17ab682717dcc5a20fe50522580f637fef89855b`
 Run key: `17ab682717dc-1790522369`
 
 ### Security Review

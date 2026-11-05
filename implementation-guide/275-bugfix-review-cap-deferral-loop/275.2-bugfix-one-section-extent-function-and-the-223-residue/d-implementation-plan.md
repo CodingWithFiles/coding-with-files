@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.2-one-section-extent-function-and-the-223-residue
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -261,9 +261,8 @@ file. OD-D is settled, so nothing in this phase waits on a decision.
 ## Decomposition Check
 No signals fire after the split.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `0f0cc39d7e72` — **12-char prefix only; the full value was not
 captured.** I did not run `git hash-object` for this round before rewriting the file, so the
 40-hex is unrecoverable. Recorded as partial rather than omitted, and rather than a fabricated
 full-length value.

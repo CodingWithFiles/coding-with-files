@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/284-delete-task-refuses-a-task-with-no-commits
 - **Baseline Commit**: f0863d26bd84f2e4fe3b1088018554d0751e8689
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

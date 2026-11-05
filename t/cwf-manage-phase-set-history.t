@@ -21,10 +21,20 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(isolate_git commit_all run_cmd write_file read_file repo_root
-                         provision_manifest_paths mode_guard permissions_enforced);
+                         provision_manifest_paths mode_guard permissions_enforced
+                         must_read_json tap_utf8);
 use CWF::WorkflowFiles::V21 ();
+tap_utf8();
 
 my $REPO = repo_root();
+
+# Perl for a child that loads cwf-manage (main() does not run under do) and
+# exits with a testable body's status, the body writing to STDOUT. @ARGV is the
+# script, the body's name, then its arguments.
+my $BODY = 'my ($cm, $sub, @args) = @ARGV; my $r = do $cm; '
+         . 'die "cannot load $cm: " . ($@ || $!) . "\n" if $@ || !defined $r; '
+         . 'CWF::IO::init_script(); exit main->can($sub)->(@args, \*STDOUT);';
+
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
 
@@ -49,7 +59,7 @@ sub fixture {
     # phase_set_violations splits on.
     {
         my $p = "$tmp/implementation-guide/cwf-project.json";
-        my $c = JSON::PP::decode_json(read_file($p));
+        my $c = must_read_json($p);
         require CWF::TaskState;
         $c->{workflow}{closure}{'preserve-cutover-task'} = CWF::TaskState::REVIEW_PRESERVE_CUTOVER();
         write_file($p, JSON::PP->new->canonical->pretty->encode($c));
@@ -84,7 +94,7 @@ sub manage {
     my ($repo, @args) = @_;
     my $cm = "$repo/.cwf/scripts/cwf-manage";
     chmod((stat $cm)[2] & 07777 | 0100, $cm) unless -x $cm;
-    return run_cmd({ cwd => $repo }, $cm, @args);
+    return run_cmd({ chdir => $repo }, $cm, @args);
 }
 
 sub phase_set_violations {
@@ -258,19 +268,13 @@ subtest 'TC-27: _approve_phase_set' => sub {
     my $store = "$f/implementation-guide/phase-set-approvals.json";
 
     my $cm = "$REPO/.cwf/scripts/cwf-manage";
-    { package main; my $r = do $cm; die "cannot load $cm: " . ($@ || $!) . "\n" if $@ || !defined $r; }
     my $cwd = getcwd();
     chdir $f or die $!;
+    # In a child: the command itself refuses to run without a terminal.
     my $run = sub {
         my ($task) = @_;
-        my $buf = '';
-        open my $fh, '>', \$buf or die "in-memory handle: $!";
-        my $err = '';
-        local *STDERR;
-        open STDERR, '>', \$err or die "in-memory STDERR: $!";
-        my $x = main::_approve_phase_set($f, $task, $fh);
-        close $fh;
-        return ($x, $buf, $err);
+        return run_cmd({ chdir => $f }, $^X, "-I$REPO/.cwf/lib", '-e', $BODY,
+                       $cm, '_approve_phase_set', $f, $task);
     };
 
     my ($x, $out, $err) = $run->('1-bugfix-ok');

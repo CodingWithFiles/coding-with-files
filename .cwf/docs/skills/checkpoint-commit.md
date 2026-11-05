@@ -113,6 +113,7 @@ and names the phase, the reason and the route out:
   - `post-round-probe-failed` — the check itself failed. Fix a cause it names (for
     example a clean filter); otherwise put the waiver to the owner and wait. Do not
     retry closure.
+    If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 - **`d-` — the plan as reviewed.** The implementation plan, its review record
   masked, must equal the plan the latest round reviewed. An edit after the round
   refuses `post-round-change`; an unusable or stale round record refuses
@@ -138,6 +139,7 @@ lines; follow them.
 Read the last lines of `.cwf/changeset-review-capture.log`: it records why each
 capture was skipped, refused or failed. Then either re-run the review round, or
 **ask the owner**.
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **Do not self-certify.** Recording the marker yourself because the gate is in the
 way is the failure this gate exists to make visible, and no phrasing of "the

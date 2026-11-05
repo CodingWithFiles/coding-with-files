@@ -51,13 +51,12 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(check_perl5opt find_git_root scratch_dir scratch_fail_hint);
+use CWF::Common qw(find_git_root scratch_dir scratch_fail_hint);
 use CWF::TaskPath qw(resolve_arg validate);
-use CWF::ArtefactHelpers qw(atomic_write_text);
 use JSON::PP ();
-use Encode ();
+use CWF::IO qw(display init_script is_content_fault is_not_object print_bytes read_json read_text write_text);
+init_script();
 
-check_perl5opt();
 
 my $PROG = 'best-practice-resolve';
 
@@ -156,12 +155,13 @@ if (defined $task_full_path) {
 my @matched = grep { entry_matches($_, \%T) } @entries;
 
 my $out = scratch_out_path();
-eval { atomic_write_text($out, Encode::encode('UTF-8', render(\@matched)), mode => 0600); 1 } or do {
+eval { write_text($out, render(\@matched), mode => 0600); 1 } or do {
     warn "$PROG: cannot write $out: $@";
     exit 1;
 };
 
-print "$PROG: wrote " . scalar(@matched) . " matched entries to $out\n";
+# The path is for a program (the skill parses it), so it goes out as bytes.
+print_bytes("$PROG: wrote " . scalar(@matched) . " matched entries to $out\n");
 exit 0;
 
 # ===========================================================================
@@ -204,23 +204,17 @@ USAGE
 # valid JSON degrades to undef with a diagnostic — never fatal.
 sub load_config {
     my ($path) = @_;
-    open(my $fh, '<:raw', $path) or do {
-        warn "$PROG: warning: cannot read config $path: $!\n";
-        return undef;
-    };
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    my $data = eval { JSON::PP->new->utf8->decode($blob) };
-    if ($@ || !defined $data) {
-        warn "$PROG: warning: config $path is not valid JSON; ignoring it (0 entries)\n";
-        return undef;
+    my ($data, $why, undef, $detail) = read_json($path);
+    my $shown = display($path);
+    return $data if ref $data eq 'HASH';
+    if (is_not_object($data, $why)) {
+        warn "$PROG: warning: config $shown is not a JSON object; ignoring it (0 entries)\n";
+    } elsif (is_content_fault($why)) {
+        warn "$PROG: warning: config $shown is not valid JSON; ignoring it (0 entries)\n";
+    } else {
+        warn "$PROG: warning: cannot read config $shown: $why ($detail)\n";
     }
-    unless (ref $data eq 'HASH') {
-        warn "$PROG: warning: config $path is not a JSON object; ignoring it (0 entries)\n";
-        return undef;
-    }
-    return $data;
+    return undef;
 }
 
 # Merge one decoded config into the accumulators. Project is merged first.
@@ -270,15 +264,11 @@ sub merge_config {
 sub read_task_tags {
     my ($plan) = @_;
     return () unless -f $plan;
-    open(my $fh, '<:encoding(UTF-8)', $plan) or return ();
-    my @tags;
-    while (my $line = <$fh>) {
-        next unless $line =~ /^- \*\*Tags\*\*:\s*(.+?)\s*$/;
-        @tags = grep { length } map { s/^\s+|\s+$//gr } split /,/, $1;
-        last;
-    }
-    close $fh;
-    return @tags;
+    my ($text) = read_text($plan);
+    return () unless defined $text;
+    my ($line) = $text =~ /^- \*\*Tags\*\*:[ \t]*(.+?)[ \t]*$/m;
+    return () unless defined $line;
+    return grep { length } map { s/^\s+|\s+$//gr } split /,/, $line;
 }
 
 sub entry_matches {

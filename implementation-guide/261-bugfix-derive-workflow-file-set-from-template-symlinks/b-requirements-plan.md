@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/261-derive-workflow-file-set-from-template-symlinks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -378,9 +378,8 @@ FR5 withdrawn.
       `discover_templates` (FR8); `central-template-pool.md` no longer describes a
       two-encoding arrangement (NFR3).
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `711d035fc6eff9d260efe076c2dbf2fbe163f3b4`
 Run key: `711d035fc6ef`
 
 ### Improvements Review

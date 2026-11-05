@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/146-backlog-refactor-retire-merge-reduce
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the design from c-design-plan as an ordered sequence of f-phase commits, with `backlog-manager validate` gating every BACKLOG.md / CHANGELOG.md mutation.

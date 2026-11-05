@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/163-subtask-retrospective-must-not-version-bump-or-tag
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -38,7 +38,9 @@ Execute the implementation following the plan in d-implementation-plan.md and e-
 - **Actual**: Restored 0700 on the three scripts; refreshed all four `sha256` entries (`CWF::Versioning`, `cwf-version-bump`, `cwf-version-tag`, `cwf-version-next`) in this commit. `cwf-manage validate` reports only the **pre-existing, unrelated** `cwf-security-reviewer-changeset.md` perms drift (0600 vs 0444) — not touched by this task.
 - **Deviations**: Versioning.pm hash refreshed twice (once after Step 1, again after the Finding-1 comment); final entry matches the committed file.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: error
 

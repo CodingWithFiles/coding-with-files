@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/286-recorded-phase-sets-self-contained
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 9dabe4e9e4242eba3369bfa63677f004113c5e36
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -454,9 +454,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
       task.
 - [ ] **Independence**: D1 could ship alone; the owner asked for all of it.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `7ddd3fe3abaef5a300882ff134b9b9b8eb5874fa`
 Run key: `7ddd3fe3abae-1790437734`
 
 ### Security Review

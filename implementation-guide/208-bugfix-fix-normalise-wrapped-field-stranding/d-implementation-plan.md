@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/208-fix-normalise-wrapped-field-stranding
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the index-walk fold in `_canonicalise_entry_inplace` per the approved design

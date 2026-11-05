@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/186-reviewer-agents-prefer-tools-over-bash
 - **Baseline Commit**: 9ff880f6a6f1e48a8df0e87fab40f22a9dc21e6f
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/163-subtask-retrospective-must-not-version-bump-or-tag
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Lock the subtask-skip behaviour and the `is_subtask_num` predicate contract, and prove no regression to the integer (top-level) path.

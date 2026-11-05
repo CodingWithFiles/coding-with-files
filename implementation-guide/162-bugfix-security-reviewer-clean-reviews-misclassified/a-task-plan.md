@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/162-security-reviewer-clean-reviews-misclassified
 - **Baseline Commit**: 61a35bc14439a2d6df4eb8f1c32796753527623f
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

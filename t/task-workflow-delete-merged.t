@@ -17,6 +17,8 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_file
                          read_file run_cmd);
 
+CWFTest::Fixtures::tap_utf8();
+
 my $DELETE = "$FindBin::Bin/../.cwf/scripts/command-helpers/task-workflow.d/delete";
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
@@ -24,7 +26,7 @@ isolate_git(tempdir(CLEANUP => 1));
 my $TASK   = '7-chore-thing';
 my $BRANCH = 'chore/7-thing';
 
-sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ cwd => $repo }, 'git', @a); die "git @a: $e" if $x; chomp $o; return $o }
+sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ chdir => $repo }, 'git', @a); die "git @a: $e" if $x; chomp $o; return $o }
 
 # A repo on main with one commit, checked out on the task's branch, the task
 # directory untracked (as task-workflow create leaves it) and on the task stack.
@@ -85,11 +87,11 @@ sub advance_main {
     return $tip;
 }
 
-sub delete_task { my ($cwd, @a) = @_; return run_cmd({ cwd => $cwd }, $DELETE, '7', @a) }
+sub delete_task { my ($cwd, @a) = @_; return run_cmd({ chdir => $cwd }, $DELETE, '7', @a) }
 
 sub branch_there {
     my ($repo, $b) = @_;
-    my ($x) = run_cmd({ cwd => $repo }, 'git', 'show-ref', '--verify', '--quiet', "refs/heads/$b");
+    my ($x) = run_cmd({ chdir => $repo }, 'git', 'show-ref', '--verify', '--quiet', "refs/heads/$b");
     return $x == 0;
 }
 
@@ -271,7 +273,7 @@ subtest 'TC-17: GIT_WORK_TREE redirected, stack at the redirected top: still ref
 
 subtest 'TC-19: core.worktree below the repository, set before the merge: refused' => sub {
     my $p = tempdir(CLEANUP => 1);
-    my ($x) = run_cmd({ cwd => $p }, 'git', 'init', '-q', '-b', 'main');
+    my ($x) = run_cmd({ chdir => $p }, 'git', 'init', '-q', '-b', 'main');
     plan skip_all => 'git unavailable' if $x;
     git($p, 'config', 'user.email', 't@example.com');
     git($p, 'config', 'user.name', 'T');
@@ -345,7 +347,7 @@ subtest 'TC-23: a merged task whose directory is a symlink: refused' => sub {
 
 subtest 'TC-24: a nested task tree names its own trunk' => sub {
     my $p = tempdir(CLEANUP => 1);
-    my ($x) = run_cmd({ cwd => $p }, 'git', 'init', '-q', '-b', 'main');
+    my ($x) = run_cmd({ chdir => $p }, 'git', 'init', '-q', '-b', 'main');
     plan skip_all => 'git unavailable' if $x;
     git($p, 'config', 'user.email', 't@example.com');
     git($p, 'config', 'user.name', 'T');

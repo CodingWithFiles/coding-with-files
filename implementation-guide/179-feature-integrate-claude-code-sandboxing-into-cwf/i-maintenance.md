@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/179-integrate-claude-code-sandboxing-into-cwf
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Ongoing maintenance for CWF-managed sandboxing. CWF is a documentation/tooling

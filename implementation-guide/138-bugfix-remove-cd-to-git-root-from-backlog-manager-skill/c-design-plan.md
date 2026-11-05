@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/138-remove-cd-to-git-root-from-backlog-manager-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the exact edits to `.claude/skills/cwf-backlog-manager/SKILL.md` that strip the `cd "$(git rev-parse --show-toplevel)" && ` prefix and its accompanying threat-model paragraph, and record the rationale so the change is not reverted by a future "defensive" rewrite.

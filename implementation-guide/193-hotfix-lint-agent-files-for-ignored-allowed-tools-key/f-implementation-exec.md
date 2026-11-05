@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/193-lint-agent-files-for-ignored-allowed-tools-key
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -69,7 +69,9 @@ See d-implementation-plan.md Steps 1-5. Actual results recorded below.
 
 None. (TC-7 ordering bug found and fixed in-phase — see Step 2.)
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

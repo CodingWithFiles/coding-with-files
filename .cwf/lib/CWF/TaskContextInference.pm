@@ -8,10 +8,11 @@ use Cwd;
 use File::Find;
 use File::Basename;
 use CWF::TaskState qw(state_achievable);
+use CWF::IO ();
 use CWF::TaskPath qw(parse_dirname resolve_num resolve_branch find_descendants find_ancestors find_base_dir get_depth enumerate_tasks version_compare list_md_files);
 use CWF::TaskStack ();
 use CWF::TaskLayout ();
-use CWF::Common ();
+use CWF::Common qw(capture_git);
 
 our $VERSION = '1.0';
 our @EXPORT_OK = qw(
@@ -307,7 +308,7 @@ sub format_output {
 #==============================================================================
 
 sub _get_branch_signal {
-    my $branch = `git rev-parse --abbrev-ref HEAD 2>/dev/null`;
+    my ($branch) = capture_git({ stderr => 'discard' }, 'rev-parse', '--abbrev-ref', 'HEAD');
     chomp $branch if defined $branch;
 
     return { name => 'branch', weight => WEIGHT_BRANCH, null => 1 }
@@ -334,14 +335,17 @@ sub _get_branch_signal {
 
 sub _get_worktree_signal {
     my $cwd = Cwd::getcwd();
-    my $worktree_list = `git worktree list 2>/dev/null`;
+    # Porcelain and -z: a worktree path is bytes and may hold a space or a
+    # newline, which the human-readable listing cannot carry.
+    my ($worktree_list) = capture_git({ stderr => 'discard' },
+                                      'worktree', 'list', '--porcelain', '-z');
 
     return { name => 'worktree', weight => WEIGHT_WORKTREE, null => 1 }
         unless $worktree_list;
 
     # Check if CWD is in a worktree and extract task number from path
-    for my $line (split /\n/, $worktree_list) {
-        if ($line =~ /^(\S+)\s+/) {
+    for my $field (split /\0/, $worktree_list) {
+        if ($field =~ /\Aworktree (.+)\z/s) {
             my $wt_path = $1;
             if ($cwd =~ /^\Q$wt_path\E/ && $wt_path =~ /task[_-]?(\d+)/i) {
                 my $task = $1;
@@ -573,12 +577,12 @@ sub _infer_workflow_step {
 
     my @workflow_files = grep { /^[a-j]-.*\.md$/ } map { basename($_) } @$md;
 
-    # Each phase file is read through read_regular (O_NOFOLLOW, O_NONBLOCK, -f on
+    # Each phase file is read through read_bytes (O_NOFOLLOW, O_NONBLOCK, -f on
     # the handle), so a symlinked phase file is never read and a FIFO cannot
     # block the write guard; the mtime is the opened handle's (Task 289.2).
     my (%status_text, %mtime);
     for my $file (@workflow_files) {
-        my ($octets, undef, $st) = CWF::Common::read_regular("$task_dir/$file");
+        my ($octets, undef, $st) = CWF::IO::read_bytes("$task_dir/$file");
         next unless defined $octets;
         ($status_text{$file}, $mtime{$file}) = ($octets, $st->[9]);
     }

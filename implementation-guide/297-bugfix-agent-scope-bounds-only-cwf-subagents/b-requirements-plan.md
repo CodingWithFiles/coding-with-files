@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/297-agent-scope-bounds-only-cwf-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
 ## Goal
@@ -168,9 +168,8 @@ No signals triggered.
       updated.
 - [ ] AC5: `prove -r t/` green, and `cwf-manage validate` OK.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `33d0c680bc48323f27648a10e6c7ae155381ceb1`
 Run key: `33d0c680bc48-1791185636`
 
 ### Security Review

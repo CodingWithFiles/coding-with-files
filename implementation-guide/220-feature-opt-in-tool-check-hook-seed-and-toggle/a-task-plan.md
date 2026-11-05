@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/220-opt-in-tool-check-hook-seed-and-toggle
 - **Baseline Commit**: e3e1969f88068949d0dc219c91d8729f2e8a23eb
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

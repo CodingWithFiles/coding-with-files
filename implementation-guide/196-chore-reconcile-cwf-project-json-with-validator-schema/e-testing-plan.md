@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/196-reconcile-cwf-project-json-with-validator-schema
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the rewritten template validates clean against `CWF::Validate::Config`, carries no vestigial keys, uses the documented pass-through names, and that nothing else in the suite regresses.

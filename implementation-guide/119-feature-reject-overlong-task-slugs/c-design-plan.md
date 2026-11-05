@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/119-reject-overlong-task-slugs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Architecture for the slug-length rejection feature: where the validation lives, how the error is emitted, what changes in the script's existing `generate_slug` / `parse_parameters` flow, and how the skill stops pre-truncating.

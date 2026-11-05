@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/200-group-stop-hook-warning-by-task-number
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the grouped output format for the Stop-hook uncommitted-files warning

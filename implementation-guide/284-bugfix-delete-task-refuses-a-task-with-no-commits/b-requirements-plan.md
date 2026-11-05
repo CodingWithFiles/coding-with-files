@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/284-delete-task-refuses-a-task-with-no-commits
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -124,9 +124,8 @@ No signals triggered.
 - [ ] AC3: `prove -r t/` is green with `t/task-workflow-delete-stack.t` unedited;
   `cwf-manage validate` is OK.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `efc27a005cdf27da2e9fc7890329f2434bd17e1a`
 Run key: `efc27a005cdf-1790356109`
 
 ### Security Review

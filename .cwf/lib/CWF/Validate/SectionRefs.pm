@@ -46,10 +46,10 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use Cwd ();
-use Encode ();
 use JSON::PP ();
 use List::Util ();
 use CWF::Common ();
+use CWF::IO qw(capture_cmd decode_text read_bytes);
 use CWF::MarkdownParser qw(fence_map);
 
 our @EXPORT_OK = qw(validate skipped_count unscanned_files);
@@ -100,7 +100,7 @@ sub validate {
     for my $rel (@$files) {
         # An adopter's skills are tracked symlinks, so a citing file may resolve
         # anywhere: it must stay inside the repository. The resolved path is the
-        # containment check, the dedupe key and the path opened; read_regular
+        # containment check, the dedupe key and the path opened; read_bytes
         # opens it no-follow and non-blocking and tests the HANDLE, so a final
         # component swapped for a link or a FIFO after the check is refused, not
         # followed or waited on. A directory component swapped in that window is
@@ -112,12 +112,15 @@ sub validate {
         }
         next if $seen{$real}++;   # one file, two tracked paths: report it once
 
-        my ($octets) = CWF::Common::read_regular($real);
+        my ($octets) = read_bytes($real);
         # An in-scope document that cannot be read is coverage collapse on the
         # CITING side. Named, not just counted, so the report says what to look at.
         if (!defined $octets) { push @UNSCANNED, $rel; next }
         # Decoded: the heading match folds case and the slugger is Unicode-aware.
-        my $src = Encode::decode('UTF-8', $octets);
+        # Strict: a document that does not decode is not scanned, and is named,
+        # rather than checked against substituted text (a validator verdict).
+        my $src = eval { decode_text($octets, $rel) };
+        if (!defined $src) { push @UNSCANNED, $rel; next }
         push @scanned, $rel;
 
         my ($lines, $unclosed) = _blank_fenced_lines($src);
@@ -214,31 +217,20 @@ sub validate {
 # over a scan that never happened.
 sub _scoped_files {
     my ($git_root) = @_;
-    my $pid = open my $fh, '-|', 'git', '-C', $git_root, 'ls-files', '-z', '--',
+    my ($out, $code, $detail) = CWF::Common::capture_git({}, '-C', $git_root, 'ls-files', '-z', '--',
         '.cwf/*.md', '.cwf/*.md.template',
         '.claude/agents/cwf-*.md', '.claude/rules/cwf-*.md',
         '.claude/skills/cwf-*/*.md', '.claude/skills/cwf-*.md',
         '.cwf-skills/cwf-*/*.md', '.cwf-skills/cwf-*.md',
-        '.claude/skills/cwf-*';
-    # A list-form open '-|' returns a pid as soon as the FORK succeeds; an
-    # execvp failure happens afterwards, in the child. So this only catches
-    # fork failure, and the close below catches everything else.
-    return (undef, undef, "cannot run 'git ls-files': $!") unless $pid;
+        '.claude/skills/cwf-*');
+    return (undef, undef, CWF::Common::git_failed(q(ls-files), $code, $detail)) if $code;
 
-    local $/ = "\0";
     my (@files, @links);
-    while (my $path = <$fh>) {
-        chomp $path;                 # drop the trailing NUL ($/)
+    for my $path (split /\0/, $out) {
         if    ($path =~ /\.md(?:\.template)?\z/)          { push @files, $path }
         elsif ($path =~ m{\A\.claude/skills/cwf-[^/]+\z}) { push @links, $path }
         # else: a non-Markdown file of a real skill directory - not scanned.
     }
-    close $fh;
-    my $status = $?;
-    return (undef, undef, sprintf("'git ls-files' died on signal %d", $status & 127))
-        if $status & 127;
-    return (undef, undef, sprintf("'git ls-files' exited %d", $status >> 8))
-        if $status >> 8;
     return (\@files, \@links, undef);
 }
 
@@ -299,30 +291,23 @@ sub _headings {
     return $cache->{$target} if exists $cache->{$target};
 
     my $reader = "$git_root/.cwf/scripts/command-helpers/cwf-markdown-reader";
-    # Never a bare command name: in list-form open '-|' that is an execvp PATH
+    # Never a bare command name: that is an execvp PATH
     # lookup, i.e. a PATH-hijack surface inside the integrity gate.
     if (!-x $reader) {
         return $cache->{$target} =
             "cwf-markdown-reader is not present or not executable at $reader";
     }
 
-    my $pid = open my $fh, '-|', $reader, 'sections', '--json', '--', $target;
-    if (!$pid) {
-        return $cache->{$target} = "cannot run cwf-markdown-reader: $!";
+    # The exit code is the whole contract. stderr is inherited by design - the
+    # child's message has already reached the terminal, so do not quote it.
+    my ($bytes, $code, $detail) = capture_cmd({}, $reader, 'sections', '--json', '--', $target);
+    if ($code == -1) {
+        return $cache->{$target} = "cannot run cwf-markdown-reader: $detail";
     }
-    binmode $fh, ':encoding(UTF-8)';
-    my $out = do { local $/; <$fh> };
-    # TemplateRefs discards close's status; here it is the exit code, so it is
-    # the whole contract. stderr is inherited by design - the child's message
-    # has already reached the terminal, so do not try to quote it.
-    close $fh;
-    my $status = $?;
-
-    if ($status & 127) {
+    if ($code == -2) {
         return $cache->{$target} =
-            sprintf('cwf-markdown-reader died on signal %d reading %s', $status & 127, $target);
+            sprintf('cwf-markdown-reader died on signal %s reading %s', $detail // '?', $target);
     }
-    my $code = $status >> 8;
     # 0 = headings found; 1 = the file has none, which is a legitimate EMPTY
     # set (citations into it are then genuine violations, not skips). >= 2 is a
     # read failure and must never read as "no headings".
@@ -331,7 +316,8 @@ sub _headings {
             "cwf-markdown-reader exited $code reading $target";
     }
 
-    my $data = eval { JSON::PP->new->utf8(0)->decode(defined $out ? $out : '[]') };
+    my $out  = eval { decode_text(length $bytes ? $bytes : '[]', $target) };
+    my $data = defined $out ? eval { JSON::PP->new->decode($out) } : undef;
     # A decode failure is a hard error, not a skip. No regex scraping: the
     # reader escapes \\, \" and \uXXXX, so a scrape silently fabricates or
     # loses headings containing a quote or a backslash.

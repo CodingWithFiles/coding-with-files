@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/80-fix-install-latest-and-env-handling
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Fix `scripts/install.bash` so `file://` sources default to `HEAD`, and document

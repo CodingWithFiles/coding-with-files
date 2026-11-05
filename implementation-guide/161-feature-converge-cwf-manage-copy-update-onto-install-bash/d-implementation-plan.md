@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/161-converge-cwf-manage-copy-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the copy-method convergence per c-design-plan.md (D1-D7): a single shared `cwf-check-tree-symlinks` guard, invoked pre-removal in `install_copy`, with the `cwf-manage` copy branch delegating to `scripts/install.bash`.

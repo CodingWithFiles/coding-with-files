@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/142-default-task-workflow-baseline-commit-to-head
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Make `--baseline-commit` optional in `template-copier-v2.1`, defaulting to HEAD resolved internally, and remove the `BASELINE_COMMIT=$(git rev-parse HEAD)` shell substitution from the `/cwf-new-task` and `/cwf-new-subtask` SKILL examples.

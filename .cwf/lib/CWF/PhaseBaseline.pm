@@ -20,7 +20,7 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use CWF::ArtefactHelpers qw(atomic_write_json);
+use CWF::IO qw(write_json);
 use CWF::CommittedStore ();
 use CWF::TaskLayout ();
 use CWF::WarningBaseline ();
@@ -182,7 +182,7 @@ sub update {
         print {$out} "phase baseline unchanged; nothing written\n";
         return;
     }
-    atomic_write_json($path, { baseline => $new }, mode => 'preserve');
+    write_json($path, { baseline => $new }, mode => 'preserve');
     print {$out} "Written to $base_rel/$FILE. It applies only once committed.\n";
     return;
 }

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/59-rebrand-cig-to-cwf-coding-with-files
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the CIG→CWF rebrand is complete, consistent, and functional with zero regressions.

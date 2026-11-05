@@ -19,7 +19,8 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use File::Basename ();
-use CWF::Common qw(pinned_git read_regular);
+use CWF::Common qw(pinned_git);
+use CWF::IO qw(read_bytes);
 
 our @EXPORT_OK = qw(load load_worktree);
 
@@ -38,7 +39,7 @@ sub load {
     my ($git_root, $rel, $parser) = @_;
     my $res = { state => 'none', entries => [], uncommitted => 0, why => undef };
 
-    my ($work, $wwhy) = read_regular("$git_root/$rel", max => $MAX);
+    my ($work, $wwhy) = read_bytes("$git_root/$rel", max => $MAX);
     my $work_exists = defined $work || $wwhy ne 'absent';
 
     my ($ls, $lc) = pinned_git($git_root, 'ls-tree', '-z', 'HEAD', '--', $rel);
@@ -79,10 +80,13 @@ sub load {
 sub load_worktree {
     my ($path, $parser) = @_;
     my $name = File::Basename::basename($path);
-    my ($octets, $why) = read_regular($path, max => $MAX);
+    my ($octets, $why) = read_bytes($path, max => $MAX);
     unless (defined $octets) {
         return [] if $why eq 'absent';
-        die "[CWF] ERROR: $name cannot be read ($why)\n";
+        die "[CWF] ERROR: $name cannot be read: "
+          . ($why eq 'symlink'     ? 'it is a symlink'
+           : $why eq 'not-regular' ? 'it is not a regular file'
+           :                         $why) . "\n";
     }
     my ($entries) = $parser->($octets);
     die "[CWF] ERROR: $name does not parse; fix or remove it first\n" unless $entries;

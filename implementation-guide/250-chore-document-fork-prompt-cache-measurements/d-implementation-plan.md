@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/250-document-fork-prompt-cache-measurements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Write the measured fork prompt-cache finding into CwF's shipped documentation as a

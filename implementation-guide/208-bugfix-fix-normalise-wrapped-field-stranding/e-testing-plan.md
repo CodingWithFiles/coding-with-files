@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/208-fix-normalise-wrapped-field-stranding
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Pin the wrapped-field fold (KD1–KD3a) with a regression subtest, prove the existing

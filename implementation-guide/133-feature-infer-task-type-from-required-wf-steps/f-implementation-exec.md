@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following d-implementation-plan.md: add the
@@ -129,7 +129,9 @@ None.
 - [x] All c-design-plan.md decisions implemented
 - [x] No planned work deferred without user approval
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 

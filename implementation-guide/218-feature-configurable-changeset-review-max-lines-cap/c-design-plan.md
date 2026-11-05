@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/218-configurable-changeset-review-max-lines-cap
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the config-read + precedence resolution that lets `security.review.max-lines`

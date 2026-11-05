@@ -18,6 +18,10 @@ use warnings;
 use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 use File::Spec;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
@@ -26,10 +30,12 @@ use JSON::PP;
 use POSIX ();
 use Errno ();                                  # %! — EEXIST in TC-X2b
 
+CWFTest::Fixtures::tap_utf8();
+
 my $REPO = File::Spec->rel2abs("$FindBin::Bin/..");
 my $SRC  = "$REPO/.cwf/scripts/command-helpers/tool-check-seed";
 
-plan skip_all => 'git not available' if system('git --version >/dev/null 2>&1') != 0;
+plan skip_all => 'git not available' unless CWFTest::Fixtures::have_git();
 
 my $CI_REL = '.cwf/tool-check/bash/settings.json';
 my $PL_REL = '.cwf/tool-check/bash/settings.local.json';
@@ -37,7 +43,7 @@ my $PL_REL = '.cwf/tool-check/bash/settings.local.json';
 # Build a hermetic git repo with a runnable helper copy. Returns ($tmp, $helper).
 sub mkrepo {
     my $tmp = tempdir(CLEANUP => 1);
-    system("git -C '$tmp' init -q") == 0 or die 'git init failed';
+    (CWFTest::Fixtures::run_cmd({ chdir => $tmp }, 'git', 'init', '-q'))[0] == 0 or die 'git init failed';
     make_path("$tmp/.cwf/scripts/command-helpers", "$tmp/home");
     # EXPLICIT. make_path inherits 0777 & ~umask, which is 0700 under the
     # maintainer's umask 0077 but 0755 on a CI default — and seed-agent-scope now
@@ -45,107 +51,54 @@ sub mkrepo {
     # exit 4 for a reason that has nothing to do with what it is testing.
     chmod 0700, "$tmp/home" or die "chmod $tmp/home: $!";
 
-    open(my $in, '<:raw', $SRC) or die "open $SRC: $!";
-    my $body = do { local $/; <$in> }; close $in;
     my $helper = "$tmp/.cwf/scripts/command-helpers/tool-check-seed";
-    open(my $out, '>:raw', $helper) or die "write $helper: $!";
-    print $out $body; close $out;
-    chmod 0700, $helper;
+    # Bytes: a copy of the shipped helper, byte for byte.
+    CWFTest::Fixtures::write_file_bytes($helper, CWFTest::Fixtures::must_read_bytes($SRC), 0700);
     return ($tmp, $helper);
 }
 
 # Run the helper with cwd at the repo root, $HOME pinned into the tempdir.
-# Returns ($exit, $stdout, $stderr).
+# Returns ($exit, $stdout, $stderr); $exit is -2 for a child killed by a signal,
+# so a negative-path assertion cannot pass on a crash.
 sub run_seed {
     my ($tmp, $helper, @args) = @_;
-    my $so = "$tmp/.out"; my $se = "$tmp/.err";
     local $ENV{PERL5LIB} =
         "$REPO/.cwf/lib" . (defined $ENV{PERL5LIB} ? ":$ENV{PERL5LIB}" : '');
     local $ENV{HOME} = "$tmp/home";
-    my $argstr = join ' ', map { "'$_'" } @args;
-    my $rc = system("cd '$tmp' && '$helper' $argstr >'$so' 2>'$se'");
-    my $out = do { open(my $o,'<:raw',$so) or die $!; local $/; <$o> } // '';
-    my $err = do { open(my $e,'<:raw',$se) or die $!; local $/; <$e> } // '';
-    return (exit_status($rc), $out, $err);
+    return CWFTest::Fixtures::run_cmd({ chdir => $tmp }, $helper, @args);
 }
 
-# Decode system()'s status properly. `$rc >> 8` reports 0 for a child killed by
-# a signal and nonsense for system()'s -1 (exec failure), so a negative-path
-# assertion written that way can pass on a crash.
-sub exit_status {
-    my ($rc) = @_;
-    return -1 if $rc == -1;                               # exec never happened
-    return POSIX::WEXITSTATUS($rc) if POSIX::WIFEXITED($rc);
-    return -(POSIX::WTERMSIG($rc)) if POSIX::WIFSIGNALED($rc);
-    return -999;
-}
-
-# Run the helper with LIST-form system() under a scoped %ENV, capturing stdout
-# and stderr to files. Returns (exit_status, stdout, stderr).
+# Run the helper under a scoped %ENV, stdin on /dev/null. Returns
+# ($exit, $stdout, $stderr), $exit as run_seed's.
 #
-# List form, not a shell string: the interpolands would be $TMPDIR-derived and
-# checkout paths, and the single-quoting used elsewhere in this file has no
-# escaping — one apostrophe anywhere in either closes the quote and hands the
-# remainder to the shell.
-#
-# EXCEPTION-SAFE by construction. An earlier version dup'd STDOUT/STDERR to
-# /dev/null and chdir'd, with four `or die` calls sitting BETWEEN the redirect
-# and the restore: any die there — including one inside a caller's setup closure
-# — left the process with STDOUT on /dev/null and cwd inside a CLEANUP tempdir,
-# so the rest of the TAP stream vanished with no diagnostic. Redirecting the
-# CHILD's handles instead of the parent's removes the unwind problem rather than
-# guarding it, and `chdir` is replaced by the child doing its own.
-#
-# %opt: env => {}  extra environment (an undef VALUE deletes the variable)
-#       stdin => path  (default /dev/null — nothing here should ever read stdin)
+# %opt: env  => {}  extra environment (an undef VALUE deletes the variable)
+#       args => []  (default seed-agent-scope)
 sub run_isolated {
     my ($tmp, $helper, %opt) = @_;
-    my $so = "$tmp/.iso.out"; my $se = "$tmp/.iso.err";
+    local %ENV = %ENV;
+    $ENV{HOME}     = "$tmp/home";
+    $ENV{PERL5LIB} = "$REPO/.cwf/lib";
     my $extra = $opt{env} || {};
-    my $in    = $opt{stdin} || '/dev/null';
-
-    my $pid = fork();
-    defined $pid or die "fork: $!";
-    if (!$pid) {
-        # Child. Anything that goes wrong here exits the CHILD; the parent's
-        # handles, cwd and TAP stream are untouched either way.
-        $ENV{HOME}     = "$tmp/home";
-        $ENV{PERL5LIB} = "$REPO/.cwf/lib";
-        for my $k (keys %$extra) {
-            if (defined $extra->{$k}) { $ENV{$k} = $extra->{$k} }
-            else                      { delete $ENV{$k} }
-        }
-        chdir $tmp                     or POSIX::_exit(120);
-        open(STDIN,  '<', $in)         or POSIX::_exit(121);
-        open(STDOUT, '>', $so)         or POSIX::_exit(122);
-        open(STDERR, '>', $se)         or POSIX::_exit(123);
-        # The `no warnings 'exec'` is needed because the statement after exec()
-        # IS reachable — on a failed exec — which is exactly why it is there.
-        { no warnings 'exec';
-          exec { $helper } $helper, @{ $opt{args} || ['seed-agent-scope'] }; }
-        # exec failed. POSIX::_exit, never exit(): an inherited END block would
-        # run File::Temp's CLEANUP and rmtree the PARENT's tempdir.
-        POSIX::_exit(124);
+    for my $k (keys %$extra) {
+        if (defined $extra->{$k}) { $ENV{$k} = $extra->{$k} }
+        else                      { delete $ENV{$k} }
     }
-    waitpid($pid, 0);
-    return (exit_status($?), (slurp($so) // ''), (slurp($se) // ''));
+    return CWFTest::Fixtures::run_cmd({ chdir => $tmp }, $helper,
+                                      @{ $opt{args} || ['seed-agent-scope'] });
 }
 
-sub slurp { my ($p) = @_; open(my $fh,'<:raw',$p) or return; local $/; <$fh> }
-# `->utf8` on BOTH sides: slurp reads OCTETS from a :raw handle, and the seeder
-# writes with ->utf8, whose shipped `guidance` carries em-dashes. Decoding octets
-# as characters and re-encoding them mojibakes the file on the next rewrite.
-# Same rule as DD6 applied one file over.
-sub read_json { my ($p) = @_; my $b = slurp($p); return unless defined $b;
-                return scalar eval { JSON::PP->new->utf8->decode($b) } }
+# Bytes: a re-seed must leave the file byte-identical.
+sub slurp { return CWFTest::Fixtures::must_read_bytes($_[0]) }
+# Strict UTF-8 on BOTH sides, as the seeder reads and writes: its shipped
+# `guidance` carries em-dashes, and a lax round trip mojibakes the file on the
+# next rewrite. Same rule as DD6 applied one file over.
+sub read_json { return CWFTest::Fixtures::must_read_json($_[0]) }
 sub write_json {
     my ($p, $data) = @_;
     make_path(dirname($p));
-    open(my $fh,'>:raw',$p) or die "write $p: $!";
-    print $fh JSON::PP->new->utf8->encode($data); close $fh;    # OCTETS to a :raw handle
-    # Explicit, for the same reason as mkrepo's chmod: a fixture file planted at
-    # the user-global layer path must be privately owned or the helper refuses it.
-    chmod 0600, $p or die "chmod $p: $!";
+    # 0600, for the same reason as mkrepo's chmod: a fixture file planted at the
+    # user-global layer path must be privately owned or the helper refuses it.
+    CWFTest::Fixtures::write_file($p, JSON::PP->new->encode($data), 0600);
 }
 
 # ----- TC-S1: seed is idempotent --------------------------------------------
@@ -193,8 +146,7 @@ subtest 'TC-S4: off touches only settings.local.json; it is git-ignored' => sub 
     my ($tmp, $h) = mkrepo();
     # Seed the repo .gitignore with the shipped glob (the security control).
     write_json("$tmp/x", {}); unlink "$tmp/x";
-    open(my $gi, '>:raw', "$tmp/.gitignore") or die $!;
-    print $gi ".cwf/tool-check/*/settings.local.json\n"; close $gi;
+    CWFTest::Fixtures::write_file("$tmp/.gitignore", ".cwf/tool-check/*/settings.local.json\n");
 
     my ($e) = run_seed($tmp, $h, 'off');
     is($e, 0, 'off exits 0');
@@ -202,8 +154,8 @@ subtest 'TC-S4: off touches only settings.local.json; it is git-ignored' => sub 
     ok(!-e "$tmp/$CI_REL", 'the checked-in settings.json was NOT created by off');
 
     # git check-ignore: the local file is ignored (exit 0 == matched).
-    my $ci_rc = system("cd '$tmp' && git check-ignore -q '$PL_REL'");
-    is($ci_rc >> 8, 0, 'git check-ignore reports settings.local.json as ignored');
+    my ($ci_rc) = CWFTest::Fixtures::run_cmd({ chdir => $tmp }, 'git', 'check-ignore', '-q', $PL_REL);
+    is($ci_rc, 0,'git check-ignore reports settings.local.json as ignored');
 };
 
 # ----- TC-S5: seed -> off -> on state transitions ---------------------------
@@ -225,7 +177,7 @@ subtest 'TC-S6: refuses to write through a symlinked target; clean file is 0600'
     {
         my ($tmp, $h) = mkrepo();
         my $sentinel = "$tmp/sentinel";
-        open(my $sf,'>:raw',$sentinel) or die $!; print $sf "PRECIOUS\n"; close $sf;
+        CWFTest::Fixtures::write_file($sentinel, "PRECIOUS\n");
         make_path(dirname("$tmp/$PL_REL"));
         symlink($sentinel, "$tmp/$PL_REL")
             or do { pass('symlink unsupported'); pass(); pass(); return };
@@ -384,7 +336,7 @@ subtest 'TC-N2/TC-N3: the notice is not repeated, and nothing waits for input' =
     # No consent gate. A prompt added later would not fail loudly — it would hang
     # every non-interactive install — so assert the arming path never reads stdin.
     my ($tmp3, $h3) = mkrepo();
-    # exit_status, not `>> 8`: a hang killed by a signal would decode to 0 under
+    # run_cmd's exit, not `>> 8`: a hang killed by a signal would decode to 0 under
     # the shift, so the assertion whose whole point is "this does not wait for
     # input" would pass on exactly the failure it exists to catch.
     my ($rc) = run_isolated($tmp3, $h3);            # stdin defaults to /dev/null
@@ -464,8 +416,7 @@ subtest 'TC-X2: a planted symlink at the target is refused, not followed' => sub
     make_path($dir); chmod 0700, $dir;
 
     my $sentinel = "$tmp/home/sentinel";
-    open(my $sf,'>:raw',$sentinel) or die $!; print $sf "PRECIOUS\n"; close $sf;
-    chmod 0600, $sentinel;
+    CWFTest::Fixtures::write_file($sentinel, "PRECIOUS\n", 0600);
     SKIP: {
         skip 'symlink unsupported here', 3 unless eval { symlink($sentinel, $path); 1 };
         my ($e) = run_seed($tmp, $h, 'seed-agent-scope');
@@ -484,9 +435,9 @@ subtest 'TC-X2: a planted symlink at the target is refused, not followed' => sub
 subtest 'TC-X2b: link() fails EEXIST on an existing target, and on a symlink' => sub {
     plan tests => 4;
     my $tmp = tempdir(CLEANUP => 1);
-    open(my $s, '>', "$tmp/src") or die $!; print $s "x"; close $s;
+    CWFTest::Fixtures::write_file("$tmp/src", "x");
 
-    open(my $d, '>', "$tmp/dst") or die $!; close $d;
+    CWFTest::Fixtures::write_file("$tmp/dst", '');
     ok(!link("$tmp/src", "$tmp/dst"), 'link onto an existing regular file fails');
     ok($!{EEXIST}, '  ... with EEXIST, which is what maps to EXIT_ALREADY');
 
@@ -508,8 +459,7 @@ subtest 'TC-E1: a layer that verifies inert exits 1 and is REMOVED' => sub {
     # redefine of it never takes effect. load() is an ordinary sub.
     my $shim = "$tmp/shim";
     make_path($shim);
-    open(my $o,'>:raw',"$shim/override.pm") or die $!;
-    print $o <<'PERL';
+    CWFTest::Fixtures::write_file("$shim/override.pm", <<'PERL');
 package override;
 use strict; use warnings;
 use CWF::ToolCheck::Plugin::AgentScope ();
@@ -522,7 +472,6 @@ use CWF::ToolCheck::Plugin::AgentScope ();
 }
 1;
 PERL
-    close $o;
 
     my ($rc, undef, $err) = run_isolated($tmp, $h, env => {
         PERL5LIB => "$shim:$REPO/.cwf/lib",
@@ -569,9 +518,7 @@ subtest 'TC-D3: an armed file that will not parse is exit 3, not a fatal 1' => s
 
     # A hand-edit slip. The seeder's own message instructs operators to edit
     # this file, so a syntax error in it must not abort their next upgrade.
-    open(my $fh, '>:raw', $path) or die $!;
-    print $fh "{ this is not json\n"; close $fh;
-    chmod 0600, $path or die $!;
+    CWFTest::Fixtures::write_file($path, "{ this is not json\n", 0600);
 
     my ($e, $o) = run_seed($tmp, $h, 'seed-agent-scope');
     is($e, 3, 'exit 3, not 1 — a hand-edit slip is not a fatal upgrade');

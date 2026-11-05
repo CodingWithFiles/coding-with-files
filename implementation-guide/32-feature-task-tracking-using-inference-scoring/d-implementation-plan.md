@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/32-task-tracking-using-inference-scoring
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement signal-based inference system with library + wrapper architecture: TaskContextInference.pm library (all logic), thin CLI wrapper, two skills, and 10 command updates.

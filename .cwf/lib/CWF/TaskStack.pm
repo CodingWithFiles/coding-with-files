@@ -16,12 +16,12 @@ use File::Basename qw(basename dirname);
 use File::Spec;
 use Cwd ();
 use Time::HiRes ();
-use CWF::Common qw(capture_git read_regular);
+use CWF::Common qw(capture_git);
+use CWF::IO qw(read_bytes write_bytes);
 use CWF::TaskPath qw(resolve_any resolve_arg find_base_dir
                      parse_branch parse_dirname format_branch get_parent task_type_of);
 use CWF::TaskLayout ();
 use CWF::SubtaskGate qw(task_is_terminal);
-use CWF::ArtefactHelpers qw(atomic_write_text);
 
 use constant {
     STACK_FILE => '.cwf/task-stack',
@@ -61,7 +61,7 @@ C<.cwf/docs/context/state-tracking.md> for the full statement.
 The file and its lock sit at the top of the current worktree, so each worktree
 has its own, and its lines resolve against that worktree's task tree. Every
 write holds C<LOCK_EX> on C<.cwf/task-stack.lock>, opened without following a
-link, and publishes through C<atomic_write_text>. A line reaches the filesystem
+link, and publishes through C<CWF::IO::write_bytes>. A line reaches the filesystem
 only through the task resolver; a line that does not resolve is named by its
 number, never echoed.
 
@@ -84,7 +84,7 @@ not a regular file (a symlink is refused, never followed).
 =cut
 
 sub read_stack {
-    my ($octets, $why, undef, $detail) = read_regular(_at(STACK_FILE), max => STACK_MAX);
+    my ($octets, $why, undef, $detail) = read_bytes(_at(STACK_FILE), max => STACK_MAX);
     unless (defined $octets) {
         return [] if $why eq 'absent';
         $detail = 'a symlink or not a regular file'
@@ -566,7 +566,7 @@ sub _write {
     my @st = lstat $path;
     die "task stack: " . STACK_FILE . " is a symlink or not a regular file; remove it\n"
         if @st && (-l _ || !-f _);
-    atomic_write_text($path, @$lines ? join("\n", @$lines) . "\n" : '', mode => 0600);
+    write_bytes($path, @$lines ? join("\n", @$lines) . "\n" : '', mode => 0600);
     return;
 }
 

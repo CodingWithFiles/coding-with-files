@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/270-admit-reviewer-git-history-and-composed-reads
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0780bbb1d5a0812c17f94860dcc2803382e18d3f
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -444,9 +444,8 @@ Decomposition declined, unchanged from `a-task-plan.md` and `b-requirements-plan
 - [ ] Integration points verified — layer resolution, `capture_git` call sites, the lint
       test's existing examples loop
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `b999747c9c2b471b425a1c7196487beabb851977`
 Run key: `b999747c9c2b`
 
 ### Security Review

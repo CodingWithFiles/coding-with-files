@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/260-seed-all-tasks-with-correct-clear-simple-efficient
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice
 
 ## Goal
@@ -168,7 +168,9 @@ shared-rules edits are verified textually, not behaviourally**, because agent
 definitions are session-cached and are not live in the session that wrote them. That is
 `d-`'s stated Known Limit, not a shortfall discovered here.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -187,7 +189,7 @@ now reads `f-` as Finished at 100%. Findings 4 and 5 are pattern-risk notes reco
 future audit, not defects: the overridable `$MARKDOWN_READER` global, and the literal
 `cwf-review` fences inside the committed preserved reports.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -216,7 +218,9 @@ three were fixed by **adding the missing tests** rather than by amending the pro
 Its minor point is also taken: the coverage table counts assertions, not branches, and
 is labelled accordingly.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

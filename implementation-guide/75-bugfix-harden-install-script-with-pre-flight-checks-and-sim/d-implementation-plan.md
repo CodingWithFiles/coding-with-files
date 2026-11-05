@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/75-harden-install-script-preflight-checks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Three targeted edits: guard clause in `install.bash`, bootstrap update in `README.md`,

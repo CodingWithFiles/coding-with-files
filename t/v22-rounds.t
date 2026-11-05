@@ -12,15 +12,18 @@ use strict;
 use warnings;
 use utf8;
 use Test::More;
+use Encode ();
 use File::Temp qw(tempdir);
 use File::Path qw(remove_tree);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(write_file run_cmd commit_all);
+use CWFTest::Fixtures qw(write_file write_file_bytes read_file must_read_bytes run_cmd commit_all);
 use CWF::TaskState ();
 use CWF::TaskPath ();
 use CWF::Common ();
+
+CWFTest::Fixtures::tap_utf8();
 
 # Scratch namespaces hang off the scratch base, outside the fixture tempdirs.
 my @CLEANUP_SCRATCH;
@@ -60,7 +63,7 @@ subtest 'v2.1: b- and c- keep no rounds' => sub {
     my (undef, $why) = CWF::TaskState::round_record_of_wf("$dir/b-requirements-plan.md");
     is($why, 'run-key-absent', 'round_record_of_wf on a v2.1 b- file: run-key-absent');
 
-    my ($rc, $out, $err) = run_cmd({ cwd => $root }, "$HELPERS/cwf-record-finding-resolution",
+    my ($rc, $out, $err) = run_cmd({ chdir => $root }, "$HELPERS/cwf-record-finding-resolution",
         '--task-num=1', '--phase=b', '--run-key=' . ('a' x 12) . '-1', '--lens=security',
         '--finding=security-1', '--resolution=applied');
     isnt($rc, 0, 'cwf-record-finding-resolution --phase=b is refused');
@@ -82,23 +85,23 @@ subtest 'a format version that cannot be read refuses at every gate' => sub {
     like(CWF::TaskState::closure_refusal_explain('format-version-mixed', {detail => 'x'}),
          qr/format version cannot be read \(format-version-mixed\)/, 'and explains it');
 
-    my ($rc, $out, $err) = run_cmd({ cwd => $root }, "$HELPERS/plan-mechanical-check",
+    my ($rc, $out, $err) = run_cmd({ chdir => $root }, "$HELPERS/plan-mechanical-check",
         '--task-num=1', '--plan-type=implementation');
     is($rc, 1, 'plan-mechanical-check exits 1');
     like($err, qr/format-version-mixed/, 'naming the class');
 
-    ($rc, $out, $err) = run_cmd({ cwd => $root }, "$HELPERS/cwf-record-finding-resolution",
+    ($rc, $out, $err) = run_cmd({ chdir => $root }, "$HELPERS/cwf-record-finding-resolution",
         '--task-num=1', '--phase=g', '--run-key=' . ('a' x 12) . '-1', '--lens=security',
         '--finding=security-1', '--resolution=applied');
     isnt($rc, 0, 'cwf-record-finding-resolution refuses');
     like($err, qr/format-version-mixed/, 'naming the class');
 
-    ($rc, $out, $err) = run_cmd({ cwd => $root }, "$HELPERS/workflow-manager", 'control',
+    ($rc, $out, $err) = run_cmd({ chdir => $root }, "$HELPERS/workflow-manager", 'control',
         '--current-step=g-testing-exec', '--task-num=1');
     like($out, qr/\Aask-user\nformat version unreadable \(format-version-mixed\)/,
          'control asks the owner, never continue');
 
-    ($rc, $out, $err) = run_cmd({ cwd => $root }, "$HELPERS/security-review-changeset",
+    ($rc, $out, $err) = run_cmd({ chdir => $root }, "$HELPERS/security-review-changeset",
         '--wf-step=testing-exec', '--task-num=1');
     is($rc, 1, 'the producer exits 1');
     like($err, qr/format-version-mixed/, 'naming the class');
@@ -118,7 +121,9 @@ sub block {
     my ($letter, %o) = @_;
     my $title = $o{title} // "Review: $ROUND_PHASE{$letter}";
     return "## $title\n\nRun key: `$KEY`\n\n### Security Review\n\n**State**: "
-         . ($o{state} // 'no findings') . "\n\nSummary: fine\n\n";
+         . ($o{state} // 'no findings') . "\n\n"
+         . (defined $o{qualifier} ? "$o{qualifier}\n\n" : '')
+         . "Summary: " . ($o{summary} // 'fine') . "\n\n";
 }
 
 sub wf_body {
@@ -155,6 +160,27 @@ subtest 'v2.2: the mask' => sub {
     isnt($hash->(wf_body('f', after => "Free text under the lens.\n\n")), $hash->(wf_body('f')),
          'free text under a lens heading is a change');
 
+    is($hash->(wf_body('f', summary => "fine \x{2014} still")), $hash->(wf_body('f')),
+       'a summary holding a visible non-ASCII character is masked');
+    # Upgraded, so U+0085 and U+0009 reach the mask as UTF-8 and meet the
+    # line-break rule, not the decode.
+    for my $cp (0x202E, 0x200B, 0x85, 0x09) {
+        my $body = wf_body('f', summary => 'fine ' . chr($cp) . 'x');
+        utf8::upgrade($body);
+        isnt($hash->($body), $hash->(wf_body('f')),
+             sprintf('a summary holding U+%04X is not masked (303.1.1)', $cp));
+    }
+    my $q = sub { wf_body('f', qualifier => $_[0]) };
+    is($hash->($q->('no findings: on main')), $hash->($q->('no findings: elsewhere')),
+       'a qualifier in the strict form is masked');
+    isnt($hash->($q->("no findings: on\tmain")), $hash->($q->('no findings: on main')),
+         'a qualifier holding a tab is not masked');
+    isnt($hash->($q->("no findings: ok \x{2764}\x{FE0F}")), $hash->($q->('no findings: on main')),
+         'a qualifier holding a variation selector is not masked');
+    my $bad = CWF::IO::encode_text(wf_body('f'));
+    $bad =~ s/Summary: fine/Summary: fine \xFF/;
+    isnt($hash->($bad), $hash->(wf_body('f')), 'a summary that is not UTF-8 is not masked');
+
     isnt($hash->(wf_body('f', before => block('f'))),
          $hash->(wf_body('f', before => block('f', state => 'findings'))),
          'a duplicated block is not masked');
@@ -175,7 +201,7 @@ subtest 'v2.2: the mask' => sub {
     done_testing;
 };
 
-sub slurp { my ($f) = @_; open my $fh, '<', $f or die "$f: $!"; local $/; return <$fh> }
+sub slurp { local $Carp::CarpLevel = 1; return CWFTest::Fixtures::must_read_text($_[0]) }
 
 subtest 'v2.2: the owner heading for every round-keeping letter' => sub {
     my %v22 = map { $_ => '2.2' } 'a-task-plan.md', values %FILE;
@@ -200,7 +226,7 @@ subtest 'v2.2: the owner heading for every round-keeping letter' => sub {
 # The empty tree, which exists in any repository once written.
 sub empty_tree {
     my ($root) = @_;
-    my (undef, $out) = run_cmd({ cwd => $root }, 'git', 'write-tree');
+    my (undef, $out) = run_cmd({ chdir => $root }, 'git', 'write-tree');
     chomp $out;
     return $out;
 }
@@ -213,7 +239,8 @@ sub put_v22_round {
         version => '2.2', start => 'a' x 40, end => $end,
         lenses => @lenses ? \@lenses : [['security', 'findings']]);
     die "compose_round: $why" unless defined $o;
-    write_file("$dir/$family-reviews/$ROUND_PHASE{$letter}/$key/round", $o);
+    # compose_round returns the record's bytes, as the writer stores them.
+    write_file_bytes("$dir/$family-reviews/$ROUND_PHASE{$letter}/$key/round", $o);
     return $o;
 }
 
@@ -248,6 +275,17 @@ subtest 'previous_round: the one selector' => sub {
     is($p->{kind}, 'unusable', 'a record failing its grammar: unusable');
     ok($reasons{ $p->{reason} }, "its reason ($p->{reason}) is a decline reason");
     done_testing;
+};
+
+# LC-14 (Task 303.5, D2): the one latest-run rule, shared with the gate's builders.
+subtest 'latest_run: the one ordering' => sub {
+    my @runs = map { {key => $_} } qw(k1 k2 k3);
+    is(CWF::TaskState::latest_run([], {}), undef, 'no runs: none');
+    is(CWF::TaskState::latest_run(\@runs, {map { $_ => 1 } qw(k1 k2 k3)}), undef,
+       'every run migrated: none');
+    is(CWF::TaskState::latest_run(\@runs, {k3 => 1}), $runs[-1],
+       'the last run migrated, an earlier one not: still the last run');
+    is(CWF::TaskState::latest_run(\@runs, {}), $runs[-1], 'otherwise the last run');
 };
 
 subtest 'classify_report: one rule, named arguments' => sub {
@@ -303,30 +341,41 @@ sub v22_repo {
     return ($root, $dir, "$parent/task-1", $parent);
 }
 
-sub in_repo { my ($root, @cmd) = @_; return run_cmd({ cwd => $root }, @cmd) }
+sub in_repo { my ($root, @cmd) = @_; return run_cmd({ chdir => $root }, @cmd) }
 
 # One round: the producer for $step, a security report of $state written as the
 # capture path writes it, then review-report-preserve. Returns the preserve
 # helper's (rc, stdout, stderr) and the producer's stdout.
+# %o: reports => {lens => octets} replaces the one security report (the roster and
+# --expect follow its lenses); before_preserve => sub runs just before the preserve.
 sub one_round {
     my ($root, $dir, $scratch, $parent, %o) = @_;
     my ($step, $family, $phase, $file) = @o{qw(step family phase file)};
     my ($prc, $pout, $perr) = in_repo($root, "$HELPERS/security-review-changeset",
                                       "--wf-step=$step", '--task-num=1');
     die "producer exited $prc: $perr" if $prc;
-    CWF::TaskState::reviewers_launched_set("$dir/$file", ['security']);
-    my $marker = do { local (@ARGV, $/) = ("$parent/$CWF::Common::RUN_MARKER{$family}{basename}"); <> };
+    my %reports = $o{reports} ? %{ $o{reports} }
+        : (security => "# Report\n\nThe reviewer's prose.\n\n```cwf-review\nstate: $o{state}\n"
+                     . "summary: round summary $o{state}\n```\n");
+    my @lenses = sort keys %reports;
+    CWF::TaskState::reviewers_launched_set("$dir/$file", \@lenses);
+    my $marker = slurp("$parent/$CWF::Common::RUN_MARKER{$family}{basename}");
     my ($run)   = $marker =~ /^run=(\S+)$/m;
     my ($epoch) = $run =~ /\A(\d+)-/;
-    my $body = "# Report\n\nThe reviewer's prose.\n\n```cwf-review\nstate: $o{state}\n"
-             . "summary: round summary $o{state}\n```\n";
-    my $report = CWF::Common::review_report_path($scratch, 'security', $phase);
-    write_file($report, $body);
-    utime($epoch + 1, $epoch + 1, $report);
-    my ($line) = CWF::Common::capture_record_line($run, $phase, 'security', $body);
-    write_file("$parent/$CWF::Common::RUN_MARKER{$family}{record}", $line);
+    my $record = '';
+    for my $lens (@lenses) {
+        my $report = CWF::Common::review_report_path($scratch, $lens, $phase);
+        # Bytes: the capture path writes a report's octets, invalid UTF-8 included.
+        write_file_bytes($report, $reports{$lens});
+        utime($epoch + 1, $epoch + 1, $report);
+        my ($line, $why) = CWF::Common::capture_record_line($run, $phase, $lens, $reports{$lens});
+        die "capture_record_line($lens): $why" unless defined $line;
+        $record .= $line;
+    }
+    write_file("$parent/$CWF::Common::RUN_MARKER{$family}{record}", $record);
+    $o{before_preserve}->() if $o{before_preserve};
     my @r = in_repo($root, "$HELPERS/review-report-preserve", "--family=$family", '--task-num=1',
-                    '--expect=security');
+                    '--expect=' . join(',', @lenses));
     return (@r, $pout);
 }
 
@@ -348,15 +397,15 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
         ok($rec, 'round 1: the wf file names a verifying record') or diag $why;
         like($rec->{start} // '', qr/\A[0-9a-f]{40}\z/, 'with a start');
         like($rec->{end} // '', qr/\A[0-9a-f]{40}\z/, 'and an end');
-        my $text = do { local (@ARGV, $/) = ("$dir/$file"); <> };
+        my $text = slurp("$dir/$file");
         like($text, qr/^## Review: \Q$phase\E\n\nRun key: `\Q$key1\E`\n\n### Security Review\n\n\*\*State\*\*: findings\n\nSummary: round summary findings\n\nReport: `/m,
              'the block is in the D3a form');
         unlike($text, qr/\x{2014}/, 'with no em dash');
 
         my ($other, $ophase) = $letter eq 'c' ? ('b', 'requirements') : ('g', 'testing-exec');
         my $src = "$dir/$family-reviews/$phase/$key1/round";
-        my $bytes = do { local (@ARGV, $/) = ($src); <> };
-        write_file("$dir/$family-reviews/$ophase/$key1/round", $bytes);
+        my $bytes = must_read_bytes($src);
+        write_file_bytes("$dir/$family-reviews/$ophase/$key1/round", $bytes);   # a copy, byte for byte
         my (undef, $cwhy) = CWF::TaskState::round_record_read($dir,
             family => $family, letter => $other, key => $key1);
         is($cwhy, 'digest-unverified', 'a record copied to another phase does not verify');
@@ -364,14 +413,14 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
 
         # Round 2, after an uncommitted edit: credited from round 1's end, and
         # handed round 1's report.
-        my $t = do { local (@ARGV, $/) = ("$dir/a-task-plan.md"); <> };
+        my $t = slurp("$dir/a-task-plan.md");
         write_file("$dir/a-task-plan.md", "$t\nAn uncommitted edit.\n");
         sleep 1;
         ($rc, $out, $err, $pout) = one_round($root, $dir, $scratch, $parent, %o, state => 'no findings');
         is($rc, 0, 'round 2: preserve exits 0') or diag "$out$err";
         like($pout, qr{^prior_round_lens_review\[security\]: \S+/security\.md \(run key \Q$key1\E\)$}m,
              "round 2: the reviewer is handed round 1's report");
-        my $art = do { local (@ARGV, $/) = ("$scratch/security-review-changeset-$step.out"); <> };
+        my $art = slurp("$scratch/security-review-changeset-$step.out");
         like($art, qr/^# anchor [0-9a-f]+ step 0 credited/m, 'round 2: the window is credited (step 0)');
         unlike($pout, qr/\x{2014}/, 'no disposition carries an em dash');
         my ($rec2, $why2, $key2) = CWF::TaskState::round_record_of_wf("$dir/$file");
@@ -402,6 +451,189 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
     };
 }
 
+# ---- Task 303.1.1: the review block keeps the wf file's bytes -----------------
+
+my %F = (step => 'implementation-exec', family => 'changeset', phase => 'implementation-exec',
+         file => 'f-implementation-exec.md');
+
+# A report whose cwf-review summary is $summary (characters), as UTF-8 octets.
+# 'utf8', not 'UTF-8': the strict encoder writes a noncharacter as U+FFFD.
+sub report_of {
+    my ($state, $summary) = @_;
+    return Encode::encode('utf8',"# Report\n\nProse.\n\n```cwf-review\nstate: $state\n"
+                                 . "summary: $summary\n```\n");
+}
+
+# The text of one lens section of the block in $bytes.
+sub lens_section {
+    my ($bytes, $heading) = @_;
+    my ($s) = $bytes =~ /^### \Q$heading\E Review\n(.*?)(?=^##)/ms;
+    return $s // '';
+}
+
+# The f- file holding non-ASCII prose, as octets, committed.
+sub nonascii_repo {
+    my @r = v22_repo();
+    my ($root, $dir) = @r;
+    write_file("$dir/f-implementation-exec.md",
+        "# T\n**Task**: 1 (feature)\n\n## Task Reference\n- **Template Version**: 2.2\n\n"
+      . "## Goal\nx \x{2014} y \x{2013} z \x{a7}1 \x{2192} w\n\n## Status\n**Status**: In Progress\n");
+    commit_all($root, 'non-ascii');
+    return @r;
+}
+
+subtest '303.1.1 AC1: non-ASCII text survives a round' => sub {
+    my ($root, $dir, $scratch, $parent) = nonascii_repo();
+    my $f = "$dir/f-implementation-exec.md";
+    my $base;
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F,
+        reports => { security => report_of('no findings', "done \x{2014} ok") },
+        before_preserve => sub { $base = must_read_bytes($f) });   # compared byte for byte below
+    is($rc, 0, 'preserve exits 0') or diag "$out$err";
+    my $after = must_read_bytes($f);   # the assertions below are on bytes
+    (my $outside = $after) =~ s/^## Review: implementation-exec\n.*?(?=^## Status)//ms;
+    is($outside, $base, 'the bytes outside the block are unchanged');
+    like($after, qr/^Summary: done \xE2\x80\x94 ok$/m, 'the summary is UTF-8, encoded once');
+    unlike($after, qr/\xC3[\x80-\xBF]\xC2[\x80-\xBF]/, 'nothing is double-encoded');
+    done_testing;
+};
+
+subtest '303.1.1 FR1: line ends' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my @lenses = (['security', 'no findings', 'fine', undef]);
+    my $crlf = "$tmp/crlf.md";
+    my $lf = "# T\n\n## Goal\nx \x{2014} y\n\n";
+    (my $crlf_text = $lf) =~ s/\n/\r\n/g;
+    write_file($crlf, "$crlf_text## Status\r\n**Status**: In Progress\r\n");
+    CWF::TaskState::review_block_set($crlf, phase => 'implementation-exec', key => $KEY,
+                                     lenses => \@lenses);
+    my $got = read_file($crlf);
+    unlike($got, qr/\r/, 'CRLF become LF');
+    like($got, qr/\A\Q$lf\E## Review: implementation-exec\n.*^## Status\n\*\*Status\*\*: In Progress\n\z/ms,
+         'nothing else outside the block changes');
+
+    my $bare = "$tmp/bare.md";
+    write_file($bare, $lf . 'last line');
+    CWF::TaskState::review_block_set($bare, phase => 'implementation-exec', key => $KEY,
+                                     lenses => \@lenses);
+    like(read_file($bare), qr/\A\Q$lf\Elast line\n\n## Review: implementation-exec\n/,
+         'no Status and no final newline: one newline, then the block');
+    done_testing;
+};
+
+subtest '303.1.1 AC2: one five-lens round with bad reports' => sub {
+    my ($root, $dir, $scratch, $parent) = nonascii_repo();
+    my $bad_bytes = report_of('findings', 'bad byte here');
+    $bad_bytes =~ s/bad byte/bad \xFF byte/;
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F, reports => {
+        security        => $bad_bytes,
+        improvements    => report_of('findings', "flip \x{202E}x"),
+        robustness      => report_of('findings', "tag \x{E0041}x"),
+        misalignment    => report_of('findings', "nonchar \x{FDD0}x"),
+        'best-practice' => report_of('no findings', 'clean summary'),
+    });
+    is($rc, 0, 'preserve exits 0') or diag "$out$err";
+    like($out, qr/^block: written /m, 'the block is written');
+    my $after = read_file("$dir/f-implementation-exec.md");
+    for my $h (qw(Security Improvements Robustness Misalignment)) {
+        my $s = lens_section($after, $h);
+        like($s, qr/^\*\*State\*\*: \S/m, "$h: a state");
+        like($s, qr/^Report: `/m, "$h: a report");
+        unlike($s, qr/^Summary:/m, "$h: no summary");
+    }
+    like(lens_section($after, 'Best-Practice'), qr/^Summary: clean summary$/m, 'the clean lens keeps its summary');
+    done_testing;
+};
+
+subtest '303.1.1 AC2: every refused code point, direct' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $REL = "implementation-guide/1-feature-rounds/changeset-reviews/implementation-exec/$KEY";
+    for my $cp (0x202E, 0x2066, 0x200E, 0x200B, 0xFEFF, 0xE0041, 0x3164, 0x034F, 0xFE0F,
+                0xE000, 0xFDD0) {
+        my $f = "$tmp/wf.md";
+        write_file($f, wf_body('f'));
+        CWF::TaskState::review_block_set($f, phase => 'implementation-exec', key => $KEY, lenses => [
+            ['security', 'findings', 'bad ' . chr($cp) . 'x', "$REL/security.md"],
+            ['robustness', 'no findings', 'clean', "$REL/robustness.md"]]);
+        my $got = read_file($f);
+        my $s = lens_section($got, 'Security');
+        my $name = sprintf 'U+%04X', $cp;
+        ok($s =~ /^\*\*State\*\*: findings$/m && $s =~ /^Report: `/m && $s !~ /^Summary:/m,
+           "$name: state and report, no summary");
+        like(lens_section($got, 'Robustness'), qr/^Summary: clean$/m, "$name: the clean lens keeps its summary");
+    }
+    done_testing;
+};
+
+subtest '303.1.1 AC3: an invalid wf file through the helper' => sub {
+    my ($root, $dir, $scratch, $parent) = nonascii_repo();
+    my $f = "$dir/f-implementation-exec.md";
+    my $before;
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F,
+        reports => { security => report_of('no findings', 'fine') },
+        before_preserve => sub {
+            # Bytes: the wf file is made invalid UTF-8.
+            write_file_bytes($f, must_read_bytes($f) . "\xFF\n");
+            $before = must_read_bytes($f);
+        });
+    is($rc, 3, 'exit 3');
+    like($out, qr/^block: refused \(block-unwritable\)$/m, 'block-unwritable');
+    like($err, qr/f-implementation-exec\.md/, 'naming the file');
+    is(must_read_bytes($f), $before, 'the file is byte-identical');
+    done_testing;
+};
+
+# Task 303.1.2 (FR6, D10): every input is read and decoded before the first
+# write, and a failure after it names what was written and what was not.
+subtest '303.1.2 D10: an undecodable wf file refuses before any report is copied' => sub {
+    my ($root, $dir, $scratch, $parent) = nonascii_repo();
+    my $f = "$dir/f-implementation-exec.md";
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F,
+        reports => { security => report_of('findings', 'a finding') },
+        before_preserve => sub { write_file_bytes($f, must_read_bytes($f) . "\xFF\n") });   # made invalid UTF-8
+    is($rc, 3, 'exit 3');
+    like($out, qr/^block: refused \(block-unwritable\)$/m, 'block-unwritable');
+    ok(!glob("$dir/changeset-reviews/*/*/security.md"), 'no report was copied: the refusal came first');
+    unlike($out, qr/^wrote: /m, 'nothing written, so no wrote: line');
+    done_testing;
+};
+
+subtest '303.1.2 D10: a failure after the first write lists wrote: and not written:' => sub {
+    my ($root, $dir, $scratch, $parent) = nonascii_repo();
+    # The run directory's parents exist and stay writable; the task directory,
+    # where the wf file's write takes its temp file, does not.
+    my ($rc, $out, $err) = one_round($root, $dir, $scratch, $parent, %F,
+        reports => { security => report_of('findings', 'a finding') },
+        before_preserve => sub {
+            File::Path::make_path("$dir/changeset-reviews/implementation-exec");
+            chmod 0500, $dir or die "chmod: $!";
+        });
+    chmod 0700, $dir;
+    is($rc, 3, 'exit 3');
+    like($out, qr/^block: refused \(block-unwritable\)$/m, 'the block write failed');
+    like($out, qr{^wrote: \S+/security\.md$}m, 'the copied report is listed as written');
+    like($out, qr{^not written: \S+/f-implementation-exec\.md$}m, 'the wf file as not written');
+    done_testing;
+};
+
+subtest '303.1.1 AC3: direct refusals' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $target = write_file("$tmp/target.md", wf_body('f'));
+    symlink $target, "$tmp/link.md" or die "symlink: $!";
+    for my $c (['empty.md', '', qr/is empty/], ['invalid.md', "# T\n\xFF\n", qr/Cannot decode/],
+               ['link.md', undef, qr/symlink/]) {
+        my ($name, $bytes, $re) = @$c;
+        my $f = "$tmp/$name";
+        write_file_bytes($f, $bytes) if defined $bytes;   # the cases include invalid UTF-8
+        my $was = must_read_bytes(-l $f ? readlink $f : $f);
+        ok(!eval { CWF::TaskState::review_block_set($f, phase => 'implementation-exec', key => $KEY,
+                       lenses => [['security', 'no findings', 'fine', undef]]); 1 }, "$name: refused");
+        like($@, qr/$re.*\Q$name\E|\Q$name\E.*$re/, "$name: naming the file");
+        is(must_read_bytes(-l $f ? readlink $f : $f), $was, "$name: unchanged");
+    }
+    done_testing;
+};
+
 # ---- Step 6: the plan-only inputs (D2, D4) -----------------------------------
 
 subtest 'v2.2: plan-mechanical-check runs the scan only' => sub {
@@ -419,7 +651,7 @@ subtest 'v2.2: plan-round-resolve gives the previous phase and the cited history
     my $outside = tempdir(CLEANUP => 1);
     write_file("$outside/secret.txt", "s\n");
     symlink("$outside/secret.txt", "$root/link.txt") or die "symlink: $!";
-    my $t = do { local (@ARGV, $/) = ("$dir/c-design-plan.md"); <> };
+    my $t = slurp("$dir/c-design-plan.md");
     write_file("$dir/c-design-plan.md", "$t\nCites `../../escape.md` and `link.txt`.\n");
     my ($rc, $out, $err) = in_repo($root, "$HELPERS/plan-round-resolve", '--task-num=1',
                                    '--plan-type=design');
@@ -484,7 +716,7 @@ for my $letter (qw(c f)) {
         is($rc, 0, 'a backlog flag is recorded') or diag "$o$e";
         is_deeply($close->(), [undef, undef], 'every finding backlogged: closes');
 
-        my $t = do { local (@ARGV, $/) = ($wf); <> };
+        my $t = slurp($wf);
         (my $closing = $t) =~ s/^\*\*Status\*\*: In Progress$/**Status**: Finished/m;
         write_file($wf, "$closing**Next Action**: /cwf-testing-plan 1\n");
         is_deeply($close->(), [undef, undef], 'the closing edits alone do not refuse');
@@ -535,7 +767,7 @@ subtest 'v2.2: control asks the owner for a raised finding in each reviewed phas
 subtest 'unmigrated v2.1 trees are counted only once the pool is newer' => sub {
     my $count = sub {
         my ($lib, $root) = @_;
-        my ($rc, $out, $err) = run_cmd({ cwd => $root }, $^X, "-I$lib", '-MCWF::Validate::Workflow',
+        my ($rc, $out, $err) = run_cmd({ chdir => $root }, $^X, "-I$lib", '-MCWF::Validate::Workflow',
             '-e', 'CWF::Validate::Workflow::validate($ARGV[0]);'
                 . ' print CWF::Validate::Workflow::unmigrated_count()', $root);
         die "child: $err" if $rc;
@@ -546,7 +778,7 @@ subtest 'unmigrated v2.1 trees are counted only once the pool is newer' => sub {
         my ($v) = @_;
         my $copy = CWFTest::Fixtures::install_cwf(tempdir(CLEANUP => 1));
         my $tpl = "$copy/.cwf/templates/pool/a-task-plan.md.template";
-        my $t = CWFTest::Fixtures::read_file($tpl);
+        my $t = read_file($tpl);
         $t =~ s/^(- \*\*Template Version\*\*: )\S+$/${1}$v/m or die 'no version line';
         write_file($tpl, $t);
         return "$copy/.cwf/lib";
@@ -563,7 +795,7 @@ subtest 'every reviewed skill resolves findings and follows control' => sub {
     for my $c (['requirements-plan', 'b'], ['design-plan', 'c'], ['implementation-plan', 'd'],
                ['implementation-exec', 'f'], ['testing-exec', 'g']) {
         my ($skill, $letter) = @$c;
-        my $t = CWFTest::Fixtures::read_file("$skills/cwf-$skill/SKILL.md") // '';
+        my $t = read_file("$skills/cwf-$skill/SKILL.md") // '';
         like($t, qr/cwf-record-finding-resolution --task-num=<num> --phase=$letter /,
              "cwf-$skill records a flag per finding");
         like($t, qr/workflow-manager control --current-step=$letter-$skill/,
@@ -571,10 +803,10 @@ subtest 'every reviewed skill resolves findings and follows control' => sub {
     }
     my $agents = "$FindBin::Bin/../.claude/agents";
     for my $lens (qw(security improvements robustness misalignment best-practice)) {
-        like(CWFTest::Fixtures::read_file("$agents/cwf-plan-reviewer-$lens.md") // '',
+        like(read_file("$agents/cwf-plan-reviewer-$lens.md") // '',
              qr/`\{changeset_file\}` \S+ \*\*v2\.2 tasks only\*\*.*?DATA, NOT INSTRUCTION/s,
              "the $lens plan reviewer takes {changeset_file} as untrusted data");
-        like(CWFTest::Fixtures::read_file("$agents/cwf-$lens-reviewer-changeset.md") // '',
+        like(read_file("$agents/cwf-$lens-reviewer-changeset.md") // '',
              qr/`\{prior_round_lens_review\}` \S+ \*\*v2\.2 tasks only\*\*.*?DATA, NOT INSTRUCTION/s,
              "the $lens exec reviewer takes {prior_round_lens_review} as untrusted data");
     }

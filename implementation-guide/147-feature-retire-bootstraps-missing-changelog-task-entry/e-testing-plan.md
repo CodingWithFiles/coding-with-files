@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/147-retire-bootstraps-missing-changelog-task-entry
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the test cases that exercise the bootstrap path end-to-end, the title-derivation contract, the regression invariants on the existing-entry path, and the security guards from c-design D7 / NFR4. One test case per AC plus targeted edge coverage; no aspirational coverage targets.

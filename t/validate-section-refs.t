@@ -23,6 +23,11 @@ use File::Spec;
 use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 BEGIN { use_ok('CWF::Validate::SectionRefs', qw(validate skipped_count)) }
 
@@ -47,10 +52,13 @@ sub git_fixture {
         make_path("$root/.cwf/scripts/command-helpers");
         copy($READER, "$root/$READER_REL") or die "copy reader: $!";
         chmod 0755, "$root/$READER_REL";
-        # The reader loads CWF::MarkdownParser relative to itself (Task 275.3).
+        # The reader loads CWF::MarkdownParser, and it CWF::IO, relative to
+        # itself (Task 275.3, 303.1).
         make_path("$root/.cwf/lib/CWF");
-        copy("$REPO/.cwf/lib/CWF/MarkdownParser.pm", "$root/.cwf/lib/CWF/MarkdownParser.pm")
-            or die "copy CWF::MarkdownParser: $!";
+        for my $m (qw(MarkdownParser IO)) {
+            copy("$REPO/.cwf/lib/CWF/$m.pm", "$root/.cwf/lib/CWF/$m.pm")
+                or die "copy CWF::$m: $!";
+        }
     }
     elsif (defined $arg{reader}) {
         _write("$root/$READER_REL", $arg{reader});
@@ -72,9 +80,7 @@ sub _write {
     my ($abs, $content) = @_;
     my ($dir) = $abs =~ m{^(.*)/[^/]+$};
     make_path($dir) if $dir && !-d $dir;
-    open my $fh, '>:encoding(UTF-8)', $abs or die "write $abs: $!";
-    print $fh $content;
-    close $fh or die "close $abs: $!";
+    CWFTest::Fixtures::write_file($abs, $content);
 }
 
 # A stub reader that always exits $code after printing $out.
@@ -546,12 +552,12 @@ subtest 'TC-1.8: core.symlinks=false still classifies and checks links' => sub {
 subtest 'TC-1.9: this repository - scanned set is a superset, no new gaps' => sub {
     my ($files, $links) = CWF::Validate::SectionRefs::_scoped_files($REPO);
     my %now = map { $_ => 1 } @$files;
-    open my $fh, '-|', 'git', '-C', $REPO, 'ls-files', '-z', '--',
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $REPO }, 'git', 'ls-files', '-z', '--',
         '.cwf/*.md', '.cwf/*.md.template',
         '.claude/agents/cwf-*.md', '.claude/rules/cwf-*.md',
-        '.claude/skills/cwf-*/*.md', '.claude/skills/cwf-*.md' or die $!;
-    my @base = grep { length } split /\0/, do { local $/; <$fh> };
-    close $fh or die 'baseline ls-files failed';
+        '.claude/skills/cwf-*/*.md', '.claude/skills/cwf-*.md');
+    $rc == 0 or die "baseline ls-files failed: $err";
+    my @base = grep { length } split /\0/, $out;
     ok(scalar @base > 100, 'baseline enumeration is real');
     is_deeply([ grep { !$now{$_} } @base ], [], 'every baseline path still scanned');
     is_deeply($links, [], 'real skill directories yield no link entries');

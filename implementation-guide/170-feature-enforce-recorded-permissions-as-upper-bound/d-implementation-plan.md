@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/170-enforce-recorded-permissions-as-upper-bound
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the ceiling-only permission model (per the corrected c-design-plan): swap the floor predicate for a ceiling in `Security.pm`, add a `clamp` repair to `cwf-manage`, flip the 31 `0500`-recorded dev scripts to on-disk `0500`, refresh hashes, and update tests + docs.

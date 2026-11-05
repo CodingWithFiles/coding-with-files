@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/130-refactor-backlog-to-match-current-code-state
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply the BACKLOG.md triage decisions reached during this exec phase.
@@ -75,7 +75,9 @@ Single commit covering all four edits (default per d-implementation-plan since t
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

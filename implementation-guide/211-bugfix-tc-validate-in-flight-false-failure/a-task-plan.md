@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/211-tc-validate-in-flight-false-failure
 - **Baseline Commit**: 12b628a505200c7db2c0c669619bb60ec1d5f0f2
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

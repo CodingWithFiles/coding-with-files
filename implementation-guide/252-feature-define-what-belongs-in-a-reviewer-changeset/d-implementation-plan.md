@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/252-define-what-belongs-in-a-reviewer-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Sequence the work `c-design-plan.md` specifies. Files, order, and what proves each step. Does
@@ -248,9 +248,8 @@ design's whole safety argument is that each one over-includes.
 
 **Verdict**: not decomposing. Unchanged from `a-`/`b-`/`c-`.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `ba75a702b6002edf21931fbbce3fc9c4ab19b2c4`
 Run key: `ba75a702b600`
 
 ### Security Review

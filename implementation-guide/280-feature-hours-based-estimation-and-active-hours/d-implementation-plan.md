@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/280-hours-based-estimation-and-active-hours
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1bd267e728153e545ea33cfde76808a3b6091589
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -291,9 +291,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 
 Production code is well under the 2000-line review cap (`t/**` is excluded from it).
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `c1dfc529fd16ab781435e9dbec9b6fc2c97e09a4`
 Run key: `c1dfc529fd16-1790107204`
 
 ### Security Review

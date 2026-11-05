@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/209-skip-non-regular-files-in-untracked-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the `-f || -l` filter in `list_untracked_files()` per the approved design.

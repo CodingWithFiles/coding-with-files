@@ -21,9 +21,14 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 use Cwd qw(cwd);
 use POSIX ();
 use JSON::PP;
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER   = "$FindBin::Bin/../.cwf/scripts/command-helpers/best-practice-resolve";
 my $CLASSIFY = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-classify";
@@ -64,13 +69,10 @@ sub new_repo {
     my $slug = $opt{slug} // 'demo';
     my $tdir = "$repo/implementation-guide/${num}-${type}-${slug}";
     make_path($tdir);
-    open my $a, '>:encoding(UTF-8)', "$tdir/a-task-plan.md" or die;
-    print $a "# Plan\n\n## Task Reference\n- **Branch**: ${type}/${num}-${slug}\n";
-    if ($opt{task_tags}) {
-        print $a "- **Tags**: " . join(', ', @{ $opt{task_tags} }) . "\n";
-    }
-    print $a "- **Template Version**: 2.1\n";
-    close $a;
+    CWFTest::Fixtures::write_file("$tdir/a-task-plan.md",
+        "# Plan\n\n## Task Reference\n- **Branch**: ${type}/${num}-${slug}\n"
+      . ($opt{task_tags} ? "- **Tags**: " . join(', ', @{ $opt{task_tags} }) . "\n" : '')
+      . "- **Template Version**: 2.1\n");
     return $repo;
 }
 
@@ -83,50 +85,27 @@ sub write_json {
     my ($path, $data) = @_;
     (my $dir = $path) =~ s{/[^/]+$}{};
     make_path($dir);
-    open my $f, '>:raw', $path or die "open $path: $!";
-    print $f $J->encode($data);
-    close $f;
+    CWFTest::Fixtures::write_file($path, $J->encode($data));
 }
 
 sub write_raw {
     my ($path, $content) = @_;
     (my $dir = $path) =~ s{/[^/]+$}{};
     make_path($dir) if length $dir;
-    open my $f, '>:raw', $path or die "open $path: $!";
-    print $f $content;
-    close $f;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
 # Run the helper inside $repo with HOME=$home; capture (stdout, stderr, exit).
 sub run {
     my ($repo, $home, @args) = @_;
-    $CAPTURE_SEQ++;
-    my $of = "$CAPTURE_DIR/out.$CAPTURE_SEQ";
-    my $ef = "$CAPTURE_DIR/err.$CAPTURE_SEQ";
     local $ENV{HOME} = $home;
-    my $orig = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $rc;
-    {
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            open(STDOUT, '>', $of) or POSIX::_exit(127);
-            open(STDERR, '>', $ef) or POSIX::_exit(127);
-            exec($HELPER, @args) or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        $rc = $? >> 8;
-    }
-    chdir $orig;
-    my $out = slurp($of);
-    my $err = slurp($ef);
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
     if ($out =~ /^best-practice-resolve: wrote \d+ matched entries to (.+)$/m) {
         push @CLEANUP_OUT, $1;
     }
     return ($out, $err, $rc);
 }
-sub slurp { my ($p) = @_; open my $f, '<:encoding(UTF-8)', $p or return ''; local $/; my $c = <$f>; close $f; return $c // '' }
+sub slurp { return CWFTest::Fixtures::read_file($_[0]) // '' }
 
 sub conf_count { my ($o) = @_; $o =~ /^best-practice-resolve: wrote (\d+) matched entries to /m ? $1 : undef }
 sub conf_path  { my ($o) = @_; $o =~ /^best-practice-resolve: wrote \d+ matched entries to (.+)$/m ? $1 : undef }
@@ -134,11 +113,7 @@ sub out_body {
     my ($o) = @_;
     my $p = conf_path($o);
     return '' unless defined $p && -e $p;
-    open my $f, '<:encoding(UTF-8)', $p or return '';
-    local $/;
-    my $c = <$f>;
-    close $f;
-    return $c // '';
+    return CWFTest::Fixtures::must_read_text($p);
 }
 
 # ---------------------------------------------------------------------------
@@ -167,7 +142,7 @@ subtest 'TC-verbatim: matched entries emitted as <tags>: <path>, verbatim' => su
 subtest 'TC-E6: non-ASCII tags and paths reach the .out as UTF-8' => sub {
     my $repo = new_repo();
     my $home = new_home();
-    write_raw("$repo/.cwf/best-practices.json", JSON::PP->new->utf8->encode({
+    write_raw("$repo/.cwf/best-practices.json", JSON::PP->new->encode({
         'active-tags'    => ["caf\x{e9}"],
         'best-practices' => [ { documentation => "docs/caf\x{e9}\x{2014}.md", tags => ["caf\x{e9}"] } ],
     }));
@@ -398,18 +373,7 @@ subtest 'TC-classifier: existing security-review-classify classifies the verdict
 
 sub classify {
     my ($input) = @_;
-    my $in = "$CAPTURE_DIR/cls.in";
-    write_raw($in, $input);
-    # Shell-free: open the input file as the child's STDIN, capture its stdout.
-    my $pid = open(my $fh, '-|');
-    die "fork: $!" unless defined $pid;
-    if ($pid == 0) {
-        open(STDIN, '<', $in) or POSIX::_exit(127);
-        exec($CLASSIFY) or POSIX::_exit(127);
-    }
-    my $tok = do { local $/; <$fh> };
-    close $fh;
-    $tok //= '';
+    my (undef, $tok) = CWFTest::Fixtures::run_cmd({ stdin => $input }, $CLASSIFY);
     chomp $tok;
     return $tok;
 }

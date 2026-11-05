@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/245-measure-report-capture-context-saving
 - **Baseline Commit**: f3ebf37dca6a9abac7ccac713ec0d6cf57e5a22e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Summary
 The task set out to measure whether the reviewer report-capture path saves parent context, and

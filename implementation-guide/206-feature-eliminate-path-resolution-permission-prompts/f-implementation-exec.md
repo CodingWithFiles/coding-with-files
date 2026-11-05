@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/206-eliminate-path-resolution-permission-prompts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -43,9 +43,17 @@ Execute the implementation following the plan in d-implementation-plan.md and e-
 - **Actual**: `script-hashes.json` — refreshed `CWF/Common.pm` + `security-review-changeset` sha256; **added** the `userpromptsubmit-context-inject` entry (`"permissions":"0500"`, sha256). `cwf-manage validate`: **OK**. Full suite: **874 tests, all pass**. Migration grep (`grep -rlF`): `anchor the shell` and `repo_root//` both empty under `.claude/skills/`.
 - **Deviations**: (1) `t/skill-anchor-drift.t` (Task 204) asserted the anchor block was *present* — its premise is inverted by this task, so it was rewritten as the migration guard (TC-15: the prompting constructs stay removed; task-creation skills carry the literal mkdir). (2) Two Task-205 agent files (`cwf-best-practice-reviewer-changeset.md`, `cwf-plan-reviewer-best-practice.md`) had drifted to 0400 vs their recorded 0444 (over-clamped in a prior session); restored to 0444 on sight per the permission-drift convention (content unchanged → no hash refresh).
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
+
+### Best-Practice Review
+
+**State**: no findings
+
+no findings: no applicable best practices (best-practice-resolve matched 0 entries for task 206 / implementation-exec)
 
 ## Security Review — Task 206 changeset (implementation-exec)
 
@@ -63,12 +71,6 @@ Verdict: no actionable security concerns.
 state: no findings
 summary: Hook + scratch_dir/scratch_parent validate inputs before FS work, no shell-string construction, symlink-reject defence retained with no auto-chmod (tested); injected cwd is within the documented single-user trust model.
 ```
-
-## Best-Practice Review
-
-**State**: no findings
-
-no findings: no applicable best practices (best-practice-resolve matched 0 entries for task 206 / implementation-exec)
 
 ## Blockers Encountered
 None.

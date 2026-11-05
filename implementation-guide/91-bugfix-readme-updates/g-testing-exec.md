@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/91-readme-updates
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the 10 test cases from e-testing-plan.md and verify the 6 README.md edits.

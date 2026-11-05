@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/80-fix-install-latest-and-env-handling
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute tests from e-testing-plan.md and verify the file:// install fix.

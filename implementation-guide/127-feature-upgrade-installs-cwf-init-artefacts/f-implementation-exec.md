@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/127-upgrade-installs-cwf-init-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -49,7 +49,9 @@ Execute the implementation following the plan in d-implementation-plan.md and e-
 
   **Manual review performed in lieu of subagent**: changeset breakdown reviewed with the maintainer covering threats (a)-(e) per `.cwf/docs/skills/security-review.md` § "Threat categories". Defended surfaces: shell injection (list-form `system(@list)` everywhere), path traversal (`validate_path_allowlist` + tested with `../etc/passwd`), symlink-TOCTOU on lock file (`lstat` + `O_NOFOLLOW`), concurrent update corruption (`flock(LOCK_EX|LOCK_NB)`), local manifest tampering (D12 SHA pin), newline injection in `.gitignore` lines (rejected), partial-write visibility (atomic same-dir temp+rename), silent overwrite (three-way + K/I/D/A + non-TTY abort), diff secret leakage (redaction list). Accepted risks documented in c-design-plan.md (rules-inject.txt prompt-injection-vector by design, schema-version brittleness on rollback, bootstrap-from-no-manifest one-time prompts).
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings (manual approval)
 

@@ -13,11 +13,16 @@ use warnings;
 use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(run_cmd write_file write_file_bytes must_read_bytes must_read_json
+                         tap_utf8);
 use File::Spec;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use Cwd qw(getcwd);
 use JSON::PP;
+tap_utf8();
 
 my $REPO    = File::Spec->rel2abs("$FindBin::Bin/..");
 my $HELPER  = "$REPO/.cwf/scripts/command-helpers/cwf-claude-settings-merge";
@@ -37,62 +42,38 @@ sub build_fixture {
         version      => '2.1',
         scripts      => $manifest,
     );
-    make_path("$tmp/.cwf/security");
-    open(my $fh, '>:raw', "$tmp/.cwf/security/script-hashes.json") or die $!;
-    print $fh JSON::PP->new->pretty->canonical->encode(\%payload);
-    close $fh;
+    write_file("$tmp/.cwf/security/script-hashes.json",
+               JSON::PP->new->pretty->canonical->encode(\%payload));
 
     for my $name (keys %$manifest) {
         next if $skip_disk->{$name};
         my $rel = $manifest->{$name}{path};
         next unless defined $rel && $rel =~ m{^\.cwf/scripts/};
-        my $abs = "$tmp/$rel";
-        my ($vol, $dir, undef) = File::Spec->splitpath($abs);
-        make_path($dir) unless -d $dir;
-        open(my $sf, '>', $abs) or die "stub $abs: $!";
-        print $sf "#!/bin/sh\n";
-        close $sf;
+        write_file("$tmp/$rel", "#!/bin/sh\n");
     }
     return $tmp;
 }
 
+# Bytes: the checks that use this are about the file left byte-identical.
+sub settings_bytes { return must_read_bytes("$_[0]/.claude/settings.json") }
+
 sub write_settings {
     my ($tmp, $obj) = @_;
     make_path("$tmp/.claude");
-    open(my $fh, '>:raw', "$tmp/.claude/settings.json") or die $!;
-    print $fh JSON::PP->new->pretty->canonical->encode($obj);
-    close $fh;
+    CWFTest::Fixtures::write_file("$tmp/.claude/settings.json", JSON::PP->new->pretty->canonical->encode($obj));
 }
 
 sub read_settings {
     my ($tmp) = @_;
     my $path = "$tmp/.claude/settings.json";
     return undef unless -e $path;
-    open(my $fh, '<:raw', $path) or die $!;
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return JSON::PP->new->decode($blob);
+    return CWFTest::Fixtures::must_read_json($path);
 }
 
 # Run the helper with cwd = $tmp. Returns ($exit, $stdout, $stderr).
 sub run_helper {
     my ($tmp, @args) = @_;
-    my $orig = getcwd();
-    chdir $tmp or die $!;
-    my $stdout_path = "$tmp/.helper.stdout";
-    my $stderr_path = "$tmp/.helper.stderr";
-    my $rc = system("$HELPER " . join(' ', map { "'$_'" } @args)
-                    . " >'$stdout_path' 2>'$stderr_path'");
-    my $exit = $rc >> 8;
-    chdir $orig or die $!;
-    open(my $oh, '<', $stdout_path) or die $!;
-    my $out = do { local $/; <$oh> };
-    close $oh;
-    open(my $eh, '<', $stderr_path) or die $!;
-    my $err = do { local $/; <$eh> };
-    close $eh;
-    return ($exit, $out // '', $err // '');
+    return run_cmd({ chdir => $tmp }, $HELPER, @args);
 }
 
 sub mk_entry {
@@ -154,17 +135,12 @@ subtest 'TC-U1: empty .claude/settings.json — full population' => sub {
 # written back exactly, and neither may trip atomic_write_text's bytes check.
 subtest 'TC-U1b: raw UTF-8 and a wide \u escape both round-trip' => sub {
     my $tmp = build_fixture(manifest => standard_manifest());
-    make_path("$tmp/.claude");
-    open(my $fh, '>:raw', "$tmp/.claude/settings.json") or die $!;
-    print $fh qq({"note":"caf\xc3\xa9","dash":"\\u2014"}\n);
-    close $fh;
+    # Bytes: raw UTF-8 octets in the file are the subject.
+    write_file_bytes("$tmp/.claude/settings.json", qq({"note":"caf\xc3\xa9","dash":"\\u2014"}\n));
     my ($exit, undef, $err) = run_helper($tmp);
     is($exit, 0, 'exit 0') or diag $err;
     unlike($err, qr/Wide character|not bytes/, 'no encoding complaint');
-    open(my $in, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $raw = do { local $/; <$in> };
-    close $in;
-    my $s = JSON::PP->new->utf8->decode($raw);
+    my $s = must_read_json("$tmp/.claude/settings.json");
     is($s->{note}, "caf\x{e9}", 'the raw UTF-8 value is unchanged');
     is($s->{dash}, "\x{2014}", 'the escaped value is unchanged');
 };
@@ -192,13 +168,9 @@ subtest 'TC-U2: pre-populated allowlist preserved + dedup + idempotent' => sub {
     is($count, 1, 'cwf-manage appears exactly once');
 
     # Idempotency: re-run, byte-identical output
-    open(my $f1, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $first = do { local $/; <$f1> };
-    close $f1;
+    my $first = settings_bytes($tmp);
     my ($e2) = run_helper($tmp);
-    open(my $f2, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $second = do { local $/; <$f2> };
-    close $f2;
+    my $second = settings_bytes($tmp);
     is($first, $second, 'second run produces byte-identical file');
 };
 
@@ -250,7 +222,7 @@ subtest 'TC-U4: --dry-run prints, does not write' => sub {
     is($exit, 0, 'exit 0');
     ok(!-e "$tmp/.claude/settings.json", 'settings.json not created');
     like($out, qr/"permissions"/, 'stdout contains rendered JSON');
-    like($out, qr/would add 8 allowlist entries, 2 hook entries, 1 env keys \(dry-run\)/,
+    like($out, qr/would add 8 allowlist entries, 2 hook entries \(dry-run\)/,
          'dry-run summary present (3 manifest + 5 corpus allow; incl. rules-inject hook)');
 };
 
@@ -274,9 +246,7 @@ subtest 'TC-U5b: refuse settings.json symlink' => sub {
     plan tests => 5;
     my $tmp = build_fixture(manifest => standard_manifest());
     make_path("$tmp/.claude");
-    open(my $tf, '>', "$tmp/elsewhere.json") or die $!;
-    print $tf "{}\n";
-    close $tf;
+    write_file("$tmp/elsewhere.json", "{}\n");
     symlink("$tmp/elsewhere.json", "$tmp/.claude/settings.json")
         or do { plan skip_all => 'symlink not supported'; return };
     my ($exit, $out, $err) = run_helper($tmp);
@@ -299,17 +269,13 @@ subtest 'TC-U5e: refuse a read-only settings.json before any change' => sub {
     my $tmp = build_fixture(manifest => standard_manifest());
     write_settings($tmp, {});
     chmod 0400, "$tmp/.claude/settings.json" or die $!;
-    open(my $f1, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $before = do { local $/; <$f1> };
-    close $f1;
+    my $before = settings_bytes($tmp);
     my ($exit, $out, $err) = run_helper($tmp);
     isnt($exit, 0, 'non-zero exit');
     like($err, qr/sandbox/, 'names the sandbox as a cause');
     like($err, qr/outside Claude Code/, 'names the remedy');
     unlike($err, qr/disable|dangerouslyDisableSandbox|allow/i, 'no bypass advice');
-    open(my $f2, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $after = do { local $/; <$f2> };
-    close $f2;
+    my $after = settings_bytes($tmp);
     is($after, $before, 'settings.json byte-identical');
     opendir(my $dh, "$tmp/.claude") or die $!;
     is_deeply([grep { /^\.settings\.json\./ } readdir $dh], [], 'no temp file left in .claude/');
@@ -334,17 +300,12 @@ subtest 'TC-U5c: refuse .claude/ symlink' => sub {
 subtest 'TC-U5d: refuse malformed settings.json' => sub {
     plan tests => 3;
     my $tmp = build_fixture(manifest => standard_manifest());
-    make_path("$tmp/.claude");
-    open(my $sf, '>', "$tmp/.claude/settings.json") or die $!;
-    print $sf "{ this is not valid json";
-    close $sf;
+    write_file("$tmp/.claude/settings.json", "{ this is not valid json");
     my ($exit, $out, $err) = run_helper($tmp);
     isnt($exit, 0, 'non-zero exit');
     like($err, qr{\Q[CWF] ERROR: cannot parse .claude/settings.json\E},
          'parse-error message');
-    open(my $fh, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $blob = do { local $/; <$fh> };
-    close $fh;
+    my $blob = settings_bytes($tmp);
     is($blob, "{ this is not valid json", 'original file untouched');
 };
 
@@ -370,97 +331,89 @@ subtest 'TC-U6: manifest entry references missing file — warn-and-skip' => sub
        'present helper still in allowlist');
 };
 
-# ----- TC-U7: env.PERL5OPT absent — added -----------------------------------
-subtest 'TC-U7: env.PERL5OPT absent — added as -CDSLA' => sub {
+# ----- env.PERL5OPT is read only (Task 303.1.3) -----------------------------
+# CwF no longer sets PERL5OPT. The helper never adds or changes it; it is silent
+# when the key is absent or exactly the value CwF used to set, and asks for a
+# review of any other value, which may load code into every Perl run.
+
+subtest 'TC-U7: no env object — none is created, nothing is said' => sub {
     plan tests => 4;
     my $tmp = build_fixture(manifest => standard_manifest());
     my ($exit, $out, $err) = run_helper($tmp);
     is($exit, 0, 'exit 0');
-    like($out, qr/1 env keys/, 'summary reports 1 env key added');
     my $s = read_settings($tmp);
-    is($s->{env}{PERL5OPT}, '-CDSLA', 'env.PERL5OPT set to -CDSLA');
-    unlike($err, qr/env\.PERL5OPT/, 'no env warning on clean add');
+    ok(!exists $s->{env}, 'no env object created');
+    unlike($err, qr/PERL5OPT/, 'no warning');
+    unlike($out, qr/env key/, 'the summary counts no env change');
 };
 
-# ----- TC-U8: env.PERL5OPT already correct — no-op --------------------------
-subtest 'TC-U8: env.PERL5OPT already -CDSLA — no-op, no warn' => sub {
-    plan tests => 4;
+subtest 'TC-U8: env without PERL5OPT, or exactly -CDSLA — unchanged and silent' => sub {
+    plan tests => 6;
+    for my $env ({ FOO => 'bar' }, { PERL5OPT => '-CDSLA' }) {
+        my $tmp = build_fixture(manifest => standard_manifest());
+        write_settings($tmp, { env => $env });
+        my ($exit, $out, $err) = run_helper($tmp);
+        my $label = join ',', sort keys %$env;
+        is($exit, 0, "exit 0 ($label)");
+        is_deeply(read_settings($tmp)->{env}, $env, "env exactly as it was ($label)");
+        unlike($err, qr/PERL5OPT/, "no warning ($label)");
+    }
+};
+
+subtest 'TC-U9: any other value — kept, and one review warning' => sub {
+    plan tests => 9;
+    for my $v ('-CDSL', '-MFoo', "-C\x1b[2J") {
+        my $tmp = build_fixture(manifest => standard_manifest());
+        write_settings($tmp, { env => { PERL5OPT => $v } });
+        my ($exit, $out, $err) = run_helper($tmp);
+        (my $label = $v) =~ s/\x1b/ESC/;
+        is($exit, 0, "exit 0 ($label)");
+        is(read_settings($tmp)->{env}{PERL5OPT}, $v, "value kept ($label)");
+        my @w = $err =~ /^(\[CWF\] WARN: \.claude\/settings\.json env\.PERL5OPT .*)$/mg;
+        is(scalar @w, 1, "one review warning ($label)");
+    }
+};
+
+subtest 'TC-U9b: a control character is shown escaped' => sub {
+    plan tests => 2;
     my $tmp = build_fixture(manifest => standard_manifest());
-    write_settings($tmp, { env => { PERL5OPT => '-CDSLA' } });
-    my ($exit, $out, $err) = run_helper($tmp);
-    is($exit, 0, 'exit 0');
-    like($out, qr/0 env keys/, 'summary reports 0 env keys added');
-    my $s = read_settings($tmp);
-    is($s->{env}{PERL5OPT}, '-CDSLA', 'value unchanged');
-    unlike($err, qr/env\.PERL5OPT/, 'no warning when already correct');
+    write_settings($tmp, { env => { PERL5OPT => "-C\x1b[2J" } });
+    my (undef, undef, $err) = run_helper($tmp);
+    like($err, qr/env\.PERL5OPT is "-C\\x\{1b\}\[2J"/, 'shown in display() form');
+    unlike($err, qr/\x1b/, 'the raw byte never reaches the terminal');
 };
 
-# ----- TC-U9: env.PERL5OPT mismatch — warn, untouched -----------------------
-subtest 'TC-U9: env.PERL5OPT differs — warn, value untouched' => sub {
-    plan tests => 4;
-    my $tmp = build_fixture(manifest => standard_manifest());
-    write_settings($tmp, { env => { PERL5OPT => '-CDSL' } });
-    my ($exit, $out, $err) = run_helper($tmp);
-    is($exit, 0, 'exit 0');
-    like($out, qr/0 env keys/, 'summary reports 0 env keys added');
-    my $s = read_settings($tmp);
-    is($s->{env}{PERL5OPT}, '-CDSL', 'existing value left untouched');
-    like($err, qr{\Q[CWF] WARN: .claude/settings.json env.PERL5OPT is "-CDSL"; CWF expects "-CDSLA"\E},
-         'mismatch warning names both values');
-};
-
-# ----- TC-U10: env present but not an object — warn, untouched --------------
-subtest 'TC-U10: env is not an object — warn, untouched' => sub {
-    plan tests => 4;
+subtest 'TC-U10: env present but not an object — warn, untouched' => sub {
+    plan tests => 3;
     my $tmp = build_fixture(manifest => standard_manifest());
     write_settings($tmp, { env => 'not-an-object' });
     my ($exit, $out, $err) = run_helper($tmp);
     is($exit, 0, 'exit 0');
-    like($out, qr/0 env keys/, 'summary reports 0 env keys added');
-    my $s = read_settings($tmp);
-    is($s->{env}, 'not-an-object', 'env left untouched');
+    is(read_settings($tmp)->{env}, 'not-an-object', 'env left untouched');
     like($err, qr{\Q[CWF] WARN: .claude/settings.json 'env' is present but not an object\E},
          'non-object env warning emitted');
 };
 
-# ----- TC-U11: env.PERL5OPT not a string — warn, untouched ------------------
-subtest 'TC-U11: env.PERL5OPT non-scalar — warn, untouched' => sub {
-    plan tests => 4;
+subtest 'TC-U11: env.PERL5OPT not a string — warn, untouched' => sub {
+    plan tests => 3;
     my $tmp = build_fixture(manifest => standard_manifest());
     write_settings($tmp, { env => { PERL5OPT => ['x'] } });
     my ($exit, $out, $err) = run_helper($tmp);
     is($exit, 0, 'exit 0');
-    like($out, qr/0 env keys/, 'summary reports 0 env keys added');
-    my $s = read_settings($tmp);
-    is_deeply($s->{env}{PERL5OPT}, ['x'], 'non-scalar value left untouched');
-    like($err, qr{\Q[CWF] WARN: .claude/settings.json env.PERL5OPT is present but not a string\E},
+    is_deeply(read_settings($tmp)->{env}{PERL5OPT}, ['x'], 'non-scalar value left untouched');
+    like($err, qr{\Q[CWF] WARN: .claude/settings.json env.PERL5OPT is not a string\E},
          'non-string warning emitted');
 };
 
-# ----- TC-U12: sibling env keys preserved -----------------------------------
-subtest 'TC-U12: sibling env keys preserved when adding PERL5OPT' => sub {
+subtest 'TC-U13: --dry-run warns and writes nothing' => sub {
     plan tests => 3;
-    my $tmp = build_fixture(manifest => standard_manifest());
-    write_settings($tmp, { env => { FOO => 'bar' } });
-    my ($exit, $out, $err) = run_helper($tmp);
-    is($exit, 0, 'exit 0');
-    my $s = read_settings($tmp);
-    is($s->{env}{PERL5OPT}, '-CDSLA', 'PERL5OPT added');
-    is($s->{env}{FOO}, 'bar', 'pre-existing sibling key preserved');
-};
-
-# ----- TC-U13: --dry-run on mismatch warns, writes nothing ------------------
-subtest 'TC-U13: --dry-run warns on env mismatch, does not write' => sub {
-    plan tests => 4;
     my $tmp = build_fixture(manifest => standard_manifest());
     write_settings($tmp, { env => { PERL5OPT => '-CDSL' } });
     my ($exit, $out, $err) = run_helper($tmp, '--dry-run');
     is($exit, 0, 'exit 0');
     like($err, qr{\Q[CWF] WARN: .claude/settings.json env.PERL5OPT is "-CDSL"\E},
-         'mismatch warning fires under --dry-run');
-    my $s = read_settings($tmp);
-    is($s->{env}{PERL5OPT}, '-CDSL', 'on-disk value unchanged by dry-run');
-    like($out, qr/0 env keys \(dry-run\)/, 'dry-run summary shows 0 env keys');
+         'review warning fires under --dry-run');
+    is(read_settings($tmp)->{env}{PERL5OPT}, '-CDSL', 'on-disk value unchanged by dry-run');
 };
 
 # Overwrite a stub file (created by build_fixture) with explicit content —
@@ -468,9 +421,7 @@ subtest 'TC-U13: --dry-run warns on env mismatch, does not write' => sub {
 sub overwrite_file {
     my ($tmp, $rel, $content) = @_;
     my $abs = "$tmp/$rel";
-    open(my $fh, '>', $abs) or die "overwrite $abs: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($abs, $content);
 }
 
 # ----- TC-M1: matcher-less Stop group carries no `matcher` key --------------
@@ -527,11 +478,9 @@ subtest 'TC-M3: re-run adds nothing; one group per event' => sub {
         "#!/usr/bin/env perl\n# cwf-hook-event: SubagentStop\n"
       . "# cwf-hook-matcher: cwf-security-reviewer-changeset\n");
     my ($e1) = run_helper($tmp);
-    open(my $f1, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $first = do { local $/; <$f1> }; close $f1;
+    my $first = settings_bytes($tmp);
     my ($e2) = run_helper($tmp);
-    open(my $f2, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $second = do { local $/; <$f2> }; close $f2;
+    my $second = settings_bytes($tmp);
     is($e2, 0, 'second run exit 0');
     is($first, $second, 'second run byte-identical (idempotent)');
     my $s = read_settings($tmp);
@@ -623,10 +572,8 @@ subtest 'TC-M5: symlinked hook path → directives not read (default Stop)' => s
     my $tmp = build_fixture(manifest => $manifest);
     # Target holds SubagentStop directives; if the guard fails and follows the
     # symlink, the hook would wrongly land under SubagentStop.
-    open(my $tf, '>', "$tmp/real-hook") or die $!;
-    print $tf "#!/usr/bin/env perl\n# cwf-hook-event: SubagentStop\n"
-            . "# cwf-hook-matcher: cwf-security-reviewer-changeset\n";
-    close $tf;
+    write_file("$tmp/real-hook", "#!/usr/bin/env perl\n# cwf-hook-event: SubagentStop\n"
+                               . "# cwf-hook-matcher: cwf-security-reviewer-changeset\n");
     unlink "$tmp/.cwf/scripts/hooks/linky";
     symlink("$tmp/real-hook", "$tmp/.cwf/scripts/hooks/linky")
         or do { plan skip_all => 'symlink not supported'; return };
@@ -676,9 +623,7 @@ sub write_config {
         'supported-task-types' => [qw(feature bugfix hotfix chore discovery)],
     );
     $cfg{sandbox} = $sandbox if defined $sandbox;
-    open(my $fh, '>:raw', "$tmp/implementation-guide/cwf-project.json") or die $!;
-    print $fh JSON::PP->new->pretty->canonical->encode(\%cfg);
-    close $fh;
+    CWFTest::Fixtures::write_file("$tmp/implementation-guide/cwf-project.json", JSON::PP->new->pretty->canonical->encode(\%cfg));
 }
 
 sub deny_set { return { map { $_ => 1 } @{ $_[0]{permissions}{deny} || [] } } }
@@ -703,7 +648,7 @@ subtest 'TC-1: OFF (no config / block absent) adds zero sandbox surface' => sub 
     my $s2 = read_settings($tmp2);
     ok(!exists $s2->{sandbox}, '(b) no sandbox key');
     ok(!exists $s2->{permissions}{deny}, '(b) no permissions.deny key');
-    is($s2->{env}{PERL5OPT}, '-CDSLA', '(b) env.PERL5OPT still added');
+    ok(!exists $s2->{env}, '(b) no env object added');
 };
 
 # ----- TC-2: absent vs malformed -------------------------------------------
@@ -711,10 +656,7 @@ subtest 'TC-2: malformed sandbox config surfaces (never silent-OFF)' => sub {
     plan tests => 6;
     # unparseable JSON
     my $tmp = build_fixture(manifest => standard_manifest());
-    make_path("$tmp/implementation-guide");
-    open(my $bad, '>', "$tmp/implementation-guide/cwf-project.json") or die $!;
-    print $bad "{ not valid";
-    close $bad;
+    write_file("$tmp/implementation-guide/cwf-project.json", "{ not valid");
     my ($e1, $o1, $err1) = run_helper($tmp);
     isnt($e1, 0, 'unparseable JSON → non-zero exit');
     like($err1, qr/\Q[CWF] ERROR:\E/, 'unparseable surfaces [CWF] ERROR');
@@ -801,11 +743,9 @@ subtest 'TC-6b: ON re-run is byte-identical (idempotent)' => sub {
     my $tmp = build_fixture(manifest => standard_manifest());
     write_config($tmp, { enabled => JSON::PP::true, 'credential-deny-list' => ['~/.ssh'] });
     run_helper($tmp);
-    open(my $f1, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $first = do { local $/; <$f1> }; close $f1;
+    my $first = settings_bytes($tmp);
     run_helper($tmp);
-    open(my $f2, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $second = do { local $/; <$f2> }; close $f2;
+    my $second = settings_bytes($tmp);
     is($first, $second, 'second ON run byte-identical');
 };
 
@@ -848,9 +788,7 @@ SKIP: {
         symlink($^X, "$bin/perl")
             or do { plan skip_all => 'symlink not supported'; return };
         # Plant a fake `bwrap` in the fixture cwd to prove '.'/'' are skipped.
-        open(my $fb, '>', "$tmp/bwrap") or die $!;
-        print $fb "#!/bin/sh\n"; close $fb;
-        chmod 0755, "$tmp/bwrap";
+        write_file("$tmp/bwrap", "#!/bin/sh\n", 0755);
 
         local $ENV{PATH} = "$bin:.:";   # '.' + trailing empty segment
         my ($exit, $out, $err) = run_helper($tmp);
@@ -1126,11 +1064,9 @@ subtest 'TC-UPS4: re-run after convergence is byte-identical, adds 0 hooks' => s
     my $tmp = build_fixture(manifest => standard_manifest());
     write_settings($tmp, { hooks => { PreToolUse => [ dead_group() ] } });
     run_helper($tmp);
-    open(my $f1, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $first = do { local $/; <$f1> }; close $f1;
+    my $first = settings_bytes($tmp);
     my ($e2, $out2) = run_helper($tmp);
-    open(my $f2, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $second = do { local $/; <$f2> }; close $f2;
+    my $second = settings_bytes($tmp);
     is($e2, 0, 'second run exit 0');
     is($first, $second, 'second run byte-identical (idempotent)');
     like($out2, qr/added 0 allowlist entries, 0 hook entries/,
@@ -1189,12 +1125,10 @@ subtest 'TC-UPS7: --dry-run previews migration but writes nothing' => sub {
     plan tests => 4;
     my $tmp = build_fixture(manifest => standard_manifest());
     write_settings($tmp, { hooks => { PreToolUse => [ dead_group() ] } });
-    open(my $f0, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $before = do { local $/; <$f0> }; close $f0;
+    my $before = settings_bytes($tmp);
     my ($exit, $out) = run_helper($tmp, '--dry-run');
     is($exit, 0, 'exit 0');
-    open(my $f1, '<:raw', "$tmp/.claude/settings.json") or die $!;
-    my $after = do { local $/; <$f1> }; close $f1;
+    my $after = settings_bytes($tmp);
     is($before, $after, 'on-disk file untouched by --dry-run');
     like($out, qr/\Qmigrated 1 legacy dead\E.*\Q(dry-run)\E/, 'dry-run previews the migration');
     like($out, qr/"UserPromptSubmit"/, 'dry-run JSON shows the registered hook');
@@ -1312,10 +1246,18 @@ subtest 'TC-16: prefixed hook resolves from a non-root cwd; relative form does n
     my $sub = "$tmp/sub/dir";
     make_path($sub);
     # Mirror the harness firing a hook from the session cwd with CLAUDE_PROJECT_DIR set.
-    my $rc_pfx = system("cd '$sub' && CLAUDE_PROJECT_DIR='$tmp' sh -c '$cmd' >/dev/null 2>&1");
-    is($rc_pfx >> 8, 0, 'prefixed command runs from a non-root cwd (fail-open closed)');
-    my $rc_rel = system("cd '$sub' && sh -c '.cwf/scripts/hooks/a-hook' >/dev/null 2>&1");
-    isnt($rc_rel >> 8, 0, 'bare relative command fails from the same non-root cwd');
+    # A shell on purpose: the harness runs the hook command through one, so the
+    # shell's parse of the generated command text is the subject. The project
+    # dir arrives by environment, never in the command text.
+    my $hook_sh = write_file("$tmp/hook-command.sh", "#!/bin/sh\n$cmd\n", 0700);
+    my $rc_pfx;
+    {
+        local $ENV{CLAUDE_PROJECT_DIR} = $tmp;
+        ($rc_pfx) = run_cmd({ chdir => $sub }, $hook_sh);
+    }
+    is($rc_pfx, 0, 'prefixed command runs from a non-root cwd (fail-open closed)');
+    my ($rc_rel) = run_cmd({ chdir => $sub }, 'sh', '-c', '.cwf/scripts/hooks/a-hook');
+    isnt($rc_rel, 0, 'bare relative command fails from the same non-root cwd');
 };
 
 # TC-17: hook allowlist entries stay RELATIVE (agent-invoked surface, D6).
@@ -1473,12 +1415,10 @@ sub write_hook_with_matcher {
     my $abs = "$tmp/$rel";
     my ($vol, $dir, undef) = File::Spec->splitpath($abs);
     make_path($dir) unless -d $dir;
-    open(my $fh, '>', $abs) or die "hook $abs: $!";
-    print $fh "#!/usr/bin/env perl\n#\n# stub\n#\n"
+    CWFTest::Fixtures::write_file($abs, "#!/usr/bin/env perl\n#\n# stub\n#\n"
             . "# cwf-hook-event: $event\n"
             . "# cwf-hook-matcher: $matcher\n"
-            . "#\nexit 0;\n";
-    close $fh;
+            . "#\nexit 0;\n");
     return;
 }
 
@@ -1627,6 +1567,65 @@ subtest 'TC-NO-GRANT: the git hook dispatcher is not granted' => sub {
     ok(!(grep { index($_, $path) >= 0 } @allow), 'no grant names the dispatcher');
     ok((grep { $_ eq 'Bash(.cwf/scripts/command-helpers/a-helper:*)' } @allow),
        'another helper is still granted');
+};
+
+# ----- Task 303.2: question-timeout warning ---------------------------------
+subtest 'Task 303.2: warns unless user settings set askUserQuestionTimeout' => sub {
+    my $tmp = build_fixture(manifest => standard_manifest());
+    my $home = tempdir(CLEANUP => 1);
+    make_path("$home/.claude");
+    local $ENV{HOME} = $home;
+    delete local $ENV{CLAUDE_CONFIG_DIR};
+    delete local $ENV{CLAUDE_AFK_TIMEOUT_MS};
+    my $warn = qr/askUserQuestionTimeout is not set/;
+
+    my (undef, undef, $err) = run_helper($tmp, '--dry-run');
+    like($err, $warn, 'no user settings file: warns');
+
+    # Claude Code does not read the key from project settings.
+    write_settings($tmp, { askUserQuestionTimeout => '10m' });
+    (undef, undef, $err) = run_helper($tmp, '--dry-run');
+    like($err, $warn, 'project-level value only: still warns');
+
+    write_file("$home/.claude/settings.json", qq({"askUserQuestionTimeout": "never"}\n));
+    (undef, undef, $err) = run_helper($tmp, '--dry-run');
+    like($err, $warn, '"never": warns');
+
+    write_file("$home/.claude/settings.json", qq({"askUserQuestionTimeout": "10m"}\n));
+    my $exit;
+    ($exit, undef, $err) = run_helper($tmp, '--dry-run');
+    is($exit, 0, 'exit 0');
+    unlike($err, $warn, 'user-level 10m: no warning');
+
+    # A dotfile manager's symlink is followed.
+    my $dots = tempdir(CLEANUP => 1);
+    write_file("$dots/settings.json", qq({"askUserQuestionTimeout": "5m"}\n));
+    unlink "$home/.claude/settings.json" or die "unlink: $!";
+    symlink "$dots/settings.json", "$home/.claude/settings.json" or die "symlink: $!";
+    (undef, undef, $err) = run_helper($tmp, '--dry-run');
+    unlike($err, $warn, 'symlinked user settings with 5m: no warning');
+
+    # CLAUDE_CONFIG_DIR moves the user settings; HOME's copy no longer counts.
+    my $cfg = tempdir(CLEANUP => 1);
+    {
+        local $ENV{CLAUDE_CONFIG_DIR} = $cfg;
+        (undef, undef, $err) = run_helper($tmp, '--dry-run');
+        like($err, qr/askUserQuestionTimeout is not set .* in \Q$cfg\E\/settings\.json/s,
+             'CLAUDE_CONFIG_DIR without the key: warns, naming that file');
+        write_file("$cfg/settings.json", qq({"askUserQuestionTimeout": "60s"}\n));
+        (undef, undef, $err) = run_helper($tmp, '--dry-run');
+        unlike($err, $warn, 'CLAUDE_CONFIG_DIR with 60s: no warning');
+    }
+
+    unlink "$home/.claude/settings.json" or die "unlink: $!";
+    {
+        local $ENV{CLAUDE_AFK_TIMEOUT_MS} = '120000';
+        (undef, undef, $err) = run_helper($tmp, '--dry-run');
+        unlike($err, $warn, 'CLAUDE_AFK_TIMEOUT_MS set: no warning');
+    }
+    (undef, undef, $err) = run_helper($tmp, '--dry-run');
+    like($err, qr/safe only with CwF's question-stop hook registered/,
+         'the warning ties a timeout to the stop hook');
 };
 
 done_testing();

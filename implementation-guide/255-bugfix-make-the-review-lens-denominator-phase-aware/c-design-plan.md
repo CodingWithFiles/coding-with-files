@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/255-make-the-review-lens-denominator-phase-aware
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Replace the fixed five-lens denominator in `CWF::TaskState::review_complete` with a
@@ -438,7 +438,9 @@ exists because a per-phase denominator makes a specific *narrowing* newly possib
 - [ ] No file under `.cwf/` still asserts the five-lens denominator (D7), verified by grep at
       the end of implementation.
 
-## Plan Review — design (superseded run, evidence only)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: design
 
 The first run reviewed revision `20c5045173e1`, before the owner's ruling added D8. Its
 reports are retained at
@@ -449,9 +451,8 @@ the unstated forge cost; improvements raised the redundant five-row table; robus
 the backwards R1 fail direction; misalignment raised the plan-shape absent-section gap; and
 best-practice raised the croak split, the POD, the buried gotcha and the duplicate section.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `7fb75ca661465f66df28d5beda6bcd95cdeb4222`
 Run key: `7fb75ca66146`
 
 ### Security Review

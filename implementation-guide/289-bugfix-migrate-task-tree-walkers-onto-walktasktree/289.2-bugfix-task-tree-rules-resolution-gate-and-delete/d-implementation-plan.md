@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.2-task-tree-rules-resolution-gate-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: cb42fb3b6ff91e433de36f2d4f367b58feb16fa3
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -397,9 +397,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 - [x] **Complexity**, [x] **Risk** as in `a-`. No split: eight commits in a fixed order,
       the risky one (Step 5) alone and revertible.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `92a829467744b45d5852061883bfbe30b26e550d`
 Run key: `92a829467744-1790806900`
 
 ### Security Review

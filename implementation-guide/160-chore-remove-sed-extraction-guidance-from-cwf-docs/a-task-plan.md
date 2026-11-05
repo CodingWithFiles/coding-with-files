@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/160-remove-sed-extraction-guidance-from-cwf-docs
 - **Baseline Commit**: e6c752eb4ae5f0fc50acc8a45648746f24a5463d
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

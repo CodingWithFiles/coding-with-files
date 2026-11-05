@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the ongoing-care obligations introduced by this change. The

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/92-fix-commercial-license-gpl-to-agpl
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Replace all three GPL-2.0 references in COMMERCIAL-LICENSE.md with AGPL-3.0.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/74-fix-template-copier-v2.1-uninitialized-variable-warn
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Document the minimal fix for the two bugs in `build_template_vars` that cause `branchName` to always be empty.

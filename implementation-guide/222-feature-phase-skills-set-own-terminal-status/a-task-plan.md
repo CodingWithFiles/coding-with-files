@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/222-phase-skills-set-own-terminal-status
 - **Baseline Commit**: e9d9777c38fdbe5918dfe90684186ea3aca4b788
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

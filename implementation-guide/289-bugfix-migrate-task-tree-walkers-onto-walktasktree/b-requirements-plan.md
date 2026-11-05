@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/289-migrate-task-tree-walkers-onto-walktasktree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -360,9 +360,8 @@ decisions. Line numbers are as of that commit.
   paths is `phase-baseline.json` (5 entries). Other mentions are in historical task
   documents, `CHANGELOG.md` and BACKLOG-era plans.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `f8841a334fabf5d6dd2342c79c0fd0c32c619646`
 Run key: `f8841a334fab-1790777858`
 
 ### Security Review

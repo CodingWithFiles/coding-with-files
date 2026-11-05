@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/147-retire-bootstraps-missing-changelog-task-entry
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Pin down how `cmd_retire` bootstraps a missing CHANGELOG entry: which new functions exist, where they live, what the stub looks like byte-for-byte, where it gets inserted, and how failure recovery works.

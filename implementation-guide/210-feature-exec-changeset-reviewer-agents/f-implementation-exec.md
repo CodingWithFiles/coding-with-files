@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/210-exec-changeset-reviewer-agents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -97,7 +97,9 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -110,7 +112,7 @@ surface than the existing security reviewer. Two advisory non-defect notes:
 authored hash entries are only as trustworthy as the same-commit `validate`
 that follows (which passed). No new injection/env/git-parsing surface.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

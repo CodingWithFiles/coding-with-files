@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/239-fix-async-reviewer-changeset-capture-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the design: a run marker written by the helper that already owns the run,

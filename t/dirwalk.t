@@ -27,6 +27,9 @@ BEGIN {
     };
 }
 use CWF::DirWalk qw(in_dir);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(tap_utf8 write_file);
+tap_utf8();
 
 my $ORIG = cwd();
 my $pwd  = sub { cwd() };
@@ -80,8 +83,7 @@ subtest 'components that could climb are refused' => sub {
 
 subtest 'a file at a level is refused' => sub {
     my $t = tempdir(CLEANUP => 1);
-    open my $fh, '>', "$t/f" or die $!;
-    close $fh;
+    write_file("$t/f", '');
     my ($ok, $why) = in_dir($t, 'f', sub { 1 });
     is($ok, 0, 'refused');
     like($why, qr/not a directory/, 'as not a directory');

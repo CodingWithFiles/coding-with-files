@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/212-backlog-audit-and-dedup
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Status
 **Status**: Finished
@@ -87,7 +87,9 @@ into merges above; branding 76/80 likewise if that merge is approved.)
 4. **Partials**: recommend **leaving as-is** (residual work is real and still tracked; titles only slightly overstate remaining scope) rather than 16× `delete`+`add` churn that reorders the backlog. Resize any specific ones on request.
 5. **#17 unclear**: leave OPEN pending a closer read.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -97,7 +99,7 @@ is correctly gated behind the human approval step and the constrained `backlog-m
 helper; no mutation fires on an agent verdict alone. `retire --note` ASCII-sanitisation
 rejects `-->`, so the CHANGELOG HTML-comment markers cannot be broken out of.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
@@ -106,7 +108,7 @@ in the diff), so no applicable best practice is diverged from — a genuine "no 
 practice" outcome (and itself an instance of the resolver-relevance defect this task's
 merged "Best-practice resolver" item records).
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
@@ -114,7 +116,7 @@ All mutations reuse existing `backlog-manager` verbs; no duplicated helpers or a
 code. Dedup collapses 7 near-duplicate entries into 3 union survivors; retires append to
 existing `## Task N:` CHANGELOG sections rather than duplicating headers.
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
@@ -122,7 +124,7 @@ All five cited supersession evidences verified against the live tree; conservati
 (91 → 82) balances; merge survivors union their sources; the false-positive DONE
 (0444-doesn't-survive-checkout) was correctly rejected rather than over-retired.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 

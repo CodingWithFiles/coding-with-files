@@ -16,11 +16,20 @@ use FindBin;
 use JSON::PP ();
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 
 use CWF::ActiveHours qw(GAP_CAP encode_project_dir list_transcripts read_entries
                         cwd_confined active_intervals merge_intervals clip_intervals
                         total_length parse_boundaries attribute_phases measure);
 use CWF::TaskLayout ();
+CWFTest::Fixtures::tap_utf8();
+
+# Every warning the module raises is collected and must be none (an undef
+# marker once warned per transcript).
+my @WARNINGS;
+$SIG{__WARN__} = sub { push @WARNINGS, @_ };
 
 # 2026-09-23T10:00:00Z, pinned by `date -u`, not derived with the module's own
 # conversion.
@@ -50,13 +59,11 @@ sub asst     { my ($s, %o) = @_; +{ %{ base('assistant', $s, %o) }, message => {
 sub att      { my ($s, %o) = @_; base('attachment', $s, %o) }
 sub turn_end { my ($s, %o) = @_; +{ %{ base('system', $s, %o) }, subtype => 'turn_duration' } }
 
-my $JSON = JSON::PP->new->utf8->canonical;
+my $JSON = JSON::PP->new->canonical;
 
 sub write_jsonl {
     my ($path, @lines) = @_;
-    open my $fh, '>:raw', $path or die "write $path: $!";
-    print $fh (ref $_ ? $JSON->encode($_) : $_), "\n" for @lines;
-    close $fh or die "close $path: $!";
+    CWFTest::Fixtures::write_file($path, join '', map { (ref $_ ? $JSON->encode($_) : $_) . "\n" } @lines);
     return $path;
 }
 
@@ -154,6 +161,44 @@ subtest 'read_entries: each used kind parses; ignored kinds skipped' => sub {
 
     my $frac = one_file({ %{ att(0) }, timestamp => '2026-09-23T10:00:00.250Z' });
     is(read_entries($frac, ctx())->[0]{t}, $T0 + 0.25, 'fractional seconds kept');
+};
+
+# Task 303.1.2: read_entries opens a transcript twice. Between the passes the
+# live session's transcript is appended to (still read, counted once); a file
+# renamed over the path is another file (dropped, and not counted as read).
+subtest 'read_entries: appended between passes is read; replaced is dropped' => sub {
+    my $real = \&CWF::ActiveHours::each_line;
+    my $between = sub { 1 };
+    no warnings 'redefine';
+    local *CWF::ActiveHours::each_line = sub {
+        my @r = $real->(@_);
+        my $hook = $between;
+        $between = sub { 1 };
+        $hook->($_[0]);
+        return @r;
+    };
+    use warnings 'redefine';
+
+    my $f = one_file(prompt(0), result(1));
+    # The append moves mtime past a whole second, as a live session's does.
+    $between = sub {
+        CWF::IO::append_text($_[0], $JSON->encode(asst(2, stop => 'end_turn')));
+        my $later = time + 5;
+        utime($later, $later, $_[0]) or die "utime: $!";
+    };
+    my $c = ctx();
+    my $e = read_entries($f, $c);
+    is(scalar @{ $e // [] }, 3, 'appended to: read, with the appended entry');
+    is($c->{counts}{files}, 1, 'counted once as read');
+    ok(!$c->{counts}{unreadable}, 'and not as unreadable');
+
+    my $g = one_file(prompt(0), result(1));
+    my $other = write_jsonl("$g->{path}.other", prompt(0));
+    $between = sub { rename($other, $_[0]) or die "rename: $!" };
+    $c = ctx();
+    is(read_entries($g, $c), undef, 'replaced between passes: not read');
+    is($c->{counts}{unreadable}, 1, 'counted as unreadable');
+    ok(!$c->{counts}{files}, 'and not as read');
 };
 
 subtest 'read_entries: subagent end_turn, and no prompts in a subagent' => sub {
@@ -520,5 +565,7 @@ subtest 'project directory selection' => sub {
     is($r->{counts}{files}, 3, 'a directory outside the prefix is not read');
     is(encode_project_dir('/r/rustc-1.85.0_src'), '-r-rustc-1-85-0-src', 'encoding');
 };
+
+is_deeply(\@WARNINGS, [], "no warnings raised");
 
 done_testing;

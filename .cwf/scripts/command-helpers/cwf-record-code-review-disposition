@@ -28,7 +28,6 @@ use utf8;
 use Cwd qw(abs_path);
 use File::Basename qw(basename dirname);
 use Getopt::Long qw(GetOptions);
-use Pod::Usage qw(pod2usage);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::TaskState qw(code_review_disposition_set code_review_disposition_clear
@@ -38,6 +37,8 @@ use CWF::Common qw(capture_git context_records_of git_failed);
 use CWF::TaskPath ();
 use CWF::WorkflowFiles qw(phase_stem_of phase_letter_of);
 use CWF::Versioning ();
+use CWF::IO qw(init_script pod_usage);
+init_script();
 
 my $PROG = 'cwf-record-code-review-disposition';
 
@@ -64,11 +65,11 @@ Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
 GetOptions(\%opt, 'file=s', 'reason=s', 'window=s', 'from-changeset=s', 'round=s',
                   'halt', 'waive', 'defer', 'clear', 're-review',
                   'help', 'usage', 'man', 'version')
-    or pod2usage(-exitval => EX_USAGE, -verbose => 0);
+    or pod_usage(-exitval => EX_USAGE, -verbose => 0);
 
-pod2usage(-exitval => EX_OK, -verbose => 0) if $opt{usage};
-pod2usage(-exitval => EX_OK, -verbose => 1) if $opt{help};
-pod2usage(-exitval => EX_OK, -verbose => 2) if $opt{man};
+pod_usage(-exitval => EX_OK, -verbose => 0) if $opt{usage};
+pod_usage(-exitval => EX_OK, -verbose => 1) if $opt{help};
+pod_usage(-exitval => EX_OK, -verbose => 2) if $opt{man};
 if ($opt{version}) {
     # The project's last released version, which is what `--version` means for
     # every other CwF artefact. An unconfigured or unreadable project reports

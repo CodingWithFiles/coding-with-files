@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/69-remove-obsolete-implemented-status-value
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Remove `Implemented` from all 5 locations: cwf-project.json, TaskState.pm (4 spots), workflow-steps.md, script-hashes.json, and retire the BACKLOG workaround item.

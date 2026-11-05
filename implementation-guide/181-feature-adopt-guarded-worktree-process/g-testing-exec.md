@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/181-adopt-guarded-worktree-process
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -107,7 +107,9 @@ mid-teardown, the step was to leave the worktree on disk, surface the orphaned
   AC8 the observed C2 refusal).
 - Critical-path coverage: 11 of 11 TCs PASS.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

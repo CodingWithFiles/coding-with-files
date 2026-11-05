@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/127-upgrade-installs-cwf-init-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -78,7 +78,9 @@ None. `t/cwf-claude-settings-merge.t` (9 tests) passed unmodified after the help
 3. **TC-7-KILL-MID-PROMPT.** SIGKILL-during-rename atomicity. Covered architecturally by same-dir temp + rename (atomic on a single filesystem); not test-automated.
 4. **TC-11 (schema-version skew).** Only v1 exists; v2 would need to be invented to test the rejection path. Logic verified by inspection.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings (manual approval — see f-implementation-exec.md § "Security Review" for the changeset breakdown)
 

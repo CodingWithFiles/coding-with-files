@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/138-remove-cd-to-git-root-from-backlog-manager-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Confirm that the edits applied in `f-implementation-exec` (a) remove every targeted occurrence, (b) leave `.claude/skills/cwf-backlog-manager/SKILL.md` syntactically clean, (c) keep every rewritten example executable, and (d) do not perturb anything else in the repo.

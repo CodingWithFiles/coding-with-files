@@ -68,6 +68,7 @@ A deterministic scan of the plan file for two defect classes the agent reviewers
   prompts — it is the owner's act). Never read it as exit 1's "proceed with the MAP".
 - **exit 4** (implementation only): the rounds could not be counted. **Stop** exactly as
   for exit 3, and name the failed count to the owner.
+  If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **All of step 0 completes before the MAP launches, and 0a runs first**; that ordering is load-bearing rather than merely tidy. The marker 0a writes is what every reviewer's capture reads to know which run it belongs to, so a reviewer launched before it lands is captured under the previous run, or not at all. And `review-report-preserve` checks a `no-applicable` skip against 0b's output, refusing the round `skip-unverified` when that output predates the marker — so 0b runs after 0a.
 

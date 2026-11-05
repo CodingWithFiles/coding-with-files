@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/258-cluster-code-with-hdbscan-to-find-refactor-targets
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 522c5418a5d8e686f23aa41897afe5cbcb810a66
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 

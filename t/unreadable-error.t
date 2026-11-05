@@ -19,6 +19,8 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(mode_guard permissions_enforced write_file run_cmd);
 use CWF::TaskPath ();
 
+CWFTest::Fixtures::tap_utf8();
+
 my $REPO = "$FindBin::Bin/..";
 
 subtest 'TC-1: an uncaught raise: exact stderr, errno exit code' => sub {
@@ -44,7 +46,7 @@ subtest 'TC-2: a re-wording caller: exact stderr and exit code' => sub {
     plan skip_all => 'chmod 0000 is not enforced here' unless permissions_enforced($root);
     my $g = mode_guard($root);
     chmod 0000, $root or die "chmod: $!";
-    my ($rc, $out, $err) = run_cmd({ cwd => $tmp },
+    my ($rc, $out, $err) = run_cmd({ chdir => $tmp },
         "$REPO/.cwf/scripts/migrations/record-phase-sets", "--base-dir=$root");
     is($err, "record-phase-sets: cannot read the task root (cannot read $root: Permission denied)\n",
        'stderr');

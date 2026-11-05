@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/289-migrate-task-tree-walkers-onto-walktasktree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 91b23b218b2419a720b68233299a3c26f7816feb
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -277,9 +277,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 ## Decomposition Check
 Already decomposed into 289.1–289.4 (a-, b-, c-).
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `2f0a109585d9dad19619ecb9a84499898a1fb44d`
 Run key: `2f0a109585d9-1790778856`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/285-status-drops-missing-phase-files-reports-100
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d792e34adf31a0fb1a9412dc1f6e09a068036409
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -195,29 +195,31 @@ starts at this checkpoint's anchor, covers them.
   - Robustness advisory: intersecting a stale record rather than discarding it.
     That contradicts c- D-D, the owner's decision.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/285-bugfix-status-drops-missing-phase-files-reports-100/changeset-reviews/implementation-exec/d792e34adf31-1790425498/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/285-bugfix-status-drops-missing-phase-files-reports-100/changeset-reviews/implementation-exec/d792e34adf31-1790425498/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/285-bugfix-status-drops-missing-phase-files-reports-100/changeset-reviews/implementation-exec/d792e34adf31-1790425498/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

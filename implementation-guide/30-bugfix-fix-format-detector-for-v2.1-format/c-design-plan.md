@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/30-fix-format-detector-for-v2.1-format
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define format detection architecture that distinguishes v2.1 (10-phase) from v2.0 (8-phase) and v1.0 (7-phase) formats using file presence checks.

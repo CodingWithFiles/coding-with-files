@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/69-remove-obsolete-implemented-status-value
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify `Implemented` is fully removed and the system behaves correctly without it.

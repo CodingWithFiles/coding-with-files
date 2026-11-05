@@ -25,8 +25,14 @@ use File::Temp qw(tempdir);
 use File::Spec;
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(read_file);
 use Cwd qw(cwd abs_path);
 use POSIX ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = File::Spec->catfile(
     $FindBin::Bin, '..', '.cwf', 'scripts', 'command-helpers', 'template-copier-v2.1'
@@ -35,7 +41,7 @@ my $REPO = abs_path(File::Spec->catdir($FindBin::Bin, '..'));
 
 plan skip_all => 'helper not executable' unless -x $HELPER;
 # List form, not a single string: the string form invokes a shell.
-plan skip_all => 'no git' unless run_quiet('git', '--version');
+plan skip_all => 'no git' unless CWFTest::Fixtures::have_git();
 
 plan tests => 88;
 
@@ -43,19 +49,6 @@ plan tests => 88;
 # not that a real readlink failure can be produced, which would need root or a
 # race. The distinction matters: the translation is testable with a stub even
 # though its trigger is not. See TC-6 below for the harness cost.
-
-sub run_quiet {
-    my @cmd = @_;
-    my $pid = fork;
-    return 0 unless defined $pid;
-    if ($pid == 0) {
-        open(STDOUT, '>', File::Spec->devnull) or POSIX::_exit(127);
-        open(STDERR, '>', File::Spec->devnull) or POSIX::_exit(127);
-        exec(@cmd) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    return ($? == 0) ? 1 : 0;
-}
 
 # A synthetic repo carrying a copy of the live .cwf tree, so a test can break
 # one entry without touching the working repo.
@@ -74,35 +67,12 @@ sub make_repo {
     return $dir;
 }
 
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or return undef;
-    my $c = do { local $/; <$fh> };
-    close $fh;
-    return $c;
-}
 
 # Run the helper with cwd inside $repo. Returns (stdout, stderr, exit_code).
 sub run_helper {
     my ($repo, @args) = @_;
-    my $out_f = File::Temp->new(UNLINK => 1)->filename;
-    my $err_f = File::Temp->new(UNLINK => 1)->filename;
-    my $orig = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $rc;
-    {
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            open(STDOUT, '>', $out_f) or POSIX::_exit(127);
-            open(STDERR, '>', $err_f) or POSIX::_exit(127);
-            exec($HELPER, @args) or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        $rc = $? >> 8;
-    }
-    chdir $orig;
-    return (slurp($out_f) // '', slurp($err_f) // '', $rc);
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
+    return ($out, $err, $rc);
 }
 
 # Create a task in $repo and return (dest, stderr, rc).
@@ -142,15 +112,10 @@ sub plant_entry {
     if ($how eq 'valid') {
         # The pool file has to exist too, or the copier's -f $pool_file check
         # fires before the entry is ever classified.
-        open my $fh, '>', "$repo/.cwf/templates/pool/$name"
-            or die "open pool/$name: $!";
-        print { $fh } "# fixture\n";
-        close $fh or die "close pool/$name: $!";
+        CWFTest::Fixtures::write_file("$repo/.cwf/templates/pool/$name", "# fixture\n");
         symlink("../pool/$name", $path) or die "symlink $path: $!";
     } elsif ($how eq 'regular') {
-        open my $fh, '>', $path or die "open $path: $!";
-        print { $fh } "not a symlink\n";
-        close $fh or die "close $path: $!";
+        CWFTest::Fixtures::write_file($path, "not a symlink\n");
     } elsif ($how eq 'directory') {
         mkdir $path or die "mkdir $path: $!";
     } elsif ($how eq 'dangling') {
@@ -209,7 +174,7 @@ my $TYPE = 'feature';
     unlike($err, qr/ln -sfn/, 'TC-1 no ln -sfn command text on stderr');
 
     # TC-25a (Task 285): the record is what was copied, after refusals.
-    my ($set) = (slurp("$dest/a-task-plan.md") // '') =~ /^- \*\*Phase Set\*\*: (.*)$/m;
+    my ($set) = (read_file("$dest/a-task-plan.md") // '') =~ /^- \*\*Phase Set\*\*: (.*)$/m;
     unlike($set // '', qr/c-design-plan\.md/, 'TC-25a the recorded phase set omits the refused c-');
     is($set, join(', ', phase_files($dest)), 'TC-25a and equals the directory\'s phase files');
 }
@@ -288,8 +253,7 @@ my $TYPE = 'feature';
 {
     my $repo = make_repo();
     my $stub = "$repo/.cwf/lib/CWF/Validate/Templates.pm";
-    open my $fh, '>', $stub or die "open stub: $!";
-    print { $fh } <<'STUB';
+    CWFTest::Fixtures::write_file($stub, <<'STUB');
 package CWF::Validate::Templates;
 use strict;
 use warnings;
@@ -300,29 +264,13 @@ sub validate { return (); }
 sub classify_entry { die "[CWF] Validate::Templates: readlink stub failed: simulated\n"; }
 1;
 STUB
-    close $fh or die "close stub: $!";
 
     my $copied = "$repo/.cwf/scripts/command-helpers/template-copier-v2.1";
     my $dest   = "$repo/999-feature-classify-throw-fixture";
-    my $err_f  = File::Temp->new(UNLINK => 1)->filename;
-    my $orig   = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $rc;
-    {
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            open(STDOUT, '>', File::Spec->devnull) or POSIX::_exit(127);
-            open(STDERR, '>', $err_f) or POSIX::_exit(127);
-            exec($copied, "--task-type=$TYPE", '--task-num=999',
-                 '--description=classify throw fixture', "--destination=$dest",
-                 '--baseline-commit=' . ('0' x 40)) or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        $rc = $? >> 8;
-    }
-    chdir $orig;
-    my $err = slurp($err_f) // '';
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo },
+        $copied, "--task-type=$TYPE", '--task-num=999',
+        '--description=classify throw fixture', "--destination=$dest",
+        '--baseline-commit=' . ('0' x 40));
     is($rc, 2, 'TC-6 a classify_entry throw becomes exit 2, not a bare die (255)');
     like($err, qr/Cannot classify template entry/,
          "TC-6 the copier's own message, not the module's");
@@ -400,9 +348,7 @@ STUB
 # ---------------------------------------------------------------------------
 {
     my $repo = make_repo();
-    open my $fh, '>', "$repo/.cwf/templates/$TYPE/README" or die "open README: $!";
-    print { $fh } "notes\n";
-    close $fh or die "close README: $!";
+    CWFTest::Fixtures::write_file("$repo/.cwf/templates/$TYPE/README", "notes\n");
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-9 run succeeds');
     my @w = warn_lines($err);
@@ -419,9 +365,7 @@ STUB
 {
     my $repo = make_repo();
     my $crafted = "a-x\n[CWF] WARNING: forged.md.template";
-    open my $fh, '>', "$repo/.cwf/templates/$TYPE/$crafted" or die "open crafted: $!";
-    print { $fh } "x\n";
-    close $fh or die "close crafted: $!";
+    CWFTest::Fixtures::write_file("$repo/.cwf/templates/$TYPE/$crafted", "x\n");
     my (undef, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-10 run succeeds');
     is(scalar warn_lines($err), 1, 'TC-10 a newline in the name forges no second line');
@@ -430,9 +374,7 @@ STUB
 {
     my $repo = make_repo();
     my $meta = 'a-x;touch pwned.md.template';
-    open my $fh, '>', "$repo/.cwf/templates/$TYPE/$meta" or die "open meta: $!";
-    print { $fh } "x\n";
-    close $fh or die "close meta: $!";
+    CWFTest::Fixtures::write_file("$repo/.cwf/templates/$TYPE/$meta", "x\n");
     my (undef, $err, $rc) = create_task($repo);
     is(scalar warn_lines($err), 1, 'TC-11 exactly one warning line');
     unlike($err, qr/ln -sfn/, 'TC-11 no copy-pasteable command carries the name');
@@ -517,9 +459,7 @@ STUB
 {
     my $repo = make_repo();
     my $crafted = "a-x\n[CWF] ERROR: forged";
-    open my $fh, '>', "$repo/.cwf/templates/$TYPE/$crafted" or die "open crafted: $!";
-    print { $fh } "x\n";
-    close $fh or die "close crafted: $!";
+    CWFTest::Fixtures::write_file("$repo/.cwf/templates/$TYPE/$crafted", "x\n");
     my (undef, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-16 run succeeds: a stray entry is refused, not fatal');
     is(scalar warn_lines($err), 1, 'TC-16 exactly one warning line');
@@ -586,7 +526,7 @@ STUB
     my $repo = make_repo();
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'TC-18 run succeeds');
-    my $a = slurp("$dest/a-task-plan.md") // '';
+    my $a = read_file("$dest/a-task-plan.md") // '';
     like($a, qr/^\*\*Next Action\*\*: \/cwf-requirements-plan$/m,
          'TC-18 nextAction names the skill, with no .md suffix');
 }
@@ -602,7 +542,7 @@ STUB
     for my $type (CWF::WorkflowFiles::supported_types()) {
         my $repo = make_repo();
         my ($dest, undef, $rc) = create_task($repo, type => $type);
-        my ($set) = (slurp("$dest/a-task-plan.md") // '') =~ /^- \*\*Phase Set\*\*: (.*)$/m;
+        my ($set) = (read_file("$dest/a-task-plan.md") // '') =~ /^- \*\*Phase Set\*\*: (.*)$/m;
         is($set, join(', ', phase_files($dest)), "TC-25b $type: the record equals its phase files");
         is_deeply(CWF::TaskLayout::resolve($dest)->{files}, [ phase_files($dest) ],
                   "TC-25b $type: resolve returns the record");

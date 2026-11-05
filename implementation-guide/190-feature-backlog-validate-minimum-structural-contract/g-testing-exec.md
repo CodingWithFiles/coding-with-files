@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/190-backlog-validate-minimum-structural-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -86,7 +86,9 @@ mutation subcommands gated and asserted (TC-11–13), plus the conformant non-ov
 refusal (TC-14) and the `_normalise_one` 5th touchpoint (TC-15). Every AC1–AC8 maps
 to ≥1 case per e-testing-plan.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

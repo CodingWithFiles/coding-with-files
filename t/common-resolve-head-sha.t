@@ -18,7 +18,8 @@ use Cwd qw(cwd);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
 use lib File::Spec->catdir($FindBin::Bin, 'lib');
 use CWF::Common qw(resolve_head_sha);
-use CWFTest::Fixtures qw(create_git_repo);
+use CWFTest::Fixtures qw(create_git_repo run_cmd);
+CWFTest::Fixtures::tap_utf8();
 
 plan tests => 3;
 
@@ -37,7 +38,7 @@ subtest 'TC-1: repo with a commit -> returns matching 40-char SHA' => sub {
     like($sha, qr/^[0-9a-f]{40}$/, 'returns 40-char lowercase hex');
 
     # Verify it matches what git itself reports for the same repo.
-    my $expected = `git -C '$repo' rev-parse HEAD 2>/dev/null`;
+    my (undef, $expected) = run_cmd({ chdir => $repo }, 'git', 'rev-parse', 'HEAD');
     chomp $expected;
     is($sha, $expected, 'matches git rev-parse HEAD output');
 };

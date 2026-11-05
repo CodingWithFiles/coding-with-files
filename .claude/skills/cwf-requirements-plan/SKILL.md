@@ -54,6 +54,7 @@ allowed-tools:
 `--finding` is `<lens>-<n>`, the finding's number in its report — never the reviewer's own text.
 
 `applied` — fix it, and the next round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — not clearly out of scope: the helper prints `ask-user`, so stop and ask the owner. Then run `workflow-manager control --current-step=b-requirements-plan --task-num=<num>` and do what its two lines say. The owner answers only through the owner route (`cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`), which prompts; never run it on your own judgement.
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `b-requirements-plan.md`
 

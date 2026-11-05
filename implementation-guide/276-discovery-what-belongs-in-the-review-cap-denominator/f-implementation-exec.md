@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/276-what-belongs-in-the-review-cap-denominator
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -255,31 +255,33 @@ A worked example of two findings interacting: applying both would have reintrodu
   Reusing the word is the right call; the build task should not discover those call sites as a
   surprise.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/276-discovery-what-belongs-in-the-review-cap-denominator/changeset-reviews/implementation-exec/8feebd5ab81c-1789743453/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/276-discovery-what-belongs-in-the-review-cap-denominator/changeset-reviews/implementation-exec/8feebd5ab81c-1789743453/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/276-discovery-what-belongs-in-the-review-cap-denominator/changeset-reviews/implementation-exec/8feebd5ab81c-1789743453/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/276-discovery-what-belongs-in-the-review-cap-denominator/changeset-reviews/implementation-exec/8feebd5ab81c-1789743453/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

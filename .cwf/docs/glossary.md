@@ -730,7 +730,9 @@ The refusal that stands between a review round and a **phase** being marked Fini
 the phase's round is [evidence-free](#off-record-evidence-marker) or cannot be judged at
 all. Its floor is unconfigurable; a project may raise it with
 `workflow.closure.refuse-on-states`. Stated in full in
-[The closure gate](skills/checkpoint-commit.md#the-closure-gate).
+[The closure gate](skills/checkpoint-commit.md#the-closure-gate). Only when a v2.1 phase
+is migrated to v2.2 is there a second owner route past a refusal: the
+[closure waiver](#closure-waiver-migration).
 
 **Second, unrelated sense.** `CWF::SubtaskGate` decides whether a **task** may close —
 whether a parent's phase is blocked by a non-terminal child — and the same phrase is used
@@ -749,8 +751,9 @@ a phase or a task; they share no code and neither consults the other.
 The line an owner records to say that a phase's review round genuinely happened and its
 evidence lives somewhere the wf file cannot show: `- **Off-record evidence**: <digest>
 <reason>`, in `## Task Reference`. It is the one documented way past the closure gate's
-**evidence-free** refusal, and it is written by
-`cwf-mark-off-record-evidence`, never by hand.
+**evidence-free** refusal when a phase closes, and it is written by
+`cwf-mark-off-record-evidence`, never by hand. (A v2.1 phase that closed long ago is
+instead settled at migration by a [closure waiver](#closure-waiver-migration).)
 
 It is a **self-certification**, and nothing about it pretends otherwise. What it buys is
 a record — a stated reason, in the file, attributable — rather than assurance. The name
@@ -772,6 +775,25 @@ is deliberately out of reach of a self-certification.
 [acknowledgement](#acknowledgement), [checkpoint commit](#checkpoint-commit)
 
 ---
+
+## closure waiver (migration)
+
+The owner's `reason:` on a `closure:` item in a v2.1 to v2.2 migration record: it waives
+the refusal the v2.1 [closure gate](#closure-gate) gives a Finished phase, so
+`migrate-v2.1-to-v2.2 --write` can migrate the tree. It counts only as committed, and
+only while the record's `found:` is the refusal the gate reports now; when the refusal
+changes the reason is dropped. Not the [code-review waiver](#code-review-waiver), and not
+the `waived` token of `workflow.closure.refuse-on-states`.
+
+Like those, it is a **self-certification**: that the owner writes it, never the agent,
+is a convention, and nothing checks who wrote it. Each run prints how many refusals were
+waived, per tree; the reasons stay in the committed record. Since the agent can commit,
+`--write` asks the owner to type a confirmation at a terminal before it writes a tree
+with a waived refusal, and refuses where there is none, as in an agent's shell; so the
+owner runs that `--write` themselves. The prompt stops a write approved in
+the normal course, auto mode's classifier included, but not an agent that wraps the run
+in a pseudo-terminal on purpose: what holds against that is the owner's merge, which
+the waived count and the committed reasons are there for.
 
 ## writer marker
 

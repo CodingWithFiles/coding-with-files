@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/209-skip-non-regular-files-in-untracked-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the `-f || -l` filter excludes the char-device bind-mount case (the bug)

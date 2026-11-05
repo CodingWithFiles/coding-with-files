@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/116-make-cwf-manage-update-handle-a-dirty-working-tree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that `check_clean_tree` correctly detects working-tree dirtiness scoped to `.cwf/`/`.cwf-skills/` and that `cmd_update` aborts with the documented recipe before any destructive operation runs. Confirm `cmd_rollback` is automatically covered. Confirm no regression to the existing 235-test baseline.

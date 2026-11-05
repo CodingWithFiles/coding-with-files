@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/47-fix-var-use-in-commands-to-avoid-bash-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define validation strategy to verify all 17 CIG command files use `{placeholder}` syntax exclusively and execute without triggering permission prompts for helper script calls.

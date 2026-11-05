@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/210-exec-changeset-reviewer-agents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement exec-changeset reviewer agents following the approved design and requirements.

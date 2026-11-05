@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/124-audit-perl-helpers-vs-perl-git-paths-conventions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -84,7 +84,9 @@ Module coverage: every public assertion in `CWF::Validate::PerlConventions::vali
 - Allowlist — TC-U7 + TC-I4.
 - Discovery filter (non-Perl skip) — TC-U8.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

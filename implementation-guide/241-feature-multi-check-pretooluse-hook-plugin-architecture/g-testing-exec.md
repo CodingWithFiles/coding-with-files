@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/241-multi-check-pretooluse-hook-plugin-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -158,7 +158,9 @@ own terms — but note that M-2's answer rests on undocumented harness surface. 
 build stops supplying those fields, `agent-scope` fails **open** while still being labelled
 fail-closed. That is recorded in `f-` and in `tool-check-rules.md`, not re-litigated here.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -184,7 +186,7 @@ Three findings, all on the docs. Category (a)/(b)/(d) clean; the weight is in (c
 The reviewer verified before raising and retired two would-be findings that way (the C3
 backlog item and the `cwf-claude-settings-merge` item both exist as claimed).
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -209,7 +211,9 @@ philosophy only; `postgres` not applicable).
    environment section, though the core-only constraint grants the exemption. Recorded for
    the retrospective; no code change.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

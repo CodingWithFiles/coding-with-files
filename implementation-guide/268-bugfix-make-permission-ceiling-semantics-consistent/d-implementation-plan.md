@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/268-make-permission-ceiling-semantics-consistent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 4fa960b1c945e9050f2e1ddbca50cf50f2c99faa
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -298,9 +298,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 bookkeeping. The cluster ends at one entry or zero; a residual "still to do" note would be a
 ninth entry in all but name, which is the exact failure eight prior entries produced.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `de3279ef5356480a95d9edb9503355164262d6b2`
 Run key: `de3279ef5356`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/171-exclude-completed-tasks-from-recency
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -62,7 +62,9 @@ step, not a suite failure — the committed module passes all cases.)
 - Critical path (the new completed-task guard) exercised by TC-9 with a
   proven pre-fix failure → post-fix pass.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

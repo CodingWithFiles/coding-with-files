@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the design: a rubric doc under `.cwf/docs/skills/`, two SKILL.md edits, and a drift-detection test. No new Perl helpers; no changes to `template-copier-v2.1`.

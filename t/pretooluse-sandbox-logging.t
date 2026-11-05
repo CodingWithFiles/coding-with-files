@@ -11,10 +11,14 @@ use warnings;
 use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use File::Spec;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use JSON::PP;
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO = File::Spec->rel2abs("$FindBin::Bin/..");
 my $SRC  = "$REPO/.cwf/scripts/hooks/pretooluse-sandbox-logging";
@@ -24,31 +28,21 @@ sub install_hook {
     my $tmp = tempdir(CLEANUP => 1);
     make_path("$tmp/.cwf/scripts/hooks");
     my $dst = "$tmp/.cwf/scripts/hooks/pretooluse-sandbox-logging";
-    open(my $in, '<:raw', $SRC) or die "open $SRC: $!";
-    my $body = do { local $/; <$in> }; close $in;
-    open(my $out, '>:raw', $dst) or die "write $dst: $!";
-    print $out $body; close $out;
-    chmod 0700, $dst;
+    # Bytes: the hook is copied byte-for-byte.
+    CWFTest::Fixtures::write_file_bytes($dst, CWFTest::Fixtures::must_read_bytes($SRC), 0700);
     return ($tmp, $dst);
 }
 
 # Run the hook with $stdin on its STDIN. Returns ($exit, $stdout).
 sub run_hook {
     my ($hook, $stdin) = @_;
-    my $dir = (File::Spec->splitpath($hook))[1];
-    my $in  = "$dir/.stdin";
-    my $so  = "$dir/.stdout";
-    open(my $fh, '>:raw', $in) or die $!;
-    print $fh $stdin; close $fh;
     # The hook `use`s CWF::Common (Task 239) but is installed alone under the
     # tempdir, so its FindBin-relative lib dir does not exist there. Put the real
     # .cwf/lib on PERL5LIB, exactly as pretooluse-planning-write-guard.t does.
     local $ENV{PERL5LIB} =
         "$REPO/.cwf/lib" . (defined $ENV{PERL5LIB} ? ":$ENV{PERL5LIB}" : '');
-    my $rc = system("$hook <'$in' >'$so' 2>/dev/null");
-    open(my $oh, '<:raw', $so) or die $!;
-    my $out = do { local $/; <$oh> }; close $oh;
-    return ($rc >> 8, $out // '');
+    my ($rc, $out) = CWFTest::Fixtures::run_cmd({ stdin => $stdin }, $hook);
+    return ($rc, $out);
 }
 
 sub log_path { return "$_[0]/.cwf/sandbox-violations.log" }
@@ -56,9 +50,7 @@ sub read_log {
     my ($tmp) = @_;
     my $p = log_path($tmp);
     return undef unless -e $p;
-    open(my $fh, '<:raw', $p) or die $!;
-    local $/; my $b = <$fh>; close $fh;
-    return $b;
+    return CWFTest::Fixtures::must_read_text($p);
 }
 
 subtest 'bypass present → one minimal record, no raw command, allows tool' => sub {

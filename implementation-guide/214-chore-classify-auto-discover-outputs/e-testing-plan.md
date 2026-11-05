@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/214-classify-auto-discover-outputs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Pin both modes of `security-review-classify`: the byte-identical stdin contract (regression) and the new `--dir`/`--phase` discovery mode (happy path + edge cases), plus an empirical no-prompt acceptance check.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/158-fix-install-bash-reinstall-and-settings-merge
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -52,7 +52,9 @@ None. (During development, an initial TC-1/TC-3 assertion used `git status --por
 
 All three reported items covered by both the happy path and the failure/edge paths the fixes turn on (the failure paths are what the removed `|| true` previously swallowed). Out of scope per e-testing-plan: SIGKILL-during-rename atomicity, interactive prompt branches.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

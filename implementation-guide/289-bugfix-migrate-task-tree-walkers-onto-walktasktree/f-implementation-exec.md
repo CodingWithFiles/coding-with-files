@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/289-migrate-task-tree-walkers-onto-walktasktree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 9becb09b43674d56f55aa42e723e07d158e657e7
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -111,7 +111,7 @@ intended, and the rest are in BACKLOG. Net SLOC +273 to 289.4, +56 more in 289.5
 ## Lessons Learned
 See j-retrospective.md § Key Learnings.
 
-## Changeset Review — Code (Reviewed)
+## Review: Owner Choice (Reviewed)
 
 **State**: reviewed
 
@@ -119,9 +119,11 @@ Owner chose Review: window split into two under-cap chunks, five lenses each; th
 
 ```text
 window 9becb09b43674d56f55aa42e723e07d158e657e7 phase f production 3397 cap 2000 files 242
-digest fa4339562473
+digest 5e84d0fe38a6
 ```
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -129,7 +131,7 @@ Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktask
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/changeset-reviews/implementation-exec/9becb09b4367-1790886092/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -137,7 +139,7 @@ Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktask
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/changeset-reviews/implementation-exec/9becb09b4367-1790886092/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -145,7 +147,7 @@ Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktask
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/changeset-reviews/implementation-exec/9becb09b4367-1790886092/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -153,7 +155,7 @@ Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktask
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/changeset-reviews/implementation-exec/9becb09b4367-1790886092/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

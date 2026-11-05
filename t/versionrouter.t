@@ -8,20 +8,22 @@ use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
+use File::Spec;
 use Cwd qw(getcwd);
 use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 BEGIN { use_ok('CWF::VersionRouter', qw(detect_version get_script_dir)) }
 
 sub write_stub {
     my ($path) = @_;
-    open my $fh, '>:encoding(UTF-8)', $path or die "cannot write $path: $!";
-    print $fh "# stub\n\n## Status\n\n**Status**: Backlog\n";
-    close $fh;
+    CWFTest::Fixtures::write_file($path, "# stub\n\n## Status\n\n**Status**: Backlog\n");
 }
 
 #==============================================================================
@@ -117,9 +119,7 @@ subtest 'detect_version() - a v2.2 task routes to v2.1' => sub {
     my $ig = tempdir(CLEANUP => 1);
     make_path("$ig/3-feature-new");
     for my $f (qw(a-task-plan.md f-implementation-exec.md)) {
-        open my $fh, '>', "$ig/3-feature-new/$f" or die $!;
-        print $fh "## Task Reference\n- **Template Version**: 2.2\n";
-        close $fh or die $!;
+        CWFTest::Fixtures::write_file("$ig/3-feature-new/$f", "## Task Reference\n- **Template Version**: 2.2\n");
     }
     is(detect_version('3', $ig), 'v2.1', 'v2.2 -> v2.1');
 };
@@ -137,28 +137,15 @@ my $WM = "$FindBin::Bin/../.cwf/scripts/command-helpers/workflow-manager";
 # Build a task tree in $tmp and run the routed status helper in it.
 sub status_json {
     my ($tmp, @args) = @_;
-    my $cwd = getcwd();
-    chdir $tmp or die "cannot chdir to the fixture: $!";
-    open(my $p, '-|', $WM, 'status', @args, '--format=json')
-        or die "cannot run workflow-manager: $!";
-    my $out = do { local $/; <$p> };
-    close $p;
-    chdir $cwd or die "cannot chdir back: $!";
-    return $out // '';
+    return status_text($tmp, @args, '--format=json');
 }
 
 # The same, in the default rendered format. The v2.0 residual moved here when
 # its JSON emit was fixed, so the test that pins it has to read the text.
 sub status_text {
     my ($tmp, @args) = @_;
-    my $cwd = getcwd();
-    chdir $tmp or die "cannot chdir to the fixture: $!";
-    open(my $p, '-|', $WM, 'status', @args)
-        or die "cannot run workflow-manager: $!";
-    my $out = do { local $/; <$p> };
-    close $p;
-    chdir $cwd or die "cannot chdir back: $!";
-    return $out // '';
+    my (undef, $out) = CWFTest::Fixtures::run_cmd({ chdir => $tmp }, $WM, 'status', @args);
+    return $out;
 }
 
 subtest 'the no-argument default emits valid JSON for an unsupported type' => sub {
@@ -232,7 +219,7 @@ subtest 'residual: an explicitly named v2.0 task with an unsupported type still 
 # Exit code and stderr of the routed helper, for the unknown-id case.
 sub status_rc_err {
     my ($tmp, @args) = @_;
-    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ cwd => $tmp }, $WM, 'status', @args);
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ chdir => $tmp }, $WM, 'status', @args);
     return ($rc, $err);
 }
 
@@ -275,6 +262,23 @@ subtest 'get_script_dir() - returns a non-empty string' => sub {
 
     my $dir = get_script_dir();
     ok(defined $dir && length($dir) > 0, 'get_script_dir returns non-empty string');
+};
+
+# Task 303.1 A1: route_to_version with no arguments execs one string, which
+# perl hands to the shell when it holds a metacharacter. From a checkout whose
+# path holds a space, `;` and `$`, the target must run and no shell may.
+subtest 'route_to_version() - no arguments from a metacharacter path runs no shell' => sub {
+    my $tmp = tempdir(CLEANUP => 1);
+    my $dir = "$tmp/a b;touch shell-ran;\$x";
+    make_path("$dir/sub");
+    my $lib = File::Spec->rel2abs("$FindBin::Bin/../.cwf/lib");
+    CWFTest::Fixtures::write_file("$dir/target-v9", "#!/bin/sh\ntouch \"$tmp/target-ran\"\n", 0700);
+    CWFTest::Fixtures::write_file("$dir/sub/caller",
+        "#!$^X\nuse lib '$lib';\nuse CWF::VersionRouter;\n"
+      . "CWF::VersionRouter::route_to_version('target', 'v9');\n", 0700);
+    my ($exit) = CWFTest::Fixtures::run_cmd({ chdir => $tmp }, "$dir/sub/caller");
+    ok(!-e "$tmp/shell-ran", 'no shell ran');
+    ok(-e "$tmp/target-ran", 'the target ran');
 };
 
 done_testing();

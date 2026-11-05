@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/131-add-backlog-management-helper-script
 - **Baseline Commit**: 589e02d643120edaf11734bca2dcb695f96666e9
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

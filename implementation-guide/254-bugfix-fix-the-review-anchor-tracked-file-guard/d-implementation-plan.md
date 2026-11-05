@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/254-fix-the-review-anchor-tracked-file-guard
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 60c7a421d84532e6be4ab1f5b1ce0976ac5366c0
 
 ## Goal
@@ -287,9 +287,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `125fbfd3f56352f012e0b8e1886210feebb1b349`
 Run key: `125fbfd3f563`
 
 ### Security Review

@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/32-task-tracking-using-inference-scoring
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define implementation architecture for signal-based inference system with library-based design: task-context-inference helper script, two skills for LLM access, and mechanical command integration.

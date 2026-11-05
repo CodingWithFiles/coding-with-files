@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/270-admit-reviewer-git-history-and-composed-reads
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -413,9 +413,8 @@ calls once. Surfaced as the owner's call, not resolved silently.
       passes; `cwf-manage validate` is clean; every new or changed `.cwf/` file is
       recorded in `script-hashes.json`.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `99de18c90d2166ef99c07f852830b26f7bb7ce53`
 Run key: `99de18c90d21`
 
 ### Security Review

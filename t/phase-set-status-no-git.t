@@ -16,9 +16,10 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(isolate_git create_git_repo create_task_dir add_phase_set_record
-                         write_file read_file run_cmd);
+                         write_file read_file run_cmd tap_utf8);
 use CWF::TaskLayout ();
 use CWF::TaskState ();
+tap_utf8();
 
 my ($real_git) = grep { -x } map { "$_/git" } File::Spec->path;
 plan skip_all => 'git not found' unless $real_git;
@@ -50,14 +51,14 @@ subtest 'TC-9: resolve and compare in-process run no git at all' => sub {
 
 subtest 'TC-10: status-aggregator-v2.1 runs no history git' => sub {
     my $agg = "$FindBin::Bin/../.cwf/scripts/command-helpers/status-aggregator-v2.1";
-    my ($x, $out, $err) = run_cmd({ cwd => $repo }, $agg, '--depth=-1', '--workflow');
+    my ($x, $out, $err) = run_cmd({ chdir => $repo }, $agg, '--depth=-1', '--workflow');
     is($x, 0, 'the aggregator ran') or diag $err;
     my @calls = -e $log ? split /\n/, read_file($log) : ();
     ok(!(grep { /\bls-tree\b/ } @calls), 'no ls-tree') or diag join "\n", @calls;
     ok(!(grep { /\blog\b/ && /(?:^|\s)-M\b/ } @calls), 'no log -M') or diag join "\n", @calls;
 
     # Non-vacuity: the shim is on PATH and logs what reaches it.
-    run_cmd({ cwd => $repo }, 'git', 'ls-tree', 'HEAD');
+    run_cmd({ chdir => $repo }, 'git', 'ls-tree', 'HEAD');
     like(read_file($log) // '', qr/^ls-tree HEAD$/m, 'the shim logs an ls-tree when one runs');
 };
 

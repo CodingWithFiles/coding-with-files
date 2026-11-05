@@ -22,6 +22,10 @@ use File::Path qw(make_path);
 use File::Spec;
 use FindBin;
 use JSON::PP;
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(tap_utf8 write_file run_cmd);
+
+tap_utf8();
 
 my $HOOK   = "$FindBin::Bin/../.cwf/scripts/hooks/stop-uncommitted-changes-warning";
 my $PREFIX = "\x{26A0} Uncommitted: ";   # "⚠ Uncommitted: "
@@ -37,19 +41,16 @@ sub build_repo {
         my $full = File::Spec->catfile($dir, $rel);
         my (undef, $d, undef) = File::Spec->splitpath($full);
         make_path($d);
-        open my $fh, '>', $full or die "open $full: $!";
-        print $fh "content\n";
-        close $fh;
+        write_file($full, "content\n");
     }
     return $dir;
 }
 
-# Run the hook with cwd = $dir. Returns ($stdout, $exit).
+# Run the hook with cwd = $dir. Returns ($stdout, $exit); stderr is dropped.
 sub run_hook {
     my ($dir) = @_;
-    my $out  = `cd '$dir' && '$HOOK' 2>/dev/null`;
-    my $exit = $? >> 8;
-    return ($out // '', $exit);
+    my ($exit, $out) = run_cmd({ chdir => $dir }, $HOOK);
+    return ($out, $exit);
 }
 
 # Decode the systemMessage from hook stdout (dies if not valid JSON).
@@ -150,6 +151,16 @@ sub check_msg {
     my ($out, $exit) = run_hook($dir);
     is($out, '', 'TC-7 clean tree → empty stdout');
     is($exit, 0, 'TC-7 exit 0');
+}
+
+# ----- TC-8 (Task 303.1.2): a name holding `"` and `\` cannot add a key -----
+{
+    my $dir = build_repo('implementation-guide/30-feature-y/a-q","decision":"block\\x.md');
+    my ($out, $exit) = run_hook($dir);
+    is($exit, 0, 'TC-8: exit 0');
+    my $obj = eval { JSON::PP->new->decode($out) };
+    is_deeply([sort keys %{ $obj // {} }], ['systemMessage'],
+              'TC-8: valid JSON with systemMessage as its only key');
 }
 
 done_testing();

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/45-clarify-instructions-for-backlog-changelog-mgmt
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define architecture and design decisions for clarify instructions for backlog changelog mgmt.

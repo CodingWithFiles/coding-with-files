@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/136-delete-most-recent-task-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the `task-workflow delete` subcommand and `/cwf-delete-task` skill per the approved design (c-design-plan.md). The work is a single helper script (~250 LOC est.), a small dispatcher edit, a one-line library export, a thin skill SKILL.md, an integrity-hash registration, and a CLAUDE.md skill-list entry.

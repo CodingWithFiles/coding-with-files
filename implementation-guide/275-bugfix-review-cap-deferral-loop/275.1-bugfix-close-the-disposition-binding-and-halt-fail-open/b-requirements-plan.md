@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.1-close-the-disposition-binding-and-halt-fail-open
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
 ## Goal
@@ -285,9 +285,8 @@ against the current code, then passing.
 - [ ] AC12 (NFR3/NFR4): terminal token set, refuse-on-states vocabulary and marker digest
       unchanged; full suite green; `cwf-manage validate` clean.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `a3d85a4e5bb79b180a394e2545b232fb26994847`
 Run key: `a3d85a4e5bb7-1789470778`
 
 Capture note: the first capture of all five reviewers stored each one's post-hand-back

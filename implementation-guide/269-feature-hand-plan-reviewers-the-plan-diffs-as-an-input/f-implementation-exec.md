@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/269-hand-plan-reviewers-the-plan-diffs-as-an-input
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 96af92f28897f08bc3848be94ce0355ff5568809
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -260,7 +260,9 @@ Before marking status=Finished, verify:
 - [x] No planned work deferred without user approval
 - [x] If work deferred: Follow-up task created and linked — none deferred
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 
@@ -270,7 +272,9 @@ The code portion of this changeset was **not** reviewed by the MAP. All five rev
 received the doc portion only (2989 lines). `changeset-context: present` — the artefact
 carried its own disclosure block, so the reviewers knew what they were and were not given.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -278,7 +282,7 @@ Summary: an acceptance criterion requires git program-execution to be neutralise
 
 Report: `implementation-guide/269-feature-hand-plan-reviewers-the-plan-diffs-as-an-input/changeset-reviews/implementation-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -286,7 +290,7 @@ Summary: the validation bounds are written `^…$` in the plan prose, which acce
 
 Report: `implementation-guide/269-feature-hand-plan-reviewers-the-plan-diffs-as-an-input/changeset-reviews/implementation-exec/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -294,7 +298,7 @@ Summary: Step 5 hand-rolled an atomic artefact write that `CWF::ArtefactHelpers:
 
 Report: `implementation-guide/269-feature-hand-plan-reviewers-the-plan-diffs-as-an-input/changeset-reviews/implementation-exec/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -302,7 +306,7 @@ Summary: `e-testing-plan.md` TC-29 reinstates the `carp` diagnostic Step 7 rules
 
 Report: `implementation-guide/269-feature-hand-plan-reviewers-the-plan-diffs-as-an-input/changeset-reviews/implementation-exec/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

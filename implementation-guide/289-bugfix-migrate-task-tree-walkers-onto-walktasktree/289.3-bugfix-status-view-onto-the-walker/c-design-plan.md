@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.3-status-view-onto-the-walker
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f2ca883d0370d3fd36701e343e4e95f59698313a
 - **Reviewers launched**: security,improvements,robustness,misalignment,best-practice
 
@@ -231,9 +231,8 @@ No decomposition.
       - the no-fallback-past-a-link case;
       - the number-and-phase `Unknown status` warning.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `6f923b4f5e2e3f262d494fa19dc9ea7618632061`
 Run key: `6f923b4f5e2e-1790839985`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/290-simplify-croakcarp-error-handling
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c9e10afe2c03e5ea2e6716cc7091ee7565e421a5
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -181,9 +181,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `ee14d9fac4809c154acddf4cb0ee3a935c2bbbd8`
 Run key: `ee14d9fac480-1790932786`
 
 ### Security Review

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/219-aggregate-cross-project-retrospective-lessons
 - **Baseline Commit**: f5344729137842bec4f6f04bbab2450bf57ceec0
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

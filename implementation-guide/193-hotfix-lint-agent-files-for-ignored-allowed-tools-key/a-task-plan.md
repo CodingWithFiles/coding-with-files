@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/193-lint-agent-files-for-ignored-allowed-tools-key
 - **Baseline Commit**: 3ffb47f98638cdd26a54c7c75b73231108404b4d
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal

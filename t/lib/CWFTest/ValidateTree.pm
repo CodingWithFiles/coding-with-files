@@ -96,7 +96,7 @@ sub observe {
         $lib{malformed}     = CWF::Validate::Workflow::malformed_type_headers();
     }
     local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($repo);
-    my ($rc, $out, $err) = run_cmd({ cwd => $repo }, "$repo/.cwf/scripts/cwf-manage",
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, "$repo/.cwf/scripts/cwf-manage",
                                    'validate', '--verbose');
     return $deep->({ lib => \%lib, cmd => { exit => $rc, stdout => $out, stderr => $err } });
 }

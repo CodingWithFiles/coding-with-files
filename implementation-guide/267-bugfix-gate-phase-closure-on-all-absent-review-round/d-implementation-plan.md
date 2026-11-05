@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/267-gate-phase-closure-on-all-absent-review-round
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 885b258372c7b1d8808d994f99d6af943d358c81
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -460,9 +460,8 @@ owner-gated work; that edit does not exist — the entry is derived from the man
 owner action left is running `cwf-claude-settings-merge` at their convenience, which affects
 whether the marker helper prompts for permission, not whether the gate works.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `ef66c497715e094aaa8461c89c4f416cb4ebdd5d`
 Run key: `ef66c497715e`
 
 Mechanical check (`plan-mechanical-check --plan-type=implementation`): 1 finding,

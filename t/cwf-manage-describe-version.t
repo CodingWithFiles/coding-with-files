@@ -9,17 +9,21 @@
 # would have given that contract a second, weaker home; what remains is the one
 # thing still local to cwf-manage — the adapter's SHAPE.
 #
-# Loads cwf-manage via do() with @ARGV = ('help') so main() runs harmlessly,
+# Loads cwf-manage via do() (main() does not run under do),
 # then calls the two helpers directly against throwaway git repos. No network.
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
 use File::Temp qw(tempdir);
 use Cwd qw(getcwd abs_path);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use lib File::Spec->catdir($FindBin::Bin, 'lib');
+use CWFTest::Fixtures qw(run_cmd write_file tap_utf8);
+tap_utf8();
 
 my $SCRIPT = File::Spec->catfile(
     $FindBin::Bin, '..', '.cwf', 'scripts', 'cwf-manage'
@@ -31,30 +35,16 @@ local $ENV{GIT_AUTHOR_EMAIL}    = 'test@example.invalid';
 local $ENV{GIT_COMMITTER_NAME}  = 'CWF Test';
 local $ENV{GIT_COMMITTER_EMAIL} = 'test@example.invalid';
 
-# Load the script. @ARGV = ('help') keeps main() side-effect-free; silence the
-# help banner so prove output stays clean.
-{
-    local @ARGV = ('help');
-    open(my $saved, '>&', \*STDOUT) or die "Cannot dup STDOUT: $!";
-    open(STDOUT, '>', File::Spec->devnull()) or die "Cannot silence STDOUT: $!";
-    do $SCRIPT;
-    open(STDOUT, '>&', $saved) or die "Cannot restore STDOUT: $!";
-}
+# Load the script: its `main() unless caller` keeps main() from running under do.
+do $SCRIPT;
 die "Failed to load $SCRIPT: $@" if $@;
 
 # git_in($dir, @args) — run git, die on failure, return trimmed stdout.
-#
-# List-form pipe open, matching the `git_out` helper in t/checkpoint-anchor.t and
-# t/security-review-changeset.t. It was an interpolating backtick with @args
-# UNQUOTED until Task 272's exec review: `t/` is outside the validator's scan
-# roots, so nothing would ever have reported it, and a fixture path carrying a
-# space (the Task 271 class) or a `$` would have fragmented the command.
+# List form, no shell: a fixture path carrying a space or a `$` stays one argument.
 sub git_in {
     my ($dir, @args) = @_;
-    my $pid = open(my $fh, '-|', 'git', '-C', $dir, @args) or die "fork: $!";
-    my $out = do { local $/; <$fh> };
-    $out = '' unless defined $out;
-    close $fh or die "git @args failed: $out";
+    my ($rc, $out, $err) = run_cmd({ chdir => $dir }, 'git', @args);
+    die "git @args failed (exit $rc): $err" if $rc;
     $out =~ s/\s+\z//;
     return $out;
 }
@@ -64,7 +54,7 @@ sub repo_one_tag {
     my ($tag) = @_;
     my $dir = tempdir(CLEANUP => 1);
     git_in($dir, 'init', '-q');
-    open my $fh, '>', "$dir/f" or die $!; print $fh "x\n"; close $fh;
+    write_file("$dir/f", "x\n");
     git_in($dir, 'add', '-A');
     git_in($dir, 'commit', '-q', '-m', 'c1');
     git_in($dir, 'tag', $tag);
@@ -104,11 +94,7 @@ subtest 'capture_git_lines: a final line with no newline is still a line' => sub
     plan tests => 2;
     my $tmp = tempdir(CLEANUP => 1);
     my $bin = "$tmp/bin";
-    mkdir($bin) or die "mkdir $bin: $!";
-    open my $fh, '>', "$bin/git" or die "open stub: $!";
-    print { $fh } "#!/usr/bin/env perl\nprint \"one\\ntwo\";\n";
-    close $fh or die "close stub: $!";
-    chmod 0700, "$bin/git" or die "chmod stub: $!";
+    write_file("$bin/git", "#!/usr/bin/env perl\nprint \"one\\ntwo\";\n", 0700);
 
     local $ENV{PATH} = "$bin:$ENV{PATH}";
     my ($out) = main::capture_git_lines('whatever');
@@ -140,7 +126,7 @@ subtest 'git_describe_version: SHA on a tag → the tag' => sub {
 subtest 'git_describe_version: SHA past a tag → long form' => sub {
     plan tests => 1;
     my $dir = repo_one_tag('v1.2.3');
-    open my $fh, '>', "$dir/g" or die $!; print $fh "y\n"; close $fh;
+    write_file("$dir/g", "y\n");
     git_in($dir, 'add', '-A');
     git_in($dir, 'commit', '-q', '-m', 'c2');
     my $sha = git_in($dir, 'rev-parse', 'HEAD');
@@ -152,7 +138,7 @@ subtest 'git_describe_version: no tags reachable → abbreviated SHA (not a ref)
     plan tests => 1;
     my $dir = tempdir(CLEANUP => 1);
     git_in($dir, 'init', '-q');
-    open my $fh, '>', "$dir/f" or die $!; print $fh "x\n"; close $fh;
+    write_file("$dir/f", "x\n");
     git_in($dir, 'add', '-A');
     git_in($dir, 'commit', '-q', '-m', 'untagged');
     my $sha = git_in($dir, 'rev-parse', 'HEAD');

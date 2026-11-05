@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: bugfix/283.2-task-stack-rule
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 40102f8ed6ebfd2976c7e3e45ac2be6838882fe6
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -336,9 +336,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `6f334a281f5ebe9781bcb8c065428928a8ed6d2c`
 Run key: `6f334a281f5e-1790338516`
 
 ### Improvements Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/247-ship-cwf-markdown-reader-as-a-cwf-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Vendor the upstream `markdown-reader` as a **self-contained**, CwF-owned helper with the

@@ -83,15 +83,14 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint path_contained);
+use CWF::Common qw(capture_git find_git_root scratch_dir scratch_fail_hint path_contained);
 use CWF::TaskPath qw(resolve_arg validate);
-use CWF::ArtefactHelpers qw(atomic_write_text);
-use CWF::MarkdownParser qw(find_field_line has_section fence_unclosed);
+use CWF::IO qw(decode_text encode_text init_script print_bytes read_bytes read_context_block read_json read_text write_text);
+use CWF::MarkdownParser qw(find_field_line_lines section_bounds fence_map);
 use CWF::Options ();
-use Encode qw(decode encode);
 use File::Basename qw(basename dirname);
+init_script();
 
-check_perl5opt();
 
 my $PROG = 'alignment-resolve';
 
@@ -210,13 +209,24 @@ for my $r (@ROOTS) {
 
 my @entries;
 my %by_name;
+my $source_no = 0;
 for my $s (@sources) {
+    $source_no++;
     # EVERY emitted value is sanitised, not just the content-derived ones. A
     # POSIX filename may contain a newline, and `path:`, the `dropped:` list and
     # the `filtered:` names are all filename-derived — so a file planted in the
     # project-owned docs root could otherwise emit a fence-initial line by the
     # back door that normalise() closes at the front.
-    my $rel = sanitise_label(rel_path($s->{path}));
+    #
+    # A name that is not valid UTF-8 is dropped and named by its position, never
+    # by its text: matching uses its bytes, and substituted text would name a
+    # file that does not exist (Task 303.1, A6).
+    my $rel_chars = eval { decode_text(rel_path($s->{path}), 'a source name') };
+    unless (defined $rel_chars) {
+        push @dropped, "(source $source_no) (source-name-invalid-utf8)";
+        next;
+    }
+    my $rel = sanitise_label($rel_chars);
 
     # Containment BEFORE opening. abs_path follows every component, so a
     # symlinked PARENT directory is caught too — the case a leaf-only check
@@ -235,14 +245,19 @@ for my $s (@sources) {
         push @dropped, "$rel (containment)";
         next;
     }
-    # Readability probe. find_field_line cannot distinguish "unopenable" from
-    # "field absent" (both are an empty return) and extract_field answers
-    # "Unknown" to both, so the probe is what keeps an unreadable source out of
-    # the entry list instead of in it wearing a sentinel.
-    unless (-f $s->{path} && open(my $probe, '<', $s->{path})) {
-        push @dropped, "$rel (unreadable)";
+    # One read, as bytes: the structure (headings, fences, `**Key**:` lines) is
+    # ASCII, and each field is decoded on its own below, so one undecodable
+    # field costs that field and not the entry. A source that cannot be read is
+    # kept out of the entry list instead of in it wearing a sentinel.
+    # follow => 1: an in-repo symlink passed path_contained above on what it
+    # resolves to, and is admitted, as it was before the strict read.
+    my ($bytes, $why) = read_bytes($s->{path}, follow => 1);
+    unless (defined $bytes) {
+        push @dropped, "$rel ($why)";
         next;
     }
+    my @lines = split /^/, $bytes;
+    my ($fence, $unclosed) = fence_map(\@lines);
     # A markdown file with no `## Index Entry` section is not an index entry —
     # it is ordinary documentation that happens to live here, which is the
     # NORMAL case in any repo whose docs root predates CWF. Emitting it with
@@ -250,16 +265,15 @@ for my $s (@sources) {
     # every review, and the degradation disclosure would cry wolf for good.
     # Counted separately from `dropped:` so "not an index entry" stays
     # distinguishable from "broken index entry".
-    unless (has_section($s->{path}, $SECTION_RE)) {
+    unless (section_bounds(\@lines, $SECTION_RE, $fence)) {
         # ...but "no ## Index Entry section" and "the fence rule could not
         # finish parsing this file" are different facts, and has_section
         # returns 0 for both. A doc whose fence never closes has every heading
         # after the opener classified as fenced, so a real index entry leaves
         # the review set silently under `skipped:` — the count a reader uses to
         # mean "ordinary documentation". Route it to `dropped:` with its own
-        # reason instead. Costs one extra read, on this branch only.
-        my $unclosed = fence_unclosed($s->{path});
-        if (defined $unclosed && $unclosed) {
+        # reason instead.
+        if ($unclosed) {
             push @dropped, "$rel (unclosed fence)";
             next;
         }
@@ -267,9 +281,9 @@ for my $s (@sources) {
         next;
     }
 
-    my $summary     = read_field($s->{path}, 'Summary');
-    my $applies_to  = read_field($s->{path}, 'Applies-to');
-    my $applies_when= read_field($s->{path}, 'Applies-when');
+    my $summary     = read_field(\@lines, 'Summary');
+    my $applies_to  = read_field(\@lines, 'Applies-to');
+    my $applies_when= read_field(\@lines, 'Applies-when');
 
     my $name = sanitise_label(basename($rel));
     $name =~ s/\.md$//;
@@ -280,13 +294,16 @@ for my $s (@sources) {
     # than incidental, so it reads as the decision it is.
     my $is_glossary = ($name eq 'glossary');
 
+    # A field that does not decode is absent, as an unstated one is, with its
+    # own reason code (normalise records it).
+    my $summary_v      = defined $summary      ? normalise($summary, $name, 'summary')           : undef;
+    my $applies_when_v = defined $applies_when ? normalise($applies_when, $name, 'applies-when') : undef;
     my $e = {
         name        => $name,
         path        => $rel,
         provenance  => $s->{provenance},
-        summary     => defined $summary ? normalise($summary, $name, 'summary') : '(unstated)',
-        applies_when=> defined $applies_when ? normalise($applies_when, $name, 'applies-when')
-                     : ($is_glossary ? 'n/a (terminology)' : 'unstated'),
+        summary     => $summary_v // '(unstated)',
+        applies_when=> $applies_when_v // ($is_glossary ? 'n/a (terminology)' : 'unstated'),
         globs       => undef,
     };
     push @defects, "$name (summary-unstated)" unless defined $summary;
@@ -315,14 +332,14 @@ if (@entries > $ENTRY_CEILING) {
 # Emit
 # ---------------------------------------------------------------------------
 my $out = scratch_out_path();
-eval { atomic_write_text($out, encode('UTF-8', render()), mode => 0600); 1 } or do {
+eval { write_text($out, render(), mode => 0600); 1 } or do {
     my $e = $@;
     $e =~ s/\s+\z//;
     warn "$PROG: cannot write $out: $e\n";
     exit 1;
 };
 
-print "$PROG: wrote " . scalar(@entries) . " entries to $out\n";
+print_bytes("$PROG: wrote " . scalar(@entries) . " entries to $out\n");
 exit 0;
 
 # ===========================================================================
@@ -365,11 +382,10 @@ sub expand_source {
 
 # Force a filesystem-derived label onto one line. Same structural defence as
 # normalise(), but for values the resolver derives rather than reads: paths and
-# entry names. Decoded leniently so an undecodable byte in a filename cannot
-# abort the run.
+# entry names. Takes characters: the caller decoded the name, and dropped the
+# source when it would not decode.
 sub sanitise_label {
     my ($v) = @_;
-    $v = decode('UTF-8', $v) unless utf8::is_utf8($v);
     $v =~ s/[\x00-\x1f\x7f]+/ /g;
     $v =~ s/\s+/ /g;
     $v =~ s/^\s+|\s+$//g;
@@ -385,13 +401,13 @@ sub rel_path {
     return substr($p, length("$ROOT/"));
 }
 
-# Read one `**Key**: Value` line from the `## Index Entry` section.
-# Returns the RAW BYTES of the value, or undef when the field is absent.
-# find_field_line opens layer-less, so decoding is the caller's job and must
-# happen before any length work — truncating bytes would split a codepoint.
+# Read one `**Key**: Value` line from the `## Index Entry` section of a source's
+# byte lines. Returns the RAW BYTES of the value, or undef when the field is
+# absent. Decoding is the caller's job and must happen before any length work —
+# truncating bytes would split a codepoint.
 sub read_field {
-    my ($path, $key) = @_;
-    my ($idx, $val) = find_field_line($path, $SECTION_RE, key_re($key));
+    my ($lines, $key) = @_;
+    my ($idx, $val) = find_field_line_lines($lines, $SECTION_RE, key_re($key));
     return defined $idx ? $val : undef;
 }
 
@@ -401,9 +417,17 @@ sub read_field {
 # every newline and control character gone, no emitted value can begin a line at
 # all, so it cannot open a ```cwf-review fence that security-review-classify
 # matches whole-line. Nothing is escaped, because nothing needs to be.
+#
+# Strict (Task 303.1, A6): the value is written into the alignment set, so a
+# value that is not valid UTF-8 is not substituted into it. It is a per-entry
+# defect, `<field>-invalid-utf8`, and the field reads as absent (undef).
 sub normalise {
     my ($bytes, $name, $field) = @_;
-    my $v = decode('UTF-8', $bytes);      # invalid sequences -> U+FFFD, never a die
+    my $v = eval { decode_text($bytes, $field) };
+    unless (defined $v) {
+        push @defects, "$name ($field-invalid-utf8)";
+        return undef;
+    }
     $v =~ s/[\x00-\x1f\x7f]+/ /g;         # newlines, tabs, control chars -> space
     $v =~ s/\s+/ /g;
     $v =~ s/^\s+|\s+$//g;
@@ -421,9 +445,17 @@ sub normalise {
 # content-derived field, so a defect names the entry and a reason code and never
 # echoes the glob text — echoing it unnormalised would reopen the vector
 # normalise() closes for the other two.
+#
+# A value that is not valid UTF-8 keeps the entry unfiltered too (the fail-open
+# rule), as `applies-to-invalid-utf8`. The globs come back as bytes: git
+# matches paths as bytes (D3), and the caps above count characters.
 sub split_globs {
     my ($bytes, $name) = @_;
-    my $raw = decode('UTF-8', $bytes);
+    my $raw = eval { decode_text($bytes, 'Applies-to') };
+    unless (defined $raw) {
+        push @defects, "$name (applies-to-invalid-utf8)";
+        return undef;
+    }
     $raw =~ s/[\x00-\x1f\x7f]+/ /g;
     my @g = grep { length } map { s/^\s+|\s+$//gr } split /,/, $raw;
     unless (@g) {
@@ -448,7 +480,7 @@ sub split_globs {
             return undef;
         }
     }
-    return \@g;
+    return [map { encode_text($_, 'Applies-to') } @g];
 }
 
 sub unbalanced_brackets {
@@ -562,22 +594,18 @@ sub apply_path_filter {
 # guard must still raise.
 sub changeset_is_block_only {
     my ($path) = @_;
-    open my $fh, '<', $path or return 0;
-    my $first = <$fh>;
-    unless (defined $first && $first =~ /\A# changeset-context: v\d+ /a) {
-        close $fh;
-        return 0;
-    }
+    my ($bytes) = read_bytes($path);
+    return 0 unless defined $bytes;
+    my ($first, @rest) = split /^/, $bytes;
+    return 0 unless defined $first && $first =~ /\A# changeset-context: v\d+ /a;
     my $seen_end = 0;
-    while (my $line = <$fh>) {
+    for my $line (@rest) {
         if ($seen_end) {
             next if $line =~ /\A\s*\z/;     # trailing blank lines are not content
-            close $fh;
             return 0;
         }
         $seen_end = 1 if $line =~ /\A# changeset-context: end\s*\z/;
     }
-    close $fh;
     return $seen_end;
 }
 
@@ -599,7 +627,10 @@ sub usable_changeset {
         push @defects, '(filter) (changeset-not-regular-file: filtering disabled)';
         return 0;
     }
-    unless (open(my $fh, '<', $cs)) {
+    # The block reader opens it as every reader does (no symlink, no FIFO): a
+    # file with no block is still usable here, only an unopenable one is not.
+    my (undef, $why) = read_context_block($cs);
+    if (defined $why && $why ne 'not-artefact') {
         push @defects, '(filter) (changeset-unreadable: filtering disabled)';
         return 0;
     }
@@ -630,14 +661,9 @@ sub resolve_anchor {
     return undef unless defined $task_dir;
     my $plan = "$task_dir/a-task-plan.md";
     return undef unless -f $plan;
-    open(my $fh, '<:encoding(UTF-8)', $plan) or return undef;
-    my $sha;
-    while (my $line = <$fh>) {
-        next unless $line =~ /^- \*\*Baseline Commit\*\*:\s+([0-9a-f]{40})\s*$/;
-        $sha = $1;
-        last;
-    }
-    close $fh;
+    my ($text) = read_text($plan);
+    return undef unless defined $text;
+    my ($sha) = $text =~ /^- \*\*Baseline Commit\*\*:\s+([0-9a-f]{40})\s*$/m;
     return undef unless defined $sha;
     my (undef, $rc) = capture_git({ stderr => 'inherit' }, 'rev-parse', '--verify', '--quiet', "${sha}^{commit}");
     return $rc == 0 ? $sha : undef;
@@ -656,14 +682,7 @@ sub resolve_project_docs_root {
         $cfg_path = "$ROOT/.cwf/cwf-project.json";
         return $default unless -f $cfg_path;
     }
-    my $cfg = eval {
-        require JSON::PP;
-        open(my $fh, '<:raw', $cfg_path) or die "unreadable\n";
-        local $/;
-        my $blob = <$fh>;
-        close $fh;
-        JSON::PP->new->utf8->decode($blob);
-    };
+    my ($cfg) = read_json($cfg_path);
     return $default unless $cfg && ref $cfg eq 'HASH';
     my $block = $cfg->{alignment};
     return $default unless ref $block eq 'HASH' && exists $block->{'project-docs-path'};

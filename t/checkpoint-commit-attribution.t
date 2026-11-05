@@ -15,17 +15,17 @@ use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
-use Encode ();
 use FindBin;
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(run_cmd read_file write_file);
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
 my $TP     = 'implementation-guide/294-bugfix-demo';
 my $ATTR   = 'Test Model test-model';
 
-sub git_ok { my ($d, @a) = @_; (run_cmd({ cwd => $d }, 'git', @a))[0] == 0 or die "git @a failed" }
-sub git_out { my ($d, @a) = @_; return (run_cmd({ cwd => $d }, 'git', @a))[1] }
+sub git_ok { my ($d, @a) = @_; (run_cmd({ chdir => $d }, 'git', @a))[0] == 0 or die "git @a failed" }
+sub git_out { my ($d, @a) = @_; return (run_cmd({ chdir => $d }, 'git', @a))[1] }
 
 # One task at phase f, with a terminal review state and a task stack naming it.
 sub fixture {
@@ -55,7 +55,7 @@ sub fixture {
 # non-ASCII why must reach the helper as UTF-8 for its -CA decode.
 sub run_helper {
     my ($repo, @args) = @_;
-    return run_cmd({ cwd => $repo }, $HELPER, map { Encode::encode('UTF-8', $_) } @args);
+    return run_cmd({ chdir => $repo }, $HELPER, map { CWF::IO::encode_text($_) } @args);
 }
 
 sub state_of {
@@ -64,7 +64,7 @@ sub state_of {
                       read_file("$repo/.cwf/task-stack") // '', git_out($repo, 'rev-parse', 'HEAD');
 }
 
-sub head_msg { my ($repo) = @_; return Encode::decode('UTF-8', git_out($repo, 'log', '-1', '--format=%B')) }
+sub head_msg { my ($repo) = @_; return git_out($repo, 'log', '-1', '--format=%B') }
 
 # The message body: everything between the subject and the trailer paragraph.
 sub body_of { my ($msg) = @_; $msg =~ s/\A[^\n]*\n\n//; $msg =~ s/\n\nCo-developed-by: [^\n]*\n*\z//; return $msg }
@@ -170,7 +170,7 @@ subtest 'TC-A6: the why-text is wrapped at 72 characters' => sub {
         if ($name =~ /\Ae/) { is($body, ('a' x 71) . "\n" . ('b' x 10), 'e: the space run is consumed') }
         if ($name =~ /\Af/) { like($msg, qr/\Awhy\n\nCo-developed-by:|\n\nwhy\n\nCo-developed-by:/, 'f: one blank line before the trailer') }
         if ($name =~ /\Ag/) {
-            my (undef, $tr) = run_cmd({ cwd => $repo, stdin => Encode::encode('UTF-8', $msg) },
+            my (undef, $tr) = run_cmd({ chdir => $repo, stdin => $msg },
                                       'git', 'interpret-trailers', '--parse');
             is($tr, "Co-developed-by: $ATTR\n", 'g: only the real trailer parses');
         }
@@ -194,7 +194,7 @@ subtest 'TC-A9: POSIXLY_CORRECT does not stop the option following the positiona
 
 subtest 'TC-A7: no shipped commit text names a model or uses Co-Authored-By' => sub {
     my $root = "$FindBin::Bin/..";
-    my $ls = (run_cmd({ cwd => $root }, 'git', 'ls-files', '-z', '--', '.cwf', '.claude/skills', '.claude/agents'))[1];
+    my $ls = (run_cmd({ chdir => $root }, 'git', 'ls-files', '-z', '--', '.cwf', '.claude/skills', '.claude/agents'))[1];
     my @hits;
     for my $f (split /\0/, $ls) {
         next unless -f "$root/$f";

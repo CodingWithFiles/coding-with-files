@@ -10,37 +10,33 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use File::Spec;
 use File::Temp qw(tempdir tempfile);
 use Cwd qw(getcwd);
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $HELPER    = "$REPO_ROOT/.cwf/scripts/command-helpers/cwf-detect-merges";
 
-my $REAL_GIT = `sh -c 'command -v git'`;
+my (undef, $REAL_GIT) = CWFTest::Fixtures::run_cmd({}, 'sh', '-c', 'command -v git');
 chomp $REAL_GIT;
 plan skip_all => 'git not found' unless length $REAL_GIT && -x $REAL_GIT;
 plan skip_all => 'git subtree not available'
-    unless system("git subtree --help >/dev/null 2>&1") == 0;
+    unless (CWFTest::Fixtures::run_cmd({}, 'git', 'subtree', '--help'))[0] == 0;
 
 # --- harness ------------------------------------------------------------------
 
+# One stream: stderr merged into stdout in write order.
 sub run {
-    my (@cmd) = @_;                      # list-form: args with spaces stay intact
-    my ($tfh, $tname) = tempfile(UNLINK => 1);
-    close $tfh;
-    open(my $savout, '>&', \*STDOUT) or die "save stdout: $!";
-    open(my $saverr, '>&', \*STDERR) or die "save stderr: $!";
-    open(STDOUT, '>',  $tname)       or die "redirect stdout: $!";
-    open(STDERR, '>&', \*STDOUT)     or die "redirect stderr: $!";
-    my $rc = system(@cmd);
-    open(STDOUT, '>&', $savout) or die "restore stdout: $!";
-    open(STDERR, '>&', $saverr) or die "restore stderr: $!";
-    open my $rfh, '<:raw', $tname; local $/; my $out = <$rfh>; close $rfh;
-    unlink $tname;
-    return ($rc >> 8, $out // '');
+    my (@cmd) = @_;
+    my ($rc, $out) = CWFTest::Fixtures::run_cmd({ stderr => 'merge' }, @cmd);
+    return ($rc, $out);
 }
 
 # git in $dir with a deterministic, isolated identity.
@@ -55,10 +51,7 @@ sub git {
 
 sub write_file {
     my ($path, $c) = @_;
-    (my $d = $path) =~ s{/[^/]+$}{};
-    system('mkdir', '-p', $d) if length $d;
-    open my $fh, '>', $path or die "write $path: $!";
-    print $fh $c; close $fh;
+    CWFTest::Fixtures::write_file($path, $c);
 }
 
 # A throwaway source repo whose .cwf/ tree can be subtree-added.

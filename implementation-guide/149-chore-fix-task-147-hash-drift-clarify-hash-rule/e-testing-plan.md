@@ -5,7 +5,7 @@
 - **Task ID**: internal-149
 - **Branch**: chore/149-fix-task-147-hash-drift-clarify-hash-rule
 - **Baseline Commit**: 637ccb914c60792378b294cb73d993b0cb6d7a1e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the verification steps that prove (a) the hash refresh is bounded to Task 147's intended modifications and (b) the rule is wired into every advertised consumption point.

@@ -31,6 +31,10 @@ use JSON::PP;
 # is a drift test over the rubric and the template tree, and .cwf/lib on @INC is
 # what lets a future assertion reach the readers rather than re-implement them.
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO_ROOT = "$FindBin::Bin/..";
 my $RUBRIC    = "$REPO_ROOT/.cwf/docs/skills/task-type-inference.md";
@@ -45,11 +49,7 @@ my $NEW_SUBTASK_SKILL = "$REPO_ROOT/.claude/skills/cwf-new-subtask/SKILL.md";
 
 sub slurp {
     my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or die "Cannot read $path: $!";
-    local $/;
-    my $content = <$fh>;
-    close $fh;
-    return $content;
+    return CWFTest::Fixtures::must_read_text($path);
 }
 
 # Parse the rubric's default-phase-set table. Returns a hash:

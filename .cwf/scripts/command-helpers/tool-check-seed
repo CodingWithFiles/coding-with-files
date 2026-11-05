@@ -93,6 +93,8 @@ use CWF::Common qw(find_git_root owned_and_private);
 use Cwd ();
 use CWF::ToolCheck qw(resolve_active trusted_layers merge_seed);
 use CWF::ToolCheck::Plugin::AgentScope ();
+use CWF::IO qw(encode_text init_script is_content_fault read_json write_bytes);
+init_script();
 
 my $PROG = 'tool-check-seed';
 
@@ -185,16 +187,13 @@ sub read_settings {
     return {} unless -e $file;
     return $refuse->("refusing to read through a symlink: $file") if -l $file;
     return $refuse->("$file is not a regular file")               unless -f $file;
-    open(my $fh, '<:raw', $file) or return $refuse->("open $file: $!");
-    my $blob = do { local $/; <$fh> };
-    close $fh;
-    # `->utf8` to match encode_settings. Both sides of the round trip must agree:
-    # the handle is :raw, so the blob is OCTETS, and decoding them as though they
-    # were characters would re-encode a multi-byte character into mojibake on the
-    # next preserving read-modify-write. Rule text is prose and legitimately
-    # non-ASCII, so the round trip is not hypothetical.
-    my $decoded = eval { JSON::PP->new->utf8->decode($blob) };
-    return $refuse->("$file is not valid JSON") if $@ || ref $decoded ne 'HASH';
+    # read_json decodes strictly, matching encode_settings: rule text is prose and
+    # legitimately non-ASCII, so a lax round trip would mojibake it on the next
+    # preserving read-modify-write.
+    my ($decoded, $why, undef, $detail) = read_json($file);
+    return $refuse->("open $file: $why ($detail)")
+        if !defined $decoded && !is_content_fault($why);
+    return $refuse->("$file is not valid JSON") if ref $decoded ne 'HASH';
     return $decoded;
 }
 
@@ -255,6 +254,14 @@ sub atomic_write {
     # install. See ensure_parent for the same reasoning at length.
     my $st = $opt{exclusive} ? EXIT_REFUSED : undef;
     die_err("refusing to write through a symlink: $file", $st) if -l $file;
+    unless ($opt{exclusive}) {
+        eval { write_bytes($file, $text, mode => 0600); 1 }
+            or do { (my $e = $@) =~ s/\s+\z//; die_err("write $file: $e") };
+        return;
+    }
+    # The exclusive publish keeps its own code (A3): it must tell EEXIST
+    # (EXIT_ALREADY) from any other failure (EXIT_REFUSED), which write_bytes,
+    # dying on every failure alike, cannot.
     my $tmp = "$file.$$.tmp";
     unlink($tmp);                                     # clear any stale/planted temp
     sysopen(my $fh, $tmp, O_CREAT | O_EXCL | O_WRONLY, 0600)
@@ -262,7 +269,7 @@ sub atomic_write {
     binmode($fh, ':raw');
     print {$fh} $text        or do { unlink($tmp); die_err("write $tmp: $!", $st) };
     close($fh)               or do { unlink($tmp); die_err("close $tmp: $!", $st) };
-    if ($opt{exclusive}) {
+    {
         if (!link($tmp, $file)) {
             my $eexist = $!{EEXIST};
             my $e = $!;
@@ -280,17 +287,13 @@ sub atomic_write {
         unlink($tmp)         or print STDERR "[CWF] WARNING: $PROG: could not "
                                            . "remove temp $tmp: $!\n";
     }
-    else {
-        rename($tmp, $file)  or do { unlink($tmp); die_err("rename $tmp -> $file: $!") };
-    }
 }
 
-# `->utf8` so the encoder emits UTF-8 OCTETS: atomic_write's handle is :raw, and
-# a settings value may legitimately hold non-ASCII (rule guidance is prose). A
-# character string written to a :raw handle warns and mangles.
+# UTF-8 OCTETS, encoded once: a settings value may legitimately hold non-ASCII
+# (rule guidance is prose), and atomic_write writes bytes.
 sub encode_settings {
     my ($settings) = @_;
-    return JSON::PP->new->canonical->pretty->utf8->encode($settings) ;
+    return encode_text(JSON::PP->new->canonical->pretty->encode($settings), 'the settings');
 }
 
 # Effective active for the state echo, resolved through the SAME trusted_layers +
@@ -631,10 +634,7 @@ sub cmd_toggle {
 
 # --- entry ------------------------------------------------------------------
 # Rule `guidance` is prose and legitimately non-ASCII (the shipped set uses
-# em-dashes), and every message here goes to a human terminal. Same layer the
-# tool-check hook's --check path uses, for the same reason.
-binmode(STDOUT, ':utf8');
-binmode(STDERR, ':utf8');
+# em-dashes); init_script gave STDOUT and STDERR their UTF-8 layer.
 
 my $sub = shift @ARGV;
 if (!defined $sub) { usage(\*STDERR); exit 2; }

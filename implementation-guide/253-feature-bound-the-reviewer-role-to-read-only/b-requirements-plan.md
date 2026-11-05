@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/253-bound-the-reviewer-role-to-read-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 
@@ -492,9 +492,8 @@ finding is how a plausible requirement gets in.
       unreachable for an outside path, or the conventions instructing the write are updated.
 - [ ] **AC14**: A bounded agent refused mid-review does not return `no findings`.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `8b4c8bd16a1865893e8cc6c3d8b42c5094fa7151`
 Run key: `8b4c8bd16a18`
 
 ### Security Review

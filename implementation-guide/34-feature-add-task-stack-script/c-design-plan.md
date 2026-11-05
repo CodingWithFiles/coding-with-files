@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/34-add-task-stack-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define architecture for file-based task stack with atomic operations, self-documenting output, and optional Task 32 integration.

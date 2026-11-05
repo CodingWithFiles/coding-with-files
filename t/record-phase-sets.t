@@ -14,7 +14,8 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(run_cmd write_file read_file create_git_repo add_phase_set_record
-                         mode_guard);
+                         mode_guard tap_utf8);
+tap_utf8();
 require CWF::WorkflowFiles::V21;
 require CWF::WorkflowFiles;
 require CWF::TaskLayout;
@@ -174,7 +175,7 @@ subtest 'TC-29e: the default run (no --base-dir) stops on a symlinked parent' =>
 
     # A task-named symlink is a broken tree since Task 289.2.
     local $ENV{GIT_CEILING_DIRECTORIES} = $root;
-    my ($x, $out) = run_cmd({ cwd => $repo }, $MIG, '--write');
+    my ($x, $out) = run_cmd({ chdir => $repo }, $MIG, '--write');
     is($x, 65, 'exit 65');
     is(record_of($child)->{state}, 'absent', 'the subtask under it is not written');
     is(record_of($plain)->{state}, 'absent', 'nor is anything else');

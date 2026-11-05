@@ -18,10 +18,14 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Spec;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures qw(run_cmd run_cmd_bytes tap_utf8);
 use Cwd ();
 use POSIX ();
-use Encode qw(encode_utf8 decode);
 use Time::HiRes qw(time);
+tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-markdown-reader";
 
@@ -33,23 +37,12 @@ my $TMP = tempdir(CLEANUP => 1);
 # Harness
 # ---------------------------------------------------------------------------
 
-sub slurp_raw {
-    my ($path) = @_;
-    open my $fh, '<', $path or return '';
-    binmode $fh, ':raw';
-    local $/;
-    my $c = <$fh>;
-    close $fh;
-    return defined $c ? $c : '';
-}
-
 # Write $content to $path as UTF-8 bytes ($raw => 1 writes the bytes as given).
 sub writef {
     my ($path, $content, %opt) = @_;
-    open my $fh, '>', $path or die "writef $path: $!";
-    binmode $fh, ':raw';
-    print $fh $opt{raw} ? $content : encode_utf8($content);
-    close $fh;
+    # raw: the bytes are the subject (invalid UTF-8, a truncated character, CRLF).
+    $opt{raw} ? CWFTest::Fixtures::write_file_bytes($path, $content)
+              : CWFTest::Fixtures::write_file($path, $content);
     return $path;
 }
 
@@ -66,32 +59,27 @@ sub fixture {
 # @ARGV itself (that round trip is exactly what AC6 exercises).
 sub run {
     my (%a) = @_;
-    my $base = File::Spec->catfile($TMP, sprintf('run%04d', ++$fixture_seq));
-    my ($outf, $errf, $inf) = ("$base.out", "$base.err", "$base.in");
-    writef($inf, defined $a{stdin} ? $a{stdin} : '', raw => 1);
-
-    my $pid = fork;
-    die "fork: $!" unless defined $pid;
-    if (!$pid) {
-        open STDOUT, '>', $outf or POSIX::_exit(127);
-        open STDERR, '>', $errf or POSIX::_exit(127);
-        open STDIN,  '<', $inf  or POSIX::_exit(127);
-        if (defined $a{cwd}) { chdir $a{cwd} or POSIX::_exit(127) }
-        for my $k (keys %{ $a{env} || {} }) {
-            my $v = $a{env}{$k};
-            if (defined $v) { $ENV{$k} = $v } else { delete $ENV{$k} }
-        }
-        # raw_args bypasses the encode, so a test can hand the child bytes that
-        # are deliberately not valid UTF-8.
-        { exec { $a{exe} // $HELPER } $a{exe} // $HELPER, $a{raw_args}
-            ? @{ $a{raw_args} }
-            : map { encode_utf8($_) } @{ $a{args} || [] } }
-        POSIX::_exit(127);    # exec failed; _exit skips inherited END blocks
+    local %ENV = %ENV;
+    for my $k (keys %{ $a{env} || {} }) {
+        my $v = $a{env}{$k};
+        if (defined $v) { $ENV{$k} = $v } else { delete $ENV{$k} }
     }
-    waitpid $pid, 0;
-    my $exit = $? >> 8;
-    my $dec = sub { decode('UTF-8', $_[0], Encode::FB_DEFAULT) };
-    return ($dec->(slurp_raw($outf)), $dec->(slurp_raw($errf)), $exit);
+    # raw_args bypasses the encode, so a test can hand the child bytes that
+    # are deliberately not valid UTF-8.
+    my @cmd = ($a{exe} // $HELPER, $a{raw_args}
+        ? @{ $a{raw_args} }
+        : map { CWF::IO::encode_text($_) } @{ $a{args} || [] });
+    my %opt = (defined $a{cwd} ? (chdir => $a{cwd}) : ());
+    my ($exit, $out, $err);
+    if (defined $a{stdin_bytes}) {
+        # Bytes: raw bytes on stdin, valid UTF-8 or not. Both streams come back
+        # as bytes and are decoded here.
+        ($exit, $out, $err) = run_cmd_bytes({ %opt, stdin => $a{stdin_bytes} }, @cmd);
+        ($out, $err) = map { CWF::IO::decode_text($_, 'reader output') } $out, $err;
+    } else {
+        ($exit, $out, $err) = run_cmd({ %opt, (defined $a{stdin} ? (stdin => $a{stdin}) : ()) }, @cmd);
+    }
+    return ($out, $err, $exit);
 }
 
 # Every non-zero exit must say something on STDERR. Asserted centrally so no
@@ -321,12 +309,21 @@ subtest 'degenerate inputs' => sub {
 
     # TC-18  ... and identically via STDIN, which the file path does not cover.
     ($out, $err, $exit) = run_checked(
-        args  => [ 'sections', '-' ],
-        stdin => "# Alpha\n\xff\xfe bad bytes\n",
+        args        => [ 'sections', '-' ],
+        stdin_bytes => "# Alpha\n\xff\xfe bad bytes\n",
     );
     is($exit, 2, 'TC-18 invalid UTF-8 on stdin: exit 2');
     is($out, '', 'TC-18 no stdout');
     is(scalar(grep { /\S/ } split /\n/, $err), 1, 'TC-18 exactly one stderr line');
+
+    # TC-18b  Valid UTF-8 bytes on stdin come back as text: the decode of the
+    # reader's output is what turns them into a character.
+    ($out, $err, $exit) = run_checked(
+        args        => [ 'sections', '-' ],
+        stdin_bytes => "# Caf\xc3\xa9\n",
+    );
+    is($exit, 0, 'TC-18b valid UTF-8 on stdin: exit 0');
+    like($out, qr/Café/, 'TC-18b the heading comes back as text');
 };
 
 # ---------------------------------------------------------------------------
@@ -474,7 +471,7 @@ subtest 'help and version' => sub {
     if (!$pid) {
         open STDERR, '>', File::Spec->devnull or POSIX::_exit(127);
         close STDOUT;
-        { exec $HELPER, 'sections', $f }
+        { exec { $HELPER } $HELPER, 'sections', $f }
         POSIX::_exit(127);
     }
     waitpid $pid, 0;
@@ -485,11 +482,8 @@ subtest 'help and version' => sub {
     # TC-31  The POD drives --help, so broken markup silently mangles
     # functional output. Gate it rather than hope.
     require Pod::Checker;
-    my $devnull = File::Spec->devnull;
-    open my $null, '>', $devnull or die "open $devnull: $!";
     my $checker = Pod::Checker->new(-warnings => 0);
-    $checker->parse_from_file($HELPER, $null);
-    close $null;
+    $checker->parse_from_file($HELPER, File::Spec->devnull);
     is($checker->num_errors, 0, 'TC-31 podchecker reports no errors');
 
     # TC-31a  Rendering --help from POD makes the help *text* structurally
@@ -497,9 +491,7 @@ subtest 'help and version' => sub {
     # =item list and the GetOptions spec are two hand-maintained lists. Assert
     # they agree in both directions, or the "cannot drift" claim is a promise
     # about the half that was never the risk.
-    open my $src, '<', $HELPER or die "open $HELPER: $!";
-    my @src = <$src>;
-    close $src;
+    my @src = split /^/, CWFTest::Fixtures::must_read_text($HELPER);
 
     # Each =item is attributed to the command whose "Options for 'x':" group
     # it sits under, so the acceptance check below invokes it the way the POD
@@ -609,13 +601,14 @@ subtest 'no exec via help' => sub {
     my $marker = File::Spec->catfile($TMP, 'spawned');
     for my $name (qw(perldoc pod2text more less cat)) {
         my $p = File::Spec->catfile($bin, $name);
-        writef($p, "#!/bin/sh\ntouch '$marker'\nexit 0\n", raw => 1);
-        chmod 0755, $p;
+        # The marker's path arrives by environment, never in the stub's text.
+        CWFTest::Fixtures::write_file($p, "#!/bin/sh\ntouch \"\$CWF_TEST_MARKER\"\nexit 0\n", 0755);
     }
     for my $args ([ '--help' ], [ 'help' ], [ 'nosuchcommand' ]) {
         run_checked(
             args => $args,
-            env  => { PATH => "$bin:" . ($ENV{PATH} // ''), PAGER => 'perldoc' },
+            env  => { PATH => "$bin:" . ($ENV{PATH} // ''), PAGER => 'perldoc',
+                      CWF_TEST_MARKER => $marker },
         );
     }
     ok(!-e $marker, 'TC-32 no external process spawned by help paths');
@@ -655,7 +648,7 @@ subtest 'a planted CWF::MarkdownParser is never loaded' => sub {
     mkdir $decoy;
     mkdir File::Spec->catdir($decoy, 'CWF');
     writef(File::Spec->catfile($decoy, 'CWF', 'MarkdownParser.pm'),
-           "die 'decoy CWF::MarkdownParser loaded';\n", raw => 1);
+           "die 'decoy CWF::MarkdownParser loaded';\n");
     my $f = fixture("# One\n\n## Two\n");
     my ($out, $err, $exit) = run_checked(
         args => [ 'sections', $f ],
@@ -676,24 +669,26 @@ subtest 'the loaded module set is pinned' => sub {
 
     my %inc  = map { $_ => 1 } $err =~ /^INC (\S+)$/mg;
     my ($from) = $err =~ /^FROM (.*)$/m;
-    is_deeply([ sort grep { m{\ACWF/} } keys %inc ], [ 'CWF/MarkdownParser.pm' ],
-              'CWF/* is exactly CWF::MarkdownParser');
+    is_deeply([ sort grep { m{\ACWF/} } keys %inc ], [ 'CWF/IO.pm', 'CWF/MarkdownParser.pm' ],
+              'CWF/* is exactly CWF::MarkdownParser and the CWF::IO it reads through');
     ok(!$inc{'CWF/Common.pm'}, 'CWF::Common is not loaded');
 
     # Measured on the reference build, all core. A module outside it is a new
     # transitive dependency to audit in .cwf/docs/reference/cwf-markdown-reader.md.
     my %core = map { $_ => 1 } qw(
         Carp.pm Config.pm Cwd.pm Encode.pm Encode/Alias.pm Encode/Config.pm
-        Encode/Encoding.pm Encode/MIME/Name.pm Exporter.pm Exporter/Heavy.pm
+        Encode/Encoding.pm Encode/MIME/Name.pm Errno.pm Exporter.pm Exporter/Heavy.pm
         Fcntl.pm File/Spec.pm File/Spec/Unix.pm Getopt/Long.pm List/Util.pm
         Pod/Escapes.pm Pod/Simple.pm Pod/Simple/BlackBox.pm
         Pod/Simple/LinkSection.pm Pod/Simple/TiedOutFH.pm Pod/Text.pm
         Pod/Usage.pm Scalar/Util.pm Storable.pm Symbol.pm XSLoader.pm bytes.pm
         constant.pm if.pm integer.pm lib.pm overload.pm overloading.pm
-        parent.pm strict.pm utf8.pm vars.pm warnings.pm warnings/register.pm
+        PerlIO.pm PerlIO/encoding.pm parent.pm strict.pm utf8.pm vars.pm warnings.pm
+        warnings/register.pm
     );
     is_deeply([ sort grep { !m{\ACWF/} && !$core{$_} } keys %inc ], [],
-              'every other module is within the audited core set');
+              'every other module is within the audited core set')
+        or diag join ' ', sort grep { !m{\ACWF/} && !$core{$_} } keys %inc;
     ok(!$inc{'FindBin.pm'}, 'FindBin is not loaded (its Cwd fallback spawns /bin/pwd)');
     is(defined $from ? Cwd::abs_path($from) : undef, "$lib/CWF/MarkdownParser.pm",
        "CWF::MarkdownParser comes from this checkout's .cwf/lib");

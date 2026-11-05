@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/154-fix-cwf-manage-fix-security-test-fixture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `build_fixture` provisions every manifest-tracked path outside `.cwf/`, so `t/cwf-manage-fix-security.t` is fully green (TC-1/2/7 fixed) with no regression elsewhere, and pin the new helper with a direct assertion that survives future manifest drift.

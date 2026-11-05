@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/269-hand-plan-reviewers-the-plan-diffs-as-an-input
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -338,9 +338,8 @@ optimization often sacrifices clarity or correctness for speed you may not even 
 - [ ] **AC9** (FR8): The residual denial set is recorded and the `agent-scope` backlog
       entry updated, stating plainly which denials survive.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `68cf51bde6c076cb72591adcc9a606b76347f147`
 Run key: `68cf51bde6c0`
 
 ### Security Review

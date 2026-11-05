@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/85-ensure-retrospective-checkpoint-commit-stages-entire-ta
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add an explicit retrospective checkpoint commit section to `retrospective-extras.md`

@@ -4,7 +4,7 @@
 ## Task Reference
 - **Task ID**: internal-137
 - **Branch**: bugfix/137-backlog-manager-double-encodes-non-ascii-argv
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Extend the shebang convention `-CDSL` → `-CDSLA` across the 11 production scripts that hardcode it, update the validator literal, and update the 7 test fixtures that depend on the validator literal. Defer everything else to a follow-up task.
@@ -71,7 +71,9 @@ This setting-file update is *not* shipped with this commit (the SKILL.md and INS
 - [x] `validate_path_allowlist` split explicitly deferred via backlog item
 - [x] No silent deferrals — all deferred work has a tracking BACKLOG entry
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

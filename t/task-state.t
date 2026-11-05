@@ -19,8 +19,7 @@ use File::Basename qw(dirname);
 use Cwd ();
 use Digest::SHA ();
 
-binmode $_, ':encoding(UTF-8)'
-    for map { Test::More->builder->$_ } qw(output failure_output todo_output);
+CWFTest::Fixtures::tap_utf8();
 
 # Add library path
 use FindBin;
@@ -34,6 +33,7 @@ BEGIN { use_ok('CWF::TaskState', qw(state_done state_achievable status_percent s
 # between compare()'s `present` and _get_all_statuses' `files_seen`, so it reads
 # the owner directly.
 use CWF::TaskLayout ();
+use CWF::IO ();
 use CWFTest::Fixtures qw(sealed_disposition);
 
 #==============================================================================
@@ -60,11 +60,8 @@ sub create_test_task {
     # Create files with status markers
     for (my $i = 0; $i < @files && $i < @statuses; $i++) {
         my $file = "$task_dir/$files[$i]";
-        open my $fh, '>', $file or die "Cannot create $file: $!";
-        print $fh "# Test Workflow File\n\n";
-        print $fh "## Status\n";
-        print $fh "**Status**: $statuses[$i]\n";
-        close $fh;
+        CWFTest::Fixtures::write_file($file,
+            "# Test Workflow File\n\n## Status\n**Status**: $statuses[$i]\n");
     }
 
     return $task_dir;
@@ -108,9 +105,7 @@ subtest 'status_get() - extract status from file' => sub {
     my $tmpdir = tempdir(CLEANUP => 1);
     my $file = "$tmpdir/test.md";
 
-    open my $fh, '>', $file or die $!;
-    print $fh "# Test\n\n## Status\n**Status**: In Progress\n";
-    close $fh;
+    CWFTest::Fixtures::write_file($file, "# Test\n\n## Status\n**Status**: In Progress\n");
 
     is(status_get($file), 'In Progress', 'Extract status from file');
     is(status_get('/nonexistent'), 'Unknown', 'Unknown for missing file');
@@ -321,9 +316,7 @@ subtest 'D3 row 3: files present but nothing parseable is unknown' => sub {
     # status_get answers Unknown for every one and @statuses comes back empty
     # exactly as it does for row 2. files_seen is what tells them apart.
     for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
-        open my $fh, '>:encoding(UTF-8)', "$task_dir/$name" or die $!;
-        print $fh "# no status section here\n";
-        close $fh;
+        CWFTest::Fixtures::write_file("$task_dir/$name", "# no status section here\n");
     }
 
     my $done = state_done($task_dir);
@@ -363,9 +356,8 @@ subtest 'D3 row 1 via C4: an unsupported task type is unknown, not 25%' => sub {
     make_path($task_dir);
     # A parseable dirname with a well-formed type that is not supported, and the
     # v2.1 marker so the v2.1 backend answers.
-    open my $fh, '>:encoding(UTF-8)', "$task_dir/f-implementation-exec.md" or die $!;
-    print $fh "# f\n\n## Status\n\n**Status**: In Progress\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$task_dir/f-implementation-exec.md",
+                                  "# f\n\n## Status\n\n**Status**: In Progress\n");
 
     my (@warnings, $done, $ach);
     {
@@ -392,15 +384,13 @@ subtest 'a symlinked phase file cannot inject a status' => sub {
     my $task_dir = "$tmpdir/1-feature-symlinked";
     make_path($task_dir);
 
-    open my $fh, '>:encoding(UTF-8)', "$task_dir/f-implementation-exec.md" or die $!;
-    print $fh "# f\n\n## Status\n\n**Status**: Backlog\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$task_dir/f-implementation-exec.md",
+                                  "# f\n\n## Status\n\n**Status**: Backlog\n");
 
     # A readable, Finished file outside the task, linked in under an expected
     # phase name. -f would count it; lstat does not.
-    open my $out, '>:encoding(UTF-8)', "$tmpdir/elsewhere.md" or die $!;
-    print $out "# elsewhere\n\n## Status\n\n**Status**: Finished\n";
-    close $out;
+    CWFTest::Fixtures::write_file("$tmpdir/elsewhere.md",
+                                  "# elsewhere\n\n## Status\n\n**Status**: Finished\n");
     symlink("$tmpdir/elsewhere.md", "$task_dir/a-task-plan.md")
         or plan skip_all => 'symlinks unavailable on this filesystem';
     plan tests => 3;
@@ -433,9 +423,8 @@ subtest 'D3 row 3: a directory of symlinked phase files is unknown, not fresh'
     my $task_dir = "$tmpdir/1-feature-all-symlinks";
     make_path($task_dir);
 
-    open my $out, '>:encoding(UTF-8)', "$tmpdir/elsewhere.md" or die $!;
-    print $out "# elsewhere\n\n## Status\n\n**Status**: Finished\n";
-    close $out;
+    CWFTest::Fixtures::write_file("$tmpdir/elsewhere.md",
+                                  "# elsewhere\n\n## Status\n\n**Status**: Finished\n");
     for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
         symlink("$tmpdir/elsewhere.md", "$task_dir/$name")
             or plan skip_all => 'symlinks unavailable on this filesystem';
@@ -661,19 +650,14 @@ sub disposition_file {
     my $dir = tempdir(CLEANUP => 1) . '/1-bugfix-fixture';
     make_path($dir);
     my $path = "$dir/f-implementation-exec.md";
-    open my $fh, '>:encoding(UTF-8)', $path or die "$path: $!";
-    print $fh "# Exec\n\n## Task Reference\n- **Task ID**: internal-275\n\n"
-            . "## Status\n**Status**: In Progress\n";
-    print $fh $body;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, "# Exec\n\n## Task Reference\n- **Task ID**: internal-275\n\n"
+            . "## Status\n**Status**: In Progress\n" . $body);
     return $path;
 }
 
 sub slurp_utf8 {
     my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or die "$path: $!";
-    local $/;
-    return <$fh>;
+    return CWFTest::Fixtures::must_read_text($path);
 }
 
 # The refusal KIND, which is the whole reason these are objects rather than
@@ -921,9 +905,7 @@ subtest 'the disposition digest covers the record itself, not just the document'
 
         my $text = slurp_utf8($f);
         $text =~ s/\Q$from\E/$to/ or die "fixture did not carry '$from'";
-        open my $fh, '>:encoding(UTF-8)', $f or die $!;
-        print $fh $text;
-        close $fh;
+        CWFTest::Fixtures::write_file($f, $text);
 
         is(refusal_kind(sub { CWF::TaskState::code_review_disposition_clear($f) }),
            'io', "an edit to $what is detected");
@@ -1032,9 +1014,8 @@ subtest 'a re-halt supersedes an unverified record; every other route may not' =
     my $grown = disposition_file();
     CWF::TaskState::code_review_disposition_set(
         $grown, kind => 'halted', window => $WIN);
-    open my $fh, '>>:encoding(UTF-8)', $grown or die $!;
-    print $fh "\nthe phase was resumed and the file grew\n";
-    close $fh;
+    CWFTest::Fixtures::write_file($grown, CWFTest::Fixtures::must_read_text($grown)
+        . "\nthe phase was resumed and the file grew\n");
     is(CWF::TaskState::code_review_disposition_get($grown)->{verified}, 1,
        'a file that grew after the record still verifies');
 
@@ -1112,9 +1093,7 @@ subtest 'code_review_disposition_clear() - the review route (TC-15, TC-16, TC-17
 
 sub spew_utf8 {
     my ($path, $text) = @_;
-    open my $fh, '>:encoding(UTF-8)', $path or die "$path: $!";
-    print $fh $text;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $text);
     return $path;
 }
 
@@ -1317,7 +1296,7 @@ subtest 'the digest does not depend on how the file or the path was decoded' => 
     # honest record verified in the test process and not in the helper.
     my $f = sealed_disposition(disposition_file(), 'waived');
     my @chars = split /^/, slurp_utf8($f);
-    my @bytes = map { my $x = $_; utf8::encode($x); $x } @chars;
+    my @bytes = map { CWF::IO::encode_text($_) } @chars;
     my $flagged = $f;
     utf8::upgrade($flagged);
     ok(utf8::is_utf8(CWF::TaskState::_disposition_identity($flagged)),
@@ -1611,8 +1590,7 @@ subtest "TC-26: a record sealed by the pre-change recipe has a route out" => sub
         . "\n## Changeset Review — Code (Halted)\n\n**State**: halted\n\n"
         . "```text\n$WIN\ndigest 000000000000\n```\n");
     my @lines = split /^/, slurp_utf8($f);
-    my $buf = join '', grep { !/\Adigest / } @lines;
-    utf8::encode($buf);
+    my $buf = CWF::IO::encode_text(join '', grep { !/\Adigest / } @lines);
     my $old = substr(Digest::SHA::sha256_hex($buf), 0, 12);
     edit_file($f, 'digest 000000000000', "digest $old");
 
@@ -1654,7 +1632,7 @@ subtest 'TC-2.11 (302.2): the lifted digest and identity are unchanged' => sub {
     # Captured from _disposition_digest BEFORE record_digest was lifted out of it.
     my @l = ("## Changeset Review — Code (Waived)\n", "\n", "**State**: waived\n", "\n",
              "ok\n", "\n", "```text\n", "$WIN\n", "digest 000000000000\n", "```\n");
-    my @b = map { my $s = $_; utf8::encode($s); $s } @l;
+    my @b = map { CWF::IO::encode_text($_) } @l;
     is(CWF::TaskState::_disposition_digest(\@l, start => 0, end => 9, skip => 8,
                                            identity => 'task 1 phase f'),
        '2078d6277dc1', 'golden digest, character lines');
@@ -1959,10 +1937,10 @@ subtest 'TC-2.13 (302.2): the mask is the same for bytes and characters' => sub 
     # U+017F (long s) case-folds onto `s` under a character-semantics `/i`.
     my $long = exec_recorded($EXEC_RECORD) . "\n## Statu\x{17F}\n**Status**: Blocked\n";
     $long =~ s/(- \*\*Task ID\*\*: internal-1\n)/$1- **Reviewer\x{17F} launched**: security\n/;
-    is(mhash($long, 'f'), mhash(Encode::encode('UTF-8', $long), 'f'),
+    is(mhash($long, 'f'), mhash(CWF::IO::encode_text($long), 'f'),
        'a long s in a roster or Status heading masks alike as bytes and characters');
     is(CWF::TaskState::review_record_masked($long, 'f'),
-       CWF::TaskState::review_record_masked(Encode::encode('UTF-8', $long), 'f'),
+       CWF::TaskState::review_record_masked(CWF::IO::encode_text($long), 'f'),
        'the mask returns the same octets either way');
     done_testing;
 };
@@ -2345,7 +2323,7 @@ subtest 'TC-2.5 (302.2): the skipped-reviewers line is written and read by one g
     # The CLI: both lines from one call, refusing overlap before writing anything.
     my $cli = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-record-reviewers";
     my $g = exec_wf(round_task());
-    my $run = sub { scalar CWF::Common::run_quiet($cli, "--file=$g", @_) };
+    my $run = sub { scalar CWF::IO::run_quiet($cli, "--file=$g", @_) };
     is($run->('--reviewers=security', '--skipped=best-practice:resolve-failed'), 0, 'CLI: exit 0');
     is($run->('--reviewers=security,best-practice', '--skipped=best-practice:no-applicable'), 1,
        'CLI: a lens both launched and skipped is refused');
@@ -2354,7 +2332,7 @@ subtest 'TC-2.5 (302.2): the skipped-reviewers line is written and read by one g
          'CLI: the refused calls wrote nothing');
     is($run->('--reviewers=security,best-practice'), 0, 'CLI: no --skipped');
     unlike(slurp_utf8($g), qr/Reviewers skipped/, 'CLI: a call skipping nothing removes the line');
-    is(scalar CWF::Common::run_quiet($cli, '--file', $g, '--reviewers', 'security',
+    is(scalar CWF::IO::run_quiet($cli, '--file', $g, '--reviewers', 'security',
                                      '--skipped', 'best-practice:no-applicable'), 0,
        'CLI: `--opt value` parses');
     like(slurp_utf8($g), qr/^- \*\*Reviewers skipped\*\*: best-practice:no-applicable\n/m,
@@ -2383,7 +2361,7 @@ subtest '302.2 security: only a resolver-decided lens may be recorded skipped' =
     ok(!eval { CWF::TaskState::reviewers_skipped_set($f, [['security', 'no-applicable']]); 1 },
        'reviewers_skipped_set croaks');
     my $cli = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-record-reviewers";
-    is(scalar CWF::Common::run_quiet($cli, "--file=$f", '--reviewers=robustness',
+    is(scalar CWF::IO::run_quiet($cli, "--file=$f", '--reviewers=robustness',
                                      '--skipped=security:no-applicable'),
        1, 'cwf-record-reviewers --skipped refuses it');
     unlike(slurp_utf8($f), qr/Reviewers skipped/, '...writing nothing');

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: feature/283.1-git-hook-dispatcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -206,9 +206,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - One-off, recorded at testing-exec: the dispatcher is installed into this repository,
   its previous `core.hooksPath` recorded, and a checkout runs it.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `54120c09c315d8f75ecf520cd1ba7db81d029db1`
 Run key: `54120c09c315-1790326030`
 
 ### Improvements Review

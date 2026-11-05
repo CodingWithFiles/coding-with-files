@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/207-simplify-best-practice-review-to-pointers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Gut the best-practice machinery down to: select tag-matched local doc pointers,

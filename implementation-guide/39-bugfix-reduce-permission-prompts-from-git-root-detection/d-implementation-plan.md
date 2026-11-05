@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/39-reduce-permission-prompts-from-git-root-detection
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Eliminate permission prompts from git root detection by implementing a trampoline/module architecture that decouples invocation permissions from functional implementation.

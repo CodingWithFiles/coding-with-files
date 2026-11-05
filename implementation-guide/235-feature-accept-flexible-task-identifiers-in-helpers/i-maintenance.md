@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/235-accept-flexible-task-identifiers-in-helpers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define ongoing maintenance for the flexible-identifier resolver and the migrated helpers. CWF is a local, file-based toolset with no runtime service, so "maintenance" here means integrity, regression coverage, and completing the migration across the remaining helpers.

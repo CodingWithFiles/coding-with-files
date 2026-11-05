@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/43-clean-up-missed-items-from-39-40-41
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design safe removal strategy for 7 obsolete standalone scripts superseded by trampoline/module architecture.

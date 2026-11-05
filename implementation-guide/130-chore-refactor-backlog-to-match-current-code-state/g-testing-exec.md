@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/130-refactor-backlog-to-match-current-code-state
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Run TC-1..TC-6 from e-testing-plan.md against the post-triage BACKLOG.md.
@@ -41,7 +41,9 @@ None.
 
 g-testing-exec was executed as a one-shot manual sweep with grep checks rather than the iterative checklist d-implementation-plan implied. This is consistent with f-implementation-exec's deviation (single-pass triage instead of per-entry user co-review).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

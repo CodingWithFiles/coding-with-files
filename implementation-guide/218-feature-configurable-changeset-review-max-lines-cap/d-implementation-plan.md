@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/218-configurable-changeset-review-max-lines-cap
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the `CLI // config // 500` cap resolver and `config_max_lines()` reader in

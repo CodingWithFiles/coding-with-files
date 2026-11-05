@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/277-namespace-reviewer-captures-per-run
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: af192601a3b7d878cd928411444f684c4585c767
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -277,9 +277,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `f671669c036d63f20beb8c2a979ca4685257e7f2`
 Run key: `f671669c036d-1789823849`
 
 Round note: capture worked for all five lenses this round. The launch prompt carried an

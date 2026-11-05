@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/260-seed-all-tasks-with-correct-clear-simple-efficient
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -922,9 +922,10 @@ would separate edits that must land together — symlink and `%WORKFLOW_FILES`,
 `%WORKFLOW_FILES` and the `SubtaskGate` carve-out, every file edit and its `sha256` — which
 is the failure mode the design was rewritten to prevent.
 
-## Plan Review — implementation (SUPERSEDED — first run, against the a-plan-template design)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `4af3ffbccdba03a2a27f2765710d04b947c4590d`
+### Earlier review: implementation
+
 Run key: `4af3ffbccdba`
 
 Superseded record, states stripped to prose. All five lenses reported findings against a
@@ -945,9 +946,8 @@ the owner and the plan rewritten. Reports retained under
   phase-doc sweep was asymmetric; the four names were duplicated into two agent files
   when a shared hash-recorded file already served both.
 
-## Plan Review — implementation (SUPERSEDED — second run; written against a design two revisions old)
+### Earlier review: implementation
 
-Plan revision reviewed: `47e84cd8c0439f76a81b20b7621f50eec63cc624`
 Run key: `47e84cd8c043`
 
 Superseded record, states stripped to prose. All five lenses reported findings against a
@@ -982,9 +982,8 @@ rule, the drift assertion, the `%V21_FILES` deletion, the three-red prediction, 
 per-file manifest derivation, the scratch path, and the scratch-destination copy for
 Step 10). The misalignment-agent finding is moot: that agent is no longer edited.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `08ed1266876aab8bb899e40d76cdcdaede375d7e`
 Run key: `08ed12668760`
 
 Reviewers launched: improvements, misalignment, robustness, security, best-practice.

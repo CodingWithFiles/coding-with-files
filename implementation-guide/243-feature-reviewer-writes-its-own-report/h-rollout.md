@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/243-reviewer-writes-its-own-report
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Ship the capture-then-block reviewer report path (Alternative A) to CwF users.

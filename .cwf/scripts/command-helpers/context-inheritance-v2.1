@@ -34,6 +34,8 @@ use CWF::TaskPath qw(parse_id_args resolve resolve_num_first reason_class get_de
 use CWF::TaskLayout ();
 use CWF::TaskState qw(status_get);
 use CWF::ContextInheritance::Core ();
+use CWF::IO qw(init_script);
+init_script();
 
 # Parsed as context-manager hierarchy parses: the first non-option argument is
 # the task-id, and --task-num= / --task-path= are synonyms for it.
@@ -218,7 +220,7 @@ if ($format eq "json") {
     # the point: Pass 2 added a print line to this block and did not escape it.
     # A print line that no longer exists cannot forget.
     #
-    # ->utf8 is deliberately NOT set: PERL5OPT=-CDSLA already puts a UTF-8 layer
+    # ->utf8 is deliberately NOT set: init_script already puts a UTF-8 layer
     # on STDOUT, and encoding here as well would double-encode every non-ASCII
     # heading.
     my @out;
@@ -250,7 +252,7 @@ if ($format eq "json") {
     # ->canonical, so the key order is stable across runs rather than following
     # Perl's hash randomisation.
     print JSON::PP->new->pretty->indent_length(2)->canonical
-                  ->encode({ parent_tasks => \@out });
+                  ->encode(CWF::Common::json_text({ parent_tasks => \@out }));
 } else {
     # Markdown output
     print "## Parent Context\n\n";

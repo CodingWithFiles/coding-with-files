@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.1-close-the-disposition-binding-and-halt-fail-open
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c6b57204011c16c3a308e96dbd8153a2cc345bba
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
@@ -248,9 +248,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `9897188efd9d268280d17f4c88533e71dcc05474`
 Run key: `9897188efd9d-1789471872`
 
 Capture note: as at `b-` and `c-`, first captures stored post-hand-back acknowledgements; each

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/150-session-hygiene-guidance-from-past-deviations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -74,7 +74,9 @@ None.
 - d-plan referenced `.cwf/scripts/command-helpers/cwf-manage`; actual path is `.cwf/scripts/cwf-manage`. Future plans should grep the helper path before hardcoding.
 - The first-filter regexes in Step 6 are well-tuned to the doc shape: anti-pattern strings naturally end up with non-whitespace adjacency (backticks, hyphens) inside defender-framed quoted forms, so the regex auto-passes without forcing prose contortions.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/161-converge-cwf-manage-copy-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the test strategy verifying FR1-FR5 / AC1-AC9: a single shared symlink-escape guard, applied fail-closed on both the fresh-install and update copy paths, with no laydown drift and no integrity-coverage gap.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/1-rollup
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement rollup following the approved design and requirements.

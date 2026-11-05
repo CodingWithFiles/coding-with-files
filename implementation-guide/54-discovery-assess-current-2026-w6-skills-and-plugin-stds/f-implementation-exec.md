@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/54-assess-current-2026-w6-skills-and-plugin-stds
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the research plan defined in d-implementation-plan.md. Document findings for FR1-FR7 structured per c-design-plan.md output format. Produce actionable recommendation for CIG migration strategy.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/187-specify-low-effort-level-for-exec-wf-step-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the three frontmatter edits are well-formed and integrity-clean, and document

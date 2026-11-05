@@ -16,7 +16,8 @@ use File::Spec;
 use FindBin;
 use Cwd qw(abs_path);
 use lib File::Spec->catdir($FindBin::Bin, 'lib');
-use CWFTest::Fixtures qw(create_git_repo);
+use CWFTest::Fixtures qw(create_git_repo write_file run_cmd tap_utf8);
+tap_utf8();
 
 # The canonical anchor idiom — byte-identical to the block inserted into skills.
 my $ANCHOR = <<'SH';
@@ -27,34 +28,22 @@ SH
 # Write a script that runs the anchor then prints the resulting pwd; return path.
 sub anchor_pwd_script {
     my ($base) = @_;
-    my $p = "$base/anchor-pwd.sh";
-    open(my $fh, '>', $p) or die $!;
-    print $fh $ANCHOR, "pwd\n";
-    close $fh;
-    return $p;
+    return write_file("$base/anchor-pwd.sh", "#!/bin/sh\n" . $ANCHOR . "pwd\n", 0700);
 }
 
-# Run a shell script file with cwd = $cwd; return ($exit, $stdout chomped).
+# Run a shell script file by its shebang with cwd = $cwd; return ($exit, $stdout chomped).
 sub sh_in {
     my ($cwd, $script_file) = @_;
-    my $out = "$cwd/.anchor.out";
-    my $rc  = system("cd '$cwd' && sh '$script_file' >'$out' 2>/dev/null");
-    open(my $fh, '<', $out) or return ($rc >> 8, '');
-    my $o = do { local $/; <$fh> };
-    close $fh;
+    my ($rc, $o) = run_cmd({ chdir => $cwd }, $script_file);
     chomp $o;
-    return ($rc >> 8, $o);
+    return ($rc, $o);
 }
 
 # Add a runnable probe at .cwf/scripts/hooks/probe in $repo.
 sub add_probe {
     my ($repo) = @_;
     make_path("$repo/.cwf/scripts/hooks");
-    my $p = "$repo/.cwf/scripts/hooks/probe";
-    open(my $fh, '>', $p) or die $!;
-    print $fh "#!/bin/sh\necho probe-ran\n";
-    close $fh;
-    chmod 0755, $p;
+    write_file("$repo/.cwf/scripts/hooks/probe", "#!/bin/sh\necho probe-ran\n", 0755);
 }
 
 plan tests => 4;
@@ -75,13 +64,10 @@ subtest 'TC-2: from a subdir — relative call fails, then succeeds after the an
     my $sub = "$repo/implementation-guide/204-x";
     make_path($sub);
     # (a) bare relative call from the subdir → not found (the bug)
-    my $rc_bare = system("cd '$sub' && .cwf/scripts/hooks/probe >/dev/null 2>&1") >> 8;
+    my ($rc_bare) = run_cmd({ chdir => $sub }, '.cwf/scripts/hooks/probe');
     isnt($rc_bare, 0, 'bare relative .cwf call fails from a subdir (exit non-zero)');
     # (b) anchor, then the same relative call → runs (two-halves regression)
-    my $f = "$base/anchor-call.sh";
-    open(my $fh, '>', $f) or die $!;
-    print $fh $ANCHOR, ".cwf/scripts/hooks/probe\n";
-    close $fh;
+    my $f = write_file("$base/anchor-call.sh", "#!/bin/sh\n" . $ANCHOR . ".cwf/scripts/hooks/probe\n", 0700);
     my ($rc2, $out2) = sh_in($sub, $f);
     is("$rc2|$out2", "0|probe-ran", 'anchor-then-relative-call succeeds and runs the probe');
 };
@@ -91,7 +77,7 @@ subtest 'TC-3: from a linked worktree the anchor resolves the MAIN root' => sub 
     my $base = tempdir(CLEANUP => 1);
     my $repo = create_git_repo($base) or do { plan skip_all => 'git unavailable'; return };
     my $wt = "$base/wt";
-    system("git -C '$repo' worktree add -q '$wt' -b wtb") == 0
+    (run_cmd({ chdir => $repo }, 'git', 'worktree', 'add', '-q', $wt, '-b', 'wtb'))[0] == 0
         or do { plan skip_all => 'git worktree unavailable'; return };
     my (undef, $pwd) = sh_in($wt, anchor_pwd_script($base));
     is(abs_path($pwd), abs_path($repo), 'anchored to MAIN root, not the worktree');
