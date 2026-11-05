@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/288-validate-recurses-into-subtask-directories
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -372,9 +372,8 @@ tested on their own.
       - **Fail-first:** two tasks with equal progress scores give the same progress
         `top` on repeated runs, the lower task number.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `7cd17b050ef0d689833a2bb230feb8ece2c70e12`
 Run key: `7cd17b050ef0-1790521841`
 
 ### Security Review

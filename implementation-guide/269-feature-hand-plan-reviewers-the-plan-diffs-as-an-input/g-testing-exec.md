@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/269-hand-plan-reviewers-the-plan-diffs-as-an-input
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 96af92f28897f08bc3848be94ce0355ff5568809
 - **Reviewers launched**: security,best-practice
 
@@ -279,7 +279,9 @@ one. It **is** discharged, in `f-implementation-exec.md` Step 10 and in `BACKLOG
 `agent-scope` entry, where the answer is that **zero of the fourteen denials are removed**.
 Pointer recorded here so the criterion resolves from the file that lists it.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 
@@ -293,7 +295,9 @@ nine `.claude/agents/*.md` definitions edited with the sandbox disabled fall in 
 portion both times. That gap is closed by the hand audit recorded above, not by this
 section.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -301,7 +305,7 @@ Summary: the nine sandbox-bypassed agent definitions had been deferred out of tw
 
 Report: `implementation-guide/269-feature-hand-plan-reviewers-the-plan-diffs-as-an-input/changeset-reviews/testing-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

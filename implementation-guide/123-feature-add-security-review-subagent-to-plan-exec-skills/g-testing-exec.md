@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/123-add-security-review-subagent-to-plan-exec-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md (TC-1…TC-15, NFR-1…NFR-4, TC-AC8) and record results.

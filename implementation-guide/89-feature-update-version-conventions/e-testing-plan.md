@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/89-update-version-conventions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the versioning section in `CLAUDE.md` and the `cwf-manage list-releases` filtered

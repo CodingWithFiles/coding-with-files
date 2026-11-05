@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/161-converge-cwf-manage-copy-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following d-implementation-plan.md (D2→D3→D1/D6) and e-testing-plan.md.
@@ -32,7 +32,9 @@ Execute the implementation following d-implementation-plan.md (D2→D3→D1/D6) 
 - **Actual**: Caller audit confirmed all six subs are copy-branch-only and that `install.bash post_install` (`:257-259`) creates all three symlink kinds for both methods — so the copy branch's symlink calls are redundant. `if/elsif/else` collapsed into one method-validated delegation block. All six subs deleted (340 lines). Migrated `copy_tree`/`_escapes_src` subtests + the dead `require` removed from `t/cwf-manage-update.t`. `cwf-manage` hash refreshed in the same commit. Full suite `prove -lr t/`: **527 tests green**; `cwf-manage validate`: OK. Full convergence smoke (scratch dir): copy install → `cwf-manage update` (copy delegation) succeeds, method stays `copy`, `cwf_ref` recorded, `.cwf`+`.cwf-rules` present, rules symlink created.
 - **Deviations**: Removed **five** unused imports, not three. The d-plan named `File::Find`/`File::Copy`/`File::Path`; deleting `_escapes_src` (used `File::Spec`) and the symlink subs (used `basename`) also orphaned `File::Spec` and `File::Basename`. Verified against HEAD that both were used only inside the deleted subs before removal.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

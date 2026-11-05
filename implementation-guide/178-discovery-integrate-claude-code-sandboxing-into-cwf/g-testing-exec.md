@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/178-integrate-claude-code-sandboxing-into-cwf
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the e-testing-plan TC-1..TC-7 evidence-and-completeness audit against
@@ -53,7 +53,9 @@ linkage, single-entry count guard) exercised.
 ## Lessons Learned
 *To be captured during retrospective*
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

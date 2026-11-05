@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/298-plan-mechanical-check-pathline-false-positives
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 29bffff7546bb8f68ec733f4e61fd8ee1d2c4e08
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/139-re-align-perl-script-conventions-to-task-27-form
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the 10 test cases from `e-testing-plan.md` and confirm the implementation behaves as specified.
@@ -80,7 +80,9 @@ Both fixes are committed in `0420a14`.
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/291-simplify-walker-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: b34696fb9321f339a8365d50d26357609ecf3f87
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -106,29 +106,31 @@ Every finding was advisory. All were applied after the round, so g's reviewers s
 
 Afterwards: hashes refreshed (5 files), `prove -r t/` PASS (147 files, 2973 tests), `cwf-manage validate` OK, net −96.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/291-chore-simplify-walker-and-delete/changeset-reviews/implementation-exec/b34696fb9321-1790983958/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/291-chore-simplify-walker-and-delete/changeset-reviews/implementation-exec/b34696fb9321-1790983958/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/291-chore-simplify-walker-and-delete/changeset-reviews/implementation-exec/b34696fb9321-1790983958/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/134-intent-cta-skill-descriptions-with-reference-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following d-implementation-plan.md and e-testing-plan.md.
@@ -110,7 +110,9 @@ None.
 - [x] No planned work deferred. Rollout to remaining skills is *explicitly*
   out of scope per a-task-plan and tracked in the new backlog entry.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: error
 

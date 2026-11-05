@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/172-adapt-cwf-to-new-claude-code-harness
 - **Baseline Commit**: 7c2b09b0b46dd3d07e45005419435e1430b37e0d
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

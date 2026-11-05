@@ -17,6 +17,8 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::TaskStack qw(check checked read_stack describe_line with_lock push_task
                       pop_task clear_stack sync_head);
+use CWF::IO qw(init_script);
+init_script();
 
 my $PROG  = 'task-stack';
 my $USAGE = "Usage: $PROG {push <task-id>|pop|peek|list|clear|size|sync}\n";

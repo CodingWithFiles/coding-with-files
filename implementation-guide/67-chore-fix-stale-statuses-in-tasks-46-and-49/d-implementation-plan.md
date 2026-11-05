@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/67-fix-stale-statuses-in-tasks-46-and-49
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute 7 in-place status field updates across tasks 46 and 49.

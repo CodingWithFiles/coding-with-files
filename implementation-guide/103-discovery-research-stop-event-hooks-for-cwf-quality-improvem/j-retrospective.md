@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/103-research-stop-event-hooks-for-cwf-quality-improvem
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-04-19
 
 ## Executive Summary

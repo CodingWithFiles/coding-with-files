@@ -31,17 +31,17 @@ use CWF::Common qw(find_git_root);
 use CWF::TaskPath qw(resolve_num);
 use CWF::TaskState qw(phase_round_records round_family resolves_findings compose_resolutions
                       resolutions_read resolutions_path finding_key backlog_uids known_to_git);
-use CWF::ArtefactHelpers qw(atomic_write_text stage stage_refusal one_line);
+use CWF::ArtefactHelpers qw(stage stage_refusal one_line);
 use CWF::DirWalk qw(in_dir);
 use CWF::Backlog ();
 use Getopt::Long ();
-use Pod::Usage qw(pod2usage);
+use CWF::IO qw(init_script pod_usage);
+init_script();
 
 my $PROG = 'cwf-record-finding-resolution';
 
 sub usage {
-    binmode STDERR, ':raw';
-    pod2usage(-exitval => 1, -verbose => 0, -noperldoc => 1, -output => \*STDERR);
+    pod_usage(-exitval => 1, -verbose => 0, -output => \*STDERR);
 }
 
 sub refuse {
@@ -59,8 +59,7 @@ my $parsed = do {
 };
 usage() unless $parsed && !@ARGV;
 if ($opt{help}) {
-    binmode STDOUT, ':raw';
-    pod2usage(-exitval => 0, -verbose => 1, -noperldoc => 1, -output => \*STDOUT);
+    pod_usage(-exitval => 0, -verbose => 1, -output => \*STDOUT);
 }
 usage() if grep { !defined $opt{$_} } qw(task-num phase run-key lens finding resolution);
 
@@ -156,7 +155,7 @@ refuse("cannot compose the resolutions record ($cwhy)") unless defined $octets;
 my $path    = File::Spec->abs2rel($res_path, $root);
 my $rel_dir = File::Basename::dirname($path);
 my ($walked, $werr) = eval {
-    in_dir($root, $rel_dir, sub { atomic_write_text('resolutions', $octets, mode => 0600) })
+    in_dir($root, $rel_dir, sub { CWF::IO::write_bytes('resolutions', $octets, mode => 0600) })
 };
 refuse("cannot write $path: " . one_line($@ || $werr)) unless $walked && !$@;
 

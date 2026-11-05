@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/210-exec-changeset-reviewer-agents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-06-22
 
 ## Executive Summary

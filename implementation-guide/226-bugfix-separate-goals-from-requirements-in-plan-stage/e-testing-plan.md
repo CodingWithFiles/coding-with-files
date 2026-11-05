@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/226-separate-goals-from-requirements-in-plan-stage
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the KD1–KD6 instruction-doc edits landed correctly and completely. There is no code,

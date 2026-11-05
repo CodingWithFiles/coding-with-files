@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/123-add-security-review-subagent-to-plan-exec-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute d-implementation-plan.md: ship `.cwf/docs/skills/security-review.md`, extend `plan-review.md` from 3 → 4 subagents, add Step 8 (Security Review) to both exec SKILLs with sequential renumbering, refresh CHANGELOG.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/138-remove-cd-to-git-root-from-backlog-manager-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply the deletion specified in `c-design-plan.md` to `.claude/skills/cwf-backlog-manager/SKILL.md` in three Edit-tool calls.

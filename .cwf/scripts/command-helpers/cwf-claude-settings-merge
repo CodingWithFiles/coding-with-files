@@ -1,9 +1,7 @@
 #!/usr/bin/env perl
 #
-# cwf-claude-settings-merge - Register CWF Bash allowlist, hook entries, and
-# required env vars (PERL5OPT) in .claude/settings.json. Allowlist + hooks are
-# derived by walking .cwf/security/script-hashes.json; env.PERL5OPT is a fixed
-# CWF-required value.
+# cwf-claude-settings-merge - Register CWF Bash allowlist and hook entries in
+# .claude/settings.json, derived by walking .cwf/security/script-hashes.json.
 #
 # A hook under .cwf/scripts/hooks/ registers under the Stop event with no
 # matcher by default. A hook may opt into a different event or an agent_type
@@ -24,8 +22,8 @@
 # PreToolUse/UserPromptSubmit entry that pre-fix /cwf-init wrote.
 #
 # Idempotent: re-running adds only missing entries; existing user entries are
-# preserved (env.PERL5OPT is added only when absent; a differing value is
-# surfaced via a warning, never overwritten).
+# preserved. CwF no longer sets env.PERL5OPT; a value other than the one it
+# used to set is reported for review and never changed (check_env).
 #
 # Usage:
 #   .cwf/scripts/command-helpers/cwf-claude-settings-merge [--dry-run]
@@ -39,12 +37,14 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
 use Scalar::Util ();
-use CWF::ArtefactHelpers qw(read_json_file atomic_write_text validate_write_path_allowlist);
+use CWF::ArtefactHelpers qw(validate_write_path_allowlist);
 use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
 # Task 241: the plugin-SCOPE matcher derivation is shared with cwf-manage
 # validate, so the generator and the checker cannot disagree about what the
 # matcher should be — which is the whole point of deriving it.
 use CWF::Validate::Hooks ();
+use CWF::IO qw(display init_script read_bytes write_bytes);
+init_script();
 
 my $PROG = 'cwf-claude-settings-merge';
 
@@ -55,7 +55,7 @@ sub usage {
          . "  PostToolUse / UserPromptSubmit / SessionStart,\n"
          . "  per hook header directives) into .claude/settings.json, registers the\n"
          . "  fixed rules-inject UserPromptSubmit hook (migrating away the legacy dead\n"
-         . "  PreToolUse entry), and ensures env.PERL5OPT is set. Idempotent.\n";
+         . "  PreToolUse entry). Idempotent.\n";
 }
 
 my $dry_run = 0;
@@ -146,7 +146,20 @@ my $TOOLCHECK_HOOK_PATH = '.cwf/scripts/hooks/pretooluse-bash-tool-check';
 my %SANDBOX_DEPS = ( bwrap => 'bubblewrap', socat => 'socat' );
 
 # --- Manifest reader -------------------------------------------------------
-sub read_manifest { return read_json_file($manifest_path); }
+sub read_manifest { return read_latin1_json($manifest_path); }
+
+# A JSON file parsed as one character per octet, never decoded (A8, Task
+# 303.1): settings.json is the user's file, and what CwF reads into it is
+# written back with ->latin1 below, so every value the user typed, non-ASCII
+# included, goes back out as its own octets. Dies naming the file and why.
+sub read_latin1_json {
+    my ($path) = @_;
+    my ($bytes, $why, undef, $detail) = read_bytes($path);
+    die '[CWF] ERROR: cannot open ' . display($path) . ": $why ($detail)\n" unless defined $bytes;
+    my $obj = eval { JSON::PP->new->decode($bytes) };
+    die '[CWF] ERROR: cannot parse ' . display($path) . ': ' . display($@) . "\n" if $@;
+    return $obj;
+}
 
 # Read a hook's registration directives from its leading comment block. Returns
 # ($event, $matcher): $event defaults to 'Stop', $matcher to undef. Values are
@@ -161,9 +174,10 @@ sub read_hook_directives {
     my $matcher = undef;
 
     return ($event, $matcher) unless -f $path && !-l $path;
-    open(my $fh, '<', $path) or return ($event, $matcher);
+    my ($bytes) = read_bytes($path);
+    return ($event, $matcher) unless defined $bytes;
     my $n = 0;
-    while (my $line = <$fh>) {
+    for my $line (split /^/, $bytes) {
         $n++;
         # Directives live in the LEADING comment block, which ends at the first
         # code line. Stop at the first line past the shebang that is neither a
@@ -203,7 +217,6 @@ sub read_hook_directives {
             $matcher = $v if $v =~ /^[A-Za-z0-9_-]+(?:\|[A-Za-z0-9_-]+)*$/;
         }
     }
-    close $fh;
     return ($event, $matcher);
 }
 
@@ -316,14 +329,8 @@ sub read_settings {
         die "[CWF] ERROR: $settings_path must be a regular file\n";
     }
 
-    open(my $fh, '<:raw', $settings_path)
-        or die "[CWF] ERROR: cannot open $settings_path: $!\n";
-    my $blob = do { local $/; <$fh> };
-    close $fh;
-    return {} unless length $blob;
-    my $obj = eval { JSON::PP->new->decode($blob) };
-    die "[CWF] ERROR: cannot parse $settings_path: $@\n" if $@;
-    return $obj;
+    return {} if -z $settings_path;
+    return read_latin1_json($settings_path);
 }
 
 # --- Merge -----------------------------------------------------------------
@@ -632,14 +639,8 @@ sub prune_stale_relative_cwf_hooks {
     return $pruned;
 }
 
-# Canonical CWF value for env.PERL5OPT. MUST stay a compile-time constant:
-# .claude/settings.json env is applied to every tool-call environment with no
-# trust-gate, so writing a non-constant / externally-sourced value here would
-# put attacker-influenceable data on the tool-call env path (FR4(e)).
-my $CANONICAL_PERL5OPT = '-CDSLA';
-
 # Canonical CWF command for the rules-inject UserPromptSubmit hook. MUST stay a
-# compile-time constant for the same reason as $CANONICAL_PERL5OPT: a
+# compile-time constant: a
 # .claude/settings.json hook `command` is executed by Claude Code on every
 # matching event with no trust-gate, so an interpolated / externally-sourced
 # value here would put attacker-influenceable data on the tool-call command path
@@ -656,7 +657,7 @@ my $CANONICAL_RULES_INJECT_CMD = 'cat "${CLAUDE_PROJECT_DIR}/.cwf/rules-inject.t
 # space its glob admits (the admission criterion): no flag or subcommand
 # anywhere in the command's option space can mutate state, exec an arbitrary
 # child, or do network I/O. This MUST stay a compile-time constant for the same
-# FR4(e) reason as $CANONICAL_PERL5OPT / $CANONICAL_RULES_INJECT_CMD above — it
+# FR4(e) reason as $CANONICAL_RULES_INJECT_CMD above — it
 # is written into settings.json with no trust-gate, so it must never be sourced
 # from probe or manifest content. See .cwf/docs/conventions/shell-hygiene.md
 # for the admission criterion and the excluded-entry rationale.
@@ -673,35 +674,28 @@ my @READ_ONLY_ALLOWLIST = (
     'Bash(git branch --show-current)',
 );
 
-# Merge env.PERL5OPT into project settings: add-if-absent, warn-on-mismatch.
-# Single key, constant value — a direct check, not a list merge. Returns 1 if
-# the key was added, 0 otherwise. Warnings fire regardless of --dry-run so a
-# dry run previews drift before an update.
-sub merge_env {
+# env.PERL5OPT, read only (Task 303.1.3). CwF used to set it to -CDSLA; it no
+# longer sets it, because init_script decodes what that flag did. Silent when
+# absent or exactly the old value. Any other value is reported for review: a
+# -M, -I or -d there loads code into every Perl run in a tool call. Never adds
+# or changes the key, so a file with no env object is left as it was. Warnings
+# fire under --dry-run too, so a dry run previews them.
+sub check_env {
     my ($settings) = @_;
     my $env = $settings->{env};
-
-    if (defined $env && ref($env) ne 'HASH') {
+    return unless defined $env;
+    if (ref($env) ne 'HASH') {
         warn "[CWF] WARN: .claude/settings.json 'env' is present but not an object; leaving it untouched\n";
-        return 0;
+        return;
     }
-    $settings->{env} = $env = {} unless defined $env;
-
     my $cur = $env->{PERL5OPT};
-    if (!defined $cur) {
-        $env->{PERL5OPT} = $CANONICAL_PERL5OPT;
-        return 1;
-    }
-    if (ref($cur) ne '') {
-        warn "[CWF] WARN: .claude/settings.json env.PERL5OPT is present but not a string; leaving it untouched\n";
-        return 0;
-    }
-    if ($cur ne $CANONICAL_PERL5OPT) {
-        warn "[CWF] WARN: .claude/settings.json env.PERL5OPT is \"$cur\"; CWF expects \"$CANONICAL_PERL5OPT\". Leaving the existing value untouched.\n";
-    }
-    return 0;
+    return if !defined $cur || (!ref $cur && $cur eq '-CDSLA');
+    my $shown = ref $cur ? 'not a string' : '"' . display($cur) . '"';
+    warn "[CWF] WARN: .claude/settings.json env.PERL5OPT is $shown. CwF no longer sets "
+       . "PERL5OPT, so review it: a -M, -I or -d value loads code into every Perl run. "
+       . "Leaving it untouched.\n";
+    return;
 }
-
 # --- Atomic write ----------------------------------------------------------
 sub atomic_write {
     my ($blob) = @_;
@@ -713,14 +707,14 @@ sub atomic_write {
     # slip past as "absent" and reach this line. That ordering is what makes
     # this call's failure modes a subset of ones already diagnosed above, so
     # there is nothing left here for a wrapper to translate.
-    atomic_write_text($settings_path, $blob, mode => 'preserve');
+    write_bytes($settings_path, $blob, mode => 'preserve');
     return;
 }
 
 # --- Sandbox config (Task 179) ---------------------------------------------
 # Mirrors CWF::Validate::Config::_is_bool: a JSON boolean, or 0/1 from a
 # round-trip. The helper re-checks types itself — it does not assume
-# cwf-manage validate ran (the merge_env "no trust-gate" stance).
+# cwf-manage validate ran.
 sub _cfg_is_bool {
     my ($v) = @_;
     return ref($v) =~ /^JSON::PP::Boolean$/
@@ -760,13 +754,13 @@ sub validate_sandbox_block_or_die {
 }
 
 # Read the optional sandbox block. undef ⇒ feature OFF (today's behaviour):
-# config file absent (the -f guard is required — read_json_file DIES on a
+# config file absent (the -f guard is required — read_latin1_json DIES on a
 # missing file, which would regress fresh installs), or no `sandbox` block.
 # A present-but-malformed block dies (above); unparseable JSON dies inside
-# read_json_file. Returns the validated sandbox hashref otherwise.
+# read_latin1_json. Returns the validated sandbox hashref otherwise.
 sub read_sandbox_config {
     return undef unless -f $config_path && !-l $config_path;
-    my $config = read_json_file($config_path);
+    my $config = read_latin1_json($config_path);
     return undef unless ref $config eq 'HASH';
     my $s = $config->{sandbox};
     return undef unless defined $s;
@@ -803,7 +797,7 @@ sub validate_tool_check_block_or_die {
 # a corrupt gate on a payload capture must surface, never silently degrade.
 sub read_tool_check_config {
     return undef unless -f $config_path && !-l $config_path;
-    my $config = read_json_file($config_path);
+    my $config = read_latin1_json($config_path);
     return undef unless ref $config eq 'HASH';
     my $t = $config->{'tool-check'};
     return undef unless defined $t;
@@ -910,19 +904,47 @@ sub sandbox_dep_guard {
 # best-effort (absent / symlink / non-regular / unreadable → skip — mirroring
 # read_settings's -f && !-l guard), so this scan can NEVER fail install/update
 # (run_settings_merge aborts the whole run on a non-zero exit). Fires under
-# --dry-run too, like the env.PERL5OPT drift warnings. Never writes a file.
+# --dry-run too, like the env.PERL5OPT review warning. Never writes a file.
 sub warn_on_worktree_allowlist {
     for my $path ($settings_path, "$settings_dir/settings.local.json") {
         next unless -f $path && !-l $path;
-        open(my $fh, '<:raw', $path) or next;
-        my $blob = do { local $/; <$fh> };
-        close $fh;
+        my ($blob) = read_bytes($path);
         next unless defined $blob && index($blob, 'git worktree') >= 0;
         warn "[CWF] WARN: $path contains \"git worktree\"; a permission "
            . "allowlist entry such as Bash(git worktree *) can auto-approve "
            . "unguarded `git worktree remove --force`. Review and remove or "
            . "narrow it. See .cwf/docs/conventions/worktree-process.md.\n";
     }
+    return;
+}
+
+# Task 303.2: without askUserQuestionTimeout an owner question never times out.
+# With it, Claude Code tells the model to carry on, and only the
+# posttooluse-owner-question-stop hook (which this command registers) turns that
+# into a stop, so the warning says the two go together. Warn only: the owner
+# picks the value, in their own file. Claude Code (2.1.302) reads this key from
+# managed, command-line and user settings only (the user settings live in
+# CLAUDE_CONFIG_DIR when set, as cwf-active-hours finds them), or takes
+# CLAUDE_AFK_TIMEOUT_MS. Managed settings are not scanned, and the raw scan
+# does not tell a nested key from a top-level one: both are best-effort, like
+# warn_on_worktree_allowlist, so this can never fail install/update.
+sub warn_on_missing_question_timeout {
+    return if defined $ENV{CLAUDE_AFK_TIMEOUT_MS} && length $ENV{CLAUDE_AFK_TIMEOUT_MS};
+    my $dir = defined $ENV{CLAUDE_CONFIG_DIR} && length $ENV{CLAUDE_CONFIG_DIR}
+            ? $ENV{CLAUDE_CONFIG_DIR}
+            : defined $ENV{HOME} && length $ENV{HOME} ? "$ENV{HOME}/.claude" : undef;
+    return unless defined $dir;
+    # A symlinked settings file (a dotfile manager's) is followed: this only reads it.
+    my $path = "$dir/settings.json";
+    my ($blob) = -f $path ? read_bytes($path, follow => 1) : ();
+    return if defined $blob
+           && $blob =~ /"askUserQuestionTimeout"\s*:\s*"(?:60s|5m|10m)"/;
+    warn "[CWF] WARN: askUserQuestionTimeout is not set to 60s, 5m or 10m in "
+       . "$path, so a question to you never times out. You can set it there (for "
+       . "example \"askUserQuestionTimeout\": \"10m\") or with /config. A timeout "
+       . "is safe only with CwF's question-stop hook registered, which this command "
+       . "does: without it Claude carries on without your answer. While Remote "
+       . "Control is on, a question stays open whatever this setting says.\n";
     return;
 }
 
@@ -982,11 +1004,12 @@ my $dead_pruned = prune_dead_cwf_entries($settings);
 
 my $allow_added = merge_allow($settings, $allow_entries);
 my $hook_added  = merge_hooks($settings, $hook_entries);
-my $env_added   = merge_env($settings);
+check_env($settings);
 my $deny_paths  = reconcile_sandbox($settings, $sandbox_on, $fail_if_unavailable, @deny);
 
 sandbox_dep_guard() if $sandbox_on;
 warn_on_worktree_allowlist();
+warn_on_missing_question_timeout();
 
 # latin1, the inverse of read_settings' non-utf8 decode: the file's own octets
 # arrive as characters <= 0xFF and go back out as those octets, while a \u
@@ -1017,12 +1040,12 @@ my $relink_note = $pruned_stale
 
 if ($dry_run) {
     print $blob;
-    print "[CWF] settings: would add $allow_added allowlist entries, $hook_added hook entries, $env_added env keys$migrate_note$relink_note$dead_note (dry-run)\n";
+    print "[CWF] settings: would add $allow_added allowlist entries, $hook_added hook entries$migrate_note$relink_note$dead_note (dry-run)\n";
     print "$sandbox_note (dry-run)\n" if $sandbox_on;
     exit 0;
 }
 
 atomic_write($blob);
-print "[CWF] settings: added $allow_added allowlist entries, $hook_added hook entries, $env_added env keys$migrate_note$relink_note$dead_note\n";
+print "[CWF] settings: added $allow_added allowlist entries, $hook_added hook entries$migrate_note$relink_note$dead_note\n";
 print "$sandbox_note\n" if $sandbox_on;
 exit 0;

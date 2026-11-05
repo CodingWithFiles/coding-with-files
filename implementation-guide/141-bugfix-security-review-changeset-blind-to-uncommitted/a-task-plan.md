@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/141-security-review-changeset-blind-to-uncommitted
 - **Baseline Commit**: f833bbf5fd110fa99136ba9daea088a3a4cba3b9
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

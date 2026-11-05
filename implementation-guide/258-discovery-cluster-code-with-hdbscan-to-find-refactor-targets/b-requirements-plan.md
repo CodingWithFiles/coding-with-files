@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/258-cluster-code-with-hdbscan-to-find-refactor-targets
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -310,9 +310,8 @@ strictly sequential and individually unverifiable, so this stays one task.
       endpoint was validated as loopback before first use; the unsandboxed step was a
       single committed script with no shell and no corpus-driven action (NFR4).
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `414480c790de197bcbdc16b6ee269fec08c54b9a`
 Run key: `414480c790de`
 
 ### Security Review

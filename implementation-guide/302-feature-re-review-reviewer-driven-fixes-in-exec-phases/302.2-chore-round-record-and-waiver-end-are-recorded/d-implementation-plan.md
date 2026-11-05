@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.2-round-record-and-waiver-end-are-recorded
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -280,9 +280,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 No signals: one record format with one writer, one reader and one digest, seen from two
 families; the waiver change is a grammar extension in the same module.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `a16bf3ce7e21cbaa2e681ed626c9b96f6d769e2a`
 Run key: `a16bf3ce7e21-1791637769`
 
 ### Improvements Review

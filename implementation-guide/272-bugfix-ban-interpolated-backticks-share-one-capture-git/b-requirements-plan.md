@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/272-ban-interpolated-backticks-share-one-capture-git
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -343,9 +343,8 @@ in scope, and FR10 is a two-line documentation correction.
 - [ ] AC9: `prove -r t/` green and `cwf-manage validate` OK, with the integrity manifest
       updated in-diff.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `91bb76152fd020fd1efada7100e5e943d6264c7d`
 Run key: `91bb76152fd0`
 
 ### Security Review

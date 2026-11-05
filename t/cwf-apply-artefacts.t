@@ -14,10 +14,12 @@ use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use File::Find ();
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(isolate_git);
+use CWFTest::Fixtures qw(isolate_git run_cmd tap_utf8 read_file);
+use CWF::IO ();
 use Cwd qw(getcwd);
 use JSON::PP;
 use Digest::SHA qw(sha256_hex);
+tap_utf8();
 
 my $REPO   = File::Spec->rel2abs("$FindBin::Bin/..");
 my $HELPER = "$REPO/.cwf/scripts/command-helpers/cwf-apply-artefacts";
@@ -28,22 +30,13 @@ sub write_file {
     my ($path, $content) = @_;
     my (undef, $dir) = File::Spec->splitpath($path);
     make_path($dir) if length $dir && !-d $dir;
-    open my $fh, '>:raw', $path or die "write_file($path): $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
     return;
 }
 
-sub read_file {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return $blob;
-}
 
-sub sha { return sha256_hex($_[0]); }
+# sha256 over octets: text is encoded first, as the helper hashes the file's bytes.
+sub sha { return sha256_hex(CWF::IO::encode_text($_[0])); }
 
 # Build a minimal source root: includes a manifest + the source files it
 # references. Returns the source root path.
@@ -115,19 +108,13 @@ sub build_installed {
 # Run the helper. Returns ($exit, $stdout, $stderr).
 sub run_helper {
     my ($git_root, $source_root, @args) = @_;
-    my $stdout_path = "$git_root/.helper.stdout";
-    my $stderr_path = "$git_root/.helper.stderr";
-    my $rc = system("$HELPER '$git_root' '$source_root' "
-                    . join(' ', map { "'$_'" } @args)
-                    . " >'$stdout_path' 2>'$stderr_path' </dev/null");
-    my $exit = $rc >> 8;
-    return ($exit, read_file($stdout_path) // '', read_file($stderr_path) // '');
+    return run_cmd({}, $HELPER, $git_root, $source_root, @args);
 }
 
 # --- TC-U-HELP ----
 subtest '--help prints usage and exits 0' => sub {
-    my $rc = system("$HELPER --help >/dev/null 2>&1");
-    is($rc >> 8, 0, '--help exits 0');
+    my ($rc) = run_cmd({}, $HELPER, '--help');
+    is($rc, 0, '--help exits 0');
 };
 
 # --- TC-LA-1: line-additive — append missing lines, leave unrelated alone ---
@@ -399,11 +386,11 @@ subtest 'embedded-block: no-op when on-disk matches' => sub {
         my %seen;
         File::Find::find({ no_chdir => 1, wanted => sub {
             my $rel = File::Spec->abs2rel($File::Find::name, $root);
-            return if $rel =~ /\A\.helper\.std(?:out|err)\z/;   # run_helper's own capture
             my @st = lstat $File::Find::name;
+            # Bytes: the digest is over the file's octets, whatever they hold.
             my $what = -l _ ? 'link:' . readlink($File::Find::name)
                      : -d _ ? 'dir'
-                     : 'file:' . sha(read_file($File::Find::name) // '');
+                     : 'file:' . sha256_hex(CWFTest::Fixtures::must_read_bytes($File::Find::name));
             $seen{$rel} = sprintf '%s %04o %d', $what, $st[2] & 07777, -d _ ? 0 : $st[7];
         } }, $root);
         return \%seen;
@@ -449,7 +436,7 @@ subtest 'regenerate-symlinks: removes broken cwf-* symlinks' => sub {
     my ($e, $o, $err) = run_helper($inst, $src, '--bootstrap-init');
     is($e, 0, 'exit 0') or diag $err;
     ok(! -e "$inst/.claude/rules/cwf-removed.md", 'broken symlink removed')
-        or diag "still exists: " . `ls -la $inst/.claude/rules/`;
+        or diag "still exists: " . (run_cmd({}, 'ls', '-la', "$inst/.claude/rules/"))[1];
 };
 
 # --- TC-RS-3: regenerate-symlinks — leaves user files alone ---------------
@@ -498,10 +485,7 @@ subtest 'no source manifest → exit 2, WARN logged' => sub {
 
 # --- TC-FIXTURE-HYGIENE: no real-looking secrets in this test file --------
 subtest 'no API keys / model names in test fixtures' => sub {
-    open my $fh, '<', $FindBin::Bin . '/cwf-apply-artefacts.t' or die $!;
-    local $/;
-    my $self = <$fh>;
-    close $fh;
+    my $self = CWFTest::Fixtures::must_read_text($FindBin::Bin . '/cwf-apply-artefacts.t');
     unlike($self, qr/sk-(ant|live)-[a-z0-9]/, 'no live API keys');
     unlike($self, qr/(claude|gpt)-[0-9]/i,    'no real model names');
 };

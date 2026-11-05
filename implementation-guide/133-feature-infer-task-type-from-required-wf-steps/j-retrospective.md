@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-05-12
 
 ## Variance Analysis

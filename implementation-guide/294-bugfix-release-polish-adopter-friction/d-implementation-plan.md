@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/294-release-polish-adopter-friction
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 696502d113e6b1ea1d2558aebbd4bbb4ae84c7fa
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -233,9 +233,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 
 No subtasks, for the reason in `a-task-plan.md`. Each step is independently green.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `1f0e576fbafc1c5d81e881ec3c402e91ec55c084`
 Run key: `1f0e576fbafc-1791118816`
 
 ### Security Review

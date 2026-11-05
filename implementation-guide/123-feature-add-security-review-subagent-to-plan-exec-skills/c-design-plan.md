@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/123-add-security-review-subagent-to-plan-exec-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the integration shape: where the threat model lives, how plan-review.md grows from 3 → 4 subagents, how the exec phases invoke their security subagent, and how the three return states are recorded.

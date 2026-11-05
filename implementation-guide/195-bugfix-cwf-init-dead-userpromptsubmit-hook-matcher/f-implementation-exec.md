@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/195-cwf-init-dead-userpromptsubmit-hook-matcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -92,7 +92,9 @@ validations). That test requires a globally-clean repo and fails identically on 
 pre-edit baseline; its two **integrity** assertions (no violation names the changed
 helper or the agent) pass. Not a regression from this change.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

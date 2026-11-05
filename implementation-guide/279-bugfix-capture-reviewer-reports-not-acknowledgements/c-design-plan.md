@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/279-capture-reviewer-reports-not-acknowledgements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 - **Off-record evidence**: c92af7baff67 Round 4b1e2adaa475-1789980792 ran; 5/5 captures took acknowledgements (defect under repair). Findings per lens Author Response; transcript paths in Plan Review block. Owner authorised.
 
@@ -803,9 +803,8 @@ containment anchor, split assertions, identity correlation, record-wise read bou
 as inert rather than omitted, so a later reader sees a decision and not a gap.
 **AC8** is unreached by design (D1). **Probe restore gate**: not owed — technique 1/2 was taken.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `4b1e2adaa475c8ba467fadee7aed02662b7953ed`
 Run key: `4b1e2adaa475-1789980792`
 
 **This round is EVIDENCE-FREE on disk, and the closure gate refuses the phase.** All five

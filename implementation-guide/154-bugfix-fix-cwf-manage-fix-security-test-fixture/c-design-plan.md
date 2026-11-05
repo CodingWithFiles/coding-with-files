@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/154-fix-cwf-manage-fix-security-test-fixture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Decide *how* `build_fixture` provisions the manifest-tracked paths that live outside `.cwf/`, so `cmd_validate`/`cmd_fix_security` stop seeing them as missing — without hard-coding `.claude/agents/` and without polluting the fixture with untracked siblings.

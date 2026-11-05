@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/256-arm-agent-scope-with-a-seeded-permitted-set
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 12fdf4aa6f2d35ee29454540ba203cca4731da40
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -527,9 +527,8 @@ one lib predicate, two hook lines, a notice and a convention note.
       `read_settings` → single-layer `load()`; capture hook → hoisted `owned_and_private`;
       `--check` → the disarm clause
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `70674bc78f931fb946625094a70fe894521b0848`
 Run key: `70674bc78f93`
 
 ### Security Review

@@ -17,8 +17,13 @@ use Test::More;
 
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use File::Temp ();
+use JSON::PP ();
+use CWFTest::Fixtures ();
 
 use CWF::TaskState qw(status_get status_is_valid);
+CWFTest::Fixtures::tap_utf8();
 
 #==============================================================================
 # FR4b - Pool template status hygiene
@@ -36,8 +41,7 @@ for my $tpl (@templates) {
     ok(status_is_valid($seed), "$name: seed status '$seed' is canonical");
 
     # Any `Update status to "..."` hint line must name only canonical values.
-    open my $fh, '<:encoding(UTF-8)', $tpl or die "cannot read $tpl: $!";
-    while (my $line = <$fh>) {
+    for my $line (split /^/, CWFTest::Fixtures::must_read_text($tpl)) {
         next unless $line =~ /Update status to/;
         while ($line =~ /"([^"]+)"/g) {
             my $token = $1;
@@ -45,7 +49,6 @@ for my $tpl (@templates) {
                "$name: hint token '$token' is canonical");
         }
     }
-    close $fh;
 }
 
 #==============================================================================
@@ -56,14 +59,14 @@ for my $tpl (@templates) {
 my %VERDICT = map { $_ => 1 } qw(pass fail ✓ ✔ ✅ [x]);
 for my $tpl (@templates) {
     (my $name = $tpl) =~ s{.*/}{};
-    open my $fh, '<:encoding(UTF-8)', $tpl or die "cannot read $tpl: $!";
+    my @lines = split /^/, CWFTest::Fixtures::must_read_text($tpl);
     my @hits;
-    while (my $line = <$fh>) {
+    for my $n (1 .. @lines) {
+        my $line = $lines[$n - 1];
         my @values = $line =~ /\A\s*\|/ ? split(/\|/, $line)
                    : $line =~ /\*\*(?:Result|Verdict|Outcome)\*\*:\s*(.*)/ ? ($1) : ();
-        push @hits, "$.: $line" for grep { $VERDICT{lc s/\A\s+|\s+\z//gr} } @values;
+        push @hits, "$n: $line" for grep { $VERDICT{lc s/\A\s+|\s+\z//gr} } @values;
     }
-    close $fh;
     is_deeply(\@hits, [], "$name: no placeholder verdict") or diag @hits;
 }
 
@@ -81,5 +84,22 @@ ok( is_flaggable('Backlog'),      'flags Backlog (template default)');
 ok( is_flaggable('Design'),       'flags Design (non-canonical leak)');
 ok(!is_flaggable('In Progress'),  'ignores In Progress (valid, non-terminal)');
 ok(!is_flaggable('Finished'),     'ignores Finished (valid, terminal)');
+
+# Task 303.1.2: the hook's message is encoded, so a stale file whose name holds
+# `"` and `\` cannot add a key to its JSON.
+subtest 'stale-status hook: a name holding " and \\ cannot add a key' => sub {
+    local %ENV = %ENV;
+    CWFTest::Fixtures::isolate_git(File::Temp::tempdir(CLEANUP => 1));
+    my $repo = CWFTest::Fixtures::create_git_repo(File::Temp::tempdir(CLEANUP => 1))
+        // die 'create_git_repo failed';
+    my $rel  = 'implementation-guide/1-feature-x/a-q","decision":"block\\x.md';
+    CWFTest::Fixtures::write_file("$repo/$rel", "# A\n\n## Status\n**Status**: In Progress\n");
+    CWFTest::Fixtures::commit_all($repo, 'add');
+    CWFTest::Fixtures::write_file("$repo/$rel", "# A\n\n## Status\n**Status**: Backlog\n");
+    my ($rc, $out) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $hook);
+    is($rc, 0, 'exit 0');
+    my $obj = eval { JSON::PP->new->decode($out) };
+    is_deeply([sort keys %{ $obj // {} }], ['systemMessage'], 'valid JSON, systemMessage its only key');
+};
 
 done_testing();

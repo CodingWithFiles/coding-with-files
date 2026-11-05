@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/142-default-task-workflow-baseline-commit-to-head
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `--baseline-commit` is correctly optional in `template-copier-v2.1`, that HEAD resolution behaves correctly across all three repo states (commit present, empty repo, no repo), and that the SKILL examples no longer trigger shell-substitution permission prompts.

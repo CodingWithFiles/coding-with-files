@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.4-exec-phases-refuse-closure-over-unreviewed-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 5b02acd8bc966bb27a541e3043c296457327fa8c
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -240,33 +240,36 @@ is expected to refuse.
     `GIT_ALTERNATE_OBJECT_DIRECTORIES`, so the check's removal of that variable is shown.
 - Round 9 reviews these fixes.
 
+
+## Review: implementation-exec
+
 Run key: `5db82387a8c7-1791739207`
 
-## Security Review
+### Security Review
 
 **State**: no findings
 
 Summary: test-only change; it pins the six cleared git location variables by name and proves the deleted-record check removes an inherited alternate-objects variable, using a real alternate store in a throwaway repo, with all environment changes scoped by local
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
 Summary: the new test assertions make the git-variable scrub tests able to fail, localise the environment change to a block, and use already-imported core modules; the restoring move dies without a reason message, a cosmetic gap carried over from the old line
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
 Summary: the round-9 test changes reuse the file's existing tempdir, make_path and File::Copy imports and the computed object path; the one hand-written copy of the six git variable names is a deliberate test that fails if the module's list changes, not a duplicate that can go stale
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
 Summary: the test now fixes the six git-variable names so a shrunken list fails it, and puts the commit in a real alternate object store so the deleted-record check's removal of that variable is actually tested; the object is moved back on every path that does not die loudly
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 

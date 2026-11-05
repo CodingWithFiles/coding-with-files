@@ -21,9 +21,12 @@ use File::Temp qw(tempdir);
 use File::Spec;
 use FindBin;
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use File::Path ();
 use Cwd qw(cwd);
 use POSIX ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = File::Spec->catfile(
     $FindBin::Bin, '..', '.cwf', 'scripts', 'command-helpers', 'template-copier-v2.1'
@@ -33,27 +36,8 @@ my $HELPER = File::Spec->catfile(
 # Return (stdout, stderr, exit_code).
 sub run_helper {
     my ($repo, @args) = @_;
-    my $stdout_file = File::Temp->new(UNLINK => 1)->filename;
-    my $stderr_file = File::Temp->new(UNLINK => 1)->filename;
-    my $orig = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $rc;
-    {
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            open(STDOUT, '>', $stdout_file) or POSIX::_exit(127);
-            open(STDERR, '>', $stderr_file) or POSIX::_exit(127);
-            exec($HELPER, @args) or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        $rc = $? >> 8;
-    }
-    chdir $orig;
-
-    my $stdout = do { local $/; open my $fh, '<', $stdout_file or die; <$fh> };
-    my $stderr = do { local $/; open my $fh, '<', $stderr_file or die; <$fh> };
-    return ($stdout // '', $stderr // '', $rc);
+    my ($rc, $stdout, $stderr) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
+    return ($stdout, $stderr, $rc);
 }
 
 # A throwaway repo, not this checkout: creation now checks the task stack of the
@@ -70,7 +54,7 @@ my $live_repo = do {
     $r;
 };
 
-my $head_sha = `git -C '$live_repo' rev-parse HEAD 2>/dev/null`;
+my (undef, $head_sha) = CWFTest::Fixtures::run_cmd({ chdir => $live_repo }, 'git', 'rev-parse', 'HEAD');
 chomp $head_sha;
 plan skip_all => 'cannot resolve HEAD' unless $head_sha =~ /^[0-9a-f]{40}$/;
 
@@ -94,7 +78,7 @@ subtest 'TC-4: flag omitted -> baseline resolved to live HEAD' => sub {
     my $plan_file = "$dest/a-task-plan.md";
     ok(-f $plan_file, 'a-task-plan.md was rendered');
 
-    my $content = do { local $/; open my $fh, '<', $plan_file or die; <$fh> };
+    my $content = CWFTest::Fixtures::must_read_text($plan_file);
     like(
         $content,
         qr/\Q**Baseline Commit**:\E\s+\Q$head_sha\E\b/,
@@ -122,7 +106,7 @@ subtest 'TC-5: flag passed explicitly -> verbatim pass-through' => sub {
     my $plan_file = "$dest/a-task-plan.md";
     ok(-f $plan_file, 'a-task-plan.md was rendered');
 
-    my $content = do { local $/; open my $fh, '<', $plan_file or die; <$fh> };
+    my $content = CWFTest::Fixtures::must_read_text($plan_file);
     like(
         $content,
         qr/\Q**Baseline Commit**:\E\s+\Q$synthetic\E\b/,

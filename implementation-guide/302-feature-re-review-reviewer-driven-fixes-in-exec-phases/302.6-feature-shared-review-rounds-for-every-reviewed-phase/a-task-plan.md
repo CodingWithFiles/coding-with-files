@@ -7,7 +7,7 @@
 - **Parent Task**: 302
 - **Branch**: feature/302.6-shared-review-rounds-for-every-reviewed-phase
 - **Baseline Commit**: 95bfa0527f1aec960d5590535ce1d3b905ae4d15
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

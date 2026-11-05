@@ -16,6 +16,10 @@ use File::Path qw(make_path);
 use File::Spec;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 BEGIN { use_ok('CWF::Validate::TemplateRefs', qw(validate)) }
 
@@ -29,12 +33,7 @@ sub git_fixture {
     my $root = tempdir(CLEANUP => 1);
     is(system('git', 'init', '-q', $root), 0, 'git init fixture');
     for my $rel (sort keys %files) {
-        my $abs = "$root/$rel";
-        my ($dir) = $abs =~ m{^(.*)/[^/]+$};
-        make_path($dir) if $dir && !-d $dir;
-        open my $fh, '>:encoding(UTF-8)', $abs or die "write $abs: $!";
-        print $fh $files{$rel};
-        close $fh;
+        CWFTest::Fixtures::write_file("$root/$rel", $files{$rel});
     }
     is(system('git', '-C', $root, 'add', '-A'), 0, 'git add fixture');
     return $root;

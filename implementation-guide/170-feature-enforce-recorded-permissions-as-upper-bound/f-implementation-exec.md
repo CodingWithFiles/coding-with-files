@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/170-enforce-recorded-permissions-as-upper-bound
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the ceiling-only permission model per d-implementation-plan.md: swap the
@@ -78,7 +78,9 @@ None.
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

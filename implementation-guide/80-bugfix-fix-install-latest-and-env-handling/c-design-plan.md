@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/80-fix-install-script-latest-tag-resolution-and-local-dev-ux
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define architecture and design decisions for fix install script latest tag resolution and local dev UX.

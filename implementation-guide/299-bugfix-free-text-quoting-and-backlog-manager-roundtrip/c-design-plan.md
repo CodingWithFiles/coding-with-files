@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/299-free-text-quoting-and-backlog-manager-roundtrip
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 6e39dd6ea39b82569a7fa347ed32b807043538d9
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -336,9 +336,8 @@ The owner asked for one task, so it stays one.
 - [ ] Architecture approved by team
 - [ ] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `a7a6c72621382b77138525edc6cb30ee8ac9e510`
 Run key: `a7a6c7262138-1791200872`
 
 ### Security Review

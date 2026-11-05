@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/169-sync-readme-command-reference
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the post-edit README documents exactly the shipped command surface — no

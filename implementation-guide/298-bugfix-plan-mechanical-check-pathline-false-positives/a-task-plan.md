@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/298-plan-mechanical-check-pathline-false-positives
 - **Baseline Commit**: f422a98f4d0ed344a1627d5c59256b9690ee3169
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

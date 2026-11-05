@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/131-add-backlog-management-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Run TC-AC1..AC17 from e-testing-plan.md plus non-functional NFT-1..4. All tests were exercised during f-implementation-exec (TDD); this phase records the results.
@@ -111,7 +111,9 @@ None.
 
 The plan listed 13 fixture directories under `t/fixtures/backlog-manager/`. In practice only `current/` (symlinks to live files) was committed; the other inputs are constructed inline via `make_isolated()` in `t/backlog-manager.t`. Same coverage, less file churn. Already noted in f-implementation-exec.md.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

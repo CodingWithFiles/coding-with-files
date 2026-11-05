@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/194-changeset-omits-untracked-files-from-git-diff
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -98,7 +98,9 @@ files) pointing at a latent harness defect (capture files written in-tree), not
 a regression in the fix. Reading the failure as signal — not noise to suppress —
 led to the right fix in the harness rather than weakening the new assertions.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

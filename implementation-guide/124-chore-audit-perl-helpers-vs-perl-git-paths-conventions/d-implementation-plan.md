@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/124-audit-perl-helpers-vs-perl-git-paths-conventions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Bring all Perl files under `.cwf/scripts/` and `.cwf/lib/CWF/` into compliance with `docs/conventions/perl-git-paths.md`, and add a `CWF::Validate::PerlConventions` module wired into `cwf-manage validate` so future drift is detected on every checkpoint commit (validate runs from `cwf-checkpoint-commit:53`).

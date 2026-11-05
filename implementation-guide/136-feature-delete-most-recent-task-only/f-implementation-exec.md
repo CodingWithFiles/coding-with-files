@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/136-delete-most-recent-task-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md.
@@ -120,7 +120,9 @@ None.
 - The shared inode appearance between main repo and the `/tmp/cwf-delete-smoke` worktree is a sandbox quirk; the files are physically distinct and need to be `cp`'d when iterating. Worth knowing for future smoke tests.
 - Editing a script forces a hash refresh in `script-hashes.json` for every iteration; building "register helper" wholesale would smooth the implementation phase, but per project memory the friction is the feature.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 

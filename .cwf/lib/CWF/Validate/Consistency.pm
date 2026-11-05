@@ -24,7 +24,7 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use POSIX ();
+use CWF::Common qw(capture_git);
 use CWF::MarkdownParser qw(extract_field);
 use CWF::TaskState qw(status_get);
 use CWF::TaskPath qw(get_parent get_depth version_compare
@@ -164,17 +164,10 @@ sub _extract_fields {
 # `$` or command substitution.
 sub _current_branch {
     my ($git_root) = @_;
-    my $pid = open(my $ph, '-|');
-    return undef unless defined $pid;
-    if (!$pid) {
-        open(STDERR, '>', '/dev/null');
-        exec('git', '-C', $git_root, 'rev-parse', '--abbrev-ref', 'HEAD')
-            or POSIX::_exit(127);
-    }
-    my $branch = <$ph>;
-    close($ph);
-    return undef unless defined $branch;
-    chomp $branch;
+    my ($out, $code) = capture_git({ stderr => 'discard' },
+                                   '-C', $git_root, 'rev-parse', '--abbrev-ref', 'HEAD');
+    return undef unless $code == 0;
+    my ($branch) = $out =~ /\A([^\n]*)/;
     return $branch || undef;
 }
 

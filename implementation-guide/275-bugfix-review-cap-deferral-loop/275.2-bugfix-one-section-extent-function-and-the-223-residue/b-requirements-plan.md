@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.2-one-section-extent-function-and-the-223-residue
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -264,9 +264,8 @@ No signals fire after the split. Two small defect fixes and a documentation swee
 rather than left implicit: whether `max-lines: 2000` stands as standing policy (inherited from
 275.1, not blocking), and the `RealBin`/`Bin` fleet question (belongs to 275.3).
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `7de9f20c67dcde6a13e351468aab853f8ba5ec5e`
 Run key: `7de9f20c67dc-1789550318`
 
 **This block records the round run against the pre-split revision**, and is retained as

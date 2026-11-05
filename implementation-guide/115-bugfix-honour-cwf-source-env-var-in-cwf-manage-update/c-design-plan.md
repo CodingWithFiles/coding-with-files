@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/115-honour-cwf-source-env-var-in-cwf-manage-update
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add a single resolution helper in `.cwf/scripts/cwf-manage` that returns the effective CWF source URL by preferring `$ENV{CWF_SOURCE}` over `cwf_source` in `.cwf/version`, and route `cmd_update` and `cmd_list_releases` through it.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/172-adapt-cwf-to-new-claude-code-harness
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how the assessment deliverable (the §1–§7 document in

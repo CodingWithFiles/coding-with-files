@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/78-fix-progress-signal-non-determinism-in-task-contex
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Test Execution Summary
 

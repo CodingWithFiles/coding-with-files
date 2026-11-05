@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/200-group-stop-hook-warning-by-task-number
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -77,7 +77,9 @@ output would have encoded the wrong assumption silently. Confirms the value of
 real-subprocess harnesses for leaf scripts whose behaviour depends on a tool's
 output ordering.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

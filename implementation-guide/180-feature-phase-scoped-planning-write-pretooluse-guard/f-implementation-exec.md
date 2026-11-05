@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/180-phase-scoped-planning-write-pretooluse-guard
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -107,7 +107,9 @@ Before marking status=Finished, verify:
 ## Lessons Learned
 *To be captured during retrospective*
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

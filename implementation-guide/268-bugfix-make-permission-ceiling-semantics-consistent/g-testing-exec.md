@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/268-make-permission-ceiling-semantics-consistent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a80ffa6b210bee03c9a0ee0b52f6f567ed86e0ee
 - **Reviewers launched**: security,best-practice
 
@@ -318,13 +318,15 @@ adversarial `mode` inputs, the variable-mode assertion, and the two scan-reached
 Both reviewers launched, both captured, both `findings`. `changeset-context: present`.
 Two lenses is the correct denominator for this phase, not a shortfall.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/268-bugfix-make-permission-ceiling-semantics-consistent/changeset-reviews/testing-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

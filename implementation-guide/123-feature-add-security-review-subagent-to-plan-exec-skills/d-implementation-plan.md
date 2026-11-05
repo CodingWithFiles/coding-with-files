@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/123-add-security-review-subagent-to-plan-exec-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Ship the new canonical `.cwf/docs/skills/security-review.md`, add the 4th row to the existing plan-review map/reduce, and insert a new Step 8 (Security Review) into both exec SKILLs — all per the design in c-design-plan.md.

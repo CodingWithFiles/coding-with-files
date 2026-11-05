@@ -18,6 +18,8 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(run_cmd write_file);
 use CWF::WorkflowFiles ();
 
+CWFTest::Fixtures::tap_utf8();
+
 require CWF::WorkflowFiles::V21;
 
 my $ROOT    = "$FindBin::Bin/..";
@@ -49,7 +51,7 @@ sub control {
     my ($root, $step) = @_;
     # The fixture's own repository is found; nothing above it is.
     local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($root);
-    my ($rc, $out) = run_cmd({ cwd => $root }, $CONTROL, "--current-step=$step", '--task-num=1');
+    my ($rc, $out) = run_cmd({ chdir => $root }, $CONTROL, "--current-step=$step", '--task-num=1');
     return ($rc, split /\n/, $out);
 }
 
@@ -126,9 +128,7 @@ subtest 'TC-4.8: phase skills defer to control' => sub {
                     testing-plan implementation-exec testing-exec rollout maintenance);
     for my $s (@skills) {
         my $path = "$ROOT/.claude/skills/cwf-$s/SKILL.md";
-        open my $fh, '<:encoding(UTF-8)', $path or die "cannot read $path: $!";
-        my @lines = <$fh>;
-        close $fh;
+        my @lines = split /^/, CWFTest::Fixtures::must_read_text($path);
         my @primary = grep { /\*\*Primary\*\*/ } @lines;
         is(scalar @primary, 1, "cwf-$s: one Primary line");
         unlike($primary[0] // '', qr{/cwf-[a-z]}, "cwf-$s: Primary names no fixed skill");

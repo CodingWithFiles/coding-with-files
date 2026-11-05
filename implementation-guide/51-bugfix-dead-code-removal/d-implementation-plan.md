@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/51-dead-code-removal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Remove 4 confirmed dead functions (~160 lines) from 3 Perl library modules using surgical deletion with per-file atomic commits.

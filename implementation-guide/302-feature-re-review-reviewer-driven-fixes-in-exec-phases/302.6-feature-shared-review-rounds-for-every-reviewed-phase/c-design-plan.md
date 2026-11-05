@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: feature/302.6-shared-review-rounds-for-every-reviewed-phase
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: e0632367799eb2fd58b2a1bd55863d35819422c0
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -516,12 +516,13 @@ parent) if 302.6 grows too big, created before the pool switches to v2.2.
       at the owner's direction
 - [x] Integration points verified against the code (file:line above)
 
-## Plan Review — design
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `cbf35cce10c0a77c7bbbb0bffc8d0b0f5591e6f2`
+### Earlier review: design
+
 Run key: `cbf35cce10c0-1791873717`
 
-### Improvements Review
+#### Improvements Review
 
 **State**: findings
 
@@ -529,7 +530,7 @@ Summary: plan resolver keeps a committed-copy cross-check and a legacy committed
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/cbf35cce10c0-1791873717/improvements.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 **State**: findings
 
@@ -537,7 +538,7 @@ Summary: changeset prior-round reports use a new artefact-line channel instead o
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/cbf35cce10c0-1791873717/misalignment.md`
 
-### Robustness Review
+#### Robustness Review
 
 **State**: findings
 
@@ -545,7 +546,7 @@ Summary: a broken round-limit setting refuses the first round with no owner path
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/cbf35cce10c0-1791873717/robustness.md`
 
-### Security Review
+#### Security Review
 
 **State**: findings
 
@@ -553,7 +554,7 @@ Summary: sharing the end-keeping function would drop the hooks-off flag on updat
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/cbf35cce10c0-1791873717/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 **State**: findings
 
@@ -561,12 +562,11 @@ Summary: round-limit lookup encodes config failure as limit 0 plus an error stri
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/cbf35cce10c0-1791873717/best-practice.md`
 
-## Plan Review — design
+### Earlier review: design
 
-Plan revision reviewed: `0b9fbb556edcb971c84cd65be19cf5f056d9e28b`
 Run key: `0b9fbb556edc-1791877160`
 
-### Improvements Review
+#### Improvements Review
 
 **State**: findings
 
@@ -574,7 +574,7 @@ Summary: the design adds a third phase-to-family table although stem-to-letter-t
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/0b9fbb556edc-1791877160/improvements.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 **State**: findings
 
@@ -582,7 +582,7 @@ Summary: the producer's previous-round credit and waiver/record lookups are hard
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/0b9fbb556edc-1791877160/misalignment.md`
 
-### Robustness Review
+#### Robustness Review
 
 **State**: findings
 
@@ -590,7 +590,7 @@ Summary: plan phases reviewed before round records still have listed run directo
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/0b9fbb556edc-1791877160/robustness.md`
 
-### Security Review
+#### Security Review
 
 **State**: findings
 
@@ -598,18 +598,17 @@ Summary: code changed during a plan phase is now counted as reviewed although pl
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/0b9fbb556edc-1791877160/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 **State**: no findings
 
 Summary: the revised design (one producer for every review round) follows the Perl error-handling and Claude Code reviewer-input practices; last round's fix (round-limit lookup returns an error field instead of a magic zero) still holds
 
-## Plan Review — design
+### Earlier review: design
 
-Plan revision reviewed: `507441e37549a64237dcfeb85b44a0ed244b2f00`
 Run key: `507441e37549-1791878364`
 
-### Improvements Review
+#### Improvements Review
 
 **State**: findings
 
@@ -617,7 +616,7 @@ Summary: the review-block design invents a third owner-choice heading that lacks
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/507441e37549-1791878364/improvements.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 **State**: findings
 
@@ -625,7 +624,7 @@ Summary: the unified v2.2 owner heading keeps only Waived/Re-review and drops th
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/507441e37549-1791878364/misalignment.md`
 
-### Robustness Review
+#### Robustness Review
 
 **State**: findings
 
@@ -633,7 +632,7 @@ Summary: the v2.1-to-v2.2 migration checks owner records only after writing, so 
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/507441e37549-1791878364/robustness.md`
 
-### Security Review
+#### Security Review
 
 **State**: findings
 
@@ -641,18 +640,17 @@ Summary: a v2.2 task whose headers are all lowered to 2.1 before its first revie
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/507441e37549-1791878364/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 **State**: no findings
 
 Summary: the reworked design, with one round mechanism for plan and exec reviews, the v2.2 format and an owner-run migration, fits the Perl error-handling and Claude Code agent-design practices; the round-limit lookup still reports a bad setting as a separate error field, not as a fake limit
 
-## Plan Review — design
+### Earlier review: design
 
-Plan revision reviewed: `d15e3ad02e158f2248596738bd7b46e02ccc1921`
 Run key: `d15e3ad02e15-1791880416`
 
-### Improvements Review
+#### Improvements Review
 
 **State**: findings
 
@@ -660,7 +658,7 @@ Summary: the first-commit version check refuses every tree the migration upgrade
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/d15e3ad02e15-1791880416/improvements.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 **State**: findings
 
@@ -668,7 +666,7 @@ Summary: the v2.2 version header is not threaded through the phase-set layer, wh
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/d15e3ad02e15-1791880416/misalignment.md`
 
-### Robustness Review
+#### Robustness Review
 
 **State**: findings
 
@@ -676,7 +674,7 @@ Summary: the first-commit version check refuses every migrated task, since migra
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/d15e3ad02e15-1791880416/robustness.md`
 
-### Security Review
+#### Security Review
 
 **State**: findings
 
@@ -684,7 +682,7 @@ Summary: the agent-run migration can turn an owner record that fails its check i
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/d15e3ad02e15-1791880416/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 **State**: findings
 
@@ -692,12 +690,11 @@ Summary: the v2.1 deprecation notice has no stated output stream and could land 
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/d15e3ad02e15-1791880416/best-practice.md`
 
-## Plan Review — design
+### Earlier review: design
 
-Plan revision reviewed: `c8fd41515515e2ea5767a10e04ddea11e2ea33c4`
 Run key: `c8fd41515515-1791880971`
 
-### Improvements Review
+#### Improvements Review
 
 **State**: findings
 
@@ -705,7 +702,7 @@ Summary: pre-migration rounds stop counting through three conflicting rules (unu
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/c8fd41515515-1791880971/improvements.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 **State**: findings
 
@@ -713,7 +710,7 @@ Summary: the design's new first-commit version check builds its own git-history 
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/c8fd41515515-1791880971/misalignment.md`
 
-### Robustness Review
+#### Robustness Review
 
 **State**: findings
 
@@ -721,7 +718,7 @@ Summary: rounds from before the migration cannot be told apart from new ones for
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/c8fd41515515-1791880971/robustness.md`
 
-### Security Review
+#### Security Review
 
 **State**: findings
 
@@ -729,7 +726,7 @@ Summary: a hand-written blank record can reset a v2.2 phase's round count and by
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/c8fd41515515-1791880971/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 **State**: findings
 
@@ -737,9 +734,8 @@ Summary: the migration claims to refuse a phase status changed other than throug
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/design/c8fd41515515-1791880971/best-practice.md`
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `8519e7aea988262c9cb0fc096a77963db25f1d19`
 Run key: `8519e7aea988-1791886426`
 
 ### Improvements Review

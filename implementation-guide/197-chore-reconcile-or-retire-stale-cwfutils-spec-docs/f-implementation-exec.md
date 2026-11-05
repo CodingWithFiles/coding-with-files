@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/197-reconcile-or-retire-stale-cwfutils-spec-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Retire the four inert `.cwf/utils/*.md` prototype-era spec docs by deleting them, per d-implementation-plan.md (Chosen Direction: retire, not reconcile).
@@ -65,7 +65,9 @@ None.
 - `backlog-manager retire --note` enforces printable-ASCII; keep punctuation plain.
 - When de-referencing a deleted file from surviving prose, drop the whole path token, not just the line-number suffix — a residual `dir/basename` path still reads as a live pointer and fails the dereference check.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

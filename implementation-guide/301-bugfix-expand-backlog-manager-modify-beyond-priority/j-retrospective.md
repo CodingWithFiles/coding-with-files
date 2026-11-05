@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/301-expand-backlog-manager-modify-beyond-priority
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-06
 - **Review Anchor**: 630a313469c68f7c9049e6249babe52e58b5cd49
 

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/279-capture-reviewer-reports-not-acknowledgements
 - **Baseline Commit**: c23e74ec6b48e316655fb15493027fdd77e938fe
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

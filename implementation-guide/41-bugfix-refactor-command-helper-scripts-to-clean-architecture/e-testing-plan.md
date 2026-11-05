@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/41-refactor-command-helper-scripts-to-clean-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that 220+ lines of code duplication have been eliminated, all modules work correctly with shared libraries, and zero regressions occur in Tasks 1-40 or any /cig-* commands.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/151-consolidate-cross-doc-reference-patterns
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the d-implementation-plan: write the audit script, run the audit, decide rules per locality cell, publish the style guide at `docs/conventions/cross-doc-references.md`, update `CLAUDE.md`, dogfood against `commit-messages.md`, and file the migration BACKLOG entry.
@@ -461,7 +461,9 @@ The migration is filed as a follow-up: **see the BACKLOG entry titled "Migrate c
 
 3. **`matches-rule` column** (c-design D2, d-implementation-plan Step 5): the column emits `pending` for rows where a rule decision is in scope, and `N/A` for historic / example / parse-warning / external-url-narrative rows. The audit does not auto-evaluate rule matches into `true`/`false`; the operator-driven Divergence Report (above) computes the count by aggregate query. This is functionally equivalent for AC5 but explicit about which step does the match-evaluation.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

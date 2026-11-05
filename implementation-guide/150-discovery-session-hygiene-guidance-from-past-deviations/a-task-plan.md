@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/150-session-hygiene-guidance-from-past-deviations
 - **Baseline Commit**: ec00bc80c7a94ebd413d21197ebe55eb17661415
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -52,9 +52,10 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(capture_git check_perl5opt find_git_root is_changeset_reviewer
-                   read_regular review_report_path context_records_of round_file_path
+use CWF::Common qw(capture_git find_git_root is_changeset_reviewer
+                    review_report_path context_records_of round_file_path
                    skipped_text skip_reason_state);
+use CWF::IO qw(decode_text display init_script pod_usage read_bytes read_text);
 use CWF::SecurityReview qw(classify_dir verdict_summary);
 use CWF::ReportPreserve qw(preserved_run_dir preserve_lens preserve_round);
 use CWF::TaskState qw(round_letter round_record_read review_wf_file wf_lens_set
@@ -62,9 +63,8 @@ use CWF::TaskState qw(round_letter round_record_read review_wf_file wf_lens_set
 use CWF::TaskPath qw(trap_format_version);
 use CWF::ArtefactHelpers qw(stage stage_refusal one_line);
 use Getopt::Long ();
-use Pod::Usage qw(pod2usage);
+init_script();
 
-check_perl5opt();
 
 my $PROG = 'review-report-preserve';
 
@@ -80,14 +80,11 @@ my %ROUND_ADVICE = (
 # Exit through the POD: its SYNOPSIS on stderr for a usage error, the operator
 # sections on stdout for --help, so neither can drift from the documentation.
 # The maintainer rationale is the comment block above, which no POD reader sees.
-# -noperldoc on every call: without it Pod::Usage can spawn perldoc through a
-# shell. The handle goes :raw because Pod::Text writes the `=encoding utf8` page
-# already encoded, and PERL5OPT's -CS layer would encode it twice.
+# CWF::IO::pod_usage renders in-process (no perldoc, no shell) and encodes once.
 sub usage_exit {
     my ($code) = @_;
     my $fh = $code ? \*STDERR : \*STDOUT;
-    binmode $fh, ':raw';
-    pod2usage(-exitval => $code, -noperldoc => 1, -output => $fh,
+    pod_usage(-exitval => $code, -output => $fh,
               $code ? (-verbose => 0)
                     : (-verbose => 99,
                        -sections => [qw(SYNOPSIS OPTIONS OUTPUT), 'EXIT STATUS', 'CAUSES']));
@@ -210,6 +207,32 @@ my %state = map { $_->[0] => $_->[1] } @{ $res->{states} };
 # legitimately recorded absence.
 $state{$_} = 'capture-absent' for @{ $res->{missing} };
 
+# ---- Every input, read and decoded before the first write (D10) -----------------
+# The review block takes each lens's summary from its report, and is written into
+# the wf file: both are read and decoded here, so an input that cannot be used
+# refuses before anything is written rather than after the reports are copied.
+# A report that is not valid UTF-8 gives no summary; a wf file that is not refuses.
+my $block_due = shared_rounds($format_version) && defined $round_letter;
+my %summary;
+if ($block_due) {
+    for my $lens (@expect) {
+        my ($body) = read_bytes(review_report_path($scratch, $lens, $phase) // '');
+        my $text = defined $body ? eval { decode_text($body, $lens) } : undef;
+        $summary{$lens} = verdict_summary($text) if defined $text;
+    }
+    my (undef, $wwhy, undef, $wdetail) = read_text($wf_file);
+    if (defined $wwhy) {
+        print "block: refused (block-unwritable)\n";
+        fail('block-unwritable', display($wf_file) . ": $wwhy ($wdetail)");
+        print "preserved 0 of ", scalar(@expect), " lenses into $key\n";
+        exit 3;
+    }
+}
+
+# What this run wrote, for the `wrote:` / `not written:` report on a failure
+# after the first write (D10).
+my @wrote;
+
 # ---- Preserve ----------------------------------------------------------------
 # Written but not yet known to be staged: [$lens, $abs_path]. A lens moves from
 # here to the stdout record only once its staging has been verified.
@@ -252,7 +275,7 @@ for my $lens (@expect) {
     if (($res->{source}{$lens} // '') eq 'preserved') {
         # The copy's octets as classify read and judged them, not a second read.
         my ($dest, $copy) = @{ $res->{copy}{$lens} };
-        my ($body, $bwhy, $bst, $bdetail) = read_regular($src);
+        my ($body, $bwhy, $bst, $bdetail) = read_bytes($src);
         my $current = defined $body ? $bst->[9] > $run->{epoch} : $bwhy ne 'absent';
         my $copy_holds_body = defined $body && length $body
                            && length($copy) > length($body)
@@ -278,10 +301,10 @@ for my $lens (@expect) {
         next;
     }
 
-    # read_regular refuses a symlink atomically (O_NOFOLLOW => ELOOP) and takes
+    # read_bytes refuses a symlink atomically (O_NOFOLLOW => ELOOP) and takes
     # the expected length from fstat before the read, so a short read cannot
     # pass its own check.
-    my ($body, undef, undef, $rdetail) = read_regular($src);
+    my ($body, undef, undef, $rdetail) = read_bytes($src);
     unless (defined $body) {
         print "$lens: refused (source-unreadable)\n";
         fail('source-unreadable', "$src: $rdetail");
@@ -300,6 +323,7 @@ for my $lens (@expect) {
     # this helper whose `git add` lost to index-lock contention. Re-staging it is
     # the whole recovery.
     push @written, [$lens, $path_or_cause];
+    push @wrote, $path_or_cause unless $result eq 'identical';
 }
 
 # ---- Stage, VERIFY the staging, and only THEN report a lens as preserved -----
@@ -382,6 +406,7 @@ unless ($refused) {
         $refused++;
     }
     $round_line = $line;
+    if ($line =~ /\Arecorded (.+)\z/) { push @wrote, "$root/$1" }
 }
 print "round: $round_line\n";
 
@@ -389,17 +414,17 @@ print "round: $round_line\n";
 # In v2.2 this helper, not the skill, writes the round's `## Review:` block into
 # the wf file, once the round record stands: what the reader and the mask parse
 # is then always the form they parse. Not in v2.1, whose skills write theirs.
-if (!$refused && shared_rounds($format_version) && defined $round_letter) {
+my $block_written;
+if (!$refused && $block_due) {
     my @lenses = map {
         my $lens = $_;
-        my $st = $state{$lens} // 'capture-absent';
-        my ($body) = read_regular(review_report_path($scratch, $lens, $phase) // '');
-        [$lens, $st, (defined $body ? verdict_summary($body) : undef), $preserved_rel{$lens}]
+        [$lens, $state{$lens} // 'capture-absent', $summary{$lens}, $preserved_rel{$lens}]
     } @expect;
     push @lenses, map { [$_->[0], skip_reason_state($_->[1]), undef, undef] } @skipped;
     if (eval { review_block_set($wf_file, phase => $phase, key => $key, lenses => \@lenses); 1 }) {
         (my $rel = $wf_file) =~ s{\A\Q$root\E/}{};
         print "block: written $rel\n";
+        $block_written = 1;
     }
     else {
         print "block: refused (block-unwritable)\n";
@@ -408,6 +433,12 @@ if (!$refused && shared_rounds($format_version) && defined $round_letter) {
     }
 }
 
+# A failure after the first write: say what was written and what was not, so
+# the partial state is named rather than discovered (D10).
+if ($refused && @wrote) {
+    print 'wrote: ' . display($_) . "\n" for @wrote;
+    print 'not written: ' . display($wf_file) . "\n" if $block_due && !$block_written;
+}
 print "preserved $preserved of ", scalar(@expect), " lenses into $key\n";
 exit($refused ? 3 : 0);
 
@@ -425,7 +456,7 @@ sub recorded_skipped_or_exit {
     $refuse->('wf-unreadable', "no wf file for phase '$phase' in $run->{task_dir} ($wwhy)")
         unless defined $wf;
     $wf_file = $wf;
-    my ($octets, undef, undef, $detail) = read_regular($wf);
+    my ($octets, undef, undef, $detail) = read_bytes($wf);
     $refuse->('wf-unreadable', "$wf: $detail") unless defined $octets;
     my ($roster, $skip, $lwhy) = wf_lens_set([split /^/, $octets]);
     $refuse->('roster-unreadable', "$wf: $lwhy") unless $roster;
@@ -510,7 +541,7 @@ sub record_round {
 # The skip claims best-practice-resolve matched nothing for this task and phase
 # in this run, and a skipped `no findings` lens is terminal for the round, so the
 # claim is checked against this run's resolver output in scratch: a regular file
-# (read_regular refuses a symlink), not older than this run marker, recording
+# (read_bytes refuses a symlink), not older than this run marker, recording
 # zero matches for this task. A `no-applicable` skip of any other lens has no
 # resolver output to check, so it is refused too.
 #
@@ -540,7 +571,7 @@ sub unverified_skip {
             unless $s->[0] eq 'best-practice';
         # best-practice-resolve's output path and zero-match text: see its render().
         my $out = "$scratch/best-practice-context-$rphase.out";
-        my ($text, undef, $st, $detail) = read_regular($out);
+        my ($text, undef, $st, $detail) = read_bytes($out);
         return "$out: $detail$rerun" unless defined $text;
         return "$out predates this run's marker$rerun" if $st->[9] < $run->{epoch};
         return "$out does not record zero matches for task $run->{task_num}$launch"
@@ -791,8 +822,12 @@ Version and block causes (Task 302.6):
                         the file names); refused before any report is written
     block-unwritable    v2.2: the round is recorded, but its `## Review:` block
                         could not be written into the wf file (two blocks, a
-                        block a heading cuts short, or the write failed). Fix the
-                        file by hand, then re-run: the round is re-staged
+                        block a heading cuts short, a wf file that is not valid
+                        UTF-8, or the write failed). Re-save the file as UTF-8 or
+                        fix the block by hand, then re-run: the round is
+                        re-staged. A wf file that became empty or a symlink after
+                        the roster was read is refused here too: restore its
+                        content, or replace the link with the file it points to
 
 =head1 SEE ALSO
 

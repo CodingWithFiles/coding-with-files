@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/278-align-template-version-headers-in-tasks-27-29
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 - **Review Anchor**: 85d8e843604a6787f3b26fcdb9b7b3b3ad60da9a
 
@@ -375,9 +375,8 @@ Review these signals to determine if this task should be broken into subtasks:
 
 **Result**: 0 of 5 signals triggered. No decomposition.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `c3a6626cd92dcfb355dd779958f87c0e183ec866`
 Run key: `c3a6626cd92d-1789914499`
 
 **Round-level note — round 2, and the round that caught two exec-stoppers.** Round 1

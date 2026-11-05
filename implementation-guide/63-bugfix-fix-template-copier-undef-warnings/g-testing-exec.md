@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/63-fix-template-copier-undef-warnings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the 9 test cases defined in e-testing-plan.md.

@@ -39,6 +39,8 @@ use CWFTest::Fixtures qw(mode_guard permissions_enforced);
 use CWF::WorkflowFiles ();
 use CWF::WorkflowFiles::V21 ();
 
+CWFTest::Fixtures::tap_utf8();
+
 use_ok('CWF::TaskLayout');
 
 # Run $code with warnings captured; returns the list of warnings emitted.
@@ -61,9 +63,7 @@ sub make_task_dir {
     my $dir = "$root/$name";
     make_path($dir);
     for my $f (@files) {
-        open(my $fh, '>', "$dir/$f") or die "$dir/$f: $!";
-        print $fh "# $f\n\n## Status\n\n**Status**: Backlog\n";
-        close $fh;
+        CWFTest::Fixtures::write_file("$dir/$f", "# $f\n\n## Status\n\n**Status**: Backlog\n");
     }
     return $dir;
 }
@@ -227,9 +227,7 @@ subtest 'compare() - presence is lstat, never -f' => sub {
     # A live symlink to a real, readable file. -f would say "present"; that is
     # the fail-OPEN this test exists to pin shut, because CWF::SubtaskGate reads
     # "present and terminal" as "this child does not block its parent".
-    open(my $fh, '>', "$root/elsewhere.md") or die $!;
-    print $fh "# elsewhere\n\n## Status\n\n**Status**: Finished\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$root/elsewhere.md", "# elsewhere\n\n## Status\n\n**Status**: Finished\n");
     symlink("$root/elsewhere.md", "$dir/a-task-plan.md")
         or plan skip_all => 'symlinks unavailable on this filesystem';
     plan tests => 3;

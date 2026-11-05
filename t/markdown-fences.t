@@ -26,6 +26,9 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use CWF::MarkdownParser qw(fence_map);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(tap_utf8 run_cmd read_file);
+tap_utf8();
 
 my $ROOT = "$FindBin::Bin/..";
 
@@ -34,21 +37,18 @@ my @files;
     # -z: a POSIX filename may contain a newline.
     # t/fixtures/ is excluded: a parser fixture is malformed on purpose, and
     # it is data under test rather than a document.
-    open my $ls, '-|', 'git', '-C', $ROOT, 'ls-files', '-z', '--', '*.md',
-            ':(exclude)t/fixtures/'
-        or plan skip_all => 'git unavailable';
-    local $/ = "\0";
-    @files = map { chomp; $_ } <$ls>;
-    close $ls;
+    my ($rc, $out) = run_cmd({ chdir => $ROOT }, 'git', 'ls-files', '-z', '--', '*.md',
+                             ':(exclude)t/fixtures/');
+    plan skip_all => 'git unavailable' unless $rc == 0;
+    @files = split /\0/, $out;
 }
 plan skip_all => 'no tracked markdown' unless @files;
 
 my @unclosed;
 my $checked = 0;
 for my $rel (@files) {
-    open my $fh, '<', "$ROOT/$rel" or next;
-    my @lines = <$fh>;
-    close $fh;
+    my $text = read_file("$ROOT/$rel") // next;
+    my @lines = split /(?<=\n)/, $text;
     $checked++;
     push @unclosed, $rel if (fence_map(\@lines))[1];
 }

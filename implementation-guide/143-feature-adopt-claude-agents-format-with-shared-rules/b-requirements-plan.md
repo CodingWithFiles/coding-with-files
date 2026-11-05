@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/143-adopt-claude-agents-format-with-shared-rules
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what the migrated subagent system must do (functional) and the qualities it must hold (non-functional) such that CWF's review subagents are first-class `.claude/agents/{name}.md` artefacts with a single shared-rules surface.

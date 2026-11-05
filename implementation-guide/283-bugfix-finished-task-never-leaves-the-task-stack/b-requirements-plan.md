@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/283-finished-task-never-leaves-the-task-stack
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -276,9 +276,8 @@ Decomposed as a-task-plan records: 283.1 (FR8, FR9), 283.2 (FR1–FR7), both FR1
   as corrupt; checking out this task's branch then makes it exactly this task's chain,
   and inference on the branch is conclusive.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `f07bb256cb298a3c8892e7a015d0f5754d0fe7be`
 Run key: `f07bb256cb29-1790319365`
 
 ### Improvements Review

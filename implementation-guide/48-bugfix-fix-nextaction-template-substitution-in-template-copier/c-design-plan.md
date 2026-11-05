@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/48-fix-nextaction-template-substitution-in-template-copier
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design filename-to-command transformation algorithm that derives nextAction from template symlink filenames, eliminating hardcoded mapping and establishing directory structure as single source of truth.

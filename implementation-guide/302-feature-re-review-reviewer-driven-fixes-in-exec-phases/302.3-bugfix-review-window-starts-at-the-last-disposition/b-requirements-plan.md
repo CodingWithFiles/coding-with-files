@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: bugfix/302.3-review-window-starts-at-the-last-disposition
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -177,9 +177,8 @@ optimization often sacrifices clarity or correctness for speed you may not even 
       says what was credited; at its retrospective, FR3 and FR4 run clean over its own
       directory.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `2936f15b0eeca471aafd2a6760036fae1170ab05`
 Run key: `2936f15b0eec-1791717593`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/251-persist-plan-review-output-and-register-contracts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute d-implementation-plan.md: register the four review-contract docs, add the

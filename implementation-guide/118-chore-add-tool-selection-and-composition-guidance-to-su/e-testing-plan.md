@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/118-add-tool-selection-and-composition-guidance-to-su
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that **both** surfaces — the new convention doc at `.cwf/docs/conventions/subagent-tool-selection.md` and the updated inline rubric in `.cwf/docs/skills/plan-review.md` — are well-formed, internally consistent, and pass CWF integrity checks. The inline block must contain the principle verbatim and the 3 highest-value anti-patterns; the convention doc must contain the full 5-tier hierarchy and full anti-pattern list. This is a docs-only chore — verification is manual + scripted via `cwf-manage validate` and targeted greps.

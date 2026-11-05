@@ -1434,17 +1434,6 @@ Audit script preserved at: `implementation-guide/151-discovery-consolidate-cross
 
 Promote the `sleep 1 && git` prefix convention from MEMORY.md/global CLAUDE.md (both maintainer-local) into a referenced convention doc under `.cwf/docs/conventions/` (e.g. `sleep-git-prefix.md`) so installed skills can reference one place instead of copy-pasting the rule. Task 152 was the first wf doc to bake the convention into installed wording other adopters will see; `retrospective-extras.md` Step 12 currently restates the scope inline. Rule scope (carry over verbatim to the new doc): the prefix applies only to (a) Bash-tool calls that invoke `git`, and (b) suggested user-facing `git ff` merge commands — both because Claude Code spawns a background `git` that briefly holds `.git/index.lock`. Naming must always include `git` (never `sleep 1 && convention`); the rule does NOT apply to non-git Bash calls. After the convention doc lands, edit `retrospective-extras.md` to reference it rather than restate it.
 
-## Task: Single source of truth for the canonical PERL5OPT value (-CDSLA)
-
-### UID: PO-d-qRLSg9qd1hqV1MXFw
-### Task-Type: chore
-### Priority: Low
-### Identified in: Task 153
-
-The canonical PERL5OPT value `-CDSLA` is duplicated across several surfaces: `INSTALL.md`, `docs/conventions/perl.md`, `.claude/skills/cwf-init/SKILL.md`, the `check_perl5opt` warning in `.cwf/lib/CWF/Common.pm`, and now the `$CANONICAL_PERL5OPT` constant in `.cwf/scripts/command-helpers/cwf-claude-settings-merge` (Task 153). A change to the value (as in Task 137/139, `-CDSL` → `-CDSLA`) must be made in every place by hand.
-
-Consider a single source of truth — e.g. the helper constant becomes the authority and the docs reference it, or a small shared data point read by `check_perl5opt` and the merge helper. Scope discipline: Task 153 deliberately did not build this (the bug there was setting *location*, not value duplication). Low priority — the value changes rarely.
-
 ## Task: Clarify _score_progress: rename misleading $percentage param and delete stale bell-curve comment
 
 ### UID: RafMzr9N__LSUlmNwl39wA
@@ -1744,6 +1733,16 @@ Design surface (why this is a feature, not a one-liner):
 - Backward-compatible default: with no content-matcher configured, preserve today's tag-union behaviour (fail-open), so existing configs keep working.
 
 Keep the `active-tags` union escape hatch for users who genuinely want a tag always on; content-triggering is the additive, opt-in refinement.
+
+### Plan-type scope (Task 303.4 retrospective)
+`best-practice-resolve --phase=plan` serves one source set to every plan review: b-, c- and
+d- alike. A requirements-writing source (the owner is arranging one through the
+best-practice-best-practice project) would reach design and implementation reviews too, and
+none of today's sources covers requirement quality. In 303.4 the b- reviewer read only
+Claude Code security and workflow sources, so NFR4's design-as-requirement (a harness
+permission prompt in place of "the owner approves, with checkable evidence") went
+unflagged. Let an entry name the plan types it serves (`requirements`, `design`,
+`implementation`), so a requirements source reaches b- reviews only.
 
 ## Task: workflow-manager status aggregate percentage weighting
 
@@ -2595,6 +2594,9 @@ than creating it — which is exactly why it should be closed once for the modul
 per-task.
 
 Identified in Task 239 f-implementation-exec changeset review (best-practice, round 1).
+
+### Update (Task 303.1.3)
+check_perl5opt was removed from CWF::Common, so its `=head2` went with it. The module's FUNCTIONS section now documents only format_error; the gap this entry describes is otherwise unchanged.
 
 ## Task: Over-cap review defers the code a re-review exists to check
 
@@ -10620,27 +10622,6 @@ Do:
 
 Identified by the Task 289 f- security review (chunk B).
 
-## Task: Source-rule walk in PerlConventions fails open on unreadable files and directories
-
-### UID: yJpazRdKYqX1apgGwuLgcA
-### Task-Type: bugfix
-### Priority: Low
-### Identified in: Task 289.5 (f- TC-6)
-
-`CWF::Validate::PerlConventions::validate` walks `@SCAN_ROOTS` (`.cwf/scripts`, `.cwf/lib/CWF`) for the source rules, and fails open on anything it cannot read:
-
-- the root is gated by a bare `-d`, so a root behind an unsearchable parent reads as "nothing to check";
-- File::Find warns "Can't opendir(...)" and skips an unreadable directory, so its files are never checked, and the warning is the only trace;
-- `_check_file` returns silently when `_slurp` cannot read a file.
-
-Task 289.5 closed the same gaps for the hook-trap walk (`@HOOK_ROOTS`): a `stat` on the root, a mode check per directory, File::Find's warning turned into a `hook_unreadable` row, and an unreadable file reported. The source-rule walk was out of its scope.
-
-Do:
-- Give the source-rule walk the same fail-closed handling, ideally by sharing one walk helper with the hook walk rather than copying it.
-- Tests: an unreadable file, an unsearchable directory and an unsearchable parent of a scan root each give one violation, and no warning escapes.
-
-Identified in Task 289.5 f- (a TC-6 fixture under `.cwf/scripts/hooks` drew the source walk's warning).
-
 ## Task: Preserved-evidence gate: replace the task-number cutover with a CwF version stamp
 
 ### UID: D-bgH2gbSDErwoXSJoLzrg
@@ -11245,33 +11226,404 @@ in-scope refs (own, subtask, nested, a symref to a branch, a symref to an in-sco
 out-of-scope ones (`30215`, `302.5.backup`, `302.5.x/k`, the parent's), and asserts exactly
 what remains. The test then catches a drift between the doc copy and `ref_in_task`.
 
-## Task: Upgrade this repo to wf-file format v2.2 using CwF's own migration
+## Task: Planning guard: read the knob before loading CwF, so a library failure honours it
 
-### UID: O7ezr1E_MNIJkfVYvw1klQ
+### UID: W1a1FMPxnpaN8vfvC1acKg
+### Task-Type: feature
+### Priority: Low
+### Identified in: Task 303.1 c- review round 5 (2026-10-14), owner decision
+
+Today, if `pretooluse-planning-write-guard` cannot load a CwF module (or dies before its decision), it exits 255 and Claude Code runs the tool: a library failure fails open, whatever the knob says. Task 303.1 kept that behaviour (owner decision at its c- review round 5); this entry records the alternative that was weighed.
+
+Option: hoist the core-only front of the hook out of the main section. Read STDIN, decode the payload, gate on the tool name, and read the knob (`read_knob`, rooted at `$FindBin::Bin` rather than `find_git_root`, with its three-value enum inlined), all with core modules only. Then `eval { require ...; main(); 1 }`, and on failure branch on the knob already read: `off` exits 0, `observe` permits (without its log line, unless a core-only append is kept), `enforce` denies.
+
+Trade-offs found at review (303.1 c- rounds 3 to 5):
+- Under `enforce` with a broken library the hook cannot classify paths, so it denies every Edit/Write, not just crown-jewel targets, including the edit that would repair the library (the owner can still set `off`).
+- The knob is read on every Edit/Write, not only after the crown-jewel short-circuit.
+- The FindBin root is the hook's install root; `find_git_root` gives the main root. They can differ in a worktree.
+- The config must be found from the hook's location, never the cwd, or a run outside the repo reads `off` and fails open.
+- The hook's core-only reads need `%IO_BYTES_EXEMPT` entries under the 303.1 `io_boundary` rule.
+
+## Task: Best-practice reviewers read the table of contents first and use the markdown reader
+
+### UID: 8YiE22V-vbit4yc63WawJg
+### Task-Type: feature
+### Priority: High
+### Identified in: Task 303.1.2 (owner, best-practice read-volume analysis)
+
+The best-practice reviewers' instructions, not the docs, drive their read volume. The
+Perl corpus stayed at 51,203 words from 1 Aug to 1 Oct, yet per run:
+
+- changeset reviewer, best-practice characters read: 114k, 146k, 159k (Aug, Sep, Oct);
+- changeset reviewer, diff size: 110k, 98k, 78k;
+- plan reviewer, best-practice characters read: 85k, 67k, 41k.
+
+The changeset reviewer opens about 11 best-practice files per run, the plan reviewer
+about 5, through the same resolver and Glob listing. Its median peak context is 131k,
+against 90-108k for the other four changeset reviewers at the same effort.
+
+Causes in the instructions:
+1. Both prompts say "for a directory path, enumerate it with Glob and Read the files",
+   which licenses whole-file reads.
+2. `active-tags` in `~/.cwf/best-practices.json` hands every task the Go, Postgres,
+   Perl and Claude Code docs; reviewers list the Go and Postgres directories, then
+   declare them off-domain, on docs-only or Perl-only changes.
+3. The changeset prompt's "describe what you checked" draws lists of everything read
+   (one Perl-only report names 15 chapters).
+
+Causes in the docs: each repo's `table-of-contents.md` sits one level above the
+`best-practice-analysis/` path the resolver hands out and was read 0 times in 698
+reviewer runs; Perl filenames are book chapters (`control-structures`, `variables`),
+which match any Perl diff and are cited in 1-2% of runs that read them.
+
+Required (owner):
+1. The reviewer instructions tell the reviewer to read the table of contents first,
+   and then only the sections it points to.
+2. The reviewer instructions use the existing markdown reading tools
+   (`cwf-markdown-reader` `sections` then `section`), which cut token use. The
+   best-practice reviewers hold no Bash today (`Read, Grep, Glob, LSP`), so the fix
+   either grants the reader or gives a Read-with-offset path driven by the ToC's line
+   ranges; see `.cwf/docs/conventions/subagent-tool-selection.md`.
+
+Related, already drafted in Task 302's notes: an index per tree, filtering by the file
+kinds in the changeset, and section-level reads. Acceptance test from there: rerun fixed
+past changesets and keep a change only if its cited findings do not drop. Measurement
+scripts and data were in a scratch directory of the analysis session
+(`/tmp/claude-1000/-home-matt-analysis-best-practice-best-practice/3ac681f0-e84b-4847-b66e-e4095b5d73d1/scratchpad/`),
+which is not durable. Citation counting (filename followed by a section mark, `#` or
+`:`) is rough; the per-run volume trend does not depend on it.
+
+## Task: One-click owner consent for review dispositions
+
+### UID: IPqk2IgSu-rhcz4kQFifZQ
+### Task-Type: feature
+### Priority: High
+### Identified in: 303.1.3
+
+Owner approval of a review disposition (`cwf-record-code-review-disposition --waive|--re-review`) is a deterministic operation: ask the owner, then act on the answer. Today it is clunky and improvised.
+
+### Problem
+- CwF has no consent channel of its own. It treats the Claude Code permission prompt as proof of owner consent: the discharging routes are deliberately left off the allowlist, so "it prompts, and the prompt is the owner's act".
+- In auto mode the classifier answers the prompt, not the owner. In 303.1.3 b- it denied `--re-review` outright, so the approval had no route.
+- The command takes machine values (`--round=<run-key>`, `--file=<absolute wf path>`) that are derivable from task and phase. Being too long to paste, they pushed the agent into writing a one-off script and asking the owner to run it by a long path.
+- The owner had already answered in AskUserQuestion, but that answer is not captured anywhere, so it cannot count as the approval.
+
+### Proposed shape
+1. When `workflow-manager control` prints `ask-user`, it also prints the question with fixed options and a round id. The agent asks it exactly as given.
+2. A `PostToolUse` hook on `AskUserQuestion` reads the answer from the harness tool response. It writes a consent record (round, choice, time) to a path the agent's Bash cannot write. Hooks run unsandboxed.
+3. The helper takes `--task-num`/`--phase`, derives the round and the wf file itself, and requires and consumes a matching consent record. Because it cannot act without one, it can be allowlisted: no permission prompt and no auto-mode block.
+
+Result: the owner clicks the option and the operation runs. No typing, no paths, no scripts.
+
+### To verify first
+- That `PostToolUse` fires for `AskUserQuestion` and its payload carries the answers.
+- Which path the sandbox denies to Bash but a hook can write, for the consent record.
+- How this interacts with 303.2's AskUserQuestion time-out rule (stop and wait).
+
+Second instance, same session (303.1.3 b- round 4): the agent's hand-written waiver script omitted the required `--reason`, so the owner's first run failed. A one-off script is untested code standing in for a defined operation.
+
+### Measured in Task 303.2
+- `PostToolUse` fires for `AskUserQuestion` on an answer, a decline and a timeout. On a timeout `tool_response.afkTimeoutMs` is set and `answers` is empty.
+- 303.2 ships `posttooluse-owner-question-stop` on that event. A consent-record hook would be a second `PostToolUse` entry on the same matcher.
+- Claude Code 2.1.302 arms the question timer only with no Remote Control bridge attached. With Remote Control on, a question never times out.
+
+## Task: Make text-by-default the IO contract across CwF Perl, and teach the reviewers it
+
+### UID: tt7UQyAX3KJSeJo3_heV5Q
 ### Task-Type: chore
 ### Priority: High
-### Identified in: 302.6
 
-Planned as top-level task 303, to start once 302 closes (owner decision, 2026-10-13, during
-302.6's `c-`). 302.6 builds the v2.2 format, the unified review mechanics and the v2.1 → v2.2
-migration tool, tested on fixtures and a dry run against a copy of this repo; this task runs
-that upgrade on this repository, the way an end user would.
+Every IO function's edge speaks UTF-8 text (characters) by default. Bytes are
+available only through an explicitly named variant (`*_bytes`, or a `bytes`
+option), used where the bytes are the subject: paths, hashes, binary payloads,
+deliberately invalid input, and CWF::IO's own internals. No helper decides
+text-or-bytes by sniffing `utf8::is_utf8`.
 
-- Migrate every task by default, finished ones included: the aim is a way out of permanent
-  backward compatibility. Any task left unmigrated is a stated exception.
-- The migration's deterministic part is code; the agent resolves only the judgement items the
-  tool lists, each with a one-line reason in the migration record.
-- Commit in steps: the mechanical commit first, then the judgement commit(s), so the two can be
-  told apart; the retrospective squash makes one commit on main.
-- Decide whether v1.0 and v2.0 tasks are migrated too, or kept on their readers with a stated
-  exception.
-- After the upgrade, nothing in this repo should need the deprecated v2.1 path, which the next
-  large release drops.
+Found in 303.1.4 plan review: the test helpers (`CWFTest::Fixtures::write_file`
+sniffs the UTF-8 flag; `run_cmd`, `read_file` return bytes) made every converted
+test site choose text or bytes, and each review round found another way to get
+it wrong, including a double-encode of wf files (the bug class 303.1 fixes).
+303.1.4 fixes the test helpers only.
 
+### Scope
+- Audit `CWF::IO` and every caller: `capture_cmd`, `run_quiet` output, `read_bytes`
+  vs `read_text`, and any helper that returns or accepts bytes where callers want
+  text. Give each a text default and a named bytes variant, or record why its
+  edge is bytes (paths stay bytes end to end).
+- Remove every `utf8::is_utf8` decision outside `CWF::IO`'s own conversion code.
+- Write the convention as `.cwf/docs/conventions/text-by-default-io.md` with an
+  `## Index Entry` (Applies-to `**/*.pm`, scripts, `t/**`), so `alignment-resolve`
+  hands it to the misalignment reviewer.
+- Make the best-practice (perl) reviewer see it: add a project
+  `.cwf/best-practices.json` entry pointing at the convention, tagged `perl`.
+- Make the robustness reviewer see it: add a check to the robustness agents'
+  criteria (plan and changeset) for a text/bytes mix-up at an IO edge (bytes
+  joined to characters, a flag-sniffing branch, an undeclared bytes return).
+- Hash refreshes for every hashed file touched.
 
-Owner decision needed first (302.6 `g-` TC-12): the dry run on a clone at 706669d wrote 197 of
-275 v2.1 trees and held 78, all on "the v2.1 closure gate refuses" (round-end-unusable 135,
-evidence-free 43, disposition-unverified 15, undecidable-heading 6, post-round-change 3):
-historical Finished phases that closed before Tasks 274/302.4 added those records. A reason
-does not resolve a closure item, so either `--exclude` the 78 trees, or let a reason resolve a
-closure refusal on a phase already committed Finished.
+## Task: Move the sink-based command runner into CWF::IO and migrate the product's spawns to it
+
+### UID: yDIKIun7w6i5NxPg2oYgQA
+### Task-Type: feature
+### Priority: Medium
+### Identified in: 303.1.4
+
+Task 303.1.4 builds a sink-based runner for the tests in `CWFTest::Fixtures`: the child's stdout and stderr are read separately through two pipes and a `select` loop, and each chunk goes to a sink, a code ref called once per chunk and once at end of stream. Closure factories cover the common stateful cases: collect a stream whole, decode UTF-8 text incrementally (`Encode::FB_QUIET` keeps an incomplete character for the next chunk; a remainder at end of stream dies naming the command), and split `"\n"` or `"\0"` records, holding back a partial record. A caller with another need passes its own closure.
+
+The product has no separate stderr capture. `CWF::IO::capture_cmd` offers only `inherit`, `discard` and `merge`, and the product works around that:
+- `CWF::Common::status_records` merges stderr, so git's warning arrives as a record the caller must refuse;
+- `context-manager location` merges so a git error string stands in for the reported value;
+- most of the 53 `stderr => 'discard'` sites lose git's reason: the ~25 `git_failed` paths report only "git <cmd> exited <n>".
+
+Scope:
+- move the runner and its sink factories into `CWF::IO` (bytes at the pipe; the text sink is the text edge), keeping `capture_cmd`'s environment scrub and checked redirects;
+- `capture_cmd` and `capture_git` become callers of it, or are replaced, with their callers migrated;
+- remove the `status_records` and `location` workarounds;
+- `git_failed` carries git's own message;
+- `CWFTest::Fixtures::run_cmd` collapses onto the product runner, keeping test-only sinks in `t/lib`;
+- `cwf-git-hook-dispatch`'s own `fork` moves onto it too, or records why not;
+- product tests for chunks split mid-character and mid-record.
+
+Related: `tt7UQyAX3KJSeJo3_heV5Q` (text-by-default IO contract).
+
+The test runner must keep a path that passes the child's environment through unscrubbed: `t/plan-round-resolve.t` TC-12, TC-12b and TC-47 and `t/cwf-apply-artefacts-hooks.t` TC-I8 set the variables the product must strip, and a scrubbing harness would remove them before the product runs, so those tests would pass without testing the scrub. After the collapse, re-run TC-47 and TC-I8 with the product's scrub removed and show they fail.
+
+## Task: Scanner reads an unspaced multiplication before a paren-less runner as a glob
+
+### UID: G_ZplhuE70jCQkTTPsOM1w
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: Task 303.1.4 retrospective (j-retrospective.md)
+
+`PerlConventions::_is_call_word` treats a name after `*` as a glob unless an argument list follows. So `2*run_quiet 'sh', ...` (no space after the operator, no parentheses) is not seen as a spawn by `no_shell_spawn`, and the scanner fails open on it. It predates 303.1.4 and no site in the repo has that shape. Telling `2*name` from `local *name` needs awareness of keywords or of the preceding token. Noted by the 303.1.4 f- round 5 security review and left unchanged.
+
+## Task: Run the test suite under several environments in parallel, one worktree each
+
+### UID: QUlozaAzkAGiev9S1HOK8Q
+### Task-Type: chore
+### Priority: Low
+### Identified in: 303.1
+
+303.1's g- ran `prove -rQ t/` three times in sequence (`PERL5OPT=-CDSLA`, `PERL5OPT` unset, unset with `LC_ALL=C`): about 7 minutes each, 21 in all, on one core each. Run in parallel they would take about 7.
+
+They cannot simply run side by side in one checkout: some end-to-end tests write this repo's real config and restore it afterwards, because `cwf-manage validate` resolves the repo through `find_git_root()`. Two runs doing that at once can lose each other's restore.
+
+A worktree per run isolates that, since `find_git_root()` returns the worktree root. To settle first:
+- what the worktrees still share: `.git` (refs, `.git/config`, hooks) and the object store; find the tests that write refs or git config there;
+- the worktree convention (`.cwf/docs/conventions/worktree-process.md`) allows EnterWorktree/ExitWorktree only, so a script that makes and removes throwaway worktrees needs it extended, keeping the never-`cd`-into-a-disposable-worktree rule;
+- whether `prove -j` inside one run is also safe.
+
+## Task: Review round snapshot trees take in untracked root dotfiles
+
+### UID: D7sFlcGfCOzr_1hxHT7ytw
+### Task-Type: bugfix
+### Priority: High
+
+The round end tree recorded for 303.1.2's g- round (`46ca0d3bd407c0ebf0aa60fe5e074805597a5dcf`) holds 11 untracked root files: `.bashrc`, `.gitconfig`, `.mcp.json`, `.claude/hooks`, `.profile`, `.zshrc` and others. Here they are empty blobs because the sandbox bind-mounts them to `/dev/null`. Without the sandbox, their real content (an `.mcp.json` with tokens, say) would be written into a git object that the round record and keepalive refs keep reachable.
+
+Found in Task 303's gap review (`gap-review-2026-10-20.md`). Later round trees do not hold them, so it depends on how that snapshot was built.
+
+Needed: find which path writes untracked files into a round tree, restrict it to tracked files plus untracked files under the task's own paths, and test that an untracked root dotfile never reaches a round tree.
+
+## Task: A parent's plan round window takes in its merged subtasks' code
+
+### UID: L3nC_k1IdL3pLhC_P_3YjQ
+### Task-Type: feature
+### Priority: Medium
+
+Task 303's b- round 3 runs from round 2's reviewed end to now, so its window held all of subtasks 303.1 and 303.2 (780 files, 6422 production lines) and halted over the cap, although b- itself changed by 4 lines. The subtasks' own rounds had reviewed nearly all of it. Only the gaps between rounds (mostly retrospective BACKLOG/CHANGELOG edits, and one whitespace line) were unreviewed, found by walking the round records by hand (`gap-review-2026-10-20.md`).
+
+Needed: the producer counts a merged subtask's reviewed windows as covered, and puts only the uncovered gaps in the parent's window, so a parent resuming after subtasks is not halted by code already reviewed.
+
+Doc defect met on the same halt: `.cwf/docs/skills/security-review.md` § "The routes" says the Review route (`--clear`) advances the anchor, but the helper records no end and prints "This does not change where the next review starts." Following the table, the owner cleared the bar and the next round breached again from the same anchor; only a waiver (which records an end) broke the loop. Fix the table, and say that a clear leaves every later phase to breach on the same window.
+
+## Task: The central-template-pool index entry's Applies-when is truncated by alignment-resolve
+
+### UID: efvn5oSyu5leZ5FAujGkpw
+### Task-Type: chore
+### Priority: Low
+
+`alignment-resolve --phase=plan` reports `defects: central-template-pool (applies-when-truncated)` (Task 303, b- round 3). The entry's `Applies-when` in `.cwf/docs/abstractions/central-template-pool.md` is longer than the resolver keeps, so a misalignment reviewer sees part of the condition that says when the phase-set contract applies.
+
+Needed: shorten the entry's `Applies-when` to fit, or raise the bound if the bound is wrong; either way the resolver reports no defects.
+
+## Task: Validate's unmigrated-tree count misses non-v2.1 subtasks under a migrated tree
+
+### UID: POP8FA6CehnxswUQ9b65eA
+### Task-Type: bugfix
+### Priority: Medium
+
+`cwf-manage validate`'s "N task tree(s) use the deprecated v2.1 format" line
+(`CWF::Validate::Workflow::unmigrated_count`) counts top-level trees only, and
+`migrate-v2.1-to-v2.2` plans a tree from its top level: once the top reads v2.2
+the tree is `already v2.2` and its subtasks are not planned again. A v1.0 or v2.0
+subtask under a migrated v2.1 tree is therefore reported by neither, so an
+install can believe it is fully migrated when it is not.
+
+Found in Task 303 design (D5): this repository's tree 1 holds v2.0 subtasks
+1.1-1.3 under a v2.1 top level. Task 303 checks its own outcome with a scratch
+census (`enumerate_tasks` + `detect_format` per directory) and does not ship it.
+
+Fix: count every task directory, subtasks included, by `detect_format`, and
+name the pre-v2.2 subtasks the migration will not reach.
+
+## Task: migrate-v2.1-to-v2.2 does not check an uncommitted migrated tree's bytes
+
+### UID: Evg-4FqzN6HUASKud612Lw
+### Task-Type: bugfix
+### Priority: Low
+
+After `--write` finishes a tree and before the mechanical commit, the tree
+reads v2.2 on disk, so every later run reports it `already v2.2` (`plan_tree`,
+lines 237-239) and checks nothing else. A hand edit made in that window is not
+reported, and lands in the mechanical commit, which is meant to hold only the
+migration's own output.
+
+Found in Task 303 d- review (misalignment-1, round 8f3f76b12438-1792846614).
+An earlier diagnosis in this entry (a re-run reporting finished trees as dirty,
+exit 2) was wrong: `t/migrate-v21-to-v22.t` lines 108-110 show a re-run before
+the commit reports `already v2.2` and exits 0.
+
+Fix: for a tree whose record reads `written` at the current HEAD, run
+`changed_paths($tree, $plan)`, the own-output comparison `roll_back` already
+uses, narrowed to final bytes only (not `stage_a`), and report any other change.
+Label such a tree "written (uncommitted)" rather than `already v2.2`.
+
+## Task: Old script installs fail validate on permissions with no documented fix
+
+### UID: YbqeQm6OvLIGgpPWg08pPg
+### Task-Type: bugfix
+### Priority: Medium
+
+A fresh v1.1.257 install by `scripts/install.bash` (umask 0077) fails `cwf-manage validate` straight away: 78 permission-excess violations (files recorded 0444 land 0600, scripts recorded 0500 land 0700), and SECTION_REFS is skipped because `cwf-markdown-reader` then fails its integrity check. The v1.1.257 installer sets no permissions, and its `INSTALL.md` gives a "Fix permissions" step only for the manual file-copy method. `cwf-manage fix-security` repairs all 78.
+
+The current `scripts/install.bash` clamps permissions and runs `fix-security`, so new installs are fixed. Users already on an old script install are not: `INSTALL.md` § "Update" should tell them to run `cwf-manage fix-security` (or the update path should do it) before the first validate.
+
+Found during the abandoned Task 303.3 (scratch install of v1.1.257, 2026-10-24).
+
+## Task: The v2.2 migration's stopped-run message says to delete a record that may hold committed reasons
+
+### UID: w6439Sh3cLlTxnI2JBidaw
+### Task-Type: bugfix
+### Priority: Medium
+
+When a `--write` stopped at another commit, `migrate-v2.1-to-v2.2` (lines 128–130) tells the user to restore the tree's files to HEAD and remove the tree's migration record, letting report mode write a new one.
+
+A committed record can carry `reason:` lines that resolve `header-less` items. `plan_tree` reads reasons only from the record on disk (lines 255–259). Deleting the record therefore drops them: report mode reopens those items, and the re-run stops at "not written (open items)".
+
+The message should say to restore the record to HEAD along with the tree's files, and to delete it only when HEAD holds none. It should also say to delete the untracked `migrated`/`blank` records the stopped run created, since a restore to HEAD leaves them, and the re-run then refuses because the tree differs from HEAD.
+
+303.3 avoids the problem by writing in a disposable clone, which it discards after a failed run. It cannot change CwF code (303.3 b- NFR3).
+
+### Closure waivers (Task 303 f- review)
+The record can also hold closure waivers, which only the owner may re-enter: deleting it reopens every closure item, and nothing points at the copies HEAD still holds. The line numbers cited above are already stale; the code is the stopped-run message in `--write` and `plan_tree`'s reading of working-record reasons. A fix could have `plan_tree` name a reason HEAD holds that the working record lacks ("restore it from HEAD").
+
+## Task: Make "objectives and their tradeoffs" a first-class assessment model for every CwF decision
+
+### UID: -Lx6bjfn-ttHY_LVc2Z-Cw
+### Task-Type: feature
+### Priority: Very High
+
+CwF has no shared model for weighing a decision. As a result, review findings are applied without weighing them, plans grow with every round, and nothing asks whether an addition should exist at all. This entry makes one assessment model first-class: every decision CwF makes or prompts is judged against it, for the project as a whole, for each task, and for each part of a task.
+
+### The model
+Four objectives, in order:
+1. **Useful?** Is it worth having at all?
+2. **Correct?** Security is one of several kinds of correctness, not a separate rank.
+3. **Simple?** Simple to understand, and simple to use.
+4. **Efficient?** Least code, least maintenance, least run time.
+
+Each objective is 1 ± 0.5 orders of magnitude (about 3–30×) less important than the one before it, so efficiency sits roughly 27–27,000× below usefulness. The factors are approximate, and a project or task may set its own. The weighting is the point: a decision states which objectives it trades against which, and roughly by how much.
+
+### Where it must apply
+- **Standing requirements.** Replace R1 Correct / R2 Clear / R3 Simple / R4 Efficient in `.cwf/docs/conventions/standing-requirements.md` with the four objectives and their weights. Clarity folds into "simple to understand". Security folds into "correct".
+- **Plan phases.** a- asks "is it useful?" of the task and of each deliverable. b-, c- and d- state their trade-offs against the model, and design.md's priority list (Testability → Readability → Consistency → Simplicity → Reversibility) is placed under it.
+- **Reviewers.** Each lens grades a finding by the objective it serves and its rough weight. The improvements lens stops being the only voice for simplicity and efficiency. A conflict between lenses, such as improvements cutting what security adds, is settled by the model rather than by applying both in turn.
+- **Finding resolution.** Before `applied`, the author weighs each finding:
+  - Is it useful?
+  - What does it trade, against which objective?
+  - Is there a simpler way to meet the reviewer's concern? Prefer one that removes the failure mode, and one that also fits other project components or lasts long term.
+  - What could it break? Check that against the code it relies on before applying, so knock-on effects don't surface a round late.
+
+  Add a `declined` resolution with its reason, so declining is as cheap as applying. When findings chain across rounds, prompt a step back to the plan's shape rather than another round.
+- **Exec and retrospective.** Exec compares the size of the result against the plan's own trade-off statement. j- records where the model was overridden and why.
+
+### Evidence: Task 303.3 d-
+The implementation plan for a one-off chore ran 7 review rounds. Findings per round went 14, 13, 6, 7, 7, 6, 6, and every one of them was resolved as `applied`.
+- **Fixes caused the next round's findings.** Round 3 committed f- before a re-run, which moved HEAD and broke the "another HEAD" remedy (round 4). The fix for that deleted a committed record and lost its `reason:` lines (round 5). Restoring one tree then left other trees' records naming the old HEAD (round 6).
+- **The lenses contradicted each other, and nothing reconciled them.** Improvements removed a name check (round 3) and security put it back (round 4).
+- **A fix went in that its reviewer could not justify.** `--text` was applied although the security reviewer said it could not verify the need.
+- **The plan's own test rule multiplied findings.** "One failing fixture per refusal cause" meant every new refusal drew a "no fixture" finding.
+- **A simpler shape went unexamined.** The plan grew to three scratch scripts, a clone comparison and a stop/restore protocol. Doing the write in a scratch clone and bringing the finished commit back would cover the same correctness risks with far less. No step asked.
+
+Related: "Weigh inverting the improvements reviewer's input — generate the simplest design, then compare" covers part of this for one lens. The 303.3 d- rounds and their resolutions files are data for this entry.
+
+### Related (Task 303 f- review)
+Overlaps "Give the exec-phase improvements reviewer the trade-off and ongoing-cost prior" on reviewer weighting; scope the two together.
+
+## Task: Synthesise the best of sol-loop, Full Send and Full Stop into CwF
+
+### UID: xurauWSwXTen0Co6qEKlqQ
+### Task-Type: discovery
+### Priority: Medium
+
+Determine which features of sol-loop, Full Send and Full Stop are worth folding into CwF, and which CwF should keep as they are. Output: recommendations, each weighed against the objectives model (useful > correct > simple > efficient), and backlog entries for the ones adopted.
+
+Initial comparison (from the 303.3 discussion; sol-loop not yet assessed):
+
+- Full Send: no CwF equivalent, by design. Merging, tagging and releasing are human-only; the retrospective only suggests the `--ff-only` command. Its merge gates (CI green, bots done, no outstanding change requests) mirror CwF's closure gates, but CwF stops before the merge itself.
+- Full Stop: close to a whole CwF task run, autonomous through verification, then a stop for the human to merge.
+  - Interruptions: Full Stop interrupts only on hard blockers. CwF also stops for owner decisions on raised findings and round limits: more interruption, but each decision is recorded.
+  - Proof: its proof-of-work rule (a test that fails without the fix and passes with it, plus command output) matches CwF's g- evidence and the failing-fixture-per-refusal rule. CwF applies it more strictly, one reason 303.3's d- drew so many "no fixture" findings.
+- CwF has, and the others do not mention: phased plan documents before code; a retrospective with active-hours variance; preserved history on a checkpoints branch; hash and permission integrity checks; BACKLOG and CHANGELOG as durable records. More process per task: good for traceability, expensive on a one-off chore like 303.3.
+
+Candidates to borrow:
+
+1. A risk-scaled round budget: about 3 by default, 5 only for security, auth or data-loss surface, owner escalation after that.
+2. An explicit "declined: nit" finding resolution, so pushing back on a finding is cheap and recorded rather than a `raised` that stops for the owner.
+3. Possibly a step between the lenses and the fixes that settles conflicting findings, rather than a single reviewer.
+
+## Task: The v2.2 migration accepts a --base-dir at the repository root and migrates nothing
+
+### UID: _C0_X3kLr360Vu9VADGuEg
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: 303.4
+
+`migrate-v2.1-to-v2.2 --base-dir=<repo>` (the repository root, not its implementation-guide directory) prints `substr outside of string` at the `$base_rel` line, reports nothing and exits 0. The task root resolves to the repository's top, so `substr($resolved, length($real_top) + 1)` is past the end. Found during 303.4.1's sibling-repository measurement (subtask since deleted).
+
+Refuse a task root equal to the repository's top with a usage error naming --base-dir's meaning, and test it.
+
+## Task: Read the v2.2 migration's committed record through CWF::CommittedStore
+
+### UID: A0jN7LGROakMUobRrl8dLg
+### Task-Type: chore
+### Priority: Low
+
+`migrate-v2.1-to-v2.2`'s `record_state($tree, 1)` reads the record as committed at HEAD by hand: `cat-file` first, `ls-tree` only on failure, and its own test of "uncommitted" in `plan_tree`. `CWF::CommittedStore::load` already does this for `CWF::PhaseSetHistory` and `CWF::PhaseBaseline`, in the opposite order, with a regular-file (100644 blob) check the migration lacks, so a committed symlink record is read as its link text.
+
+Move the read onto `CommittedStore::load` with `record_state`'s line parser as its `$parser`, mapping `none` / `unreadable` / `uncommitted` onto the existing `not_counted` messages. If the per-item check does not fit the store's whole-file `uncommitted` comparison, say why in a comment.
+
+Raised by the Task 303 f- misalignment review; the owner chose the backlog.
+
+## Task: security-review-changeset reads the main checkout's task directory from a linked worktree
+
+### UID: izgWZxT_eaWJEPhBG4f5cg
+### Task-Type: bugfix
+### Priority: Medium
+### Identified in: 303.5
+
+Run from a linked worktree, `security-review-changeset` (and so the closure gate's `--probe`) resolves `$task_dir` to the main checkout's `implementation-guide/<task>/`, not the worktree's. Phase files and review rounds present only in the worktree are invisible: in Task 303.5's d- Step 5 dry run, stash 59e60f39 applied in a worktree gave `end-unusable record-absent` under both old and new code. A gate run in a worktree judges another checkout's records.
+
+Cause not yet traced. Fix: find where the helper derives the task directory, resolve it in the current worktree, and add a probe case run from a linked worktree.
+
+## Task: Latest-chain forward walk drops an over-cap waiver after a self-loop or revert round
+
+### UID: fJCoAA2UMDl8atzq4vKauA
+### Task-Type: bugfix
+### Priority: Low
+### Identified in: 303.5
+
+`CWF::TaskState::_latest_chain` (Task 303.5) stops its forward walk at a tree on the latest round's own back walk. When the latest round L ends there (a self-loop X→X, or a revert to the mark), an over-cap waiver X→Y written after L is dropped: the tip stays X, and the post-round check refuses until another round runs. The pre-303.5 tip rule took Y. Fails closed; accepted by the owner as a known limit (303.5 f- round 1, robustness-2).
+
+Allowing the first step out of L's end would also take an older, abandoned round starting at that tree, which 303.5 FR6 forbids (only the latest chain is judged). Telling a later waiver from an older off-chain round needs ordering on the records the builder passes to `latest_end` (waivers carry none). Fix: give waiver and round records an order, and let the forward walk take only records newer than L.

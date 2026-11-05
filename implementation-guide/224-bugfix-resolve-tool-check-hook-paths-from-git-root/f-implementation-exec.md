@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/224-resolve-tool-check-hook-paths-from-git-root
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -96,11 +96,37 @@ recorded in `d-implementation-plan.md` §Plan Review.
 
 None.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
 I have reviewed the complete changeset for Task 224 implementation-exec. My analysis by threat category follows.
+
+### Best-Practice Review
+
+**State**: findings
+
+I've read the changeset and the applicable Perl best-practice sources. The Go and Postgres sources listed in `best-practice-context-implementation-exec.out` are not applicable — this changeset is entirely Perl (a new validator module `.cwf/lib/CWF/Validate/Hooks.pm`, its test `t/validate-hooks.t`, a one-line `cwf-manage` wiring change, a doc fix, and CWF workflow artefacts). I assessed the Perl code against `error-handling.md`, `regular-expressions.md`, and `io.md`.
+
+### Improvements Review
+
+**State**: no findings
+
+I've reviewed the changeset against the improvements focus. Here's what I checked and concluded.
+
+### Robustness Review
+
+**State**: no findings
+
+I've now confirmed the precedents the diff claims to mirror. My robustness assessment follows.
+
+### Misalignment Review
+
+**State**: no findings
+
+I have enough to assess misalignment. Here is my review.
 
 ## Review
 
@@ -127,12 +153,6 @@ state: no findings
 summary: Hook-rooting validator; no shell/git/env sinks, untrusted `actual` reaches printf as a %s argument (safe), regex has no ReDoS.
 ```
 
-## Best-Practice Review
-
-**State**: findings
-
-I've read the changeset and the applicable Perl best-practice sources. The Go and Postgres sources listed in `best-practice-context-implementation-exec.out` are not applicable — this changeset is entirely Perl (a new validator module `.cwf/lib/CWF/Validate/Hooks.pm`, its test `t/validate-hooks.t`, a one-line `cwf-manage` wiring change, a doc fix, and CWF workflow artefacts). I assessed the Perl code against `error-handling.md`, `regular-expressions.md`, and `io.md`.
-
 ## What I checked and concluded
 
 **Error handling — well aligned, with a justified constraint-driven divergence.** `_read_settings` catches `JSON::PP` decode failure with `eval` and gates on the *result* (`return (undef, 0) unless ref $decoded eq 'HASH'`), never on `$@` truthiness. That is exactly the falsy-error/`$@`-clobbering mitigation `error-handling.md` guideline 184 prescribes. The chapter's headline drift note ("prefer native `try`/`catch` or `Try::Tiny` over raw `eval`") is not honoured, but the design (`c-design-plan.md` §Error-handling idiom) explicitly rejects both — `Try::Tiny` is non-core and native `try` needs 5.34+, colliding with CWF's core-only/system-Perl constraint. Given that constraint the safe-`eval` form is the correct realisation, and the module never returns silently on failure (it emits a `json-parse` violation), so the throwing philosophy (171/175) is respected within the established `CWF::Validate::*` return-a-violation-list contract. Not a divergence I'd act on.
@@ -155,12 +175,6 @@ summary: Two minor Perl-best-practice divergences (regex missing /x and [.] per 
 **Disposition**: finding 2 fixed (see §Post-review fix). Finding 1 accepted as the documented
 conscious choice.
 
-## Improvements Review
-
-**State**: no findings
-
-I've reviewed the changeset against the improvements focus. Here's what I checked and concluded.
-
 ## What the changeset adds
 
 The substantive new code is `.cwf/lib/CWF/Validate/Hooks.pm` (145 lines), wired into `cwf-manage`'s `cmd_validate` via one `use` line and one call. The rest is wf-step docs, a BACKLOG entry, a new test file (`t/validate-hooks.t`), the doc fix in `stop-hooks-framework.md`, and the corresponding hash refreshes.
@@ -182,12 +196,6 @@ Nothing in the diff re-adds an existing helper or does the same job with more co
 state: no findings
 summary: Extends the existing CWF::Validate::Agents validator pattern with minimal wiring; hand-rolled guarded read is justified (no importable degrade-not-die reader exists) and follows per-validator precedent.
 ```
-
-## Robustness Review
-
-**State**: no findings
-
-I've now confirmed the precedents the diff claims to mirror. My robustness assessment follows.
 
 ## What I checked
 
@@ -222,12 +230,6 @@ The changeset was fully readable and the review completed. The executable surfac
 state: no findings
 summary: Hooks validator degrades-not-dies on bad settings, type-checks every tree level, separates absence from error; one benign symlink/-e asymmetry noted as advisory only.
 ```
-
-## Misalignment Review
-
-**State**: no findings
-
-I have enough to assess misalignment. Here is my review.
 
 ## What I checked
 

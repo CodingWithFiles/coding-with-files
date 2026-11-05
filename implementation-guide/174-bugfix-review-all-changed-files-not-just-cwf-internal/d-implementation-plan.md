@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/174-review-all-changed-files-not-just-cwf-internal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the c-design-plan decisions D1–D5: delete the classifier so the helper emits the full diff over all changed files, sweep CWF-internal-only framing from living docs, reconcile the test suite, refresh hashes.

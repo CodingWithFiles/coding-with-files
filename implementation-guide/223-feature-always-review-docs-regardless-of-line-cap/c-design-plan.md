@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/223-always-review-docs-regardless-of-line-cap
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the "docs always reviewed, cap gates only code" contract across the
@@ -199,7 +199,7 @@ templates need no change, shrinking the surface below the requirements estimate.
 - [ ] All exit-2 consumers enumerated; non-consumers justified (SubagentStop guard, templates)
 - [ ] Backward-compat: old skill + new helper degrades safely (KD2)
 
-## Plan Review (5 reviewers + 2 resolvers)
+## Review: design
 Applied: charset allowlist `^[A-Za-z0-9._/-]+$` closing the wildcard cap-bypass +
 `./`/trailing-`/` normalisation (Security, Robustness F4); reshaped KD3 to a
 first-class `**State**: deferred` code-review section, not prose-only, so a

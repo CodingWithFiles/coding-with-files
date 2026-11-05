@@ -25,11 +25,12 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
 use JSON::PP ();
-use CWF::Common qw(check_perl5opt generate_slug);
+use CWF::Common qw(generate_slug);
 
-check_perl5opt();
 
 use CWF::TaskPath qw(parse_id_args resolve_arg reason_class parent_branch_ancestry format_branch);
+use CWF::IO qw(display init_script);
+init_script();
 
 my ($args, $perr) = parse_id_args(@ARGV);
 unless ($args) {
@@ -63,9 +64,9 @@ if ($format eq "json") {
     my $branch    = $canonical
         ? (format_branch($result->{num}, $result->{type}, $slug) // '')
         : '';
-    # Encoded, not interpolated: full_path and task_slug are on-disk names too.
-    # No ->utf8, since -CDSLA already puts a UTF-8 layer on STDOUT.
-    print JSON::PP->new->pretty->indent_length(2)->canonical->encode({
+    # Encoded, not interpolated: full_path and task_slug are on-disk names, so
+    # json_text decodes them (A7); STDOUT's layer encodes the text once.
+    print JSON::PP->new->pretty->indent_length(2)->canonical->encode(CWF::Common::json_text({
         full_path                 => $result->{full_path},
         format                    => $result->{format},
         (defined $result->{format_error} ? (format_error => $result->{format_error}) : ()),
@@ -77,10 +78,10 @@ if ($format eq "json") {
         depth                     => $result->{depth} + 0,
         parent_branch_is_ancestor => defined $anc
             ? ($anc ? JSON::PP::true : JSON::PP::false) : undef,
-    });
+    }));
 } else {
     print "Task: $result->{num} ($result->{type})\n";
-    print "Path: $result->{full_path}\n";
+    print 'Path: ' . display($result->{full_path}) . "\n";
     print 'Format: ', (defined $result->{format} ? "v$result->{format}"
                        : $result->{format_error} // 'unreadable'), "\n";
     if ($result->{parent_num}) {

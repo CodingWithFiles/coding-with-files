@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/294-release-polish-adopter-friction
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 34222576e9d240a6cd367dad4152da35368b4c82
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -91,31 +91,33 @@ aggregators), except the regression TCs (E3, E5, E7, S4), which are green both s
 - `prove -r t/` green after the fixes (151 files, 3092 tests); `cwf-manage validate` OK.
 - TC-A1b, A8 and A9 were written with their fixes, not seen red first.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/294-bugfix-release-polish-adopter-friction/changeset-reviews/implementation-exec/34222576e9d2-1791122221/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/294-bugfix-release-polish-adopter-friction/changeset-reviews/implementation-exec/34222576e9d2-1791122221/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/294-bugfix-release-polish-adopter-friction/changeset-reviews/implementation-exec/34222576e9d2-1791122221/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/294-bugfix-release-polish-adopter-friction/changeset-reviews/implementation-exec/34222576e9d2-1791122221/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/256-arm-agent-scope-with-a-seeded-permitted-set
 - **Baseline Commit**: bcc5c3376708a9b3eeeaaf83cf7ea68c6e1dcdfd
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

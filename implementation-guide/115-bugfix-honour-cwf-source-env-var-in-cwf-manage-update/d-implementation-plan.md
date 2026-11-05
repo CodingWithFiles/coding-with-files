@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/115-honour-cwf-source-env-var-in-cwf-manage-update
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add `resolve_source` helper to `.cwf/scripts/cwf-manage`, route `cmd_update` and `cmd_list_releases` through it, update logging and the help block, and cover the helper with a new subtest file.

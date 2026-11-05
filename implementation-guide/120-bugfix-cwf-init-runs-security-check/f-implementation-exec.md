@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/120-cwf-init-runs-security-check
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation per d-implementation-plan.md: add `cwf-manage fix-security`, refresh hash, edit `/cwf-init` SKILL.md, add regression test.

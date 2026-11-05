@@ -16,11 +16,13 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_file
                          read_file run_cmd);
 
+CWFTest::Fixtures::tap_utf8();
+
 my $DELETE = "$FindBin::Bin/../.cwf/scripts/command-helpers/task-workflow.d/delete";
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
 
-sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ cwd => $repo }, 'git', @a); die "git @a: $e" if $x; chomp $o; return $o }
+sub git { my ($repo, @a) = @_; my ($x, $o, $e) = run_cmd({ chdir => $repo }, 'git', @a); die "git @a: $e" if $x; chomp $o; return $o }
 sub lines { join '', map { "$_\n" } @_ }
 
 # A repo on main with task 6 and its subtask 6.1, checked out on 6.1's branch,
@@ -48,7 +50,7 @@ sub fixture {
 }
 sub stack     { write_file("$_[0]/.cwf/task-stack", lines(@_[1 .. $#_])) }
 sub stack_now { read_file("$_[0]/.cwf/task-stack") // '' }
-sub delete_task { my ($repo, @a) = @_; return run_cmd({ cwd => $repo }, $DELETE, @a) }
+sub delete_task { my ($repo, @a) = @_; return run_cmd({ chdir => $repo }, $DELETE, @a) }
 
 my @CHAIN = qw(6-chore-parent 6.1-chore-child);
 
@@ -72,7 +74,7 @@ subtest 'E2: a task not on top, or absent, is refused and nothing deleted' => su
         is($rc, 1, "$what: refused");
         like($err, qr/6\.1 is not the top of the task stack/, "$what: saying why");
         ok(-d $child, "$what: nothing deleted");
-        my (undef, $head) = run_cmd({ cwd => $repo }, 'git', 'symbolic-ref', '-q', '--short', 'HEAD');
+        my (undef, $head) = run_cmd({ chdir => $repo }, 'git', 'symbolic-ref', '-q', '--short', 'HEAD');
         is($head, "chore/6.1-child\n", "$what: HEAD not moved");
     }
 };

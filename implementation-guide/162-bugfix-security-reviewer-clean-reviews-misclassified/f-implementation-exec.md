@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/162-security-reviewer-clean-reviews-misclassified
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following d-implementation-plan.md and e-testing-plan.md.
@@ -50,7 +50,9 @@ Execute the implementation following d-implementation-plan.md and e-testing-plan
 ## Blockers Encountered
 None.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: error
 

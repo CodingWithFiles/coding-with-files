@@ -5,21 +5,21 @@
 # bytes (not double-encoded mojibake) and that `normalise` preserves
 # pre-existing non-ASCII bytes byte-for-byte.
 #
-# The fix relies on PERL5OPT=-CDSLA being set in the environment (the
-# `A` decodes @ARGV as UTF-8). Task 27 / Task 139 moved this contract
-# off the kernel shebang line and onto PERL5OPT — the shebang itself
-# is now plain `#!/usr/bin/env perl`. To prove PERL5OPT is the contract,
-# the child process is spawned with PERL5OPT explicitly set, regardless
-# of what the parent session has.
+# The fix is CWF::IO::init_script, which decodes @ARGV as UTF-8 (Task 303.1.2;
+# before it, PERL5OPT=-CDSLA did). To prove init_script is the contract, the
+# child runs with PERL5OPT removed, whatever the parent session has.
 #
 use strict;
 use warnings;
 use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use File::Spec;
 use File::Temp qw(tempdir);
-use Encode qw(encode);
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $SCRIPT    = File::Spec->catfile($REPO_ROOT, '.cwf', 'scripts',
@@ -40,43 +40,24 @@ sub make_isolated {
     my (%files) = @_;
     my $dir = tempdir(CLEANUP => 1);
     system('git', 'init', '-q', $dir) == 0 or die "git init: $?";
-    for my $name (keys %files) {
-        my $path = File::Spec->catfile($dir, $name);
-        open my $fh, '>:raw', $path or die "$path: $!";
-        print {$fh} $files{$name};
-        close $fh;
-    }
+    # Bytes: the fixtures' octets are what normalise must preserve.
+    CWFTest::Fixtures::write_file_bytes(File::Spec->catfile($dir, $_), $files{$_}) for keys %files;
     return $dir;
 }
 
-# Spawn backlog-manager with PERL5OPT=-CDSLA forced in the child env, so the
-# env var is the sole source of -C flags. List-form exec — no shell, no
-# quoting. @args must contain UTF-8 octet strings (no Perl character strings).
-sub run_bm_with_perl5opt {
+# Spawn backlog-manager with PERL5OPT removed from the child env, so no -C
+# flag can do init_script's work. @args must contain UTF-8 octet strings (no
+# Perl character strings). Bytes: argv octets are the subject.
+sub run_bm {
     my ($dir, @args) = @_;
-    my $pid = fork;
-    die "fork: $!" unless defined $pid;
-    if ($pid == 0) {
-        $ENV{PERL5OPT} = '-CDSLA';
-        chdir $dir or die "chdir $dir: $!";
-        open STDERR, '>', "$dir/.stderr" or die "redirect stderr: $!";
-        open STDOUT, '>', "$dir/.stdout" or die "redirect stdout: $!";
-        exec { $SCRIPT } $SCRIPT, @args;
-        die "exec: $!";
-    }
-    waitpid $pid, 0;
-    my $rc = $? >> 8;
-    my $err = '';
-    if (open my $fh, '<:raw', "$dir/.stderr") { local $/; $err = <$fh>; close $fh }
+    delete local $ENV{PERL5OPT};
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd_bytes({ chdir => $dir }, $SCRIPT, @args);
     return ($rc, $err);
 }
 
+# Bytes: these tests pin the exact octets argv becomes on disk.
 sub slurp_raw {
-    open my $fh, '<:raw', $_[0] or die "$_[0]: $!";
-    local $/;
-    my $b = <$fh>;
-    close $fh;
-    return $b;
+    return CWFTest::Fixtures::must_read_bytes($_[0]);
 }
 
 # The three multi-byte UTF-8 codepoints under test:
@@ -107,7 +88,7 @@ subtest 'TC-F1: add with non-ASCII argv writes clean UTF-8 bytes' => sub {
     );
     my $title_bytes = "Smoke 137: $ARROW $SECTION $EMDASH";
     my $body_bytes  = "non-ascii body: $ARROW $SECTION $EMDASH";
-    my ($rc, $err) = run_bm_with_perl5opt(
+    my ($rc, $err) = run_bm(
         $dir, 'add',
         '--priority=Low',
         '--task-type=chore',
@@ -153,7 +134,7 @@ END
         'BACKLOG.md'   => $backlog_with_unicode,
         'CHANGELOG.md' => $VALID_CHANGELOG,
     );
-    my ($rc, $err) = run_bm_with_perl5opt($dir, 'normalise');
+    my ($rc, $err) = run_bm($dir, 'normalise');
     is($rc, 0, "normalise exit 0 (err: $err)")
         or diag("backlog-manager normalise stderr: $err");
 

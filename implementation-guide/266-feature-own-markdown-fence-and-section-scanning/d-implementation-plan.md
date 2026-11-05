@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/266-own-markdown-fence-and-section-scanning
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 552f68a3386c739a982dd7bf6afa7008c6d40139
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -1714,7 +1714,9 @@ authors LF marker and block lines into a host `CLAUDE.md` that may be CRLF. Step
 that file's line model and asserts the host's own terminators survive byte-for-byte; it
 does **not** make CwF's authored lines match them.
 
-## Plan Review — implementation (superseded runs `3e7fdb003bdb`, `c75c40a451fd`, `f54da1ceab2e`, retained as evidence)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: implementation
 
 **Headings qualified and States stripped to prose deliberately**, per
 [The section block in the plan file](../../.cwf/docs/skills/plan-review.md#the-section-block-in-the-plan-file):
@@ -1732,9 +1734,8 @@ the one channel the next phase's resolver trusts. Each run's reports remain unde
   caused real damage: the lone-CR write with no parser door, the `s/\R/\n/g` width, and the
   `.gitattributes` fail-safe emitting `/** text eol=lf`. All applied.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `aac301e8ad752bcdf59b952fbfc14036872710e8`
 Run key: `aac301e8ad75`
 
 **Fourth review of this phase**, triggered by four owner decisions — three of which changed

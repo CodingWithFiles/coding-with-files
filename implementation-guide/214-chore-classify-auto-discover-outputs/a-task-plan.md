@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/214-classify-auto-discover-outputs
 - **Baseline Commit**: cf5131fd011b212d8edacfca0f8fd2bf67b1373b
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

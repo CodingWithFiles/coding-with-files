@@ -19,23 +19,26 @@ use File::Path  qw(make_path);
 use File::Basename qw(dirname);
 use File::Spec;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use JSON::PP;
 
 my $REPO = File::Spec->rel2abs("$FindBin::Bin/..");
 my $SRC  = "$REPO/.cwf/scripts/hooks/pretooluse-bash-tool-check";
 
-plan skip_all => 'git not available' if system('git --version >/dev/null 2>&1') != 0;
+CWFTest::Fixtures::tap_utf8();
+
+plan skip_all => 'git not available'
+    unless CWFTest::Fixtures::have_git();
 
 sub mkrepo {
     my $tmp = tempdir(CLEANUP => 1);
-    system("git -C '$tmp' init -q") == 0 or die 'git init failed';
+    (CWFTest::Fixtures::run_cmd({ chdir => $tmp }, 'git', 'init', '-q'))[0] == 0 or die 'git init failed';
     make_path("$tmp/.cwf/scripts/hooks", "$tmp/home", "$tmp/state");
-    open(my $in, '<:raw', $SRC) or die "open $SRC: $!";
-    my $body = do { local $/; <$in> }; close $in;
     my $hook = "$tmp/.cwf/scripts/hooks/pretooluse-bash-tool-check";
-    open(my $out, '>:raw', $hook) or die "write $hook: $!";
-    print $out $body; close $out;
-    chmod 0700, $hook;
+    # Bytes: the hook is copied byte-for-byte.
+    CWFTest::Fixtures::write_file_bytes($hook, CWFTest::Fixtures::must_read_bytes($SRC), 0700);
     return ($tmp, $hook);
 }
 
@@ -44,25 +47,18 @@ sub mkrepo {
 sub write_layer {
     my ($path, $rules, %body) = @_;
     make_path(dirname($path));
-    open(my $fh, '>:raw', $path) or die "write $path: $!";
-    print $fh JSON::PP->new->encode({ rules => $rules, %body });
-    close $fh;
+    CWFTest::Fixtures::write_file($path, JSON::PP->new->encode({ rules => $rules, %body }));
 }
 
 sub run_hook {
     my ($tmp, $hook, $stdin, %opt) = @_;
-    my $i = "$tmp/.in"; my $so = "$tmp/.out"; my $se = "$tmp/.err";
-    open(my $fh, '>:raw', $i) or die $!; print $fh (defined $stdin ? $stdin : ''); close $fh;
     local $ENV{PERL5LIB} =
         "$REPO/.cwf/lib" . (defined $ENV{PERL5LIB} ? ":$ENV{PERL5LIB}" : '');
     local $ENV{HOME}   = "$tmp/home";
     local $ENV{TMPDIR} = "$tmp/state";
-    my $args = $opt{args} ? " $opt{args}" : '';
-    my $pre  = $opt{timeout} ? "timeout $opt{timeout} " : '';
-    my $rc = system("cd '$tmp' && $pre'$hook'$args <'$i' >'$so' 2>'$se'");
-    my $out = do { open(my $o,'<:raw',$so) or die $!; local $/; <$o> } // '';
-    my $err = do { open(my $e,'<:raw',$se) or die $!; local $/; <$e> } // '';
-    return ($rc >> 8, $out, $err);
+    my @pre = $opt{timeout} ? ('timeout', $opt{timeout}) : ();
+    my @args = $opt{args} ? split(' ', $opt{args}) : ();
+    return CWFTest::Fixtures::run_cmd({ chdir => $tmp, stdin => $stdin // '' }, @pre, $hook, @args);
 }
 
 # %o: tool, command, session_id, and `agent` — set agent => 1 for a SUBAGENT
@@ -296,7 +292,7 @@ subtest 'TC-S2: checked-in activation clamps to observe and cannot set off' => s
     #     would have blocked. The record must carry no command text.
     my ($dir) = glob("$tmp/state/*-tool-check");
     my $log = "$dir/observe.log";
-    my $body = -f $log ? do { open(my $fh, '<:raw', $log) or die $!; local $/; <$fh> } : '';
+    my $body = -f $log ? CWFTest::Fixtures::must_read_text($log) : '';
     like($body, qr/"plugin":"agent-scope"/, 'the would-be decision is recorded');
     unlike($body, qr/curl/, 'the record carries no tool_input — plugin/outcome/kind/layer only');
 };
@@ -455,9 +451,7 @@ subtest 'TC-D9: a dropped trusted layer says what the failure CAUSES' => sub {
     # not say that the allowlist in force is now narrower than the one written.
     my ($tmp, $hook) = mkrepo();
     enable_agent_scope($tmp);
-    make_path("$tmp/home/.cwf/tool-check/agent-scope");
-    open(my $cf, '>:raw', "$tmp/home/.cwf/tool-check/agent-scope/settings.json") or die $!;
-    print $cf '{ not json'; close $cf;
+    CWFTest::Fixtures::write_file("$tmp/home/.cwf/tool-check/agent-scope/settings.json", '{ not json');
     my ($e, $o) = run_hook($tmp, $hook, '', args => '--check');
     like($o, qr/TRUSTED LAYER DROPPED: user-global \(config-unparseable\)/,
          'names the layer and the kind');
@@ -496,9 +490,7 @@ subtest 'FR3: an unparseable TRUSTED layer is dropped, not escalated to a lockou
     plan tests => 5;
     my ($tmp, $hook) = mkrepo();
     enable_agent_scope($tmp);                       # project-local: arms + allows `ls`
-    make_path("$tmp/home/.cwf/tool-check/agent-scope");
-    open(my $cf, '>:raw', "$tmp/home/.cwf/tool-check/agent-scope/settings.json") or die $!;
-    print $cf '{ not json'; close $cf;
+    CWFTest::Fixtures::write_file("$tmp/home/.cwf/tool-check/agent-scope/settings.json", '{ not json');
 
     # (a) THE MAIN AGENT IS NEVER DENIED. This is the assertion the old shape
     #     could not make, and the one that matters: the repair path stays open.
@@ -532,9 +524,7 @@ subtest 'NFR2: --check names plugin, layer and failure, and exits non-zero' => s
     plan tests => 3;
     my ($tmp, $hook) = mkrepo();
     enable_agent_scope($tmp);
-    make_path("$tmp/.cwf/tool-check/agent-scope");
-    open(my $cf, '>:raw', "$tmp/.cwf/tool-check/agent-scope/settings.json") or die $!;
-    print $cf '{ not json'; close $cf;
+    CWFTest::Fixtures::write_file("$tmp/.cwf/tool-check/agent-scope/settings.json", '{ not json');
     my ($e, $o) = run_hook($tmp, $hook, '', args => '--check');
     isnt($e, 0, 'exits non-zero on a misconfigured active plugin');
     like($o, qr/\[agent-scope\]/, 'names the plugin');

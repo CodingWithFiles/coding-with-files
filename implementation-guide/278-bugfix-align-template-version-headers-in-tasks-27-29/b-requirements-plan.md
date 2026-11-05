@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/278-align-template-version-headers-in-tasks-27-29
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -432,9 +432,8 @@ Review these signals to determine if this task should be broken into subtasks:
       and takes FR5's recorded response: revert, preserve, escalate. It is not a result
       to explain (FR6)
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `84b20df4fd85dfc52e0f073744a41446a17d953c`
 Run key: `84b20df4fd85-1789910728`
 
 **Round-level note — second round on this file, and the first with a complete record.**

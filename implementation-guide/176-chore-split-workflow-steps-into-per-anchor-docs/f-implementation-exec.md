@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/176-split-workflow-steps-into-per-anchor-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -63,7 +63,9 @@ Before marking status=Finished, verify:
 ## Lessons Learned
 Verified the packaging assumption by reading `install.bash` rather than trusting it — both install paths copy `.cwf/` recursively, so the new subdir ships with no manifest edit. Assumption confirmed, not presumed.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

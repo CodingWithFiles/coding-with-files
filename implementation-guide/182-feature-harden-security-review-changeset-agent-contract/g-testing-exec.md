@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/182-harden-security-review-changeset-agent-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -85,7 +85,9 @@ Every acceptance criterion AC1–AC8 (incl. AC4.1/4.2/4.3, AC6.1/6.2, AC7) has �
 - Migrating stdout→file assertions is exactly the "rebrand needs an output-level smoke-test" lesson: a source-level reasoning pass missed one site (TC-WIDEN1); running the suite caught it. Always run, don't reason about, the migrated assertions.
 - Parsing the helper's own confirmation line for the `.out` path (rather than re-deriving it in the test) sidesteps the macOS `/private/tmp` symlink-resolution divergence for free — the test consumes the contract the same way the agent does.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

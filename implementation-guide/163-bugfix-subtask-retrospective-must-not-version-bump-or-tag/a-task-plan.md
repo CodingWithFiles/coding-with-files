@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/163-subtask-retrospective-must-not-version-bump-or-tag
 - **Baseline Commit**: 53926d07005f7842feba2f217ba252c6726d362d
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

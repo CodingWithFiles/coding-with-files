@@ -234,7 +234,7 @@ claims enforcement it does not have:
 | Layer | Enforced by | What it requires |
 |---|---|---|
 | Prose | these rules only | one line; self-contained; substance not label; plain register |
-| Bytes | the helper, at **capture and again at assembly** | a single line (newline/CR collapsed), a length cap, no block delimiter, no record-line syntax |
+| Bytes | the helper, at **capture and again at assembly** | valid UTF-8, then `record_free_text_ok` (no line break, nothing invisible, reordering or unassigned, no fence or comment opener), then a single line, a length cap, no block delimiter, no record-line syntax |
 | Failure | the consumer | absent, empty, or contract-failing ⇒ the record carries your report path and **no summary text** |
 
 **Self-contained** means resolvable without opening the artefact you reviewed. A

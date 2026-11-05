@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/298-plan-mechanical-check-pathline-false-positives
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 93983353229067363044322c201d2e2fb51d4b34
 - **Reviewers launched**: security,best-practice
 
@@ -83,13 +83,15 @@ None.
   - NFR4's hash refresh and modes, by `cwf-manage validate`.
 - No line-coverage tooling is used, because Devel::Cover is not core.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
 Summary: testing-exec diff is a single workflow results document with no code, permission or hashed-file change; it records the symlink-escape tests as passing and integrity validation as clean
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

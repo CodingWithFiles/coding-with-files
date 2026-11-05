@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/292-install-and-upgrade-release-blockers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8581837117bc38c8972e0d7862e7e8f3d301ca48
 
 ## Goal

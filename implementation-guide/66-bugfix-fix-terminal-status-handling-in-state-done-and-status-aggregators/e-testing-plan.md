@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/66-fix-terminal-status-handling-in-state-done-and-status-aggregators
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that closed terminal states (Finished, Cancelled, Skipped) score 100% in `state_done`, that `state_achievable` correctly handles Blocked tasks via DORMANT, and that no regressions are introduced for active tasks.

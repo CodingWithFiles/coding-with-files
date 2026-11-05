@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/132-refactor-backlog-changelog-to-heading-tree-model
 - **Baseline Commit**: 13215d6c514ba988305027c85136062b913c35d6
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

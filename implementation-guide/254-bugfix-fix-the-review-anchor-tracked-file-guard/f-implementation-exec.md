@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/254-fix-the-review-anchor-tracked-file-guard
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0277de32d8351e0bf0d7cfc4c2bcf727655ce315
 
 ## Goal
@@ -159,7 +159,9 @@ All five reviewers returned `findings`. Every finding is adjudicated below; **al
 two were applied in this phase**, and the two that were not are recorded on the BACKLOG
 rather than left as prose.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -185,7 +187,7 @@ Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-254/security
   Now `opendir`/`readdir` via a shared `phase_files`, applied to **both** call sites —
   including the pre-existing one at line 50, which fails closed but is the same bug.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -213,7 +215,7 @@ Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-254/best-pra
   explicit deliverable; adding a logging framework to a checkpoint helper is not this
   task. The unnumbered `@{[substr …]}` readability note **is** applied — `my $sha7`.
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -245,7 +247,7 @@ Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-254/improvem
   successor a review block nothing reads; TC16's assertion that restated its own `unlink`
   is gone, replaced by the ambiguous-glob case that assertion slot is better spent on.
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -272,7 +274,7 @@ Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-254/robustne
   actioned.** D2 settled the stream question; a distinct success marker is a follow-on
   preference, not a defect, and no reviewer called it one.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

@@ -79,8 +79,10 @@ your cwd is the working-tree root; if not, `cd` there in a single standalone cal
        - **The cross-check could not run** (artefact removed, unreadable, truncated, not a changeset, or no `# breach ` record in it): re-run **without** `--from-changeset` so the bar lands, then report the discrepancy to the owner. A halt that is recorded but unverified beats no halt at all.
        - **The write itself failed** (exit 2, or any refusal naming the wf file): **STOP** and report the exit code and message. There is nothing to retry around.
      - Then **STOP** and put the four routes (review / waive / defer / discuss) to the owner. Record **no** review sections: no reviewer ran, so there is no verdict to record, and writing `no findings` into any of them would state that something was reviewed. The `(Halted)` record is the phase's review evidence until a route is taken, and the closure gate reads it as such.
+       If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
      - Author no `## Changeset Review — Code (…)` markdown yourself. The bar may not be skipped, rationalised away, or discharged by self-assessment — see § "The over-cap halt" for the routes, the resume rule and the gotchas.
    - **exit 3 or 4** (testing-exec only; listed so neither is mistaken for an error to record): stop, launch no reviewer, record nothing, and put the owner's choice to them (`ask-user` / owner-choice).
+     If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
    - **any other non-zero**: record those same four sections as `error` (`error: changeset construction failed (<helper stderr>)`); no security or lens agent.
    - **Regardless of exit code**: surface any stderr `warning:` line (e.g. the deprecated `security.review.test-paths` key) to the user verbatim and note it **once** under `## Security Review` (it derives from this one helper run — do not duplicate it under the lens sections).
 
@@ -219,13 +221,16 @@ Do NOT block on `findings` from either reviewer. Surface them; the user decides 
 ```
 
 `applied` — fix it, and the fix round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — not clearly out of scope: the helper prints `ask-user`, so stop and ask the owner. Then run `workflow-manager control --current-step=f-implementation-exec --task-num=<num>` and do what its two lines say. The owner answers only through `cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`, which prompts; never run it on your own judgement.
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — every reviewer `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **Content after the round also blocks (Task 302.4).** Each refusal names its route; take it:
 - `post-round-change` — re-run Step 8 (the fix round), or the owner waives the round.
 - `round-end-unusable` — the round's record is missing, edited, unstaged or not the one the file names: re-run Step 8.
 - `post-round-probe-failed` — fix a cause it names (a clean filter, say); otherwise put the waiver to the owner and wait. Do not retry closure.
+  If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 - The owner's waiver is `cwf-record-code-review-disposition --waive --round=<run-key> --file=… --reason=…`. It prompts, because it is the owner's act; never run it on your own judgement.
 
 **Step 9**: Checkpoint commit. See `.cwf/docs/skills/checkpoint-commit.md`. Stage: `f-implementation-exec.md` (and any changed files)

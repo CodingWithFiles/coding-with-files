@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/182-harden-security-review-changeset-agent-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the test strategy for the contract migration: extend `t/security-review-changeset.t`, migrate existing assertions to the file-output model, and add cases for AC1–AC8.

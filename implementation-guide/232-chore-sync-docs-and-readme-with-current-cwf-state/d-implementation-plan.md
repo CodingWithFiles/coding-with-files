@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/232-sync-docs-and-readme-with-current-cwf-state
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply the doc corrections identified by the drift audit so README and the maintainer/spec

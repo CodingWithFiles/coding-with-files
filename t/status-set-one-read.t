@@ -22,29 +22,51 @@ our $OPENS = 0;
 our $WATCH;
 
 BEGIN {
+    # A bareword handle (`open(STDIN, ...)` in CWF::IO's child setup) arrives as
+    # its name, so it is turned back into the glob before CORE::open sees it.
+    # Only the modes this test's callers use are forwarded, each as a literal,
+    # so the override cannot open a pipe to a shell; any other mode dies.
     *CORE::GLOBAL::open = sub (*;$@) {
-        $OPENS++ if defined $WATCH && @_ >= 3 && defined $_[2] && $_[2] eq $WATCH;
-        return @_ >= 3 ? CORE::open($_[0], $_[1], @_[2 .. $#_])
-             : @_ == 2 ? CORE::open($_[0], $_[1])
-             :           CORE::open($_[0]);
+        # $_[0] itself, not a copy: `open(my $fh, ...)` fills the caller's
+        # variable through the alias.
+        my (undef, $mode, @rest) = @_;
+        $OPENS++ if defined $WATCH && @rest && defined $rest[0] && $rest[0] eq $WATCH;
+        my $h = (defined $_[0] && !ref $_[0])
+              ? do { no strict 'refs'; \*{"main::$_[0]"} } : undef;
+        $mode //= '';
+        if (@rest) {
+            return CORE::open($h // $_[0], '<', @rest) if $mode eq '<';
+            return CORE::open($h // $_[0], '>', @rest) if $mode eq '>';
+        } else {
+            return CORE::open($h // $_[0], '-|')       if $mode eq '-|';
+            return CORE::open($h // $_[0], '>&', $1)   if $mode =~ /\A>&(\d+)\z/;
+        }
+        die "status-set-one-read.t: open mode '$mode' is not forwarded\n";
+    };
+    # Reads go through CWF::IO::read_bytes, which opens with sysopen (Task 303.1).
+    *CORE::GLOBAL::sysopen = sub (*$$;$) {
+        $OPENS++ if defined $WATCH && defined $_[1] && $_[1] eq $WATCH;
+        return @_ > 3 ? CORE::sysopen($_[0], $_[1], $_[2], $_[3])
+             :          CORE::sysopen($_[0], $_[1], $_[2]);
     };
 }
 
 use Test::More;
-use Encode qw(encode);
 use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use CWF::TaskState ();
+CWFTest::Fixtures::tap_utf8();
 
 my $tmp = tempdir(CLEANUP => 1);
 
 sub write_wf {
     my ($name, $content) = @_;
     my $p = "$tmp/$name";
-    open my $fh, '>:raw', $p or die "$p: $!";
-    print $fh encode('UTF-8', $content) or die;
-    close $fh or die;
+    CWFTest::Fixtures::write_file($p, $content);
     return $p;
 }
 
@@ -86,7 +108,7 @@ subtest 'status_set opens the target exactly ONCE on the success path too' => su
     local $WATCH = $p;
     local $OPENS = 0;
     is(CWF::TaskState::status_set($p, 'Finished'), 1, 'the write succeeds');
-    # The write itself goes through atomic_write_text, which opens a TEMP file
+    # The write itself goes through write_text, which opens a TEMP file
     # in the same directory and renames — so the target is never opened for
     # writing, and one read is the whole count.
     is($OPENS, 1, 'one read, one rename, no re-read');

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/139-re-align-perl-script-conventions-to-task-27-form
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the doc structure, validator rewrite, shebang-revert procedure, and hash-regeneration step that together return CWF Perl helpers to the original Task-27 convention.

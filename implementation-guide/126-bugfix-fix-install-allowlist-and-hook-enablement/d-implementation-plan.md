@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/126-fix-install-allowlist-and-hook-enablement
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add `cwf-claude-settings-merge` per the c-design plan, register it in the integrity manifest, and wire it into `/cwf-init` so a fresh install produces a `.claude/settings.json` with the right `Bash(...)` allowlist entries and CWF Stop hooks.

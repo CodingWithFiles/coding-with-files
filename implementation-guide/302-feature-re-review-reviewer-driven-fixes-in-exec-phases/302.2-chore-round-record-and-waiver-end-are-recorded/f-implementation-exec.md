@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.2-round-record-and-waiver-end-are-recorded
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: eb2b5a359c9e605c308b684b014b2c11096a98cd
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -286,33 +286,36 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
+
+## Review: implementation-exec
+
 Run key: `eb2b5a359c9e-1791653312`
 
-## Security Review
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.2-chore-round-record-and-waiver-end-are-recorded/changeset-reviews/implementation-exec/eb2b5a359c9e-1791653312/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.2-chore-round-record-and-waiver-end-are-recorded/changeset-reviews/implementation-exec/eb2b5a359c9e-1791653312/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.2-chore-round-record-and-waiver-end-are-recorded/changeset-reviews/implementation-exec/eb2b5a359c9e-1791653312/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.2-chore-round-record-and-waiver-end-are-recorded/changeset-reviews/implementation-exec/eb2b5a359c9e-1791653312/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -349,7 +352,7 @@ For the owner:
 - Re-reviewing the full window each pass pushed it over the cap; split reviews by delta worked but leave no preserved round. 302.3's narrowing is the fix.
 - A late waiver cannot move `g-`'s review window start today (302.3).
 
-## Changeset Review — Code (Waived)
+## Review: Owner Choice (Waived)
 
 **State**: waived
 
@@ -357,5 +360,5 @@ owner waiver: Pass 3 split-reviewed in two deltas (79e1742f..a8e69f52, a8e69f52.
 
 ```text
 window eb2b5a359c9e605c308b684b014b2c11096a98cd phase f production 2776 cap 2000 files 85 end 1fa9f3a801bae9e496bd3140562b629d7f8f13cf kind waived
-digest fa372385a606
+digest d3e380c95a24
 ```

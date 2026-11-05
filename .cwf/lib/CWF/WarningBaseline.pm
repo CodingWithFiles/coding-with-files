@@ -23,6 +23,7 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use JSON::PP ();
+use CWF::IO qw(decode_text);
 
 our @EXPORT_OK = qw(key parse compute apply diff);
 
@@ -36,7 +37,7 @@ sub key {
 # JSON::PP cannot see a duplicated object key, so that is not claimed.
 sub parse {
     my ($octets, $kinds) = @_;
-    my $data = eval { JSON::PP->new->utf8->decode($octets) };
+    my $data = eval { JSON::PP->new->decode(decode_text($octets, 'the warning baseline')) };
     return (undef, 'not JSON') unless defined $data;
     return (undef, 'unknown key')
         unless ref $data eq 'HASH' && ref $data->{baseline} eq 'ARRAY' && keys %$data == 1;

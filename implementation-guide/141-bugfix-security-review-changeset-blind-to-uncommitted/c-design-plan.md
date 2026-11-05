@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/141-security-review-changeset-blind-to-uncommitted
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Pick the helper-side fix for the "blind to uncommitted work" bug from the three options the BACKLOG entry sketched, specify the resulting behaviour precisely, and identify the touched call sites and tests.

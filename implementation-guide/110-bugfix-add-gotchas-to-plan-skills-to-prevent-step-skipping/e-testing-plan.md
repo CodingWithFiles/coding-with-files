@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/110-add-gotchas-to-plan-skills-to-prevent-step-skipping
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that gotchas are correctly placed in all three plan skill SKILL.md files and

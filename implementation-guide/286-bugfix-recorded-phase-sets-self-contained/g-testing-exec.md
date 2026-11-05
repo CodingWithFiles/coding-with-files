@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/286-recorded-phase-sets-self-contained
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: b2388a2688e2e5a9e9a2e7d662ae7b78edb9b6e5
 - **Reviewers launched**: security,best-practice
 
@@ -93,11 +93,13 @@ Every row of c- D5, including the `partial-clone` token added after review, has
 at least one case. Each disposition is asserted through `violations()` or the
 validate exit status.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

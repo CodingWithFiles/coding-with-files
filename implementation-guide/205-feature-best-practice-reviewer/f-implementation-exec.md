@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/205-best-practice-reviewer
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -80,7 +80,9 @@ See d-implementation-plan.md Steps 1–4; actual results below.
 
 None.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -109,7 +111,7 @@ state: no findings
 summary: Helper implements its threat model faithfully; SSRF (DNS-rebinding/host-allowlist) and non-crypto sentinel are documented accepted residuals, not defects.
 ```
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

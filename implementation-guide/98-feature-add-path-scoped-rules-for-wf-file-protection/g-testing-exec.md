@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/98-add-path-scoped-rules-for-wf-file-protection
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify rule file format, content, glob matching, install integration, and cwf-init integration.

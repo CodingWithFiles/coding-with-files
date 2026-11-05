@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/192-fresh-session-reviewer-grant-acceptance-tc-8910
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -80,7 +80,9 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

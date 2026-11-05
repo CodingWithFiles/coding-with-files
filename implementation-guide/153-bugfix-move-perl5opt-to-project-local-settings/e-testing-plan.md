@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/153-move-perl5opt-to-project-local-settings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `merge_env` writes `env.PERL5OPT` into project `.claude/settings.json` with correct add-if-absent / warn-on-mismatch / type-guard semantics, that the docs/warning no longer point at `~/.claude/settings.json`, and that integrity (`cwf-manage validate`) stays clean.

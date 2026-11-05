@@ -1,0 +1,70 @@
+#!/usr/bin/env perl
+#
+# posttooluse-owner-question-stop — stop the session when a question to the owner
+# comes back unanswered (Task 303.2, FR5)
+#
+# Claude Code's question timeout (askUserQuestionTimeout) closes an unanswered
+# AskUserQuestion and tells the model to "proceed using your best judgment" —
+# the opposite of .claude/rules/cwf-owner-questions.md. This hook makes that rule
+# hold mechanically for the one case a hook can see: on a timeout the tool result
+# carries `afkTimeoutMs` and no answers (observed on Claude Code 2.1.302). A
+# declined or refused question fires no PostToolUse at all; Claude Code ends that
+# turn itself.
+#
+# POSTURE — FAIL-CLOSED: anything that is not recognisably an owner's answer stops
+# the session, each with its own reason, so a change to Claude Code's payload reads
+# differently from a real timeout. The hook's own failure stops too: a crashed hook
+# is a non-blocking error, and the session would carry on.
+#
+# Registration directives (read by cwf-claude-settings-merge):
+# cwf-hook-event: PostToolUse
+# cwf-hook-matcher: AskUserQuestion
+#
+# Output: to stop, {"continue":false,"stopReason":"<fixed text>"} on stdout; to let
+# the session carry on, nothing. Always exit 0. The reason never quotes the payload.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+
+# A broken task tree must not change this hook's exit code (Task 289.2).
+{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
+
+# Plain ASCII with nothing to escape, so stop() can print them with no module:
+# CWF::IO and JSON::PP load inside the eval below, so failing to load one stops too.
+my %REASON = (
+    unanswered   => 'Your question was not answered (it timed out), so CwF stopped here. Reply to carry on.',
+    unrecognised => 'CwF could not read the result of a question to you, so it stopped here. Reply to carry on.',
+    failed       => 'The CwF question check failed, so it stopped here. Reply to carry on.',
+);
+
+sub stop {
+    my ($why) = @_;
+    print qq({"continue":false,"stopReason":"$REASON{$why}"}\n);
+    exit 0;
+}
+
+# Returns undef to carry on, or a %REASON key to stop.
+sub verdict {
+    my ($raw) = @_;
+    my $data = eval { JSON::PP->new->decode(CWF::IO::decode_text($raw, 'the hook payload')) };
+    return 'unrecognised' unless ref $data eq 'HASH';
+    # A registration that lost its matcher must not stop every tool call.
+    return undef if defined $data->{tool_name} && $data->{tool_name} ne 'AskUserQuestion';
+    my $resp = $data->{tool_response};
+    return 'unrecognised' unless ref $resp eq 'HASH' && ref $resp->{answers} eq 'HASH';
+    return 'unanswered' if exists $resp->{afkTimeoutMs} || !%{ $resp->{answers} };
+    return undef;
+}
+
+my $why = eval {
+    require CWF::IO;
+    CWF::IO::init_script();
+    require JSON::PP;
+    verdict(CWF::IO::read_stdin_bytes());
+};
+stop('failed') if $@;
+stop($why) if defined $why;
+exit 0;

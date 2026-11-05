@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.5-fix-the-f-review-findings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a1199de38e5041f2b2ad920d105e5770c8554c2d
 
 ## Goal

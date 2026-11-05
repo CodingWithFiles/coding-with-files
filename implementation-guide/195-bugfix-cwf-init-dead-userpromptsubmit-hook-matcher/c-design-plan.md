@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/195-cwf-init-dead-userpromptsubmit-hook-matcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how `/cwf-init` registers the rules-inject re-injection hook as a working

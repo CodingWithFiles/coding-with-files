@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/300-release-docs-refresh
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -209,9 +209,8 @@ One signal triggered (<2), so no decomposition.
       BACKLOG.md and CHANGELOG.md at `9c760d73` reproduces the f- commit's two files
       byte-for-byte. j-'s §8.1 and §8.3 changes are exempt (see Constraints).
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `66ce94597aa12c5dc1a103b78538e015c4f7d8e5`
 Run key: `66ce94597aa1-1791220261`
 
 ### Security Review

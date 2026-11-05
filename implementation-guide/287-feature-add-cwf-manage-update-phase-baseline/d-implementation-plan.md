@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/287-add-cwf-manage-update-phase-baseline
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: b45594358e5812de911e9a8ead116137ab36dca7
 - **Reviewers launched**: security,improvements,misalignment,robustness,best-practice
 
@@ -308,9 +308,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 No signals are triggered: this is one feature, built in eight sequential steps that each
 end green.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `7f647867e57ebfc48191eeb008b5c915ba4e2f3c`
 Run key: `7f647867e57e-1790450395`
 
 ### Security Review

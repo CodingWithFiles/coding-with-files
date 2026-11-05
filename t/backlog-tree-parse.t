@@ -9,10 +9,14 @@ use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
-use File::Temp qw(tempfile);
+use File::Temp qw(tempdir);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 
 use CWF::Backlog qw(parse_backlog_tree parse_changelog_tree serialize_tree metadata_get);
+CWFTest::Fixtures::tap_utf8();
 
 my $FIX_DIR = File::Spec->catdir($FindBin::Bin, 'fixtures', 'backlog-manager', 'heading-tree');
 
@@ -20,11 +24,8 @@ my $FIX_DIR = File::Spec->catdir($FindBin::Bin, 'fixtures', 'backlog-manager', '
 # unlinked at process exit.
 my @TMP_FILES;
 sub write_tmp {
-    my ($bytes) = @_;
-    my ($fh, $path) = tempfile('btparseXXXXXX', SUFFIX => '.md', UNLINK => 1, TMPDIR => 1);
-    binmode $fh, ':raw';
-    print $fh $bytes;
-    close $fh;
+    my ($text) = @_;
+    my $path = CWFTest::Fixtures::write_file(tempdir(CLEANUP => 1) . '/btparse.md', $text);
     push @TMP_FILES, $path;
     return $path;
 }

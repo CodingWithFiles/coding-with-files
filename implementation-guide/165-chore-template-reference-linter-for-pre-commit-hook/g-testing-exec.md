@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/165-template-reference-linter-for-pre-commit-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -49,7 +49,9 @@ None.
 
 All e-testing-plan.md test cases (TC-1…TC-7 + fail-closed) executed and passing. Critical paths (KNOWN derivation, anchored classification, scope exclusions) and edge cases (substring/compound decoys, history-file exclusion) covered.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/239-fix-async-reviewer-changeset-capture-hook
 - **Baseline Commit**: c419333910bf0ce1b083fbbf3ab78dbad4082eeb
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

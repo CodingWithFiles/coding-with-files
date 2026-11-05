@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/129-fix-security-review-changeset
 - **Baseline Commit**: (not recorded — task created before the new field landed; helper exercises the fallback)
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test plan in e-testing-plan.md. Validate the helper closes the three BACKLOG failure modes; confirm no regressions in the existing test suite.
@@ -86,7 +86,9 @@ None.
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

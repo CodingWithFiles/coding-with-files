@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/212-backlog-audit-and-dedup
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -46,7 +46,9 @@ All 6 e-plan validation criteria exercised (TC-1…TC-5 + approval gate). 100% o
 checks executed; every one of the 91 baseline items carries a recorded verdict in
 f-implementation-exec.md (no item unaccounted).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -54,7 +56,7 @@ Data-only BACKLOG/CHANGELOG audit + wf-step docs; no code/shell/env surface. The
 backlog-body fan-out is human-gated; the CHANGELOG `--note` wrapper is `-->`-sanitised by the
 `retire` helper (safe here, audit on reuse).
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

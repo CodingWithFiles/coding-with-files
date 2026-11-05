@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/224-resolve-tool-check-hook-paths-from-git-root
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the `CWF::Validate::Hooks` rooting check, wire it into `cwf-manage validate`, and
@@ -188,7 +188,7 @@ Gate before marking Finished:
   file matching `^package\s+CWF::`. The module must carry it or `validate` fails — which is
   the intended behaviour, but would be a confusing self-inflicted red at Step 3.
 
-## Plan Review
+## Review: implementation
 Five reviewers (improvements, misalignment, robustness, security, best-practice) plus the
 mechanical check. Applied:
 

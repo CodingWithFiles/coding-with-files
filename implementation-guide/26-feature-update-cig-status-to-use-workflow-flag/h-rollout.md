@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/26-update-cig-status-to-use-workflow-flag
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define deployment strategy and rollout plan for Update cig-status to Use --workflow Flag.

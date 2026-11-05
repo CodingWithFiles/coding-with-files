@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/183-permission-drift-repair-and-agent-guidance
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Decide where the fix-on-sight permission rule and its safe/unsafe boundary live, how they are

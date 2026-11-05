@@ -20,8 +20,12 @@ use File::Spec;
 use Cwd qw(getcwd);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use JSON::PP;
 use CWF::Validate::Hooks qw(validate derive_plugin_matcher);
+
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO   = File::Spec->rel2abs("$FindBin::Bin/..");
 my $HELPER = "$REPO/.cwf/scripts/command-helpers/cwf-claude-settings-merge";
@@ -31,11 +35,10 @@ sub write_plugin {
     my ($root, $name, @scope) = @_;
     make_path("$root/.cwf/lib/CWF/ToolCheck/Plugin");
     my $list = join(', ', map { "'$_'" } @scope);
-    open(my $fh, '>:raw', "$root/.cwf/lib/CWF/ToolCheck/Plugin/$name.pm") or die $!;
-    print $fh "package CWF::ToolCheck::Plugin::$name;\n"
+    CWFTest::Fixtures::write_file("$root/.cwf/lib/CWF/ToolCheck/Plugin/$name.pm",
+        "package CWF::ToolCheck::Plugin::$name;\n"
             . "use strict; use warnings; use utf8;\n"
-            . "use constant SCOPE => [ $list ];\n1;\n";
-    close $fh;
+            . "use constant SCOPE => [ $list ];\n1;\n");
 }
 
 # The stub hook carries a PLUGINS constant, because that constant is what the
@@ -45,12 +48,11 @@ sub write_hook {
     my ($root, $matcher, @plugins) = @_;
     make_path("$root/.cwf/scripts/hooks");
     my $list = join ', ', map { "'CWF::ToolCheck::Plugin::$_'" } @plugins;
-    open(my $fh, '>:raw', "$root/.cwf/scripts/hooks/pretooluse-bash-tool-check") or die $!;
-    print $fh "#!/usr/bin/env perl\n#\n# stub\n"
+    CWFTest::Fixtures::write_file("$root/.cwf/scripts/hooks/pretooluse-bash-tool-check",
+        "#!/usr/bin/env perl\n#\n# stub\n"
             . "# cwf-hook-event: PreToolUse\n"
             . (defined $matcher ? "# cwf-hook-matcher: $matcher\n" : '')
-            . "#\nuse constant PLUGINS => [ $list ];\nexit 0;\n";
-    close $fh;
+            . "#\nuse constant PLUGINS => [ $list ];\nexit 0;\n");
 }
 
 # ----- the derivation itself -------------------------------------------------
@@ -92,12 +94,10 @@ subtest 'the derivation reads plugins textually and never executes them' => sub 
     plan tests => 2;
     my $tmp = tempdir(CLEANUP => 1);
     my $sentinel = "$tmp/EXECUTED";
-    make_path("$tmp/.cwf/lib/CWF/ToolCheck/Plugin");
-    open(my $fh, '>:raw', "$tmp/.cwf/lib/CWF/ToolCheck/Plugin/Hostile.pm") or die $!;
-    print $fh "package CWF::ToolCheck::Plugin::Hostile;\n"
+    CWFTest::Fixtures::write_file("$tmp/.cwf/lib/CWF/ToolCheck/Plugin/Hostile.pm",
+        "package CWF::ToolCheck::Plugin::Hostile;\n"
             . "BEGIN { open(my \$s, '>', '$sentinel'); close \$s }\n"
-            . "use constant SCOPE => [ 'Bash' ];\n1;\n";
-    close $fh;
+            . "use constant SCOPE => [ 'Bash' ];\n1;\n");
     write_hook($tmp, 'Bash', 'Hostile');
     is((derive_plugin_matcher($tmp))[0], 'Bash', 'SCOPE is still read');
     ok(!-e $sentinel, 'the BEGIN block never ran — no require, no eval');
@@ -133,39 +133,29 @@ sub fixture {
     my %scripts = map { $_ => { path => ".cwf/scripts/hooks/$_",
                                 sha256 => 'a' x 64, permissions => '0500' } }
                   qw(pretooluse-payload-capture pretooluse-bash-tool-check);
-    open(my $mf, '>:raw', "$tmp/.cwf/security/script-hashes.json") or die $!;
-    print $mf JSON::PP->new->canonical->encode(
-        { last_updated => '2026-08-16', version => '2.1', scripts => \%scripts });
-    close $mf;
+    CWFTest::Fixtures::write_file("$tmp/.cwf/security/script-hashes.json", JSON::PP->new->canonical->encode(
+        { last_updated => '2026-08-16', version => '2.1', scripts => \%scripts }));
     for my $name (keys %scripts) {
-        make_path("$tmp/.cwf/scripts/hooks");
-        open(my $sf, '>', "$tmp/.cwf/scripts/hooks/$name") or die $!;
-        print $sf "#!/bin/sh\n# cwf-hook-event: PreToolUse\n# cwf-hook-matcher: Bash\n";
-        close $sf;
+        CWFTest::Fixtures::write_file("$tmp/.cwf/scripts/hooks/$name",
+            "#!/bin/sh\n# cwf-hook-event: PreToolUse\n# cwf-hook-matcher: Bash\n");
     }
 
     my %conf = (name => 'probe');
     $conf{'tool-check'} = \%tool_check if %tool_check;
-    open(my $cf, '>:raw', "$tmp/implementation-guide/cwf-project.json") or die $!;
-    print $cf JSON::PP->new->canonical->encode(\%conf);
-    close $cf;
+    CWFTest::Fixtures::write_file("$tmp/implementation-guide/cwf-project.json",
+        JSON::PP->new->canonical->encode(\%conf));
     return $tmp;
 }
 
 sub run_helper {
     my ($tmp) = @_;
-    my $orig = getcwd();
-    chdir $tmp or die $!;
-    my $rc = system("$HELPER >'$tmp/.o' 2>'$tmp/.e'");
-    chdir $orig or die $!;
-    my $err = do { open(my $e, '<', "$tmp/.e") or die $!; local $/; <$e> } // '';
-    return ($rc >> 8, $err);
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ chdir => $tmp }, $HELPER);
+    return ($rc, $err);
 }
 
 sub registered {
     my ($tmp, $needle) = @_;
-    open(my $fh, '<:raw', "$tmp/.claude/settings.json") or return 0;
-    my $blob = do { local $/; <$fh> }; close $fh;
+    my $blob = CWFTest::Fixtures::read_file("$tmp/.claude/settings.json") // return 0;
     return index($blob, $needle) >= 0 ? 1 : 0;
 }
 

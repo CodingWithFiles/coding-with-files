@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/70-improve-cwf-skill-initialisation-in-cwf-init
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the three changes to `.claude/skills/cwf-init/SKILL.md` satisfy FR1–FR3, NFR1–NFR3, and all acceptance criteria.

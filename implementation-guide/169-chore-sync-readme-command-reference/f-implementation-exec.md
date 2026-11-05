@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/169-sync-readme-command-reference
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the four README edits from d-implementation-plan.md.
@@ -50,7 +50,9 @@ None.
 - [x] Requirements/design phases N/A for a chore
 - [x] No planned work deferred
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

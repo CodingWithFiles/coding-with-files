@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/300-release-docs-refresh
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 48a42486dce5bb94baa461017ee5bf1d290acafa
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -234,27 +234,29 @@ The owner decided the items left after Pass 2 on 2026-10-06:
   - "Expand backlog-manager modify beyond --priority", left for the owner to amend
     before the release.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/300-chore-release-docs-refresh/changeset-reviews/implementation-exec/48a42486dce5-1791265656/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/300-chore-release-docs-refresh/changeset-reviews/implementation-exec/48a42486dce5-1791265656/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

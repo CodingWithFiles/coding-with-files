@@ -21,16 +21,15 @@ use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(parse_skipped);
 use CWF::TaskState qw(reviewers_launched_set reviewers_skipped_set reviewers_overlap);
 use Getopt::Long ();
-use Pod::Usage qw(pod2usage);
+use CWF::IO qw(init_script pod_usage);
+init_script();
 
 my $PROG = 'cwf-record-reviewers';
 
-# Usage text is the POD's SYNOPSIS, so it has one source. -noperldoc keeps
-# Pod::Usage from spawning perldoc through a shell; :raw because Pod::Text writes
-# the `=encoding utf8` page already encoded and PERL5OPT's -CS would encode it twice.
+# Usage text is the POD's SYNOPSIS, so it has one source, rendered by
+# CWF::IO::pod_usage: in-process (no perldoc, no shell) and encoded once.
 sub usage {
-    binmode STDERR, ':raw';
-    pod2usage(-exitval => 1, -verbose => 0, -noperldoc => 1, -output => \*STDERR);
+    pod_usage(-exitval => 1, -verbose => 0, -output => \*STDERR);
 }
 
 # The same configuration as review-report-preserve: no abbreviation, so a

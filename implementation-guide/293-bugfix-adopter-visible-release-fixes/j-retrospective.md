@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/293-adopter-visible-release-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-04
 - **Review Anchor**: 153836a7d7c461e76f59028ddeb0ef25b67e0818
 

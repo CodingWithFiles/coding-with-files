@@ -30,6 +30,8 @@ use lib "$FindBin::Bin/../../lib";
 use POSIX ();
 use CWF::GitHooks qw(hook_kind is_part_name is_cwf_part_name dir_entries
                      load_template_hashes cwf_part_refusal HOOKS_DIR);
+use CWF::IO qw(init_script read_stdin_bytes);
+init_script();
 
 my $PROG      = 'cwf-git-hook-dispatch';
 my $ROOT      = "$FindBin::Bin/../../..";
@@ -56,11 +58,7 @@ sub main {
     # Read once, before any part runs. A terminal is treated as empty input, so
     # a run by hand does not wait for input no hook would send.
     my $input = '';
-    unless (-t STDIN) {
-        binmode STDIN, ':raw';
-        local $/;
-        $input = <STDIN> // '';
-    }
+    $input = read_stdin_bytes() unless -t STDIN;
 
     my ($hashes, $manifest_problem);
     my @failed;

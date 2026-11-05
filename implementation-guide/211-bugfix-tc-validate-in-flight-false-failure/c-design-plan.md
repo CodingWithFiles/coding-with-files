@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/211-tc-validate-in-flight-false-failure
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Decide how the changeset-reviewer integrity subtests should assert the changed
@@ -113,7 +113,7 @@ No interface changes. Test-internal only; `security-review-changeset`,
 - [x] No signals triggered — two identical one-line edits to the same defect-class
   across two test files (see a-task-plan.md). Same change, no isolation needed.
 
-## Plan Review Notes
+## Review: design
 - Misalignment reviewer found the TC-10 twin and the inaccurate `t/validate-workflow.t`
   cross-reference — both folded in above (scope widened; claim corrected).
 - Improvements/robustness reviewers flagged the vacuous-pass edge — `or die` guard

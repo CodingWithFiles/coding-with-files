@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/145-update-cwf-skills-to-use-namespaced-tmp-paths
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Establish a project-namespaced `/tmp/` scratch-path convention as a single source of truth, so future skill text and existing agent memory point at one place instead of carrying the rule.

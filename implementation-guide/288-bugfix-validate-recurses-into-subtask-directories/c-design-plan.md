@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/288-validate-recurses-into-subtask-directories
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a3a2ace45bf97463111c41e23f08cf074c5e3319
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -365,9 +365,8 @@ Review these signals to determine if this task should be broken into subtasks:
       `$UNREADABLE_PREFIX` trap contract shared with Consistency and `enumerate_tasks`
 
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `17bf82a445888f4ebef0381b33d9d17422ac6d68`
 Run key: `17bf82a44588-1790522104`
 
 ### Security Review

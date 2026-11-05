@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/143-adopt-claude-agents-format-with-shared-rules
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -199,7 +199,9 @@ Both changes folded into the f-implementation-exec.md context (cwf-manage rehash
 **Next Action**: /cwf-rollout
 **Blockers**: None — BLOCKED-ENV TCs unblock on session restart; no defects.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

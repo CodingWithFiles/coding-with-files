@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/99-add-pretooluse-hook-for-rule-re-injection
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the hook configuration, rules file format, and settings.json merge strategy.

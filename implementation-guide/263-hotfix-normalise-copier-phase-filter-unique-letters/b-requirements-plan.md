@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/263-normalise-copier-phase-filter-unique-letters
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -364,9 +364,8 @@ Per-requirement criteria are stated inline above (AC1.1–AC6.1). Task-level gat
       Both files are hash-recorded in `.cwf/security/script-hashes.json`, so
       `.cwf/docs/conventions/hash-updates.md` binds the same commit.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `3e51de8053fffbca858d449c42c1246e2542aa07`
 Run key: `3e51de8053ff`
 
 ### Security Review

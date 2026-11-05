@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/264-stop-an-empty-phase-set-reading-as-terminal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -369,9 +369,8 @@ Review these signals to determine if this task should be broken into subtasks:
 *(AC1–AC10 are listed in the order they were added; AC5 and AC6 predate AC7–AC10 and are
 kept at their original numbers so the review record and the criteria stay in step.)*
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `46c6c4c8b7cec5b904a2c5906e1d3237b00370eb`
 Run key: `46c6c4c8b7ce`
 
 ### Security Review

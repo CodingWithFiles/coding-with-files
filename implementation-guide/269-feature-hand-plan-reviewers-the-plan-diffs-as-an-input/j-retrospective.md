@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/269-hand-plan-reviewers-the-plan-diffs-as-an-input
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-05
 - **Review Anchor**: 96af92f28897f08bc3848be94ce0355ff5568809
 

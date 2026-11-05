@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/299-free-text-quoting-and-backlog-manager-roundtrip
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 493d81457f0dfa819c27f57fc83f1e6f1bf7c8bb
 
 ## Goal

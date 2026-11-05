@@ -18,7 +18,8 @@ use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(run_cmd create_git_repo write_file add_phase_set_record);
+use CWFTest::Fixtures qw(run_cmd create_git_repo write_file add_phase_set_record tap_utf8);
+tap_utf8();
 require CWF::WorkflowFiles::V21;
 
 my $AGG = "$FindBin::Bin/../.cwf/scripts/command-helpers/status-aggregator-v2.1";
@@ -49,12 +50,12 @@ sub mk_task {
 sub agg {
     my ($repo, @args) = @_;
     local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($repo);
-    return run_cmd({ cwd => $repo }, $AGG, @args);
+    return run_cmd({ chdir => $repo }, $AGG, @args);
 }
 
 sub json_entries {
     my ($out) = @_;
-    my $doc = JSON::PP::decode_json($out);
+    my $doc = JSON::PP->new->decode($out);
     return $doc->{tasks}[0]{workflow_files};
 }
 
@@ -158,7 +159,7 @@ subtest 'TC-15: a hostile slug reaches neither JSON nor the warning' => sub {
     unlink "$d/j-retrospective.md";
     my ($x, $out, $err) = agg($repo, '1', '--format=json');
     is($x, 0, 'exit 0');
-    ok(eval { JSON::PP::decode_json($out); 1 }, 'JSON decodes');
+    ok(eval { JSON::PP->new->decode($out); 1 }, 'JSON decodes');
     my @w = $err =~ /^(Warning: task 1:.*)$/mg;
     is(scalar @w, 1, 'one task line');
     unlike($w[0] // '', qr/q"b|\\s/, 'it carries no part of the slug');
@@ -172,7 +173,7 @@ subtest 'NFR5 / TC-13: a malformed record keeps exit 0 and well-formed JSON' => 
                  . "- **Phase Set**: MARKER\n\n## Status\n**Status**: Finished\n");
     my ($x, $out, $err) = agg($repo, '1', '--workflow', '--format=json');
     is($x, 0, 'exit 0');
-    ok(eval { JSON::PP::decode_json($out); 1 }, 'JSON decodes');
+    ok(eval { JSON::PP->new->decode($out); 1 }, 'JSON decodes');
     unlike($err, qr/^Warning: Unknown status/m, 'no Warning: Unknown status');
 };
 

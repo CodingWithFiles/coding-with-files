@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/186-reviewer-agents-prefer-tools-over-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -67,7 +67,9 @@ None.
 - Fresh-session criteria (TC-8..TC-10): deferred, must be recorded before
   the task is considered fully accepted.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

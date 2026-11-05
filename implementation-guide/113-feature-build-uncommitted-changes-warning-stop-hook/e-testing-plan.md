@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/113-build-uncommitted-changes-warning-stop-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define test cases for the uncommitted-changes warning hook covering each acceptance criterion (AC1–AC6) and each porcelain class (staged, unstaged, untracked, conflict).

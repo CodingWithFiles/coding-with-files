@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/196-reconcile-cwf-project-json-with-validator-schema
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Rewrite the shipped `cwf-project.json` template (and the `cwf-init` prose that describes it) to the documented schema shape — required + sandbox blocks retained, vestigial keys removed, pass-through key names aligned to `CWF-PROJECT-SPEC.md` and the dog-fooded live config.

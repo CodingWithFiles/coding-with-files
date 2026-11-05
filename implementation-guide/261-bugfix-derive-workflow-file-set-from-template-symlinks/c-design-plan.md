@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/261-derive-workflow-file-set-from-template-symlinks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 02f69ac2a6359a44482ffbfc0d6e04d564a9e5b7
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -483,9 +483,8 @@ Review these signals to determine if this task should be broken into subtasks:
       `Validate::Templates` (D5a), `TemplateCopier/Core.pm` (D7 deletion) and one comment
       sentence in `cwf-checkpoint-commit`. No consumer acquires a recovery posture (D6).
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `16df196b49e747b74a5286b32827a21f58b8a0e3`
 Run key: `16df196b49e7`
 
 ### Improvements Review

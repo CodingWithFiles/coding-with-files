@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/27-standardise-script-naming
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design a safe, systematic approach to remove file extensions from helper scripts and update all active references throughout the repository.

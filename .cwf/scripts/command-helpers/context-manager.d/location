@@ -4,14 +4,15 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
-use CWF::Common qw(check_perl5opt find_git_root);
+use CWF::Common qw(capture_git find_git_root);
 use Cwd qw(getcwd abs_path);
+use CWF::IO qw(display init_script);
+init_script();
 
-check_perl5opt();
 
 # Diagnostic: this is the *current* tree (the linked worktree, if we are in one).
 # Keep 2>&1 so a git error string surfaces in the reported value (Task 173, OQ-2).
-my $worktree_root = `git rev-parse --show-toplevel 2>&1`;
+my ($worktree_root) = capture_git({ stderr => 'merge' }, 'rev-parse', '--show-toplevel');
 chomp $worktree_root;
 
 # The MAIN worktree root (where canonical CWF state lives). Worktree-safe: inside
@@ -22,8 +23,9 @@ my $main_root = find_git_root();
 my $cwd = getcwd();
 
 # Output: report both so a linked worktree is never silently hidden.
-print "Git repo root (main): \"" . (defined $main_root ? $main_root : '') . "\"\n";
-print "Git worktree root: \"$worktree_root\"\n";
-print "Current directory: \"$cwd\"\n";
+# Read by a person (or a model): paths are shown through display.
+print "Git repo root (main): \"" . (defined $main_root ? display($main_root) : '') . "\"\n";
+print "Git worktree root: \"" . display($worktree_root) . "\"\n";
+print "Current directory: \"" . display($cwd) . "\"\n";
 
 exit 0;

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/243-reviewer-writes-its-own-report
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Answer the D0 probe — is a SubagentStop `decision: block` honoured for a **backgrounded**
@@ -406,7 +406,9 @@ enum); symlink→`error` and file-mode last-block-wins in the classifier; and a 
 definitions load at session start, so nothing above was exercised by a live MAP. S7 needs a fresh
 session, and the saving must be reported **net** of the re-emit turns.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -419,7 +421,7 @@ its cost; and the pattern note — that an out-of-tree instrument in the live ho
 construction unreviewable from the changeset — is carried into the second round, where
 Alternative A must land as in-tree, hash-recorded code.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -429,7 +431,7 @@ Five findings. Two fixed here (strictures now recorded; settings.json delta reso
 Three carried forward: the lapsed `permissions.deny` baseline, per-agent `model:` as an
 unweighed cost lever, and the unargued choice of the committed settings layer.
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -440,7 +442,7 @@ Correctly found that the new BACKLOG entry was a third record of a defect alread
 *manufactures* the under-permissive state — appended to `:2326` instead, per the repo's
 consolidate-don't-accrete precedent in that same entry.
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -451,7 +453,7 @@ discrepancy is resolved by content hash; the BACKLOG option-1 hazard is withdraw
 A's unexercised last-stop-wins destructive path is now recorded as an explicit residual; and the
 orphaned `changeset-review-run.stale-task242` has been removed from shared scratch.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -690,7 +692,9 @@ as part of writing them and are not independently re-reviewed here; they carry n
 deferral itself stands recorded below — a manual self-review closes the *coverage* gap, not the
 *independence* gap.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

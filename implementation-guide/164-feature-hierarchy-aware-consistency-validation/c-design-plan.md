@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/164-hierarchy-aware-consistency-validation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Rework `CWF::Validate::Consistency::validate` from a flat, single-level scan into a
@@ -208,7 +208,7 @@ Testability → Readability → Consistency → Simplicity → Reversibility
 
 No decomposition signals triggered.
 
-## Plan Review Outcomes (Step 8)
+## Review: design
 Four parallel reviewers (improvements, misalignment, robustness, security). Applied:
 - **`build_tree` is the wrong precedent for symlink safety** (security/misalignment/
   improvements): it uses `glob`+`-d` (follows symlinks). Decision 1/5 now mirror only its

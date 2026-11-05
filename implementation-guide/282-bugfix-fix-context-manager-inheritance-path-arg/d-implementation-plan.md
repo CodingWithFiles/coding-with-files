@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/282-fix-context-manager-inheritance-path-arg
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8febcee1588900af3d9cd056cf026e1dd4b93910
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -335,9 +335,10 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 2 of 5 signals, unchanged. Not decomposing. Exec review is split by commit group
 (A code, B docs and sweep) if the cap binds.
 
-## Plan Review — implementation (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `0ab942c087d65db5f6fb10b57dc4acd6c73b1a0d`
+### Earlier review: implementation
+
 Run key: `0ab942c087d6-1790173464`
 
 Retained as evidence; states stripped. Round 1 outcome, as prose: best-practice,
@@ -345,9 +346,8 @@ improvements, robustness and misalignment reported findings, all applied or take
 owner (Author Response blocks in each lens file); security reported none. It reviewed the
 plan before owner decisions 1–6.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `1cfd2de86f7bf6e651fa47dc8de14845d2572d5a`
 Run key: `1cfd2de86f7b-1790197720`
 
 ### Security Review

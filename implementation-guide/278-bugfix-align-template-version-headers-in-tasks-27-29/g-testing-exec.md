@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/278-align-template-version-headers-in-tasks-27-29
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 5e1ec4014723a1bb450e2809397c359478611a24
 - **Reviewers launched**: security,best-practice
 
@@ -228,7 +228,9 @@ predated the guard; the inference was reasonable and the premise is wrong. Its o
 half — that TC-6's `16` is pre-guard arithmetic — was right, and is now recorded at TC-6
 with TC-6b supplying the missing demonstration.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -246,7 +248,7 @@ script is untracked throwaway, but worth auditing if that leaf ever comes from a
 branch name or config value. Carried here so the observation is not lost with the scratch
 directory.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

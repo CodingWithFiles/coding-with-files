@@ -24,11 +24,16 @@ use File::Path qw(make_path remove_tree);
 use File::Temp qw(tempfile tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(read_file);
 use JSON::PP;
 use POSIX ();
 use Cwd ();
 use CWF::Common ();   # for $SCRATCH_BASE — the same literal the hook will derive
 use CWF::ArtefactHelpers ();   # begin_review_run, for the end-to-end straggler case
+
+CWFTest::Fixtures::tap_utf8();
 
 my $HOOK = "$FindBin::Bin/../.cwf/scripts/hooks/subagentstop-changeset-review-capture";
 
@@ -60,14 +65,22 @@ my $HOOK = "$FindBin::Bin/../.cwf/scripts/hooks/subagentstop-changeset-review-ca
 # is not in scope for a sub compiled above it.
 my @CLEANUP_PARENTS;
 
+# git init $repo; return the root git reports for it.
+sub git_root {
+    my ($repo) = @_;
+    my ($rc) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'init', '-q');
+    $rc == 0 or die "git init failed";
+    my (undef, $root) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'rev-parse', '--show-toplevel');
+    chomp $root;
+    die "no git root for $repo" unless length $root;
+    return $root;
+}
+
 my $ISOLATED;
 sub isolated_repo {
     return $ISOLATED if defined $ISOLATED;
     my $repo = tempdir(CLEANUP => 1);
-    system("cd '$repo' && git init -q 2>/dev/null") == 0 or die "git init failed";
-    my $root = `cd '$repo' && git rev-parse --show-toplevel 2>/dev/null`;
-    chomp $root;
-    die "no git root for $repo" unless length $root;
+    my $root = git_root($repo);
     (my $dashed = $root) =~ s{/}{-}g;
     # Register for teardown even though no marker is written here: scratch_dir()
     # still creates the parent, and leaving it behind is per-run litter.
@@ -80,43 +93,18 @@ sub isolated_repo {
 # revision did add one; two copies of a subprocess driver in one file is how
 # they drift.
 #
-# NO SHELL, for the same reasons as the sibling test's driver, and converted in
-# the same change rather than left as its uncorrected twin. The backticked
-# `cd '$cwd' && '$hook' < '$path' 2>'$epath'` this replaces put four
-# interpolated paths through sh — three of them File::Temp paths, which honour
-# $TMPDIR — and Task 279 had widened it to take `$hook` as a fifth while
-# documenting the form as unsafe two files away.
-#
-# `exec {$hook} $hook`, never `exec($hook)`: the one-argument form is dispatched
-# through /bin/sh whenever the string carries a metacharacter, which would put
-# the shell straight back.
+# NO SHELL: run_cmd is list form.
 sub run_hook_at {
-    my ($hook, $stdin_text, $cwd) = @_;
-    my ($fh, $path) = tempfile(UNLINK => 1);
-    binmode $fh, ':utf8';
-    print $fh $stdin_text;
-    close $fh;
+    my ($hook, $stdin_text, $cwd, $raw) = @_;
     $cwd = isolated_repo() unless defined $cwd;
     # STDERR is captured as a THIRD value (Task 277, FR6): the hook now announces
     # every non-write, and the destructive cross-round overwrite, on that stream.
     # Existing two-value callers are unaffected.
-    my (undef, $opath) = tempfile(UNLINK => 1);
-    my (undef, $epath) = tempfile(UNLINK => 1);
-
-    my $pid = fork();
-    die "fork: $!" unless defined $pid;
-    unless ($pid) {
-        # POSIX::_exit, never exit(): an exit() here runs inherited END blocks,
-        # and File::Temp's CLEANUP would rmtree the parent's tempdirs.
-        chdir($cwd)               or POSIX::_exit(127);
-        open(STDIN,  '<', $path)  or POSIX::_exit(127);
-        open(STDOUT, '>', $opath) or POSIX::_exit(127);
-        open(STDERR, '>', $epath) or POSIX::_exit(127);
-        exec {$hook} $hook        or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $exit = $? >> 8;
-    return (slurp($opath) // '', $exit, slurp($epath) // '');
+    # $raw: the payload's bytes are the subject (not UTF-8); bytes back too.
+    my ($exit, $out, $err) = $raw
+        ? CWFTest::Fixtures::run_cmd_bytes({ chdir => $cwd, stdin => $stdin_text }, $hook)
+        : CWFTest::Fixtures::run_cmd({ chdir => $cwd, stdin => $stdin_text }, $hook);
+    return ($out, $exit, $err);
 }
 
 sub run_hook { return run_hook_at($HOOK, @_) }
@@ -146,13 +134,10 @@ sub scratch_tree {
     my $phase = $o{phase} // 'implementation-exec';
 
     my $repo = tempdir(CLEANUP => 1);
-    system("cd '$repo' && git init -q 2>/dev/null") == 0 or die "git init failed";
     # Ask git for the root rather than using $repo directly: where the tempdir is
     # reached through a symlink, git reports the resolved form, and that is the
     # form the hook's dashified path will be built from.
-    my $root = `cd '$repo' && git rev-parse --show-toplevel 2>/dev/null`;
-    chomp $root;
-    die "no git root for $repo" unless length $root;
+    my $root = git_root($repo);
 
     (my $dashed = $root) =~ s{/}{-}g;
     my $parent = "$CWF::Common::SCRATCH_BASE/cwf$dashed";
@@ -162,16 +147,12 @@ sub scratch_tree {
     push @CLEANUP_PARENTS, $parent;
 
     unless ($o{no_marker}) {
-        open my $mfh, '>', "$parent/changeset-review-run" or die $!;
-        print {$mfh} defined $o{marker_body}
-            ? $o{marker_body}
-            : marker_body($task, $phase);
-        close $mfh;
+        CWFTest::Fixtures::write_file("$parent/changeset-review-run",
+            defined $o{marker_body} ? $o{marker_body} : marker_body($task, $phase));
     }
     # An empty capture record, as every real run boundary leaves (Task 281).
     # Absent, each capture would log "provenance unknown" — true, but noise here.
-    open my $rfh, '>', "$parent/review-capture-record-changeset" or die $!;
-    close $rfh or die "close record: $!";
+    CWFTest::Fixtures::write_file("$parent/review-capture-record-changeset", '');
     return ($repo, $leaf, $parent);
 }
 
@@ -194,9 +175,9 @@ sub marker_body {
 sub plant_ledger {
     my ($parent, $agent_id, $run) = @_;
     $run //= $RUN_NOW;
-    open my $fh, '>>', "$parent/review-run-ledger" or die $!;
-    print {$fh} "agent_id=$agent_id run=$run\n";
-    close $fh;
+    my ($ok, $why) = CWF::IO::append_text("$parent/review-run-ledger",
+                                          "agent_id=$agent_id run=$run", create => 1);
+    $ok or die "plant_ledger: $why";
 }
 
 END {
@@ -205,14 +186,6 @@ END {
     remove_tree($_, { safe => 1 }) for @CLEANUP_PARENTS;
 }
 
-sub slurp {
-    my ($p) = @_;
-    return undef unless -e $p;
-    open my $fh, '<:encoding(UTF-8)', $p or return undef;
-    my $c = do { local $/; <$fh> };
-    close $fh;
-    return $c;
-}
 
 #==============================================================================
 # Guard behaviour (Task 162) — unchanged for the security reviewer
@@ -257,7 +230,7 @@ sub slurp {
     ), $repo);
     is($exit, 0, 'TC-H2b: exit 0');
     is($out, '', 'TC-H2b: capture failed → no block, stop allowed');
-    ok(!defined slurp("$leaf/security-review-output-implementation-exec.out"),
+    ok(!defined read_file("$leaf/security-review-output-implementation-exec.out"),
        'TC-H2b: and nothing was written');
 }
 
@@ -276,6 +249,19 @@ sub slurp {
     my ($out, $exit) = run_hook("{ this is not valid json");
     is($out, '', 'TC-H4: malformed JSON → allow (fail-open)');
     is($exit, 0, 'TC-H4: exit 0');
+}
+
+# ----- D14 (Task 303.1.2): stdin that is not valid UTF-8 → write nothing,
+# no block, exit 0 — the malformed-input path, not a capture of mojibake.
+{
+    my ($repo, $leaf) = scratch_tree();
+    my ($out, $exit) = run_hook_at($HOOK,
+        qq({"agent_type":"cwf-security-reviewer-changeset","stop_hook_active":false,)
+        . qq("last_assistant_message":"prose \xff no block"}), $repo, 1);
+    is($exit, 0, 'D14: undecodable stdin → exit 0');
+    is($out, '', 'D14: no block');
+    ok(!defined read_file("$leaf/security-review-output-implementation-exec.out"),
+       'D14: and nothing was written');
 }
 
 # ----- TC-H5: missing last_assistant_message → fail-open allow -------------
@@ -339,7 +325,7 @@ sub slurp {
          'TC-1: reason names the captured report path');
     unlike($obj->{reason}, qr/\bstate\s*:|no findings|disposition/,
            'TC-1: acknowledgement carries no verdict token to forge');
-    is(slurp("$leaf/improvements-review-output-implementation-exec.out"), $report,
+    is(read_file("$leaf/improvements-review-output-implementation-exec.out"), $report,
        'TC-1: report captured VERBATIM at the reviewer/phase path');
     is(sprintf('%04o', (stat "$leaf/improvements-review-output-implementation-exec.out")[2] & 07777),
        '0600', 'TC-1: report created 0600');
@@ -360,7 +346,7 @@ sub slurp {
     is($exit1, 0, 'TC-2: first stop exit 0');
     my $obj = eval { JSON::PP->new->decode($out1) };
     is(($obj && $obj->{decision}) // '', 'block', 'TC-2: first stop blocks (no verdict)');
-    is(slurp("$leaf/security-review-output-implementation-exec.out"), $first,
+    is(read_file("$leaf/security-review-output-implementation-exec.out"), $first,
        'TC-2: first (verdict-less) report captured');
 
     my ($out2, $exit2) = run_hook(
@@ -369,7 +355,7 @@ sub slurp {
     );
     is($exit2, 0, 'TC-2: re-emit exit 0');
     is($out2, '', 'TC-2: re-emit allowed (no loop)');
-    is(slurp("$leaf/security-review-output-implementation-exec.out"), $second,
+    is(read_file("$leaf/security-review-output-implementation-exec.out"), $second,
        'TC-2: the UPGRADE case — a verdict-less report is replaced by a corrected one');
 }
 
@@ -394,7 +380,7 @@ sub slurp {
         is(($obj && $obj->{decision}) // '', 'block', "TC-3/$r: blocks for a correction");
         like($obj->{reason}, qr/cwf-review/,
              "TC-3/$r: verdict-less report gets the correction text, not the acknowledgement");
-        ok(defined slurp("$leaf/$r-review-output-implementation-exec.out"),
+        ok(defined read_file("$leaf/$r-review-output-implementation-exec.out"),
            "TC-3/$r: report still captured");
     }
 }
@@ -417,7 +403,7 @@ sub second_stop {
                      stop_hook_active       => JSON::PP::false), $repo);
     my ($out, $exit) = run_hook(payload(last_assistant_message => $o{second},
                                         stop_hook_active       => JSON::PP::true), $repo);
-    return ($out, $exit, slurp($path));
+    return ($out, $exit, read_file($path));
 }
 
 # ----- TC-M1: on-disk valid + short/verdict-less new → REFUSE --------------
@@ -464,7 +450,7 @@ sub second_stop {
         $repo,
     );
     is($exit, 0, 'TC-M3: exit 0');
-    is(slurp("$leaf/security-review-output-implementation-exec.out"), $forged,
+    is(read_file("$leaf/security-review-output-implementation-exec.out"), $forged,
        'TC-M3: the forged line is captured as the report, not skipped');
     my $obj = eval { JSON::PP->new->decode($out) };
     like(($obj && $obj->{reason}) // '', qr/cwf-review/,
@@ -478,9 +464,7 @@ sub second_stop {
 {
     my ($repo, $leaf) = scratch_tree();
     my $decoy = "$repo/decoy.txt";
-    open my $df, '>', $decoy or die $!;
-    print {$df} "original decoy content\n";
-    close $df;
+    CWFTest::Fixtures::write_file($decoy, "original decoy content\n");
     my $target = "$leaf/security-review-output-implementation-exec.out";
     my $symok = eval { symlink $decoy, $target; 1 };
   SKIP: {
@@ -492,7 +476,7 @@ sub second_stop {
         );
         is($exit, 0, 'TC-M4: exit 0');
         is($out, '', 'TC-M4: refused capture → no block');
-        is(slurp($decoy), "original decoy content\n",
+        is(read_file($decoy), "original decoy content\n",
            'TC-M4: the symlink referent was NOT written through');
     }
 }
@@ -530,7 +514,7 @@ sub second_stop {
     is($decide->($report), 'block', 'TC-M5: stop 2 blocks (verdict now present)');
     is($decide->($ack),    'allow', 'TC-M5: stop 3 ALLOWS — refused capture ends the chain');
     is($decide->($ack),    'allow', 'TC-M5: stop 4 still allows (no oscillation)');
-    is(slurp($target), $report,     'TC-M5: and the real report survived the chain');
+    is(read_file($target), $report,     'TC-M5: and the real report survived the chain');
 
     # A reviewer that never produces a verdict must also terminate.
     unlink $target;
@@ -545,9 +529,7 @@ sub second_stop {
 # ----- TC-P1: plan reviewer captured at the plan-phase path ----------------
 {
     my ($repo, $leaf, $parent) = scratch_tree(no_marker => 1);
-    open my $mfh, '>', "$parent/plan-review-run" or die $!;
-    print {$mfh} marker_body(239, "implementation");
-    close $mfh;
+    CWFTest::Fixtures::write_file("$parent/plan-review-run", marker_body(239, "implementation"));
 
     my $report = block_text('findings');
     my ($out, $exit) = run_hook(
@@ -558,7 +540,7 @@ sub second_stop {
     );
     is($exit, 0, 'TC-P1: exit 0');
     is($out, '', 'TC-P1: plan family is captured but never blocked');
-    is(slurp("$leaf/robustness-review-output-implementation.out"), $report,
+    is(read_file("$leaf/robustness-review-output-implementation.out"), $report,
        'TC-P1: written under the plan phase, distinct from implementation-exec');
 }
 
@@ -569,22 +551,20 @@ sub second_stop {
 # not, and vice versa.
 {
     my ($repo, $leaf, $parent) = scratch_tree();   # changeset marker: implementation-exec
-    open my $mfh, '>', "$parent/plan-review-run" or die $!;
-    print {$mfh} marker_body(239, "design");
-    close $mfh;
+    CWFTest::Fixtures::write_file("$parent/plan-review-run", marker_body(239, "design"));
 
     run_hook(payload(agent_type             => 'cwf-security-reviewer-changeset',
                      last_assistant_message => block_text('findings'),
                      stop_hook_active       => JSON::PP::false), $repo);
-    ok(defined slurp("$leaf/security-review-output-implementation-exec.out"),
+    ok(defined read_file("$leaf/security-review-output-implementation-exec.out"),
        'TC-P2: changeset reviewer used the changeset marker');
-    ok(!defined slurp("$leaf/security-review-output-design.out"),
+    ok(!defined read_file("$leaf/security-review-output-design.out"),
        'TC-P2: and was NOT retargeted by the plan marker');
 
     run_hook(payload(agent_type             => 'cwf-plan-reviewer-security',
                      last_assistant_message => block_text('no findings'),
                      stop_hook_active       => JSON::PP::false), $repo);
-    ok(defined slurp("$leaf/security-review-output-design.out"),
+    ok(defined read_file("$leaf/security-review-output-design.out"),
        'TC-P2: plan reviewer used the plan marker');
 }
 
@@ -593,16 +573,15 @@ sub second_stop {
 # widened enum would make them interchangeable across families.
 {
     my ($repo, $leaf, $parent) = scratch_tree(no_marker => 1);
-    open my $mfh, '>', "$parent/plan-review-run" or die $!;
-    print {$mfh} marker_body(239, "implementation-exec");   # not a plan phase
-    close $mfh;
+    CWFTest::Fixtures::write_file("$parent/plan-review-run",
+                                  marker_body(239, "implementation-exec"));   # not a plan phase
     my ($out, $exit) = run_hook(
         payload(agent_type             => 'cwf-plan-reviewer-security',
                 last_assistant_message => block_text('findings')),
         $repo,
     );
     is($exit, 0, 'TC-P3: exit 0');
-    ok(!defined slurp("$leaf/security-review-output-implementation-exec.out"),
+    ok(!defined read_file("$leaf/security-review-output-implementation-exec.out"),
        'TC-P3: an exec phase in the plan marker is rejected, not accepted');
 }
 
@@ -618,7 +597,7 @@ sub second_stop {
         );
         is($exit, 0, 'TC-6a: exit 0 (fail-open)');
         is($out, '', 'TC-6a: stdout empty');
-        ok(!defined slurp("$leaf/robustness-review-output-implementation-exec.out"),
+        ok(!defined read_file("$leaf/robustness-review-output-implementation-exec.out"),
            'TC-6a: no marker → no file written (never a guessed phase)');
     }
     # (b) non-enum phase
@@ -630,7 +609,7 @@ sub second_stop {
             $repo,
         );
         is($exit, 0, 'TC-6b: exit 0');
-        ok(!defined slurp("$leaf/robustness-review-output-implementation-exec.out"),
+        ok(!defined read_file("$leaf/robustness-review-output-implementation-exec.out"),
            'TC-6b: traversal phase rejected, no file written');
     }
     # (c) non-decimal task
@@ -642,16 +621,14 @@ sub second_stop {
             $repo,
         );
         is($exit, 0, 'TC-6c: exit 0');
-        ok(!defined slurp("$leaf/robustness-review-output-implementation-exec.out"),
+        ok(!defined read_file("$leaf/robustness-review-output-implementation-exec.out"),
            'TC-6c: traversal task rejected, no file written');
     }
     # (d) symlink where the marker should be
     {
         my ($repo, $leaf, $parent) = scratch_tree(no_marker => 1);
         my $planted = "$repo/planted-marker";
-        open my $pf, '>', $planted or die $!;
-        print {$pf} marker_body(239, "implementation-exec");
-        close $pf;
+        CWFTest::Fixtures::write_file($planted, marker_body(239, "implementation-exec"));
         symlink $planted, "$parent/changeset-review-run" or die $!;
         my ($out, $exit) = run_hook(
             payload(agent_type => 'cwf-robustness-reviewer-changeset',
@@ -659,7 +636,7 @@ sub second_stop {
             $repo,
         );
         is($exit, 0, 'TC-6d: exit 0');
-        ok(!defined slurp("$leaf/robustness-review-output-implementation-exec.out"),
+        ok(!defined read_file("$leaf/robustness-review-output-implementation-exec.out"),
            'TC-6d: symlinked marker NOT followed');
     }
 }
@@ -702,15 +679,11 @@ sub second_stop {
     my $run_a = sprintf('%d-%d-aaaaaaa1', time, $$);
 
     # --- run A opens, and reviewer R launches under it ---------------------
-    open my $mfh, '>', "$parent/changeset-review-run" or die $!;
-    print {$mfh} marker_body(239, 'implementation-exec', $run_a);
-    close $mfh;
+    CWFTest::Fixtures::write_file("$parent/changeset-review-run",
+                                  marker_body(239, 'implementation-exec', $run_a));
     my $START = "$FindBin::Bin/../.cwf/scripts/hooks/subagentstart-changeset-review-ledger";
-    my ($sfh, $spath) = tempfile(UNLINK => 1);
-    binmode $sfh, ':utf8';
-    print $sfh payload(agent_id => 'ag-straggler');
-    close $sfh;
-    system("cd '$repo' && '$START' < '$spath'");
+    CWFTest::Fixtures::run_cmd({ chdir => $repo, stdin => payload(agent_id => 'ag-straggler') },
+                               $START);
     is(scalar(CWF::Common::read_ledger_entry("$parent/review-run-ledger", 'ag-straggler')),
        $run_a, 'TC-18: R\'s launch under run A is recorded');
 
@@ -736,7 +709,7 @@ sub second_stop {
     ), $repo);
     is($exit, 0, 'TC-18: the hook still exits 0 — a refusal is not a trap');
     is($out, '', 'TC-18: and does not block, because nothing was written');
-    is(slurp("$leaf/security-review-output-implementation-exec.out"), undef,
+    is(read_file("$leaf/security-review-output-implementation-exec.out"), undef,
        'TC-18: the straggler\'s report is NOT written under run B\'s name');
 }
 
@@ -761,9 +734,7 @@ sub second_stop {
 {
     my ($repo, $leaf, $parent) = scratch_tree();
     my $target = "$leaf/security-review-output-implementation-exec.out";
-    open my $fh, '>', $target or die $!;
-    print {$fh} block_text('findings');       # a complete, verdict-bearing report
-    close $fh;
+    CWFTest::Fixtures::write_file($target, block_text('findings'));   # a complete, verdict-bearing report
     my $before = time - 3600;                 # fabricated, never waited for
     utime($before, $before, $target) or die $!;
 
@@ -772,7 +743,7 @@ sub second_stop {
         agent_id               => 'ag-new-round',
     ), $repo);
     is($exit, 0, 'TC-40: exit 0');
-    is(slurp($target), block_text('no findings'),
+    is(read_file($target), block_text('no findings'),
        'TC-40: the new round\'s report is captured over a PREVIOUS round\'s, '
        . 'which the monotonic rule alone would have refused as a non-upgrade');
     # The one branch here that DESTROYS a report must not be the one branch
@@ -792,9 +763,9 @@ sub record_captured {
     my ($line, $err) = CWF::Common::capture_record_line(
         $RUN_NOW, 'implementation-exec', 'security', $octets);
     die "fixture: capture_record_line: $err" unless defined $line;
-    open my $fh, '>>:raw', "$parent/review-capture-record-changeset" or die $!;
-    print {$fh} $line;
-    close $fh or die "close record: $!";
+    my ($ok, $why) = CWF::IO::append_text("$parent/review-capture-record-changeset",
+                                          $line, create => 1);
+    $ok or die "record_captured: $why";
 }
 
 # ----- TC-41: an mtime EQUAL to the run epoch is NOT stale ------------------
@@ -802,9 +773,7 @@ sub record_captured {
 {
     my ($repo, $leaf, $parent) = scratch_tree();
     my $target = "$leaf/security-review-output-implementation-exec.out";
-    open my $fh, '>', $target or die $!;
-    print {$fh} block_text('findings');
-    close $fh;
+    CWFTest::Fixtures::write_file($target, block_text('findings'));
     record_captured($parent, block_text('findings'));
     my ($epoch) = $RUN_NOW =~ /\A([0-9]+)-/;
     utime($epoch, $epoch, $target) or die $!;
@@ -814,7 +783,7 @@ sub record_captured {
         agent_id               => 'ag-same-second',
     ), $repo);
     is($exit, 0, 'TC-41: exit 0');
-    is(slurp($target), block_text('findings'),
+    is(read_file($target), block_text('findings'),
        'TC-41: an equal mtime is this round\'s, so the monotonic rule still '
        . 'refuses a non-upgrade — a wrong "stale" here DESTROYS a real report');
 }
@@ -831,15 +800,13 @@ sub record_captured {
 {
     my ($repo, $leaf, $parent) = scratch_tree();
     my $target = "$leaf/security-review-output-implementation-exec.out";
-    open my $fh, '>', $target or die $!;
-    print {$fh} block_text('findings');
-    close $fh;
+    CWFTest::Fixtures::write_file($target, block_text('findings'));
     record_captured($parent, block_text('findings'));
     my ($out, $exit) = run_hook(payload(
         last_assistant_message => block_text('no findings'),
         agent_id               => 'ag-current',
     ), $repo);
-    is(slurp($target), block_text('findings'),
+    is(read_file($target), block_text('findings'),
        'TC-42: a report from THIS run is not stale and is not overwritten');
 }
 
@@ -875,7 +842,7 @@ sub record_captured {
         agent_id               => 'ag-native',
     ), $repo);
     is($exit, 0, 'TC-19: exit 0');
-    is(slurp("$leaf/security-review-output-implementation-exec.out"),
+    is(read_file("$leaf/security-review-output-implementation-exec.out"),
        block_text('findings'),
        'TC-19: a reviewer launched under the CURRENT run is captured as before');
 }
@@ -891,7 +858,7 @@ sub record_captured {
         agent_id               => 'ag-unknown',
     ), $repo);
     is($exit, 0, 'TC-20: exit 0');
-    is(slurp("$leaf/security-review-output-implementation-exec.out"),
+    is(read_file("$leaf/security-review-output-implementation-exec.out"),
        block_text('no findings'),
        'TC-20: no launch record means capture PROCEEDS — absence of evidence is not evidence');
 }
@@ -905,7 +872,7 @@ sub record_captured {
         last_assistant_message => block_text('no findings'),
     ), $repo);
     is($exit, 0, 'TC-20b: exit 0');
-    is(slurp("$leaf/security-review-output-implementation-exec.out"),
+    is(read_file("$leaf/security-review-output-implementation-exec.out"),
        block_text('no findings'),
        'TC-20b: an absent agent_id captures anyway');
 }
@@ -924,7 +891,7 @@ sub record_captured {
         agent_id               => 'ag-late',
     ), $repo);
     is($exit, 0, 'TC-9b: exit 0');
-    is(slurp("$leaf/security-review-output-implementation-exec.out"), undef,
+    is(read_file("$leaf/security-review-output-implementation-exec.out"), undef,
        'TC-9b: an expired marker writes nothing');
 }
 
@@ -942,19 +909,11 @@ sub record_captured {
 {
     # Throwaway repos have no .cwf/, so their lines land in the base log.
     my $LOG = "$CWF::Common::SCRATCH_BASE/changeset-review-capture.log";
-    my $count_lines = sub {
-        open(my $fh, '<:encoding(UTF-8)', $LOG) or return 0;
-        my $n = 0;
-        $n++ while <$fh>;
-        close $fh;
-        return $n;
-    };
+    my $log_lines = sub { return split /\n/, CWFTest::Fixtures::read_file($LOG) // '' };
+    my $count_lines = sub { return scalar(my @l = $log_lines->()) };
     my $added_lines = sub {
         my ($before) = @_;
-        open(my $fh, '<:encoding(UTF-8)', $LOG) or return ();
-        my @l = <$fh>;
-        close $fh;
-        chomp @l;
+        my @l = $log_lines->();
         return @l[$before .. $#l];
     };
 
@@ -995,10 +954,9 @@ sub record_captured {
     #     reject it rather than the fixture being well-formed by construction.
     {
         my ($repo, $leaf, $parent) = scratch_tree(no_marker => 1);
-        open my $mfh, '>', "$parent/changeset-review-run" or die $!;
-        print {$mfh} "task=239\nphase=implementation-exec\n"
-                   . "run=1700000000-1-abcdef01 FORGED\ntask=99\n";
-        close $mfh;
+        CWFTest::Fixtures::write_file("$parent/changeset-review-run",
+            "task=239\nphase=implementation-exec\n"
+          . "run=1700000000-1-abcdef01 FORGED\ntask=99\n");
         my $before = $count_lines->();
         my ($out, $exit) = run_hook(payload(
             last_assistant_message => block_text('findings'),
@@ -1013,11 +971,11 @@ sub record_captured {
                'TC-30b: a forged marker adds at most ONE log line');
         ok(!(grep { /FORGED/ } @added),
            'TC-30b: and it does not carry the forged run id');
-        is(slurp("$leaf/security-review-output-implementation-exec.out"), undef,
+        is(read_file("$leaf/security-review-output-implementation-exec.out"), undef,
            'TC-30b: and writes nothing');
     }
 
-    my $src = slurp("$FindBin::Bin/../.cwf/scripts/hooks/subagentstop-changeset-review-capture");
+    my $src = read_file("$FindBin::Bin/../.cwf/scripts/hooks/subagentstop-changeset-review-capture");
     unlike($src, qr/(?:append_diagnostic|diag)\([^)]*\$(?:info|launched_under|run|agent_id)\b/,
            'TC-30: nor is any such value interpolated into a diagnostic today');
 }
@@ -1030,27 +988,24 @@ sub record_captured {
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $wrapper = "$tmp/run-hook";
-    open my $wfh, '>', $wrapper or die $!;
-    print {$wfh} "#!/usr/bin/env perl\n"
-               . "use lib '$FindBin::Bin/../.cwf/lib';\n"
+    # The lib dir, the hook and the base arrive as arguments, not in the text.
+    CWFTest::Fixtures::write_file($wrapper, "#!/usr/bin/env perl\n"
+               . "my (\$lib, \$hook, \$base) = splice \@ARGV, 0, 3;\n"
+               . "unshift \@INC, \$lib;\n"
                . "require CWF::Common;\n"
-               . "\$CWF::Common::SCRATCH_BASE = shift;\n"
-               . "do '$HOOK'; die \$@ if \$@;\n";
-    close $wfh;
-    chmod 0700, $wrapper;
+               . "\$CWF::Common::SCRATCH_BASE = \$base;\n"
+               . "do \$hook; die \$@ if \$@;\n", 0700);
 
     # Returns ($stdout, $stderr, $exit). A marker-less stop always diagnoses
     # (`run marker unusable`), which is the line these cases follow.
     my $stop = sub {
         my ($repo, $base) = @_;
-        my ($in, $inp) = tempfile(UNLINK => 1);
-        print {$in} payload(last_assistant_message => block_text('findings'),
-                            agent_id => 'ag-diag');
-        close $in;
-        my ($of, $ef) = ("$tmp/out", "$tmp/err");
-        system("cd '$repo' && '$wrapper' '$base' < '$inp' > '$of' 2> '$ef'");
-        my $exit = $? >> 8;
-        return (slurp($of) // '', slurp($ef) // '', $exit);
+        my ($exit, $out, $err) = CWFTest::Fixtures::run_cmd(
+            { chdir => $repo,
+              stdin => payload(last_assistant_message => block_text('findings'),
+                               agent_id => 'ag-diag') },
+            $wrapper, "$FindBin::Bin/../.cwf/lib", $HOOK, $base);
+        return ($out, $err, $exit);
     };
     my $new_repo = sub {
         my ($name) = @_;
@@ -1059,7 +1014,7 @@ sub record_captured {
         system('git', 'init', '-q', $repo) == 0 or die 'git init';
         return $repo;
     };
-    my $lines = sub { my $c = slurp($_[0]); defined $c ? scalar(() = $c =~ /\n/g) : 0 };
+    my $lines = sub { my $c = read_file($_[0]); defined $c ? scalar(() = $c =~ /\n/g) : 0 };
     my $THIS_LOG = "$FindBin::Bin/../.cwf/changeset-review-capture.log";
     my $this_before = -s $THIS_LOG // 0;
 
@@ -1070,7 +1025,7 @@ sub record_captured {
         my $base = tempdir(CLEANUP => 1) . '/base';
         my ($out, $err, $exit) = $stop->($repo, $base);
         is($exit, 0, 'TC-31a: exit 0');
-        like(slurp("$base/changeset-review-capture.log") // '',
+        like(read_file("$base/changeset-review-capture.log") // '',
              qr/^\[\Q$repo\E\] capture skipped: /m,
              'TC-31a: a repo without .cwf/ logs to the base, attributed to its root');
         ok(!-e "$repo/.cwf", 'TC-31a: and creates nothing in that repo');
@@ -1106,8 +1061,7 @@ sub record_captured {
         my $repo = $new_repo->();
         my $dir  = tempdir(CLEANUP => 1);
         my $base = "$dir/base";
-        open my $bf, '>', $base or die $!;   # a file where the base directory goes
-        close $bf;
+        CWFTest::Fixtures::write_file($base, '');   # a file where the base directory goes
         my ($out, $err, $exit) = $stop->($repo, $base);
         is($exit, 0, 'TC-31d: exhaustion still exits 0');
         is($out, '', 'TC-31d: nothing on stdout');
@@ -1195,7 +1149,7 @@ my $ACK = 'report written to security-review-output-implementation-exec.out';
     my $report = block_text('findings');
 
     run_handback({ tool_input => { message => $report } }, $repo);
-    is(slurp($target), $report, 'TC-2H-1: the hand-back capture took the slot');
+    is(read_file($target), $report, 'TC-2H-1: the hand-back capture took the slot');
 
     my ($out, $exit) = run_hook(payload(
         last_assistant_message => $ACK,
@@ -1203,7 +1157,7 @@ my $ACK = 'report written to security-review-output-implementation-exec.out';
     ), $repo);
     is($out, '', 'TC-2H-1: the stop does NOT block — the acknowledgement is not an upgrade');
     is($exit, 0, 'TC-2H-1: exit 0');
-    is(slurp($target), $report, 'TC-2H-1: and the report is untouched');
+    is(read_file($target), $report, 'TC-2H-1: and the report is untouched');
 }
 
 # ----- TC-2H-2: verdict ABSENT → $REEMIT_REASON never fires either ----------
@@ -1219,7 +1173,7 @@ my $ACK = 'report written to security-review-output-implementation-exec.out';
     my $verdictless = "A complete report that forgot its verdict block.\n";
 
     run_handback({ tool_input => { message => $verdictless } }, $repo);
-    is(slurp($target), $verdictless, 'TC-2H-2: the verdict-less report was captured');
+    is(read_file($target), $verdictless, 'TC-2H-2: the verdict-less report was captured');
 
     my ($out, $exit) = run_hook(payload(
         last_assistant_message => $ACK,
@@ -1283,7 +1237,7 @@ my $ACK = 'report written to security-review-output-implementation-exec.out';
     run_hook(payload(last_assistant_message => block_text('findings'),
                      stop_hook_active       => JSON::PP::false), $repo);
 
-    is(slurp($target), $report,
+    is(read_file($target), $report,
        'TC-2H-4: the hooks are exclusive on the INITIAL write — the first one wins');
     is((stat $target)[1], $ino_after_first,
        'TC-2H-4: and with a verdict already on disk, no later writer replaced the file');
@@ -1303,13 +1257,13 @@ my $ACK = 'report written to security-review-output-implementation-exec.out';
     my $corrected   = block_text('findings');
 
     run_handback({ tool_input => { message => $verdictless } }, $repo);
-    is(slurp($target), $verdictless, 'TC-2H-6: the hand-back hook wrote first');
+    is(read_file($target), $verdictless, 'TC-2H-6: the hand-back hook wrote first');
 
     my ($out, $exit, $err) = run_hook(payload(
         last_assistant_message => $corrected,
         stop_hook_active       => JSON::PP::false,
     ), $repo);
-    is(slurp($target), $corrected,
+    is(read_file($target), $corrected,
        'TC-2H-6: the stop hook UPGRADES it — a second, legitimate write across hooks');
     unlike($err, qr/handback-capture-missing/,
            'TC-2H-6: and an upgrade is NOT reported as a matcher miss');

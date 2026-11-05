@@ -18,6 +18,8 @@ use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_fil
 use CWF::TaskStack qw(check read_stack push_task pop_task clear_stack sync_head
                       create_allowed end_guard with_lock expected_for_head STACK_FILE LOCK_FILE);
 
+CWFTest::Fixtures::tap_utf8();
+
 my $ORIG = getcwd();
 local %ENV = %ENV;
 my $TMP = tempdir(CLEANUP => 1);
@@ -39,7 +41,7 @@ chdir $REPO or die "chdir $REPO: $!";
 END { chdir $ORIG }
 
 sub git {
-    my ($rc, $out, $err) = run_cmd({ cwd => $REPO }, 'git', @_);
+    my ($rc, $out, $err) = run_cmd({ chdir => $REPO }, 'git', @_);
     die "git @_: $err" if $rc != 0;
     return $out;
 }
@@ -260,7 +262,7 @@ subtest 'end_guard: refusal, rollback and the on-disk re-check' => sub {
 # --- The task-stack helper (FR6, TC-F, B3) -----------------------------------
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/task-stack";
-sub helper { return run_cmd({ cwd => $REPO }, $HELPER, @_) }
+sub helper { return run_cmd({ chdir => $REPO }, $HELPER, @_) }
 
 subtest 'F1 (helper): push obeys the rule' => sub {
     on_branch('master');

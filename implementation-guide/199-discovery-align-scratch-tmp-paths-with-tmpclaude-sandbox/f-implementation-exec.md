@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/199-align-scratch-tmp-paths-with-tmpclaude-sandbox
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Actual Results
 
@@ -99,7 +99,9 @@ BACKLOG follow-up (do not silently defer).
   missing hash refresh immediately — the refresh is part of "green", not a
   separate chore.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

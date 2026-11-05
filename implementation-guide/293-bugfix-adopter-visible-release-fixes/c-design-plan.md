@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/293-adopter-visible-release-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: ff611d9a9707e31177a586b35a97dc14df2b3852
 - **Reviewers launched**: security,improvements,robustness,misalignment,best-practice
 
@@ -186,9 +186,8 @@ Kept as one task, as in `a-`/`b-`.
       `type` from `resolve_arg`'s task record; `resolve` reports `version`; skills and
       `install.bash` are not in the hash manifest
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `93e320416c1fbbff442724f2123e92a0bb8318aa`
 Run key: `93e320416c1f-1791112394`
 
 ### Security Review

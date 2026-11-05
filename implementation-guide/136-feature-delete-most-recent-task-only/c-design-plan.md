@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/136-delete-most-recent-task-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the `task-workflow delete` subcommand and the `/cwf-delete-task` skill that wraps it: an ordered refusal-check pipeline followed by a reverse-of-create cleanup, sharing all hierarchy/branch primitives with the existing create direction.

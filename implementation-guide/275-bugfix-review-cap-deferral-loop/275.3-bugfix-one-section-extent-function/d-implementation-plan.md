@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.3-one-section-extent-function
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: ee3aec2f8bca53d4b27f1e721911cde190bffe9b
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -563,15 +563,16 @@ runs **after S7b**, before S8.
 
 One signal, and the R6 check above is the trigger for revisiting it.
 
-## Plan Review — implementation (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `e50b87fed6ac4cb7a5dbe03ce3d13e0693652024`
+### Earlier review: implementation
+
 Run key: `e50b87fed6ac-1789630293`
 
 The capture defect recurred five of five and was recovered by the resume workaround
 (`run-attribution: ledger-absent`).
 
-### Security Review
+#### Security Review
 
 Recorded state (round 1): findings
 
@@ -579,7 +580,7 @@ Summary: the plan never says the level-1-heading-in-Plan-Review-block flag makes
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/implementation/e50b87fed6ac-1789630293/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 Recorded state (round 1): findings
 
@@ -587,7 +588,7 @@ Summary: the new signal for a review block that can't be judged is an extra retu
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/implementation/e50b87fed6ac-1789630293/best-practice.md`
 
-### Improvements Review
+#### Improvements Review
 
 Recorded state (round 1): findings
 
@@ -595,7 +596,7 @@ Summary: temporary TC-3b test is written in S1 and deleted in S3 without ever gu
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/implementation/e50b87fed6ac-1789630293/improvements.md`
 
-### Robustness Review
+#### Robustness Review
 
 Recorded state (round 1): findings
 
@@ -603,7 +604,7 @@ Summary: the orphan-State rule treats the code-review disposition section's own 
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/implementation/e50b87fed6ac-1789630293/robustness.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 Recorded state (round 1): findings
 
@@ -611,9 +612,8 @@ Summary: the plan adds a process exit inside the checkpoint anchor recorder, who
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/implementation/e50b87fed6ac-1789630293/misalignment.md`
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `8525e0d2136df260b3e3cfa8dc614fe741507887`
 Run key: `8525e0d2136d-1789632445`
 
 Round 2 covers S7b (the owner's Backlog fold-in). The capture defect recurred five of five and was

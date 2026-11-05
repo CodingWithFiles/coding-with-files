@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/211-tc-validate-in-flight-false-failure
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the two edited subtests (TC-VALIDATE, TC-10) no longer false-fail mid-flight,

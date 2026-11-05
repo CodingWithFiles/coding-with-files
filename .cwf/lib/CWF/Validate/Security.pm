@@ -20,9 +20,9 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use Digest::SHA qw(sha256_hex);
 use Errno ();
-use JSON::PP;
+use CWF::ArtefactHelpers ();
+use CWF::IO qw(is_content_fault is_not_object read_bytes read_json read_text);
 use CWF::GitHooks ();
 
 our @EXPORT_OK = qw(validate validate_install_manifest verified_paths
@@ -91,17 +91,12 @@ sub validate {
         );
     }
 
-    my $json;
-    {
-        open my $fh, '<', $hashes_path or return _violation($hashes_path, 'file', '(unreadable)', 'readable', "Check permissions on $hashes_path");
-        local $/;
-        $json = <$fh>;
-        close $fh;
-    }
-
-    my $data = eval { decode_json($json) };
-    if ($@) {
-        return _violation($hashes_path, 'json', '(parse error)', 'valid JSON', "Fix JSON syntax in $hashes_path");
+    my ($data, $why) = read_json($hashes_path);
+    unless (defined $data) {
+        return _violation($hashes_path, 'json', '(parse error)', 'valid JSON', "Fix JSON syntax in $hashes_path")
+            if is_content_fault($why);
+        return _violation($hashes_path, 'file', "(unreadable: $why)", 'readable',
+                          "Check that $hashes_path is a regular, readable, UTF-8 file");
     }
 
     my @violations;
@@ -374,14 +369,9 @@ sub verified_paths {
     return \%paths;
 }
 
-sub _sha256 {
-    my ($file) = @_;
-    open my $fh, '<:raw', $file or return '';
-    local $/;
-    my $content = <$fh>;
-    close $fh;
-    return sha256_hex($content);
-}
+# follow => 1: an install may lay a recorded file down as a symlink (the
+# consumer's .claude/agents), and its digest is its target's content.
+sub _sha256 { return CWF::ArtefactHelpers::compute_file_sha256($_[0], follow => 1) }
 
 # validate_install_manifest($git_root)
 # Returns: list of violation hashrefs.
@@ -399,18 +389,28 @@ sub validate_install_manifest {
     my $manifest_path = "$git_root/$MANIFEST_FILE";
     my $version_path  = "$git_root/$VERSION_FILE";
 
-    return () unless -f $manifest_path;
+    # Absent is a pre-feature install. Anything else that stops the read (a
+    # symlink, a FIFO, bytes that do not decode) is a violation, never a skip:
+    # a skipped check would turn the pin off and still report OK.
+    my $unreadable = sub {
+        my ($path, $rel, $why) = @_;
+        return _violation($path, 'file', "(unreadable: $why)", 'readable',
+                          "Check that $rel is a regular, readable, UTF-8 file, or restore it");
+    };
+    my ($data, $why) = read_json($manifest_path);
+    return () if !defined $data && $why eq 'absent';
 
     # Read the version file (tolerant: pre-feature installs may not have one).
     my %v;
-    if (-f $version_path) {
-        open my $vfh, '<', $version_path or return ();
-        while (<$vfh>) {
+    my ($text, $vwhy) = read_text($version_path);
+    return $unreadable->($version_path, $VERSION_FILE, $vwhy)
+        if !defined $text && $vwhy ne 'absent';
+    if (defined $text) {
+        for (split /^/, $text) {
             chomp;
             next if /^\s*#/ || /^\s*$/;
             $v{$1} = $2 if /^(\w+)=(.*)$/;
         }
-        close $vfh;
     }
 
     my @violations;
@@ -428,20 +428,18 @@ sub validate_install_manifest {
         }
     }
 
-    # Parse + structural checks.
-    my $blob;
-    {
-        open my $fh, '<:raw', $manifest_path or return @violations;
-        local $/;
-        $blob = <$fh>;
-        close $fh;
-    }
-    my $data = eval { decode_json($blob) };
-    if ($@) {
-        push @violations, _violation(
-            $manifest_path, 'json', '(parse error)', 'valid JSON',
-            "Fix JSON syntax in $MANIFEST_FILE or restore from upstream.",
-        );
+    # Parse + structural checks, on the read made above.
+    return (@violations, $unreadable->($manifest_path, $MANIFEST_FILE, $why))
+        if !defined $data && !is_content_fault($why);
+    unless (ref $data eq 'HASH') {
+        # Well-formed JSON of the wrong shape is not a syntax error.
+        if (is_not_object($data, $why)) {
+            push @violations, _violation($manifest_path, 'json', '(not a JSON object)',
+                'a JSON object', "$MANIFEST_FILE must hold a JSON object; restore it from upstream.");
+        } else {
+            push @violations, _violation($manifest_path, 'json', '(parse error)',
+                'valid JSON', "Fix JSON syntax in $MANIFEST_FILE or restore from upstream.");
+        }
         return @violations;
     }
 

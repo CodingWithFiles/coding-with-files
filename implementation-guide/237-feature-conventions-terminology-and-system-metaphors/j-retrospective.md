@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/237-conventions-terminology-and-system-metaphors
 - **Baseline Commit**: f607a103f0da2a5891e163122453229812567b1f
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-08-15
 
 ## Executive Summary

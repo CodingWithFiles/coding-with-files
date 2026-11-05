@@ -5,7 +5,7 @@
 - **Task ID**: internal-149
 - **Branch**: chore/149-fix-task-147-hash-drift-clarify-hash-rule
 - **Baseline Commit**: 95c32d8f092dc7435347fd9750a08d3728df2c08
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Refresh the two drifted hashes (`CWF::Backlog`, `backlog-manager`) and codify the in-task-hash-update rule in a single convention doc that the two relevant skill instruction sets, the project CLAUDE.md index, and `design-alignment.md` all link to.

@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/34-add-task-stack-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement task stack management system with script, skill, security hook, Task 32 integration, and initialization updates following approved design.

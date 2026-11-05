@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/273-give-the-run-marker-identity-and-a-lifetime
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 7db6371cb2271ac105c013ce25ff7d4a6860298d
 - **Reviewers launched**: security,best-practice
 
@@ -295,7 +295,9 @@ classifier reports exactly that — this phase's own reconcile printed
 `run-attribution: ledger-absent`, which is the token doing its job on the round
 that produced it.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 
@@ -319,7 +321,9 @@ review permanently — with no diff that looks like a weakening.** The remedy th
 convention names is a split so the code is reviewed once under the cap; it is not
 a raised `security.review.max-lines`, and it is not a third deferral.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -345,7 +349,7 @@ stops a phase closing on it, and this task's own implementation-exec phase close
 having printed it. Whether it should join `capture-absent` in the closure gate is
 defensible either way, but it should be an answer rather than an omission.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

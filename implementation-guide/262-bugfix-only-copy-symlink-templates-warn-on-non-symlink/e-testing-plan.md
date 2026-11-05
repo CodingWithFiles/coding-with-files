@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/262-only-copy-symlink-templates-warn-on-non-symlink
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d87ee89bdfc4e8d18391de774166da7c09e310fc
 
 ## Goal

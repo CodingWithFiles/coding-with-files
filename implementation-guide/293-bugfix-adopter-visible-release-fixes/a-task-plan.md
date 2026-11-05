@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/293-adopter-visible-release-fixes
 - **Baseline Commit**: 7eff1a89c8649ee96008ddcbd41ad7da5d7d2eb0
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

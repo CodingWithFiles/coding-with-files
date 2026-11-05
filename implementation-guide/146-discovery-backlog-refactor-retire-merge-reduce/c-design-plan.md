@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/146-backlog-refactor-retire-merge-reduce
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the recommendations artefact schema, the per-action edit mechanic, the commit-ordering protocol, and the pre-flight / halt-on-failure procedures that together satisfy b-requirements without introducing new code.

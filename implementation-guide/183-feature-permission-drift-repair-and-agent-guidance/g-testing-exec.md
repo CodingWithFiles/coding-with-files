@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/183-permission-drift-repair-and-agent-guidance
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -58,7 +58,9 @@ None. All executed cases passed.
   is byte-identical to the command quoted in all three edited docs — confirms AC2's byte-identical
   requirement against live tool output, not just source inspection.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/252-define-what-belongs-in-a-reviewer-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f2b150e54f44cd4ab51bb6ebc3b3f6c7d7988780
 
 ## Goal
@@ -377,7 +377,9 @@ contradiction, the `wf-phase` abstraction's `Applies-to` glob not matching the s
 `Applies-when` names, and a `hash-updates.md` rule requiring a manifest deletion to cite the
 file's removal in the same commit.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -385,7 +387,7 @@ Summary: Four wf files assert owner sign-off with no cited provenance, eight ins
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-252/security-review-output-implementation-exec.out`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -393,7 +395,7 @@ Summary: The docs artefact omits every doc file the task rewrote, so the instruc
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-252/best-practice-review-output-implementation-exec.out`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -401,7 +403,7 @@ Summary: One obsolescence rationale and one name-gate carve-out are each written
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-252/improvements-review-output-implementation-exec.out`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -409,7 +411,7 @@ Summary: The re-phrased anchor upper bound is fail-open for a commit touching no
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-252/robustness-review-output-implementation-exec.out`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -417,7 +419,9 @@ Summary: Two added section citations are unfetchable — one quotes heading text
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-252/misalignment-review-output-implementation-exec.out`
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/217-anti-fragile-concept-in-robustness-reviewer
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Introduce the anti-fragile concept into the robustness reviewer's instructions

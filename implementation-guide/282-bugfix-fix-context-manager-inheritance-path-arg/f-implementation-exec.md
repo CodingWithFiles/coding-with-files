@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/282-fix-context-manager-inheritance-path-arg
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 00a1f556e1716147fa99c1174a82b9c917ed2405
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -297,31 +297,33 @@ anchor. All five lenses returned findings:
 - **Gates**: `prove -r t/` has only the known backlog failure (121 files, 2576 tests);
   validate is OK; the sweep is 333/0; 8 hashes refreshed, all pre-verified OURS.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/282-bugfix-fix-context-manager-inheritance-path-arg/changeset-reviews/implementation-exec/00a1f556e171-1790260953/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/282-bugfix-fix-context-manager-inheritance-path-arg/changeset-reviews/implementation-exec/00a1f556e171-1790260953/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/282-bugfix-fix-context-manager-inheritance-path-arg/changeset-reviews/implementation-exec/00a1f556e171-1790260953/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/282-bugfix-fix-context-manager-inheritance-path-arg/changeset-reviews/implementation-exec/00a1f556e171-1790260953/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -397,7 +399,7 @@ None. Skills are write-protected from Bash, so their edits went through the Edit
 - Fixes applied after the last review round, here after round 4, reach the checkpoint
   unreviewed. See `j-retrospective.md`.
 
-## Changeset Review — Code (Reviewed)
+## Review: Owner Choice (Reviewed)
 
 **State**: reviewed
 
@@ -405,5 +407,5 @@ owner chose review: round 4 read the round-3 fix commit f10cfc45..eb5785fb; ever
 
 ```text
 window 00a1f556e1716147fa99c1174a82b9c917ed2405 phase f production 2156 cap 2000 files 122
-digest dea88e0a3231
+digest 48830b8ee780
 ```

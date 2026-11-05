@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/92-fix-commercial-license-gpl-to-agpl
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Merge hotfix to main, tag v1.0.92, and push.

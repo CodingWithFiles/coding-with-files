@@ -25,9 +25,14 @@ use File::Path qw(make_path);
 use Cwd qw(abs_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
-use CWF::Common qw(run_quiet);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+use CWF::Common ();
+use CWF::IO qw(run_quiet);
 use CWF::WorkflowFiles qw(get_template_version template_version);
 use CWF::TaskPath ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $tmp    = tempdir(CLEANUP => 1);
 my $script = abs_path("$FindBin::Bin/../.cwf/scripts/migrations/migrate-v2.1-file-order");
@@ -65,9 +70,7 @@ my @CASES = (
 
 sub write_file {
     my ($path, $body) = @_;
-    open my $fh, '>', $path or die "$path: $!";
-    print $fh $body;
-    close $fh or die "$path: $!";
+    CWFTest::Fixtures::write_file($path, $body);
     return $path;
 }
 
@@ -138,7 +141,7 @@ subtest 'S7 - detect_format refuses a header the file names contradict' => sub {
 };
 
 SKIP: {
-    skip 'git not available', 1 unless run_quiet('git', '--version') == 0;
+    skip 'git not available', 1 unless CWFTest::Fixtures::have_git();
     skip 'migration script not executable', 1 unless -x $script;
 
     subtest 'S8 - the migration reads the header the same way' => sub {
@@ -151,36 +154,13 @@ SKIP: {
             run_quiet('git', '-C', $repo, 'init', '-q') == 0 or die 'git init';
             # No e-implementation-exec.md: the filename fallback must not decide.
             write_file("$repo/implementation-guide/25-feature-old-order/a-task-plan.md", $body);
-            my $out = do {
-                my $guard = TRTV::Chdir->new($repo);
-                open my $ph, '-|', $script, '25' or die "run $script: $!";
-                local $/;
-                my $o = <$ph> // '';
-                close $ph;
-                $o;
-            };
+            my (undef, $out) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $script, '25');
             my $said = $out =~ /is v2\.1 format - proceeding/ ? '2.1'
                      : $out =~ /is not v2\.1 format/          ? undef
                      :                                          'no verdict';
             is($said, $want, "migration: $name");
         }
     };
-}
-
-{
-    package TRTV::Chdir;
-    sub new {
-        my ($class, $to) = @_;
-        my $from = Cwd::getcwd();
-        chdir $to or die "chdir $to: $!";
-        return bless { from => $from }, $class;
-    }
-    sub DESTROY {
-        my ($self) = @_;
-        local ($!, $@);
-        chdir $self->{from} or warn "cannot chdir back to $self->{from}: $!\n";
-        return;
-    }
 }
 
 done_testing;

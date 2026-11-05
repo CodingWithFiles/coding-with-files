@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/273-give-the-run-marker-identity-and-a-lifetime
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c4e0deb015f27a25b649a64089e6010683b76eb7
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -268,9 +268,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `dd8fdf76c3536fb0d7fbb61869e8f4830ee20db4`
 Run key: `dd8fdf76c353`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/69-remove-obsolete-implemented-status-value
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute removal of `Implemented` from all locations per d-implementation-plan.md.

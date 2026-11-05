@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/168-security-review-cap-weight-production-code
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `security-review-changeset --max-lines=N` caps on a production-weighted

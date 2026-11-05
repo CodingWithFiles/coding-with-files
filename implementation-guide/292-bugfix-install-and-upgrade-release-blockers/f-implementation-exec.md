@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/292-install-and-upgrade-release-blockers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8581837117bc38c8972e0d7862e7e8f3d301ca48
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -288,7 +288,9 @@ install.bash's do-not-use warning.
 - **Hashes.** `cwf-manage` is resealed. `validate` is OK. `prove -r t/`: 149 files, 3046
   tests, PASS.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -298,7 +300,7 @@ Summary: one low pattern risk: a settings-merge comment called the read-time sym
 
 Changeset-context: present; run-attribution: ok.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -306,7 +308,7 @@ Report: `implementation-guide/292-bugfix-install-and-upgrade-release-blockers/ch
 
 Summary: the tamper refusal removed the resume marker without checking the result; one fixed-string test used a regex where `eq` fits.
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -314,7 +316,7 @@ Report: `implementation-guide/292-bugfix-install-and-upgrade-release-blockers/ch
 
 Summary: three small optional cuts: a third whole-tree snapshot walker in `t/`; the Task 156 subtest still commits and tags by hand beside `release`; another literal copy of the four CwF directory names.
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -322,7 +324,7 @@ Report: `implementation-guide/292-bugfix-install-and-upgrade-release-blockers/ch
 
 Summary: install.bash's exit 4 made a chmod failure read as a tampered release; the tamper restore steps omitted CLAUDE.md, .gitignore and settings.json; the preflight accepted exit 2, which the real run refuses.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

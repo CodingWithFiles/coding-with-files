@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/238-conventions-terminology-and-system-metaphors
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -598,7 +598,9 @@ direction is already taken, and recording `error` would hide five real reviews b
 plumbing fault. Both facts are therefore recorded: the disposition each reviewer stated,
 **and** that the capture path was not exercised. Backlogged in Step 7.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings — *not* captured via the interceptor; read from the verdict block:
 `state: findings` / "Untracked vim swap file of gitignored settings.local.json (no *.swp
@@ -614,7 +616,7 @@ and concluded net protection is equal or better either way.
 
 Three findings actioned, two recorded as future-audit notes — see the fix pass below.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings — `state: findings`, 7 findings across the `claude-code` and `perl`
 corpora. All five registered roots resolved and were read; `golang`/`postgres` explicitly
@@ -628,13 +630,13 @@ the AR12 refusal, and the `BASH_MAX_OUTPUT_LENGTH` spill-not-truncate mechanism.
 Six findings actioned; one (the `CLAUDE.md` house pattern of carrying edit-rationale)
 partially actioned — see the fix pass.
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings — `state: findings`. The highest-value finding in the whole MAP: the
 `format` fix was applied at the call site while its sibling `depth` remained broken, and
 the right repair was one level down where all seven `resolve_arg` consumers benefit.
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings — `state: findings`. Independently reached the same `depth`
 conclusion as the improvements reviewer, and established the sharper fact: the JSON
@@ -646,7 +648,7 @@ It also verified the `%WARNED_MISMATCH` guard's correctness properties in detail
 and explicitly declined to treat the skipped Step 4a activation check as a finding, on
 the grounds that the fail-open consequence was removed rather than accepted.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings — `state: findings`. Caught the sharpest self-referential defect: the
 `session-hygiene.md` Index Entry edit **breached the 200-character cap**, and the

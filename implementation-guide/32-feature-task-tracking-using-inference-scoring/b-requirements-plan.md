@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/32-task-tracking-using-inference-scoring
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define functional and non-functional specifications for a signal-based inference system that automatically determines current task and workflow step by correlating multiple environmental signals.

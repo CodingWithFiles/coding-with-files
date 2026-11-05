@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/32-task-tracking-using-inference-scoring
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the phased implementation following d-implementation-plan.md with checkpoint commits between phases.

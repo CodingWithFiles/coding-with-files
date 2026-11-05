@@ -26,6 +26,8 @@ use lib "$FindBin::Bin/../../lib";
 use CWF::TaskState qw(review_round_state off_record_evidence_set
                       ROUND_EVIDENCE_FREE);
 use CWF::Common qw(find_git_root);
+use CWF::IO qw(init_script);
+init_script();
 
 my $PROG = 'cwf-mark-off-record-evidence';
 

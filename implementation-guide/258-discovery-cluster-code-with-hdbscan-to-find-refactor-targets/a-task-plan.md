@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/258-cluster-code-with-hdbscan-to-find-refactor-targets
 - **Baseline Commit**: dc8626d4bd406016eb272455db51cb4ed54c831c
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

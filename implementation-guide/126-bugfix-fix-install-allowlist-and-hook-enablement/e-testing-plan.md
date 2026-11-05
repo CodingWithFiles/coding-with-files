@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/126-fix-install-allowlist-and-hook-enablement
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the new `cwf-claude-settings-merge` helper produces the right `.claude/settings.json` from a synthetic manifest, is idempotent, refuses unsafe inputs, that registering it leaves Task 125's coverage guard green, and that the regression baseline holds.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/109-add-gotchas-to-cwf-retrospective-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the three gotchas are correctly placed in SKILL.md and that the Step 10 wording

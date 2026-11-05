@@ -367,6 +367,9 @@ file, with excluded paths reset to the anchor — built in the private index by
 - **`note keepalive-failed`** — `refs/cwf/<task>/<run-key>`, which keeps E
   reachable, could not be written. The round is sound; a later round may be unable
   to diff from E.
+- **`note wf-undecodable <path>`** — an earlier phase's wf file holds a line that
+  is not valid UTF-8 outside any `Summary:` line. Its decodable verdicts are still
+  carried; the undecodable line is not.
 
 **What this exposes.** Every non-ignored untracked file is written into
 `.git/objects` on each run and kept reachable by `refs/cwf/<task>/*`.
@@ -534,6 +537,7 @@ Fail-safe direction and limitation: `security.review.max-lines-exclude-paths` de
 Single source of truth for the exit-2 path, referenced by both exec SKILLs (`cwf-implementation-exec` and `cwf-testing-exec`) so the two do not drift.
 
 **On exit 2, launch nothing.** Not the five reviewers, not the two, not a doc-scoped subset. Record the halt (§ "The over-cap halt" below) and **STOP** for the owner to pick a route. The helper prints exactly one confirmation line and writes one artefact, whatever the exit code.
+If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **Why the docs are no longer reviewed separately.** An earlier design split the changeset here and reviewed the docs while deferring only the code, on the reasoning that the cap gates code and the docs review was free. It was withdrawn, and the reasons are recorded because the split looks thrifty:
 
@@ -639,7 +643,7 @@ Five categories the subagent must cover. Each carries (i) a one-line definition,
   ```
   CWF itself carried three of the capture form until Task 272 (`Versioning.pm`, `TaskPath.pm`, `task-workflow.d/delete`), one of them unquoted — so treat this anti-pattern as live rather than hypothetical.
 - **Do instead**: list form, so arguments reach `execvp` directly and no shell parses them — `system("git", "clone", "--quiet", $source, $clone_dir)` for a run, and `CWF::Common::capture_git(\%opt, @args)` for a capture. `capture_git` also decodes the child's status: `$? >> 8` is `0` for a signal-killed child, so the hand-rolled form reports a crash as success.
-- **Detection is by review, not by tooling.** `cwf-manage validate` carries a rule for this, but it scans only `.cwf/scripts` and `.cwf/lib/CWF` and only captures anchored on a literal `git` invocation. **Your own Perl is not scanned**, and neither is a capture of any other command. For everything outside those roots this section is the whole of the coverage.
+- **Detection is partly by tooling.** `cwf-manage validate`'s `no_shell_spawn` rule reports any spawn a shell parses (a command string, a shell or command wrapper as the program, a backtick, a `qx`, a pipe open with a command string) in every Perl file under `.cwf/lib`, `.cwf/scripts` and `.cwf/templates/install/githooks`, `CWF::IO` included. **`t/` and your own Perl are not scanned**, a wrapper missing from the rule's list passes, and the scanner reads Perl by heuristics outside the forms it reports as `unparsed`. Review this category regardless.
 
 ### (b) Perl helpers consuming git or user output without `-z` / input validation
 
@@ -653,7 +657,7 @@ Five categories the subagent must cover. Each carries (i) a one-line definition,
       ...
   }
   ```
-- **Do instead**: `docs/conventions/git-path-output.md` — use `git ls-files -z` and `split /\0/`. The universal Perl rules (`#!/usr/bin/env perl`, `PERL5OPT=-CDSLA`, `use utf8;`) live in `docs/conventions/perl.md`. Existing CWF helpers (`context-manager.d/*`, `template-copier-v2.1`) follow both conventions.
+- **Do instead**: `docs/conventions/git-path-output.md` — use `git ls-files -z` and `split /\0/`. The universal Perl rules (`#!/usr/bin/env perl`, `use utf8;`, I/O through `CWF::IO`) live in `docs/conventions/perl.md`. Existing CWF helpers (`context-manager.d/*`, `template-copier-v2.1`) follow both conventions.
 
 ### (c) Prompt injection via user-supplied strings
 
@@ -1090,8 +1094,9 @@ Writing the round's record into the phase file is not a change, but only in the
 strict form each line takes:
 
 - `**Status**:` naming a valid status;
-- `Summary:` and a `<state>: <reason>` qualifier of at most 500 octets, with no
-  ```` ``` ```` and no `<!--`;
+- `Summary:` and a `<state>: <reason>` qualifier of valid UTF-8, at most 500
+  octets, with no ```` ``` ````, no `<!--`, and no tab, control, invisible,
+  reordering or unassigned character (an emoji's variation selector counts);
 - `Report:` naming one backticked, repo-relative report path of path-safe
   characters, at most 300 octets.
 

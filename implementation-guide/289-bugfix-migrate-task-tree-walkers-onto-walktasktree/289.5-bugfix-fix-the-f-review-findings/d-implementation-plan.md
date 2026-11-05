@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.5-fix-the-f-review-findings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 4bfcbecb61081093b47edd62d19af786644b8410
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -139,9 +139,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `6ae49dc7ce1bcd042a4fee8f5a900842ae35b399`
 Run key: `6ae49dc7ce1b-1790928157`
 
 Mechanical check: one advisory, `task-289/sloc.pl`, which is a scratch-directory script

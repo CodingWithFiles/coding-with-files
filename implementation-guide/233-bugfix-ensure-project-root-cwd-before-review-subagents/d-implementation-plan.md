@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/233-ensure-project-root-cwd-before-review-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add the worktree-root preflight guidance to the shipped docs/skills, per the approved design.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A (sibling follow-up to Task 115; both surfaced from same external-user upgrade report v1.0.95 → v1.0.114)
 - **Branch**: bugfix/116-make-cwf-manage-update-handle-a-dirty-working-tree (branched from Task 115 tip; ff-folded into main once 115 merges)
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/261-derive-workflow-file-set-from-template-symlinks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 807630311f7ce54149a65a2cc100a788b97d3759
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -299,9 +299,8 @@ the paragraph above warns about, done the way it warns it should be.
 
 **Result**: 0 of 5 signals triggered. No decomposition.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `46f3f140524710cc218a61bfa2d941b9f7283d54`
 Run key: `46f3f1405247`
 
 ### Improvements Review

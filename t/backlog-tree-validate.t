@@ -9,21 +9,22 @@ use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
-use File::Temp qw(tempfile);
+use File::Temp qw(tempdir);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 
 use CWF::Backlog qw(
     parse_backlog_tree parse_changelog_tree
     validate_backlog_tree validate_changelog_tree
 );
+CWFTest::Fixtures::tap_utf8();
 
 my @TMP;
 sub write_tmp {
-    my ($bytes) = @_;
-    my ($fh, $path) = tempfile('btvalXXXXXX', SUFFIX => '.md', UNLINK => 1, TMPDIR => 1);
-    binmode $fh, ':raw';
-    print $fh $bytes;
-    close $fh;
+    my ($text) = @_;
+    my $path = CWFTest::Fixtures::write_file(tempdir(CLEANUP => 1) . '/btval.md', $text);
     push @TMP, $path;
     return $path;
 }
@@ -65,7 +66,7 @@ subtest 'TC-VAL-GLOBAL-001a' => sub {
     my (undef, $clean) = parse_and_validate_backlog($valid_backlog_entry);
     is(has_rule($clean, 'GLOBAL-001'), 0, 'pos: no BOM → silent');
 
-    my (undef, $bom) = parse_and_validate_backlog("\x{ef}\x{bb}\x{bf}" . $valid_backlog_entry);
+    my (undef, $bom) = parse_and_validate_backlog("\x{feff}" . $valid_backlog_entry);
     cmp_ok(has_rule($bom, 'GLOBAL-001'), '>=', 1, 'neg: BOM fires GLOBAL-001');
 };
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/166-task-inference-not-subtask-aware
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the minimal architectural changes that let `CWF::TaskContextInference` enumerate active subtasks and converge on the deepest active descendant when ancestor signals are present.

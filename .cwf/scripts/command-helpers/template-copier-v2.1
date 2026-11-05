@@ -61,12 +61,14 @@ use JSON::PP ();
 use CWF::TaskPath qw(validate get_parent resolve_any format_branch format_dirname
                      enumerate_tasks trap_unreadable diag_path);
 use CWF::WorkflowFiles qw(load_config phase_entry_name phase_stem_of duplicate_phase_letters);
-use CWF::Common qw(check_perl5opt generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section
+use CWF::Common qw(generate_slug resolve_head_sha find_git_root standing_requirements_path md_section md_normalise_section
                    read_free_text_file printable $LINE_BREAKING);
 # classify_entry ONLY: CWF::TaskPath above already imports a `validate`, and
 # CWF::Validate::Templates exports one of its own.
 use CWF::Validate::Templates qw(classify_entry);
 use CWF::TaskStack ();
+use CWF::IO qw(display init_script read_text write_text);
+init_script();
 
 # The anchor section replaced at creation. The heading text is the convention's
 # own, so it is never duplicated: the whole section, heading included, is
@@ -826,27 +828,17 @@ sub copy_templates {
         my $filename = $template->{wf_file};
         my $dest_file = "$dest/$filename";
 
-        # Read pool template.
-        #
-        # The encoding is DECLARED, not inherited. md_section decodes its reader
-        # pipe, so the spliced convention text is a CHARACTER string containing
-        # U+2014 (`**R1 — Correct**`). Splicing that into byte-read lines works
-        # today only because PERL5OPT=-CDSLA supplies default layers — and this
-        # was the one script on the path that never called check_perl5opt. In a
-        # plain shell or a non-UTF-8 locale the write would emit "Wide character
-        # in print" and latin-1-upgrade any non-ASCII in {{description}} into
-        # mojibake, whereupon plan-mechanical-check — which decodes both sides —
-        # would report a standing-requirements deviation on that task forever.
-        # That is precisely the "a finding on every task that nobody wrote"
-        # failure the shared md_section exists to prevent.
-        open(my $fh, '<:encoding(UTF-8)', $pool_file) or do {
-            print STDERR "Error: Cannot read template file: $pool_file\n";
-            print STDERR "Reason: $!\n";
+        # Read pool template, as characters: md_section's spliced convention
+        # text is characters too (`**R1 — Correct**`), and the write encodes
+        # once. Mixing bytes with it would latin-1-upgrade any non-ASCII in
+        # {{description}} into mojibake, and plan-mechanical-check would then
+        # report a standing-requirements deviation on that task forever.
+        my ($content, $why, undef, $detail) = read_text($pool_file);
+        unless (defined $content) {
+            print STDERR "Error: Cannot read template file: " . display($pool_file) . "\n";
+            print STDERR "Reason: $why ($detail)\n";
             exit 3;
-        };
-
-        my $content = do { local $/; <$fh> };
-        close($fh);
+        }
 
         # Compute nextAction by peeking at next template in queue
         my %template_vars = %$vars;  # Copy vars
@@ -862,27 +854,13 @@ sub copy_templates {
         # Check if file exists (for idempotency tracking)
         my $exists = -f $dest_file;
 
-        # Write atomically using temp file + rename
-        my $temp_file = "$dest_file.tmp.$$";
-        open(my $out, '>:encoding(UTF-8)', $temp_file) or do {
-            print STDERR "Error: Cannot write to destination: $temp_file\n";
-            print STDERR "Reason: $!\n";
+        # Same-directory temp file and rename, 0600.
+        unless (eval { write_text($dest_file, $content, mode => 0600); 1 }) {
+            (my $e = $@) =~ s/\s+\z//;
+            print STDERR "Error: Cannot write to destination: " . display($dest_file) . "\n";
+            print STDERR "Reason: $e\n";
             exit 3;
-        };
-
-        print $out $content;
-        close($out);
-
-        # Set permissions before rename
-        chmod 0600, $temp_file;
-
-        # Atomic rename
-        rename $temp_file, $dest_file or do {
-            unlink $temp_file;
-            print STDERR "Error: Cannot rename temp file: $temp_file -> $dest_file\n";
-            print STDERR "Reason: $!\n";
-            exit 3;
-        };
+        }
 
         # Track created vs overwritten
         if ($exists) {
@@ -903,9 +881,9 @@ sub output_results {
     my $total = @$created + @$overwritten;
 
     if ($params->{format} eq 'json') {
-        # Encoded, not interpolated: destination is caller-supplied text. No
-        # ->utf8, since -CDSLA already puts a UTF-8 layer on STDOUT.
-        print JSON::PP->new->pretty->indent_length(2)->canonical->encode({
+        # Encoded, not interpolated: destination is an on-disk path, so
+        # json_text decodes it (A7); STDOUT's layer encodes the text once.
+        print JSON::PP->new->pretty->indent_length(2)->canonical->encode(CWF::Common::json_text({
             destination       => $params->{destination},
             task_type         => $params->{task_type},
             task_num          => $params->{task_num},
@@ -915,7 +893,7 @@ sub output_results {
             warnings          => @$overwritten
                 ? ["Overwritten " . scalar(@$overwritten) . " existing file(s)"] : [],
             total_files       => $total + 0,
-        });
+        }));
     } else {
         # Markdown output
         # Branch first: callers act on it, and it is built only from validated
@@ -944,10 +922,6 @@ sub output_results {
 
 # Main execution
 sub main {
-    # The guard CwF has for exactly the encoding condition this script now
-    # depends on. plan-mechanical-check, the other consumer of md_section,
-    # already calls it; this script did not.
-    check_perl5opt();
     my %params = parse_parameters(@ARGV);
     my $templates_dir = find_templates_directory();
     my $config = validate_task_type($params{task_type});

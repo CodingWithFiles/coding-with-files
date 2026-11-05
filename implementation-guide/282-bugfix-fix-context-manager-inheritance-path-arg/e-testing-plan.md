@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/282-fix-context-manager-inheritance-path-arg
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 00a1f556e1716147fa99c1174a82b9c917ed2405
 
 ## Goal

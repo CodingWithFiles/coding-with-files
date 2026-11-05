@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/301-expand-backlog-manager-modify-beyond-priority
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 3e96ab165d94a7ae12710a7ab303c98f43e59960
 - **Reviewers launched**: security
 
@@ -223,7 +223,9 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -232,25 +234,25 @@ Report: `implementation-guide/301-bugfix-expand-backlog-manager-modify-beyond-pr
 This is the Pass 2 round, an owner-directed re-review of the code. The Pass 1 security
 report is `changeset-reviews/implementation-exec/3e96ab165d94-1791273226/security.md`.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/301-bugfix-expand-backlog-manager-modify-beyond-priority/changeset-reviews/implementation-exec/3e96ab165d94-1791273226/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/301-bugfix-expand-backlog-manager-modify-beyond-priority/changeset-reviews/implementation-exec/3e96ab165d94-1791273226/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/301-bugfix-expand-backlog-manager-modify-beyond-priority/changeset-reviews/implementation-exec/3e96ab165d94-1791273226/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -379,7 +381,7 @@ are fixed above. The full suite passes.
 ## Lessons Learned
 See `j-retrospective.md` § Key Learnings.
 
-## Changeset Review — Code (Reviewed)
+## Review: Owner Choice (Reviewed)
 
 **State**: reviewed
 
@@ -387,5 +389,5 @@ Owner-directed review: code-only slice (Backlog.pm, backlog-manager, t/) securit
 
 ```text
 window 3e96ab165d94a7ae12710a7ab303c98f43e59960 phase f production 2046 cap 2000 files 42
-digest f29b06d328d6
+digest d1fe1bd931aa
 ```

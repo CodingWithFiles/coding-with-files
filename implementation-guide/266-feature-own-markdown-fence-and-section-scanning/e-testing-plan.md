@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/266-own-markdown-fence-and-section-scanning
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: fbdc657b197bf4d949ca8ad1e38b58d3f82f843a
 
 ## Goal

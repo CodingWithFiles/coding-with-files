@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/154-fix-cwf-manage-fix-security-test-fixture
 - **Baseline Commit**: d06ff854f077c620b394f3ae77eb107e3fbfcad8
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

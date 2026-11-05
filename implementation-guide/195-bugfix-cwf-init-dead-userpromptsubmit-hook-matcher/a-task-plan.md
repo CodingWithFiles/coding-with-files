@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/195-cwf-init-dead-userpromptsubmit-hook-matcher
 - **Baseline Commit**: 057f995afc9504260e2653aeb1c624b03e997af1
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/87-create-cwf-terminology-glossary
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Create `.cwf/docs/glossary.md` covering term gaps not defined in existing docs,

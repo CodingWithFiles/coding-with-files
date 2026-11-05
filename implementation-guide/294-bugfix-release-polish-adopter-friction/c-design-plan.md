@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/294-release-polish-adopter-friction
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a54252bfa2f2e5db99ae9f22dfb2a1eb0def8fe7
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -308,9 +308,8 @@ Two signals triggered. No subtasks, for the reasons in `a-task-plan.md`.
 - [ ] Owner has seen D3's capability trade-off
 - [ ] Integration points verified (caller census for D4 and D5 above)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `2dad419d053c00728cf54cc8893947a6ec1b8953`
 Run key: `2dad419d053c-1791118453`
 
 ### Security Review

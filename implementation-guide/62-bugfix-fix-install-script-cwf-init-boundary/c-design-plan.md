@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/62-fix-install-script-cwf-init-boundary
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the clean boundary between install script (plumbing) and `/cwf-init` (project setup), UX fixes in the init skill, and replace shell-in-Perl patterns with idiomatic core Perl in cwf-manage.

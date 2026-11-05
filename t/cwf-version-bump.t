@@ -4,12 +4,15 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
-use File::Path qw(make_path);
 use Cwd qw(cwd);
-use JSON::PP;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(run_cmd write_file tap_utf8);
+tap_utf8();
 
 my $SCRIPT = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-version-bump";
 my $orig_cwd = cwd();
@@ -18,27 +21,20 @@ sub make_repo {
     my ($config_json) = @_;
     my $dir = tempdir(CLEANUP => 1);
     chdir $dir or die $!;
-    system("git init -q") == 0 or die;
-    if (defined $config_json) {
-        make_path("$dir/implementation-guide");
-        open my $fh, '>', "$dir/implementation-guide/cwf-project.json" or die $!;
-        print $fh $config_json;
-        close $fh;
-    }
+    (run_cmd({}, 'git', 'init', '-q'))[0] == 0 or die 'git init failed';
+    write_file("$dir/implementation-guide/cwf-project.json", $config_json)
+        if defined $config_json;
     return $dir;
 }
 
+# One stream: stderr merged into stdout, as the old `2>&1` did.
 sub run_script {
-    my @args = @_;
-    my $cmd = join(' ', $SCRIPT, @args) . ' 2>&1';
-    my $out = `$cmd`;
-    return ($? >> 8, $out);
+    my ($exit, $out) = run_cmd({ stderr => 'merge' }, $SCRIPT, @_);
+    return ($exit, $out);
 }
 
 sub read_cfg {
-    open my $fh, '<', 'implementation-guide/cwf-project.json' or die $!;
-    local $/; my $blob = <$fh>; close $fh;
-    return decode_json($blob);
+    return CWFTest::Fixtures::must_read_json('implementation-guide/cwf-project.json');
 }
 
 subtest 'TC-S4a bumped (default config: bump_version on)' => sub {

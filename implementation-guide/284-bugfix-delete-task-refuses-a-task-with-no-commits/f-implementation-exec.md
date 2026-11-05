@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/284-delete-task-refuses-a-task-with-no-commits
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 334d66dbcbc331f463fcd8e81c7b77de19770027
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -198,31 +198,33 @@ None.
   declared out of scope at design and recorded in BACKLOG.md)
 - [x] If work deferred: Follow-up task created and linked — n/a
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/284-bugfix-delete-task-refuses-a-task-with-no-commits/changeset-reviews/implementation-exec/334d66dbcbc3-1790361172/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/284-bugfix-delete-task-refuses-a-task-with-no-commits/changeset-reviews/implementation-exec/334d66dbcbc3-1790361172/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/284-bugfix-delete-task-refuses-a-task-with-no-commits/changeset-reviews/implementation-exec/334d66dbcbc3-1790361172/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/284-bugfix-delete-task-refuses-a-task-with-no-commits/changeset-reviews/implementation-exec/334d66dbcbc3-1790361172/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

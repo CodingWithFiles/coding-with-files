@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/253-bound-the-reviewer-role-to-read-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and
@@ -446,7 +446,9 @@ The literal path and a minimal starter JSON ship with note 1 — `activation` an
   and how a team distributes a permitted set. Owner's call; not deferred so much
   as unanswered.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -460,7 +462,7 @@ project-local layer is now the documented first choice).
 production lines > 1000`, so this reviewer saw the **doc-scoped** changeset.
 `changeset-context: present`.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -470,7 +472,7 @@ key and value that lift the bound, because its reader is the party under
 restriction. The other two (unbounded-and-indistinguishable shipped state; the
 lost distribution route) are deviations 5 and 6, and go to the owner.
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -484,7 +486,7 @@ automatic reader, since `/cwf-rollout` opens only `h-`. Left in place and
 surfaced to the owner instead — the notes are what `h-` must carry, and dropping
 them to satisfy a skill's file list would lose them.
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -495,7 +497,7 @@ the permitted set is recorded, not fixed: `a-` asks for observation, and four
 permits derived from what the docs instruct is a thin base — it folds into the
 owner decision, since wiring seeding into install raises the stakes on it.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -508,7 +510,9 @@ reference); glossary entries added for `bounded agent` and `permit`; the
 The bare-basename citation style is the pre-existing repo-wide divergence its own
 convention already owns, and is not this task's to close.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

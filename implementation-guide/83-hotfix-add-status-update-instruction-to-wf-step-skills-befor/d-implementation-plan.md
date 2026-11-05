@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/83-add-status-update-instruction-to-wf-step-skills-befor
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Prepend a "set Status: Finished" step to `checkpoint-commit.md` so every workflow step skill prompts the LLM to update the current file's status before staging.

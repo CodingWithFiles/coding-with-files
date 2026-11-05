@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/152-fix-retrospective-merge-suggestion-for-subtasks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Choose where to put the parent-branch derivation logic and the `sleep 1 && git` prefix so the retrospective skill emits a correct, paste-ready merge command for both top-level tasks and subtasks.

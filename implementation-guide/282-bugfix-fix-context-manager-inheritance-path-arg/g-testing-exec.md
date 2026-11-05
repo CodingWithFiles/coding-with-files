@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/282-fix-context-manager-inheritance-path-arg
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 517c1e08152744b9093328ca2916306f48de45c6
 - **Reviewers launched**: security,best-practice
 
@@ -117,13 +117,17 @@ Stderr differs only in reason wording (no echo, and "task-path").
   - The owner had round 3 run over f + g together. It is recorded in f, and its fixes
     brought the missing tests.
 
-## Security Review
+## Review: testing-exec
+
+Run key: `517c1e081527-1790202015` (changeset-context: present; run-attribution: ok)
+
+### Security Review
 
 **State**: no findings
 
 Report: not preserved — `no findings` (review-report-preserve: nothing to preserve)
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/266-own-markdown-fence-and-section-scanning
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: aa07c031f266dd5129df22602dbf815ba736891b
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -1650,9 +1650,10 @@ authorised is still a scope change the next phase must see.
 - [ ] `review_complete` refuses to return 1 when `fence_map` reports `$unclosed` for the file it judges (D10's runtime guard)
 - [ ] **Every delta that makes a previously-fenced line live is dispositioned** — the site or the emitting document is fixed. An explanation does not discharge one: D10 states it can never be an intended fix, so "explained" is not a terminal state for it (this replaces an earlier checkbox that asked only that no `review_complete` 0 → 1 delta remain *unexplained*, which weakened the prohibition into an explain-and-proceed gate)
 
-## Plan Review — design (superseded run `d5d18edfd0d2`, retained as evidence)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `d5d18edfd0d2dba60921c41c175252a52171c065`
+### Earlier review: design
+
 
 **Heading qualified and States stripped to prose deliberately**, per
 `.cwf/docs/skills/plan-review.md` § "The section block in the plan file". The reports
@@ -1666,9 +1667,8 @@ split-*and*-reassembly with per-site rows, D10's table rebuilt with both directi
 line model given a convention home and a validator row (D13), and `fence_unclosed`'s
 export settled in `c-` rather than deferred.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `46ffd0e108412ef8c184eb84fb91995ac8e1a577`
 Run key: `46ffd0e10841`
 
 **This run reviewed the reconciliation against the amended requirements** — D14 reversed

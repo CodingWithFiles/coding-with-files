@@ -39,11 +39,8 @@ use File::Path qw(make_path);
 use File::Spec ();
 use JSON::PP ();
 use CWF::ArtefactHelpers qw(
-    read_json_file
-    atomic_write_text
     validate_write_path_allowlist
     compute_file_sha256
-    read_file_raw
 );
 use CWF::Common ();
 use CWF::CommittedStore ();
@@ -56,6 +53,8 @@ use CWF::GitHooks qw(
     HOOKS_DIR REPO_DEFAULT_PART MOVED_SUFFIX HOOKS_DOC
 );
 use Cwd ();
+use CWF::IO qw(decode_text display encode_text init_script is_content_fault read_bytes read_json read_stdin_line write_bytes);
+init_script();
 
 my $PROG = 'cwf-apply-artefacts';
 
@@ -244,14 +243,14 @@ sub load_manifests {
 
     my $src;
     if (-f $src_path) {
-        $src = read_json_file($src_path);
+        $src = json_or_die($src_path);
     } else {
         log_warn("source manifest not found at $src_path; skipping non-script artefacts");
         return (undef, undef, $EXIT_BOOTSTRAP_NOMAN);
     }
 
     my $inst = $opts->{bootstrap_init} ? undef : committed_manifest($opts->{git_root});
-    $inst //= read_json_file($inst_path) if -f $inst_path;
+    $inst //= json_or_die($inst_path) if -f $inst_path;
 
     # Schema-version check (D11).
     my $sv = $src->{schema_version} // 0;
@@ -318,7 +317,7 @@ sub committed_manifest {
     my (undef, $repo_rc) = CWF::Common::pinned_git($git_root, 'rev-parse', '--git-dir');
     return undef if $repo_rc == 128;   # not a git repository: the tests' bare roots
     my $got = CWF::CommittedStore::load($git_root, $rel, sub {
-        my $doc = eval { JSON::PP->new->decode($_[0]) };
+        my $doc = eval { JSON::PP->new->decode(decode_text($_[0], $rel)) };
         return ref $doc eq 'HASH' ? ([$doc]) : (undef, 'does not parse as json');
     });
     return $got->{entries}[0] if $got->{state} eq 'ok';
@@ -379,9 +378,10 @@ sub prompt_resolve {
         print "  D) show diff\n";
         print "  A) abort cwf-manage update\n";
         print "Choice [K/I/D/A]: ";
-        my $line = <STDIN>;
+        # undef at EOF; an answer that does not decode is no choice, and the
+        # prompt repeats.
+        my $line = read_stdin_line();
         unless (defined $line) { print "\n"; return 'abort' }
-        chomp $line;
         $line = uc $line;
         $line = 'K' if $line eq '';
         if    ($line eq 'K') { return 'keep' }
@@ -509,18 +509,21 @@ sub apply_line_additive {
         }
     }
 
-    my @existing;
+    # Bytes: the manifest's lines are compared and written as the UTF-8 the
+    # destination holds. A symlinked destination is the 'preserve' refusal it
+    # always met at the write, now met at the read.
+    my $current = '';
     if (-f $dest) {
-        open my $fh, '<:raw', $dest or do {
-            log_error("$id: cannot read $dest: $!");
-            return $EXIT_INTERNAL;
-        };
-        while (<$fh>) { chomp; push @existing, $_ }
-        close $fh;
+        my ($bytes, $why, undef, $detail) = read_bytes($dest);
+        unless (defined $bytes) {
+            log_error("$id: cannot read " . display($dest) . ": $why ($detail)");
+            return $why eq 'symlink' ? $EXIT_PATH : $EXIT_INTERNAL;
+        }
+        $current = $bytes;
     }
-    my %seen = map { $_ => 1 } @existing;
+    my %seen = map { s/\n\z//r => 1 } split /^/, $current;
 
-    my @to_add = grep { !$seen{$_} } @$lines;
+    my @to_add = grep { !$seen{$_} } map { encode_text($_, $id) } @$lines;
     if (!@to_add) {
         log_info("$id: already up to date");
         return $EXIT_OK;
@@ -532,7 +535,6 @@ sub apply_line_additive {
     }
 
     # Ensure final-newline before append; preserve existing content.
-    my $current = -f $dest ? read_file_raw($dest) : '';
     if (length $current && $current !~ /\n\z/) { $current .= "\n" }
     my $new = $current . join('', map { "$_\n" } @to_add);
     # 'preserve': the destinations here (.gitignore, .gitattributes) belong to
@@ -541,7 +543,7 @@ sub apply_line_additive {
     # dotfile manager symlinks, and this script runs inside `cwf-manage update`'s
     # laydown — an uncaught croak would abort an update part-applied and bypass
     # the typed exit-code contract.
-    eval { atomic_write_text($dest, $new, mode => 'preserve'); 1 } or do {
+    eval { write_bytes($dest, $new, mode => 'preserve'); 1 } or do {
         log_error("$id: cannot write $dest: $@");
         return $EXIT_PATH;
     };
@@ -617,12 +619,12 @@ sub _install_file {
         log_info("$id: would install $dest_rel");
         return $EXIT_OK;
     }
-    my $blob = read_file_raw($src);
+    my $blob = bytes_or_die($src);
     # A NUMERIC mode, not 'preserve': this is a laydown. The file's mode is
     # CwF's to state, and it is stated once here rather than inherited from
     # whatever happened to be on disk. 0600 is the owner-only baseline the rest
     # of the manifest now follows.
-    eval { atomic_write_text($dest, $blob, mode => 0600); 1 } or do {
+    eval { write_bytes($dest, $blob, mode => 0600); 1 } or do {
         log_error("$id: cannot write $dest: $@");
         return $EXIT_PATH;
     };
@@ -726,9 +728,9 @@ sub apply_embedded_block {
         }
     }
 
-    my $new_block = read_file_raw($src);
+    my $new_block = bytes_or_die($src);
 
-    my $current = -f $container ? read_file_raw($container) : '';
+    my $current = -f $container ? bytes_or_die($container) : '';
 
     # A lone or repeated marker would make _split_block pick an arbitrary span
     # of the user's file; refuse rather than guess.
@@ -889,7 +891,7 @@ sub _write_container {
     # 'preserve': the container is the project's own CLAUDE.md. CwF owns the
     # sentinel block inside it, not the file's mode. Wrapped for the same reason
     # as the line-additive writer above.
-    eval { atomic_write_text($container, $new_text, mode => 'preserve'); 1 } or do {
+    eval { write_bytes($container, $new_text, mode => 'preserve'); 1 } or do {
         log_error("$id: cannot write $container: $@");
         return $EXIT_PATH;
     };
@@ -902,15 +904,32 @@ sub _sha {
     return Digest::SHA::sha256_hex($_[0]);
 }
 
+# The two sides of a diff, in a private directory removed at exit (A3).
 sub _temp_diff_files {
     my ($a, $b) = @_;
     require File::Temp;
-    my $f1 = File::Temp->new(UNLINK => 0, SUFFIX => '.on-disk');
-    my $f2 = File::Temp->new(UNLINK => 0, SUFFIX => '.new');
-    binmode($f1, ':raw'); binmode($f2, ':raw');
-    print {$f1} $a; close $f1;
-    print {$f2} $b; close $f2;
-    return ("$f1", "$f2");
+    my $dir = File::Temp::tempdir(CLEANUP => 1);
+    write_bytes("$dir/on-disk", $a, mode => 0600);
+    write_bytes("$dir/new", $b, mode => 0600);
+    return ("$dir/on-disk", "$dir/new");
+}
+
+# A file's bytes, or a death naming the file and why (NFR2). Every caller died
+# on a failed read before (read_file_raw); they still do.
+sub bytes_or_die {
+    my ($path, %o) = @_;
+    my ($bytes, $why, undef, $detail) = read_bytes($path, %o);
+    die "[CWF] ERROR: cannot read " . display($path) . ": $why ($detail)\n" unless defined $bytes;
+    return $bytes;
+}
+
+# A manifest, or a death naming the file and why (NFR2).
+sub json_or_die {
+    my ($path) = @_;
+    my ($data, $why, undef, $detail) = read_json($path);
+    die "[CWF] ERROR: cannot " . (is_content_fault($why) ? 'parse' : 'read') . ' '
+      . display($path) . ": $why ($detail)\n" unless defined $data;
+    return $data;
 }
 
 # --- Strategy: regenerate-symlinks (.claude/rules/cwf-*.md) -----------------
@@ -1217,7 +1236,7 @@ sub _hooks_move_refusal {
         # -f before the read: a FIFO here would block it.
         return "$HOOKS_DIR/$name.d/$REPO_DEFAULT_PART exists and differs from hook $name; "
             . 'reconcile the two and re-run'
-            if -l _ || !-f _ || read_file_raw($rd) ne read_file_raw($path);
+            if -l _ || !-f _ || bytes_or_die($rd) ne bytes_or_die($path, follow => 1);
     }
     my $stub = "$p->{gh}/$name";
     return "$HOOKS_DIR/$name exists and is not CwF's stub; move it to "
@@ -1228,7 +1247,8 @@ sub _hooks_move_refusal {
 
 sub _hooks_move {
     my ($p, $path, $name) = @_;
-    my $content = read_file_raw($path);
+    # follow => 1: the project's own hook may be a link; its target is what moves.
+    my $content = bytes_or_die($path, follow => 1);
     return { name => $name, path => $path, content => $content,
              target  => (-l $path ? Cwd::realpath($path) : undef),
              tracked => _hooks_tracked($p, $path),
@@ -1261,11 +1281,11 @@ sub _hooks_write {
     my @writes;      # [path, content, mode, what]
     my %dirs;
     for my $h (@{ $p->{stubs} }) {
-        push @writes, [ "$gh/$h", read_file_raw($p->{tmpl}{stub}), 0500, "stub for $h" ];
+        push @writes, [ "$gh/$h", bytes_or_die($p->{tmpl}{stub}), 0500, "stub for $h" ];
     }
     for my $h (sort keys %{ $p->{tmpl}{parts} }) {
         $dirs{"$gh/$h.d"} = 1;
-        push @writes, [ "$gh/$h.d/$_", read_file_raw("$p->{tmpl}{dir}/$h.d/$_"), 0500,
+        push @writes, [ "$gh/$h.d/$_", bytes_or_die("$p->{tmpl}{dir}/$h.d/$_"), 0500,
                         "CwF part $h.d/$_" ] for @{ $p->{tmpl}{parts}{$h} };
     }
     for my $m (@{ $p->{moves} }) {
@@ -1289,7 +1309,7 @@ sub _hooks_write {
         next if -d $d;
         $p->{changed} = 1;
         if ($p->{dry}) { log_info("$p->{id}: would create " . diag_path($d)); next }
-        # Created here at 0700, not left to atomic_write_text's make_path,
+        # Created here at 0700, not left to write_bytes's make_path,
         # which follows the umask.
         mkdir $d, 0700 or do { log_error("$p->{id}: cannot create " . diag_path($d) . ": $!"); return $EXIT_PATH };
         chmod 0700, $d;
@@ -1304,8 +1324,8 @@ sub _hooks_write {
             # through a variable. A moved hook is the project's, and stays
             # writable by its owner; CwF's stub and parts are not.
             eval {
-                if ($mode == 0700) { atomic_write_text($path, $content, mode => 0700) }
-                else               { atomic_write_text($path, $content, mode => 0500) }
+                if ($mode == 0700) { write_bytes($path, $content, mode => 0700) }
+                else               { write_bytes($path, $content, mode => 0500) }
                 1;
             } or do {
                 log_error("$p->{id}: cannot write " . diag_path($path) . ': ' . diag_path("$@"));

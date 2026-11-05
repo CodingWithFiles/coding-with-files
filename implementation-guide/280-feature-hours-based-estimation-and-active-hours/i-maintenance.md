@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/280-hours-based-estimation-and-active-hours
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1546964f266b81f13293d05d69bb02cef347b8dd
 
 ## Goal

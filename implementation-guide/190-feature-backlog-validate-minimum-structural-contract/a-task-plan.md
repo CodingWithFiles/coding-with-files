@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/190-backlog-validate-minimum-structural-contract
 - **Baseline Commit**: 48b12c6cbe65c67eb94e65655f4ab6e5de4b3d44
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

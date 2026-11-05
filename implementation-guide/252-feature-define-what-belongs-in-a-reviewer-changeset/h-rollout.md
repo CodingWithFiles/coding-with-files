@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/252-define-what-belongs-in-a-reviewer-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f2b150e54f44cd4ab51bb6ebc3b3f6c7d7988780
 
 ## Goal

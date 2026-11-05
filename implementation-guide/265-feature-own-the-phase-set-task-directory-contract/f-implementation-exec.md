@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/265-own-the-phase-set-task-directory-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 4e5278ad805b85f65f2b7be654fba365b04bdfd5
 - **Reviewers launched**: security
 
@@ -335,31 +335,33 @@ ones.
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/265-feature-own-the-phase-set-task-directory-contract/changeset-reviews/implementation-exec/security-code.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/265-feature-own-the-phase-set-task-directory-contract/changeset-reviews/implementation-exec/best-practice-code.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/265-feature-own-the-phase-set-task-directory-contract/changeset-reviews/implementation-exec/improvements-code.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/265-feature-own-the-phase-set-task-directory-contract/changeset-reviews/implementation-exec/robustness-code.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -454,7 +456,9 @@ the fix and a unit assertion on the return value would survive a rewiring.
   hold in code but are confirmed only by implication here. `g-testing-exec.md`
   closes them explicitly.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: discharged in Pass 2
 

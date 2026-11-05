@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/181-adopt-guarded-worktree-process
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define how each AC is verified. This feature ships no executable code, so testing is

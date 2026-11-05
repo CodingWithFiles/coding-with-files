@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/156-suggest-fresh-install-on-cwf-manage-update-failure
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -53,7 +53,9 @@ Both branches of the scoping logic exercised: hint present on a laydown failure 
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/271-resolve-tasks-under-repo-paths-with-whitespace
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0c0acaba57f024ba4ee6518f1c34ba6bb7c04eab
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -473,7 +473,9 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation (round 1, superseded — evidence only)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: implementation
 
 Round 1 reviewed revision `b477766df55c31b2155b04536bd323dcc970dc80` under run key
 `b477766df55c`. Its five reports are retained at
@@ -490,9 +492,8 @@ code sample and the two-shape return (best-practice); the census gaps, the
 `:230` pre-gate (robustness); the private-helper destination, `run_quiet` and the
 self-matching rule row (misalignment).
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `7ace98744cf9dd9da4032be8096b9c9a277dffa7`
 Run key: `7ace98744cf9`
 
 ### Security Review

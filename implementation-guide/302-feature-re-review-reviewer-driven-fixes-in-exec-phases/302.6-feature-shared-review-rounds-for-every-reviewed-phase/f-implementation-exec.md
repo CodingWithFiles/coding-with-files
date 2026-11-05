@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: feature/302.6-shared-review-rounds-for-every-reviewed-phase
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0adb0447b47fba8ca47fec9c79e861ea2efd2250
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -281,33 +281,36 @@ Steps 9–12 and round 1's fixes.
 
 None.
 
+
+## Review: implementation-exec
+
 Run key: `ce45e8a33d64-1791911054`
 
-## Security Review
+### Security Review
 
 **State**: no findings
 
 no findings: the dirty-tree check stays fail-closed with rename and copy sources; git calls stay list-form; recorded hashes match
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/changeset-reviews/implementation-exec/ce45e8a33d64-1791911054/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/changeset-reviews/implementation-exec/ce45e8a33d64-1791911054/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/changeset-reviews/implementation-exec/ce45e8a33d64-1791911054/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

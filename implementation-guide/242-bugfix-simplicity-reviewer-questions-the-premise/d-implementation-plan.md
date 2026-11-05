@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/242-simplicity-reviewer-questions-the-premise
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement DD1–DD10: give the improvements plan reviewer its prior-phase context by

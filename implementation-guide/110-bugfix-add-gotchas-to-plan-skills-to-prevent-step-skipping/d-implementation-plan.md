@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/110-add-gotchas-to-plan-skills-to-prevent-step-skipping
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add a `## Gotchas` section to the top of cwf-requirements-plan, cwf-design-plan, and

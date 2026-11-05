@@ -4,7 +4,7 @@
 ## Task Reference
 - **Task ID**: internal-154
 - **Branch**: bugfix/154-fix-cwf-manage-fix-security-test-fixture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-05-22
 
 ## Executive Summary

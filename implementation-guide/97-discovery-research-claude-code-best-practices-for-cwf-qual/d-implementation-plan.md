@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/97-research-claude-code-best-practices-for-cwf-qual
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the discovery: review best practices, compare to CWF, produce suggestions, evaluate with user, and populate backlog.

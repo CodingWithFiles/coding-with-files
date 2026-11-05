@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/64-cwf-manage-validate-and-cwf-validate-module-suite
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that all four `CWF::Validate::*` modules and `cwf-manage validate` behave correctly, that error messages are actionable, and that integration points (checkpoint-commit.md, security-check skill) work as expected.

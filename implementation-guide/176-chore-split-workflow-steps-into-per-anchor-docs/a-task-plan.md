@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/176-split-workflow-steps-into-per-anchor-docs
 - **Baseline Commit**: 91d0b4cabf75e93e517de57a5c9f8c486f79ae65
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

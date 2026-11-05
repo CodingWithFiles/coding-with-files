@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/90-fix-stale-cig-references-in-wf-step-templates-and-t
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Test Run Summary
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/260-seed-all-tasks-with-correct-clear-simple-efficient
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that a task created after this change carries `R1`–`R4` verbatim and in order for

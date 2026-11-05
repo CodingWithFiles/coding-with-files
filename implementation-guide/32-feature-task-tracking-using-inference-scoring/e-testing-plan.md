@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/32-task-tracking-using-inference-scoring
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define comprehensive test strategy for signal-based inference system: library unit tests, wrapper integration tests, skills validation, command integration testing, and performance benchmarks.

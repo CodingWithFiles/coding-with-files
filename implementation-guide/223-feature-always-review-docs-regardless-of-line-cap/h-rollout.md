@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/223-always-review-docs-regardless-of-line-cap
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define deployment strategy and rollout plan for Always review docs regardless of line cap.

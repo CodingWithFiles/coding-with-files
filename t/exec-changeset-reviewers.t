@@ -15,14 +15,16 @@ use utf8;
 use Test::More;
 use File::Temp qw(tempfile);
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 my $ROOT = "$FindBin::Bin/..";
 
 sub slurp {
     my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or die "open $path: $!";
-    local $/;
-    return <$fh>;
+    return CWFTest::Fixtures::must_read_text($path);
 }
 
 # Frontmatter = text between the leading `---` fence and the next `---`.
@@ -254,13 +256,9 @@ subtest 'TC-7: empty-changeset branch records security + three lens sections' =>
 # ---------------------------------------------------------------------------
 sub classify {
     my ($input) = @_;
-    my ($fh, $path) = tempfile(UNLINK => 1);
-    binmode $fh, ':raw';
-    print $fh $input;
-    close $fh;
-    my $out = `'$CLASSIFY' < '$path'`;
-    $out =~ s/\n\z// if defined $out;
-    return $out // '';
+    my (undef, $out) = CWFTest::Fixtures::run_cmd({ stdin => $input }, $CLASSIFY);
+    $out =~ s/\n\z//;
+    return $out;
 }
 sub block { my ($s) = @_; return "```cwf-review\nstate: $s\n```\n"; }
 
@@ -294,10 +292,7 @@ subtest 'TC-9: error isolation across five classified outputs' => sub {
 # ---------------------------------------------------------------------------
 subtest 'TC-10: cwf-manage validate clean for the new agents' => sub {
     my $mgr = "$ROOT/.cwf/scripts/cwf-manage";
-    open(my $fh, '-|', $mgr, 'validate') or die "fork cwf-manage: $!";
-    my $output = do { local $/; <$fh> };
-    close $fh;
-    $output //= '';
+    my ($rc, $output) = CWFTest::Fixtures::run_cmd({}, $mgr, 'validate');
     # No `is($rc, 0)` whole-repo assertion: cwf-manage validate aggregates every
     # sub-validator over the live repo, so its exit code flips on unrelated
     # in-flight state (placeholder phase Statuses, transient perm/hash drift) —

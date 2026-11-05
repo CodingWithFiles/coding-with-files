@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/136-delete-most-recent-task-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the functional and non-functional behaviour of a "delete most-recent task" command — the inverse of `/cwf-new-task` — and enumerate the refusal cases that protect the project from renumbering, lost work, and history rewrites.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/295-staging-leak-validate-containment-num-collisions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 66da595e257918214b4b8cba58e3d2223cd961fe
 - **Reviewers launched**: security,best-practice
 
@@ -112,11 +112,13 @@ fragments, an off-grammar directory would be skipped silently. Owner decision: s
 fragments among the strict readers only, keep `is_task_shaped` loose, add a
 still-task-shaped assertion to the tests, and correct the length-check reason.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

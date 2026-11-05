@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/173-audit-show-toplevel-sites-for-worktree-safety
 - **Baseline Commit**: 728fe6609aa9834e17a9631b1da2ef870d837975
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

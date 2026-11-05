@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/255-make-the-review-lens-denominator-phase-aware
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: b4df9298e6a7d23504d591e67e28ada56e8540d2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -299,7 +299,9 @@ Left as is; the choice between the two conventions is a wider question than this
 - [x] No planned work deferred without user approval
 - [x] If work deferred: N/A
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -312,7 +314,7 @@ is a closed vocabulary); and the write-ordering prohibition is documented as the
 control when the three-way union is what actually forbids narrowing.
 
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -323,7 +325,7 @@ user-invoked helper with no POD; ~80 lines of new POD with no test gating it; an
 densest new regex anchors with `$` where the reader for the same field uses `\z`.
 
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -332,7 +334,7 @@ carry, a hoisted lens lookup table is shadowed by the duplicate it was meant to 
 and one instruction paragraph is restated across four files.
 
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -344,7 +346,7 @@ the map alone; the helper branches on `$@`; and the shared writer checks neither
 nor `close` after truncating.
 
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: feature/302.6-shared-review-rounds-for-every-reviewed-phase
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 6fd2eaa3c5a4af57c69727fab16c8d6ceaeb7263
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -523,9 +523,8 @@ partial independence). Steps 1–8 carry the shared mechanics and Step 9 the mig
 `f-` runs long, Step 9 moves to a 302.6.X subtask created before Step 11 (owner decision,
 `c-` § Decomposition Check).
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `09c64b5747e9f02e5c19e29dfb97fc94f60590e5`
 Run key: `09c64b5747e9-1791893003`
 
 ### Improvements Review
@@ -579,7 +578,7 @@ Seven review rounds; the owner waived round 7.
 ## Lessons Learned
 Plan rounds past four found refinements the f- reviews would catch against code.
 
-## Plan Review — Owner Choice (Waived)
+## Review: Owner Choice (Waived)
 
 **State**: waived
 
@@ -592,5 +591,5 @@ superseded re-review
 superseded re-review
 superseded re-review
 superseded re-review
-digest 900810029675
+digest 6edc63bdbbdf
 ```

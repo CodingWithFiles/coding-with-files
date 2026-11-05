@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/265-own-the-phase-set-task-directory-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 874ca9f7979fee1e4cd7b00fb11d1a55e3d4bef4
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -386,9 +386,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 **OWNER DECISION: three commits on this branch, no subtasks.** The signals stay recorded;
 the tranche boundaries carry the isolation.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `9ee6509401fd1392c7b35acd9fbcf55afaafbfab`
 Run key: `9ee6509401fd`
 
 Mechanical check: 16 findings. The 12 `path-advisory` entries are false positives (the

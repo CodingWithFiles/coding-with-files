@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/289-migrate-task-tree-walkers-onto-walktasktree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 3e0cbf9d91571361d000ea50a2b1764af5fe3c28
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -384,9 +384,8 @@ list_task_dirs($dir)                                                  # - $saw_d
       `list_task_dirs`, `find_children` and `find_base_dir` is re-checked for the
       strict rule, the check and the resolved root.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `75c186a579a5c8f1f2d51e00d8b96979a5d0a814`
 Run key: `75c186a579a5-1790778360`
 
 ### Security Review

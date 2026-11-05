@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/135-preserve-template-symlinks-in-cwf-manage
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify the implementation.
@@ -69,7 +69,9 @@ None. The testing-phase security review surfaced two findings (recorded under "S
 - `prove -r t/` → 41 files, 457 tests, all green (run twice, no flakes).
 - `cwf-manage validate` → `validate: OK` on the live repo.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.4-validation-and-remaining-walker-sites
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 6ff3ad0093573df4078dbe30059036bba95f1309
 - **Reviewers launched**: security,robustness,improvements,misalignment,best-practice
 
@@ -267,9 +267,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `422fbc2697e7d8f7cf67fa45db27af035ee61469`
 Run key: `422fbc2697e7-1790867239`
 
 ### Security Review

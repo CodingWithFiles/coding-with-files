@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/152-fix-retrospective-merge-suggestion-for-subtasks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test cases from `e-testing-plan.md` against the implementation landed in `f-implementation-exec.md` and record PASS/FAIL.
@@ -81,7 +81,9 @@ Execute the test cases from `e-testing-plan.md` against the implementation lande
 ## Failures / Reproduction
 None.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

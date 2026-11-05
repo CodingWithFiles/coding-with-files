@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/203-nest-tmp-scratch-dirs-under-per-project-parent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -87,7 +87,9 @@ in e-testing-plan.md. D6 provisioning (a skill step, not a `t/` test) covered by
 ## Lessons Learned
 *Consolidated in j-retrospective.md.*
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

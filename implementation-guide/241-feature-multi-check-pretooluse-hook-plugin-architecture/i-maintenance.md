@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/241-multi-check-pretooluse-hook-plugin-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what keeps the composed tool-check trustworthy over time. The recurring obligation

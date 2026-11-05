@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: bugfix/283.2-task-stack-rule
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -353,9 +353,8 @@ One signal; no further decomposition.
   once, and FR11 saw the same `GIT_CONFIG_*` environment as that session's git. Recorded
   at testing-exec with the evidence still needed if it cannot run there.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `4d95ad42513ae7be98be115e7f23cfc51628882a`
 Run key: `4d95ad42513a-1790337914`
 
 ### Improvements Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/274-make-the-exec-skills-own-report-preservation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a482b2d60e415d9e547a47d913a10121e0374576
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -462,9 +462,8 @@ sequential steps in one task, with the ordering constraints as the isolation.
 - [ ] The collision candidate `<rev12>-<epoch+1>` matches `$RUN_KEY_RE`
 - [ ] The flat exec `<lens>.md` files do not collide with the new directory level
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `986913e5a23c5670ee9f8633eebb751058c49baa`
 Run key: `986913e5a23c`
 
 ### Improvements Review

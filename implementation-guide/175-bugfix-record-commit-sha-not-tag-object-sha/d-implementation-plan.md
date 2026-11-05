@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/175-record-commit-sha-not-tag-object-sha
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply the `^{commit}` peel at both SHA-resolution sites and refresh the `cwf-manage` hash in the same commit.

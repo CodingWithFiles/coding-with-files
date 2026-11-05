@@ -19,8 +19,11 @@ use JSON::PP ();
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(create_git_repo create_task_dir mode_guard permissions_enforced);
+use CWFTest::Fixtures qw(create_git_repo create_task_dir mode_guard permissions_enforced
+                         run_cmd write_file must_read_text tap_utf8);
 use CWF::ActiveHours qw(encode_project_dir);
+use CWF::IO ();
+tap_utf8();
 
 my $HELPER = realpath("$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-active-hours");
 my $LIB    = realpath("$FindBin::Bin/../.cwf/lib");
@@ -35,7 +38,7 @@ $repo = realpath($repo);
 sub git {
     my ($env, @args) = @_;
     local @ENV{ keys %$env } = values %$env;
-    my ($code) = CWF::Common::run_quiet('git', '-C', $repo, @args);
+    my ($code) = CWF::IO::run_quiet('git', '-C', $repo, @args);
     die "git @args failed\n" if $code;
 }
 sub git_out {
@@ -55,14 +58,10 @@ my $a_plan = "$task/a-task-plan.md";
 
 sub set_baseline {
     my ($line) = @_;
-    open my $in, '<', $a_plan or die $!;
-    my $text = do { local $/; <$in> };
-    close $in;
+    my $text = must_read_text($a_plan);
     $text =~ s/^- \*\*Baseline Commit\*\*:.*\n//m;
     $text =~ s/^(- \*\*Branch\*\*:.*\n)/$1$line/m if defined $line;
-    open my $out, '>', $a_plan or die $!;
-    print $out $text;
-    close $out or die "close: $!";
+    write_file($a_plan, $text);
 }
 set_baseline("- **Baseline Commit**: $BASELINE\n");
 
@@ -70,7 +69,7 @@ git(dated(3600), 'commit', '-q', '--allow-empty', '-m', 'Task 1: Complete task p
 git(dated(7200), 'commit', '-q', '--allow-empty', '-m', 'Task 1: Complete requirements plan phase');
 
 # A fixture config root: 3 h of task activity, an entry every 10 minutes.
-my $JSON = JSON::PP->new->utf8->canonical;
+my $JSON = JSON::PP->new->canonical;
 sub entry {
     my ($s, %o) = @_;
     my @g = gmtime($T0 + $s);
@@ -83,9 +82,7 @@ sub config_root {
     my $dir = "$config/projects/" . encode_project_dir($repo);
     make_path($dir);
     my $file = "$dir/00000001-0000-0000-0000-000000000001.jsonl";
-    open my $fh, '>:raw', $file or die $!;
-    print $fh "$_\n" for @lines;
-    close $fh or die "close: $!";
+    write_file($file, join '', map { "$_\n" } @lines);
     # Fixed, after the baseline commit, whatever the clock says.
     utime $T0 + 20_000, $T0 + 20_000, $file;
     return $config;
@@ -98,25 +95,10 @@ my $HOME   = tempdir(CLEANUP => 1);
 # (exit, stdout, stderr).
 sub run {
     my ($env, @args) = @_;
-    my $d = tempdir(CLEANUP => 1);
-    my $pid = fork // die "fork: $!";
-    if ($pid == 0) {
-        chdir $repo or POSIX::_exit(127);
-        %ENV = (PATH => $ENV{PATH}, PERL5OPT => $ENV{PERL5OPT} // '',
-                HOME => $HOME, CLAUDE_CONFIG_DIR => $CONFIG, %$env);
-        delete $ENV{$_} for grep { !defined $ENV{$_} } keys %ENV;
-        open STDOUT, '>', "$d/out" or POSIX::_exit(127);
-        open STDERR, '>', "$d/err" or POSIX::_exit(127);
-        exec $HELPER, @args or POSIX::_exit(127);
-    }
-    waitpid $pid, 0;
-    my $code = $? >> 8;
-    my @r = ($code);
-    for my $f ('out', 'err') {
-        open my $fh, '<', "$d/$f" or die $!;
-        push @r, do { local $/; <$fh> } // '';
-    }
-    return @r;
+    local %ENV = (PATH => $ENV{PATH}, PERL5OPT => $ENV{PERL5OPT} // '',
+                  HOME => $HOME, CLAUDE_CONFIG_DIR => $CONFIG, %$env);
+    delete $ENV{$_} for grep { !defined $ENV{$_} } keys %ENV;
+    return run_cmd({ chdir => $repo }, $HELPER, @args);
 }
 
 subtest 'exit 0: the report' => sub {
@@ -196,10 +178,9 @@ subtest 'exit 1: shape change, with no hours and no content' => sub {
 
 subtest 'a non-shape error is re-thrown, not a refusal' => sub {
     my $inject = tempdir(CLEANUP => 1);
-    open my $fh, '>', "$inject/DieInMeasure.pm" or die $!;
-    print $fh "package DieInMeasure;\nrequire CWF::ActiveHours;\nno warnings 'redefine';\n"
-            . "*CWF::ActiveHours::measure = sub { die \"boom\\n\" };\n1;\n";
-    close $fh or die "close: $!";
+    write_file("$inject/DieInMeasure.pm",
+        "package DieInMeasure;\nrequire CWF::ActiveHours;\nno warnings 'redefine';\n"
+      . "*CWF::ActiveHours::measure = sub { die \"boom\\n\" };\n1;\n");
     my ($code, $out, $err) = run({ PERL5OPT => ($ENV{PERL5OPT} // '') . " -I$LIB -I$inject -MDieInMeasure" }, '1');
     isnt($code, 0, 'fails');
     isnt($code, 1, 'but not with the refusal status');
@@ -218,10 +199,11 @@ subtest 'NFR4: no transcript content in any output' => sub {
 subtest 'baseline absent, malformed or unreachable: pre-filter off, no refusal' => sub {
     my $wrap = tempdir(CLEANUP => 1);
     my ($real_git) = grep { -x } map { "$_/git" } split /:/, $ENV{PATH};
-    open my $fh, '>', "$wrap/git" or die $!;
-    print $fh "#!/bin/sh\nprintf '%s\\n' \"\$*\" >> '$wrap/log'\nexec '$real_git' \"\$@\"\n";
-    close $fh or die "close: $!";
-    chmod 0700, "$wrap/git";
+    # The paths arrive by environment, never in the stub's text.
+    write_file("$wrap/git", "#!/bin/sh\nprintf '%s\\n' \"\$*\" >> \"\$CWF_TEST_GIT_LOG\"\n"
+                          . "exec \"\$CWF_TEST_REAL_GIT\" \"\$@\"\n", 0700);
+    my %wrap_env = (PATH => "$wrap:$ENV{PATH}", CWF_TEST_GIT_LOG => "$wrap/log",
+                    CWF_TEST_REAL_GIT => $real_git);
 
     my %case = (
         absent      => undef,
@@ -231,12 +213,11 @@ subtest 'baseline absent, malformed or unreachable: pre-filter off, no refusal' 
     for my $name (sort keys %case) {
         set_baseline($case{$name});
         unlink "$wrap/log";
-        my ($code, $out) = run({ PATH => "$wrap:$ENV{PATH}" }, '1');
+        my ($code, $out) = run(\%wrap_env, '1');
         is($code, 0, "$name: exit 0");
         like($out, qr/mtime pre-filter off \(baseline $name\)$/m, "$name: stated on the diagnostics line");
         like($out, qr/^a-task-plan\s+1\.0$/m, "$name: still measured");
-        open my $log, '<', "$wrap/log" or die "no git log: $!";
-        my $calls = do { local $/; <$log> };
+        my $calls = must_read_text("$wrap/log");
         unlike($calls, qr/-\Q$BASELINE\E/, "$name: no git call carries the bad value");
     }
     set_baseline("- **Baseline Commit**: $BASELINE\n");

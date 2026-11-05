@@ -31,6 +31,8 @@ use lib "$FindBin::Bin/../../lib";   # hooks and command-helpers are co-depth
 use JSON::PP;
 use CWF::Common qw(capture_git);
 use CWF::GitHooks qw(hooks_state cwf_hook_copies load_template_hashes config_env HOOKS_DOC);
+use CWF::IO qw(decode_text encode_text init_script read_stdin_bytes);
+init_script();
 
 # A broken task tree must not change this hook's exit code (Task 289.2).
 { no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
@@ -87,9 +89,11 @@ sub message {
 }
 
 eval {
-    my $raw  = do { local $/; <STDIN> };
-    my $data = defined $raw && length $raw ? eval { JSON::PP->new->decode($raw) } : undef;
-    my $cwd  = ref $data eq 'HASH' && defined $data->{cwd} && !ref $data->{cwd} ? $data->{cwd} : undef;
+    my $raw  = read_stdin_bytes();
+    my $data = defined $raw && length $raw ? eval { JSON::PP->new->decode(decode_text($raw, q(the hook payload))) } : undef;
+    # The payload's cwd is characters; a path is bytes (D3).
+    my $cwd  = ref $data eq 'HASH' && defined $data->{cwd} && !ref $data->{cwd}
+             ? encode_text($data->{cwd}, 'cwd') : undef;
     return unless defined $cwd && length $cwd && -d $cwd;
 
     # The work tree root, as the install uses: a linked worktree is judged by

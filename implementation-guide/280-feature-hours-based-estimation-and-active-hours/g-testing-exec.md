@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/280-hours-based-estimation-and-active-hours
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 60ae4132f2da30dbba8aaa16ede1b21c21d3e7a5
 - **Reviewers launched**: security,best-practice
 
@@ -86,13 +86,15 @@ This phase's own round was also thin. It was launched before the results above w
 written, so both reviewers saw only the template stub and the sandbox placeholder
 dotfiles.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
 Summary: testing-exec changeset is an unfilled testing-exec template stub plus 17 empty sandbox placeholder dotfiles; no code, commands, env use or untrusted-string interpolation
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/300-release-docs-refresh
 - **Baseline Commit**: 9c760d73d770c587eb2dacf813383c391150345d
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/130-refactor-backlog-to-match-current-code-state
 - **Baseline Commit**: 26ad3fd81711fc9eeb8a534098c88c330f0800aa
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

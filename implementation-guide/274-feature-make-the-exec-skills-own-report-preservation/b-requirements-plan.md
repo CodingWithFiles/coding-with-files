@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/274-make-the-exec-skills-own-report-preservation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -352,9 +352,8 @@ version leaves two header emitters, so the widening reduces the moving parts it 
       commit that adds it, and `cwf-manage validate` is clean (NFR4).
 - [ ] AC12: This task's own `f-` and `g-` phases carry no `deferred` lens state (FR12).
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `21ee7b1bc3e3871ca368838dde759c717e96d1d0`
 Run key: `21ee7b1bc3e3`
 
 ### Improvements Review

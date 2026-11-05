@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/126-fix-install-allowlist-and-hook-enablement
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify a single, manifest-driven helper that mutates `.claude/settings.json` to register the right `Bash(...)` allowlist entries and `Stop` hook entries. `/cwf-init` calls the helper; the helper is the only writer.

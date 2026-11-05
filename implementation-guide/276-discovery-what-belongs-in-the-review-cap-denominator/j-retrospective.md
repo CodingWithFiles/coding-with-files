@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/276-what-belongs-in-the-review-cap-denominator
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-19
 - **Review Anchor**: e05f35a76bdbf39beaa845cd12e8f0e22ef65c68
 

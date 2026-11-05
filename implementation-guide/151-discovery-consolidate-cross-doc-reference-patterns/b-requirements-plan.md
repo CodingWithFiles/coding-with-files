@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/151-consolidate-cross-doc-reference-patterns
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the audit scope, the deliverable shape, and the verification rules for the cross-doc reference style guide.

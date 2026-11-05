@@ -10,7 +10,7 @@
 #           t/install-bash-read-tree.t.
 #   item 2: post_install never merged .claude/settings.json, so a raw
 #           `CWF_FORCE=1 bash install.bash` migration (no /cwf-init or
-#           `cwf-manage update` caller) never landed PERL5OPT/allowlist. The fix
+#           `cwf-manage update` caller) never landed the allowlist. The fix
 #           invokes cwf-claude-settings-merge (`-x` guarded, before the version
 #           write), mirroring cwf-manage's run_settings_merge.
 #   item 3: (historical) security-review.md §Pathspec coverage omitted
@@ -23,6 +23,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
@@ -30,7 +31,9 @@ use File::Temp qw(tempdir tempfile);
 use File::Find ();
 use Cwd qw(getcwd);
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(reseal);
+use CWFTest::Fixtures qw(reseal run_cmd read_file tap_utf8);
+use CWF::IO ();
+tap_utf8();
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $INSTALL   = "$REPO_ROOT/scripts/install.bash";
@@ -41,7 +44,7 @@ local $ENV{GIT_AUTHOR_EMAIL}    = 'test@example.invalid';
 local $ENV{GIT_COMMITTER_NAME}  = 'CWF Test';
 local $ENV{GIT_COMMITTER_EMAIL} = 'test@example.invalid';
 
-my $bash_ok = `bash -c 'echo \$BASH_VERSINFO' 2>/dev/null`;
+my (undef, $bash_ok) = run_cmd({}, 'bash', '-c', 'echo "$BASH_VERSINFO"');
 chomp $bash_ok;
 plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && $bash_ok >= 4;
 
@@ -50,7 +53,7 @@ plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && 
 # write and leave the real host unre-seedable.
 local $ENV{HOME} = tempdir(CLEANUP => 1);
 
-my $REAL_GIT = `sh -c 'command -v git'`;
+my (undef, $REAL_GIT) = run_cmd({}, 'sh', '-c', 'command -v git');
 chomp $REAL_GIT;
 plan skip_all => 'git not found' unless length $REAL_GIT && -x $REAL_GIT;
 
@@ -58,46 +61,21 @@ plan skip_all => 'git not found' unless length $REAL_GIT && -x $REAL_GIT;
 
 sub run {
     my (%a) = @_;            # cmd => [...], dir => path (optional)
-    my $cwd = getcwd();
-    chdir $a{dir} if $a{dir};
-
-    my ($tfh, $tname) = tempfile(UNLINK => 1);
-    close $tfh;
-    open(my $savout, '>&', \*STDOUT) or die "save stdout: $!";
-    open(my $saverr, '>&', \*STDERR) or die "save stderr: $!";
-    open(STDOUT, '>',  $tname)        or die "redirect stdout: $!";
-    open(STDERR, '>&', \*STDOUT)      or die "redirect stderr: $!";
-
-    my $rc = system(@{$a{cmd}});
-
-    open(STDOUT, '>&', $savout) or die "restore stdout: $!";
-    open(STDERR, '>&', $saverr) or die "restore stderr: $!";
-    chdir $cwd;
-
-    my $buf = slurp($tname) // '';
-    unlink $tname;
-    return ($rc >> 8, $buf);
+    my ($rc, $out) = run_cmd({ ($a{dir} ? (chdir => $a{dir}) : ()), stderr => 'merge' },
+                             @{$a{cmd}});
+    return ($rc, $out);
 }
 
 sub cp_rp { system('cp', '-rp', $_[0], $_[1]) == 0 or die "cp -rp $_[0] $_[1]: $?"; }
 
 sub write_file {
     my ($path, $content) = @_;
-    (my $dir = $path) =~ s{/[^/]+$}{};
-    system('mkdir', '-p', $dir) if length $dir;
     # Tracked scripts ship read-only (0500); overwriting a copied fixture script
     # would die "Permission denied". Make it writable first.
     chmod((stat($path))[2] & 07777 | 0200, $path) if -e $path;
-    open my $fh, '>', $path or die "write $path: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/; my $c = <$fh>; close $fh; return $c;
-}
 
 sub git_ok {
     my ($dir, @args) = @_;
@@ -175,10 +153,9 @@ subtest 'TC-4 (item 2): settings-merge applied on a fresh install (no /cwf-init)
     my ($rc, $out) = do_install($consumer, $upstream, method => 'read-tree');
     is($rc, 0, 'fresh read-tree install succeeds') or diag $out;
 
-    my $settings = slurp("$consumer/.claude/settings.json");
+    my $settings = read_file("$consumer/.claude/settings.json");
     ok(defined $settings, '.claude/settings.json written by install.bash');
-    like($settings // '', qr/"PERL5OPT"\s*:\s*"-CDSLA"/,
-        'env.PERL5OPT merged without a /cwf-init or cwf-manage update caller');
+    unlike($settings // '', qr/PERL5OPT/, 'no PERL5OPT merged: CwF no longer sets it');
     like($settings // '', qr/Bash\(\.cwf\/scripts\/cwf-manage/,
         'Bash allowlist entries merged');
 
@@ -317,11 +294,9 @@ subtest 'TC-S1 (Task 256): a clean host ends up enforcing, via the install path 
     # so a systematic double-encode would pass every one of them. This is the
     # only path where the real SEEDER writes the file and the real HOOK reads it
     # back, and four shipped `guidance` strings carry U+2014. Before DD6 this
-    # assertion failed; after it, it passes.
-    my $decoded = eval { require Encode; Encode::decode('UTF-8', $as // '', 1) };
-    ok(defined $decoded, 'the --check output is well-formed UTF-8')
-        or diag "decode failed: $@";
-    like($decoded // '', qr/\x{2014}/,
+    # assertion failed; after it, it passes. run_cmd has already proved the
+    # output well-formed UTF-8 (it dies otherwise).
+    like($as // '', qr/\x{2014}/,
          'a shipped em-dash survives seeder -> layer file -> hook (no mojibake)');
 };
 

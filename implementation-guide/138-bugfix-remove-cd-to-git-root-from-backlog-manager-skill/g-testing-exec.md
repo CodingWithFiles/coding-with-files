@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/138-remove-cd-to-git-root-from-backlog-manager-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in `e-testing-plan.md` against the changes applied in `f-implementation-exec.md`.
@@ -49,7 +49,9 @@ None.
 - 1/10 test cases N/A (TC-10, see above)
 - 0 failures
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

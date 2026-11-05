@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/296-collapse-trunk-branch-config-keys
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a4f7dab96d4ed8974bf79cd0763682aa49b068a4
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -84,29 +84,31 @@ Execute the implementation following the plan in d-implementation-plan.md and e-
 - The TC-11 fixture is merged (improvements #1).
 - Three hashes were re-recorded. The affected tests pass and validate reports OK.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/296-chore-collapse-trunk-branch-config-keys/changeset-reviews/implementation-exec/a4f7dab96d4e-1791179672/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/296-chore-collapse-trunk-branch-config-keys/changeset-reviews/implementation-exec/a4f7dab96d4e-1791179672/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/296-chore-collapse-trunk-branch-config-keys/changeset-reviews/implementation-exec/a4f7dab96d4e-1791179672/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 

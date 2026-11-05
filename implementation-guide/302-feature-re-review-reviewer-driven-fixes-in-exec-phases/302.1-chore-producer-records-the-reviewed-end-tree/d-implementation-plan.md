@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.1-producer-records-the-reviewed-end-tree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -292,9 +292,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 ## Decomposition Check
 No signals: one helper plus its marker; already a subtask.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `5d011754ad5702e7ad443b679e90ba35667cba48`
 Run key: `5d011754ad57-1791628067`
 
 ### Improvements Review

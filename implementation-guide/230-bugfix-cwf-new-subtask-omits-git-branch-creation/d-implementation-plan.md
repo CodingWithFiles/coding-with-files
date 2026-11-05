@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/230-cwf-new-subtask-omits-git-branch-creation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Insert a "Create Git Branch" step into `.claude/skills/cwf-new-subtask/SKILL.md` and remove the

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/181-adopt-guarded-worktree-process
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the guarded CWF worktree process per the approved design: one new convention

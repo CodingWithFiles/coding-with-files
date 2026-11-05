@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/94-fix-stale-repo-url-in-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Test Results
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/101-add-status-update-helper-script-cwf-set-s
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define test strategy and validation approach for Add Status Update Helper Script (cwf-set-status).

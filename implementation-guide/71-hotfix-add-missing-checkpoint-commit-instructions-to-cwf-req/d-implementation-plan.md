@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/71-fix-checkpoint-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add the missing Step 8 checkpoint commit instruction to two skill files, renumbering their current Step 8 (Next Steps) to Step 9.

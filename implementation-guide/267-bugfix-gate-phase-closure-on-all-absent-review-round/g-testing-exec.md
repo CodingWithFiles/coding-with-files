@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/267-gate-phase-closure-on-all-absent-review-round
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 350b8476edb2c47b0a2ff1e4742c91a31e1fa9d4
 - **Reviewers launched**: security,best-practice
 
@@ -141,19 +141,23 @@ Over the cap again (1481 production > 1000), so both reviewers ran on the **1487
 portion** and the code review is deferred. `changeset-context: present`. Both returned
 `findings`; both were acted on.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/267-bugfix-gate-phase-closure-on-all-absent-review-round/changeset-reviews/testing-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/267-bugfix-gate-phase-closure-on-all-absent-review-round/changeset-reviews/testing-exec/best-practice.md`
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/132-refactor-backlog-changelog-to-heading-tree-model
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -169,7 +169,9 @@ None.
 - Skill smoke tests (AC8a parity, AC8b literal-pass) are quick to write and high-value; the AC8b literal-pass test in particular is the only direct guard against shell-injection regressions in the helper.
 - The AC4 grep gate caveat (file-wide → metadata-position-only) is the kind of test-plan refinement that should land in the test plan itself, not be discovered at testing-exec time.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

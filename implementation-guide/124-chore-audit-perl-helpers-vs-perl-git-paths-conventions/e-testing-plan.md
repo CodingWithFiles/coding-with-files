@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/124-audit-perl-helpers-vs-perl-git-paths-conventions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `CWF::Validate::PerlConventions` correctly flags non-conformant Perl files, that the 9 identified files become conformant, and that the source-encoding changes (`use utf8;`) don't regress any existing runtime path.

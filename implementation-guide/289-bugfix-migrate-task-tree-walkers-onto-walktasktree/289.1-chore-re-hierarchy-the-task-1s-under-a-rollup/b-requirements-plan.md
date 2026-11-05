@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: chore/289.1-re-hierarchy-the-task-1s-under-a-rollup
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -159,9 +159,8 @@ These requirements refine that contract; one stated departure is in FR4.
 - [ ] **AC6 (NFR5)**: `cwf-manage validate` is `OK` after every commit of this
       subtask, and `prove -r t/` passes at its tip.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `60316995d90341d94e4c4e2812c524deaf721b76`
 Run key: `60316995d903-1790793470`
 
 ### Security Review

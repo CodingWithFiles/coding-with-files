@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/236-increase-cwf-token-efficiency
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Run the analysis pipeline defined in `c-design-plan.md` (C1, C1a, C2, C3, C4, C5) and
@@ -556,7 +556,9 @@ anchor `5aa12e9`). Every one returned **findings**; none returned clean. The mat
 are fixed above under "Defects found by the Step 8 reviewers", with two partially refuted
 on test.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -568,7 +570,7 @@ live-tree read invariant, grep claims that become unfalsifiable after store disp
 two pattern risks (unquoted `\gset` interpolation, unvalidated `$HOME` into `glob`). Fixed,
 or recorded as deviations 7 and the disposal retention condition.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -580,7 +582,7 @@ shell-invoking piped `open`, no `print`/`autodie` outcome checking, file-scope t
 value rather than exception. The first, second and sixth are fixed here; the timeout gap was
 fixed in the g-phase; the rest are accepted with measured rationale above.
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -590,7 +592,7 @@ defects: the claimed backlog reconciliation had not happened (the diff was appen
 and the grammar-drift entry prescribed a fix to code that does not have the defect. Both
 fixed — the reconciliation is now an explicit table, and the entry withdrawn.
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -600,7 +602,7 @@ rests on measurement, and the overrun-margin caveat it was missing is stated. Al
 `xcheck` dying on the vanishing-file case F6 proves is routine. The reconciliation-assert
 finding was tested and partially refuted, recorded above.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

@@ -13,13 +13,14 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWF::Common qw(status_records status_record_class);
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git run_cmd write_file commit_all);
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/checkpoints-branch-manager";
 
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
 
-sub git { my ($repo, @a) = @_; my ($rc, $out, $err) = run_cmd({ cwd => $repo }, 'git', @a);
+sub git { my ($repo, @a) = @_; my ($rc, $out, $err) = run_cmd({ chdir => $repo }, 'git', @a);
           die "git @a: $err" if $rc; return $out }
 
 # A repository on branch feature/1-a holding task 1 and its finished subtask
@@ -34,7 +35,7 @@ sub fixture {
     return ($repo, $task, $sub);
 }
 
-sub guard { my ($repo, $cmd) = @_; return run_cmd({ cwd => $repo }, $HELPER, $cmd) }
+sub guard { my ($repo, $cmd) = @_; return run_cmd({ chdir => $repo }, $HELPER, $cmd) }
 
 subtest 'TC-L4: status_records keeps a rename as one record' => sub {
     my ($repo, $task) = fixture();
@@ -100,7 +101,7 @@ for my $c (@refused) {
             like($err, $names, "$cmd: names it");
             like($err, qr/commit it or remove it/, "$cmd: and the action");
         }
-        is((run_cmd({ cwd => $repo }, 'git', 'rev-parse', '--verify', '-q',
+        is((run_cmd({ chdir => $repo }, 'git', 'rev-parse', '--verify', '-q',
                    'feature/1-a-checkpoints'))[0], 1, 'no checkpoints branch was made');
     };
 }
@@ -226,7 +227,7 @@ subtest 'TC-S4: create sweeps the task\'s and its descendants\' refs, no one els
     my ($repo) = fixture();
     put_refs($repo, @MINE, @THEIRS);
     my $walk = "$FindBin::Bin/../.cwf/scripts/command-helpers/status-aggregator-v2.1";
-    my (undef, $view) = run_cmd({ cwd => $repo }, $walk, '1', '--workflow');
+    my (undef, $view) = run_cmd({ chdir => $repo }, $walk, '1', '--workflow');
     like($view, qr/^  keepalive refs: 5 kept$/m, 'the walk counts what the sweep will delete');
     my ($rc, $out, $err) = guard($repo, 'create');
     is($rc, 0, 'create') or diag $err;
@@ -337,7 +338,7 @@ subtest 'TC-S4: a listing failure sweeps nothing; create still branches' => sub 
 subtest 'TC-S4: a delete failure names the refs left, printable; create exits 0' => sub {
     my ($repo) = fixture();
     my $odd = "refs/cwf/1/\x{200b}odd";
-    my $bytes = $odd; utf8::encode($bytes);
+    my $bytes = CWF::IO::encode_text($odd);
     put_refs($repo, "refs/cwf/1/$K", $bytes);
     my $gitdir = "$repo/.git";
     write_file("$gitdir/$bytes.lock", '');
@@ -345,7 +346,7 @@ subtest 'TC-S4: a delete failure names the refs left, printable; create exits 0'
     is($rc, 0, 'create exits 0') or diag $err;
     like($err, qr/keepalive refs not swept: refs\/cwf\/1\/\\x\{[0-9a-f]+\}.*odd; run checkpoints-branch-manager sweep/,
          'names the ref left, escaped');
-    unlike($err, qr/\x{200b}|\xe2\x80\x8b/, 'no raw format character');
+    unlike($err, qr/\x{200b}/, 'no raw format character');   # $err is text
     git($repo, 'branch', '-D', 'feature/1-a-checkpoints');
     ($rc) = guard($repo, 'sweep');
     is($rc, 1, 'sweep exits non-zero while it stands');

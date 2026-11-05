@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/203-nest-tmp-scratch-dirs-under-per-project-parent
 - **Baseline Commit**: 7d09f1dbceef9aa8be9f6410e4bbde82657d5d34
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/63-fix-template-copier-undef-warnings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the fix for undef warnings in template-copier-v2.1's variable computation and substitution. Also add a sparse-checkout bootstrap sequence to README/INSTALL.md so agents can install CWF from just a git URL.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/223-always-review-docs-regardless-of-line-cap
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify a changeset-review contract in which the task's docs are always
@@ -171,7 +171,7 @@ guardrail test to fail first).
 **Next Action**: /cwf-design-plan 223
 **Blockers**: None identified
 
-## Plan Review (5 reviewers + 2 resolvers)
+## Review: requirements
 Applied: markdown-only (not tree) exclusion to close the cap-bypass vector
 (Security); bounded/adversarial `base-path` handling + malformed-warns vs
 absent-silent (Robustness, Best-practice); distinct terminal State for

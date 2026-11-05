@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/159-fix-outstanding-cwf-manage-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the design for the four cwf-manage fixes (FR1-FR4) plus the cross-cutting integrity refresh (FR5). Each FR is independent; each lands in its own phase/commit.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/273-give-the-run-marker-identity-and-a-lifetime
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -366,9 +366,8 @@ moves up but stays well under the 1000-line changeset cap.
 - [ ] AC9: `prove -r t/` green and `cwf-manage validate` clean; no test writes into
       the live scratch parent.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `95721691205830c87477a3148c8908792e280f29`
 Run key: `957216912058`
 
 ### Security Review

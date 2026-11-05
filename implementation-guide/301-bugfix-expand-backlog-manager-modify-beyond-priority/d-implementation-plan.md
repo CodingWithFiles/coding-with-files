@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/301-expand-backlog-manager-modify-beyond-priority
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f46fd44df336fd3761d4089ebc67ec70bdd51062
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -367,9 +367,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `de9140c203732fecb62d837ad7b91656becc48c4`
 Run key: `de9140c20373-1791271188`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/128-audit-perl-vs-bash-helpers-and-migrate
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test cases from e-testing-plan.md to verify the deletions and inline did not regress integrity tracking, the coverage guard, the `cwf-config` skill, or the wider test suite.
@@ -47,7 +47,9 @@ None.
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

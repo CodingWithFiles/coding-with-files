@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/255-make-the-review-lens-denominator-phase-aware
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 86cb5c925f1b24417de6ade20474b36ca6259618
 
 ## Goal
@@ -407,7 +407,9 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation (superseded run, evidence only)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: implementation
 
 The first run reviewed revision `902a61f82982`, before the owner's ruling added D8. Its
 reports are retained at
@@ -430,9 +432,8 @@ was relaunched.
 (1) and (2) together. That decision is now carried by this plan and the open decision is
 closed.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `9fef5b1b24d58a7704fe36d525d9dc3679d8b821`
 Run key: `9fef5b1b24d5`
 
 ### Security Review

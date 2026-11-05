@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/272-ban-interpolated-backticks-share-one-capture-git
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-07
 - **Review Anchor**: 5dd3a08c9501811a87e5fb223589075a7049aefa
 

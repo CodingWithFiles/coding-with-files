@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/97-research-claude-code-best-practices-for-cwf-qual
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the research methodology and output structure for the best practices discovery.

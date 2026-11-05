@@ -16,6 +16,9 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(write_file tap_utf8);
+tap_utf8();
 
 use_ok('CWF::PlanningGuard',
        qw(classify_path decide is_exec_phase PLANNING_GUARD_VALUES));
@@ -31,9 +34,7 @@ sub build_root {
     for my $f ("$root/.cwf/scripts/x", "$root/.claude/skills/y",
                "$root/implementation-guide/180-feature-x/a-task-plan.md",
                "$root/BACKLOG.md", "$root/README.md") {
-        open(my $fh, '>', $f) or die "create $f: $!";
-        print $fh "stub\n";
-        close $fh;
+        write_file($f, "stub\n");
     }
     return $root;
 }

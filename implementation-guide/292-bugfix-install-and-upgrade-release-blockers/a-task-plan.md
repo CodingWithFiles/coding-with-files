@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/292-install-and-upgrade-release-blockers
 - **Baseline Commit**: 74e7fe2028346b6cd4d7c6c199d86be2fdd16b62
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

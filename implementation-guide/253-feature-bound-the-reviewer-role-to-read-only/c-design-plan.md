@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/253-bound-the-reviewer-role-to-read-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 
@@ -1502,7 +1502,9 @@ and the recovery is `activation: off` in the layer file from decision 1.
       now use markdown-link section references, which `cross-doc-references.md:18-20` does not
       yet sanction because `f-` has not run. That is deliberate sequencing, not drift
 
-## Plan Review — design (rounds 1–4 — SUPERSEDED, retained as evidence)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: design
 
 Condensed at revision 6 under DD16 clause 3: the reports **are** the record, and restating
 their summaries inline was this file duplicating artefacts already on disk. Each round's five
@@ -1521,9 +1523,8 @@ recording `not run`, and `plan-review.md`'s step 0f reads only the **last** bloc
 phase's reviewers inherit `predecessor state unknown` rather than a verdict. A narrowed round
 is cheaper in the round and more expensive in the next one.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `b2a89477faa8f4a223b765ea8e5503bd166acd7f`
 Run key: `b2a89477faa8`
 
 Mechanical check: 1 finding — the `ToolCheck.pm:157` `path-advisory`, adjudicated identically

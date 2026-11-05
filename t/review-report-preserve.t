@@ -25,16 +25,16 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path remove_tree);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use Cwd qw(cwd);
 use POSIX ();
 use CWF::Common qw(scratch_parent);
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(changeset_artefact commit_all);
+use CWFTest::Fixtures qw(changeset_artefact commit_all tap_utf8);
+tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/review-report-preserve";
 my $BP_RESOLVE = "$FindBin::Bin/../.cwf/scripts/command-helpers/best-practice-resolve";
-my $CAPTURE_DIR = tempdir(CLEANUP => 1);
-my $SEQ = 0;
 
 # The scratch namespaces hang off /tmp outside the fixture tempdirs, so
 # File::Temp's CLEANUP misses them.
@@ -67,19 +67,12 @@ sub write_raw {
     my ($path, $content) = @_;
     (my $dir = $path) =~ s{/[^/]+$}{};
     make_path($dir) if length $dir && !-d $dir;
-    open my $f, '>:raw', $path or die "open $path: $!";
-    print $f $content;
-    close $f or die "close $path: $!";
+    # Bytes: the preserve is byte for byte, invalid UTF-8 included.
+    CWFTest::Fixtures::write_file_bytes($path, $content);
 }
 
-sub slurp_raw {
-    my ($p) = @_;
-    open my $f, '<:raw', $p or return undef;
-    local $/;
-    my $c = <$f>;
-    close $f;
-    return $c;
-}
+# Bytes: the byte-identical checks compare octets.
+sub slurp_raw { return -e $_[0] ? CWFTest::Fixtures::must_read_bytes($_[0]) : undef }
 
 # The ONE place this file writes a fixture marker, and the production writer
 # (CWF::Common::run_marker_text) spells it — so a field added to the grammar
@@ -249,21 +242,8 @@ sub run {
     my ($repo, @args) = @_;
     my $o = ref $args[0] eq 'HASH' ? shift @args : {};
     record_lenses($repo, $o, @args) if $HELPER =~ /review-report-preserve\z/ && !$o->{no_record};
-    $SEQ++;
-    my ($of, $ef) = ("$CAPTURE_DIR/out.$SEQ", "$CAPTURE_DIR/err.$SEQ");
-    my $orig = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $pid = fork;
-    die "fork: $!" unless defined $pid;
-    if ($pid == 0) {
-        open(STDOUT, '>', $of) or POSIX::_exit(127);
-        open(STDERR, '>', $ef) or POSIX::_exit(127);
-        exec($HELPER, @args) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $rc = $? >> 8;
-    chdir $orig;
-    return (slurp_raw($of) // '', slurp_raw($ef) // '', $rc);
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
+    return ($out, $err, $rc);
 }
 
 # ---------------------------------------------------------------------------
@@ -460,10 +440,9 @@ subtest 'a preserved report is committed, header-marked and byte-identical' => s
 subtest 'the header states the lens state; an error capture disowns itself' => sub {
     plan tests => 5;
     my $epoch = time - 10;
-    my $findings = "# Report — one finding\n\n```cwf-review\nstate: findings\n```\n";
-    utf8::encode($findings);
-    my $verdictless = "Report written — see the file.\n";
-    utf8::encode($verdictless);
+    # Octets: the preserved body is compared byte for byte.
+    my $findings = CWF::IO::encode_text("# Report — one finding\n\n```cwf-review\nstate: findings\n```\n");
+    my $verdictless = CWF::IO::encode_text("Report written — see the file.\n");
     my ($repo, undef, $num) = new_repo(
         marker  => { epoch => $epoch, rev => $REV },
         reports => { security => $findings, robustness => $verdictless },
@@ -487,11 +466,10 @@ subtest 'bytes survive: non-ASCII and invalid UTF-8 alike' => sub {
     # The header is composed in a `use utf8` file, so this is the assertion that
     # catches an encode-after-concatenate mistake: it would promote the
     # byte-string body as latin-1 and change its length.
-    my $utf8   = "# Report — naïve\n\n```cwf-review\nstate: findings\n```\n";
-    # This file is `use utf8`, so the literal above is a CHARACTER string.
-    # Encoding it here makes the fixture, the write and the comparison all speak
-    # octets — which is the level the property is actually about.
-    utf8::encode($utf8);
+    # This file is `use utf8`, so the literal is a CHARACTER string. Encoding it
+    # here makes the fixture, the write and the comparison all speak octets —
+    # which is the level the property is actually about.
+    my $utf8   = CWF::IO::encode_text("# Report — naïve\n\n```cwf-review\nstate: findings\n```\n");
     my $broken = "# Report \xC3\x28 \xFF\n\n```cwf-review\nstate: findings\n```\n";
     my $epoch  = time - 10;
 
@@ -999,7 +977,7 @@ subtest 'Over cap: the value set' => sub {
     );
     for my $name (sort keys %case) {
         my ($bytes, $want) = @{ $case{$name} };
-        utf8::encode($bytes) if defined $bytes;
+        $bytes = CWF::IO::encode_text($bytes) if defined $bytes;
         is(over_cap_for($bytes), $want, $name);
     }
 };
@@ -1123,8 +1101,8 @@ subtest 'Over cap: a real over-cap run reads yes, a real within-cap run no' => s
 # capture record listing the scratch bytes. Returns ($repo, $scratch, $num, $rel).
 sub preserved_round {
     my $epoch = time - 10;
-    my $body  = "# Report \x{2014} one finding\n\n```cwf-review\nstate: findings\n```\n";
-    utf8::encode($body);
+    # Octets: the capture record is keyed on the report's exact bytes.
+    my $body  = CWF::IO::encode_text("# Report \x{2014} one finding\n\n```cwf-review\nstate: findings\n```\n");
     my ($repo, $scratch, $num) = new_repo(
         marker  => { epoch => $epoch, rev => $REV },
         reports => { security => $body },

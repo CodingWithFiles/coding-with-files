@@ -1,8 +1,9 @@
 task 302.5 phase d
-masked 28a67c47fcf99f715556c7e3c3b7e7c8d495d78beb05d2667afd694f61ab8f32
+start not recorded
+end not recorded
 lens best-practice no findings
 lens improvements findings
 lens misalignment findings
 lens robustness findings
 lens security findings
-digest e0bf507439ee
+digest d2ac22cb22b9

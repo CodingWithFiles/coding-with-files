@@ -4,6 +4,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
@@ -12,6 +13,8 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
 use CWFTest::Fixtures qw(create_task_dir);
+
+CWFTest::Fixtures::tap_utf8();
 
 BEGIN { use_ok('CWF::WorkflowFiles', qw(list get_template_version load_config workflow_file_mappings)) }
 
@@ -60,9 +63,7 @@ subtest 'get_template_version() - detects version from Template Version field' =
 
     my $tmp = tempdir(CLEANUP => 1);
     my $f = "$tmp/a-task-plan.md";
-    open my $fh, '>', $f or die $!;
-    print $fh "# Test\n\n## Task Reference\n- **Template Version**: 2.1\n\n## Status\n**Status**: Backlog\n";
-    close $fh;
+    CWFTest::Fixtures::write_file($f, "# Test\n\n## Task Reference\n- **Template Version**: 2.1\n\n## Status\n**Status**: Backlog\n");
 
     is(get_template_version($f), '2.1', 'extracts version 2.1 from header');
 };
@@ -72,9 +73,7 @@ subtest 'get_template_version() - defaults to 1.0 for missing marker' => sub {
 
     my $tmp = tempdir(CLEANUP => 1);
     my $f = "$tmp/plan.md";
-    open my $fh, '>', $f or die $!;
-    print $fh "# Old Plan\n\n## Status\n**Status**: Backlog\n";
-    close $fh;
+    CWFTest::Fixtures::write_file($f, "# Old Plan\n\n## Status\n**Status**: Backlog\n");
 
     is(get_template_version($f), '1.0', 'defaults to 1.0 when no Template Version');
 };
@@ -95,9 +94,7 @@ subtest 'list() - returns existing v2.0 files' => sub {
     my $tmp = tempdir(CLEANUP => 1);
     my $dir = "$tmp/1-feature-test";
     make_path($dir);
-    open my $fh, '>', "$dir/a-plan.md" or die $!;
-    print $fh "# Plan\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/a-plan.md", "# Plan\n");
 
     my $files = list($dir);
     ok(ref($files) eq 'ARRAY', 'returns arrayref');
@@ -120,8 +117,7 @@ subtest 'list() - an unsearchable task directory croaks, never reads as empty' =
     my $tmp = tempdir(CLEANUP => 1);
     my $dir = "$tmp/1-feature-locked";
     make_path($dir);
-    open my $fh, '>', "$dir/a-task-plan.md" or die $!;
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/a-task-plan.md", '');
     chmod 0400, $dir or die "chmod: $!";
     my $files = eval { list($dir) };
     my $err = $@;
@@ -135,12 +131,11 @@ subtest 'list() - an unsearchable task directory croaks, never reads as empty' =
 subtest 'TC-H1: recorded_phase_set() type_state on every path' => sub {
     my $root = tempdir(CLEANUP => 1);
     my $n = 0;
+    # Bytes: some cases are deliberately undecodable or spell a character as UTF-8 octets.
     my $rps = sub {
-        my ($text) = @_;
+        my ($bytes) = @_;
         my $p = "$root/plan-" . ++$n . '.md';
-        open my $fh, '>:raw', $p or die "$p: $!";
-        print {$fh} $text;
-        close $fh;
+        CWFTest::Fixtures::write_file_bytes($p, $bytes);
         return CWF::WorkflowFiles::recorded_phase_set($p);
     };
     my $ref = "## Task Reference\n- **Template Version**: 2.1\n";
@@ -169,9 +164,7 @@ subtest 'TC-H1: recorded_phase_set() type_state on every path' => sub {
   SKIP: {
         skip 'modes do not bind root', 1 if $> == 0;
         my $p = "$root/locked.md";
-        open my $fh, '>', $p or die $!;
-        print {$fh} "# T\n**Task**: 12 (bugfix)\n";
-        close $fh;
+        CWFTest::Fixtures::write_file($p, "# T\n**Task**: 12 (bugfix)\n");
         chmod 0000, $p;
         my $s = CWF::WorkflowFiles::recorded_phase_set($p)->{type_state};
         chmod 0600, $p;

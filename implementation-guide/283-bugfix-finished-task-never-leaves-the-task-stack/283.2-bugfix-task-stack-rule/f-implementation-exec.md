@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: bugfix/283.2-task-stack-rule
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 687e5cf6d8617c7e6058bc2321744d79e60bc2b9
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -228,37 +228,39 @@ reader and writer; the checkout part is installed here and has not yet run.
 The manual five-lens round found six defects that the tests had missed. The fixes were
 not re-reviewed.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.2-bugfix-task-stack-rule/changeset-reviews/implementation-exec/687e5cf6d861-1790344905/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.2-bugfix-task-stack-rule/changeset-reviews/implementation-exec/687e5cf6d861-1790344905/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.2-bugfix-task-stack-rule/changeset-reviews/implementation-exec/687e5cf6d861-1790344905/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.2-bugfix-task-stack-rule/changeset-reviews/implementation-exec/687e5cf6d861-1790344905/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.2-bugfix-task-stack-rule/changeset-reviews/implementation-exec/687e5cf6d861-1790344905/misalignment.md`
 
-## Changeset Review — Code (Reviewed)
+## Review: Owner Choice (Reviewed)
 
 **State**: reviewed
 
@@ -266,5 +268,5 @@ five reviewers ran on the full changeset (run 687e5cf6d861-1790344905); the six 
 
 ```text
 window 687e5cf6d8617c7e6058bc2321744d79e60bc2b9 phase f production 2110 cap 2000 files 85
-digest 14c6c86fea14
+digest 62bcefd143d9
 ```

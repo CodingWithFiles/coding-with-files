@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/276-what-belongs-in-the-review-cap-denominator
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -1132,9 +1132,8 @@ exclusion list into a coverage-skipping lever. Recorded in
 [Task 275 measured](#task-275-measured-fr5a); the strict form is the design's position until
 someone argues otherwise.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `48f485e62dc91313262c6c2afca952f8f9663a2e`
 Run key: `48f485e62dc9-1789737582`
 
 **Three rounds ran on this file.** Round 1 reviewed the original draft. Round 2 reviewed the

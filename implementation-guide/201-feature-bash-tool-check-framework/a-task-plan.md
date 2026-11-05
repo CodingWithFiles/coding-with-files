@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/201-bash-tool-check-framework
 - **Baseline Commit**: 59ce57afa813a3388f53252f7236d6ad4744e3dd
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A (sibling follow-up to Task 115; both surfaced from same external-user upgrade report)
 - **Branch**: bugfix/116-make-cwf-manage-update-handle-a-dirty-working-tree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-04-28
 
 ## Executive Summary

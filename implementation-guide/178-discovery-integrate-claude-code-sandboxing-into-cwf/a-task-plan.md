@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/178-integrate-claude-code-sandboxing-into-cwf
 - **Baseline Commit**: ed664b25541f0ae35de09633fe5155c500a502bc
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

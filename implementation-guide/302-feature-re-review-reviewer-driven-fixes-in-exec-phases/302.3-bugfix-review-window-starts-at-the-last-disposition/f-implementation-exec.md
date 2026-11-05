@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: bugfix/302.3-review-window-starts-at-the-last-disposition
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 6d6820e507e79b9cd04b38bf6b86c557cd28a240
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -237,29 +237,32 @@ rule; it was checked and is correct, and the rest used Edit.
 - [x] No planned work deferred without user approval
 - [x] If work deferred: Follow-up task created and linked (none)
 
+
+## Review: implementation-exec
+
 Run key: `4fca795c87f8-1791724092`
 
-## Security Review
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.3-bugfix-review-window-starts-at-the-last-disposition/changeset-reviews/implementation-exec/4fca795c87f8-1791724092/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.3-bugfix-review-window-starts-at-the-last-disposition/changeset-reviews/implementation-exec/4fca795c87f8-1791724092/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

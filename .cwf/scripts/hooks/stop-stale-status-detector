@@ -18,6 +18,10 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 
 use CWF::TaskState qw(status_get status_is_valid);
+use CWF::Common qw(capture_git);
+use CWF::IO qw(display init_script);
+use JSON::PP ();
+init_script();
 
 # A broken task tree must not change this hook's exit code (Task 289.2).
 { no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
@@ -36,9 +40,9 @@ sub is_flaggable {
 unless (caller) {
     # Always exit 0 — wrap everything in eval
     eval {
-        my @changed = `git diff HEAD --name-only -- 'implementation-guide/*/[a-j]-*.md' 2>/dev/null`;
-        chomp @changed;
-        @changed = grep { -f $_ } @changed;
+        my ($out) = capture_git({ stderr => 'discard' },
+            'diff', 'HEAD', '--name-only', '-z', '--', 'implementation-guide/*/[a-j]-*.md');
+        my @changed = grep { length && -f $_ } split /\0/, $out;
 
         exit 0 unless @changed;
 
@@ -52,10 +56,11 @@ unless (caller) {
 
         # Cap at 3 files reported
         my @display = map { m{([^/]+)$} ? $1 : $_ } @stale[0 .. ($#stale > 2 ? 2 : $#stale)];
-        my $msg = join(', ', @display);
+        my $msg = display(join(', ', @display));
         $msg .= " +@{[$#stale - 2]} more" if @stale > 3;
 
-        print qq({"systemMessage":"\\u26a0 Stale status: $msg needs a valid status"}\n);
+        # Encoded, never spliced: a file name may hold `"` or `\`.
+        print JSON::PP->new->encode({ systemMessage => "\x{26a0} Stale status: $msg needs a valid status" }), "\n";
     };
 
     exit 0;

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/252-define-what-belongs-in-a-reviewer-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the membership rule for a reviewer's changeset and the mechanism that honours it.
@@ -624,9 +624,8 @@ what the reset has to undo.
 - [ ] Deletion of `CWF::ChangesetReduction` confirmed with the owner
 - [ ] Backlog: 244 closed-by-obsolescence (owner's call), 245/251 entries retired
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `d19b9b77cddce72c57a025e17a6373b4eb23f6df`
 Run key: `d19b9b77cddc`
 
 ### Security Review

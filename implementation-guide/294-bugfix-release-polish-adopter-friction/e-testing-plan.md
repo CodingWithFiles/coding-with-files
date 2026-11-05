@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/294-release-polish-adopter-friction
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 34222576e9d240a6cd367dad4152da35368b4c82
 
 ## Goal

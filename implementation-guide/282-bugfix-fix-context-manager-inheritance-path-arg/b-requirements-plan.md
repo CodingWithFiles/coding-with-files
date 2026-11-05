@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/282-fix-context-manager-inheritance-path-arg
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -315,9 +315,10 @@ depends on the definitions; splitting creates an interim state where they disagr
 - [ ] **AC12 (NFR1)**: `inheritance` and `status` timings are measured per the e-plan, and
       pass within one added enumeration over baseline.
 
-## Plan Review — requirements (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `af27e83791db1d57a012d3894f75702db4de9b3e`
+### Earlier review: requirements
+
 Run key: `af27e83791db-1790170054`
 
 Retained as evidence. States stripped: this round reviewed revision `af27e837…` (run key
@@ -328,9 +329,8 @@ Round 1 outcome, as prose: security, improvements, robustness and misalignment r
 findings, and best-practice reported none. Every finding was applied or decided by the
 owner (Author Response blocks in each lens file).
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `6bb2e2607d4d5b11a6bcd5a472e2deb88c252bb5`
 Run key: `6bb2e2607d4d-1790196848`
 
 ### Security Review

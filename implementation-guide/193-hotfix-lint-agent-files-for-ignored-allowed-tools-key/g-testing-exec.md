@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/193-lint-agent-files-for-ignored-allowed-tools-key
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -61,7 +61,9 @@ Step 2. All cases pass as committed.)
   real corpus (all five agents on `tools:`), confirming zero false positives and no
   collateral breakage of the other validators.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

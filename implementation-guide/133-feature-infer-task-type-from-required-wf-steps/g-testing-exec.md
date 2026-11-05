@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test plan in e-testing-plan.md: static drift test + smoke
@@ -250,7 +250,9 @@ correctly.
 - Failure modes: FM-1 executable (see trace), FM-2 non-deterministic,
   FM-3 structurally unreachable.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 

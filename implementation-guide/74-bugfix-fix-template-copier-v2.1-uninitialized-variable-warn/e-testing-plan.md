@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/74-fix-template-copier-v2.1-uninitialized-variable-warn
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that `branchName` is correctly populated in generated templates and no warnings emitted.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/295-staging-leak-validate-containment-num-collisions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c7969b33fc40d6323f69127d0ad9a14967ec96f0
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -222,9 +222,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `21b79f38dab80ac8344346591172761a2488f20c`
 Run key: `21b79f38dab8-1791129159`
 
 Mechanical check: two `path-advisory` (the two new test files, expected) and two `symbol`

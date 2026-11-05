@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/206-eliminate-path-resolution-permission-prompts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the design: a paths-injecting `UserPromptSubmit` hook + shared `CWF::Common::scratch_parent`/`scratch_dir`, refactor `security-review-changeset` onto `scratch_dir`, and strip the prompting inline blocks from the 20 skills + the `tmp-paths` convention.

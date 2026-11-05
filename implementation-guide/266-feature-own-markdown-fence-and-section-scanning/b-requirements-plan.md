@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/266-own-markdown-fence-and-section-scanning
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -962,7 +962,9 @@ this task or split them out. Recommendation remains to split.
       `Pod::Checker` syntax check in `t/`** (core; `Test::Pod` is not and is barred);
       `prove -r t/` passes and `cwf-manage validate` is clean.
 
-## Plan Review — requirements (superseded runs `05a42f3c62ac`, `c6ec04de7754`, `fc0a1e6e2031`, retained as evidence)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: requirements
 
 **Headings qualified and States stripped to prose deliberately**, per
 `.cwf/docs/skills/plan-review.md` § "The section block in the plan file": a retained block
@@ -980,9 +982,8 @@ next phase's resolver trusts. Each run's reports remain under
   partition, the atomic write, the `cwf-apply-artefacts` route for `.gitattributes`, the
   reported-line-number axis, and the AC3/AC3a no-final-newline reconciliation.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `5f763d1c3c9200b7c9c913564311f714dbcc2cf3`
 Run key: `5f763d1c3c92`
 
 **Fourth review of this phase**, triggered by a single amendment: AC2-redos withdrew its

@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/40-complete-helper-script-migration-to-trampoline-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the trampoline/module migration completes the architecture from Task 39, eliminates permission prompts, maintains backward compatibility, and preserves version routing for modules that read/write version-specific workflow files.

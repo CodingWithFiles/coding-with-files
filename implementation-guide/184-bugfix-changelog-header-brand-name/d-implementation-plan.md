@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/184-changelog-header-brand-name
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the two-part brand fix per `c-design-plan.md` (migration dropped): this-repo `CHANGELOG.md` intro edit, and an intro-scoped `CHANGELOG-005` validation warning as a regression guard.

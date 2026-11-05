@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/278-align-template-version-headers-in-tasks-27-29
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 - **Review Anchor**: f6729767f0828561c5a789e138c409d8118564dd
 
@@ -375,9 +375,8 @@ Review these signals to determine if this task should be broken into subtasks:
       whose condition was met three commits ago is how a phase stalls on a closed
       question, or gets ticked without checking.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `64955085a212fa8c97e1696360904530accf432b`
 Run key: `64955085a212-1789914016`
 
 **Round-level note — round 3, and the first with a complete record.** Rounds 1

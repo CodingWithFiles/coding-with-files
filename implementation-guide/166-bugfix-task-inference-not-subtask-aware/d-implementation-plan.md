@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/166-task-inference-not-subtask-aware
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Translate the c-design-plan decisions D1–D3 into a concrete, ordered file-by-file edit list, with hash-refresh disclosure and a complete validation sequence.

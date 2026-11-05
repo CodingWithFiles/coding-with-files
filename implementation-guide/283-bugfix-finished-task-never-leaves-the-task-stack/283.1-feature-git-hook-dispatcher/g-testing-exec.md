@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: feature/283.1-git-hook-dispatcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: aec2042fa933c22c45f2e318bf03d4b182d4bd8a
 - **Reviewers launched**: security,best-practice
 
@@ -131,13 +131,17 @@ Nothing fails now. Testing found three defects, each fixed in this phase:
   `t/backlog-roundtrip-live.t`.
 - `cwf-manage validate`: OK.
 
-## Security Review
+## Review: testing-exec
+
+Run key: `aec2042fa933-1790332504` (changeset-context: present; run-attribution: ok).
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/283-bugfix-finished-task-never-leaves-the-task-stack/283.1-feature-git-hook-dispatcher/changeset-reviews/testing-exec/aec2042fa933-1790332504/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

@@ -4,7 +4,7 @@
 ## Task Reference
 - **Task ID**: internal-154
 - **Branch**: bugfix/154-fix-cwf-manage-fix-security-test-fixture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute d-implementation-plan.md: add `_provision_extra_manifest_paths($tmp)` to `t/cwf-manage-fix-security.t` and call it from `build_fixture`, so the fixture provisions every manifest-tracked path outside `.cwf/`.
@@ -33,7 +33,9 @@ None. Plan executed exactly. No hashed file touched (test file is not in `script
 - [x] Design guidance (c) followed (manifest-walk over hard-coded copy; fail-closed guard)
 - [x] No work deferred
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

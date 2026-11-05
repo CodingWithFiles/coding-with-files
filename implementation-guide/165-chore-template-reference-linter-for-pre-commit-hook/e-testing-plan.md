@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/165-template-reference-linter-for-pre-commit-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `CWF::Validate::TemplateRefs::validate` flags genuinely-orphaned template references while not flagging legitimate back-compat names, substring/compound decoys, or out-of-scope history files — and that it integrates cleanly into `cwf-manage validate`.

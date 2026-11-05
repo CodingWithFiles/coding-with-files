@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: hotfix/263-normalise-copier-phase-filter-unique-letters
 - **Baseline Commit**: 0559af71220890c6421515d7e2d324637e61e640
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, j-retrospective.md
 
 ## Goal

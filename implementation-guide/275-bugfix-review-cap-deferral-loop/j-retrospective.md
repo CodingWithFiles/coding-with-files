@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/275-review-cap-deferral-loop
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-18
 - **Review Anchor**: 1eb5ca289552036e4472619bd7910e9e23c4698f
 

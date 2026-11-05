@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: chore/289.1-re-hierarchy-the-task-1s-under-a-rollup
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c16431be5e7b28097b84ba64f15a22e5fc7dcd0b
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -81,31 +81,33 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
 Summary: the change only moves historical task docs and adds rollup and wf Markdown; no executable code, nothing touched under .cwf or .claude
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
 Summary: renames, header edits and helper-created rollup files carry no code, skill, agent or config content
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
 Summary: re-hierarchy uses git mv, the existing task-creation and checkpoint helpers, and the standard templates; no duplicate code
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
 Summary: rollup and moved subtasks carry terminal statuses and matching Task headers, so validate's branch and completeness passes hold. Advisory: the rollup a- ticks the history criterion before g-'s TC-3 checks it; TC-3 is the evidence.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

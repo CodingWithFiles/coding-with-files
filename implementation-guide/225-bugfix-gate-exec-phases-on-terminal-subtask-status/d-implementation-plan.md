@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/225-gate-exec-phases-on-terminal-subtask-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Land the `CWF::SubtaskGate` module, its `workflow-manager gate` CLI, three call sites,

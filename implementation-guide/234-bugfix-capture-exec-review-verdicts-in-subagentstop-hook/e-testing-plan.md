@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/234-capture-exec-review-verdicts-in-subagentstop-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the exec-review verdict is captured, classified, and returned to the parent as

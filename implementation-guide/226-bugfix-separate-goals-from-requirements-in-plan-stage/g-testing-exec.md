@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/226-separate-goals-from-requirements-in-plan-stage
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the e-testing-plan.md binding assertions (TC-1…TC-10, deterministic grep/sha256/

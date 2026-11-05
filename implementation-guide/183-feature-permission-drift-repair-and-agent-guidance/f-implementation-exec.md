@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/183-permission-drift-repair-and-agent-guidance
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -95,7 +95,9 @@ Before marking status=Finished, verify:
 - [x] No planned work deferred without user approval (only the by-design D7 j-phase retire)
 - [x] If work deferred: recorded in d-plan Step 6 (no follow-up task needed — same task, later phase)
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

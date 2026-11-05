@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/300-release-docs-refresh
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: e89a8ca5bcd205dbaf79071093007f1518f9caf2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -315,9 +315,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 ## Decomposition Check
 One signal fires (Independence), so no decomposition. That is unchanged from a- and b-.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `b1a4e8d43c446c0af17279c3f59dddb413439bf8`
 Run key: `b1a4e8d43c44-1791230616`
 
 ### Security Review

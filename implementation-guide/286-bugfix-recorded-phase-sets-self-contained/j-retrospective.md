@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/286-recorded-phase-sets-self-contained
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-26
 - **Review Anchor**: 2fb44213a278a4474316f3330d51d927d705ac50
 

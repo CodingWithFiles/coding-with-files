@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/46-add-checkpoint-commit-instruction-to-end-of-all-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-02-09
 
 ## Executive Summary

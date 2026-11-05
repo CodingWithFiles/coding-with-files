@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/246-why-changeset-verdicts-are-always-findings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the D1-pre-registered method: re-derive the verdict rate, evaluate the FR8 gate,

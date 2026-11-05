@@ -7,7 +7,7 @@
 - **Parent Task**: 302
 - **Branch**: chore/302.4-exec-phases-refuse-closure-over-unreviewed-fixes
 - **Baseline Commit**: 4e10238be470b6636243087cb515d546d856fbfe
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

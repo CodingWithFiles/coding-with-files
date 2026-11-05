@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/111-add-measure-twice-cut-once-gotchas-to-plan-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that gotcha 3 is correctly appended to both plan SKILL.md files with

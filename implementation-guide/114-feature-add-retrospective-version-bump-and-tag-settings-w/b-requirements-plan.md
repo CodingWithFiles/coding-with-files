@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/114-add-retrospective-version-bump-and-tag-settings-w
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define functional and non-functional specifications for adding configurable retrospective-phase version bump and tag behaviour, backed by a deterministic helper script and a documented semver standard.

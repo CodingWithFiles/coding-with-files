@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/132-refactor-backlog-changelog-to-heading-tree-model
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Stage the design (c-design-plan.md) into a buildable, reviewable, reversible sequence of changes. Concrete files and steps; no design rationale (covered in c) and no test cases (covered in e-testing-plan.md).

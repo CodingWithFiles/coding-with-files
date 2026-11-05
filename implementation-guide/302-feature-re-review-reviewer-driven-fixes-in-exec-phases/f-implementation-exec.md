@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/302-re-review-reviewer-driven-fixes-in-exec-phases
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: dd9709745370d561884413c4fa760d8b0b658015
 
 ## Goal
@@ -74,7 +74,7 @@ Six subtasks integrated with no further code; see Step Results.
 ## Lessons Learned
 None new; see j-.
 
-## Changeset Review — Code (Waived)
+## Review: Owner Choice (Waived)
 
 **State**: waived
 
@@ -82,5 +82,5 @@ integration only, no new code; every line was reviewed in the terminal f-/g- rou
 
 ```text
 window dd9709745370d561884413c4fa760d8b0b658015 phase f production 10315 cap 2000 files 669 end b8b6c833270f52381534527c2ca9eecf601e7f12 kind waived reason record-absent
-digest b92ab88d13f3
+digest 7d47e70e09f5
 ```

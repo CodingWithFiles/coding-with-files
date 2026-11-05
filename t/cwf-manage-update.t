@@ -14,6 +14,10 @@ use warnings;
 use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures qw(read_file);
 use File::Spec;
 use File::Find;
 use File::Path qw(make_path);
@@ -21,6 +25,7 @@ use File::Temp qw(tempdir);
 use JSON::PP;
 use Digest::SHA qw(sha256_hex);
 use Fcntl qw(:flock O_RDWR O_CREAT O_NOFOLLOW);
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO   = File::Spec->rel2abs("$FindBin::Bin/..");
 my $HELPER = "$REPO/.cwf/scripts/command-helpers/cwf-apply-artefacts";
@@ -29,19 +34,9 @@ sub write_file {
     my ($path, $content) = @_;
     my (undef, $dir) = File::Spec->splitpath($path);
     make_path($dir) if length $dir && !-d $dir;
-    open my $fh, '>:raw', $path or die "write_file($path): $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
-sub read_file {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return $blob;
-}
 
 # --- TC-INT-LOCK-CONCURRENT: flock contention ------------------------------
 subtest 'flock: second acquirer fails LOCK_EX|LOCK_NB' => sub {
@@ -102,8 +97,8 @@ subtest 'cwf-manage-style smoke test: path traversal yields exit 3' => sub {
                JSON::PP->new->canonical->encode($manifest));
 
     my $inst = tempdir(CLEANUP => 1);
-    my $rc = system("$HELPER '$inst' '$src' >/dev/null 2>&1");
-    is($rc >> 8, 3, 'exit 3 (path validation)');
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({}, $HELPER, $inst, $src);
+    is($rc, 3, 'exit 3 (path validation)') or diag $err;
     # Nothing should have been created outside $inst.
     ok(! -e "$inst/../etc/passwd", 'no traversal escape');
 };
@@ -211,10 +206,7 @@ sub _find_files {
 
 # --- TC-FIXTURE-HYGIENE ---
 subtest 'no API keys / model names in test fixtures' => sub {
-    open my $fh, '<', $FindBin::Bin . '/cwf-manage-update.t' or die $!;
-    local $/;
-    my $self = <$fh>;
-    close $fh;
+    my $self = CWFTest::Fixtures::must_read_text($FindBin::Bin . '/cwf-manage-update.t');
     unlike($self, qr/sk-(ant|live)-[a-z0-9]/, 'no live API keys');
     unlike($self, qr/(claude|gpt)-[0-9]/i,    'no real model names');
 };

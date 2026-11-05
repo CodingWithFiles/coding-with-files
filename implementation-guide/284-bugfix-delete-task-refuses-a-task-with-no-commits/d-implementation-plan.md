@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/284-delete-task-refuses-a-task-with-no-commits
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 3a7276842eaa2f89fb69af1d49014e3939f5fc4c
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -157,9 +157,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `f80147569a03933f861ba09185437974e05be122`
 Run key: `f80147569a03-1790356712`
 
 ### Security Review

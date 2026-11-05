@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/135-preserve-template-symlinks-in-cwf-manage
 - **Baseline Commit**: e9bce4fcc6c856cf4010e39dcae6cf726f7b3950
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

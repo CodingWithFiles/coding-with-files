@@ -27,6 +27,7 @@ use File::Spec;
 use POSIX ();
 use JSON::PP ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(sealed_disposition);
 use CWF::Common ();
@@ -36,6 +37,7 @@ use CWF::TaskState qw(anchor_get anchor_set baseline_get review_complete reviewe
                       ROUND_COMPLETE ROUND_EVIDENCE_FREE ROUND_PARTIAL
                       ROUND_NONE ROUND_UNDECIDABLE);
 use CWF::Common qw(changeset_reviewers);
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-checkpoint-commit";
 
@@ -48,19 +50,13 @@ my $SHA_B = 'b' x 40;
 
 sub write_file {
     my ($path, $text) = @_;
-    open my $fh, '>:encoding(UTF-8)', $path or die "write $path: $!";
-    print $fh $text;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $text);
     return $path;
 }
 
 sub slurp {
     my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or die "read $path: $!";
-    local $/;
-    my $t = <$fh>;
-    close $fh;
-    return $t // '';
+    return CWFTest::Fixtures::must_read_text($path);
 }
 
 # A wf file with a Task Reference block and whatever review record the caller
@@ -1056,10 +1052,7 @@ subtest 'TC-D5: every POD-bearing file under .cwf/ parses' => sub {
             next unless -f $path;
             # Classified by CONTENT, not by extension: a `.pm`, a `.pl` and an
             # extensionless helper with a shebang are all the same question.
-            open my $fh, '<', $path or next;
-            my $has_pod = grep { /^=head1\b/ } <$fh>;
-            close $fh;
-            push @files, $path if $has_pod;
+            push @files, $path if CWFTest::Fixtures::must_read_text($path) =~ /^=head1\b/m;
         }
         closedir $dh;
     }
@@ -1070,9 +1063,7 @@ subtest 'TC-D5: every POD-bearing file under .cwf/ parses' => sub {
 
     for my $path (sort @files) {
         my $checker = Pod::Checker->new(-warnings => 0);
-        open my $null, '>', File::Spec->devnull or die "devnull: $!";
-        $checker->parse_from_file($path, $null);
-        close $null;
+        $checker->parse_from_file($path, File::Spec->devnull);
         (my $rel = $path) =~ s{\A\Q$root\E/}{};
         is($checker->num_errors, 0, "$rel POD has no syntax errors");
     }
@@ -1121,10 +1112,7 @@ sub git_in {
 
 sub git_out {
     my ($dir, @args) = @_;
-    my $pid = open(my $fh, '-|', 'git', '-C', $dir, @args) or die "fork: $!";
-    my $out = do { local $/; <$fh> };
-    close $fh;
-    $out //= '';
+    my (undef, $out) = CWFTest::Fixtures::run_cmd({ chdir => $dir }, 'git', @args);
     $out =~ s/\s+\z//;
     return $out;
 }
@@ -1174,22 +1162,8 @@ sub make_repo {
 
 sub run_checkpoint {
     my ($repo, $task_path, $letter) = @_;
-    my $orig = cwd();
-    chdir $repo or die "chdir: $!";
-    my ($out_f, $err_f) = ("$repo/.cp.out", "$repo/.cp.err");
-    my $pid = fork;
-    die 'fork' unless defined $pid;
-    if ($pid == 0) {
-        open(STDOUT, '>', $out_f) or POSIX::_exit(127);
-        open(STDERR, '>', $err_f) or POSIX::_exit(127);
-        exec($HELPER, $task_path, $letter, 'because', '--co-developed-by=Test Model test-model')
-            or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $rc = $? >> 8;
-    chdir $orig;
-    my $err = -f $err_f ? slurp($err_f) : '';
-    unlink $out_f, $err_f;
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo },
+        $HELPER, $task_path, $letter, 'because', '--co-developed-by=Test Model test-model');
     return ($rc, $err);
 }
 

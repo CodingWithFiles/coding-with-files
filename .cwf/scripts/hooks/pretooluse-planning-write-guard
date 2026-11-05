@@ -36,10 +36,12 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
 use POSIX ();
-use CWF::Common qw(find_git_root append_diagnostic);
+use CWF::Common qw(capture_git find_git_root append_diagnostic);
 use CWF::TaskContextInference qw(infer_task_context);
 use CWF::PlanningGuard qw(classify_path decide PLANNING_GUARD_VALUES DENY_TREE_BROKEN);
 use CWF::TaskPath ();
+use CWF::IO qw(decode_text encode_text init_script read_json read_stdin_bytes);
+init_script();
 
 # A broken task tree must not change this hook's exit code (Task 289.2).
 { no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
@@ -66,13 +68,12 @@ sub read_knob {
     my ($root) = @_;
     return 'enforce' unless defined $root && length $root;   # no root → fail-closed
     my $cfg = "$root/implementation-guide/cwf-project.json";
-    return 'off' unless -e $cfg;                  # config absent → feature off
-    return 'enforce' unless -f $cfg && !-l $cfg;  # present but irregular → fail-closed
-    open(my $fh, '<:raw', $cfg) or return 'enforce';
-    my $blob = do { local $/; <$fh> };
-    close $fh;
-    my $json = eval { JSON::PP->new->decode($blob) };
-    return 'enforce' if $@ || ref $json ne 'HASH';   # unparseable → fail-closed
+    # Only `absent` is "not configured". A symlink, a non-regular file, an
+    # unreadable one, invalid UTF-8 or JSON all fail closed: a config that is not
+    # valid UTF-8 reads `enforce`, never a Latin-1 parse that might read `off`.
+    my ($json, $why) = read_json($cfg);
+    return 'off' if !defined $json && $why eq 'absent';   # config absent → feature off
+    return 'enforce' unless ref $json eq 'HASH';           # anything else → fail-closed
     my $s = $json->{sandbox};
     return 'off' unless ref $s eq 'HASH';            # sandbox block absent → off
     my $v = $s->{'planning-write-guard'};
@@ -104,13 +105,12 @@ sub log_observe {
 # Derive the repo roots to classify against: the MAIN root (find_git_root, which
 # prefers --git-common-dir so it is worktree-safe) PLUS the worktree root when
 # it differs. Most-restrictive two-root rule — a crown jewel under EITHER root
-# is guarded. STDERR of the --show-toplevel shell-out is contained (find_git_root
-# already redirects its own).
+# is guarded. git's STDERR is discarded, as find_git_root's is.
 sub derive_roots {
     my @roots;
     my $main = find_git_root();
     push @roots, $main if defined $main && length $main;
-    my $wt = `git rev-parse --show-toplevel 2>/dev/null`;
+    my ($wt) = eval { capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel') };
     chomp $wt if defined $wt;
     push @roots, $wt if defined $wt && length $wt && !grep { $_ eq $wt } @roots;
     return @roots;
@@ -126,8 +126,8 @@ sub infer_contained {
 }
 
 # --- Main ------------------------------------------------------------------
-my $raw  = do { local $/; <STDIN> };
-my $data = (defined $raw && length $raw) ? eval { JSON::PP->new->decode($raw) } : undef;
+my $raw  = read_stdin_bytes();
+my $data = (defined $raw && length $raw) ? eval { JSON::PP->new->decode(decode_text($raw, q(the hook payload))) } : undef;
 my $tool = (ref $data eq 'HASH') ? $data->{tool_name} : undef;
 
 # Tool-name gate FIRST: anything that is not Edit/Write is out of scope and
@@ -142,7 +142,9 @@ if (defined $tool && $tool ne 'Edit' && $tool ne 'Write') {
 my $file_path;
 if (ref $data eq 'HASH' && ref $data->{tool_input} eq 'HASH') {
     my $fp = $data->{tool_input}{file_path};
-    $file_path = $fp if defined $fp && !ref $fp && length $fp;
+    # Characters from the payload; a path is bytes (D3). One that cannot be
+    # encoded (a lone surrogate from a JSON escape) leaves the target unresolved.
+    $file_path = eval { encode_text($fp, 'file_path') } if defined $fp && !ref $fp && length $fp;
 }
 
 my @roots = derive_roots();

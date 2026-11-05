@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/128-audit-perl-vs-bash-helpers-and-migrate
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Resolve the unmotivated Perl-vs-shell split under `.cwf/scripts/command-helpers/` by deciding per helper whether to migrate to Perl, keep as shell, or delete — then carry out the decisions.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/107-discover-best-gotchas-for-skills-via-lmm-mem
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the research methodology: what to query, how to analyse, and what output format to produce.

@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/42-refactor-task-plan-success-guidelines
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that "Simplicity Principles" guidance prevents future planning scope gaps.

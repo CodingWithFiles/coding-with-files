@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.3-status-view-onto-the-walker
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0fa83f1cba9cf28cccff2156d4d3619d8689bb46
 - **Reviewers launched**: security,improvements,robustness,misalignment,best-practice
 
@@ -230,9 +230,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 ## Decomposition Check
 No signal triggered (see c-). Five commits on one branch.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `100bf6533c0a86a828d389b6708e17115acefa5e`
 Run key: `100bf6533c0a-1790840352`
 
 ### Security Review

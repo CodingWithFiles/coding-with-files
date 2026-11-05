@@ -116,8 +116,9 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(read_context_block);
 use CWF::SecurityReview qw(classify_text classify_dir);
+use CWF::IO qw(decode_text init_script read_context_block read_stdin_bytes);
+init_script();
 
 my $PROG = 'security-review-classify';
 
@@ -341,5 +342,7 @@ if (defined $dir) {
 }
 
 # ---- stdin mode (default, unchanged contract) --------------------------------
-print classify_text(do { local $/; <STDIN> }), "\n";
+# Strict (D5): input that is not valid UTF-8 has no verdict to read.
+my $in = eval { decode_text(read_stdin_bytes(), 'STDIN') };
+print defined $in ? classify_text($in) : 'error', "\n";
 exit 0;

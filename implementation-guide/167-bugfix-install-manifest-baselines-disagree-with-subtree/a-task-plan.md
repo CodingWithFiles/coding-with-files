@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/167-install-manifest-baselines-disagree-with-subtree
 - **Baseline Commit**: 4c084418a05b3a95f6f176a1a30d5913719bbd52
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/272-ban-interpolated-backticks-share-one-capture-git
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 6cb964c0e6fe17ee327d8ba3261ddf9cd8fb403b
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -333,9 +333,8 @@ hook, the GitHub Actions workflow, lifting the `$is_script` gate, widening the s
 (`GIT_SSH_COMMAND`), the `stderr => 'merge'` variant, `Common.pm`'s three non-interpolating
 captures, `Versioning.pm:271`'s unchecked status, and `cwf-detect-merges`' local copy.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `0b8f062397a9d3a22b00c65f6459844ecb345632`
 Run key: `0b8f062397a9`
 
 ### Security Review

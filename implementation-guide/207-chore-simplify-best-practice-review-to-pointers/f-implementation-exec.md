@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/207-simplify-best-practice-review-to-pointers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -93,7 +93,9 @@ Execute the implementation following the plan in d-implementation-plan.md and e-
 ## Blockers Encountered
 None.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -130,7 +132,7 @@ Verbatim reviewer output:
 > state: no findings
 > ```
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

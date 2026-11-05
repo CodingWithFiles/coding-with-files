@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/110-add-gotchas-to-plan-skills-to-prevent-ste
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define architecture and design decisions for Add gotchas to plan skills to prevent step-skipping.

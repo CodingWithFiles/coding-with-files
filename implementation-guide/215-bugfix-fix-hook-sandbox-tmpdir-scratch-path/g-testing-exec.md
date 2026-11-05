@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/215-fix-hook-sandbox-tmpdir-scratch-path
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests in e-testing-plan.md (TC-9..TC-14 probe branch + TC-1..TC-8

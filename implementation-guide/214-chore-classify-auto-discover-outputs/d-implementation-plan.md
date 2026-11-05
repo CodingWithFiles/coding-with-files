@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/214-classify-auto-discover-outputs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add an additive `--dir`/`--phase` discovery mode to `security-review-classify` that classifies every `*-review-output-<phase>.out` file in one literal, allowlist-matching invocation, while leaving the existing `stdin → one token` contract byte-identical.

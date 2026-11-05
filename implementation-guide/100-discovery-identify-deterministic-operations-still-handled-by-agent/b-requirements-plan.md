@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/100-identify-deterministic-ops-handled-by-agent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what the audit must cover, what constitutes a "deterministic operation," and what the output format should be.

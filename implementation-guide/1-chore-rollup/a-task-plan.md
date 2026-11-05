@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/1-rollup
 - **Baseline Commit**: 9996b6a5699b44891573f75ae3f60d64221ac17e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

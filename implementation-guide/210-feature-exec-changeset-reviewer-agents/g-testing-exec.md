@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/210-exec-changeset-reviewer-agents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -64,7 +64,9 @@ existing `t/security-review-classify.t` (classifier) and `t/validate-*.t`
 (integrity/agent-frontmatter) suites. Live-MAP wiring is exercised end-to-end by
 the next session's exec run (TC-11/12, manual).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -79,7 +81,7 @@ reviewer. No new injection/env/git-parsing/state-mutation surface. The hand-
 authored hash entries are deterministically caught by `validate` (TC-10, exit 0)
 — surfaced not smoothed.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

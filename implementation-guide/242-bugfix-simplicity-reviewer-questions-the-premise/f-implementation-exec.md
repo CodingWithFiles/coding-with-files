@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/242-simplicity-reviewer-questions-the-premise
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute DD1–DD10 per `d-implementation-plan.md`: give the improvements plan reviewer its

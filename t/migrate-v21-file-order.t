@@ -16,6 +16,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
@@ -23,12 +24,16 @@ use Cwd qw(getcwd abs_path);
 use POSIX ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
-use CWF::Common qw(run_quiet);
+use CWF::Common ();
+use CWF::IO qw(run_quiet);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(tap_utf8 run_cmd write_file read_file);
+tap_utf8();
 
 my $repo_root = abs_path("$FindBin::Bin/..");
 my $script    = "$repo_root/.cwf/scripts/migrations/migrate-v2.1-file-order";
 
-plan skip_all => 'git not available'  unless run_quiet('git', '--version') == 0;
+plan skip_all => 'git not available'  unless CWFTest::Fixtures::have_git();
 plan skip_all => 'migration script not executable' unless -x $script;
 
 plan tests => 9;
@@ -57,33 +62,22 @@ sub build_repo {
     my $task = "$repo/implementation-guide/25-feature-old-order";
     make_path($task);
     for my $f (@{ $opt{files} }) {
-        open my $fh, '>', "$task/$f" or die "write $task/$f: $!";
-        print $fh "# F\n\n## Task Reference\n- **Template Version**: 2.1\n"
-                . "MARKER: $f\n";
-        close $fh or die "close $task/$f: $!";
+        write_file("$task/$f", "# F\n\n## Task Reference\n- **Template Version**: 2.1\n"
+                             . "MARKER: $f\n");
     }
     return ($repo, $task);
 }
 
-# Run the migration inside $repo. The chdir is restored from a guard object, not
-# inline: an inline restore is skipped on a die, which is the same
-# exception-safety point the mode guard in CWFTest::Fixtures exists to make.
+# Run the migration inside $repo (the child chdirs; this process never does).
 sub run_migration {
     my ($repo) = @_;
-    my $guard  = CWFTest::Chdir->new($repo);
-    open my $ph, '-|', $script, '25' or die "cannot run $script: $!";
-    local $/;
-    my $out = <$ph> // '';
-    close $ph;
-    return ($?, $out);
+    my ($exit, $out) = run_cmd({ chdir => $repo }, $script, '25');
+    return ($exit, $out);
 }
 
 sub marker_of {
     my ($path) = @_;
-    open my $fh, '<', $path or return undef;
-    local $/;
-    my $body = <$fh>;
-    close $fh;
+    my $body = read_file($path) // return undef;
     return $body =~ /^MARKER: (\S+)$/m ? $1 : undef;
 }
 
@@ -97,11 +91,9 @@ sub marker_of {
 
     my ($status, $out) = run_migration($repo);
 
-    # WIFEXITED before WEXITSTATUS: `>> 8` is 0 for a signal-killed child, so a
-    # migration that segfaulted would otherwise satisfy an exit-0 assertion.
-    ok(POSIX::WIFEXITED($status) && POSIX::WEXITSTATUS($status) == 0,
-       'migration exits 0 under a whitespace repo path')
-        or diag("raw status $status; output: $out");
+    # run_cmd reports a signal-killed child as -2, never 0.
+    is($status, 0, 'migration exits 0 under a whitespace repo path')
+        or diag("status $status; output: $out");
 
     ok(-f "$task/f-implementation-exec.md", 'f-implementation-exec.md exists after the swap');
     ok(-f "$task/e-testing-plan.md",        'e-testing-plan.md exists after the swap');
@@ -126,27 +118,11 @@ sub marker_of {
 
     my ($status, $out) = run_migration($repo);
 
-    isnt(POSIX::WEXITSTATUS($status), 0,
+    isnt($status, 0,
          'a half-migrated tree is refused, not silently repaired')
         or diag($out);
     is(marker_of("$task/e-testing-plan.md"), 'e-testing-plan.md',
        'the existing e-testing-plan.md was NOT renamed over');
     ok(-f "$task/e-implementation-exec.md" && -f "$task/f-testing-plan.md",
        'and both sources are left where they were');
-}
-
-{
-    package CWFTest::Chdir;
-    sub new {
-        my ($class, $to) = @_;
-        my $from = Cwd::getcwd();
-        chdir $to or die "chdir $to: $!";
-        return bless { from => $from }, $class;
-    }
-    sub DESTROY {
-        my ($self) = @_;
-        local ($!, $@);
-        chdir $self->{from} or warn "cannot chdir back to $self->{from}: $!\n";
-        return;
-    }
 }

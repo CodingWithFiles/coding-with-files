@@ -27,9 +27,8 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
-use CWF::Common qw(check_perl5opt);
+use CWF::Common ();
 
-check_perl5opt();
 
 use CWF::Options qw(parse);
 use CWF::TaskPath qw(resolve_arg reason_class);
@@ -38,6 +37,8 @@ use CWF::TaskState qw(status_get finding_resolution_refusal third_round_refusal 
 use CWF::TaskLayout ();
 use CWF::WorkflowFiles qw(phase_letter_of);
 use CWF::ArtefactHelpers qw(one_line);
+use CWF::IO qw(init_script);
+init_script();
 
 # Parse arguments
 my $spec = {

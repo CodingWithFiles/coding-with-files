@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.3-status-view-onto-the-walker
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: aa61051226d7c16ac1df1c17463b5312488f6268
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -165,29 +165,31 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/289.3-bugfix-status-view-onto-the-walker/changeset-reviews/implementation-exec/aa61051226d7-1790843311/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/289.3-bugfix-status-view-onto-the-walker/changeset-reviews/implementation-exec/aa61051226d7-1790843311/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/289.3-bugfix-status-view-onto-the-walker/changeset-reviews/implementation-exec/aa61051226d7-1790843311/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

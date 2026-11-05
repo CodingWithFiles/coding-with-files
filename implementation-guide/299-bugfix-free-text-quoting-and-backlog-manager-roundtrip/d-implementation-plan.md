@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/299-free-text-quoting-and-backlog-manager-roundtrip
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d6c24570452140b610eaebae41449ad9f4d659ec
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -318,9 +318,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 
 The owner asked for one task.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `99d9f2edcd73ec783841e5f9ca590809652cc190`
 Run key: `99d9f2edcd73-1791201221`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/135-preserve-template-symlinks-in-cwf-manage
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify both bug fixes via automated tests at the level the project already uses (`prove -rv t/`): a unit-test file for the new validator (`t/validate-templates.t`) and extended subtests in `t/cwf-manage-update.t` for the `copy_tree` symlink branch. No new test frameworks introduced; all assertions go through `Test::More` (Perl core).

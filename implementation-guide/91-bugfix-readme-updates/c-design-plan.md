@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/91-readme-updates
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the exact content replacement for each of the 5 README.md change areas.

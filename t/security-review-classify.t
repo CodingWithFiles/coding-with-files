@@ -14,29 +14,25 @@ use utf8;
 use Test::More;
 use File::Temp qw(tempfile tempdir);
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-classify";
 
 # Run the classifier with $input on stdin. Returns ($token, $exit).
 sub classify {
     my ($input) = @_;
-    my ($fh, $path) = tempfile(UNLINK => 1);
-    binmode $fh, ':raw';
-    print $fh $input;
-    close $fh;
-    my $out = `'$HELPER' < '$path'`;
-    my $exit = $? >> 8;
-    $out =~ s/\n\z// if defined $out;
-    return ($out // '', $exit);
+    my ($exit, $out) = CWFTest::Fixtures::run_cmd({ stdin => $input }, $HELPER);
+    $out =~ s/\n\z//;
+    return ($out, $exit);
 }
 
 # Write $content to $path (raw). For building discovery-mode fixtures.
 sub writef {
     my ($path, $content) = @_;
-    open my $fh, '>', $path or die "writef $path: $!";
-    binmode $fh, ':raw';
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
 # A discovery-mode fixture that is a REAL round (Task 277).
@@ -65,7 +61,7 @@ sub mk_round {
     # Ask git for the root rather than using $repo: where the tempdir is reached
     # through a symlink, git reports the resolved form, and that is the form the
     # helper's own derivation will produce.
-    my $root = `cd '$repo' && git rev-parse --show-toplevel 2>/dev/null`;
+    my (undef, $root) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, 'git', 'rev-parse', '--show-toplevel');
     chomp $root;
     # CHECKED, not assumed. $parent is pushed to a list that is remove_tree'd at
     # the end of this file, so an empty $root would aim a recursive delete at
@@ -78,16 +74,8 @@ sub mk_round {
     my $leaf = "$parent/task-" . ($o{dir_task} // '273');
     File::Path::make_path($leaf);
     push @SCRATCH_LITTER, $parent;
-    if (exists $o{marker}) {
-        open my $fh, '>', "$parent/changeset-review-run" or die $!;
-        print {$fh} $o{marker};
-        close $fh;
-    }
-    if ($o{ledger}) {
-        open my $fh, '>', "$parent/review-run-ledger" or die $!;
-        print {$fh} $o{ledger};
-        close $fh;
-    }
+    writef("$parent/changeset-review-run", $o{marker}) if exists $o{marker};
+    writef("$parent/review-run-ledger", $o{ledger}) if $o{ledger};
     $CWD_REPO = $repo;
     return ($repo, $leaf, $parent);
 }
@@ -128,15 +116,9 @@ sub discover {
         # caller assert on the classification lines rather than raw emptiness.
         $expect = 'nobody' unless length $expect;
     }
-    my ($efh, $epath) = tempfile(UNLINK => 1);
-    close $efh;
-    my $cd = defined $CWD_REPO ? "cd '$CWD_REPO' && " : '';
-    my $out = `$cd'$HELPER' --dir '$dir' --phase '$phase' --expect '$expect' 2>'$epath'`;
-    my $exit = $? >> 8;
-    open my $e, '<', $epath or die "read stderr: $!";
-    my $err = do { local $/; <$e> };
-    close $e;
-    $out //= '';
+    my ($exit, $out, $err) = CWFTest::Fixtures::run_cmd(
+        { defined $CWD_REPO ? (chdir => $CWD_REPO) : () },
+        $HELPER, '--dir', $dir, '--phase', $phase, '--expect', $expect);
     # `run-attribution:` (Task 273) is emitted on EVERY discovery run — unlike
     # `changeset-context:`, which prints only when there is a changeset artefact
     # to describe. It is split out here and returned as a fourth value so the
@@ -253,8 +235,7 @@ sub block {
 
 # ----- TC-C14: --help -------------------------------------------------------
 {
-    my $out = `'$HELPER' --help`;
-    my $exit = $? >> 8;
+    my ($exit, $out) = CWFTest::Fixtures::run_cmd({}, $HELPER, '--help');
     like($out, qr/Usage:/, 'TC-C14: --help prints usage');
     is($exit, 0, 'TC-C14: --help exit 0');
 }
@@ -386,12 +367,12 @@ sub block {
 # ----- TC-D6: argument errors ----------------------------------------------
 {
     my $dir = mk_leaf();
-    `'$HELPER' --dir '$dir' 2>/dev/null`;
-    is($? >> 8, 1, 'TC-D6a: --dir without --phase -> exit 1');
-    `'$HELPER' --phase implementation-exec 2>/dev/null`;
-    is($? >> 8, 1, 'TC-D6b: --phase without --dir -> exit 1');
-    `'$HELPER' --bogus 2>/dev/null`;
-    is($? >> 8, 1, 'TC-D6c: unknown flag -> exit 1');
+    is((CWFTest::Fixtures::run_cmd({}, $HELPER, '--dir', $dir))[0], 1,
+       'TC-D6a: --dir without --phase -> exit 1');
+    is((CWFTest::Fixtures::run_cmd({}, $HELPER, '--phase', 'implementation-exec'))[0], 1,
+       'TC-D6b: --phase without --dir -> exit 1');
+    is((CWFTest::Fixtures::run_cmd({}, $HELPER, '--bogus'))[0], 1,
+       'TC-D6c: unknown flag -> exit 1');
 }
 
 #==============================================================================
@@ -402,16 +383,9 @@ sub block {
 # Returns ($stdout, $stderr, $exit).
 sub run_argv {
     my (@args) = @_;
-    my ($efh, $epath) = tempfile(UNLINK => 1);
-    close $efh;
-    my $cmd = join ' ', map { "'$_'" } ($HELPER, @args);
-    $cmd = "cd '$CWD_REPO' && $cmd" if defined $CWD_REPO;
-    my $out = `$cmd 2>'$epath'`;
-    my $exit = $? >> 8;
-    open my $e, '<', $epath or die $!;
-    my $err = do { local $/; <$e> };
-    close $e;
-    return ($out // '', $err // '', $exit);
+    my ($exit, $out, $err) = CWFTest::Fixtures::run_cmd(
+        { defined $CWD_REPO ? (chdir => $CWD_REPO) : () }, $HELPER, @args);
+    return ($out, $err, $exit);
 }
 
 # ----- TC-12: shortfall is reported ---------------------------------------
@@ -639,9 +613,7 @@ sub run_argv {
     my $report = sub {
         my ($leaf, $who, $phase, $mtime) = @_;
         my $p = "$leaf/$who-review-output-$phase.out";
-        open my $fh, '>', $p or die $!;
-        print {$fh} "```cwf-review\nstate: findings\n```\n";
-        close $fh;
+        writef($p, "```cwf-review\nstate: findings\n```\n");
         utime($mtime, $mtime, $p) or die $! if defined $mtime;
     };
     my $NOW  = time;
@@ -787,10 +759,10 @@ sub run_argv {
     my $REV = 'd' x 40;
     my $P   = 'implementation-exec';
     my $RUN = sprintf('%d-1-abcdef01', time - 60);
-    my $findings = "# Report \x{2014} one finding\n\n```cwf-review\nstate: findings\n```\n";
-    utf8::encode($findings);
-    my $clean = "# Report \x{2014} all clear\n\n```cwf-review\nstate: no findings\n```\n";
-    utf8::encode($clean);
+    # Octets: the capture record and preserve_lens are keyed on the report's
+    # exact bytes, so the scratch copies below are written as bytes too.
+    my $findings = CWF::IO::encode_text("# Report \x{2014} one finding\n\n```cwf-review\nstate: findings\n```\n");
+    my $clean = CWF::IO::encode_text("# Report \x{2014} all clear\n\n```cwf-review\nstate: no findings\n```\n");
 
     # A round with a rev'd marker, a task directory, and a capture record listing
     # (lens => octets). Returns ($repo, $leaf, $parent).
@@ -801,8 +773,7 @@ sub run_argv {
             ledger => "agent_id=a1 run=$RUN\n");
         File::Path::make_path("$repo/implementation-guide/273-bugfix-demo");
         # A phase file names the task's format version (Task 302.6).
-        open my $pf, '>', "$repo/implementation-guide/273-bugfix-demo/a-task-plan.md" or die $!;
-        close $pf or die $!;
+        writef("$repo/implementation-guide/273-bugfix-demo/a-task-plan.md", '');
         my $text = '';
         for my $l (sort keys %recorded) {
             my ($line) = CWF::Common::capture_record_line($RUN, $P, $l, $recorded{$l});
@@ -870,14 +841,14 @@ sub run_argv {
     {
         my ($repo, $leaf) = $round->(security => $findings);
         $place->($repo, 'security', $findings);
-        writef("$leaf/security-review-output-$P.out", $clean);
+        CWFTest::Fixtures::write_file_bytes("$leaf/security-review-output-$P.out", $clean);   # octets, see above
         my ($out) = do { local $CWD_REPO = $repo;
                          run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
         like($out, qr/^security: findings$/m, 'TC-16: with a copy, the copy decides — findings');
     }
     {
         my ($repo, $leaf) = $round->();                       # nothing recorded
-        writef("$leaf/robustness-review-output-$P.out", $clean);
+        CWFTest::Fixtures::write_file_bytes("$leaf/robustness-review-output-$P.out", $clean);   # octets, see above
         my ($out, $err) = do { local $CWD_REPO = $repo;
                                run_argv('--dir', $leaf, '--phase', $P, '--expect', 'robustness') };
         like($out, qr/^robustness: error$/m, 'TC-16: an unrecorded report is error, not its own verdict');
@@ -887,11 +858,9 @@ sub run_argv {
     # TC-17 (security D4-1): the copy edited to a clean body under State: findings.
     {
         my ($repo, $leaf) = $round->(security => $findings);
-        writef("$leaf/security-review-output-$P.out", $findings);
+        CWFTest::Fixtures::write_file_bytes("$leaf/security-review-output-$P.out", $findings);   # octets, see above
         my $path = $place->($repo, 'security', $findings);
-        open my $fh, '<:raw', $path or die $!;
-        my $copy = do { local $/; <$fh> };
-        close $fh;
+        my $copy = CWFTest::Fixtures::must_read_text($path);
         $copy =~ s/state: findings/state: no findings/ or die 'no block';
         writef($path, $copy);
         my ($out, $err) = do { local $CWD_REPO = $repo;
@@ -905,7 +874,7 @@ sub run_argv {
     {
         my ($repo, $leaf) = $round->();
         my $p = "$leaf/security-review-output-$P.out";
-        writef($p, $clean);
+        CWFTest::Fixtures::write_file_bytes($p, $clean);   # octets, see above
         my $old = time - 3600;
         utime($old, $old, $p) or die $!;
         my ($out, $err) = do { local $CWD_REPO = $repo;
@@ -917,7 +886,7 @@ sub run_argv {
     # TC-21: the classify creates nothing in the task tree.
     {
         my ($repo, $leaf) = $round->(security => $findings);
-        writef("$leaf/security-review-output-$P.out", $findings);
+        CWFTest::Fixtures::write_file_bytes("$leaf/security-review-output-$P.out", $findings);   # octets, see above
         do { local $CWD_REPO = $repo;
              run_argv('--dir', $leaf, '--phase', $P, '--expect', 'security') };
         ok(!-e "$repo/implementation-guide/273-bugfix-demo/changeset-reviews",

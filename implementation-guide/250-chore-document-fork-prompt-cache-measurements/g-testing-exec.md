@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/250-document-fork-prompt-cache-measurements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -178,7 +178,9 @@ The plan's own verification grep could not have caught this — it was scoped to
 and this site is in the corpus. A corpus-wide grep now confirms no site retains the
 billing-mode-only claim.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 **Report**: `<scratch>/security-review-output-testing-exec.out`
@@ -236,7 +238,7 @@ billing-mode-only claim.
    quoting it. The reviewer also noted `a-task-plan.md` discloses the OS username; that
    remains as recorded in phase f — my disposition, not the owner's, and stated as such.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 **Report**: `<scratch>/best-practice-review-output-testing-exec.out`

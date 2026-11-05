@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/229-unify-sandbox-non-sandbox-scratch-path
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the EUID-derived scratch base per c-design-plan: `scratch_parent` returns

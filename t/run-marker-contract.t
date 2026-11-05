@@ -15,6 +15,7 @@ use File::Temp ();
 use File::Path ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures ();
 use CWF::Common qw(
@@ -22,6 +23,7 @@ use CWF::Common qw(
     parse_run_marker read_run_marker mint_run_id run_ledger_path
     ledger_entry_text read_ledger read_ledger_entry
 );
+CWFTest::Fixtures::tap_utf8();
 
 # A scratch base with the cwf<dashed-root> parent already present, so the
 # readers' create-off triad finds it. The root is whatever find_git_root()
@@ -40,9 +42,7 @@ sub fresh_base {
 
 sub write_file {
     my ($path, $text) = @_;
-    open(my $fh, '>:encoding(UTF-8)', $path) or die "write $path: $!";
-    print $fh $text;
-    close $fh or die "close $path: $!";
+    CWFTest::Fixtures::write_file($path, $text);
 }
 
 my $RUN_A = '1700000000-1234-abcdef01';
@@ -696,7 +696,7 @@ subtest 'TC-2.24 (302.2): context_records_of — one record, or a named refusal'
     is($abs, 'absent', 'a missing artefact keeps the block reader\'s cause');
     symlink($p, "$dir/link.out") or die $!;
     my (undef, $lnk) = $of->("$dir/link.out", 'window-record');
-    is($lnk, 'unreadable', 'a symlinked artefact is refused');
+    is($lnk, 'symlink', 'a symlinked artefact is refused, and says so');
     done_testing;
 };
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.1-close-the-disposition-binding-and-halt-fail-open
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 2e1d1dd593551722a45f46c3e0c159200a1be7a8
 - **Reviewers launched**: security,best-practice
 
@@ -159,7 +159,9 @@ re-emit upgraded it. That is the third occurrence in this task of the open BACKL
 "the review capture hook stores a reviewer's post-hand-back acknowledgement instead of its
 report", and the second within this phase. Three for three is no longer intermittent.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -188,7 +190,7 @@ command construction and no unvalidated git output. Its findings:
 3. **The cap raise's effect on this phase was undisclosed** — recorded above, in full.
 4. **The review-anchor carry-forward is self-defeating** — recorded above; already filed.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

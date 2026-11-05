@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/293-adopter-visible-release-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8edfe91220bbfca690509e2c9a296f11e15b2b41
 - **Reviewers launched**: security,improvements,robustness,misalignment,best-practice
 
@@ -165,9 +165,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `0144d9e3311a70add56322f5fd6381e52ac95cc9`
 Run key: `0144d9e3311a-1791112715`
 
 ### Security Review

@@ -30,9 +30,11 @@ use POSIX ();
 use Cwd ();
 
 use CWF::Common ();
+use CWF::IO ();
 use CWF::TaskPath ();
 use CWF::Versioning ();
 use CWFTest::Fixtures qw(create_git_repo);
+CWFTest::Fixtures::tap_utf8();
 
 my $ROOT = Cwd::abs_path("$FindBin::Bin/..");
 
@@ -49,7 +51,7 @@ my $ROOT = Cwd::abs_path("$FindBin::Bin/..");
 # git, with the status DECODED. Dies on anything but a clean exit 0.
 sub _git {
     my (@args) = @_;
-    my (undef, $raw) = CWF::Common::run_quiet('git', @args);
+    my (undef, $raw) = CWF::IO::run_quiet('git', @args);
     die "git @args: could not be run\n"      unless defined $raw;
     die "git @args: did not exit normally\n" unless POSIX::WIFEXITED($raw);
     my $code = POSIX::WEXITSTATUS($raw);
@@ -69,11 +71,7 @@ sub _stub_git {
     unless (-d $dir) {
         mkdir($dir, 0700) or die "mkdir $dir: $!";
     }
-    my $bin = "$dir/git";
-    open my $fh, '>', $bin or die "open $bin: $!";
-    print { $fh } "#!/usr/bin/env perl\n", $body;
-    close $fh or die "close $bin: $!";
-    chmod 0700, $bin or die "chmod $bin: $!";
+    CWFTest::Fixtures::write_file("$dir/git", "#!/usr/bin/env perl\n" . $body, 0700);
     return $dir;
 }
 
@@ -233,10 +231,10 @@ subtest 'TC-8: a non-ASCII branch name comes back as bytes, not characters' => s
     # to the name on the way in. Comparing against that rather than against a
     # literal makes this a test of capture_git's decoding rather than of the
     # fixture's encoding.
-    open(my $ph, '-|', 'git', '-C', $repo, 'branch', '--list') or die "control open: $!";
-    binmode $ph, ':raw';
-    my $control = do { local $/; <$ph> };
-    close $ph or die "control `git branch --list` failed\n";
+    # Bytes: the control is git's own octets, the subject of the comparison.
+    my ($ctl_rc, $control) =
+        CWFTest::Fixtures::run_cmd_bytes({ chdir => $repo }, 'git', 'branch', '--list');
+    $ctl_rc == 0 or die "control `git branch --list` failed\n";
 
     my ($out, $code) =
         CWF::Common::capture_git({ chdir => $repo, stderr => 'discard' }, 'branch', '--list');
@@ -246,30 +244,26 @@ subtest 'TC-8: a non-ASCII branch name comes back as bytes, not characters' => s
 };
 
 #==============================================================================
-# TC-30 — cwf-detect-merges stayed unmigrated (owner decision 2)
+# TC-30 — cwf-detect-merges keeps its no-abort contract. Owner decision 2 kept
+# a local copy with no library dependency; Task 303.1.2 (owner decision, d-
+# round 1) moved it onto CWF::Common::capture_git like every other script.
 #==============================================================================
 
-subtest 'TC-30: cwf-detect-merges keeps its local copy and its no-abort contract' => sub {
+subtest 'TC-30: cwf-detect-merges uses the shared capture and keeps its no-abort contract' => sub {
     plan tests => 4;
 
     my $script = "$ROOT/.cwf/scripts/command-helpers/cwf-detect-merges";
     ok(-x $script, 'the detector is present and executable');
 
-    open my $fh, '<:raw', $script or die "open $script: $!";
-    my $src = do { local $/; <$fh> };
-    close $fh;
+    my $src = CWFTest::Fixtures::must_read_text($script);
 
-    # Asserted, not trusted: the decision is that a broken lib tree must not be
-    # able to kill this script at compile time, and that property is invisible
-    # until the day the lib tree IS broken.
-    unlike($src, qr/^use\s+(?:lib|CWF::)/m,
-           'it takes no library dependency, so a half-written lib tree cannot abort it');
+    like($src, qr/CWF::Common::capture_git\(/, 'it captures through CWF::Common::capture_git');
 
     # DECODED, not shifted. The contract under test is "ALWAYS exits 0", and
     # `$? >> 8` is 0 for a signal-killed child — so the scalar form would let a
     # crashed detector pass the very assertion that exists to prove it does not
     # crash. This case is the sole evidence for owner decision 2.
-    my (undef, $raw) = CWF::Common::run_quiet($script, '--help');
+    my (undef, $raw) = CWF::IO::run_quiet($script, '--help');
     ok(POSIX::WIFEXITED($raw), 'it exits normally rather than dying on a signal');
     is(POSIX::WEXITSTATUS($raw), 0, 'and it still exits 0');
 };
@@ -286,17 +280,16 @@ subtest 'TC-31: neither retired name survives anywhere under .cwf/ or t/' => sub
         no_chdir => 1,
         wanted   => sub {
             return unless -f $File::Find::name;
+            # A symlink's target is a file under the same trees, read in its own turn.
+            return if -l $File::Find::name;
             # A file that cannot be read is an EXCEPTION, and this case's whole
             # claim is that it has none. Skipping it silently would grow an
             # exclusion list at runtime — invisibly, which is worse than the
             # declared one the case was written to retire.
-            open my $fh, '<:raw', $File::Find::name
-                or die "TC-31: cannot read $File::Find::name: $!\n";
-            my $src = do { local $/; <$fh> };
-            close $fh;
-            return unless defined $src;
-            # Word-bounded: _find_git_captures and git_capture_interpolation are
-            # longer identifiers that merely CONTAIN the retired spelling.
+            # Bytes: every file under the trees, not all of them UTF-8 text.
+            my $src = CWFTest::Fixtures::must_read_bytes($File::Find::name);
+            # Word-bounded: _find_git_captures is a longer identifier that
+            # merely CONTAINS the retired spelling.
             push @hits, $File::Find::name if $src =~ /\bgit_capture\b|\bcapture_git_z\b/;
         },
     }, "$ROOT/.cwf", "$ROOT/t");

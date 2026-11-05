@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/258-cluster-code-with-hdbscan-to-find-refactor-targets
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: cc170b992482e13f54269873c1521ebd4f954f5e
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -271,9 +271,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `75b54bf8208ad033e0c8d36593e34fd0d4d2bfa7`
 Run key: `75b54bf8208a`
 
 ### Security Review

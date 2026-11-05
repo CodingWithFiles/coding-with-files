@@ -19,6 +19,8 @@ use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(find_git_root);
 use CWF::TaskPath qw(resolve_num list_md_files validate);
 use CWF::WorkflowFiles ();
+use CWF::IO qw(init_script);
+init_script();
 
 # Validate arguments
 unless (@ARGV == 1 && validate($ARGV[0])) {

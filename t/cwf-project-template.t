@@ -10,24 +10,21 @@ use strict;
 use warnings;
 use utf8;
 use Test::More;
-use JSON::PP;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
 use CWF::Validate::Config qw(validate_config_hash);
+use CWFTest::Fixtures qw(must_read_json tap_utf8);
+tap_utf8();
 
 my $template = "$FindBin::Bin/../.cwf/templates/cwf-project.json.template";
 
 ok(-f $template, "template exists at $template") or BAIL_OUT("template missing");
 
-# Slurp raw bytes: decode_json expects a UTF-8 byte string and decodes itself.
-open(my $fh, '<:raw', $template) or BAIL_OUT("cannot read $template: $!");
-my $json = do { local $/; <$fh> };
-close($fh);
-
 # TC-1: the shipped template must parse as JSON. A malformed template fails
 # loudly here rather than slipping through as a silent skip.
-my $cfg = eval { decode_json($json) };
-ok(!$@, 'template parses as valid JSON') or diag("decode_json error: $@");
+my $cfg = eval { must_read_json($template) };
+ok(!$@, 'template parses as valid JSON') or diag("read_json error: $@");
 
 # TC-2: the vestigial top-level `version` field must stay retired.
 # Task 196 reverses the earlier (Task 188) carve-out for `cwf-version`: that key

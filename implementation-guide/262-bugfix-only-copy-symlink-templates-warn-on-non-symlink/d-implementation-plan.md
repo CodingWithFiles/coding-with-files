@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/262-only-copy-symlink-templates-warn-on-non-symlink
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: cbc77c10739836cea9d93e3a10b04afabafac95f
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -357,9 +357,8 @@ not just the finding.
 
 **Verdict**: 0 signals. No decomposition.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `196a4a072d15946787c89e6b36009c450fe37af9`
 Run key: `196a4a072d15`
 
 All five lenses returned findings. **Two corrected the design, not merely the plan**: the

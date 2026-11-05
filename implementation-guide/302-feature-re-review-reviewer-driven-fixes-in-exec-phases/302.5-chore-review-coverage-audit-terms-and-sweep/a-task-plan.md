@@ -7,7 +7,7 @@
 - **Parent Task**: 302
 - **Branch**: chore/302.5-review-coverage-audit-terms-and-sweep
 - **Baseline Commit**: 6331bc28158311f51c6f0d0847ce846578a35474
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

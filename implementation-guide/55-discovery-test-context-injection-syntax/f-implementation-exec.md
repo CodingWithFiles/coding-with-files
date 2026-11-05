@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/55-test-context-injection-syntax
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the context injection syntax experiment and record results.

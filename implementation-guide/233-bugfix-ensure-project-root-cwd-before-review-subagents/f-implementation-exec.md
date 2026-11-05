@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/233-ensure-project-root-cwd-before-review-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -65,7 +65,9 @@ pointers at the review-MAP launch surfaces. See d-implementation-plan.md Steps 1
 
 None.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -75,7 +77,7 @@ files). The one shell instruction the new section introduces — `cd "<git-workt
 `$(git rev-parse …)` command-substitution form. No new injection, env-var, or
 prompt-injection surface; the Task-172 disposable-worktree safeguard is preserved.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
@@ -84,7 +86,7 @@ conventions; the changeset introduces no code in any of them, so there is no app
 rule to diverge from. The one comparable point — the Perl standards' aversion to
 prompt-tripping command substitution — agrees with the new section's no-substitution rule.
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
@@ -93,7 +95,7 @@ one-line pointers, not copies. The preflight reuses output the phase already emi
 (`context-manager location`); no new script or command. Three pointers cover three
 genuinely distinct launcher surfaces — the floor, not padding.
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
@@ -104,7 +106,7 @@ after the on-`main` early-exit. The referenced helper labels were verified again
 `context-manager.d/location`. The residual "model skips the preflight / harness assumption
 false → no-op" is named as the gating TC-8 behavioural test.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 

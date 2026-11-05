@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/70-improve-cwf-skill-initialisation-in-cwf-init
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what `cwf-init` must do to produce a fully-functional CWF environment from a fresh project.

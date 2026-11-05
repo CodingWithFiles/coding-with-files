@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/271-resolve-tasks-under-repo-paths-with-whitespace
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-06
 - **Review Anchor**: d016cb2b266599d00c1ba313e2766235c7dcef7e
 

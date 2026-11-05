@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/136-delete-most-recent-task-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Land the `/cwf-delete-task` capability on `main` via the archaeological-main methodology and make it available for use in the development workflow.

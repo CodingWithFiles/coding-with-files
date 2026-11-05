@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/57-convert-cig-commands-to-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that all 17 converted skills function correctly, constraint context is preserved, and no regressions are introduced.

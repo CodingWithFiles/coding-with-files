@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/291-simplify-walker-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: b34696fb9321f339a8365d50d26357609ecf3f87
 
 ## Goal

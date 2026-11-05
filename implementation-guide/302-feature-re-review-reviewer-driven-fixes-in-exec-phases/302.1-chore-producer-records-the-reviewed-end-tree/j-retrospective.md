@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.1-producer-records-the-reviewed-end-tree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-10
 - **Review Anchor**: 4b28735a960956d10e1439dea1b6d5dccdea8bd4
 

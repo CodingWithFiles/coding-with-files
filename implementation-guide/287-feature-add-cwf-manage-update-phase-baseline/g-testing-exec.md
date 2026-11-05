@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/287-add-cwf-manage-update-phase-baseline
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 6d781d5fdf2a51a73b5053bb43bf9e76fec1ba96
 - **Reviewers launched**: security,best-practice
 
@@ -279,7 +279,9 @@ Round 3 review, run `6d781d5fdf2a-1790514347`: both lenses returned no findings,
 there are no reports to preserve. Earlier rounds' reports are under
 `changeset-reviews/testing-exec/`.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -287,7 +289,7 @@ Pass 5 round 3: no findings. It confirms that the undefined-task guard is back a
 lookup, that `_error_reason` no longer doubles the prefix, and that hashes and modes
 match.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

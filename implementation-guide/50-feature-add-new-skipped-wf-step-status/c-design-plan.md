@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/50-add-new-skipped-wf-step-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define architecture for "Skipped" status that excludes inapplicable workflow phases from progress calculation while maintaining backward compatibility with v2.0 format.

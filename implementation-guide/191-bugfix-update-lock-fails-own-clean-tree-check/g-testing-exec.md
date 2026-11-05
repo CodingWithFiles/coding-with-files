@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/191-update-lock-fails-own-clean-tree-check
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -65,7 +65,9 @@ Step 4. Re-verified green here.)
 - **Regression**: `prove t/cwf-manage-*.t` → 8 files, 64 tests, all PASS.
   `prove -r t/` (full suite, run in f phase) → 62 files, 726 tests, all PASS.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

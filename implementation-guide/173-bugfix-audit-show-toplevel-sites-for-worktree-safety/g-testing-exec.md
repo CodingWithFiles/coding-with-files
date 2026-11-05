@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/173-audit-show-toplevel-sites-for-worktree-safety
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -53,7 +53,9 @@ None. (During implementation, an initial full-suite run surfaced the `cwf-manage
 - **TC-5 (fallback branch) residual**: the `--show-toplevel` fallback (common-dir not ending in `/.git`, e.g. submodule gitdirs / custom `GIT_DIR`) is **not** exercised by an automated test — constructing the condition deterministically needs a submodule or custom-gitdir fixture, judged disproportionate for a defensive branch whose failure mode is "degrade to prior behaviour". Mitigation: branch is small, reviewed, and the security reviewer confirmed it as the safe fall-through. *Optional follow-up*: a submodule-fixture test if future work touches this branch.
 - **TC-8 cwf-manage resolver**: covered by logical equivalence (identical derivation to the unit-tested `CWF::Common::find_git_root`) plus a live worktree smoke. A fully-independent assertion would require an install-into-tempdir + worktree harness (cwf-manage's `find_git_root` is a script-private sub, not importable); deferred as disproportionate given the identical, tested logic.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

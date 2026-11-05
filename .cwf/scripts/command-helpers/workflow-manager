@@ -3,6 +3,10 @@ use strict;
 use warnings;
 use utf8;
 use File::Basename;
+# Relative to this file, as $script_dir below is.
+use lib((__FILE__ =~ s{[^/]*\z}{}r) . '../../lib');
+use CWF::IO qw(init_script);
+init_script();
 
 my $subcommand = shift @ARGV or die "Usage: workflow-manager {status|control|gate}\n";
 my $script_dir = dirname(__FILE__);
@@ -14,4 +18,8 @@ my %commands = (
 );
 
 die "Unknown subcommand: $subcommand\n" unless exists $commands{$subcommand};
-exec $commands{$subcommand}, @ARGV or die "Failed to exec: $!\n";
+# Block form: with @ARGV empty a one-string exec would reach the shell, and
+# the checkout path may hold a space, `;` or `$` (Task 303.1 A1).
+my $target = $commands{$subcommand};
+{ no warnings 'exec'; exec { $target } $target, @ARGV; }
+die "Failed to exec: $!\n";

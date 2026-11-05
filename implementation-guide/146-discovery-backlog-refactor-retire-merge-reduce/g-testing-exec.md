@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/146-backlog-refactor-retire-merge-reduce
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the test cases from e-testing-plan.md against the post-f-phase repository state.
@@ -68,7 +68,9 @@ Execute the test cases from e-testing-plan.md against the post-f-phase repositor
 
 None.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/206-eliminate-path-resolution-permission-prompts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the shared `scratch_parent`/`scratch_dir` lib, the paths-injecting hook, the `security-review-changeset` refactor, and the skill/convention migration — **without any test or verification command itself tripping a permission prompt** (the property under test).

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/226-separate-goals-from-requirements-in-plan-stage
 - **Baseline Commit**: 0bb5687b5d37c70e68a602579eeb6df218e99261
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

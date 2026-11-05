@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/77-comprehensive-perl-test-suite-for-cwf-library-mo
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Merge the test suite to main, making `prove t/` the standard quality gate for all

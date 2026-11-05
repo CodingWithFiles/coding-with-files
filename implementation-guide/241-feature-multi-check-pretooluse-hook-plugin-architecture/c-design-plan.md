@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/241-multi-check-pretooluse-hook-plugin-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the architecture by which one PreToolUse hook composes several independent plugins

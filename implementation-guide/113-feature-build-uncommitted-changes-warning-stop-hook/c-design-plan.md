@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/113-build-uncommitted-changes-warning-stop-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the script structure, detection logic, and hook integration for the uncommitted-changes warning hook, mirroring Task 104's conventions.

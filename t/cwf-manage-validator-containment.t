@@ -18,7 +18,9 @@ use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(isolate_git validate_repo commit_all run_cmd read_file write_file reseal);
+use CWFTest::Fixtures qw(isolate_git validate_repo commit_all run_cmd read_file write_file reseal
+                         tap_utf8);
+tap_utf8();
 
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
@@ -65,7 +67,7 @@ sub stub_reader {
 
 sub validate {
     my ($repo) = @_;
-    my ($exit, $out, $err) = run_cmd({ cwd => $repo }, "$repo/.cwf/scripts/cwf-manage", 'validate');
+    my ($exit, $out, $err) = run_cmd({ chdir => $repo }, "$repo/.cwf/scripts/cwf-manage", 'validate');
     return ($exit, $out, $err);
 }
 

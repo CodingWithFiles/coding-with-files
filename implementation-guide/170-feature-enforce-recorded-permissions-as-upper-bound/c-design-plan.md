@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/170-enforce-recorded-permissions-as-upper-bound
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Make recorded perms a ceiling-only check: `validate` flags a file *more* permissive than recorded and allows any file *less* permissive (replacing the existing floor check), and `fix-security` strips out-of-mask bits (`actual & recorded`) without raising. Flip this repo's 31 scripts recorded `0500` from on-disk `0700`→`0500` so the dev tree validates clean.

@@ -25,7 +25,8 @@ use FindBin;
 use Cwd qw(getcwd);
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(sealed_disposition);
+use CWFTest::Fixtures qw(sealed_disposition write_file must_read_text tap_utf8);
+tap_utf8();
 
 use CWF::TaskState qw(
     closure_refusal closure_refusal_explain review_round_state plan_review_header_get
@@ -37,11 +38,8 @@ use CWF::TaskState qw(
 # before anything reads it: refuse closure on `findings`.
 my $ROOT = tempdir(CLEANUP => 1);
 make_path("$ROOT/implementation-guide");
-{
-    open my $fh, '>', "$ROOT/implementation-guide/cwf-project.json" or die $!;
-    print $fh '{"workflow":{"closure":{"refuse-on-states":["findings"]}}}' . "\n";
-    close $fh;
-}
+write_file("$ROOT/implementation-guide/cwf-project.json",
+    '{"workflow":{"closure":{"refuse-on-states":["findings"]}}}' . "\n");
 my $ORIG = getcwd();
 chdir $ROOT or die "chdir: $!";
 END { chdir $ORIG if defined $ORIG }
@@ -60,10 +58,7 @@ sub wf {
              . "- **Template Version**: 2.1\n\n"
              . $opt{body}
              . "\n## Status\n**Status**: In Progress\n";
-    open my $fh, '>:encoding(UTF-8)', "$dir/$name" or die $!;
-    print $fh $text;
-    close $fh;
-    return "$dir/$name";
+    return write_file("$dir/$name", $text);
 }
 
 # Exec shape. Security's State follows $between; every other lens is clean.
@@ -183,12 +178,7 @@ subtest 'AC5a: a level-1 heading inside the last Plan Review block' => sub {
         ok(defined quiet { closure_refusal($f, 'd') }, "$label: closure refuses");
     }
 
-    my $text = do {
-        my $f = wf(name => 'd-implementation-plan.md', body => plan_body("# x\n\n", 'findings'));
-        open my $fh, '<:encoding(UTF-8)', $f or die $!;
-        local $/;
-        <$fh>;
-    };
+    my $text = must_read_text(wf(name => 'd-implementation-plan.md', body => plan_body("# x\n\n", 'findings')));
     is_deeply(plan_review_states_get($text), {},
               'plan_review_states_get reads unknown, never a partial map');
     is_deeply([plan_review_header_get($text)], [1, undef],
@@ -199,7 +189,7 @@ subtest 'AC5a guard: a disposition section after the lenses is not an orphan' =>
     plan tests => 2;
     my $f = wf(roster => $ROSTER, body => exec_body('', 'no findings'));
     sealed_disposition($f, 'waived');
-    my $text = do { open my $fh, '<:encoding(UTF-8)', $f or die $!; local $/; <$fh> };
+    my $text = must_read_text($f);
     like($text, qr/^## Changeset Review\b.*\n+\*\*State\*\*: waived$/m,
          'the fixture carries a same-level disposition section with its own State');
     isnt(quiet { review_round_state($f, $ROOT, 'f') }, ROUND_UNDECIDABLE,

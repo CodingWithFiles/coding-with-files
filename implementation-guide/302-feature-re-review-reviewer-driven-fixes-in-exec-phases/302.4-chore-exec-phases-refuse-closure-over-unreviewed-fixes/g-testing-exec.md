@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.4-exec-phases-refuse-closure-over-unreviewed-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d1060d14183591f01ecaf5edfd3bcb6891e8d850
 - **Reviewers launched**: security,best-practice
 
@@ -63,15 +63,18 @@ None failed. One deviation from the parent spec was found while adding TC-4.9.
 
 The parent's 25 cases and TC-L1–L7 are covered. Four of the eleven untagged parent cases (4.9, 4.10, 4.11, 4.18) had no end-to-end test and were added in `t/closure-gate.t` this phase. TC-4.13 is covered by composition only.
 
+
+## Review: testing-exec
+
 Run key: `a25a366c8404-1791740779`
 
-## Security Review
+### Security Review
 
 **State**: no findings
 
 Summary: the change fixes how the round key is printed in two error messages of the finding-resolution helper (the key is checked first and only ever printed), updates that helper's recorded hash to match the file, and makes the tests stop on a failed git unstage or file delete and say why
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/190-backlog-validate-minimum-structural-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Record the ongoing-maintenance surface for the `BACKLOG-000` structural contract.

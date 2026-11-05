@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/152-fix-retrospective-merge-suggestion-for-subtasks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply the three-file wording change defined in `c-design-plan.md`: replace the hardcoded `git checkout main` suggestion with a parent-aware derivation rule, apply the `sleep 1 && git` prefix to the suggested command, and keep a single source of truth in `retrospective-extras.md`.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/264-stop-an-empty-phase-set-reading-as-terminal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 317acf716d99b1867a4002e10326c4e4684a3370
 - **Reviewers launched**: security,best-practice
 
@@ -213,13 +213,15 @@ assert the opposite outcome (`100%`, a populated structural map). A control that
 would fail if the assertions did not discriminate is weaker evidence than an
 observed red, and is named as such.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-264/security-review-output-testing-exec.out`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

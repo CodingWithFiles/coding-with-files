@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/242-simplicity-reviewer-questions-the-premise
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute `e-testing-plan.md`: the deterministic enumeration cases (TC-1 – TC-4), the

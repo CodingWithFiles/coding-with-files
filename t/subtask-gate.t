@@ -25,11 +25,14 @@ use Cwd qw(getcwd);
 
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 
 use CWF::SubtaskGate qw(nonterminal_children phase_is_gated format_blocked);
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(mode_guard permissions_enforced);
 use CWF::TaskState qw(state_done status_percent);
+
+CWFTest::Fixtures::tap_utf8();
 
 my $WORKFLOW_MANAGER = "$FindBin::Bin/../.cwf/scripts/command-helpers/workflow-manager";
 my $ORIG_CWD         = getcwd();
@@ -58,10 +61,9 @@ sub mk_task {
 
     for my $file (sort keys %$statuses) {
         my $status = $statuses->{$file};
-        open my $fh, '>:encoding(UTF-8)', "$dir/$file" or die "cannot write $dir/$file: $!";
-        print $fh "# $slug\n- **Template Version**: 2.1\n\n## Status\n";
-        print $fh "**Status**: $status\n" if defined $status;   # undef => Unknown
-        close $fh;
+        CWFTest::Fixtures::write_file("$dir/$file",
+            "# $slug\n- **Template Version**: 2.1\n\n## Status\n"
+            . (defined $status ? "**Status**: $status\n" : ''));   # undef => Unknown
     }
 
     return $dir;
@@ -334,12 +336,10 @@ subtest 'TC-22 (Task 285): a recorded child including b-, b- deleted, blocks' =>
     my %files = %{ all_at('chore', 'Finished') };
     delete $files{'b-requirements-plan.md'};
     my $child = mk_task($parent, '1.1', 'chore', 'child', \%files);
-    open my $fh, '>', "$child/a-task-plan.md" or die $!;
-    print {$fh} "# child\n\n## Task Reference\n- **Template Version**: 2.1\n"
+    CWFTest::Fixtures::write_file("$child/a-task-plan.md",
+                "# child\n\n## Task Reference\n- **Template Version**: 2.1\n"
               . "- **Phase Set**: " . join(', ', @{ $FILES{chore} }) . "\n\n"
-              . "## Status\n**Status**: Finished\n"
-        or die $!;
-    close $fh or die $!;
+              . "## Status\n**Status**: Finished\n");
 
     my @blocked = nonterminal_children('1', $base);
     is(scalar @blocked, 1, 'the gate fires');
@@ -526,27 +526,7 @@ subtest 'TC-19: the legacy b- carve-out still applies' => sub {
 # Run a command without a shell, capturing stdout, stderr and the exit code.
 sub run_cmd {
     my (@argv) = @_;
-
-    my $out_file = File::Temp->new;
-    my $err_file = File::Temp->new;
-
-    open my $save_out, '>&', \*STDOUT or die "dup stdout: $!";
-    open my $save_err, '>&', \*STDERR or die "dup stderr: $!";
-    open STDOUT, '>', $out_file->filename or die "redirect stdout: $!";
-    open STDERR, '>', $err_file->filename or die "redirect stderr: $!";
-
-    my $rc = system(@argv);
-
-    open STDOUT, '>&', $save_out or die "restore stdout: $!";
-    open STDERR, '>&', $save_err or die "restore stderr: $!";
-
-    my $slurp = sub {
-        open my $fh, '<', shift or return '';
-        local $/;
-        return <$fh> // '';
-    };
-
-    return ($rc >> 8, $slurp->($out_file->filename), $slurp->($err_file->filename));
+    return CWFTest::Fixtures::run_cmd({}, @argv);
 }
 
 sub run_gate { return run_cmd($WORKFLOW_MANAGER, 'gate', @_) }
@@ -619,7 +599,7 @@ subtest 'CLI exit codes' => sub {
     subtest 'TC-24: a Unicode digit is not a task-num (regression: \d without /a)' => sub {
         # Without /a, \d matches Unicode digits, so this reaches resolve() and
         # reports "task not found" (2) rather than "invalid argument" (1).
-        my ($rc) = run_gate("--task-path=\x{0662}\x{0662}\x{0665}", '--phase=f');
+        my ($rc) = run_gate(CWF::IO::encode_text("--task-path=\x{0662}\x{0662}\x{0665}"), '--phase=f');
         is($rc, 1, 'Arabic-Indic digits are rejected as malformed, not merely unresolvable');
     };
 
@@ -646,7 +626,7 @@ subtest 'TC-25: a trailing newline cannot disable the gate' => sub {
 };
 
 subtest 'TC-21: the dispatcher registers the subcommand' => sub {
-    my $usage = `$WORKFLOW_MANAGER 2>&1`;
+    my (undef, $usage) = CWFTest::Fixtures::run_cmd({ stderr => 'merge' }, $WORKFLOW_MANAGER);
     like($usage, qr/\{status\|control\|gate\}/, 'usage names gate');
 
     my ($rc, $out, $err) = run_gate('--task-path=225', '--phase=a');

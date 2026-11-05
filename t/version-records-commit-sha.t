@@ -16,11 +16,18 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures qw(read_file);
 use File::Spec;
 use File::Temp qw(tempdir tempfile);
 use Cwd qw(getcwd);
+
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 
@@ -32,8 +39,8 @@ local $ENV{GIT_COMMITTER_NAME}  = 'CWF Test';
 local $ENV{GIT_COMMITTER_EMAIL} = 'test@example.invalid';
 
 # Bash 4+ and git are prerequisites of install.bash; skip cleanly if absent.
-my $bash_ok = `bash -c 'echo \$BASH_VERSINFO' 2>/dev/null`;
-chomp $bash_ok;
+my (undef, $bash_ok) = CWFTest::Fixtures::run_cmd({}, 'bash', '-c', 'echo $BASH_VERSINFO');
+chomp $bash_ok if defined $bash_ok;
 plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && $bash_ok >= 4;
 
 # Task 256: install.bash now arms the agent-scope permitted set under $HOME, and
@@ -44,43 +51,18 @@ local $ENV{HOME} = tempdir(CLEANUP => 1);
 
 sub run {
     my (%a) = @_;            # cmd => [...], dir => path (optional)
-    my $cwd = getcwd();
-    chdir $a{dir} if $a{dir};
-
-    my ($tfh, $tname) = tempfile(UNLINK => 1);
-    close $tfh;
-    open(my $savout, '>&', \*STDOUT) or die "save stdout: $!";
-    open(my $saverr, '>&', \*STDERR) or die "save stderr: $!";
-    open(STDOUT, '>',  $tname)        or die "redirect stdout: $!";
-    open(STDERR, '>&', \*STDOUT)      or die "redirect stderr: $!";
-
-    my $rc = system(@{$a{cmd}});
-
-    open(STDOUT, '>&', $savout) or die "restore stdout: $!";
-    open(STDERR, '>&', $saverr) or die "restore stderr: $!";
-    chdir $cwd;
-
-    my $buf = slurp($tname) // '';
-    unlink $tname;
-    return ($rc >> 8, $buf, $rc);
+    my ($rc, $out) = CWFTest::Fixtures::run_cmd(
+        { stderr => 'merge', ($a{dir} ? (chdir => $a{dir}) : ()) }, @{$a{cmd}});
+    return ($rc, $out);
 }
 
 sub cp_rp { system('cp', '-rp', $_[0], $_[1]) == 0 or die "cp -rp $_[0] $_[1]: $?"; }
 
 sub write_file {
     my ($path, $content) = @_;
-    (my $dir = $path) =~ s{/[^/]+$}{};
-    system('mkdir', '-p', $dir) if length $dir;
-    open my $fh, '>', $path or die "write $path: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/; my $c = <$fh>; close $fh; return $c;
-}
 
 sub git_ok {
     my ($dir, @args) = @_;
@@ -173,7 +155,7 @@ subtest 'TC-1: install.bash records the annotated tag commit SHA, not the tag ob
     my ($irc, $iout) = install_consumer($consumer, $upstream, 'v0.0.1');
     is($irc, 0, 'install.bash install of an annotated tag succeeds') or diag $iout;
 
-    my $vf = slurp("$consumer/.cwf/version") // '';
+    my $vf = read_file("$consumer/.cwf/version") // '';
     like($vf,   qr/^cwf_sha=\Q$commit\E$/m, 'cwf_sha is the tag\'s commit SHA');
     unlike($vf, qr/^cwf_sha=\Q$tagobj\E$/m, 'cwf_sha is NOT the tag-object SHA (the bug)');
 };
@@ -194,7 +176,7 @@ subtest 'TC-2: cwf-manage update to an annotated tag records the commit SHA' => 
     my ($urc, $uout) = consumer_manage($consumer, 'update', 'v0.0.2');
     is($urc, 0, 'update v0.0.1 -> v0.0.2 succeeds') or diag $uout;
 
-    my $vf = slurp("$consumer/.cwf/version") // '';
+    my $vf = read_file("$consumer/.cwf/version") // '';
     like($vf,   qr/^cwf_sha=\Q$commit\E$/m, 'cwf_sha is the target tag\'s commit SHA');
     unlike($vf, qr/^cwf_sha=\Q$tagobj\E$/m, 'cwf_sha is NOT the tag-object SHA');
     # Regression guard: git_describe_version still resolves the commit to the tag.

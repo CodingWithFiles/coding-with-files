@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/197-reconcile-or-retire-stale-cwfutils-spec-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the five verification test cases from e-testing-plan.md and confirm the four `.cwf/utils/*.md` docs are cleanly retired with no dangling references and no integrity regression.
@@ -44,7 +44,9 @@ None. All five test cases passed on first execution.
 ## Lessons Learned
 - The TC-2 sweep filter must not assume grep prefixes paths with `./` — GNU grep with a `.` start-path emits bare `implementation-guide/...` paths, so a `^\./...` exclusion silently matches nothing. Filter on the bare path prefix instead.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

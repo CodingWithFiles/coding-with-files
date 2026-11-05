@@ -11,11 +11,12 @@ use strict;
 use warnings;
 use utf8;
 use Test::More;
-use Encode qw(encode);
 use File::Temp qw(tempdir);
 use FindBin;
 use POSIX ();
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 
 use CWF::MarkdownParser qw(fence_map);
 use CWF::Validate::SectionRefs ();
@@ -23,14 +24,13 @@ use CWF::Validate::PerlConventions ();
 use CWF::Backlog ();
 use CWF::TaskState ();
 use CWF::Versioning ();
+CWFTest::Fixtures::tap_utf8();
 
 my $tmp = tempdir(CLEANUP => 1);
 
 sub write_raw {
     my ($p, $c) = @_;
-    open my $fh, '>:raw', $p or die "$p: $!";
-    print $fh encode('UTF-8', $c) or die;
-    close $fh or die;
+    CWFTest::Fixtures::write_file($p, $c);
     return $p;
 }
 
@@ -300,10 +300,8 @@ subtest 'TC-37 - the ladder rejects every clause, and accepts a valid value' => 
     is($ok, 'implementation-guide', 'a valid value is returned unchanged');
 
     # doc_pathspec keeps only its pathspec construction.
-    open my $fh, '<:encoding(UTF-8)',
-        "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset" or die;
-    my $src = do { local $/; <$fh> };
-    close $fh;
+    my $src = CWFTest::Fixtures::must_read_text(
+        "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset");
     like($src, qr/return ":\(glob,exclude\)\$bp\/\*\*\/\*\.md"/,
          'doc_pathspec still builds the same exclude pathspec');
 };

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/66-fix-terminal-status-handling-in-state-done-and-status-aggregators
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Fix `CWF::TaskState` so that tasks where all workflow files are in closed terminal states (Finished, Cancelled, Skipped) report 100% completion, and simplify `state_achievable` by removing the now-redundant `_is_terminal`/`$is_workable` concept.

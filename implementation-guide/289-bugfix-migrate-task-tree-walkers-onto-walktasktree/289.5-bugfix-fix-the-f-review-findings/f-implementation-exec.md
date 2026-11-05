@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.5-fix-the-f-review-findings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a1199de38e5041f2b2ad920d105e5770c8554c2d
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -160,31 +160,33 @@ One new out-of-scope BACKLOG entry: the source-rule walk fails open.
 ## Lessons Learned
 See j-retrospective.md § Key Learnings.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/289.5-bugfix-fix-the-f-review-findings/changeset-reviews/implementation-exec/a1199de38e50-1790929083/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/289.5-bugfix-fix-the-f-review-findings/changeset-reviews/implementation-exec/a1199de38e50-1790929083/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/289.5-bugfix-fix-the-f-review-findings/changeset-reviews/implementation-exec/a1199de38e50-1790929083/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/289-bugfix-migrate-task-tree-walkers-onto-walktasktree/289.5-bugfix-fix-the-f-review-findings/changeset-reviews/implementation-exec/a1199de38e50-1790929083/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

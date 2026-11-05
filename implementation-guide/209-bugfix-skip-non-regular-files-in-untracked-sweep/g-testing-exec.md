@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/209-skip-non-regular-files-in-untracked-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -48,7 +48,9 @@ None.
 - Full suite `prove t/`: 72 files, 871 tests, all PASS — no regressions.
 - `cwf-manage validate`: OK (sha256 + recorded perms clean for the edited helper).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -65,7 +67,7 @@ state: no findings
 summary: Testing-exec adds two integration tests plus wf docs; the lone system() is list-form with all paths env-routed into a constant sh script (no interpolation), -z parsing intact, no {arguments}/env-var surface, and the production filter's lstat TOCTOU is benign and already documented with correct audit-future-uses framing.
 ```
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

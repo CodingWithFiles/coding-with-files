@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/168-security-review-cap-weight-production-code
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Move the 500-line security-review cap from a `wc -l` count in the two exec SKILLs to a

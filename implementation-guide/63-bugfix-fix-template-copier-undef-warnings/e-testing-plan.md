@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/63-fix-template-copier-undef-warnings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the two defined-or guards in template-copier-v2.1 and the sparse-checkout bootstrap documentation.

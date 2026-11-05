@@ -16,6 +16,8 @@ use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_fil
                          read_file run_cmd);
 use CWF::TaskState qw(status_get status_set);
 
+CWFTest::Fixtures::tap_utf8();
+
 my $BIN = "$FindBin::Bin/../.cwf/scripts/command-helpers";
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
@@ -36,7 +38,7 @@ my @CHAIN = qw(5-chore-parent 5.1-chore-child);
 sub stack     { write_file("$REPO/.cwf/task-stack", join '', map { "$_\n" } @_) }
 sub stack_now { read_file("$REPO/.cwf/task-stack") // '' }
 sub lines     { join '', map { "$_\n" } @_ }
-sub set_status { return run_cmd({ cwd => $REPO }, "$BIN/cwf-set-status", @_) }
+sub set_status { return run_cmd({ chdir => $REPO }, "$BIN/cwf-set-status", @_) }
 
 # Every phase of the child Finished but the last, which is $last_status.
 sub reset_child {
@@ -75,7 +77,7 @@ subtest 'C7: in a linked worktree, ending the top pops that worktree\'s stack' =
     my @files = sort glob("$child/*.md");
     status_set($_, 'Finished') for @files[0 .. $#files - 1];
     write_file("$wt/.cwf/task-stack", lines(@CHAIN, 'DETACHED'));
-    my ($rc, undef, $err) = run_cmd({ cwd => $wt }, "$BIN/cwf-set-status", $files[-1], 'Finished');
+    my ($rc, undef, $err) = run_cmd({ chdir => $wt }, "$BIN/cwf-set-status", $files[-1], 'Finished');
     is($rc, 0, 'status written') or diag $err;
     is(read_file("$wt/.cwf/task-stack"), lines('5-chore-parent', 'DETACHED'), 'the worktree\'s stack popped');
     is(stack_now(), lines(@CHAIN), 'the main tree\'s stack untouched');
@@ -118,14 +120,14 @@ subtest 'C1/C2 through cwf-checkpoint-commit' => sub {
     (my $letter = (split m{/}, $LAST)[-1]) =~ s/-.*//s;
     reset_child();
     stack('5-chore-parent');
-    my ($rc, undef, $err) = run_cmd({ cwd => $REPO }, "$BIN/cwf-checkpoint-commit",
+    my ($rc, undef, $err) = run_cmd({ chdir => $REPO }, "$BIN/cwf-checkpoint-commit",
                                     '5.1', $letter, 'why', '--co-developed-by=Test Model test-model');
     isnt($rc, 0, 'not the top: refused');
     like($err, qr/not the top of the task stack/, '...saying why');
     is(status_get($LAST), 'In Progress', '...status unchanged');
 
     stack(@CHAIN);
-    ($rc, undef, $err) = run_cmd({ cwd => $REPO }, "$BIN/cwf-checkpoint-commit",
+    ($rc, undef, $err) = run_cmd({ chdir => $REPO }, "$BIN/cwf-checkpoint-commit",
                                  '5.1', $letter, 'why', '--co-developed-by=Test Model test-model');
     is($rc, 0, 'on top: closed') or diag $err;
     is(stack_now(), lines('5-chore-parent'), '...and popped');

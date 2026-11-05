@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.4-validation-and-remaining-walker-sites
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,robustness,improvements,misalignment,best-practice
 
 ## Goal
@@ -270,9 +270,8 @@ marked as a guard. Permission cases skip where permissions are not enforced
   "no third policy", but widens 289.4 beyond the parent's mapping (the scan's printed
   names). Not folded in; raised at the plan review (security lens).
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `a974c5446808ab35286225dd3f0a11e3396c248b`
 Run key: `a974c5446808-1790866275`
 
 ### Security Review

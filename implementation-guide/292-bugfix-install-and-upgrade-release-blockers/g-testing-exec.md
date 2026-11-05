@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/292-install-and-upgrade-release-blockers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d8492c9572525454bef2171cdfdc3206aa6734d3
 - **Reviewers launched**: security,best-practice
 
@@ -148,7 +148,9 @@ settings merge has already run, and install.bash prints nothing. TC-26 asserts t
 **Not tested** (in addition to Pass 2's list): a real chmod failure inside `fix-security`.
 TC-27 reaches the same install.bash branch through a stubbed exit 1.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -161,7 +163,7 @@ side note: f- Pass 3's Step 11 text says `--git-common-dir`, but the code uses
 round: `d8492c957252-1791108400` (blocking, fixed in f- Pass 4). Changeset-context:
 present; run-attribution: ok.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

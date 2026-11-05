@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/262-only-copy-symlink-templates-warn-on-non-symlink
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 23a55b98a544d40e88f975384621c8578faf0027
 - **Reviewers launched**: security,best-practice
 
@@ -295,7 +295,9 @@ the exec skill's recorded section carries a summary line too.
    absolute target **was copied into the created task** — the containment hole in its sharpest
    form.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -305,7 +307,7 @@ Fixed with a single `$safe_type`. Also: do not repeat the planted-pre-change-cop
 (`PERL5LIB` is the safer variant); and the five `implementation-exec` verdicts crossed into
 this phase with blank summaries, now carried forward explicitly above.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

@@ -40,7 +40,8 @@ use File::Basename;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(sealed_disposition);
+use CWFTest::Fixtures qw(sealed_disposition write_file must_read_text tap_utf8);
+tap_utf8();
 
 my $ROOT = "$FindBin::Bin/..";
 my $HELPERS = "$ROOT/.cwf/scripts/command-helpers";
@@ -48,67 +49,28 @@ my $HELPERS = "$ROOT/.cwf/scripts/command-helpers";
 require CWF::WorkflowFiles::V21;
 
 # Run a command without a shell, capturing stdout, stderr and the exit code.
-sub run_cmd {
+sub run_child {
     my (%arg) = @_;
-
-    my $out_file = File::Temp->new;
-    my $err_file = File::Temp->new;
-
-    require POSIX;
-
-    my $pid = fork();
-    die "fork failed: $!" unless defined $pid;
-    unless ($pid) {
-        # POSIX::_exit, never exit(): an inherited END block would rmtree the
-        # parent's File::Temp directories out from under it.
-        #
-        # A DISTINCT code per failure, not a shared 127. The recipient of these
-        # is a test author reading a failure, and "the child died" tells them
-        # nothing about which of three quite different things went wrong. 127
-        # would also collide with a genuine helper exit code.
-        $ENV{PERL5LIB} = join ':', grep { defined && length }
-                                   $arg{perl5lib}, $ENV{PERL5LIB};
-        # Every child runs git somewhere; stop repository discovery escaping the
-        # fixture even if its `git init` was somehow not checked.
-        $ENV{GIT_CEILING_DIRECTORIES} = $arg{cwd};
-        # APPEND. Replacing would drop the suite's ambient -CDSLA and make the
-        # shimmed run differ from its control by more than the shim.
-        $ENV{PERL5OPT} = join ' ', grep { defined && length }
-                                   $ENV{PERL5OPT}, $arg{perl5opt};
-        open STDOUT, '>', $out_file->filename or POSIX::_exit(121);
-        open STDERR, '>', $err_file->filename or POSIX::_exit(122);
-        chdir $arg{cwd} or POSIX::_exit(123);
-        exec { $arg{argv}[0] } @{ $arg{argv} } or POSIX::_exit(124);
-    }
-    waitpid $pid, 0;
-    my $raw = $?;
-
-    # WIFEXITED, not a bare >> 8. $? packs the exit code, the signal number and
-    # the core-dump flag together, so a child killed by a signal shifts to 0 —
-    # and every `is($status, 0, ...)` below would then pass on a crash.
-    my $status = POSIX::WIFEXITED($raw) ? POSIX::WEXITSTATUS($raw)
-                                        : -POSIX::WTERMSIG($raw);
-
-    return ($status, slurp($out_file->filename), slurp($err_file->filename));
-}
-
-# Dies rather than returning '' on a failed open. An empty string satisfies
-# every `unlike` assertion in this file, so an unreadable capture would report
-# as a clean diagnostic — the vacuous pass this whole task is about, arriving
-# through the test harness instead of the code.
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or die "cannot read $path: $!";
-    local $/;
-    my $c = <$fh>;
-    close $fh or die "cannot close $path: $!";
-    return defined $c ? $c : '';
+    local $ENV{PERL5LIB} = join ':', grep { defined && length }
+                                     $arg{perl5lib}, $ENV{PERL5LIB};
+    # Every child runs git somewhere; stop repository discovery escaping the
+    # fixture even if its `git init` was somehow not checked.
+    local $ENV{GIT_CEILING_DIRECTORIES} = $arg{cwd};
+    # APPEND. Replacing would drop the suite's ambient -CDSLA and make the
+    # shimmed run differ from its control by more than the shim.
+    local $ENV{PERL5OPT} = join ' ', grep { defined && length }
+                                     $ENV{PERL5OPT}, $arg{perl5opt};
+    # A child killed by a signal is -2, never 0, so no `is($status, 0, ...)`
+    # below passes on a crash.
+    my ($status, $out, $err) =
+        CWFTest::Fixtures::run_cmd({ chdir => $arg{cwd} }, @{ $arg{argv} });
+    return ($status, $out, $err);
 }
 
 # Run a command that must succeed, or die naming it.
 sub run_ok {
     my (%arg) = @_;
-    my ($status, undef, $err) = run_cmd(%arg);
+    my ($status, undef, $err) = run_child(%arg);
     die "fixture setup failed (@{ $arg{argv} }) status=$status: $err"
         unless $status == 0;
     return;
@@ -128,9 +90,7 @@ sub make_shim {
 
     my $dir = tempdir(CLEANUP => 1);
     make_path("$dir/CWFTestShim");
-    open my $fh, '>:encoding(UTF-8)', "$dir/CWFTestShim/Undeterminable.pm"
-        or die "cannot write the shim: $!";
-    print $fh <<"END_PERL";
+    write_file("$dir/CWFTestShim/Undeterminable.pm", <<"END_PERL");
 package CWFTestShim::Undeterminable;
 use strict;
 use warnings;
@@ -144,10 +104,9 @@ INIT {
 
 1;
 END_PERL
-    # Checked: a truncated shim still loads, its INIT override silently does not
-    # exist, and the test then runs against the real accessor and passes green
-    # having never entered the branch.
-    close $fh or die "cannot close the shim: $!";
+    # write_file dies on a short write: a truncated shim still loads, its INIT
+    # override silently does not exist, and the test then runs against the real
+    # accessor and passes green having never entered the branch.
     return $dir;
 }
 
@@ -162,16 +121,13 @@ sub make_tree {
 
     my $files = CWF::WorkflowFiles::V21::get_workflow_files($arg{type});
     for my $name (@$files) {
-        open my $fh, '>:encoding(UTF-8)', "$dir/$name"
-            or die "cannot write $dir/$name: $!";
         # The Task Reference section is not decoration: anchor_set writes the
         # **Review Anchor** into it, and without it the anchor has nowhere to go
         # — which would make TC-16's control assert against a file that could
         # never have carried the evidence.
-        print $fh "# $arg{slug}\n\n## Task Reference\n"
-                . "- **Template Version**: 2.1\n\n"
-                . "## Status\n**Status**: Finished\n";
-        close $fh or die "cannot close $dir/$name: $!";
+        write_file("$dir/$name", "# $arg{slug}\n\n## Task Reference\n"
+                               . "- **Template Version**: 2.1\n\n"
+                               . "## Status\n**Status**: Finished\n");
     }
 
     # A git repo, because the helpers resolve the base dir from the git root.
@@ -179,11 +135,11 @@ sub make_tree {
     # runs its own `git commit`, and an unidentified committer fails it before the
     # branch under test is reached.
     #
-    # run_ok, not run_cmd. A silently failed `git init` leaves $root a plain
+    # run_ok, not run_child. A silently failed `git init` leaves $root a plain
     # directory, and every later git call falls through to upward repository
     # discovery — at which point TC-16's `git add -A` and cwf-checkpoint-commit's
     # pathspec-free commit act on whatever repository that discovery lands on.
-    # run_cmd additionally sets GIT_CEILING_DIRECTORIES in every child, which
+    # run_child additionally sets GIT_CEILING_DIRECTORIES in every child, which
     # bounds the blast radius even if a die is somehow bypassed.
     run_ok(cwd => $root, argv => ['git', 'init', '-q']);
     run_ok(cwd => $root, argv => ['git', 'config', 'user.name', 'cwf-test']);
@@ -202,7 +158,7 @@ subtest 'TC-19: status-aggregator reports unassessable rather than 0%' => sub {
     my ($root) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
     my $shim = make_shim('CWF::WorkflowFiles::V21::phase_set');
 
-    my ($status, $out, $err) = run_cmd(
+    my ($status, $out, $err) = run_child(
         cwd      => $root,
         argv     => ["$HELPERS/status-aggregator-v2.1", '1'],
         perl5lib => $shim,
@@ -232,7 +188,7 @@ subtest 'TC-19b: JSON reports null, not 0' => sub {
     my ($root) = make_tree(num => 1, type => 'chore', slug => 'thing');
     my $shim = make_shim('CWF::WorkflowFiles::V21::phase_set');
 
-    my (undef, $out) = run_cmd(
+    my (undef, $out) = run_child(
         cwd      => $root,
         argv     => ["$HELPERS/status-aggregator-v2.1", '1', '--format=json'],
         perl5lib => $shim,
@@ -249,7 +205,7 @@ subtest 'TC-19c: the healthy path is unchanged' => sub {
 
     my ($root) = make_tree(num => 1, type => 'bugfix', slug => 'thing');
 
-    my ($status, $out, $err) = run_cmd(
+    my ($status, $out, $err) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/status-aggregator-v2.1", '1'],
     );
@@ -274,12 +230,10 @@ subtest 'TC-19d: a task-directory name cannot inject keys into the status map'
         my $root = tempdir(CLEANUP => 1);
         my $dir  = "$root/implementation-guide/1-feature-$payload";
         make_path($dir);
-        open my $fh, '>:encoding(UTF-8)', "$dir/a-task-plan.md" or die $!;
-        print $fh "# t\n\n## Status\n**Status**: Finished\n";
-        close $fh or die $!;
+        write_file("$dir/a-task-plan.md", "# t\n\n## Status\n**Status**: Finished\n");
         run_ok(cwd => $root, argv => ['git', 'init', '-q']);
 
-        my (undef, $out) = run_cmd(
+        my (undef, $out) = run_child(
             cwd  => $root,
             argv => ["$HELPERS/$backend", '1', '--format=json'],
         );
@@ -307,14 +261,11 @@ subtest 'TC-20: context-inheritance reports unreadable, not an empty map' => sub
     my ($root, $base, $parent) = make_tree(num => 1, type => 'feature', slug => 'parent');
     my $child = "$parent/1.1-chore-child";
     make_path($child);
-    open my $fh, '>:encoding(UTF-8)', "$child/a-task-plan.md"
-        or die "cannot write the child: $!";
-    print $fh "# child\n\n## Status\n**Status**: In Progress\n";
-    close $fh or die "cannot close the fixture file: $!";
+    write_file("$child/a-task-plan.md", "# child\n\n## Status\n**Status**: In Progress\n");
 
     my $shim = make_shim('CWF::WorkflowFiles::V21::phase_set');
 
-    my ($status, $out, $err) = run_cmd(
+    my ($status, $out, $err) = run_child(
         cwd      => $root,
         argv     => ["$HELPERS/context-inheritance-v2.1", '1.1'],
         perl5lib => $shim,
@@ -336,12 +287,9 @@ subtest 'TC-20b: the healthy path is unchanged' => sub {
     my ($root, $base, $parent) = make_tree(num => 1, type => 'feature', slug => 'parent');
     my $child = "$parent/1.1-chore-child";
     make_path($child);
-    open my $fh, '>:encoding(UTF-8)', "$child/a-task-plan.md"
-        or die "cannot write the child: $!";
-    print $fh "# child\n\n## Status\n**Status**: In Progress\n";
-    close $fh or die "cannot close the fixture file: $!";
+    write_file("$child/a-task-plan.md", "# child\n\n## Status\n**Status**: In Progress\n");
 
-    my ($status, $out) = run_cmd(
+    my ($status, $out) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/context-inheritance-v2.1", '1.1'],
     );
@@ -366,16 +314,11 @@ subtest 'TC-20c: a symlinked phase name is classified, never followed' => sub {
     my ($root, $base, $parent) = make_tree(num => 1, type => 'feature', slug => 'parent');
     my $child = "$parent/1.1-chore-child";
     make_path($child);
-    open my $cfh, '>:encoding(UTF-8)', "$child/a-task-plan.md"
-        or die "cannot write the child: $!";
-    print $cfh "# child\n\n## Status\n**Status**: In Progress\n";
-    close $cfh or die "cannot close the fixture file: $!";
+    write_file("$child/a-task-plan.md", "# child\n\n## Status\n**Status**: In Progress\n");
 
     # The target is outside the task tree and its headings are the payload.
     my $secret = "$root/not-a-task-file.md";
-    open my $sfh, '>:encoding(UTF-8)', $secret or die "cannot write the target: $!";
-    print $sfh "# INJECTEDSECRETHEADING\n\n## ANOTHERINJECTEDLINE\ncontent\n";
-    close $sfh or die "cannot close the target: $!";
+    write_file($secret, "# INJECTEDSECRETHEADING\n\n## ANOTHERINJECTEDLINE\ncontent\n");
 
     # Replace a real phase file with a symlink of the same name. The name is in
     # the feature phase set, so the expected-set half is satisfied and only the
@@ -386,7 +329,7 @@ subtest 'TC-20c: a symlinked phase name is classified, never followed' => sub {
         or plan skip_all => 'filesystem does not support symlinks';
     plan tests => 4;
 
-    my ($status, $out) = run_cmd(
+    my ($status, $out) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/context-inheritance-v2.1", '1.1'],
     );
@@ -427,21 +370,15 @@ subtest 'TC-20d: a heading cannot inject structure into the JSON map' => sub {
     my ($root, $base, $parent) = make_tree(num => 1, type => 'feature', slug => 'parent');
     my $child = "$parent/1.1-chore-child";
     make_path($child);
-    open my $cfh, '>:encoding(UTF-8)', "$child/a-task-plan.md"
-        or die "cannot write the child: $!";
-    print $cfh "# child\n\n## Status\n**Status**: In Progress\n";
-    close $cfh or die "cannot close the fixture file: $!";
+    write_file("$child/a-task-plan.md", "# child\n\n## Status\n**Status**: In Progress\n");
 
     # A heading that closes the title string and opens a key of its own. Also a
     # backslash, because an escaper that handles `"` and forgets `\` leaves the
     # same hole one character further along.
     my $payload = '", "injected": "yes", "x": "back\\slash';
-    open my $pfh, '>:encoding(UTF-8)', "$parent/c-design-plan.md"
-        or die "cannot rewrite the parent phase file: $!";
-    print $pfh "# $payload\n\n## Status\n**Status**: Finished\n";
-    close $pfh or die "cannot close the parent phase file: $!";
+    write_file("$parent/c-design-plan.md", "# $payload\n\n## Status\n**Status**: Finished\n");
 
-    my ($status, $out) = run_cmd(
+    my ($status, $out) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/context-inheritance-v2.1", '1.1', '--format=json'],
     );
@@ -492,24 +429,16 @@ subtest 'TC-20e: the v2.0 backend classifies symlinks and encodes its JSON'
     my @v20 = map { $_->{new} } @{ CWF::WorkflowFiles::workflow_file_mappings() };
     my $payload = '", "injected": "yes", "x": "back\\slash';
     for my $name (@v20) {
-        open my $fh, '>:encoding(UTF-8)', "$parent/$name" or die $!;
-        print $fh "# $name\n\n## Status\n**Status**: Finished\n";
-        close $fh or die $!;
+        write_file("$parent/$name", "# $name\n\n## Status\n**Status**: Finished\n");
     }
-    open my $cfh, '>:encoding(UTF-8)', "$child/a-plan.md" or die $!;
-    print $cfh "# child\n\n## Status\n**Status**: In Progress\n";
-    close $cfh or die $!;
+    write_file("$child/a-plan.md", "# child\n\n## Status\n**Status**: In Progress\n");
 
     # The injection heading goes in a real parent file...
-    open my $pfh, '>:encoding(UTF-8)', "$parent/c-design.md" or die $!;
-    print $pfh "# $payload\n\n## Status\n**Status**: Finished\n";
-    close $pfh or die $!;
+    write_file("$parent/c-design.md", "# $payload\n\n## Status\n**Status**: Finished\n");
 
     # ...and a planted symlink replaces another.
     my $secret = "$root/not-a-task-file.md";
-    open my $sfh, '>:encoding(UTF-8)', $secret or die $!;
-    print $sfh "# INJECTEDSECRETHEADING\n\ncontent\n";
-    close $sfh or die $!;
+    write_file($secret, "# INJECTEDSECRETHEADING\n\ncontent\n");
     unlink "$parent/b-requirements.md" or die $!;
     symlink($secret, "$parent/b-requirements.md")
         or plan skip_all => 'filesystem does not support symlinks';
@@ -517,7 +446,7 @@ subtest 'TC-20e: the v2.0 backend classifies symlinks and encodes its JSON'
 
     run_ok(cwd => $root, argv => ['git', 'init', '-q']);
 
-    my ($status, $out) = run_cmd(
+    my ($status, $out) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/context-inheritance-v2.0", '1.1', '--format=json'],
     );
@@ -565,11 +494,8 @@ sub make_committed_tree {
     # control a positive artefact to assert on.
     for my $pair (['a-task-plan.md', 'In Progress'], ['b-requirements-plan.md', 'Backlog']) {
         my ($name, $status) = @$pair;
-        open my $fh, '>:encoding(UTF-8)', "$dir/$name"
-            or die "cannot rewrite $name: $!";
-        print $fh "# thing\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
-                . "## Status\n**Status**: $status\n";
-        close $fh or die "cannot close the fixture file: $!";
+        write_file("$dir/$name", "# thing\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
+                . "## Status\n**Status**: $status\n");
     }
 
     run_ok(cwd => $root, argv => ['git', 'add', '-A']);
@@ -584,7 +510,7 @@ subtest 'TC-16: cwf-checkpoint-commit warns and records no anchor' => sub {
     my ($root) = make_committed_tree();
     my $shim = make_shim('CWF::TaskLayout::resolve');
 
-    my ($status, undef, $err) = run_cmd(
+    my ($status, undef, $err) = run_child(
         cwd      => $root,
         argv     => ["$HELPERS/cwf-checkpoint-commit", '1', 'a', 'why',
                      '--co-developed-by=Test Model test-model'],
@@ -604,7 +530,7 @@ subtest 'TC-16: cwf-checkpoint-commit warns and records no anchor' => sub {
     # also asserts what the run positively DID: it recorded an anchor, which only
     # happens past the branch under test, and it exited the same way.
     my ($root2, $dir2) = make_committed_tree();
-    my ($clean_status, $clean_out, $clean) = run_cmd(
+    my ($clean_status, $clean_out, $clean) = run_child(
         cwd  => $root2,
         argv => ["$HELPERS/cwf-checkpoint-commit", '1', 'a', 'why',
                  '--co-developed-by=Test Model test-model'],
@@ -656,13 +582,7 @@ subtest 'TC-21: TemplateRefs is converted, unexempt, and still fails closed' => 
     # The source read is the point, as it was before the inversion: "no longer
     # calls it" is a claim about this file's text, and nothing observable
     # distinguishes a converted consumer from an exempt one that still calls it.
-    my $src = do {
-        open my $fh, '<:encoding(UTF-8)',
-            "$ROOT/.cwf/lib/CWF/Validate/TemplateRefs.pm"
-            or die "cannot read TemplateRefs.pm: $!";
-        local $/;
-        <$fh>;
-    };
+    my $src = must_read_text("$ROOT/.cwf/lib/CWF/Validate/TemplateRefs.pm");
     unlike($src, qr/get_workflow_files\s*\(/,
         'it no longer calls get_workflow_files directly');
 
@@ -724,13 +644,11 @@ subtest 'TC-21: the type-keyed diagnostic survives, and fires once for N tasks' 
         my $dir = "$base/$n-spike-thing-$n";
         make_path($dir);
         for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
-            open my $fh, '>:encoding(UTF-8)', "$dir/$name" or die $!;
-            print $fh "# x\n\n## Status\n**Status**: In Progress\n";
-            close $fh;
+            write_file("$dir/$name", "# x\n\n## Status\n**Status**: In Progress\n");
         }
     }
 
-    my (undef, undef, $err) = run_cmd(
+    my (undef, undef, $err) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/status-aggregator-v2.1", '--depth=-1'],
     );
@@ -742,7 +660,7 @@ subtest 'TC-21: the type-keyed diagnostic survives, and fires once for N tasks' 
 
     # Non-vacuity: three tasks really were walked, so "once" is a dedup result
     # and not an artefact of the aggregator never reaching them.
-    my (undef, $out) = run_cmd(
+    my (undef, $out) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/status-aggregator-v2.1", '--depth=-1'],
     );
@@ -772,10 +690,8 @@ subtest 'TC-25: a child with an unsupported type blocks its parent' => sub {
     my $child = "$parent/1.1-spike-child";
     make_path($child);
     for my $name (qw(a-task-plan.md f-implementation-exec.md)) {
-        open my $fh, '>:encoding(UTF-8)', "$child/$name" or die $!;
-        print $fh "# child\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
-                . "## Status\n**Status**: Finished\n";
-        close $fh;
+        write_file("$child/$name", "# child\n\n## Task Reference\n- **Template Version**: 2.1\n\n"
+                . "## Status\n**Status**: Finished\n");
     }
 
     my @blocked;
@@ -825,11 +741,11 @@ subtest 'TC-26: a waiver reaches the retrospective, and so does an unparsable on
                        window => $win, reason => 'accepted: generated fixtures');
 
     # An unparsable one on a DIFFERENT phase, so the two cannot mask each other.
-    open my $g, '>>:encoding(UTF-8)', "$dir/g-testing-exec.md" or die $!;
-    print $g "\n## Changeset Review — Code (Deferred)\n\n**State**: deferred\n";
-    close $g;
+    my $g = "$dir/g-testing-exec.md";
+    write_file($g, must_read_text($g)
+                   . "\n## Changeset Review — Code (Deferred)\n\n**State**: deferred\n");
 
-    my ($status, $out) = run_cmd(
+    my ($status, $out) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow'],
     );
@@ -854,7 +770,7 @@ subtest '275.1 TC-30: JSON carries the disposition, and never the reason' => sub
     sealed_disposition("$dir/f-implementation-exec.md", 'waived', reason => $sentinel);
     sealed_disposition("$dir/e-testing-plan.md", 'reviewed');
 
-    my ($status, $out) = run_cmd(
+    my ($status, $out) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow', '--format=json'],
     );
@@ -887,16 +803,12 @@ subtest '275.1 TC-31: the text projection wording' => sub {
     require CWF::TaskState;
     my $c = "$dir/c-design-plan.md";
     sealed_disposition($c, 'waived');
-    open my $in, '<:encoding(UTF-8)', $c or die $!;
-    my $text = do { local $/; <$in> };
-    close $in;
+    my $text = must_read_text($c);
     $text =~ s/fixture: sealed disposition/fixture: edited/ or die 'fixture';
-    open my $o, '>:encoding(UTF-8)', $c or die $!;
-    print $o $text;
-    close $o;
+    write_file($c, $text);
     CWF::TaskState::code_review_disposition_set($c, kind => 'halted');
 
-    my ($status, $out) = run_cmd(
+    my ($status, $out) = run_child(
         cwd  => $root,
         argv => ["$HELPERS/status-aggregator-v2.1", '1', '--workflow'],
     );

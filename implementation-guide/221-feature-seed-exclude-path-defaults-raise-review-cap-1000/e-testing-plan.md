@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/221-seed-exclude-path-defaults-raise-review-cap-1000
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the cap bump (500→1000), the seeded generic exclude default, the FR3

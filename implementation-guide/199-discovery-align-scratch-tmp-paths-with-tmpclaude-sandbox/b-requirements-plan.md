@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/199-align-scratch-tmp-paths-with-tmpclaude-sandbox
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what "the CWF workflow conforms to the `/tmp/claude` sandbox restriction"

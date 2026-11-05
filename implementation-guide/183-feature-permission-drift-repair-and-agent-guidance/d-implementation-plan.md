@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/183-permission-drift-repair-and-agent-guidance
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the design (D1–D8): one canonical fix-on-sight section + two cross-reference pointers,

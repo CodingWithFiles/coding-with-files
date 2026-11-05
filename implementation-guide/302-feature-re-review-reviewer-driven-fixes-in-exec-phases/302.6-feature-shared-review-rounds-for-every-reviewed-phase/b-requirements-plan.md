@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: feature/302.6-shared-review-rounds-for-every-reviewed-phase
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -308,12 +308,13 @@ Two signals. Owner decision (2026-10-13): keep the migration in 302.6 for now, a
 - [ ] AC4: `prove -rQ t/` passes and `cwf-manage validate` is clean.
 - [ ] AC5: FR9 — the archive ref no longer resolves after `i-`.
 
-## Plan Review — requirements
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `9a1d968a2fb499cedaa2ca834539b7d5896c96f2`
+### Earlier review: requirements
+
 Run key: `9a1d968a2fb4-1791872164`
 
-### Improvements Review
+#### Improvements Review
 
 **State**: findings
 
@@ -321,7 +322,7 @@ Summary: the fail-closed rule is stated four times and the uniformity requiremen
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/requirements/9a1d968a2fb4-1791872164/improvements.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 **State**: findings
 
@@ -329,7 +330,7 @@ Summary: round-limit setting should reuse the existing per-phase config block an
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/requirements/9a1d968a2fb4-1791872164/misalignment.md`
 
-### Robustness Review
+#### Robustness Review
 
 **State**: findings
 
@@ -337,7 +338,7 @@ Summary: plan identity ignores skill-written status edits so closure could self-
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/requirements/9a1d968a2fb4-1791872164/robustness.md`
 
-### Security Review
+#### Security Review
 
 **State**: findings
 
@@ -345,15 +346,14 @@ Summary: plan identity mask risks widening to the whole review block, and the ro
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.6-feature-shared-review-rounds-for-every-reviewed-phase/plan-reviews/requirements/9a1d968a2fb4-1791872164/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 **State**: no findings
 
 Summary: requirements fail closed with named errors, derive trust only from verified records, and route decisions to the owner, consistent with the Perl error-handling and Claude Code security/skill guidance
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `90587e75730e7954a89f8dff3d85240508d67a05`
 Run key: `90587e75730e-1791877923`
 
 ### Improvements Review

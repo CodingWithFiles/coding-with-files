@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/264-stop-an-empty-phase-set-reading-as-terminal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -324,9 +324,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 
 **Zero signals triggered.** No decomposition.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `caf8f0e7e16e2861760d8ee8e9974c17a4ebbee0`
 Run key: `caf8f0e7e16e`
 
 **Two structural corrections and one new consumer.** The belt rule moves back to

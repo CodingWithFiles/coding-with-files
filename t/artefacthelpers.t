@@ -14,46 +14,43 @@ use File::Temp qw(tempdir);
 use Cwd ();
 use POSIX ();
 use lib File::Spec->rel2abs("$FindBin::Bin/../.cwf/lib");
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 
+# read_json_file, atomic_write_json, atomic_write_text and read_file_raw moved
+# into CWF::IO as read_json, write_json, write_bytes and read_bytes (Task
+# 303.1.2); their tests are ported here under their names.
+use CWF::IO qw(read_json write_json read_bytes write_bytes);
 use CWF::ArtefactHelpers qw(
-    read_json_file
-    atomic_write_json
-    atomic_write_text
     validate_write_path_allowlist
     compute_file_sha256
-    read_file_raw
     begin_review_run
     claude_targets_unwritable
     claude_targets_message
 );
 use CWF::Common ();
+CWFTest::Fixtures::tap_utf8();
 
 # read_json_file --------------------------------------------------------------
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/in.json";
-    open my $fh, '>:raw', $path or die $!;
-    print $fh '{"a":1,"b":[2,3]}';
-    close $fh;
-    my $obj = read_json_file($path);
+    CWFTest::Fixtures::write_file($path, '{"a":1,"b":[2,3]}');
+    my ($obj) = read_json($path);
     is_deeply($obj, { a => 1, b => [2, 3] }, 'read_json_file decodes JSON');
 }
 
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/missing.json";
-    eval { read_json_file($path) };
-    like($@, qr/cannot open/, 'read_json_file dies on missing file');
+    is((read_json($path))[1], 'absent', 'read_json_file dies on missing file');
 }
 
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/bad.json";
-    open my $fh, '>:raw', $path or die $!;
-    print $fh '{not json';
-    close $fh;
-    eval { read_json_file($path) };
-    like($@, qr/cannot parse/, 'read_json_file dies on bad JSON');
+    CWFTest::Fixtures::write_file($path, '{not json');
+    is((read_json($path))[1], 'invalid-json', 'read_json_file dies on bad JSON');
 }
 
 # Task 294 D4: atomic_write_text takes octets ----------------------------------
@@ -62,7 +59,7 @@ subtest 'TC-E1: a wide-character string is refused, and nothing is left behind' 
     my $tmp = tempdir(CLEANUP => 1);
     my @warned;
     local $SIG{__WARN__} = sub { push @warned, @_ };
-    eval { atomic_write_text("$tmp/out.txt", "caf\x{e9} \x{2014}", mode => 0600) };
+    eval { write_bytes("$tmp/out.txt", "caf\x{e9} \x{2014}", mode => 0600) };
     like($@, qr/not bytes; encode it first/, 'croaks naming the contract');
     opendir my $d, $tmp or die $!;
     is_deeply([grep { !/\A\.\.?\z/ } readdir $d], [], 'no target and no temp file');
@@ -71,26 +68,25 @@ subtest 'TC-E1: a wide-character string is refused, and nothing is left behind' 
 
 subtest 'TC-E2/E3: octets are written exactly' => sub {
     my $tmp = tempdir(CLEANUP => 1);
-    require Encode;
-    my $octets = Encode::encode('UTF-8', "caf\x{e9} \x{2014}");
-    atomic_write_text("$tmp/u.txt", $octets, mode => 0600);
-    is(read_file_raw("$tmp/u.txt"), "caf\xc3\xa9 \xe2\x80\x94", 'UTF-8 octets unchanged');
-    atomic_write_text("$tmp/a.txt", "plain ascii\n", mode => 0600);
-    is(read_file_raw("$tmp/a.txt"), "plain ascii\n", 'ASCII unchanged');
+    my $octets = CWF::IO::encode_text("caf\x{e9} \x{2014}");
+    write_bytes("$tmp/u.txt", $octets, mode => 0600);
+    is((read_bytes("$tmp/u.txt"))[0], "caf\xc3\xa9 \xe2\x80\x94", 'UTF-8 octets unchanged');
+    write_bytes("$tmp/a.txt", "plain ascii\n", mode => 0600);
+    is((read_bytes("$tmp/a.txt"))[0], "plain ascii\n", 'ASCII unchanged');
 };
 
 subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
     my $tmp = tempdir(CLEANUP => 1);
     my @warned;
     local $SIG{__WARN__} = sub { push @warned, @_ };
-    atomic_write_json("$tmp/u.json", { k => "caf\x{e9} \x{2014}" }, mode => 0600);
+    write_json("$tmp/u.json", { k => "caf\x{e9} \x{2014}" }, mode => 0600);
     is_deeply(\@warned, [], 'no Wide character warning');
-    my $raw = read_file_raw("$tmp/u.json");
+    my $raw = (read_bytes("$tmp/u.json"))[0];
     like($raw, qr/\xc3\xa9/, 'é as c3 a9');
     like($raw, qr/\xe2\x80\x94/, '— as e2 80 94');
     is(JSON::PP->new->utf8->decode($raw)->{k}, "caf\x{e9} \x{2014}", 'round-trips through ->utf8');
-    atomic_write_json("$tmp/a.json", { b => [1, 'x'], a => 'y' }, mode => 0600);
-    is(read_file_raw("$tmp/a.json"), qq({\n  "a" : "y",\n  "b" : [\n    1,\n    "x"\n  ]\n}\n),
+    write_json("$tmp/a.json", { b => [1, 'x'], a => 'y' }, mode => 0600);
+    is((read_bytes("$tmp/a.json"))[0], qq({\n  "a" : "y",\n  "b" : [\n    1,\n    "x"\n  ]\n}\n),
        'ASCII output byte-identical to the pre-change encoder');
 };
 
@@ -98,9 +94,9 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/out.json";
-    atomic_write_json($path, { x => [1,2], y => 'z' }, mode => 0600);
+    write_json($path, { x => [1,2], y => 'z' }, mode => 0600);
     ok(-f $path, 'atomic_write_json writes file');
-    my $obj = read_json_file($path);
+    my ($obj) = read_json($path);
     is_deeply($obj, { x => [1,2], y => 'z' }, 'round-trips structure');
     my $perms = (stat($path))[2] & 07777;
     is($perms, 0600, 'atomic_write_json passes mode through');
@@ -109,18 +105,17 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/sub/dir/out.txt";
-    atomic_write_text($path, "hello\n", mode => 0600);
+    write_bytes($path, "hello\n", mode => 0600);
     ok(-f $path, 'atomic_write_text creates intermediate dirs');
-    open my $fh, '<:raw', $path or die $!;
-    my $content = do { local $/; <$fh> };
-    close $fh;
+    # Bytes: write_bytes's output, octet for octet.
+    my $content = CWFTest::Fixtures::must_read_bytes($path);
     is($content, "hello\n", 'atomic_write_text writes content');
 }
 
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/perm.txt";
-    atomic_write_text($path, "x", mode => 0600);
+    write_bytes($path, "x", mode => 0600);
     my $perms = (stat($path))[2] & 07777;
     is($perms, 0600, 'atomic_write_text honours mode opt');
 }
@@ -132,11 +127,11 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
 # croak at the caller's line.
 {
     my $tmp = tempdir(CLEANUP => 1);
-    eval { atomic_write_text("$tmp/no-mode.txt", "x"); 1 };
+    eval { write_bytes("$tmp/no-mode.txt", "x"); 1 };
     like($@, qr/'mode' is required/, 'atomic_write_text croaks when mode omitted');
     ok(!-e "$tmp/no-mode.txt", 'nothing written when mode omitted');
 
-    eval { atomic_write_json("$tmp/no-mode.json", {}); 1 };
+    eval { write_json("$tmp/no-mode.json", {}); 1 };
     like($@, qr/'mode' is required/, 'atomic_write_json croaks when mode omitted');
 }
 
@@ -144,7 +139,7 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
 {
     my $tmp  = tempdir(CLEANUP => 1);
     my $path = "$tmp/zero.txt";
-    atomic_write_text($path, "x", mode => 0);
+    write_bytes($path, "x", mode => 0);
     is((stat($path))[2] & 07777, 0, 'mode => 0 is accepted, not read as absent');
     chmod 0600, $path;  # restore so CLEANUP can unlink
 }
@@ -153,7 +148,7 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
 # (0o1130), which is not what the caller wrote.
 {
     my $tmp = tempdir(CLEANUP => 1);
-    eval { atomic_write_text("$tmp/str.txt", "x", mode => '0600'); 1 };
+    eval { write_bytes("$tmp/str.txt", "x", mode => '0600'); 1 };
     like($@, qr/mode/, "atomic_write_text croaks on the string '0600'");
     ok(!-e "$tmp/str.txt", 'nothing written for a string mode');
 }
@@ -163,10 +158,10 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
 # away silently.
 {
     my $tmp = tempdir(CLEANUP => 1);
-    eval { atomic_write_text("$tmp/suid.txt", "x", mode => 04755); 1 };
+    eval { write_bytes("$tmp/suid.txt", "x", mode => 04755); 1 };
     like($@, qr/mode/, 'atomic_write_text croaks on a setuid mode');
 
-    eval { atomic_write_text("$tmp/wide.txt", "x", mode => 010000); 1 };
+    eval { write_bytes("$tmp/wide.txt", "x", mode => 010000); 1 };
     like($@, qr/mode/, 'atomic_write_text croaks on bits outside 07777');
 }
 
@@ -176,24 +171,24 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
 {
     my $tmp = tempdir(CLEANUP => 1);
 
-    eval { atomic_write_text("$tmp/u.txt", "x", mode => undef); 1 };
+    eval { write_bytes("$tmp/u.txt", "x", mode => undef); 1 };
     like($@, qr/not undef/, 'mode => undef croaks rather than reaching chmod');
     ok(!-e "$tmp/u.txt", 'nothing written for an undef mode');
 
-    eval { atomic_write_text("$tmp/e.txt", "x", mode => ''); 1 };
+    eval { write_bytes("$tmp/e.txt", "x", mode => ''); 1 };
     like($@, qr/mode/, 'mode => "" croaks');
 
-    eval { atomic_write_text("$tmp/n.txt", "x", mode => -1); 1 };
+    eval { write_bytes("$tmp/n.txt", "x", mode => -1); 1 };
     like($@, qr/mode/, 'a negative mode croaks');
 
     # "0 but true" is Perl's one string that is numerically 0 and boolean true.
-    eval { atomic_write_text("$tmp/zbt.txt", "x", mode => '0 but true'); 1 };
+    eval { write_bytes("$tmp/zbt.txt", "x", mode => '0 but true'); 1 };
     like($@, qr/mode/, 'the string "0 but true" croaks');
 
-    eval { atomic_write_text("$tmp/r.txt", "x", mode => {}); 1 };
+    eval { write_bytes("$tmp/r.txt", "x", mode => {}); 1 };
     like($@, qr/reference/, 'a reference mode croaks');
 
-    eval { atomic_write_text("$tmp/typo.txt", "x", mode => 'preserv'); 1 };
+    eval { write_bytes("$tmp/typo.txt", "x", mode => 'preserv'); 1 };
     like($@, qr/preserve/, "a near-miss typo does not resolve to a mode");
 }
 
@@ -201,9 +196,9 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
 {
     my $tmp  = tempdir(CLEANUP => 1);
     my $path = "$tmp/keep.txt";
-    open my $fh, '>:raw', $path or die $!; close $fh;
+    CWFTest::Fixtures::write_file($path, '');
     chmod 0640, $path or die "chmod: $!";
-    atomic_write_text($path, "new\n", mode => 'preserve');
+    write_bytes($path, "new\n", mode => 'preserve');
     is((stat($path))[2] & 07777, 0640, "'preserve' keeps 0640");
 }
 
@@ -212,27 +207,27 @@ subtest 'TC-E4/E5: atomic_write_json writes UTF-8 its readers decode' => sub {
     # name a lie, and would silently rewrite host-owned files CwF does not own.
     my $tmp  = tempdir(CLEANUP => 1);
     my $path = "$tmp/wide.txt";
-    open my $fh, '>:raw', $path or die $!; close $fh;
+    CWFTest::Fixtures::write_file($path, '');
     chmod 0666, $path or die "chmod: $!";
-    atomic_write_text($path, "new\n", mode => 'preserve');
+    write_bytes($path, "new\n", mode => 'preserve');
     is((stat($path))[2] & 07777, 0666, "'preserve' keeps 0666 rather than narrowing it");
 }
 
 {
     my $tmp  = tempdir(CLEANUP => 1);
     my $path = "$tmp/created.txt";
-    atomic_write_text($path, "new\n", mode => 'preserve');
+    write_bytes($path, "new\n", mode => 'preserve');
     is((stat($path))[2] & 07777, 0600, "'preserve' on an absent destination creates 0600");
 }
 
 SKIP: {
     skip 'symlink() unsupported here', 2 unless eval { symlink('', ''); 1 };
     my $tmp = tempdir(CLEANUP => 1);
-    open my $fh, '>:raw', "$tmp/target.txt" or die $!; close $fh;
+    CWFTest::Fixtures::write_file("$tmp/target.txt", '');
     chmod 0666, "$tmp/target.txt" or die "chmod: $!";
     symlink("$tmp/target.txt", "$tmp/link.txt") or die "symlink: $!";
 
-    eval { atomic_write_text("$tmp/link.txt", "x", mode => 'preserve'); 1 };
+    eval { write_bytes("$tmp/link.txt", "x", mode => 'preserve'); 1 };
     like($@, qr/symlink/i, "'preserve' refuses a symlinked destination");
     ok(-l "$tmp/link.txt", 'the symlink is left in place');
 }
@@ -240,7 +235,7 @@ SKIP: {
 {
     my $tmp = tempdir(CLEANUP => 1);
     make_path("$tmp/adir");
-    eval { atomic_write_text("$tmp/adir", "x", mode => 'preserve'); 1 };
+    eval { write_bytes("$tmp/adir", "x", mode => 'preserve'); 1 };
     like($@, qr/regular file/i, "'preserve' refuses a non-regular destination");
 }
 
@@ -252,10 +247,10 @@ SKIP: {
 SKIP: {
     skip 'symlink() unsupported here', 3 unless eval { symlink('', ''); 1 };
     my $tmp = tempdir(CLEANUP => 1);
-    open my $fh, '>:raw', "$tmp/target.txt" or die $!; close $fh;
+    CWFTest::Fixtures::write_file("$tmp/target.txt", '');
     symlink("$tmp/target.txt", "$tmp/planted.txt") or die "symlink: $!";
 
-    ok(eval { atomic_write_text("$tmp/planted.txt", "x", mode => 0600); 1 },
+    ok(eval { write_bytes("$tmp/planted.txt", "x", mode => 0600); 1 },
        'a numeric mode still replaces a planted symlink');
     ok(!-l "$tmp/planted.txt", 'the destination is a regular file afterwards');
     is((stat("$tmp/planted.txt"))[2] & 07777, 0600, 'and carries the requested mode');
@@ -296,8 +291,8 @@ SKIP: {
 {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/empty";
-    open my $fh, '>:raw', $path or die $!;
-    close $fh;
+    # Bytes: the sha256 is over the file's octets (none).
+    CWFTest::Fixtures::write_file_bytes($path, '');
     my $sha = compute_file_sha256($path);
     is($sha, 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
        'empty-file SHA256 matches well-known constant');
@@ -313,10 +308,9 @@ SKIP: {
     my $tmp = tempdir(CLEANUP => 1);
     my $path = "$tmp/raw.bin";
     my $bytes = "\x00\x01\xff\nhello";
-    open my $fh, '>:raw', $path or die $!;
-    print $fh $bytes;
-    close $fh;
-    is(read_file_raw($path), $bytes, 'read_file_raw preserves bytes');
+    # Bytes: a binary blob, read back byte-for-byte.
+    CWFTest::Fixtures::write_file_bytes($path, $bytes);
+    is((read_bytes($path))[0], $bytes, 'read_file_raw preserves bytes');
 }
 
 # `'preserve'` never narrows, and that is safe only because of WHO calls it:
@@ -346,10 +340,8 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
 
     my (@sites, @indirect);
     for my $f (sort @sources) {
-        next if $f =~ m{/CWF/ArtefactHelpers\.pm$};   # the definition, not a call
-        open my $fh, '<:raw', $f or die "cannot read $f: $!";
-        my $src = do { local $/; <$fh> };
-        close $fh;
+        next if $f =~ m{/CWF/(?:ArtefactHelpers|IO)\.pm$};   # the definitions, not calls
+        my $src = CWFTest::Fixtures::must_read_text($f);
         # Drop comment lines first — several of them quote the value in prose —
         # then match across lines, because two call sites wrap their argument
         # list. `[^;]` cannot cross a statement boundary, so a comment-free
@@ -361,17 +353,17 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
         # request to this detector. A stylistic difference must not be enough to
         # add another site while the count stays where it is.
         push @sites, $rel
-            while $src =~ /atomic_write_(?:text|json)\s*\([^;]*?mode\s*=>\s*['"]preserve['"]/gs;
+            while $src =~ /(?:atomic_write_(?:text|json)|write_(?:bytes|text|json))\s*\([^;]*?mode\s*=>\s*['"]preserve['"]/gs;
 
         # The other bypass: `my $m = 'preserve'; … mode => $m` never contains the
         # literal at the call. A variable-valued mode is not itself wrong — no
         # current call site uses one — but it is invisible to the count above, so
         # its appearance has to be a deliberate act with a red test attached.
         push @indirect, $rel
-            while $src =~ /atomic_write_(?:text|json)\s*\([^;]*?mode\s*=>\s*\$/gs;
+            while $src =~ /(?:atomic_write_(?:text|json)|write_(?:bytes|text|json))\s*\([^;]*?mode\s*=>\s*\$/gs;
     }
 
-    is(scalar @sites, 7, "exactly 7 'preserve' call sites")
+    is(scalar @sites, 9, "exactly 9 'preserve' call sites")
         or diag("sites: @sites");
     like("@sites", qr{CWF/PhaseSetHistory\.pm},    'the phase-set approvals writer (Task 286)');
     like("@sites", qr{CWF/PhaseBaseline\.pm},      'the phase baseline writer (Task 287)');
@@ -379,6 +371,8 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
     like("@sites", qr{cwf-claude-settings-merge},  'the settings merge');
     like("@sites", qr{CWF/Backlog\.pm},            'the backlog/changelog writer');
     like("@sites", qr{CWF/TaskState\.pm},          'the workflow-file writer');
+    like("@sites", qr{CWF/Versioning\.pm},         'the version bump (Task 303.1: was the umask)');
+    like("@sites", qr{cwf-manage},                 'the .cwf/version rewrite (Task 303.1: was an in-place truncate)');
     is(scalar @indirect, 0, 'no caller passes mode through a variable')
         or diag("indirect: @indirect");
 
@@ -407,16 +401,12 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
     };
     my $spit = sub {
         my ($p, $t) = @_;
-        open(my $fh, '>:encoding(UTF-8)', $p) or die "$p: $!";
-        print $fh $t;
-        close $fh or die $!;
+        CWFTest::Fixtures::write_file($p, $t);
     };
     my $slurp = sub {
         my ($p) = @_;
-        open(my $fh, '<:encoding(UTF-8)', $p) or return undef;
-        local $/;
-        my $t = <$fh>;
-        close $fh;
+        my ($t) = CWF::IO::read_text($p);
+        return undef unless defined $t;
         return $t;
     };
 
@@ -671,9 +661,7 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
     my $tree = sub {
         my $r = tempdir(CLEANUP => 1);
         make_path("$r/.claude/skills", "$r/.claude/rules", "$r/.claude/agents");
-        open my $fh, '>', "$r/.claude/settings.json" or die $!;
-        print {$fh} "{}\n";
-        close $fh or die $!;
+        CWFTest::Fixtures::write_file("$r/.claude/settings.json", "{}\n");
         return $r;
     };
     my $reasons = sub { join ',', map { "$_->[0]=$_->[1]" } @_ };
@@ -745,15 +733,9 @@ subtest "mode => 'preserve' has exactly the known call sites" => sub {
 # callers run from the repository root.
 subtest 'stage: lock retry, literal pathspec, ls-files confirmation' => sub {
     my $repo = tempdir(CLEANUP => 1);
-    CWF::Common::run_quiet('git', 'init', '-q', $repo) == 0 or die 'git init';
-    for my $f ('a.txt', '*.txt', 'ign.log') {
-        open my $fh, '>', "$repo/$f" or die "$f: $!";
-        print {$fh} "x\n";
-        close $fh;
-    }
-    open my $gi, '>', "$repo/.gitignore" or die;
-    print {$gi} "*.log\n";
-    close $gi;
+    CWF::IO::run_quiet('git', 'init', '-q', $repo) == 0 or die 'git init';
+    CWFTest::Fixtures::write_file("$repo/$_", "x\n") for 'a.txt', '*.txt', 'ign.log';
+    CWFTest::Fixtures::write_file("$repo/.gitignore", "*.log\n");
     my $cwd = Cwd::getcwd();
     chdir $repo or die "chdir: $!";
 
@@ -767,8 +749,7 @@ subtest 'stage: lock retry, literal pathspec, ls-files confirmation' => sub {
     is($cause, 'stage-failed', 'and git add failing names stage-failed');
 
     # A lock released within the one-second retry window is retried through.
-    open my $lk, '>', "$repo/.git/index.lock" or die;
-    close $lk;
+    CWFTest::Fixtures::write_file("$repo/.git/index.lock", '');
     my $pid = fork() // die "fork: $!";
     if ($pid == 0) {
         select(undef, undef, undef, 0.4);
@@ -780,10 +761,8 @@ subtest 'stage: lock retry, literal pathspec, ls-files confirmation' => sub {
     ok($st->{in_index}{'a.txt'}, 'index.lock contention is retried once and succeeds');
 
     # A lock that persists fails after exactly one retry, naming git's diagnostic.
-    open $lk, '>', "$repo/.git/index.lock" or die;
-    close $lk;
-    open my $nf, '>', "$repo/b.txt" or die;
-    close $nf;
+    CWFTest::Fixtures::write_file("$repo/.git/index.lock", '');
+    CWFTest::Fixtures::write_file("$repo/b.txt", '');
     $st = CWF::ArtefactHelpers::stage('b.txt');
     unlink "$repo/.git/index.lock";
     ($cause, my $detail) = CWF::ArtefactHelpers::stage_refusal('b.txt', $st);

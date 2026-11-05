@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/296-collapse-trunk-branch-config-keys
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 017621310adab44bea2c46b4d5e8f1465e168d92
 - **Reviewers launched**: security,best-practice
 
@@ -73,11 +73,13 @@ None on the task branch.
   - The sentinel was not printed. The config was restored from the backup, and
     `git status` was clean afterwards.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/224-resolve-tool-check-hook-paths-from-git-root
 - **Baseline Commit**: 3da49ca10049ccb45d2db6e34043b2cb0d3726ac
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

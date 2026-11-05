@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/155-converge-cwf-manage-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the converged update path per c-design-plan.md: `cmd_update` delegates laydown to the target ref's `install.bash` (via `file://` re-source), with hardened ref validation, an exact-perms pass, single rules ownership, and version-file reconciliation.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/87-create-cwf-terminology-glossary
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Execution Checklist
 - [x] Read d-implementation-plan.md and e-testing-plan.md

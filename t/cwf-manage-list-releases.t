@@ -2,29 +2,26 @@
 #
 # cwf-manage-list-releases.t — Unit tests for parse_semver and filter_releases
 #
-# Loads cwf-manage via do() with @ARGV = ('help') so main() runs harmlessly.
+# Loads cwf-manage via do(); main() does not run under do.
 # Both subs are pure functions; no network call required.
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use lib File::Spec->catdir($FindBin::Bin, 'lib');
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 my $SCRIPT = File::Spec->catfile(
     $FindBin::Bin, '..', '.cwf', 'scripts', 'cwf-manage'
 );
 
-# Load the script. @ARGV = ('help') keeps main() side-effect-free.
-# Silence the help output so prove output stays clean.
-{
-    local @ARGV = ('help');
-    open(my $saved, '>&', \*STDOUT) or die "Cannot dup STDOUT: $!";
-    open(STDOUT, '>', File::Spec->devnull()) or die "Cannot silence STDOUT: $!";
-    do $SCRIPT;
-    open(STDOUT, '>&', $saved) or die "Cannot restore STDOUT: $!";
-}
+# Load the script: its `main() unless caller` keeps main() from running under do.
+do $SCRIPT;
 die "Failed to load $SCRIPT: $@" if $@;
 
 #==============================================================================

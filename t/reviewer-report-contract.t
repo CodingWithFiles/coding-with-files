@@ -26,7 +26,11 @@ use utf8;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(read_file);
 use CWF::Common qw(changeset_reviewers);
+CWFTest::Fixtures::tap_utf8();
 
 my $ROOT   = "$FindBin::Bin/..";
 my $AGENTS = "$ROOT/.claude/agents";
@@ -40,19 +44,12 @@ my @LENSES = changeset_reviewers();
 my @ALL = ((map { "cwf-$_-reviewer-changeset" } @LENSES),
            (map { "cwf-plan-reviewer-$_" }      @LENSES));
 
-sub slurp {
-    my ($p) = @_;
-    open my $fh, '<:encoding(UTF-8)', $p or return undef;
-    my $c = do { local $/; <$fh> };
-    close $fh;
-    return $c;
-}
 
 # ---------------------------------------------------------------------------
 # TC-C1: the shared rules own the contract, and own it completely.
 # ---------------------------------------------------------------------------
 subtest 'TC-C1: shared rules carry the whole contract' => sub {
-    my $txt = slurp($SHARED);
+    my $txt = read_file($SHARED);
     ok(defined $txt, 'shared rules file readable') or return;
     like($txt, qr/^## Report contract/m, 'has the Report contract section');
     like($txt, qr/```cwf-review/, 'spells the verdict block once, here');
@@ -94,12 +91,9 @@ subtest 'TC-C1a: the withheld-Bash rule survives, in its tier entry' => sub {
     # so a checkout under a path containing a space would otherwise reach the
     # helper as the wrong argv and redden this gate for an environmental
     # reason rather than a real regression.
-    open my $rfh, '-|', $reader, 'section', '--no-line-numbers',
-                                 'Tool-tier preference', $SHARED
-        or do { fail("cannot run reader: $!"); return };
-    my $tier = do { local $/; <$rfh> };
-    close $rfh;
-    is($? >> 8, 0, 'reader extracted § "Tool-tier preference"') or return;
+    my ($x, $tier, $err) = CWFTest::Fixtures::run_cmd({}, $reader, 'section',
+        '--no-line-numbers', 'Tool-tier preference', $SHARED);
+    is($x, 0, 'reader extracted § "Tool-tier preference"') or diag($err), return;
     ok(length $tier, 'the section is non-empty') or return;
 
     # Every assertion below is anchored to the CLAUSE, not merely scoped to the
@@ -136,7 +130,7 @@ subtest 'TC-C1a: the withheld-Bash rule survives, in its tier entry' => sub {
 # ---------------------------------------------------------------------------
 subtest 'TC-C2: ten definitions, one contract' => sub {
     for my $name (@ALL) {
-        my $txt = slurp("$AGENTS/$name.md");
+        my $txt = read_file("$AGENTS/$name.md");
         ok(defined $txt, "$name: definition readable") or next;
         like($txt, qr/cwf-agent-shared-rules\.md/, "$name: points at the shared rules");
         like($txt, qr/^## Report contract/m, "$name: has a Report contract section");
@@ -161,7 +155,7 @@ subtest 'TC-C2: ten definitions, one contract' => sub {
 # ---------------------------------------------------------------------------
 subtest 'TC-C3: retired promises are gone' => sub {
     for my $name (@ALL) {
-        my $txt = slurp("$AGENTS/$name.md") // '';
+        my $txt = read_file("$AGENTS/$name.md") // '';
         unlike($txt, qr/last thing you (?:write|emit)/i,
                "$name: does not promise the block is the last thing written");
         unlike($txt, qr/\bdisposition\s*:/i,
@@ -191,14 +185,15 @@ subtest 'TC-C4: no literal verdict token in a fenced block in live docs' => sub 
     # Filter in Perl, not with a git pathspec: git's `*.md` matches at any
     # depth, so a pathspec list reads as scoped while in fact selecting the
     # whole tree — which is how this test first passed for the wrong reason.
+    my (undef, $ls) = CWFTest::Fixtures::run_cmd({ chdir => $ROOT }, 'git', 'ls-files', '-z', '--', '*.md');
     my @files = grep { m{\A(?:\.cwf/|\.claude/)} || m{\A[^/]+\.md\z} }
                 grep { length }
-                split /\0/, `cd '$ROOT' && git ls-files -z -- '*.md'`;
+                split /\0/, $ls;
     ok(scalar @files, 'git ls-files returned markdown files') or return;
 
     my @offenders;
     for my $rel (@files) {
-        my $txt = slurp("$ROOT/$rel") // next;
+        my $txt = read_file("$ROOT/$rel") // next;
         while ($txt =~ /```cwf-review\s*\n(.*?)```/gs) {
             my $body = $1;
             push @offenders, "$rel: $1"
@@ -215,7 +210,7 @@ subtest 'TC-C4: no literal verdict token in a fenced block in live docs' => sub 
 # these tests fail on a reflow, which trains the next author to delete them.
 sub flat {
     my ($p) = @_;
-    my $t = slurp($p);
+    my $t = read_file($p);
     return undef unless defined $t;
     $t =~ s/^\s*>\s?//mg;          # blockquote markers
     $t =~ s/\s+/ /g;               # every run of whitespace, newlines included
@@ -363,7 +358,7 @@ my @ROUND_INPUTS = qw(prior_round_lens_review plan_change_committed plan_change_
 subtest 'TC-C7: every plan reviewer carries the three round inputs and their framing' => sub {
     for my $lens (@LENSES) {
         my $name = "cwf-plan-reviewer-$lens";
-        my $txt = slurp("$AGENTS/$name.md");
+        my $txt = read_file("$AGENTS/$name.md");
         ok(defined $txt, "$name: definition readable") or next;
 
         my ($inputs) = $txt =~ /^## Inputs \(from caller\)\n(.*?)(?=^## )/ms;
@@ -397,7 +392,7 @@ subtest 'TC-C7: every plan reviewer carries the three round inputs and their fra
 # the standing rules exist, and TC-C2's `unlike` would lock the gap in.
 # ---------------------------------------------------------------------------
 subtest 'TC-C8: the standing rules are shared, not duplicated, and are pointed at' => sub {
-    my $shared = slurp($SHARED);
+    my $shared = read_file($SHARED);
     ok(defined $shared, 'shared rules readable') or return;
     like($shared, qr/^## Caller-supplied path inputs/m,
          'the shared rules own the caller-supplied-path section');
@@ -409,7 +404,7 @@ subtest 'TC-C8: the standing rules are shared, not duplicated, and are pointed a
          'rule 3: the file under review is still the subject');
 
     for my $name (@ALL) {
-        my $txt = slurp("$AGENTS/$name.md") // '';
+        my $txt = read_file("$AGENTS/$name.md") // '';
         # The pointer must not enumerate its subject: an enumeration is how a
         # rule you were never told about comes to bind you unread.
         unlike($txt, qr/for the\s+tool-tier preference and blocking bash anti-patterns\. Honour them\./,
@@ -430,7 +425,7 @@ subtest 'TC-C9: the prompt templates hand over all three inputs' => sub {
         '.cwf/docs/skills/best-practice-review.md' => 1,  # the planning template
     );
     for my $rel (sort keys %want) {
-        my $txt = slurp("$ROOT/$rel");
+        my $txt = read_file("$ROOT/$rel");
         ok(defined $txt, "$rel readable") or next;
         # Scope to the MAP section: 0f's own output-shape fence names the same
         # keys, and counting those would assert the resolver's documentation
@@ -458,7 +453,7 @@ subtest 'TC-C9: the prompt templates hand over all three inputs' => sub {
 # guard.
 # ---------------------------------------------------------------------------
 subtest 'TC-C10: 0e hashes with --no-filters' => sub {
-    my $txt = slurp("$ROOT/.cwf/docs/skills/plan-review.md");
+    my $txt = read_file("$ROOT/.cwf/docs/skills/plan-review.md");
     ok(defined $txt, 'plan-review.md readable') or return;
     like($txt, qr/^git hash-object --no-filters -- <plan_file_path>$/m,
          'the 0e command carries --no-filters and the -- separator');

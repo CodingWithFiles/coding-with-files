@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/268-make-permission-ceiling-semantics-consistent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: b9c06b12e70cd8cc91e8475d97c95b123c16d72e
 
 ## Goal

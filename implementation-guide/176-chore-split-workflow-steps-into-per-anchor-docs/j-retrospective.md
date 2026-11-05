@@ -4,7 +4,7 @@
 ## Task Reference
 - **Task ID**: internal-176
 - **Branch**: chore/176-split-workflow-steps-into-per-anchor-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-06-02
 
 ## Executive Summary

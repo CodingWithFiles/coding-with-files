@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/146-backlog-refactor-retire-merge-reduce
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify every acceptance criterion from b-requirements is satisfied by the f-phase commit sequence, plus exercise pre-flight and halt-on-failure paths on synthetic inputs.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.3-one-section-extent-function
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 2185a558ad4881343f2527adefbc968d786e04ca
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -710,16 +710,17 @@ re-measured per exec commit. The natural commit seams are the ordering steps 1�
 - [ ] Integration points verified against source: the line references above were read at this
       phase
 
-## Plan Review — design (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
 
-Plan revision reviewed: `068943f71542dc021362f4b524cd98a2c88631ff`
+### Earlier review: design
+
 Run key: `068943f71542-1789629900`
 
 The first capture again held the reviewers' acknowledgements (`error` ×5), even though the
 prompt told them to end on the report. The resume workaround recovered all five. As at
 requirements, `run-attribution: ledger-absent` is its cost.
 
-### Security Review
+#### Security Review
 
 Recorded state (round 1): findings
 
@@ -727,7 +728,7 @@ Summary: a heading inserted in a Plan Review block or lens record drops a findin
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/design/068943f71542-1789629900/security.md`
 
-### Best-Practice Review
+#### Best-Practice Review
 
 Recorded state (round 1): findings
 
@@ -735,7 +736,7 @@ Summary: anchor_get keeps a scalar-context form that still returns undef ("no an
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/design/068943f71542-1789629900/best-practice.md`
 
-### Improvements Review
+#### Improvements Review
 
 Recorded state (round 1): findings
 
@@ -743,7 +744,7 @@ Summary: the two context-inheritance scripts carry byte-identical copies of Core
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/design/068943f71542-1789629900/improvements.md`
 
-### Robustness Review
+#### Robustness Review
 
 Recorded state (round 1): findings
 
@@ -751,7 +752,7 @@ Summary: two of the four review-anchor callers have no defined refusal on a cut-
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/design/068943f71542-1789629900/robustness.md`
 
-### Misalignment Review
+#### Misalignment Review
 
 Recorded state (round 1): findings
 
@@ -759,9 +760,8 @@ Summary: the design finds a dangling code fence from a run of fenced lines reach
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.3-bugfix-one-section-extent-function/plan-reviews/design/068943f71542-1789629900/misalignment.md`
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `700cd009201c6dcb8cf8f5784d9be7cf2c3bfe83`
 Run key: `700cd009201c-1789632073`
 
 Round 2 covers D11–D15 (the owner's Backlog fold-in and the `###` decision). The capture defect

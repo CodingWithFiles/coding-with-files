@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/268-make-permission-ceiling-semantics-consistent
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: b9c06b12e70cd8cc91e8475d97c95b123c16d72e
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -226,31 +226,33 @@ Recorded because the failure mode is worth recognising — a sandboxed clamp rep
 All five reviewers launched, all five captured, all five `findings`.
 `changeset-context: present`.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/268-bugfix-make-permission-ceiling-semantics-consistent/changeset-reviews/implementation-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/268-bugfix-make-permission-ceiling-semantics-consistent/changeset-reviews/implementation-exec/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/268-bugfix-make-permission-ceiling-semantics-consistent/changeset-reviews/implementation-exec/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/268-bugfix-make-permission-ceiling-semantics-consistent/changeset-reviews/implementation-exec/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

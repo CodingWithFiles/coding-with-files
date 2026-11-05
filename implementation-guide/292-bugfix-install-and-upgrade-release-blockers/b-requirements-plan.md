@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/292-install-and-upgrade-release-blockers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -194,9 +194,8 @@ plan review.
 - [ ] AC8 (FR8): six BACKLOG entries closed/narrowed.
 - [ ] AC9: `prove -r t/` green; `cwf-manage validate` OK.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `5ed864ad706ed815069fa55192af61403b73853a`
 Run key: `5ed864ad706e-1791029304`
 
 Mechanical check: one `path-high` on `.cwf/version` — rejected: it is a consumer-side

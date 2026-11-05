@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.5-review-coverage-audit-terms-and-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f117eac968b1e74421691f0e49aa4dee2d5e1f4c
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -177,31 +177,34 @@ None.
 - [x] No planned work deferred without user approval
 - [x] If work deferred: Follow-up task created and linked (none deferred)
 
+
+## Review: implementation-exec
+
 Run key: `034f0e9d92f4-1791805608`
 
-## Security Review
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.5-chore-review-coverage-audit-terms-and-sweep/changeset-reviews/implementation-exec/034f0e9d92f4-1791805608/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.5-chore-review-coverage-audit-terms-and-sweep/changeset-reviews/implementation-exec/034f0e9d92f4-1791805608/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/302-feature-re-review-reviewer-driven-fixes-in-exec-phases/302.5-chore-review-coverage-audit-terms-and-sweep/changeset-reviews/implementation-exec/034f0e9d92f4-1791805608/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 
@@ -220,7 +223,7 @@ waived round 3 after its doc fixes. `prove -rQ t/` green (161 files, 3396 tests)
 ## Lessons Learned
 A doc copy of code logic drifts: the hand-run delete repeated a defect fixed in the code and drew 10 of 26 findings.
 
-## Changeset Review — Code (Waived)
+## Review: Owner Choice (Waived)
 
 **State**: waived
 
@@ -228,5 +231,5 @@ Owner: f- round 3 findings all on the manual delete doc; small doc fixes applied
 
 ```text
 round 034f0e9d92f4-1791805608 digest-of-round a32c7627fc3f
-digest 2c2ae4d2001f
+digest 8a2216afe942
 ```

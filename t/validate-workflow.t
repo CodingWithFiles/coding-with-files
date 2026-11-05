@@ -12,6 +12,8 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
+CWFTest::Fixtures::tap_utf8();
+
 BEGIN { use_ok('CWF::Validate::Workflow', qw(validate)) }
 
 # Explicit, not transitive. CWF::Validate::Workflow uses it, so the clamp
@@ -21,9 +23,7 @@ use CWF::TaskLayout ();
 
 sub write_md {
     my ($path, $content) = @_;
-    open my $fh, '>', $path or die "Cannot write $path: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
 #==============================================================================
@@ -364,9 +364,7 @@ subtest 'unrecorded_count() - bad directories do not stop validate' => sub {
 sub set_plan_header {
     my ($dir, $header) = @_;
     my $plan = "$dir/a-task-plan.md";
-    open my $in, '<', $plan or die $!;
-    my $text = do { local $/; <$in> };
-    close $in;
+    my $text = CWFTest::Fixtures::must_read_text($plan);
     my $new = defined $header ? "$header\n" : '';
     $text =~ s/^\*\*Task\*\*:.*\n/$new/m or die "no header in $plan";
     write_md($plan, $text);
@@ -602,7 +600,7 @@ subtest 'TC-V9: an unsafe top-level name never reaches a violation' => sub {
     plan tests => 3;
     my @v = run_validate($tmp);
     is(scalar @v, 2, 'both reported');
-    ok(!(grep { my $x = $_; grep { /\e|\x{202E}|\xE2\x80\xAE/ } @$x{qw(file actual fix)} } @v),
+    ok(!(grep { my $x = $_; grep { /\e|\x{202E}/ } @$x{qw(file actual fix)} } @v),
        'no ESC or U+202E in file, actual or fix');
     ok(!(grep { $_->{file} ne '(unprintable task path)/a-task-plan.md' } @v),
        'each label is the placeholder plus the file name');
@@ -644,7 +642,7 @@ subtest 'TC-V11: an unsafe Status value is withheld' => sub {
         tree("$tmp/implementation-guide", '1-x/a-task-plan.md' => "# x\n\n## Status\n**Status**: $s\n");
         my @v = run_validate($tmp);
         is($v[0]{actual}, '(withheld)', 'actual is withheld');
-        ok(index($v[0]{fix}, $s) < 0 && $v[0]{fix} !~ /\e|\x{202E}|\xE2\x80\xAE/,
+        ok(index($v[0]{fix}, $s) < 0 && $v[0]{fix} !~ /\e|\x{202E}/,
            'fix carries none of the raw text');
     }
 };

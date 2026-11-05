@@ -21,6 +21,8 @@ use CWFTest::Fixtures qw(isolate_git read_file write_file run_cmd validate_repo
                          create_task_chain mode_guard permissions_enforced);
 use CWFTest::ValidateTree qw(TREES build_tree observe);
 
+CWFTest::Fixtures::tap_utf8();
+
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
 
@@ -29,13 +31,13 @@ isolate_git(tempdir(CLEANUP => 1));
 sub readable {
     my ($repo) = @_;
     local $ENV{GIT_CEILING_DIRECTORIES} = File::Basename::dirname($repo);
-    my ($rc, $out, $err) = run_cmd({ cwd => $repo }, "$repo/.cwf/scripts/cwf-manage", 'validate');
+    my ($rc, $out, $err) = run_cmd({ chdir => $repo }, "$repo/.cwf/scripts/cwf-manage", 'validate');
     my @r;
     push @r, [$1, $2] while $out =~ /^\[(\w+)\] ([^\n]*)\n  Field:    \*\*Readable\*\*$/mg;
     return ($rc, \@r, "$out$err");
 }
 
-my $golden = JSON::PP::decode_json(read_file("$FindBin::Bin/data/validate-walker/golden.json"));
+my $golden = CWFTest::Fixtures::must_read_json("$FindBin::Bin/data/validate-walker/golden.json");
 
 subtest 'TC-1 (AC11): each tree reports what the pre-289.4 validators reported' => sub {
     for my $name (TREES()) {

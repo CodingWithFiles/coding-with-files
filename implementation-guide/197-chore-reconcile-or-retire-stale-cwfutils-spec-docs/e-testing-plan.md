@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/197-reconcile-or-retire-stale-cwfutils-spec-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the four `.cwf/utils/*.md` files are cleanly retired with no dangling references and no integrity regression.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/300-release-docs-refresh
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 073c5fac194ca484bc04300f5d765da762a1f1ac
 - **Reviewers launched**: security,best-practice
 
@@ -119,11 +119,13 @@ PASS, 0 FAIL** (54 from `tc`, 18 from `tc8`).
 - **Regression**: `prove -rQ t/` (the new invocation) at the tip: PASS, 156 files and
   3187 tests, in 281 lines of output against 437 for bare `prove -r t/`.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

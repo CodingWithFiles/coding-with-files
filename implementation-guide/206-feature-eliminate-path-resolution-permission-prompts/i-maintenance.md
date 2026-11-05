@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/206-eliminate-path-resolution-permission-prompts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Ongoing care for the path-injection hook, the `scratch_parent`/`scratch_dir` helpers,

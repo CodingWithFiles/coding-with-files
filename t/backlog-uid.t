@@ -9,15 +9,18 @@ use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
-use Encode qw(encode);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
+use lib File::Spec->catdir($FindBin::Bin, 'lib');
 
 use CWF::Backlog qw(
     parse_tree_string mint_uid uid_index retired_blocks $UID_RE $UID_COMMENT_RE
 );
+use CWF::IO ();
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
-sub cl_tree { my ($t) = parse_tree_string(encode('UTF-8', $_[0]), 'changelog', 'CHANGELOG.md'); $t }
-sub bl_tree { my ($t) = parse_tree_string(encode('UTF-8', $_[0]), 'backlog',   'BACKLOG.md');   $t }
+sub cl_tree { my ($t) = parse_tree_string(CWF::IO::encode_text($_[0]), 'changelog', 'CHANGELOG.md'); $t }
+sub bl_tree { my ($t) = parse_tree_string(CWF::IO::encode_text($_[0]), 'backlog',   'BACKLOG.md');   $t }
 
 my $B = 'A' x 22;
 

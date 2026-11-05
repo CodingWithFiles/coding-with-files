@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/295-staging-leak-validate-containment-num-collisions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 4c83e1d40ba646379e92c86913d6bd1c9225c886
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -248,23 +248,25 @@ stderr; it still refuses, and only a code defect reaches it.
 Validation: `prove -r t/`: 153 files, 3120 tests, PASS. `cwf-manage validate`: OK.
 Hashes refreshed: `cwf-manage`, `CWF/PhaseSetHistory.pm`, `CWF/TaskPath.pm`.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 

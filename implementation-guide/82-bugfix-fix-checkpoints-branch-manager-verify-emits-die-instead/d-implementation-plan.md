@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/82-fix-checkpoints-branch-manager-verify-emits-die-instead
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Change `die` to `warn` (with explicit `exit 1`) in `verify_checkpoints_branch()` so SIGPIPE or other transient `git log` failures produce a warning rather than a fatal exception.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/61-cwf-install-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the bootstrap install script, management script, and update INSTALL.md per the approved design.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/134-intent-cta-skill-descriptions-with-reference-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Reshape the `cwf-backlog-manager` frontmatter `description` into an intent-CTA

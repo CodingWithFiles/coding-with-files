@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/273-give-the-run-marker-identity-and-a-lifetime
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 7131790f2aaf63cc4b46542c0ac5ccf9925c57ba
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -374,9 +374,8 @@ projects past it, that is the moment to split, not later.
 - [ ] Integration points: both run boundaries, both hooks, the classifier
 - [ ] FR8 doc set identified, including § "writer marker" and the classifier-output docs
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `83dd73410d15734de790a78eb261bae44668780a`
 Run key: `83dd73410d15`
 
 ### Security Review

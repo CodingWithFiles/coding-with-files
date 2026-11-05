@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/297-agent-scope-bounds-only-cwf-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: ceca9002d645c67226bc404126dc3065a687daa1
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
@@ -107,29 +107,31 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/297-bugfix-agent-scope-bounds-only-cwf-subagents/changeset-reviews/implementation-exec/ceca9002d645-1791187737/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/297-bugfix-agent-scope-bounds-only-cwf-subagents/changeset-reviews/implementation-exec/ceca9002d645-1791187737/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/297-bugfix-agent-scope-bounds-only-cwf-subagents/changeset-reviews/implementation-exec/ceca9002d645-1791187737/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

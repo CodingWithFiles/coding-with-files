@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/102-add-checkpoint-commit-helper-script-cwf-checkpoin
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define ongoing maintenance, monitoring, and support requirements for Add Checkpoint Commit Helper Script (cwf-checkpoint-commit).

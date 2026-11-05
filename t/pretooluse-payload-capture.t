@@ -16,43 +16,37 @@ use File::Path qw(make_path);
 use File::Spec;
 use FindBin;
 use JSON::PP;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(run_cmd write_file write_file_bytes must_read_text must_read_bytes tap_utf8);
+tap_utf8();
 
 my $REPO = File::Spec->rel2abs("$FindBin::Bin/..");
 my $SRC  = "$REPO/.cwf/scripts/hooks/pretooluse-payload-capture";
 
-plan skip_all => 'git not available' if system('git --version >/dev/null 2>&1') != 0;
+plan skip_all => 'git not available' unless CWFTest::Fixtures::have_git();
 
 sub mkrepo {
     my ($capture) = @_;                       # undef -> omit the tool-check block
     my $tmp = tempdir(CLEANUP => 1);
-    system("git -C '$tmp' init -q") == 0 or die 'git init failed';
+    (run_cmd({ chdir => $tmp }, 'git', 'init', '-q'))[0] == 0 or die 'git init failed';
     make_path("$tmp/.cwf/scripts/hooks", "$tmp/state");
-    open(my $in, '<:raw', $SRC) or die "open $SRC: $!";
-    my $body = do { local $/; <$in> }; close $in;
     my $hook = "$tmp/.cwf/scripts/hooks/pretooluse-payload-capture";
-    open(my $out, '>:raw', $hook) or die $!; print $out $body; close $out;
-    chmod 0700, $hook;
+    write_file_bytes($hook, must_read_bytes($SRC), 0700);   # the hook, copied byte-for-byte
 
     my %conf = (name => 'probe');
     $conf{'tool-check'} = { 'payload-capture' => ($capture ? JSON::PP::true : JSON::PP::false) }
         if defined $capture;
-    make_path("$tmp/implementation-guide");
-    open(my $cf, '>:raw', "$tmp/implementation-guide/cwf-project.json") or die $!;
-    print $cf JSON::PP->new->encode(\%conf); close $cf;
+    write_file("$tmp/implementation-guide/cwf-project.json", JSON::PP->new->encode(\%conf));
     return ($tmp, $hook);
 }
 
 sub run_hook {
     my ($tmp, $hook, $stdin) = @_;
-    my $i = "$tmp/.in"; my $so = "$tmp/.out"; my $se = "$tmp/.err";
-    open(my $fh, '>:raw', $i) or die $!; print $fh (defined $stdin ? $stdin : ''); close $fh;
     local $ENV{PERL5LIB} =
         "$REPO/.cwf/lib" . (defined $ENV{PERL5LIB} ? ":$ENV{PERL5LIB}" : '');
     local $ENV{TMPDIR} = "$tmp/state";
-    my $rc = system("cd '$tmp' && '$hook' <'$i' >'$so' 2>'$se'");
-    my $out = do { open(my $o,'<:raw',$so) or die $!; local $/; <$o> } // '';
-    my $err = do { open(my $e,'<:raw',$se) or die $!; local $/; <$e> } // '';
-    return ($rc >> 8, $out, $err);
+    return run_cmd({ chdir => $tmp, stdin => $stdin // '' }, $hook);
 }
 
 sub payload {
@@ -65,10 +59,7 @@ sub sink_lines {
     my ($tmp) = @_;
     my ($f) = glob("$tmp/state/*-tool-check/payload-capture.jsonl");
     return () unless defined $f && -f $f;
-    open(my $fh, '<:encoding(UTF-8)', $f) or die $!;
-    my @l = <$fh>; close $fh;
-    chomp @l;
-    return @l;
+    return split /\n/, must_read_text($f);
 }
 
 # ----- the knob, which is the whole safety story ----------------------------
@@ -106,7 +97,6 @@ subtest 'TC-23: an over-cap multi-byte payload still yields valid JSON' => sub {
     my $wide = "\x{263A}" x 9000;                 # ☺, well past CAPTURE_RECORD_MAX_CHARS
     my $json = JSON::PP->new->encode({ hook_event_name => 'PreToolUse', tool_name => 'Bash',
                                        tool_input => { command => $wide } });
-    utf8::encode($json);
     run_hook($tmp, $hook, $json);
     my @lines = sink_lines($tmp);
     is(scalar @lines, 1, 'one line written');
@@ -121,8 +111,8 @@ subtest 'TC-24: the size ceiling announces itself and then stops capturing' => s
     my ($tmp, $hook) = mkrepo(1);
     run_hook($tmp, $hook, payload('seed'));       # creates the state dir + sink
     my ($sink) = glob("$tmp/state/*-tool-check/payload-capture.jsonl");
-    open(my $fh, '>>:raw', $sink) or die $!;
-    print $fh 'x' x (1024 * 1024); close $fh;     # push past CAPTURE_FILE_MAX_BYTES
+    # Bytes: the cap is a byte size. Private mode, as the hook requires of its sink.
+    write_file_bytes($sink, must_read_bytes($sink) . 'x' x (1024 * 1024), 0600);   # past CAPTURE_FILE_MAX_BYTES
 
     run_hook($tmp, $hook, payload('over the line'));
     my @lines = sink_lines($tmp);
@@ -146,8 +136,8 @@ subtest 'TC-25/TC-26: silent on every path, and an unwritable sink still allows'
 
     # An unwritable sink: replace the state dir with a file so no write can land.
     my ($dir) = glob("$tmp/state/*-tool-check");
-    system("rm -rf '$dir'");
-    open(my $blocker, '>', $dir) or die $!; close $blocker;
+    File::Path::remove_tree($dir);
+    write_file($dir, '');
     ($e, $o, $err) = run_hook($tmp, $hook, payload('ls'));
     is($e, 0, 'unwritable sink: exit 0 (never blocks the call)');
     is($o, '', 'unwritable sink: empty stdout');
@@ -214,13 +204,11 @@ subtest 'a group/other-readable sink file disables the capture' => sub {
 subtest 'a relative TMPDIR falls back to /tmp rather than landing in the repo' => sub {
     plan tests => 2;
     my ($tmp, $hook) = mkrepo(1);
-    my $i = "$tmp/.in";
-    open(my $fh, '>:raw', $i) or die $!; print $fh payload('export TOKEN=secret'); close $fh;
     {
         local $ENV{PERL5LIB} =
             "$REPO/.cwf/lib" . (defined $ENV{PERL5LIB} ? ":$ENV{PERL5LIB}" : '');
         local $ENV{TMPDIR} = 'relative-not-absolute';
-        system("cd '$tmp' && '$hook' <'$i' >/dev/null 2>&1");
+        run_cmd({ chdir => $tmp, stdin => payload('export TOKEN=secret') }, $hook);
     }
     ok(!-e "$tmp/relative-not-absolute",
        'no sink directory created relative to the repo root');
@@ -239,9 +227,7 @@ subtest 'the capture and tool-check hooks derive the SAME state dir' => sub {
     plan tests => 2;
     my $extract = sub {
         my ($path) = @_;
-        open(my $fh, '<:raw', $path) or die "open $path: $!";
-        my $body = do { local $/; <$fh> };
-        close $fh;
+        my $body = must_read_text($path);
         $body =~ /sub state_dir \{(.*?)\n\}/s or return undef;
         my $src = $1;
         $src =~ s/^\s+//mg;

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/285-status-drops-missing-phase-files-reports-100
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-09-26
 - **Review Anchor**: 1f5a6da17ecfa09fa2eb39793065942fc92f260e
 

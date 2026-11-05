@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/164-hierarchy-aware-consistency-validation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -103,7 +103,9 @@ refreshed in-commit, perms corrected to `0600`, `cwf-manage validate` clean.
 Check a hash-tracked file's `permissions` entry and its siblings' modes before applying
 the 0700 script convention — library modules are `100644`.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

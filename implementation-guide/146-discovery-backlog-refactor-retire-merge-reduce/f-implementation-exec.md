@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/146-backlog-refactor-retire-merge-reduce
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute d-implementation-plan.md: draft recommendations, capture maintainer approval, pre-flight, seed CHANGELOG, apply approved actions, validate.
@@ -91,7 +91,9 @@ Before marking status=Finished, verify:
 
 **No deferrals.**
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/274-make-the-exec-skills-own-report-preservation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d45b47bb56533e52eac50c4d937d0594e2662f63
 - **Reviewers launched**: security,best-practice
 
@@ -168,7 +168,9 @@ Both reviewers found defects **in the tests written earlier this same phase**, a
 both were the same class: an assertion that passes whether or not the thing it
 names happened. All applied.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -176,7 +178,7 @@ Summary: a new fail-closed test for the preserved-report tracked-ness gate goes 
 
 Report: `implementation-guide/274-feature-make-the-exec-skills-own-report-preservation/changeset-reviews/testing-exec/d45b47bb5653-1788862135/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

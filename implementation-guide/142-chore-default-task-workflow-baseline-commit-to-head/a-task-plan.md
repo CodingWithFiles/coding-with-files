@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/142-default-task-workflow-baseline-commit-to-head
 - **Baseline Commit**: b074b4b8b4c5f0eb84726d903ecc45248cb2d634
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

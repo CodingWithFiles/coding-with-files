@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/35-fix-incorrect-cig-plan-refs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement fix-incorrect-cig-plan-refs following the approved design and requirements.

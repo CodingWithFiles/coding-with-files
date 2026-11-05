@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/294-release-polish-adopter-friction
 - **Baseline Commit**: 879ae074e76f8f64d487ca2ba9145bde6653d704
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

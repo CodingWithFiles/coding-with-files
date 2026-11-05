@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/237-conventions-terminology-and-system-metaphors
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what CwF must provide so that conventions, terminology, abstractions, and system

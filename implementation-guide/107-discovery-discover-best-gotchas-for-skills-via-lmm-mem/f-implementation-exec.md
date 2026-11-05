@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/107-discover-best-gotchas-for-skills-via-lmm-mem
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute LMM queries, cross-reference with secondary sources, and produce ranked backlog items.

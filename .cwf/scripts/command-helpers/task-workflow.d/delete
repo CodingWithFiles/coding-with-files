@@ -25,10 +25,10 @@ use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
 use Cwd qw(abs_path);
-use Encode ();
 use File::Basename qw(basename);
-use CWF::Common  qw(capture_git check_perl5opt git_failed path_contained printable run_quiet
+use CWF::Common  qw(capture_git git_failed path_contained printable
                     status_records);
+use CWF::IO qw(display init_script read_text run_quiet);
 use CWF::TaskLayout ();
 use CWF::TaskPath qw(
     resolve_arg resolve_num find_base_dir find_siblings find_children
@@ -37,8 +37,8 @@ use CWF::TaskPath qw(
 );
 use CWF::TaskStack ();
 use CWF::Versioning ();
+init_script();
 
-check_perl5opt();
 
 # GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR move where git looks for the
 # repository and its worktree, and a git that is wrong about that is wrong
@@ -181,21 +181,20 @@ my $top_rp;
 # Check 7: worktree (other worktrees only; our own is handled by cleanup A)
 # ---------------------------------------------------------------------------
 {
-    open(my $fh, '-|', 'git', 'worktree', 'list', '--porcelain')
-        or die_err("git worktree list failed: $!");
+    # -z: a worktree path is bytes and may hold a newline (git-path-output).
+    my ($list, $lcode, $ldetail) = capture_git({}, 'worktree', 'list', '--porcelain', '-z');
+    die_err('git worktree list failed (' . git_failed('worktree', $lcode, $ldetail) . ')') if $lcode != 0;
     my $current_wt;
     my %on_branch;
-    while (my $line = <$fh>) {
-        chomp $line;
-        if    ($line =~ /^worktree (.+)$/)             { $current_wt = $1 }
-        elsif ($line =~ /^branch refs\/heads\/(.+)$/)  { $on_branch{$1} = $current_wt if defined $current_wt }
+    for my $field (split /\0/, $list) {
+        if    ($field =~ /\Aworktree (.+)\z/s)            { $current_wt = $1 }
+        elsif ($field =~ /\Abranch refs\/heads\/(.+)\z/s) { $on_branch{$1} = $current_wt if defined $current_wt }
     }
-    close $fh;
     for my $b ($task_branch, $checkpoints_branch) {
         my $wt = $on_branch{$b} or next;
         my $wt_rp = abs_path($wt);
         next if defined $wt_rp && $wt_rp eq $top_rp;
-        die_err("task branch '$b' is checked out in worktree $wt; remove the worktree before deleting");
+        die_err("task branch '$b' is checked out in worktree " . display($wt) . "; remove the worktree before deleting");
     }
 }
 
@@ -300,15 +299,9 @@ if ($task_branch_present) {
     unless (-f $plan) {
         die_err("baseline commit not recorded or malformed in a-task-plan.md; cannot determine FR6 anchor — refusing to delete");
     }
-    open(my $fh, '<:encoding(UTF-8)', $plan)
-        or die_err("cannot read $plan: $!");
-    while (my $line = <$fh>) {
-        if ($line =~ /^- \*\*Baseline Commit\*\*:\s+([0-9a-f]{40})\s*$/) {
-            $baseline_sha = $1;
-            last;
-        }
-    }
-    close $fh;
+    my ($text, $why, undef, $rdetail) = read_text($plan);
+    die_err("cannot read " . display($plan) . ": $why ($rdetail)") unless defined $text;
+    ($baseline_sha) = $text =~ /^- \*\*Baseline Commit\*\*:[ \t]+([0-9a-f]{40})[ \t]*$/m;
     unless (defined $baseline_sha) {
         die_err("baseline commit not recorded or malformed in a-task-plan.md; cannot determine FR6 anchor — refusing to delete");
     }
@@ -322,10 +315,7 @@ if ($task_branch_present) {
                                              "$baseline_sha..refs/heads/$task_branch");
     die_err("cannot list the task branch's commits since its baseline ("
           . git_failed('log', $code, $detail) . ") — refusing to delete") if $code != 0;
-    # capture_git is :raw (the old pipe decoded via PERL5OPT). Lenient: the
-    # subjects are only echoed in the refusal, so a bad byte becomes U+FFFD.
-    $blob = Encode::decode('UTF-8', $blob);
-
+    # Bytes: the subjects are only shown, in the refusal, through display (D9).
     my @parts = split /\0/, $blob, -1;
     pop @parts while @parts && $parts[-1] eq '';
 
@@ -338,7 +328,7 @@ if ($task_branch_present) {
 
     if (@non_checkpoint) {
         my $n    = scalar @non_checkpoint;
-        my $list = join('', map { "\n  - $_" } @non_checkpoint);
+        my $list = join('', map { "\n  - " . display($_) } @non_checkpoint);
         if ($force) {
             warn "[CWF] WARNING: --force: $n non-checkpoint commit(s) will be lost:$list\n";
         } else {

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/179-integrate-claude-code-sandboxing-into-cwf
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the d-implementation-plan build: extend `cwf-claude-settings-merge` +
@@ -145,7 +145,9 @@ None.
 ## Lessons Learned
 *To be captured during retrospective*
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

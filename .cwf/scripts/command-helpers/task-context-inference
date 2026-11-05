@@ -58,6 +58,8 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 
 use CWF::TaskContextInference qw(infer_task_context);
+use CWF::IO qw(init_script);
+init_script();
 
 # Parse command line arguments
 my $verbose = 0;

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/105-consolidate-status-extraction-to-cwf-taskstate
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Generalise `CWF::MarkdownParser` as the single canonical structured field parser, layer `TaskState` on top for status-specific operations, and consolidate all 4 independent implementations onto this stack.

@@ -259,19 +259,19 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use CWF::Common qw(capture_git check_perl5opt find_git_root scratch_dir scratch_fail_hint
+use CWF::Common qw(capture_git find_git_root scratch_dir scratch_fail_hint
                    changeset_reviewers path_contained $RUN_KEY_RE);
 use CWF::MarkdownParser qw(extract_path_tokens cited_path);
 use CWF::TaskPath qw(resolve_arg);
 use CWF::TaskState qw(reviewers_launched_get plan_review_header_get
                       plan_review_states_get previous_round);
 use CWF::WorkflowFiles qw(load_config config_file_present);
-use CWF::ArtefactHelpers qw(atomic_write_text);
 use CWF::ReportPreserve qw(classify_report unknown_predecessor previous_round_disposition);
 use File::Basename ();
 use File::Path ();
+use CWF::IO qw(init_script);
+init_script();
 
-check_perl5opt();
 
 my $PROG = 'plan-round-resolve';
 
@@ -560,12 +560,7 @@ sub resolve_cross_phase {
     }
 
     my $prev_plan = "$task_dir/$PLAN_FILE{$prev_type}";
-    my $content;
-    if (open my $fh, '<:encoding(UTF-8)', $prev_plan) {
-        local $/;
-        $content = <$fh>;
-        close $fh;
-    }
+    my ($content) = CWF::IO::read_text($prev_plan);
     unless (defined $content) {
         $d{$_} = 'absent — no previous reviewed phase' for @lenses;
         return %d;
@@ -749,12 +744,7 @@ sub derive_worktree {
     # tracked-ness, never on output.
     return 'not supplied — plan file not tracked at HEAD' unless $tracked_at_head;
 
-    my $work_bytes;
-    if (open my $fh, '<:raw', $plan_abs) {
-        local $/;
-        $work_bytes = <$fh>;
-        close $fh;
-    }
+    my ($work_bytes) = CWF::IO::read_bytes($plan_abs);
     return 'not supplied — plan file not present in the working tree'
         unless defined $work_bytes;
 
@@ -789,8 +779,8 @@ sub derive_worktree {
             unless -d $dir && !-l $dir;
     }
     return 'not supplied — could not write the derivation inputs'
-        unless write_bytes($head_path, $head_content)
-            && write_bytes($work_path, $work_bytes);
+        unless eval { CWF::IO::write_bytes($head_path, $head_content, mode => 0600);
+                      CWF::IO::write_bytes($work_path, $work_bytes, mode => 0600); 1 };
 
     # The one condition of the three that is inherited rather than chosen:
     # $CWF::Common::SCRATCH_BASE is `our`, and tests override it. Assert it.
@@ -842,13 +832,8 @@ sub derive_worktree {
 # the other way round: a round reviewing uncommitted edits would otherwise derive
 # its source set from the previous round's citations.
 sub source_text {
-    if (open my $fh, '<:encoding(UTF-8)', $plan_abs) {
-        local $/;
-        my $t = <$fh>;
-        close $fh;
-        return $t if defined $t;
-    }
-    return $head_content;
+    my ($t) = CWF::IO::read_text($plan_abs);
+    return defined $t ? $t : $head_content;
 }
 
 # Returns a CLASS TOKEN, or undef when the path is acceptable. NEVER the path.
@@ -1088,16 +1073,6 @@ sub header_block {
 # umask 0022 an unqualified open yields 0644, and the likeliest repair by an
 # implementer meeting an unplanned red test is to relax the assertion.
 #
-# :raw is why this passes bytes, not text. Under this repo's PERL5OPT=-CDSLA an
-# unqualified open decodes on read and encodes on write, which is not
-# byte-identity.
-#
-# Failure is a `not supplied` degrade, never an exit: hence the eval, which is
-# the shape all four sibling call sites already use.
-sub write_bytes {
-    my ($path, $bytes) = @_;
-    return eval { atomic_write_text($path, $bytes, mode => 0600); 1 } ? 1 : 0;
-}
 
 # Write $header . $body to $path, bounding the content BEFORE it is written.
 #
@@ -1134,7 +1109,7 @@ sub write_artefact {
     # configured knob did not.
     #
     # `length` counts CHARACTERS while the disposition and the trailer both say
-    # "bytes", and under PERL5OPT=-CDSLA those differ for this repo's em-dash and
+    # "bytes", and for decoded text those differ for this repo's em-dash and
     # `§`-heavy prose. The overshoot is bounded and in the direction of keeping
     # MORE than the number promises; the control here is context-flooding rather
     # than integrity, so the approximation is stated rather than closed.
@@ -1159,6 +1134,6 @@ sub write_artefact {
         if $cut;
 
     return (undef, 'could not write the derived artefact')
-        unless write_bytes($path, $content);
+        unless eval { CWF::IO::write_bytes($path, $content, mode => 0600); 1 };
     return ({ bounded => $cut }, undef);
 }

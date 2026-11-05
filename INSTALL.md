@@ -246,14 +246,20 @@ many task trees still use the deprecated v2.1 format. Ask the agent to migrate t
 2. **Judgement.** The agent resolves each item (finishes a phase that is still open under
    v2.1, or edits only the text the converter cannot classify, or gives a reason) and fills
    its `reason:`, or you exclude the tree (`--exclude=<tree>`). Commit these edits and the
-   records: the judgement commit.
+   records: the judgement commit. A `closure:` item is settled only by your own committed
+   reason, never the agent's: see the glossary's
+   [closure waiver](.cwf/docs/glossary.md#closure-waiver-migration).
 3. **Write.** `.cwf/scripts/migrations/migrate-v2.1-to-v2.2 --write`. CwF ships no
    allowlist entry for it, so its permission prompt is your confirmation; allowing it in your
-   own settings removes that confirmation. It refuses a tree with an open item or with
-   uncommitted changes, converts review blocks and records, and writes the `2.2` headers
-   last. An interrupted run resumes when re-run with `--write`, before anything is committed.
-   Commit all its changes in one commit: the mechanical commit. `cwf-manage validate` accepts
-   a migrated or blank review record only from that commit, unchanged since.
+   own settings, or running in auto mode, removes that confirmation. When any `closure:`
+   reason is present, run it yourself in a terminal of your own: it asks you to type a
+   confirmation there, and refuses that tree when it has no terminal to ask at, as in
+   Claude Code's shell (a leading `!` included). It refuses a tree with an open item or
+   with uncommitted changes, converts review blocks and records, and writes the `2.2`
+   headers last. An interrupted run resumes when re-run with `--write`, before anything
+   is committed. Commit all its changes in one commit: the mechanical commit.
+   `cwf-manage validate` accepts a migrated or blank review record only from that
+   commit, unchanged since.
 
 Finished trees are migrated too. Subtasks still at v1.0 or v2.0 are left as they are and
 listed.
@@ -349,37 +355,16 @@ Add the task stack file (user-specific workspace state) to your `.gitignore`:
 echo '.cwf/task-stack' >> .gitignore
 ```
 
-### 3. Unicode support (PERL5OPT)
+### 3. Unicode support
 
-CWF sets `env.PERL5OPT=-CDSLA` in your **project-level** `.claude/settings.json`
-(at the git root) automatically: `/cwf-init` and `cwf-manage update` merge it via
-`cwf-claude-settings-merge`, and it is committed with the project. Normally no
-manual step is required — restart Claude Code after init so the session picks it
-up.
+No setup is needed. CwF's Perl helpers decode their standard streams and `@ARGV`
+as UTF-8 themselves (`CWF::IO::init_script`), so non-ASCII text, such as a `→` on
+the command line, arrives as the characters you typed.
 
-If you are setting up without `/cwf-init`, add it to the project-level
-`.claude/settings.json` yourself:
-
-```json
-{
-  "env": {
-    "PERL5OPT": "-CDSLA"
-  }
-}
-```
-
-Keep `PERL5OPT` in the project settings rather than your global user settings:
-that scopes it per-repo so multiple CWF installs can't clash on a single global
-value, and the project value overrides any global one. A value you set globally
-under an earlier CWF version is harmless — the project value wins; removing it is
-optional.
-
-This enables Unicode handling in Perl helper scripts (STDIN/STDOUT/STDERR
-plus `@ARGV` decoding). Without it, scripts will issue warnings, and any
-non-ASCII characters passed on the command line will be misinterpreted as
-Latin-1 — producing mojibake (e.g. `→` becomes `â†'`). The `A` flag is what
-fixes `@ARGV` decoding; it can only be set via `PERL5OPT`, not via the
-script shebang.
+Earlier CwF versions set `env.PERL5OPT=-CDSLA` in the project's
+`.claude/settings.json`. That value is harmless and you may remove it. For any
+other value, `cwf-claude-settings-merge` prints a warning asking you to review it:
+a `-M`, `-I` or `-d` in `PERL5OPT` loads code into every Perl run in a tool call.
 
 ### 4. Git hooks
 
@@ -516,4 +501,4 @@ If skills still don't appear, restart Claude Code to pick up new skill definitio
 
 ### Unicode warnings from Perl scripts
 
-Set `PERL5OPT="-CDSLA"` as described in Post-Install Setup step 3. These warnings are cosmetic and don't affect functionality.
+CwF's helpers do not depend on `PERL5OPT` (see Post-Install Setup step 3). A helper that prints mojibake or a `Wide character` warning is a defect in that helper: please report it.

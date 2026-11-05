@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/161-converge-cwf-manage-copy-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what keeps the converged copy path and the extracted symlink-escape guard healthy over time. CWF is a per-repo tooling system with no server, uptime, or telemetry — "maintenance" here means the integrity gates, the regression sentinels, and the single-laydown-path invariant that prevent the change from silently drifting back to two divergent copy implementations.

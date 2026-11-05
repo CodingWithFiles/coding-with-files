@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/58-add-cancelled-status-to-workflow-system
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the integration of "Cancelled" as a terminal status value across config, documentation, library code, and aggregator scripts.

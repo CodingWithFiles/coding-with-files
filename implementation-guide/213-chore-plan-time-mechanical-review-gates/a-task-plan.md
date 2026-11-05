@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/213-plan-time-mechanical-review-gates
 - **Baseline Commit**: 9a8039feda7319311755703e35885de3612f672c
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

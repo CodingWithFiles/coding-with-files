@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/241-multi-check-pretooluse-hook-plugin-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what the PreToolUse hook must do once it hosts more than one check, where the

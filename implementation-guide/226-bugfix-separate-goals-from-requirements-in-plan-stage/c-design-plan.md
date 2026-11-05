@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/226-separate-goals-from-requirements-in-plan-stage
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the minimal set of instruction-doc edits that make the plan stage enforce the

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/154-fix-cwf-manage-fix-security-test-fixture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Concrete edit list: add `_provision_extra_manifest_paths($tmp)` to `t/cwf-manage-fix-security.t` and call it from `build_fixture`, so the fixture provisions every manifest-tracked path outside `.cwf/`.

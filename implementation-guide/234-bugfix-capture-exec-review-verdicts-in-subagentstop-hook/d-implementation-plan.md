@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/234-capture-exec-review-verdicts-in-subagentstop-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the design in `c-design-plan.md` (decisions D1–D5): a PostToolUse `Agent`

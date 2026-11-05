@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/148-document-dead-code-audit-methodology
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute TC-1 through TC-10 from e-testing-plan.md; record results, surface refinement bound if any direction fails.
@@ -69,7 +69,9 @@ None.
 - Reference integrity: both integration points greppable + target exists (TC-4, TC-5).
 - Document integrity: 100% of in-doc anchors resolve; 100% of cross-file `.md` references exist (TC-6, TC-7).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

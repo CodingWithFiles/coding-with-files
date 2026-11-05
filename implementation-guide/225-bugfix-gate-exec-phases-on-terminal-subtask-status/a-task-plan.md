@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/225-gate-exec-phases-on-terminal-subtask-status
 - **Baseline Commit**: ffb4fd8ebb0c8ba8fcca9082d6c034fe4004b74b
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/89-update-version-conventions
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Reflect on task 89 — versioning convention doc and `cwf-manage list-releases` filter.

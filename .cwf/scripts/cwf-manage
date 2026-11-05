@@ -26,12 +26,14 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use List::Util qw(first);
 use CWF::Common qw(parse_semver version_cmp);
-use CWF::ArtefactHelpers qw(read_json_file atomic_write_text);
+use CWF::IO qw(display init_script is_content_fault read_bytes read_json read_text write_bytes write_text);
+use CWF::ArtefactHelpers            ();
 use CWF::CommittedStore             ();
 use CWF::TaskPath                   ();   # the broken-tree trap
 use IO::Handle                      ();
 use CWF::TaskLayout                 ();   # clamp_name / clamp_task_path, for the phase-set lines
 use CWF::TaskState                  ();   # preserve_cutover_unconfigured, for the gate note
+init_script();
 # The CWF::Validate::* modules are NOT loaded here: each is required inside its
 # own _run_validator call (Task 295), so a module that will not compile is an
 # internal-error row rather than an outage of every command this script has.
@@ -135,9 +137,8 @@ sub read_version_file {
     my $path = "$git_root/.cwf/version";
     die_msg("No .cwf/version file found — is CWF installed?") unless -f $path;
 
-    open my $fh, '<', $path or die_msg("Cannot read $path: $!");
-    my $text = do { local $/; <$fh> } // '';
-    close $fh;
+    my ($text, $why, undef, $detail) = read_text($path);
+    die_msg("Cannot read " . display($path) . ": $why ($detail)") unless defined $text;
     return parse_version_text($text);
 }
 
@@ -156,11 +157,10 @@ sub parse_version_text {
 sub write_version_file {
     my ($git_root, %version) = @_;
     my $path = "$git_root/.cwf/version";
-    open my $fh, '>', $path or die_msg("Cannot write $path: $!");
-    for my $key (sort keys %version) {
-        print $fh "$key=$version{$key}\n";
-    }
-    close $fh;
+    # 'preserve': the file's own mode, as the in-place rewrite it replaces kept.
+    eval { write_text($path, join('', map { "$_=$version{$_}\n" } sort keys %version),
+                      mode => 'preserve'); 1 }
+        or die_msg("Cannot write " . display($path) . ": $@");
     return;
 }
 
@@ -202,16 +202,12 @@ sub dirty_records {
     # lock line it would otherwise read as a dirty path and block the very update
     # that adds that line. BARE (not absolutised) so git resolves it relative to
     # -C $git_root like the positive pathspecs.
-    open(my $fh, '-|', 'git', '-C', $git_root,
+    my ($output, $code, $detail) = CWF::Common::capture_git({ chdir => $git_root },
          'status', '--porcelain', '-z', '--untracked-files=all',
          '--', '.cwf', '.cwf-skills', '.cwf-rules', '.cwf-agents',
-         ":(exclude)$UPDATE_LOCK_REL")
-        or die_msg("Failed to spawn git status: $!");
-    local $/;
-    my $output = <$fh> // '';
-    close $fh;
-    die_msg("Failed to check working tree status (git status exited non-zero)")
-        if $? != 0;
+         ":(exclude)$UPDATE_LOCK_REL");
+    die_msg("Failed to check working tree status ("
+          . CWF::Common::git_failed('status', $code, $detail) . ")") if $code != 0;
 
     return grep { length } split /\0/, $output;
 }
@@ -259,7 +255,7 @@ sub head_blob {
 # ordinary update again, with the clean-tree check in force.
 sub resuming_update {
     my ($git_root, $marker) = @_;
-    my ($text, $why, undef, $detail) = CWF::Common::read_regular($marker, max => 128);
+    my ($text, $why, undef, $detail) = CWF::IO::read_bytes($marker, max => 128);
     return 0 if !defined $text && $why eq 'absent';
     die_msg("cannot read $marker ($detail); remove it to start afresh") unless defined $text;
     my ($started) = $text =~ /\Aresume_head=([0-9a-f]{40}|[0-9a-f]{64})\n\z/
@@ -304,24 +300,22 @@ sub resolve_ref {
     my ($clone_dir, $ref) = @_;
 
     if ($ref eq 'latest') {
-        open my $fh, '-|', 'git', '-C', $clone_dir, 'tag', '-l', 'v*',
-                     '--sort=-version:refname'
-            or die_msg("Failed to list tags: $!");
-        my @tags = <$fh>;
-        close $fh;
-        chomp @tags;
+        my ($out, $code, $detail) = CWF::Common::capture_git({ chdir => $clone_dir },
+            'tag', '-l', 'v*', '--sort=-version:refname');
+        die_msg("Failed to list tags (" . CWF::Common::git_failed('tag', $code, $detail) . ")")
+            if $code < 0;
+        my @tags = grep { length } map { s/\n\z//r } split /^/, $out;
         die_msg("No version tags found. Use a branch name or commit SHA instead.") unless @tags;
         my $latest = $tags[0];
         log_msg("Resolved 'latest' to $latest");
         return $latest;
     }
 
-    open my $fh, '-|', 'git', '-C', $clone_dir, 'rev-parse', '--verify',
-                 '--quiet', $ref
-        or die_msg("Failed to run git rev-parse: $!");
-    my $check = <$fh>;
-    close $fh;
-    chomp $check if defined $check;
+    my ($check, $code, $detail) = CWF::Common::capture_git({ chdir => $clone_dir },
+        'rev-parse', '--verify', '--quiet', $ref);
+    die_msg("Failed to run git rev-parse (" . CWF::Common::git_failed('rev-parse', $code, $detail) . ")")
+        if $code < 0;
+    chomp $check;
     die_msg("Invalid ref: $ref — not found in source repo")
         unless defined $check && length $check;
 
@@ -330,12 +324,12 @@ sub resolve_ref {
 
 sub resolve_sha {
     my ($clone_dir, $ref) = @_;
-    open my $fh, '-|', 'git', '-C', $clone_dir, 'rev-parse', "$ref^{commit}"
-        or die_msg("Failed to run git rev-parse: $!");
-    my $sha = <$fh>;
-    close $fh;
-    chomp $sha if defined $sha;
-    return $sha;
+    my ($sha, $code, $detail) = CWF::Common::capture_git({ chdir => $clone_dir },
+        'rev-parse', "$ref^{commit}");
+    die_msg("Failed to run git rev-parse (" . CWF::Common::git_failed('rev-parse', $code, $detail) . ")")
+        if $code < 0;
+    chomp $sha;
+    return length $sha ? $sha : undef;
 }
 
 # git_describe_version($clone_dir, $sha) — derive the version recorded in
@@ -381,13 +375,11 @@ sub validate_settings_parseable {
     my ($git_root) = @_;
     my $path = "$git_root/.claude/settings.json";
     return unless -f $path;
-    open my $fh, '<:raw', $path or die_msg("cannot read $path: $!");
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return unless length $blob;
-    eval { JSON::PP->new->decode($blob); 1 }
-        or die_msg(".claude/settings.json is not valid JSON: $@\nFix the file (or restore from git) and re-run.");
+    return if -z $path;   # an empty file is no settings, not a broken one
+    my ($data, $why, undef, $detail) = read_json($path);
+    die_msg(".claude/settings.json is not valid JSON: $detail\nFix the file (or restore from git) and re-run.")
+        if !defined $data && is_content_fault($why);
+    die_msg("cannot read " . display($path) . ": $why ($detail)") unless defined $data;
     return;
 }
 
@@ -411,13 +403,10 @@ sub validate_install_manifest_sha {
 
 sub compute_install_manifest_sha {
     my ($git_root) = @_;
-    my $path = "$git_root/.cwf/install-manifest.json";
-    return '' unless -f $path;
-    open my $fh, '<:raw', $path or return '';
-    local $/;
-    my $blob = <$fh>;
-    close $fh;
-    return sha256_hex($blob);
+    # follow => 1, as the validator's pin check hashes it: writer and checker
+    # must agree on a symlinked manifest. '' when it cannot be read.
+    return CWF::ArtefactHelpers::compute_file_sha256("$git_root/.cwf/install-manifest.json",
+                                                     follow => 1);
 }
 
 # child_status($rc, $err) — decode system()'s return. Returns (exit code) for a
@@ -437,7 +426,8 @@ sub child_status {
 sub run_apply_artefacts {
     my ($helper_root, $git_root, $clone_dir, $extra, @accept) = @_;
     my $helper = "$helper_root/.cwf/scripts/command-helpers/cwf-apply-artefacts";
-    my ($code, $why) = child_status(system($helper, $git_root, $clone_dir, @$extra), $!);
+    my $rc = system { $helper } $helper, $git_root, $clone_dir, @$extra;
+    my ($code, $why) = child_status($rc, $!);
     return $why unless defined $code;
     return (grep { $_ == $code } @accept) ? undef : "exit $code";
 }
@@ -447,7 +437,9 @@ sub run_settings_merge {
     my ($git_root) = @_;
     my $helper = "$git_root/.cwf/scripts/command-helpers/cwf-claude-settings-merge";
     return unless -x $helper;   # tolerated for installs that pre-date the helper
-    my ($code, $why) = child_status(system($helper), $!);
+    # Block form: a one-string system() of this path would reach the shell (A1).
+    my $rc = system { $helper } $helper;
+    my ($code, $why) = child_status($rc, $!);
     if (!defined $code || $code != 0) {
         $why //= "exit $code";
         die_msg("cwf-claude-settings-merge failed ($why); .claude/settings.json may be partially updated. Re-run 'cwf-manage update' after resolving the underlying error.");
@@ -464,7 +456,7 @@ sub run_settings_merge {
 sub run_detect_merges {
     my ($git_root) = @_;
     my $helper = "$git_root/.cwf/scripts/command-helpers/cwf-detect-merges";
-    system($helper, $git_root);
+    system { $helper } $helper, $git_root;
     return;
 }
 
@@ -667,7 +659,7 @@ sub cmd_update {
     # Laydown begins: failures past here may leave a partial install, so die_msg
     # now says to re-run, which the marker turns into a resume.
     if (!$resume && defined(my $head = head_sha($git_root))) {
-        eval { atomic_write_text($marker, "resume_head=$head\n", mode => 0600); 1 }
+        eval { write_bytes($marker, "resume_head=$head\n", mode => 0600); 1 }
             or die_msg("cannot write the resume marker $marker: $@");
     }
     $update_in_progress = 1;
@@ -708,7 +700,9 @@ sub cmd_update {
             # here and premature mid-update; this command prints its own at the end.
             CWF_UPDATE => '1',
         );
-        system('bash', $installer);   # cwd = $git_root (install.bash uses bare git)
+        # Run by its own shebang, so no shell is named (cwd = $git_root:
+        # install.bash uses bare git).
+        system { $installer } $installer;
     };
     my ($code, $why) = child_status($rc, $!);
     chdir($prev_cwd) or die_msg("Cannot chdir back to $prev_cwd: $!");
@@ -1506,19 +1500,14 @@ sub _read_hashes_data {
         });
     }
 
-    my $json_text;
-    {
-        open my $fh, '<', $hashes_path or return (undef, {
+    my ($data, $why, undef, $detail) = read_json($hashes_path);
+    if (!defined $data && !is_content_fault($why)) {
+        return (undef, {
             rel => $hashes_rel, field => 'file',
-            actual => "(unreadable: $!)", expected => 'script-hashes.json readable',
+            actual => "(unreadable: $why)", expected => 'script-hashes.json readable',
         });
-        local $/;
-        $json_text = <$fh>;
-        close $fh;
     }
-
-    my $data = eval { JSON::PP::decode_json($json_text) };
-    if ($@ || !ref $data) {
+    unless (defined $data) {
         return (undef, {
             rel => $hashes_rel, field => 'json',
             actual => '(parse error)', expected => 'valid JSON',
@@ -1566,14 +1555,9 @@ sub _apply_recorded_perms {
                 next;
             }
 
-            # sha256 in binary mode, matching Validate::Security::_sha256.
-            my $sha = '';
-            if (open my $fh, '<:raw', $abs) {
-                local $/;
-                my $content = <$fh>;
-                close $fh;
-                $sha = Digest::SHA::sha256_hex($content);
-            }
+            # As Validate::Security::_sha256: a recorded file laid down as a
+            # symlink is hashed through it.
+            my $sha = CWF::ArtefactHelpers::compute_file_sha256($abs, follow => 1);
 
             if ($sha ne $expected_sha) {
                 push @unfixable, {

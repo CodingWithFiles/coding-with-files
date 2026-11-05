@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/160-remove-sed-extraction-guidance-from-cwf-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -31,7 +31,9 @@ None.
 ## Coverage Report
 Both edited files (`COMMANDS.md`, `DESIGN.md`) fully covered by TC-1..TC-4. No code coverage dimension — no code changed. All four validation criteria from e-testing-plan.md met.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: chore/289.1-re-hierarchy-the-task-1s-under-a-rollup
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0cf09eda0f3245f19f440a77f3454076cf505a58
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -152,9 +152,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `fbe0e64bd7b595bb295bc739de859ff7cb56f5f0`
 Run key: `fbe0e64bd7b5-1790795268`
 
 ### Security Review

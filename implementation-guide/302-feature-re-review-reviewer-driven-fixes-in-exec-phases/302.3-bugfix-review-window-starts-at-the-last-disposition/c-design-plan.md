@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: bugfix/302.3-review-window-starts-at-the-last-disposition
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: fc1d60f335487400c4efc927e633e38598ff5fad
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -209,9 +209,8 @@ guard stderr         checkpoints-branch-manager: not committed in task <n>: <rec
 - [x] Every `b-` FR maps to a decision: FR1 D1, FR2 D2, FR3 D3, FR4 D4, FR5 D5
 - [x] Integration points verified against the code named above (by the design review)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `ee7b88d601ed93da111bf5c684ba9fcd49e419c5`
 Run key: `ee7b88d601ed-1791718092`
 
 Mechanical check (0a): one `path-high` finding — the delete subcommand cited without its

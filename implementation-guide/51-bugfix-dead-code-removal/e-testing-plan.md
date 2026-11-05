@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/51-dead-code-removal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify dead code removed cleanly with no hidden dependencies or regressions.

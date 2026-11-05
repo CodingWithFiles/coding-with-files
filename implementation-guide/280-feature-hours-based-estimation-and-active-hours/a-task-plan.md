@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/280-hours-based-estimation-and-active-hours
 - **Baseline Commit**: d6d84e5a0d6afbf830382dd56f61786c5f6f0b7f
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 **Provenance.** This task restarts a deleted `chore` of the same number. The owner re-typed

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/172-adapt-cwf-to-new-claude-code-harness
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Produce the §1–§7 assessment (per c-design-plan.md / d-implementation-plan.md)
@@ -350,7 +350,9 @@ None. The one dependency (backlog) was supplied, so FR4 needed no `pending` rows
 
 **See `.cwf/docs/workflow/workflow-steps.md#status-values` for valid status values**
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

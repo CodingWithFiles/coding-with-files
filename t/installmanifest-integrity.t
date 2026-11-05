@@ -1,6 +1,6 @@
 #!/usr/bin/env perl
 #
-# t/installmanifest-integrity.t — Two invariants over .cwf/install-manifest.json
+# t/installmanifest-integrity.t — Three invariants over .cwf/install-manifest.json
 #
 # INV-1 (source agreement): every artefact's recorded sha256 must match the
 # sha256 of the file the manifest's `source` (or `files{*}`) actually points
@@ -24,22 +24,24 @@ use strict;
 use warnings;
 use utf8;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use File::Spec;
 use Test::More;
 use Digest::SHA qw(sha256_hex);
-use JSON::PP;
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO = File::Spec->rel2abs("$FindBin::Bin/..");
 
+# Bytes: a sha256 is over the file's octets.
 sub slurp_raw {
     my ($path) = @_;
-    open my $fh, '<:raw', $path or die "$path: $!";
-    local $/;
-    return scalar <$fh>;
+    return CWFTest::Fixtures::must_read_bytes($path);
 }
 
 my $manifest_path = "$REPO/.cwf/install-manifest.json";
-my $manifest      = decode_json(slurp_raw($manifest_path));
+my $manifest      = CWFTest::Fixtures::must_read_json($manifest_path);
 
 # --- Sanity floor: at least one artefact in the manifest --------------------
 cmp_ok(scalar @{ $manifest->{artefacts} }, '>=', 1,
@@ -87,6 +89,18 @@ for my $a (@{ $manifest->{artefacts} }) {
                . "(subtree ships there; routing through apply-artefacts "
                . "dual-distributes and causes drift)");
     }
+}
+
+# --- INV-3: every file in a tree's source directory is listed ---------------
+# apply_tree_replace installs only listed files, so an unlisted one ships with
+# no source-hash check and no keep/new prompt (Task 303.2: a new rule was missed).
+for my $a (grep { ($_->{kind} // '') eq 'tree' } @{ $manifest->{artefacts} }) {
+    my $id = $a->{id} // '<unknown>';
+    opendir(my $dh, "$REPO/$a->{source}") or die "opendir $a->{source}: $!";
+    my @on_disk = sort grep { -f "$REPO/$a->{source}$_" } readdir $dh;
+    closedir $dh;
+    is_deeply([sort keys %{ $a->{files} }], \@on_disk,
+              "INV-3: $id lists every file in $a->{source}");
 }
 
 done_testing;

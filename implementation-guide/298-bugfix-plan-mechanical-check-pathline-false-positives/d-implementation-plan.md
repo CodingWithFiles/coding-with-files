@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/298-plan-mechanical-check-pathline-false-positives
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 91cbc8463bc02d1812ac6be40767f2cee099ea65
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -209,9 +209,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `6de28cfc628e7bce78b7cc0460ba062cb5a52e73`
 Run key: `6de28cfc628e-1791193899`
 
 ### Security Review

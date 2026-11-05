@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/262-only-copy-symlink-templates-warn-on-non-symlink
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d87ee89bdfc4e8d18391de774166da7c09e310fc
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -291,23 +291,25 @@ nobody revisits, and it should be an explicit decision at `j-`, not silent perma
 self-computing plan) but it is a rewrite of a file written this phase, and the suite carries
 both idioms. Not worth spending the change budget on immediately after a red-green cycle.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

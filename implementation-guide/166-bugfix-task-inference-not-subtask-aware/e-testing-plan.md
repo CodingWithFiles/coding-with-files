@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/166-task-inference-not-subtask-aware
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Bind every c-design-plan §Validation bullet to a concrete test case, identify which existing subtest already covers each baseline behaviour, and define the fixture discipline so f-implementation-exec can mechanically execute.

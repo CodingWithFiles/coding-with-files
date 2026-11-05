@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/256-arm-agent-scope-with-a-seeded-permitted-set
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 State what this feature costs to keep working. The template's shape is

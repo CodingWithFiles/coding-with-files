@@ -18,6 +18,7 @@ use Cwd qw(getcwd);
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(scratch_leaf $FREE_TEXT_PROBE);
+CWFTest::Fixtures::tap_utf8();
 
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $SCRIPT    = File::Spec->catfile($REPO_ROOT, '.cwf', 'scripts', 'command-helpers', 'backlog-manager');
@@ -34,52 +35,24 @@ sub make_isolated {
     my (%files) = @_;
     my $dir = tempdir(CLEANUP => 1);
     system('git', 'init', '-q', $dir) == 0 or die "git init: $?";
-    for my $name (keys %files) {
-        my $path = File::Spec->catfile($dir, $name);
-        open(my $fh, '>:raw', $path) or die "$path: $!";
-        require Encode;
-        print {$fh} Encode::encode('UTF-8', $files{$name});
-        close $fh;
-    }
+    CWFTest::Fixtures::write_file(File::Spec->catfile($dir, $_), $files{$_}) for keys %files;
     return $dir;
 }
 
 # Run the backlog-manager script in $dir as cwd; returns ($rc, $stdout, $stderr).
 sub run_bm {
     my ($dir, @args) = @_;
-    my $cmd = sprintf('cd %s && %s %s 2>%s/.stderr',
-        quotemeta($dir), quotemeta($SCRIPT),
-        join(' ', map { _shell_quote($_) } @args), $dir);
-    my $stdout = `$cmd`;
-    my $rc = $? >> 8;
-    my $stderr_path = File::Spec->catfile($dir, '.stderr');
-    my $stderr = '';
-    if (open(my $fh, '<', $stderr_path)) { local $/; $stderr = <$fh>; close $fh; }
-    return ($rc, $stdout, $stderr);
-}
-
-sub _shell_quote {
-    my $s = shift;
-    return q{''} if $s eq '';
-    return "'" . ($s =~ s/'/'\\''/gr) . "'" if $s =~ /[^A-Za-z0-9_\-=\.]/;
-    return $s;
+    return CWFTest::Fixtures::run_cmd({ chdir => $dir }, $SCRIPT,
+                                      map { CWF::IO::encode_text($_) } @args);
 }
 
 sub _spit {
     my ($path, $text) = @_;
-    require Encode;
-    open(my $fh, '>:raw', $path) or die "$path: $!";
-    print {$fh} Encode::encode('UTF-8', $text);
-    close $fh or die "$path: $!";
-    return $path;
+    return CWFTest::Fixtures::write_file($path, $text);
 }
 
 sub _slurp {
-    open(my $fh, '<:encoding(UTF-8)', $_[0]) or die "$_[0]: $!";
-    local $/;
-    my $b = <$fh>;
-    close $fh;
-    return $b;
+    return CWFTest::Fixtures::must_read_text($_[0]);
 }
 
 #==============================================================================
@@ -124,9 +97,8 @@ subtest 'AC1: validate against live BACKLOG/CHANGELOG' => sub {
     plan tests => 1;
     TODO: {
         local $TODO = 'live BACKLOG/CHANGELOG migrated to heading-tree format in Task 132 Step 6';
-        my $cmd = sprintf('cd %s && %s validate', quotemeta($REPO_ROOT), quotemeta($SCRIPT));
-        my $out = `$cmd 2>&1`;
-        my $rc = $? >> 8;
+        my ($rc, $out) = CWFTest::Fixtures::run_cmd({ chdir => $REPO_ROOT, stderr => 'merge' },
+                                                    $SCRIPT, 'validate');
         is($rc, 0, "validate exits 0 on live files (output: $out)");
     }
 };
@@ -160,8 +132,9 @@ subtest 'AC2c: GLOBAL-001 BOM rejected' => sub {
     # Note: make_isolated would re-encode; write raw bytes ourselves.
     my $dir = tempdir(CLEANUP => 1);
     system('git', 'init', '-q', $dir) == 0 or die;
-    open(my $fh, '>:raw', "$dir/BACKLOG.md"); print {$fh} $with_bom; close $fh;
-    open(my $cf, '>:raw', "$dir/CHANGELOG.md"); print {$cf} $VALID_CHANGELOG; close $cf;
+    # Bytes: the BOM is three octets, the subject of the check.
+    CWFTest::Fixtures::write_file_bytes("$dir/BACKLOG.md", $with_bom);
+    CWFTest::Fixtures::write_file("$dir/CHANGELOG.md", $VALID_CHANGELOG);
     my ($rc, $out, $err) = run_bm($dir, 'validate');
     is($rc, 1, 'exit 1');
     like($err, qr/GLOBAL-001/, 'GLOBAL-001 fired for BOM');
@@ -676,7 +649,7 @@ subtest 'AC13b: retire --note rejects forbidden content' => sub {
         ['empty',     ''],
         ['embeds-->', 'has --> arrow'],
         ['newline',   "line1\nline2"],
-        ['BOM-like',  "\xEF\xBB\xBFnope"],
+        ['BOM-like',  "\x{FEFF}nope"],
     ) {
         my ($label, $note) = @$bad;
         my $dir = make_isolated('BACKLOG.md' => $VALID_BACKLOG_MIN, 'CHANGELOG.md' => $VALID_CHANGELOG);
@@ -702,9 +675,8 @@ subtest 'AC14: retire bootstrap path refuses + no-write when no task dir matches
     # Provide a minimal cwf-project.json; leave implementation-guide/ empty so
     # the lookup finds no match.
     mkdir "$dir/implementation-guide" or die "mkdir: $!";
-    open(my $fh, '>', "$dir/implementation-guide/cwf-project.json") or die "open: $!";
-    print $fh '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}';
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/implementation-guide/cwf-project.json",
+        '{"supported-task-types":["feature","bugfix","hotfix","chore","discovery"]}');
 
     my $bl_before = _slurp("$dir/BACKLOG.md");
     my $cl_before = _slurp("$dir/CHANGELOG.md");

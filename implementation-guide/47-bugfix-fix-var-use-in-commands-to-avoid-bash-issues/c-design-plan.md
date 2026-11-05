@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/47-fix-var-use-in-commands-to-avoid-bash-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define systematic replacement strategy to standardize all placeholder syntax to `{placeholder}` style across 17 CIG command files, eliminating patterns that encourage LLM bash wrapper generation.

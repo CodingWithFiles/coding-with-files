@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/224-resolve-tool-check-hook-paths-from-git-root
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -138,7 +138,9 @@ declines a line-coverage percentage for an ~80-line module):
 - [x] `t/validate-hooks.t` fails if the generator's prefix literal is removed — **verified by mutation**
 - [x] `.cwf/scripts/cwf-manage` at recorded `0700`; hashes refreshed in the same commit (`253bc7a`)
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -172,7 +174,7 @@ state: no findings
 summary: testing-exec changeset clean; hermetic tempdir-scoped test, no shell/git/env sinks, untrusted `actual` reaches printf as a %s argument, predicate regex has no ReDoS.
 ```
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

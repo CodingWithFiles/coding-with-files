@@ -37,7 +37,8 @@ use Cwd qw(cwd);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
 use lib File::Spec->catdir($FindBin::Bin, 'lib');
 use CWF::Common qw(scratch_parent scratch_dir scratch_fail_hint);
-use CWFTest::Fixtures qw(create_git_repo);
+use CWFTest::Fixtures qw(create_git_repo tap_utf8);
+tap_utf8();
 
 plan tests => 14;
 

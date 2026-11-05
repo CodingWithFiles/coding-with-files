@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/139-re-align-perl-script-conventions-to-task-27-form
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the test cases that verify the validator amendment, doc-split, shebang reverts, hash regen, and inbound-reference audit each work, and that no previously-passing test or end-to-end behaviour regresses.

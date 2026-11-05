@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/201-bash-tool-check-framework
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -92,7 +92,9 @@ Before marking status=Finished, verify:
 - [x] No planned work deferred without user approval
 - [x] If work deferred: n/a (no deferral)
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

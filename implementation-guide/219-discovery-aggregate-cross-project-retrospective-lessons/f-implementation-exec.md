@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/219-aggregate-cross-project-retrospective-lessons
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the map-reduce corpus pipeline and record the corroborated, novelty-filtered,
@@ -262,7 +262,9 @@ None. (Shard mis-slicing was caught and closed by the reconciliation step, as de
 - [x] c-plan design followed (read-only agents, sole-writer, two-stage reduce, dispatch-key filenames)
 - [x] Residual subtask-level coverage (~60) logged, not silently dropped — the one bounded gap, disclosed per the no-silent-truncation constraint.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -271,28 +273,28 @@ orchestrator, dispatch-key filenames) is correctly designed; no executable code,
 or hashes change. (Incidental non-security note surfaced: `Wide character in print` in the
 existing `plan-mechanical-check`/`ArtefactHelpers.pm` — captured as a seeded bugfix.)
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
 Markdown-only changeset; golang/postgres best-practice sources (both readable) cover code
 absent from the diff, so nothing to bind against.
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
 No committed code, no duplicated helpers; the deliverable itself diffs findings against
 existing codified rules and frames recommendations as extensions (R1/R2/S10).
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
 Described pipeline handles gaps/injection/truncation/path-escape with fail-safe defaults.
 Advisory: `g-testing-exec` is an unfilled template — that is the next phase.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 

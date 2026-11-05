@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/264-stop-an-empty-phase-set-reading-as-terminal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -332,9 +332,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - [ ] The belt rule lives in `Validate::Consistency`, matches stripped source, and its rule
       is documented in `central-template-pool.md`
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `734c810c8ec5a6d36d9044c22c5c1a947bddcf9e`
 Run key: `734c810c8ec5`
 
 **This review changed the design rather than annotating it.** Two reviewers pulled in

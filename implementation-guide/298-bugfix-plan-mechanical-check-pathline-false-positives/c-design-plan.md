@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/298-plan-mechanical-check-pathline-false-positives
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8efda6e2e37a908b0454445e4b3fc058982aa763
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -206,9 +206,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - [x] Owner decisions 1–3 recorded
 - [ ] Integration points verified (both callers of `extract_path_tokens`)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `b6d28fbd7642020110464a4a6ebb18c9163887f0`
 Run key: `b6d28fbd7642-1791193630`
 
 ### Security Review

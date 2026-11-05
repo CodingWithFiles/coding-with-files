@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/269-hand-plan-reviewers-the-plan-diffs-as-an-input
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 0ac071a6213350980b143e0bcd00c57c9aa2d282
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -498,9 +498,8 @@ Exit codes per D9. Any `warning:` line on stderr is surfaced to the user verbati
 - [x] Design review completed
 - [x] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `1f2fbc9534cac8328ef6577bf6bef2d4b568d16e`
 Run key: `1f2fbc9534ca`
 
 Round 2 of this phase. Run with this task's own feature supplied by hand: each lens

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/187-specify-low-effort-level-for-exec-wf-step-skills
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -51,7 +51,9 @@ This g-exec run (and the f-exec run before it) executed under the new `effort: l
 without error, which is consistent with the key being accepted; it is not a strict proof the
 reasoning level changed.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

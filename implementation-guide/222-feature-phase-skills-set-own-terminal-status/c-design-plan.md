@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/222-phase-skills-set-own-terminal-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the minimal change set that satisfies FR1–FR4: template status hygiene,

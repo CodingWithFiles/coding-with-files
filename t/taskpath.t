@@ -7,6 +7,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
@@ -15,7 +16,7 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 
 use CWFTest::Fixtures qw(create_task_dir create_git_repo whitespace_class_bases
-                         mode_guard permissions_enforced write_file);
+                         mode_guard permissions_enforced write_file run_cmd tap_utf8);
 use File::Basename ();
 use Cwd ();
 use POSIX ();
@@ -31,6 +32,7 @@ BEGIN {
         resolve_num_first parse_id_args skipped_subtree_text resolve_task_root
     ))
 }
+tap_utf8();
 
 # detect_format and version_compare are not in @EXPORT_OK — use fully qualified
 use CWF::TaskPath ();
@@ -192,9 +194,7 @@ subtest 'detect_format() - v2.1 by file presence' => sub {
     my $tmp = tempdir(CLEANUP => 1);
     my $dir = "$tmp/1-feature-test";
     make_path($dir);
-    open my $fh, '>', "$dir/f-implementation-exec.md" or die $!;
-    print $fh "# Test\n";
-    close $fh or die "close: $!";
+    write_file("$dir/f-implementation-exec.md", "# Test\n");
 
     is(CWF::TaskPath::detect_format($dir), '2.1', 'detects v2.1 from f-implementation-exec.md presence');
 };
@@ -205,9 +205,7 @@ subtest 'detect_format() - v2.0 by file presence' => sub {
     my $tmp = tempdir(CLEANUP => 1);
     my $dir = "$tmp/1-feature-test";
     make_path($dir);
-    open my $fh, '>', "$dir/a-plan.md" or die $!;
-    print $fh "# Test\n";
-    close $fh or die "close: $!";
+    write_file("$dir/a-plan.md", "# Test\n");
 
     is(CWF::TaskPath::detect_format($dir), '2.0', 'detects v2.0 from a-plan.md presence');
 };
@@ -220,11 +218,8 @@ sub fv_task {
     my $dir = tempdir(CLEANUP => 1) . '/1-feature-fv';
     make_path($dir);
     for my $name (keys %files) {
-        open my $fh, '>', "$dir/$name" or die "$name: $!";
-        print $fh "# T\n\n";
-        print $fh "## Task Reference\n- **Template Version**: $files{$name}\n"
-            if length $files{$name};
-        close $fh or die "close: $!";
+        write_file("$dir/$name", "# T\n\n" . (length $files{$name}
+            ? "## Task Reference\n- **Template Version**: $files{$name}\n" : ''));
     }
     return $dir;
 }
@@ -285,9 +280,8 @@ subtest '_task_record() - a refused format version is recorded, not thrown' => s
         make_path("$root/$t->[0]");
         my @f = (['a-task-plan.md', $t->[1]], ['f-implementation-exec.md', $t->[2]]);
         for my $f (@f) {
-            open my $fh, '>', "$root/$t->[0]/$f->[0]" or die $!;
-            print $fh "## Task Reference\n- **Template Version**: $f->[1]\n" if length $f->[1];
-            close $fh or die $!;
+            write_file("$root/$t->[0]/$f->[0]",
+                length $f->[1] ? "## Task Reference\n- **Template Version**: $f->[1]\n" : '');
         }
     }
     my ($mixed) = resolve_any('2', $root);
@@ -304,7 +298,7 @@ subtest '_task_record() - a refused format version is recorded, not thrown' => s
 # TIER C — Git-dependent subs
 #==============================================================================
 
-my $git_available = (system("git --version >/dev/null 2>&1") == 0);
+my $git_available = (CWFTest::Fixtures::have_git());
 
 SKIP: {
     skip 'git not available', 6 unless $git_available;
@@ -408,9 +402,7 @@ sub plant_fixture {
     )) {
         make_path("$ig/$d");
         # a marker file so detect_format has something to enumerate (non-essential)
-        open my $fh, ">", "$ig/$d/a-task-plan.md" or die "write $ig/$d/a-task-plan.md: $!";
-        print $fh "# fixture\n";
-        close $fh;
+        write_file("$ig/$d/a-task-plan.md", "# fixture\n");
     }
     return $ig;
 }
@@ -878,8 +870,7 @@ subtest 'list_task_dirs()/list_md_files() - full paths, basename order, absent v
 
 subtest 'list_md_links() - the *.md symlinks list_md_files leaves out' => sub {
     my $dir = tempdir(CLEANUP => 1);
-    open(my $fh, '>', "$dir/a-real.md") or die $!;
-    close $fh;
+    write_file("$dir/a-real.md", '');
     symlink("$dir/a-real.md", "$dir/b-link.md") or die $!;
     symlink("$dir/a-real.md", "$dir/c-link.txt") or die $!;
     is_deeply([CWF::TaskPath::list_md_files($dir)], ["$dir/a-real.md"], 'list_md_files: the file only');
@@ -896,10 +887,7 @@ subtest 'TC-6: enumeration order is pinned, not inherited from the filesystem' =
     # simply returned readdir order would have to be lucky to pass.
     for my $d (qw(10-feature-j 2-bugfix-b 1-feature-a
                   1-feature-a/1.10-chore-k 1-feature-a/1.2-chore-c)) {
-        make_path("$ig/$d");
-        open my $fh, ">", "$ig/$d/a-task-plan.md" or die "write $ig/$d/a-task-plan.md: $!";
-        print $fh "# fixture\n";
-        close $fh;
+        write_file("$ig/$d/a-task-plan.md", "# fixture\n");
     }
 
     is_deeply([map { File::Basename::basename($_) } list_task_dirs($ig)],
@@ -914,9 +902,7 @@ subtest 'TC-7: dot-entries, plain files and symlinked task directories' => sub {
     my $ig = tempdir(CLEANUP => 1);
     make_path("$ig/1-feature-real");
     make_path("$ig/.9999-hidden-x");
-    open my $fh, ">", "$ig/12-feature-foo" or die "write $ig/12-feature-foo: $!";   # a FILE with a task name
-    print $fh "not a directory\n";
-    close $fh or die "close: $!";
+    write_file("$ig/12-feature-foo", "not a directory\n");   # a FILE with a task name
 
     my $target = tempdir(CLEANUP => 1) . "/3-feature-linked";
     make_path($target);
@@ -1265,17 +1251,9 @@ subtest 'Task 289.2 TC-3.1/3.2: check_task_level names each breach by rule' => s
 };
 
 subtest 'Task 289.2 TC-3.3: untrapped, exit 65 and the banner; trapped, the object' => sub {
-    my $errfile = File::Temp->new;
-    my $pid = fork // die "fork: $!";
-    if ($pid == 0) {
-        open STDERR, '>', $errfile->filename or POSIX::_exit(120);
-        CWF::TaskPath::broken_tree([ { rule => 'duplicate', entry => '5.1-bugfix-a', level => '/ig/5-feature-p' } ]);
-        POSIX::_exit(121);
-    }
-    waitpid $pid, 0;
-    is($? >> 8, 65, 'exits 65');
-    open my $fh, '<', $errfile->filename or die;
-    my $banner = do { local $/; <$fh> };
+    my ($rc, undef, $banner) = run_cmd({}, $^X, "-I$FindBin::Bin/../.cwf/lib", '-MCWF::TaskPath', '-e',
+        "CWF::TaskPath::broken_tree([ { rule => 'duplicate', entry => '5.1-bugfix-a', level => '/ig/5-feature-p' } ]); exit 121");
+    is($rc, 65, 'exits 65');
     like($banner, qr/\A\[CWF\] BROKEN TASK TREE\n=+\n/, 'the banner starts the output');
     like($banner, qr{duplicate: /ig/5-feature-p/5\.1-bugfix-a}, 'names rule and entry');
     like($banner, qr/git mv/, 'gives the fix');
@@ -1371,7 +1349,7 @@ subtest 'Task 289.2 TC-4.3: each unreadable-prefix trap passes a broken tree on'
     local $ENV{PERL5LIB} = join ':', grep { defined && length } "$FindBin::Bin/lib", $ENV{PERL5LIB};
     local $ENV{PERL5OPT} = join ' ', grep { defined && length } $ENV{PERL5OPT}, '-MCWFTestShim::BrokenTreeAt';
     local $ENV{CWF_TEST_BROKEN_AT} = 'CWF::Validate::Consistency::validate';
-    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ cwd => "$FindBin::Bin/.." },
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => "$FindBin::Bin/.." },
                                                       "$FindBin::Bin/../.cwf/scripts/cwf-manage", 'validate');
     is($rc, 65, 'cwf-manage validate: exit 65');
     like($err, qr/\[CWF\] BROKEN TASK TREE/, 'cwf-manage validate: the banner');
@@ -1422,7 +1400,7 @@ subtest 'Task 289.2 TC-6.5: the task root is resolved (AC8)' => sub {
     # The default root, found from the git root, through a dangling link.
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) or return;
     symlink "$repo/missing", "$repo/implementation-guide" or die "symlink: $!";
-    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ cwd => $repo },
+    my ($rc, undef, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo },
         "$FindBin::Bin/../.cwf/scripts/command-helpers/context-manager", 'hierarchy', '1');
     isnt($rc, 65, 'dangling-root: not a broken tree');
     unlike($err, qr/not in a CWF repo/, 'dangling-root: not "not in a CWF repo"');

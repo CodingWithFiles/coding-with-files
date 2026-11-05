@@ -10,17 +10,17 @@ use File::Basename;
 use File::Spec;
 use CWF::WorkflowFiles qw(load_config config_file_present phase_letter_of
                           task_reference_locate);
+use CWF::IO qw(decode_text encode_text read_text write_text);
 use Digest::SHA qw(sha256_hex);
 use List::Util ();
 use CWF::TaskLayout ();
 use CWF::TaskPath ();
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
                            headings heading_extent section_bounds);
-use CWF::ArtefactHelpers qw(atomic_write_text record_identity record_digest one_line);
+use CWF::ArtefactHelpers qw(record_identity record_digest one_line);
 use CWF::Common qw($STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $WINDOW_PREFIX_RE
                    $SKIP_NAME_RE $SKIP_PAIR_RE skipped_text
-                   masked_free_text_ok masked_report_ok);
-use Encode qw(decode encode FB_CROAK LEAVE_SRC);
+                   record_free_text_ok masked_report_ok);
 
 our @EXPORT_OK = qw(
     state_done
@@ -70,6 +70,7 @@ our @EXPORT_OK = qw(
     round_shape
     round_record_of_wf
     latest_end
+    latest_run
     previous_round
     review_block_set
     decline_reason_of
@@ -554,7 +555,7 @@ Idempotent in content: returns 1 if the status line changed, 0 if it was already
 at the target value. The zero case still rewrites the file once when its on-disk
 terminators are not already LF, after which the early return holds forever.
 
-The write is a whole-file rewrite through C<atomic_write_text> -- same-directory
+The write is a whole-file rewrite through C<CWF::IO::write_text> -- same-directory
 temp plus rename -- with C<< mode => 'preserve' >>, so the replacement carries
 the target's own mode. The helper has no default mode: an omitted C<mode> is a
 croak, not a silent C<0644>. That matters here because a widening produced by a
@@ -595,7 +596,7 @@ Reported with C<$!>. C<croak>.
 
 Checked B<first>, before the C<stat>: C<stat> follows symlinks, so without this
 the mode carried onto the replacement would be the link I<target's> rather than
-the entry's. C<atomic_write_text>'s C<'preserve'> refuses a symlink for the same
+the entry's. C<CWF::IO::write_text>'s C<'preserve'> refuses a symlink for the same
 reason, so the refusal is now made twice; this one is kept because it names the
 class the caller's diagnostics contract promises. The residual TOCTOU between
 this check and the rename is recorded, not closed. C<croak>.
@@ -616,7 +617,7 @@ class 4, losing a distinction the messages are read for.
 Classes 1 and 2 C<die>; the four new classes C<croak>, so the reported file and
 line blame the caller rather than a line inside this module. Converting the
 existing pair is a separate, wider edit with its own test surface, and the split
-is stated here rather than left to look like an oversight. C<atomic_write_text>
+is stated here rather than left to look like an oversight. C<CWF::IO::write_text>
 C<croak>s on a caller fault -- an omitted, mistyped or out-of-range C<mode>, and
 a failed C<chmod> -- and C<die>s with its own C<[CWF] ERROR:> prefix on its
 internal invariants; that mix is accepted rather than wrapped for cosmetic
@@ -813,7 +814,7 @@ my $STATUS_KEY_RE     = qr/^\*\*Status\*\*:\s*(.+?)\s*$/;
 
 sub anchor_get {
     my ($file_path) = @_;
-    my @lines = _read_lines($file_path);
+    my @lines = _lines_or_none($file_path);
     my ($sha, $why);
     my $loc = task_reference_locate(\@lines, $ANCHOR_LOOSE_RE);
     if (defined $loc->{cut}) {
@@ -851,7 +852,7 @@ my $BASELINE_LOOSE_RE = qr/^- \*\*Baseline Commit\*\*:/;
 
 sub baseline_get {
     my ($file_path) = @_;
-    my @lines = _read_lines($file_path);
+    my @lines = _lines_or_none($file_path);
     my ($sha, $why);
     my $loc = task_reference_locate(\@lines, $BASELINE_LOOSE_RE);
     if (defined $loc->{cut}) {
@@ -1251,7 +1252,7 @@ sub _round_file_octets {
     ($name, $max) = ('round', $ROUND_MAX_BYTES) unless defined $name;
     require CWF::DirWalk;
     my ($ok, $octets, $why) = CWF::DirWalk::in_dir(_round_anchor($task_dir, $rel), sub {
-        my ($o, $rwhy) = CWF::Common::read_regular($name, max => $max);
+        my ($o, $rwhy) = CWF::IO::read_bytes($name, max => $max);
         return ($o, undef) if defined $o;
         return (undef, $rwhy eq 'absent' ? 'record-absent' : 'record-unreadable');
     });
@@ -1506,7 +1507,7 @@ my $RESOLUTION_LINE_RE =
 sub finding_key {
     my ($label) = @_;
     my $o = $label // '';
-    utf8::encode($o) if utf8::is_utf8($o);
+    $o = encode_text($o, 'a finding label') if utf8::is_utf8($o);
     return substr(Digest::SHA::sha256_hex($o), 0, 12);
 }
 
@@ -1723,7 +1724,7 @@ sub _wf_named_keys {
 # In v2.2 every phase names its round inside its `## Review:` block (D3a).
 sub _wf_run_key {
     my ($wf, $family) = @_;
-    my ($octets) = CWF::Common::read_regular($wf);
+    my ($octets) = CWF::IO::read_bytes($wf);
     return () unless defined $octets;
     my $version = CWF::TaskPath::detect_format($wf);
     my ($found, $key) = ($family eq 'plan' || _block_for_every_letter($version))
@@ -1881,9 +1882,12 @@ C<## Review: E<lt>round phaseE<gt>> block holding the C<Run key:> line and, per
 lens in order, C<### E<lt>LensE<gt> Review>, its C<**State**:>, its C<Summary:>
 when one is given in the strict form the mask hides, and its C<Report:> when one
 is given in that form. Each lens is C<[lens, state, summary|undef,
-report|undef]>. The block replaces the file's one C<## Review:> block wholesale,
-or is inserted before C<## Status> (else appended). Dies on two blocks, a block
-a C<# x> cut short, an unknown lens or state, or a bad key: a record this cannot
+report|undef]>; the summary is decoded characters, and one holding a line break or
+a character in C<$INVISIBLE_OR_UNASSIGNED> is left out. The block replaces the
+file's one C<## Review:> block wholesale, or is inserted before C<## Status> (else
+appended). The file is read as strict UTF-8 and written back the same way. Dies on
+an empty file, a symlink, a file that is not valid UTF-8, two blocks, a block a
+C<# x> cut short, an unknown lens or state, or a bad key: a record this cannot
 place exactly is never written beside another. Code, not the skill, writes it,
 so the reader and the mask always meet the form they parse. Returns 1.
 
@@ -1904,14 +1908,14 @@ sub review_block_set {
         push @block, "### $heading Review\n", "\n",
                      "**State**: $state\n", "\n";
         push @block, "Summary: $summary\n", "\n"
-            if defined $summary && $summary !~ $CWF::Common::LINE_BREAKING
-               && "Summary: $summary" =~ $SUMMARY_LINE_RE && masked_free_text_ok($summary);
+            if record_free_text_ok($summary) && "Summary: $summary" =~ $SUMMARY_LINE_RE;
         push @block, "Report: `$report`\n", "\n"
             if defined $report && masked_report_ok("Report: `$report`");
     }
 
-    my @lines = _read_lines($file_path);
-    croak "review_block_set: cannot read $file_path" unless @lines;
+    my ($lines) = _read_normalised_for_write($file_path);
+    croak "review_block_set: $file_path is empty" unless @$lines;
+    my @lines = @$lines;
     my $fence = scalar fence_map(\@lines);
     my @spans = _plan_review_spans(\@lines, headings(\@lines, $fence), '2.2');
     croak "review_block_set: $file_path holds " . scalar(@spans) . ' review blocks; exactly one'
@@ -1961,9 +1965,7 @@ sub previous_round {
     return {kind => 'none'} unless @$runs;
     my ($migrated, $mwhy) = migrated_run_keys($task_dir, $letter);
     return {kind => 'unusable', reason => 'record-unreadable'} unless $migrated;
-    return {kind => 'migrated'} unless grep { !$migrated->{ $_->{key} } } @$runs;
-
-    my $latest = $runs->[-1];
+    my $latest = latest_run($runs, $migrated) or return {kind => 'migrated'};
     my $rec = $latest->{record}
         or return {kind => 'unusable', reason => decline_reason_of($latest->{why})};
     return {kind => 'unusable', reason => 'end-malformed'}
@@ -1971,6 +1973,21 @@ sub previous_round {
     my (undef, $code) = CWF::Common::pinned_git($task_dir, 'cat-file', '-e', $rec->{end});
     return {kind => 'unusable', reason => $code == 1 ? 'tree-absent' : 'probe-failed'} if $code;
     return {kind => 'round', key => $latest->{key}, record => $rec};
+}
+
+=head2 latest_run(\@runs, \%migrated)
+
+The one latest-run rule (Task 303.5, D2): the last of C<phase_round_records>'
+runs, or undef when there is none or every run is named in C<%migrated>. Pure;
+C<previous_round> and the closure gate's record builders both call it, so the
+gate, the mark and the reviewers' prior-round input share one ordering.
+
+=cut
+
+sub latest_run {
+    my ($runs, $migrated) = @_;
+    return undef unless grep { !$migrated->{ $_->{key} } } @$runs;
+    return $runs->[-1];
 }
 
 =head2 latest_end(\@records, phase => $x, accept => 'mark'|'gate', ladder => \%tree_by_letter)
@@ -1998,6 +2015,31 @@ C<start-not-the-mark>.
 The latest letter at or before C<phase> that has a candidate decides. A record
 for a later letter is never used (C<phase-too-new>).
 
+Two optional fields, set by the record builder (Task 303.5): C<< latest => 1 >>
+on the round C<latest_run> names, and on the current disposition's waiver of it
+(or that waiver's decline); C<< phase => 1 >> on a decline that stands for the
+whole letter. Per letter, in order:
+
+=over
+
+=item 1. a C<phase> decline refuses with its reason;
+
+=item 2. with no C<reviewed> record flagged C<latest> (waivers only, or every run
+migrated), the tip rule above, unchanged;
+
+=item 3. otherwise the latest-chain rule, which supersedes 276 D6's tip rule for
+that letter. The latest round C<L> must be usable: declined, it refuses with its
+reason; not accepted under the mode, it is accepted (kind C<waived>) only by a
+C<waived> record flagged C<latest>. The chain is walked back from C<L>'s start
+through accepted records ending there (self-loops skipped) until a mark is met,
+else C<start-not-the-mark>, or the previous letter's refusal when that letter
+gave no mark. It is walked forward from C<L>'s end through accepted records that
+start there, are not on the back walk and do not start at a tree it visited; two
+distinct ends, or an end met twice, is C<end-ambiguous>. Older rounds off that
+chain are never judged.
+
+=back
+
 =cut
 
 sub latest_end {
@@ -2019,42 +2061,56 @@ sub latest_end {
     if ($accept eq 'gate') {
         return (undef, 'record-absent') unless $by{$phase};
         my $cur = delete $by{$phase};
-        my ($mark) = %by ? latest_end([map { @$_ } values %by], phase => $phase, accept => 'mark',
-                                      ladder => $ladder) : ();
-        my %marks = %$ladder;
-        my @c;
-        for my $r (@$cur) {
-            if (defined $r->{decline}) { $reason = decline_reason_of($r->{decline}); next }
-            push @c, $r if _end_accepted($r, 'gate');
-        }
-        return (undef, $reason // 'no-terminal-round') unless @c;
-        my ($tip, $why) = _letter_tip(\@c, [grep { defined } $mark, $marks{$phase}]);
+        # The current letter is judged as the mark walk would judge its next
+        # letter (FR7), so a mark kept across a phase decline is the gate's too.
+        my $w = _mark_walk(\%by, accept => 'mark', ladder => $ladder);
+        my ($tip, $why, $how) = _letter_decide($cur, accept => 'gate',
+            marks => [grep { defined } $w->{prev}, $ladder->{$phase}],
+            prev_why => $w->{prev_why} // (defined $w->{prev} ? undef : $w->{reason}));
+        return (undef, $why // $reason // 'no-terminal-round') if $how eq 'empty';
         return defined $tip ? ($tip->{end}, $tip->{kind}, $phase) : (undef, $why);
     }
 
-    my ($prev, @tip);
-    for my $letter (sort keys %by) {
-        my @c;
-        for my $r (@{ $by{$letter} }) {
-            if (defined $r->{decline}) { $reason = decline_reason_of($r->{decline}); next }
-            push @c, $r if _end_accepted($r, $accept);
-        }
-        unless (@c) {
+    my $w = _mark_walk(\%by, accept => $accept, ladder => $ladder, reason => $reason);
+    return @{ $w->{tip} } if @{ $w->{tip} };
+    return (undef, $w->{reason} // 'record-absent');
+}
+
+# latest_end's walk over the letters in order: {prev, prev_why, tip, reason}.
+# prev is the mark the next letter is judged against, prev_why always the
+# immediately previous letter's refusal (D6), tip the result for the last.
+sub _mark_walk {
+    my ($by, %args) = @_;
+    check_named_args('_mark_walk', \%args, [qw(accept ladder)], ['reason']);
+    my ($accept, $ladder, $reason) = @args{qw(accept ladder reason)};
+    my ($prev, $prev_why, @tip);
+    for my $letter (sort keys %$by) {
+        my ($tip, $why, $how) = _letter_decide($by->{$letter}, accept => $accept,
+            marks => [grep { defined } $prev, $ladder->{$letter}], prev_why => $prev_why);
+        if ($how eq 'empty') {
+            # Today's skip of a letter with no candidate: the mark carries over.
+            $reason = $why if defined $why;
             $reason //= 'no-terminal-round';
             next;
         }
-        my ($tip, $why) = _letter_tip(\@c, [grep { defined } $prev, $ladder->{$letter}]);
-        if (defined $tip) {
+        if ($how eq 'phase') {
+            # Keeps $prev, as the skip above does, so a following letter under
+            # today's rule is judged against the same mark as today (FR8).
+            @tip = (undef, $why);
+            $prev_why = $why;
+        }
+        elsif (defined $tip) {
             $prev = $tip->{end};
             @tip = ($tip->{end}, $tip->{kind}, $letter);
+            undef $prev_why;
         }
         else {
             undef $prev;
             @tip = (undef, $why);
+            $prev_why = $why;
         }
     }
-    return @tip if @tip;
-    return (undef, $reason // 'record-absent');
+    return {prev => $prev, prev_why => $prev_why, tip => \@tip, reason => $reason};
 }
 
 sub _end_accepted {
@@ -2064,6 +2120,81 @@ sub _end_accepted {
     return 0 unless $r->{kind} eq 'reviewed';
     my $round = $r->{round} // ROUND_NONE;
     return $round eq ROUND_TERMINAL || ($accept eq 'gate' && $round eq ROUND_PARTIAL);
+}
+
+# One letter's decision (D4): ($tip, $why, $how), $how naming the rule that
+# gave it: 'phase', 'chain' (the latest round's), 'tip' (today's), or 'empty'
+# (today's rule, no candidate; $why the letter's last decline, if any). Both
+# lookups run over the full list, before the decline/acceptance split, so a
+# declined or partial latest round still decides the letter.
+sub _letter_decide {
+    my ($recs, %args) = @_;
+    check_named_args('_letter_decide', \%args, [qw(accept marks)], ['prev_why']);
+    my ($accept, $marks) = @args{qw(accept marks)};
+    if (my $p = List::Util::first { $_->{phase} } @$recs) {
+        return (undef, decline_reason_of($p->{decline}), 'phase');
+    }
+    if (my $l = List::Util::first { $_->{latest} && $_->{kind} eq 'reviewed' } @$recs) {
+        my ($tip, $why) = _latest_chain($recs, $l, %args);
+        return ($tip, $why, 'chain');
+    }
+    my (@c, $why);
+    for my $r (@$recs) {
+        if (defined $r->{decline}) { $why = decline_reason_of($r->{decline}); next }
+        push @c, $r if _end_accepted($r, $accept);
+    }
+    return (undef, $why, 'empty') unless @c;
+    my ($tip, $twhy) = _letter_tip(\@c, $marks);
+    return ($tip, $twhy, 'tip');
+}
+
+# The latest-chain rule (D5): ({end, kind}) or (undef, $reason). Records off
+# L's chain, declined ones included, are never judged.
+sub _latest_chain {
+    my ($recs, $L, %args) = @_;   # _letter_decide's arguments, checked there
+    my ($accept, $marks, $prev_why) = @args{qw(accept marks prev_why)};
+    return (undef, decline_reason_of($L->{decline})) if defined $L->{decline};
+    return (undef, 'end-malformed')
+        unless defined $L->{end} && $L->{end} =~ $CWF::Common::REV_RE;
+    my $kind = $L->{kind};
+    unless (_end_accepted($L, $accept)) {
+        # Only the current disposition's waiver of L is flagged; a superseded
+        # one never accepts it.
+        my $w = List::Util::first { $_->{latest} && $_->{kind} eq 'waived' } @$recs
+            or return (undef, 'no-terminal-round');
+        return (undef, decline_reason_of($w->{decline})) if defined $w->{decline};
+        $kind = 'waived';
+    }
+    my @acc = grep { $_ != $L && !defined $_->{decline} && _end_accepted($_, $accept)
+                     && defined $_->{start} && $_->{start} ne $_->{end} } @$recs;
+    my %mark = map { $_ => 1 } @$marks;
+
+    my (%back_tree, %back_rec, $reached);
+    my @work = grep { defined } $L->{start};
+    while (@work) {
+        my $t = shift @work;
+        next if $back_tree{$t}++;
+        $reached = 1 if $mark{$t};
+        for my $r (grep { $_->{end} eq $t } @acc) {
+            $back_rec{$r} = 1;
+            push @work, $r->{start};
+        }
+    }
+    return (undef, $prev_why // 'start-not-the-mark') unless $reached;
+
+    my ($cur, %walked) = ($L->{end});
+    $walked{$cur} = 1;
+    while (1) {
+        my $at = $cur;
+        my @next = grep { !$back_rec{$_} && $_->{start} eq $at && !$back_tree{$at} } @acc;
+        last unless @next;
+        my %ends = map { $_->{end} => 1 } @next;
+        return (undef, 'end-ambiguous') if keys %ends > 1;
+        $cur = $next[0]{end};
+        return (undef, 'end-ambiguous') if $walked{$cur}++;
+        $kind = $next[-1]{kind};
+    }
+    return ({end => $cur, kind => $kind});
 }
 
 # One letter's tip and its chain back to a mark, or (undef, $reason).
@@ -2134,8 +2265,9 @@ C<**State**:> line, its C<Summary:> line and its backticked C<Report:> line, and
 for the states the skills qualify (C<no findings>, C<error>, C<capture-absent>),
 the qualifier line beneath the State (C<< <state>: <reason> >>, restating the
 state as written). The free text is masked only in a strict form (Task 302.4): a
-C<Summary:> or qualifier of at most C<$MASKED_FREE_TEXT_MAX> octets with neither
-a fence nor C<< <!-- >>, and a C<Report:> naming a path-safe repo-relative report
+C<Summary:> or qualifier of valid UTF-8, at most C<$MASKED_FREE_TEXT_MAX> octets,
+with neither a fence nor C<< <!-- >>, and no control, invisible, reordering or
+unassigned character (C<record_free_text_ok>), and a C<Report:> naming a path-safe repo-relative report
 path (C<masked_report_ok>). Lenses are C<%PHASE_LENS_OVERRIDE>'s set for the letter, else
 the canonical five, and of those only the ones the C<Reviewers launched> roster
 or the C<Reviewers skipped> line names; C<## E<lt>LensE<gt> Review> for an exec letter,
@@ -2206,7 +2338,15 @@ sub _the_reader_line {
 
 # The strict free-text forms the mask hides (Task 302.4 Decision 2); any other
 # form of these lines stays in the hash.
-my $SUMMARY_STRICT = sub { $_[0] =~ $SUMMARY_LINE_RE && masked_free_text_ok($1) };
+my $SUMMARY_STRICT = sub { $_[0] =~ $SUMMARY_LINE_RE && _octets_free_text_ok($1) };
+
+# The mask reads octets; record_free_text_ok takes characters (Task 303.1.1). A line
+# that is not UTF-8, or that the writer would refuse, stays in the hash.
+sub _octets_free_text_ok {
+    my ($octets) = @_;
+    my $text = eval { decode_text($octets, 'a summary line') };
+    return record_free_text_ok($text);
+}
 my $REPORT_STRICT  = \&masked_report_ok;
 my $STATUS_STRICT  = sub { $_[0] =~ $STATUS_KEY_RE && status_is_valid($1) };
 
@@ -2221,7 +2361,7 @@ sub review_record_masked {
     croak 'review_record_masked requires a phase letter a-j'
         unless defined $letter && $letter =~ /\A[a-j]\z/;
     return '' unless defined $content && length $content;
-    utf8::encode($content) if utf8::is_utf8($content);
+    $content = encode_text($content, 'a workflow file') if utf8::is_utf8($content);
     my $every = _block_for_every_letter($version);
 
     my @lines = split /^/, $content;
@@ -2298,7 +2438,7 @@ sub review_record_masked {
         my ($q) = grep { _line_text($lines[$_]) =~ /\S/a } $s + 1 .. $to;
         next unless defined $q && !$fence->[$q];
         $mask{$q} = 1 if _line_text($lines[$q]) =~ /\A\Q$state\E\s*:(.*)\z/a
-                      && masked_free_text_ok($1);
+                      && _octets_free_text_ok($1);
     }
 
     unless ($every) {
@@ -2556,7 +2696,7 @@ creation; this is the one writer after it, for the C<record-phase-sets> backfill
 
 Writes only when C<CWF::WorkflowFiles::recorded_phase_set> reports C<type_state>
 C<absent>: any C<**Task**:> line before the first C<##>, well-formed or not, means
-the file is never touched. All or nothing, through C<atomic_write_text> with
+the file is never touched. All or nothing, through C<CWF::IO::write_text> with
 C<< mode => 'preserve' >>. The line is checked against
 C<$CWF::WorkflowFiles::TASK_HEADER_RE> before it is written, so only a header the
 reader accepts can be written. C<$num> is written as given: its one caller takes
@@ -3028,7 +3168,7 @@ sub _probe_post_round {
     return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'no task number in the path'})
         unless defined $task && defined $step;
     require CWF::Common;
-    my ($out, $code, $detail) = CWF::Common::capture_cmd(
+    my ($out, $code, $detail) = CWF::IO::capture_cmd(
         { chdir => dirname($abs), unset => \@GIT_LOCATION_VARS },
         $helper, '--probe', "--wf-step=$step", "--task-num=$task");
     return (REFUSAL_POST_ROUND_PROBE_FAILED,
@@ -3056,7 +3196,7 @@ sub _plan_round_refusal {
     return (REFUSAL_ROUND_END_UNUSABLE, {reason => decline_reason_of($why)}) unless $rec;
     return (REFUSAL_ROUND_END_UNUSABLE, {reason => 'record-absent'}) unless $key eq $latest->{key};
 
-    my @lines = _read_lines($file_path);
+    my @lines = _lines_or_none($file_path);
     my $root  = CWF::Common::find_git_root();
     my $states = plan_review_states_get(join '', @lines);
     for my $lens (grep { ($rec->{lenses}{$_} // '') eq 'findings' } keys %{ $rec->{lenses} }) {
@@ -3421,8 +3561,9 @@ sub round_limit {
     my ($letter) = @_;
     # The first config file present must parse: a setting is never taken from a
     # fallback file behind a broken one.
-    my $broken = CWF::WorkflowFiles::first_config_unparseable();
-    return {error => 'cannot be parsed', file => CWF::TaskPath::diag_path($broken)}
+    my ($broken, $why) = CWF::WorkflowFiles::first_config_unparseable();
+    return {error => (CWF::IO::is_content_fault($why) ? 'cannot be parsed' : "cannot be read ($why)"),
+            file => CWF::TaskPath::diag_path($broken)}
         if defined $broken;
     my $cfg = load_config();
     my $wsc = ref $cfg eq 'HASH' ? $cfg->{wf_step_config} : undef;
@@ -4341,12 +4482,12 @@ sub code_review_disposition_get {
     my ($file_path) = @_;
 
     # A file that is not there carries no disposition; a file that IS there and
-    # cannot be read is a diagnostic. _read_lines returns the empty list for
+    # cannot be read is a diagnostic. _lines_or_none returns the empty list for
     # both, so the two are separated before it is called rather than after.
     return undef unless -e $file_path;
     return undef if -z _;
 
-    my @lines = _read_lines($file_path);
+    my @lines = _lines_or_none($file_path);
     return {kind => undef, window => undef, phase => phase_letter_of(basename($file_path)),
             why => '<unreadable>', verified => 0, superseded => []}
         unless @lines;
@@ -5176,12 +5317,14 @@ sub _validate_reason {
     return 1;
 }
 
-sub _read_lines {
+# A workflow file's lines for a READ-ONLY caller, or () on any failure. Every
+# caller already treats an empty list as "nothing to read / unreadable", so a
+# symlink, a non-regular file and invalid UTF-8 take that branch as an absent
+# file does (Task 303.1, D6).
+sub _lines_or_none {
     my ($file_path) = @_;
-    open my $fh, '<', $file_path or return ();
-    my @lines = <$fh>;
-    close $fh;
-    return @lines;
+    my ($text) = read_text($file_path);
+    return defined $text ? split(/^/, $text) : ();
 }
 
 # The round taxonomy, in one walk. Returns ($round, \@lines, \%states,
@@ -5199,7 +5342,7 @@ sub _read_lines {
 # ORDER IS THE CORRECTNESS ARGUMENT, and each step is load-bearing:
 #
 #   1. the phase letter is a caller-contract assertion, so it croaks;
-#   2. an empty or unreadable file is UNDECIDABLE, not clean. `_read_lines`
+#   2. an empty or unreadable file is UNDECIDABLE, not clean. `_lines_or_none`
 #      returns () for empty, missing and unreadable alike, so this one branch is
 #      the gate's answer to "the wf file could not be read" — it must gate;
 #   3. an unclosed fence means every review record after it reads as fenced, so
@@ -5235,7 +5378,7 @@ sub _judge_round {
     croak '_judge_round requires a phase letter a-j'
         unless defined $phase_letter && $phase_letter =~ /\A[a-j]\z/;
 
-    my @lines = _read_lines($file_path);
+    my @lines = _lines_or_none($file_path);
     return (ROUND_UNDECIDABLE, \@lines, {}) unless @lines;
     return (ROUND_UNDECIDABLE, \@lines, {}) if (fence_map(\@lines))[1];
 
@@ -5551,7 +5694,7 @@ sub _marker_digest {
     # The lines may arrive decoded or as bytes depending on the process's IO
     # layers, and sha256_hex croaks on wide characters. Encode when they are
     # characters so the digest is the same either way.
-    utf8::encode($buf) if utf8::is_utf8($buf);
+    $buf = encode_text($buf, 'a marker') if utf8::is_utf8($buf);
     return substr(sha256_hex($buf), 0, 12);
 }
 
@@ -5707,7 +5850,7 @@ sub _state_matches {
 #      not the entry's. Residual TOCTOU between the check and the rename is
 #      recorded, not closed;
 #   2. `stat` for diagnostics class 6 only. The MODE is no longer read here:
-#      atomic_write_text's `mode => 'preserve'` is the one home for the rule
+#      write_bytes's `mode => 'preserve'` is the one home for the rule
 #      this sub used to hand-roll. There is no default to fall back to — an
 #      omitted mode croaks — so the silent widening this step used to guard
 #      against is now impossible to reach rather than guarded twice;
@@ -5748,26 +5891,12 @@ sub _read_normalised_for_write {
     # documented diagnostic class into the generic read failure.
     stat $file_path or croak "Cannot stat $file_path: $!";
 
-    # `<:raw` plus an EXPLICIT decode, not a plain open. The plain open's layers
-    # depend on the ambient PERL5OPT, and MEASURED: inside this module it yields
-    # BYTES even with -CDSLA set, while the same call in a script yields decoded
-    # characters. That asymmetry is invisible until it meets the encode in
-    # _write_normalised, and then every non-ASCII character in a workflow file
-    # is written double-encoded -- silently, because there is no wide character
-    # to warn about. Pinning both ends removes the dependency rather than
-    # guarding against it. (SectionRefs::_slurp pins its layer for the same
-    # class of reason.)
-    #
-    # FB_CROAK, not the substitution default: this is a write path, and turning
-    # a malformed byte into U+FFFD would rewrite the document with the damage
-    # baked in. Backlog.pm decodes the same way.
-    open my $fh, '<:raw', $file_path or croak "Cannot read $file_path: $!";
-    my $bytes = do { local $/; <$fh> };
-    defined $bytes or croak "Cannot read $file_path: $!";
-    close $fh      or croak "Cannot read $file_path: $!";
-
-    my $text = eval { decode('UTF-8', $bytes, FB_CROAK | LEAVE_SRC) };
-    defined $text or croak "Cannot decode $file_path as UTF-8";
+    # read_text: bytes, then one strict decode, whatever the process's layers.
+    # Strict, not substituting: this is a write path, and turning a malformed
+    # byte into U+FFFD would rewrite the document with the damage baked in.
+    my ($text, $why, undef, $detail) = read_text($file_path);
+    croak "Cannot decode $file_path as UTF-8" if !defined $text && $why eq 'invalid-utf8';
+    defined $text or croak "Cannot read $file_path: $detail";
 
     # `\x0D\x0A?`, NOT `\R`. \R is (?>\x0D\x0A|\v) and \v also matches U+000B,
     # U+000C, U+0085, U+2028 and U+2029 — so \R would invent lines and change
@@ -5784,20 +5913,15 @@ sub _read_normalised_for_write {
 
 # The write-path epilogue.
 #
-# atomic_write_text writes through a same-directory temp file and renames, so a
-# failure leaves the target byte-identical rather than truncated — which matters
-# now that the write re-emits every line of the document instead of one line.
-# It also does binmode ':raw', so it takes BYTES: @$lines are decoded characters
-# under PERL5OPT=-CDSLA, and printing those to a :raw handle would write each
-# U+0080-U+00FF codepoint as ONE byte — Latin-1 where UTF-8 is expected, with no
-# warning at all. Only codepoints above U+00FF raise "Wide character in print",
-# which is exactly the wrong way round for noticing it.
+# write_text writes through a same-directory temp file and renames, so a failure
+# leaves the target byte-identical rather than truncated — which matters now
+# that the write re-emits every line of the document instead of one line. The
+# lines are characters (_read_normalised_for_write decodes), encoded once there.
 sub _write_normalised {
     my ($file_path, $lines) = @_;
     # 'preserve' IS the rule this sub used to hand-roll: the target's own mode,
     # unchanged. It now lives in one place instead of two.
-    atomic_write_text($file_path, encode('UTF-8', join('', @$lines)),
-                      mode => 'preserve');
+    write_text($file_path, join('', @$lines), mode => 'preserve');
     return 1;
 }
 

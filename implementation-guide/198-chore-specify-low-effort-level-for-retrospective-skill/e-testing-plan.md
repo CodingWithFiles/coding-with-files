@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/198-specify-low-effort-level-for-retrospective-skill
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `effort: low` was added correctly to the `cwf-retrospective` SKILL.md

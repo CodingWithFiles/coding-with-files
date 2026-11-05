@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/174-review-all-changed-files-not-just-cwf-internal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -69,7 +69,9 @@ included (TC-F1/F2/F4/F5/F6/NF5/WIDEN1), test-reviewed-but-discounted
 (TC-CAP2/CAP4), empty-diff guard (TC-EMPTY1), cap on production count
 (TC-CAP1/8), guard-removal safety (TC-GUARD1a/b), back-compat key (TC-CAP9).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

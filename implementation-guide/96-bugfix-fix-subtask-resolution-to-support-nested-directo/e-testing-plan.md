@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/96-fix-subtask-resolution-nested-hierarchy
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Test Strategy
 Create temporary nested directory fixtures under `implementation-guide/`, run resolution/status/inheritance commands against them, then clean up. Existing top-level tasks serve as regression fixtures.

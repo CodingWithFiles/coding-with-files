@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/171-exclude-completed-tasks-from-recency
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Stop the `recency` task-candidate signal from nominating completed tasks, by

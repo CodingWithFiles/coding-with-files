@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/184-changelog-header-brand-name
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate the two deliverables: (1) CWF's own `CHANGELOG.md:3` reads `Coding with Files (CWF)`; (2) `CHANGELOG-005` warns on a stale-brand intro, stays silent on a canonical intro or body-only "(CIG)", and escalates under `--strict`.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/276-what-belongs-in-the-review-cap-denominator
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 7677be5c4ab8aabe1884e9697ab1a974c4313943
 - **Reviewers launched**: security,best-practice
 
@@ -318,13 +318,15 @@ preserved report from an earlier round's for the same phase — is **recorded as
 entry**; it is not covered by the existing re-run entry, which is about the window not moving
 rather than the pointer still resolving.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/276-discovery-what-belongs-in-the-review-cap-denominator/changeset-reviews/testing-exec/7677be5c4ab8-1789812833/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

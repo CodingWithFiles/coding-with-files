@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/251-persist-plan-review-output-and-register-contracts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Land the four manifest registrations and the `plan-review.md` changes, in an order that
@@ -567,7 +567,9 @@ Open from requirements: **D1** — `a-task-plan.md` success criterion 2 is unach
 worded and already satisfied by the base-path test. Owner's to amend; the exec phase does
 not depend on it and must not quietly rewrite it.
 
-## Plan Review — implementation (pass 1 — v2-shape record, superseded)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: implementation
 
 **Retained as evidence, not migrated.** The pointers below resolve to
 `implementation-review-reports.md`, the v2 concatenated shape. Per `c-design-plan.md`
@@ -578,45 +580,43 @@ task. The pass-2 block follows below.
 
 
 
-Plan revision reviewed: 181ba5f0b7d53d9cb0b8fbc2285d85d7a41c3c4a
 
 Re-run during g-testing-exec against the new `plan-review.md` instructions — the
 verification vehicle § "Test Coverage" names. This block and the reports it points to are
 the first output of the change this task makes.
 
-### Security Review
+#### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/251-feature-persist-plan-review-output-and-register-contracts/implementation-review-reports.md` § "Security Review"
 
-### Best-Practice Review
+#### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/251-feature-persist-plan-review-output-and-register-contracts/implementation-review-reports.md` § "Best-Practice Review"
 
-### Improvements Review
+#### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/251-feature-persist-plan-review-output-and-register-contracts/implementation-review-reports.md` § "Improvements Review"
 
-### Robustness Review
+#### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/251-feature-persist-plan-review-output-and-register-contracts/implementation-review-reports.md` § "Robustness Review"
 
-### Misalignment Review
+#### Misalignment Review
 
 **State**: findings
 
 Report: `implementation-guide/251-feature-persist-plan-review-output-and-register-contracts/implementation-review-reports.md` § "Misalignment Review"
 
-## Plan Review — implementation (pass 2)
+## Review: implementation
 
-Plan revision reviewed: `1c85d496e27c69bd67907470a218701c7df5c855`
 
 Five reviewers launched, five captured, all `findings`; **23 findings, all applied**, none
 rejected.

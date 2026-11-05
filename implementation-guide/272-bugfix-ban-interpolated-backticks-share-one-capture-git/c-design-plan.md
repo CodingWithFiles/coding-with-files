@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/272-ban-interpolated-backticks-share-one-capture-git
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: d9761287fbd32e5a86c76fc8574044d3b98ded69
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -334,9 +334,8 @@ Review these signals to determine if this task should be broken into subtasks:
       **corrects a false claim in the b-file** that every capture redirects stderr;
       **D7** deviates from FR3's "byte for byte" for six callers, owner-approved.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `98b333d13f2700c6d6e81f504e4310b8ee43ae83`
 Run key: `98b333d13f27`
 
 ### Security Review

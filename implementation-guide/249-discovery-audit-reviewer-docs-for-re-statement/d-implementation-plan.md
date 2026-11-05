@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/249-audit-reviewer-docs-for-re-statement
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the audit per `c-design-plan.md`, apply the residual edit, and disposition

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/164-hierarchy-aware-consistency-validation
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Rework `CWF::Validate::Consistency` into a recursive, hierarchy-aware validator per the
@@ -192,7 +192,7 @@ Implementation notes (from plan review):
   `$c`'s prefix). This is deliberate: it states the design's "nearest = smallest depth"
   contract literally rather than relying on `version_compare`'s segment-count behaviour.
 
-## Plan Review Outcomes (Step 8)
+## Review: implementation
 Four parallel reviewers (improvements, misalignment, robustness, security). No blocking
 findings; all approved. Applied as notes above; carried into e-testing-plan.md:
 - **Guards must be asserted, not assumed** (robustness): the test plan must cover a

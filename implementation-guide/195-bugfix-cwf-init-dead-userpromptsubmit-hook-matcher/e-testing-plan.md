@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/195-cwf-init-dead-userpromptsubmit-hook-matcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `cwf-claude-settings-merge` registers the rules-inject `UserPromptSubmit` hook

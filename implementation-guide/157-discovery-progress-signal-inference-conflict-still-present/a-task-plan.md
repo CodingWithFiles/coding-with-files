@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/157-progress-signal-inference-conflict-still-present
 - **Baseline Commit**: 7a6191a14024c512bfc947ceda45d9bfa67a83e1
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

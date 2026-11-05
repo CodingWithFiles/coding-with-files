@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/255-make-the-review-lens-denominator-phase-aware
 - **Baseline Commit**: 297bd71a63eb1c394cce85d272238c5b85957aaf
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

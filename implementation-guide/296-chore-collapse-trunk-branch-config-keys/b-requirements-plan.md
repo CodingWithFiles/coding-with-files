@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/296-collapse-trunk-branch-config-keys
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -193,9 +193,8 @@ No signals triggered.
 - [ ] AC5: FR5's grep finds nothing.
 - [ ] AC6: `prove -r t/` passes and `cwf-manage validate` reports OK.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `cf18f64639fc4bfe72c4c5bde4430cd5e4aea6cc`
 Run key: `cf18f64639fc-1791142532`
 
 ### Security Review

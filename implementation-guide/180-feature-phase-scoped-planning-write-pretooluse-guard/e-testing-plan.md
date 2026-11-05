@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/180-phase-scoped-planning-write-pretooluse-guard
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the build against b-requirements FR1–FR7 + the c-design validation rows,

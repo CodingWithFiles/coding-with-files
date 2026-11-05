@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/52-clean-up-backlog
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify 3 obsolete BACKLOG items removed cleanly with no formatting issues.

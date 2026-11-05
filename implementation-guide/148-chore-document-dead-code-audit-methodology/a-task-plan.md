@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/148-document-dead-code-audit-methodology
 - **Baseline Commit**: 246e6c49a1f4f67b212c0e3277b1d24251cb4f57
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/178-integrate-claude-code-sandboxing-into-cwf
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the c-design-plan investigation: gather cited evidence, fill the two tables in

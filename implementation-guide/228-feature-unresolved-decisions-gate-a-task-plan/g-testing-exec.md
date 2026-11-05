@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/228-unresolved-decisions-gate-a-task-plan
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -52,14 +52,16 @@ AC1–AC5 each covered by ≥1 passing case (AC1→TC-1, AC2→TC-2, AC3→TC-3,
 FR1 edge covered by TC-6. No code shipped (design D1) so there is no line/branch coverage to
 report — the additive claim (AC3/AC4) is proven by regression, not asserted.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
 Docs/template/skill Markdown only; no executable, Perl, shell, env-var, or new
 prompt-injection surface across FR4 categories (a)–(e). Matches the exec-phase posture.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

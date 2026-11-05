@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/192-fresh-session-reviewer-grant-acceptance-tc-8910
 - **Baseline Commit**: d676e232e3a88c83997bc625316a825476140e5f
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

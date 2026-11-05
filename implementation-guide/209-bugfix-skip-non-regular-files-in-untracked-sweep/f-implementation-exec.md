@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/209-skip-non-regular-files-in-untracked-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -63,7 +63,9 @@ Execute the implementation following the plan in d-implementation-plan.md and e-
 
 None.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -85,7 +87,7 @@ state: no findings
 summary: Pure Perl filetest filter on untracked paths; list-form git/system preserved, -z parsing intact, no new untrusted-string or env flow; benign TOCTOU already documented with correct audit-future-uses framing.
 ```
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

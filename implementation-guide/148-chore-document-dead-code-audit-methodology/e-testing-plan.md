@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/148-document-dead-code-audit-methodology
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that (a) the canonical methodology produces correct verdicts against historical fixtures, (b) the two integration points correctly reference the canonical doc, and (c) the produced docs are internally link-clean. Manual verification — no automated test suite — because the deliverable is a methodology and four small file edits, not code.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/216-path-prefix-retrospective-extras-helper-calls
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Prefix the 5 bare helper invocations in `.cwf/docs/skills/retrospective-extras.md`

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 302
 - **Branch**: chore/302.5-review-coverage-audit-terms-and-sweep
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 180a3ce24a3439d229f51648d1ed7d0e2b570c89
 - **Reviewers launched**: security,best-practice
 
@@ -88,13 +88,16 @@ None.
 Every `d-` Step 1–5 bullet and every parent `e-` § 302.5 case maps to a passing test or a
 recorded check above. Untested by plan: the audit-failed guard (unreachable through the walk).
 
+
+## Review: testing-exec
+
 Run key: `a0b90a86bc70-1791809346`
 
-## Security Review
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
@@ -111,11 +114,11 @@ All planned cases pass; validate OK; the walk reads correctly on this task.
 ## Lessons Learned
 Finish prose before the round: the closure gate refuses any later change, whitespace included.
 
-## Changeset Review — Code (Re-review)
+## Review: Owner Choice (Re-review)
 
 **State**: re-review
 
 ```text
 round 358a2884e0d3-1791809106 digest-of-round 466babb2f685
-digest 2803bcbf554d
+digest c3c30efd6468
 ```

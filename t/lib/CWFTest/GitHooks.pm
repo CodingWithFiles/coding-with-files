@@ -57,8 +57,8 @@ sub write_hashes {
     %files = (%files, %extra);
     my $n = 0;
     my %section = map { ('t' . $n++) => { path => $_, sha256 => $files{$_} } } sort keys %files;
-    write_file("$root/.cwf/security/script-hashes.json",
-               JSON::PP->new->canonical->encode({ templates => \%section }));
+    CWF::IO::write_json("$root/.cwf/security/script-hashes.json",
+                        { templates => \%section }, mode => 0600);
     return;
 }
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.5-fix-the-f-review-findings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -183,9 +183,8 @@ sub-cases marked *regression*, which already hold and are kept as guards).
       names that directory with one rendering in label and fix text.
 - [ ] **AC9**: `prove -r t/` passes and `cwf-manage validate` is OK at the subtask tip.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `d06670b1f491a31f624b2e25495bf44b5af921b4`
 Run key: `d06670b1f491-1790927379`
 
 ### Security Review

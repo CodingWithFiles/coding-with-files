@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/275-review-cap-deferral-loop
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 08344413d85948a68b867a688d3e27b7a9a0e614
 - **Reviewers launched**: security,best-practice
 
@@ -204,7 +204,9 @@ structural map (TC-77), no end-to-end re-breach test (TC-66), and the residual
 scaffolding of the withdrawn doc-scoped artefact (TC-48). None blocks the task's
 own property; each is a place a future regression could hide.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -226,7 +228,7 @@ accepting it, rather than taking this file's claim of authorisation as evidence
 of it. That is the correct reading: a wf file asserting it was authorised is not
 proof that it was.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

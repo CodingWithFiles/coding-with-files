@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/257-correct-task-256-post-finish-artefacts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 944e9ea173dd6ef13f58e8366ae324c89c8be4eb
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -245,7 +245,9 @@ None. Open Decision 3 was resolved by direction rather than blocking.
 - [x] No planned work deferred
 - [x] No follow-up task needed for deferred work
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -253,7 +255,7 @@ Summary: the committed reproduction of a security-boundary measurement cannot ru
 
 Report: `implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/plan-reviews/implementation-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -261,7 +263,7 @@ Summary: classify.pl models one stage of a three-stage decision path, so 12 of 1
 
 Report: `implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/plan-reviews/implementation-exec/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -269,7 +271,7 @@ Summary: the committed classifier hand-copies the plugin's regex wrapper and mat
 
 Report: `implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/plan-reviews/implementation-exec/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -277,7 +279,7 @@ Summary: the documented reproduction pipeline does not work and breaks in the di
 
 Report: `implementation-guide/257-hotfix-correct-task-256-post-finish-artefacts/plan-reviews/implementation-exec/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

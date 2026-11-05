@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/37-fix-inconclusive-inference-output-format
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define structured output format specification for TaskContextInference.pm to always return parseable, consistent output regardless of conclusive/inconclusive status.

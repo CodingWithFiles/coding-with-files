@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/256-arm-agent-scope-with-a-seeded-permitted-set
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -376,9 +376,8 @@ is armed from *where* it is armed from is precisely how Task 253 shipped a half.
 - [ ] **AC13** (FR10): `cwf-manage validate` is clean; every edited hash-recorded file has
       its manifest entry refreshed in the same commit.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `70d9ccea06b2f90a78038c39972efe6f21c0a2a6`
 Run key: `70d9ccea06b2`
 
 ### Security Review

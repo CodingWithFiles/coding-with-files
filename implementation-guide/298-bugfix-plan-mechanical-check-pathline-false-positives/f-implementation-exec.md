@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/298-plan-mechanical-check-pathline-false-positives
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 29bffff7546bb8f68ec733f4e61fd8ee1d2c4e08
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -146,7 +146,9 @@ Hashes were refreshed again. `prove -r t/` passes (`Files=153, Tests=3148`) and
   - Report:
     `implementation-guide/298-bugfix-plan-mechanical-check-pathline-false-positives/changeset-reviews/implementation-exec/29bffff7546b-1791195956/security.md`
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -154,7 +156,7 @@ Summary: the accepted symlink-escape risk is recorded as needing a committed sym
 
 Report: `implementation-guide/298-bugfix-plan-mechanical-check-pathline-false-positives/changeset-reviews/implementation-exec/29bffff7546b-1791194943/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -162,7 +164,7 @@ Summary: four low-severity Perl style divergences — a dedup check hidden as po
 
 Report: `implementation-guide/298-bugfix-plan-mechanical-check-pathline-false-positives/changeset-reviews/implementation-exec/29bffff7546b-1791194943/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -170,7 +172,7 @@ Summary: plan-mechanical-check's old per-token %seen dedup is now redundant besi
 
 Report: `implementation-guide/298-bugfix-plan-mechanical-check-pathline-false-positives/changeset-reviews/implementation-exec/29bffff7546b-1791194943/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -178,7 +180,7 @@ Summary: plan-round-resolve strips a :N line suffix without the literal-first pr
 
 Report: `implementation-guide/298-bugfix-plan-mechanical-check-pathline-false-positives/changeset-reviews/implementation-exec/29bffff7546b-1791194943/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

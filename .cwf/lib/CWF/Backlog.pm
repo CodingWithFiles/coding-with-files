@@ -22,13 +22,12 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use Encode qw(decode encode FB_CROAK LEAVE_SRC);
 use Digest::SHA qw(sha256);
 use MIME::Base64 qw(encode_base64url);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use CWF::Common qw(generate_slug find_git_root printable);
-use CWF::ArtefactHelpers qw(atomic_write_text);
+use CWF::IO qw(decode_text encode_text read_bytes write_bytes);
 use CWF::MarkdownParser qw(fence_map heading_of heading_text);
 use File::Basename ();
 use CWF::WorkflowFiles ();
@@ -113,16 +112,6 @@ our $UID_COMMENT_RE = qr/<!--\s*UID\s*:/i;
 # File IO
 #==============================================================================
 
-sub _read_bytes {
-    my ($path) = @_;
-    open(my $fh, '<:raw', $path)
-        or die "[CWF] ERROR: cannot read $path: $!\n";
-    local $/;
-    my $bytes = <$fh>;
-    close $fh;
-    return $bytes // '';
-}
-
 # The GLOBAL-001 checks and the line split, over bytes from anywhere: a file, or
 # a writer's own serialisation re-parsed before it is written. One route, so a
 # re-parse keeps the BOM, CRLF and control-character checks.
@@ -158,7 +147,7 @@ sub _check_and_split {
     }
 
     # Decode UTF-8 (after stripping BOM)
-    my $text = decode('UTF-8', $bytes, FB_CROAK | LEAVE_SRC);
+    my $text = decode_text($bytes, $path // 'input');
 
     return (_lines_of($text), \@global_errors);
 }
@@ -218,7 +207,12 @@ sub parse_changelog_tree { return _parse_path($_[0], 'changelog'); }
 
 sub _parse_path {
     my ($path, $kind) = @_;
-    return parse_tree_string(_read_bytes($path), $kind, $path);
+    # Any reason is fatal, a symlink included: write_tree refuses one too, so
+    # the read and the write agree.
+    my ($bytes, $why, undef, $detail) = read_bytes($path);
+    die "[CWF] ERROR: cannot read " . printable($path) . ": $why ($detail)\n"
+        unless defined $bytes;
+    return parse_tree_string($bytes, $kind, $path);
 }
 
 # parse_tree_string($bytes, 'backlog'|'changelog' [, $path]) -> ($tree, \@errors)
@@ -585,19 +579,19 @@ sub write_tree {
     # subsection lands in the leading block and is read back as metadata, a
     # body line becomes a heading, a name is rewritten. Every such case shows up
     # as an error on the re-parse or as a different second serialisation.
-    my $bytes = encode('UTF-8', serialize_tree($tree));
+    my $bytes = encode_text(serialize_tree($tree), $path);
     my $kind  = $tree->{_kind}
              // ((grep { defined $_->{task_num} } @{$tree->{entries}}) ? 'changelog' : 'backlog');
     my ($again, $errs) = parse_tree_string($bytes, $kind, $path);
     die "[CWF] ERROR: refusing to write $path: the result would not parse cleanly"
       . " ([$errs->[0]{rule}] line $errs->[0]{line})\n" if @$errs;
     die "[CWF] ERROR: refusing to write $path: the result would read back as a"
-      . " different tree\n" unless encode('UTF-8', serialize_tree($again)) eq $bytes;
+      . " different tree\n" unless encode_text(serialize_tree($again), $path) eq $bytes;
 
     # 'preserve': BACKLOG.md/CHANGELOG.md are the project's own files and a
     # rewrite must not change their mode. The symlink refusal above is
     # belt-and-braces — 'preserve' refuses one too.
-    atomic_write_text($path, $bytes, mode => 'preserve');
+    write_bytes($path, $bytes, mode => 'preserve');
 }
 *write_backlog_tree   = \&write_tree;
 *write_changelog_tree = \&write_tree;
@@ -851,7 +845,7 @@ sub _check_uid_metadata {
 # ordinal suffix is taken, never a rehash, so the UID stays derivable.
 sub mint_uid {
     my ($title, $taken) = @_;
-    my $base = encode_base64url(substr(sha256(encode('UTF-8', $title)), 0, 16));
+    my $base = encode_base64url(substr(sha256(encode_text($title, 'a title')), 0, 16));
     my $uid  = $base;
     for (my $n = 2; exists $taken->{$uid}; $n++) { $uid = "$base-$n" }
     $taken->{$uid} = 1;

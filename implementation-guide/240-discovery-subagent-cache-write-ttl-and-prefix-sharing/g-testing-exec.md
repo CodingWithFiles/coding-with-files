@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/240-subagent-cache-write-ttl-and-prefix-sharing
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute `e-testing-plan.md` — TC-1 to TC-14 — against the instruments and the record.
@@ -251,7 +251,9 @@ Two reviewers launched in one parallel MAP (the narrower testing-exec pair), bot
 `security-review-classify --dir <scratch> --phase testing-exec --expect security,best-practice`.
 Every finding was verified against the repo before acting.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 **State**: findings
 **Report**: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/security-review-output-testing-exec.out`
 
@@ -268,7 +270,7 @@ pattern risk** — Deviation 5). Its follow-on observation, that CwF's own guida
 `security-review.md:141` is the likely provenance of the `rel2abs` error and is weaker than
 the helper the codebase ships, is filed as a backlog bugfix.
 
-## Best-Practice Review
+### Best-Practice Review
 **State**: findings
 **Report**: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/best-practice-review-output-testing-exec.out`
 

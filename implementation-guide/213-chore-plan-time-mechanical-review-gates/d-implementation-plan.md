@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/213-plan-time-mechanical-review-gates
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Add one deterministic Perl helper to the plan-review pipeline that scans a plan file and

@@ -28,10 +28,9 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use File::Basename ();
-use POSIX ();
-use Encode ();
+use CWF::IO qw(capture_cmd read_bytes decode_text display encode_text);
 use CWF::Common qw(run_marker_family_for_phase read_run_marker run_ledger_path
-                   read_ledger read_regular capture_record_admits
+                   read_ledger capture_record_admits
                    preserved_report_path review_report_path);
 use CWF::ReportPreserve qw(preserved_run_dir preserved_state);
 
@@ -47,44 +46,18 @@ our $CLASSIFIER = File::Basename::dirname(__FILE__)
     . '/../../scripts/command-helpers/security-review-classify';
 
 # Run the deterministic classifier as a subprocess, feeding $msg on its stdin
-# via a self-managed pipe (no shell, no message-derived path). Returns the
-# canonical token, or undef if the classifier is unreachable or the machinery
-# fails (the fail-open sentinel).
+# (no shell, no message-derived path). Returns the canonical token, or undef if
+# the classifier is unreachable, exits non-zero or is killed (the fail-open
+# sentinel): an answer from a classifier that failed is not a classification.
 sub classify_message {
     my ($msg) = @_;
     $msg = '' unless defined $msg;
     return undef unless -f $CLASSIFIER && -x $CLASSIFIER;
-
-    pipe(my $child_in,  my $parent_out) or return undef;
-    pipe(my $parent_in, my $child_out)  or return undef;
-
-    my $pid = fork();
-    return undef unless defined $pid;
-    if ($pid == 0) {
-        # Child: wire the pipes to std handles and exec the classifier with the
-        # list/block form (no shell). POSIX::_exit on any failure so inherited
-        # END blocks never run in the child (Task 159).
-        open(STDIN,  '<&', $child_in)  or POSIX::_exit(127);
-        open(STDOUT, '>&', $child_out) or POSIX::_exit(127);
-        close $parent_out;
-        close $parent_in;
-        exec { $CLASSIFIER } $CLASSIFIER or POSIX::_exit(127);
-        POSIX::_exit(127);
-    }
-
-    # Parent: write the message, signal EOF, then read the one-token verdict.
-    # The write layer is validating :encoding(UTF-8) (not lax :utf8) so a
-    # multi-byte report is encoded correctly onto the classifier's UTF-8 stdin.
-    close $child_in;
-    close $child_out;
-    binmode $parent_out, ':encoding(UTF-8)';
-    print { $parent_out } $msg;
-    close $parent_out;
-    binmode $parent_in, ':encoding(UTF-8)';
-    my $token = do { local $/; <$parent_in> };
-    close $parent_in;
-    waitpid($pid, 0);
-
+    my $bytes = eval { encode_text($msg, 'review report') };
+    return undef unless defined $bytes;
+    my ($out, $code) = capture_cmd({ stdin => $bytes }, $CLASSIFIER);
+    return undef unless $code == 0;
+    my $token = eval { decode_text($out, 'classifier output') };
     return undef unless defined $token;
     $token =~ s/\s+\z//;
     return $token;
@@ -432,7 +405,7 @@ sub classify_dir {
         for my $who (grep { !$seen{$_}++ } @expected, map { $_->[0] } @pairs) {
             my $path = preserved_report_path(@{$run}{qw(task_dir family phase key)}, $who);
             next unless defined $path;
-            my ($octets, $why, undef, $detail) = read_regular($path);
+            my ($octets, $why, undef, $detail) = read_bytes($path);
             next if !defined $octets && $why eq 'absent';
             $copy{$who} = [$path, $octets, $detail];
         }
@@ -472,7 +445,7 @@ sub classify_dir {
             push @{ $out{states} }, [$who, 'error'];
             next;
         }
-        # read_regular: O_NOFOLLOW, not `-l` then open — an lstat followed by an
+        # read_bytes: O_NOFOLLOW, not `-l` then open — an lstat followed by an
         # open is check-then-use, and a same-uid process can swap the file for a
         # symlink in the gap. The kernel refuses the symlink atomically instead
         # (ELOOP), and the refusal lands in the same branch as any other read
@@ -481,7 +454,7 @@ sub classify_dir {
         #
         # The dating below uses the stat of the descriptor that was read, never
         # a second path lookup.
-        my ($raw, undef, $rst, $rdetail) = read_regular("$dir/$file");
+        my ($raw, undef, $rst, $rdetail) = read_bytes("$dir/$file");
         if (defined $raw) {
             # A report older than the run that is supposed to have produced it
             # did not come from this run — the marker rotated under it, or it is
@@ -530,7 +503,10 @@ sub classify_dir {
                        . "($why) — report provenance is not checked this round\n";
                 }
             }
-            push @{ $out{states} }, [$who, classify_text(Encode::decode('UTF-8', $raw), 1)];
+            # STRICT (Task 303.1, D5): a report that does not decode has no
+            # verdict to read, so it is `error`, never a substituted guess.
+            my $text = eval { decode_text($raw, "$dir/$file") };
+            push @{ $out{states} }, [$who, defined $text ? classify_text($text, 1) : 'error'];
         } else {
             # Found, not missing (Task 243 D9): something IS sitting at the
             # report path. A planted symlink must never surface as "this
@@ -588,7 +564,7 @@ sub _derive_run {
 # or undef for a copy that declares `State: error` — that one is the REDUCE's
 # record of a verdict-less capture, not an authority, and scratch decides.
 #
-# $octets/$detail are read_regular's (O_NOFOLLOW, O_NONBLOCK, regular file), so a
+# $octets/$detail are read_bytes's (O_NOFOLLOW, O_NONBLOCK, regular file), so a
 # symlink or FIFO planted in the task tree is `error`, never followed and never
 # waited on — and so is a copy in a run directory that cannot be searched.
 sub _copy_verdict {
@@ -605,7 +581,12 @@ sub _copy_verdict {
         return 'error';
     }
     return undef if $declared eq 'error';
-    return 'findings' if classify_text(Encode::decode('UTF-8', $octets), 1) eq 'findings';
+    my $text = eval { decode_text($octets, $path) };
+    unless (defined $text) {
+        warn "[CWF] WARNING: $prog: the preserved copy @{[display($path)]} is not valid UTF-8 — recorded as error\n";
+        return 'error';
+    }
+    return 'findings' if classify_text($text, 1) eq 'findings';
     warn "[CWF] WARNING: $prog: the preserved copy $path declares State: findings but "
        . "does not classify findings — possible tampering, recorded as error\n";
     return 'error';

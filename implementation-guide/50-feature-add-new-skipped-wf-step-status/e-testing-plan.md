@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/50-add-new-skipped-wf-step-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate "Skipped" status implementation through comprehensive functional, integration, and regression testing. Verify null-value sentinel pattern works correctly across v2.1 format while v2.0 remains unchanged.

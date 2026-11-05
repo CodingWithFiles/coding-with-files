@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/129-fix-security-review-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement KD-1..KD-6 from c-design-plan.md: new `security-review-changeset` Perl helper using `a-task-plan.md`'s recorded baseline; template + skill changes to record that baseline; doc + exec-SKILL refactor to call the helper; one regression test file.

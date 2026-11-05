@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/284-delete-task-refuses-a-task-with-no-commits
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: b81471812c6d401c7f9427aed5d67afdff6b19ae
 - **Reviewers launched**: security,best-practice
 
@@ -147,11 +147,13 @@ are "each covered by a test". The tip-tree cross-check is not; it is a second,
 fail-closed reading behind a walk that the other cases already exercise. Accepted as
 untested rather than faked with a stub.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

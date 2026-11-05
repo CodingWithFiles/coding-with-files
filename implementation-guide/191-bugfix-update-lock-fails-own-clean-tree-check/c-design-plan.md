@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/191-update-lock-fails-own-clean-tree-check
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the fix that makes `check_clean_tree` ignore CWF's own ephemeral

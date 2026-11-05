@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/59-rebrand-cig-to-cwf-coding-with-files
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the CIG→CWF rebrand following the 4-phase execution strategy from c-design-plan.md.

@@ -20,11 +20,12 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
-use CWF::Common qw(check_perl5opt);
+use CWF::Common ();
 
-check_perl5opt();
 
 use CWF::WorkflowFiles qw(get_template_version pool_version);
+use CWF::IO qw(display init_script read_text);
+init_script();
 
 # The current version is whatever the shipped pool template carries, so a
 # template bump needs no code change here. v2.1 stays supported (deprecated)
@@ -73,9 +74,8 @@ unless ($SUPPORTED{$template_version}) {
     push @discrepancies, "Template version ($template_version) does not match the current template version ($CURRENT)";
 }
 
-open(my $fh, '<', $full_path) or die "Cannot open $full_path: $!";
-my $content = do { local $/; <$fh> };
-close($fh);
+my ($content, $why, undef, $detail) = read_text($full_path);
+die "Cannot read " . display($full_path) . ": $why ($detail)\n" unless defined $content;
 
 push @missing_fields, "Template Version" unless $content =~ /^\- \*\*Template Version\*\*:/m;
 push @missing_fields, "Task Reference section" unless $content =~ /^## Task Reference/m;

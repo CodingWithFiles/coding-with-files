@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/290-simplify-croakcarp-error-handling
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -148,9 +148,8 @@ The per-requirement ACs above are the criteria; these are the whole-task gates.
 - [ ] AC2: `prove -r t/` green.
 - [ ] AC3: NFR3 line count below baseline; `cwf-manage validate` OK.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `80707cf9b0a5ca8fe3cafd5f8e91f4285d81adca`
 Run key: `80707cf9b0a5-1790932348`
 
 ### Security Review

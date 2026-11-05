@@ -5,8 +5,9 @@
 # An upgrade step the agent runs after updating CwF: report mode first, then
 # --write. Per top-level task tree. The deterministic work is code's; what code
 # cannot decide is a judgement item, listed in the tree's migration record
-# (implementation-guide/.migrations/v2.2/<tree>.md) with a `reason:` line the
-# agent fills. Code writes nothing for a tree with an open item.
+# (implementation-guide/.migrations/v2.2/<tree>.md) with a `reason:` line.
+# Code writes nothing for a tree with an open item. A closure item's reason is
+# the owner's waiver: see DESCRIPTION.
 #
 # It holds no reader, table, record grammar or writer of its own: the format
 # rule is CWF::TaskPath's, the headers and statuses are read by
@@ -35,19 +36,18 @@ use warnings;
 use utf8;
 use File::Spec;
 use Cwd ();
-use Encode ();
 use Getopt::Long qw(GetOptions);
-use Pod::Usage qw(pod2usage);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use CWF::Common qw(find_git_root pinned_git);
+use CWF::IO qw(decode_text display encode_text init_script pod_usage read_stdin_line);
 use CWF::TaskPath qw(enumerate_tasks find_base_dir);
 use CWF::TaskState ();
 use CWF::WorkflowFiles ();
 use CWF::DirWalk ();
-use CWF::ArtefactHelpers qw(atomic_write_text);
 
 use constant { EX_OK => 0, EX_USAGE => 1, EX_WRITE => 2, EX_UNREADABLE => 3 };
+init_script();
 
 my $PROG = 'migrate-v2.1-to-v2.2';
 my $HIDDEN_CHANGE = ' (git status shows it unchanged: an index flag, see git ls-files -v,'
@@ -57,9 +57,9 @@ my $TARGET = '2.2';
 my %opt;
 Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
 GetOptions(\%opt, 'write', 'exclude=s', 'base-dir=s', 'help')
-    or pod2usage(-exitval => EX_USAGE, -verbose => 0);
-pod2usage(-exitval => EX_OK, -verbose => 1) if $opt{help};
-pod2usage(-exitval => EX_USAGE, -verbose => 0) if @ARGV;
+    or pod_usage(-exitval => EX_USAGE, -verbose => 0);
+pod_usage(-exitval => EX_OK, -verbose => 1) if $opt{help};
+pod_usage(-exitval => EX_USAGE, -verbose => 0) if @ARGV;
 
 # --exclude: top-level task directory names only, each one CwF would make.
 my %exclude;
@@ -128,7 +128,7 @@ for my $tree (sort keys %tasks_of) {
     if ($stopped && ($rec->{head} // '') ne $head) {
         print "$tree: a --write stopped at another commit; restore the tree's files to HEAD"
             . " (do not commit them) and remove its migration record"
-            . " ($base_rel/.migrations/v2.2/$tree.md; report mode writes a new one), then re-run\n";
+            . ' (' . record_rel($tree) . "; report mode writes a new one), then re-run\n";
         $status = EX_WRITE;
         next;
     }
@@ -171,29 +171,46 @@ for my $tree (sort keys %tasks_of) {
     if (!$opt{write} || @open) {
         my $why = write_record($tree, $plan, 'report');
         if ($why) { print "$tree: migration record not written ($why)\n"; $status = EX_WRITE; next }
-        printf "%s: %s; %d change(s), %d open item(s); record %s/.migrations/v2.2/%s.md\n",
-               $tree, ($opt{write} ? 'not written (open items)' : 'report'),
-               scalar @{ $plan->{writes} }, scalar @open, $base_rel, $tree;
+        printf "%s: %s; %d change(s), %d open item(s), %d settled by reason, %d closure refusal(s) waived;"
+             . " record %s\n",
+               $tree, ($opt{write} ? 'not written (open items)' : 'report'), scalar @{ $plan->{writes} },
+               scalar @open, $plan->{settled} // 0, $plan->{waived} // 0, record_rel($tree);
+        print '  ' . display($_) . "\n" for @{ $plan->{not_counted} // [] };
         next;
     }
+    # A waived refusal is the owner's decision, so its write waits for the owner
+    # at a terminal. An agent's shell has none, so its run stops here.
+    if ($plan->{waived}) {
+        my $why = owner_confirms($tree, $plan->{waived});
+        if ($why) { print "$tree: not written: $why\n"; $status = EX_WRITE; next }
+    }
 
-    my $failed = write_record($tree, $plan, 'writing');
+    # Every input was read and decoded by plan_tree before this first write
+    # (D10). A failure after it lists what was written and what was not.
+    my @order = map { my $p = $_; grep { $_->{pass} eq $p } @{ $plan->{writes} } }
+                qw(record body header);
+    my (@wrote, $failed);
+    $failed = write_record($tree, $plan, 'writing');
     $failed = "the migration record: $failed" if $failed;
-    for my $pass (qw(record body header)) {
-        last if $failed;
-        for my $w (grep { $_->{pass} eq $pass } @{ $plan->{writes} }) {
-            my ($dir, $name) = $w->{path} =~ m{\A(.*)/([^/]+)\z};
-            my $why = write_one($dir, $name, $w->{bytes}, $w->{create} // 0);
-            if ($why) { $failed = "$w->{path}: $why"; last }
-        }
+    my $next = 0;
+    while (!$failed && $next < @order) {
+        my $w = $order[$next];
+        my ($dir, $name) = $w->{path} =~ m{\A(.*)/([^/]+)\z};
+        my $why = write_one($dir, $name, $w->{bytes}, $w->{create} // 0);
+        if ($why) { $failed = "$w->{path}: $why"; last }
+        push @wrote, $w->{path};
+        $next++;
     }
     $failed ||= do { my $w = write_record($tree, $plan, 'written'); $w ? "the migration record: $w" : '' };
     if ($failed) {
-        print "$tree: write stopped at $failed; re-run with --write to resume\n";
+        print "$tree: write stopped at " . display($failed) . "; re-run with --write to resume\n";
+        print '  wrote: ' . display($_) . "\n" for @wrote;
+        print '  not written: ' . display($_->{path}) . "\n" for @order[$next .. $#order];
         $status = EX_WRITE;
         next;
     }
-    printf "%s: written; %d change(s)\n", $tree, scalar @{ $plan->{writes} };
+    printf "%s: written; %d change(s), %d settled by reason, %d closure refusal(s) waived\n", $tree,
+           scalar @{ $plan->{writes} }, $plan->{settled} // 0, $plan->{waived} // 0;
 }
 if (@unreadable) {
     print "unreadable (its tasks not examined):\n";
@@ -202,6 +219,41 @@ if (@unreadable) {
 exit($status != EX_OK ? $status : @unreadable ? EX_UNREADABLE : EX_OK);
 
 # ===========================================================================
+
+# The owner's confirmation of a tree's waived closure refusals: '' when given,
+# else why not. The terminal test is friction, not a control: script(1) can
+# supply a pty. It is the same inline test cwf-manage's owner commands use; the
+# control is the owner's merge, which sees the waived count and the reasons.
+sub owner_confirms {
+    my ($tree, $n) = @_;
+    return "$n closure refusal(s) waived, which the owner confirms at a terminal:"
+         . ' run --write yourself, not through an agent' unless -t STDIN && -t STDOUT;
+    my $want = "$tree $n";
+    my $record = "$real_top/" . record_rel($tree);
+    my ($read, $why) = CWF::IO::read_bytes($record);
+    return "its migration record cannot be read ($why)" unless defined $read;
+    local $| = 1;
+    print "$tree: $n closure refusal(s) waived by the reasons in its migration record.\n"
+        . "Type '$want' to write it: ";
+    my $answer = read_stdin_line() // '';
+    return 'the confirmation did not match' unless $answer eq $want;
+    # The plan and the clean-tree check are from before the wait: a commit or an
+    # edit made while the owner read the prompt is refused, not overwritten.
+    my ($now) = $git->('rev-parse', '--verify', '--quiet', 'HEAD^{commit}');
+    chomp($now //= '');
+    return 'HEAD moved while waiting for the confirmation; re-run' unless $now eq $head;
+    my ($dirty) = changed_paths($tree);
+    return 'the tree changed while waiting for the confirmation; re-run' if @$dirty;
+    # The record may differ from HEAD, so it is compared with itself before the wait.
+    my ($now_read) = CWF::IO::read_bytes($record);
+    return 'the migration record changed while waiting for the confirmation; re-run'
+        unless defined $now_read && $now_read eq $read;
+    return '';
+}
+
+# The migration records' directory, and a tree's record, relative to the repository.
+sub record_dir { return "$base_rel/.migrations/v2.2" }
+sub record_rel { return record_dir() . "/$_[0].md" }
 
 # A file's bytes at HEAD, or undef when HEAD has none.
 sub at_head {
@@ -245,11 +297,37 @@ sub plan_tree {
                    file => $t->{rel}, state => 'open', found => CWF::TaskPath::error_line($@),
                    options => 'fix what it names under v2.1, or --exclude the tree' };
     }
-    my $old = record_state($tree)->{reasons};
+    my $working = record_state($tree);
+    my $old = $working->{reasons};
+    my $committed = record_state($tree, 1);
     for my $i (@{ $p{items} }) {
         $i->{reason} = $old->{ $i->{id} } // '';
-        # An item only a reason resolves (a header-less file) is open until given one.
-        $i->{state} = 'resolved' if $i->{by_reason} && length $i->{reason};
+        next unless $i->{by_reason} && length $i->{reason};
+        # A closure item's reason waives only the refusal its record names, and
+        # counts only as committed. A reason given for another refusal is
+        # dropped here, so recommitting this record cannot carry it over.
+        if ($i->{waiver}) {
+            my $was = $working->{found}{ $i->{id} } // '';
+            if ($was ne $i->{found}) {
+                push @{ $p{not_counted} }, "$i->{id}: reason dropped: given for "
+                    . (length $was ? $was : 'no recorded refusal')
+                    . ", the gate now reports $i->{found}; give a reason for this refusal";
+                $i->{reason} = '';
+                next;
+            }
+            if (($committed->{reasons}{ $i->{id} } // '') ne $i->{reason}
+                || ($committed->{found}{ $i->{id} } // '') ne $i->{found}) {
+                my %cause = ('git-failed' => 'git could not read the committed record',
+                             unreadable   => 'the committed record is not valid UTF-8');
+                push @{ $p{not_counted} }, "$i->{id}: reason not counted: "
+                    . ($cause{ $committed->{state} // '' } // 'not committed');
+                next;
+            }
+            $p{waived}++;
+        } else {
+            $p{settled}++;
+        }
+        $i->{state} = 'resolved';
     }
     # An item the record names that is no longer found has been resolved.
     my %now = map { $_->{id} => 1 } @{ $p{items} };
@@ -284,7 +362,7 @@ sub plan_task {
         my ($name) = $path =~ m{([^/]+)\z};
         my $letter = CWF::WorkflowFiles::phase_letter_of($name);
         my $octets = at_head($path);
-        my $text = eval { Encode::decode('UTF-8', $octets, Encode::FB_CROAK | Encode::LEAVE_SRC) };
+        my $text = eval { decode_text($octets, $path) };
         unless (defined $text) {
             push @{ $p->{items} }, { id => "encoding:$path", kind => 'a phase file is not valid UTF-8',
                 file => $path, state => 'open', found => CWF::TaskPath::error_line($@),
@@ -313,8 +391,10 @@ sub plan_task {
             if ($terminal && !$undoing) {
                 my ($class) = CWF::TaskState::closure_refusal($wf_abs, $letter);
                 push @{ $p->{items} }, { id => "closure:$path", kind => 'the v2.1 closure gate refuses',
-                    file => $path, state => 'open', found => $class,
-                    options => 'resolve it under v2.1 (the refusal names the route), or --exclude the tree' }
+                    file => $path, by_reason => 1, waiver => 1, state => 'open', found => $class,
+                    options => 'the owner gives a reason to waive it (the agent never fills it),'
+                             . ' commits the record, and re-runs; or resolve it under v2.1'
+                             . ' (the refusal names the route), or --exclude the tree' }
                     if defined $class;
             }
             plan_records($p, $rel, $num, $letter, \%head, $st, \@lines);
@@ -337,8 +417,8 @@ sub plan_task {
                 if $ostat ne 'none';
             @lines = @$own;
         }
-        my $body   = Encode::encode('UTF-8', join '', @lines);
-        my $header = Encode::encode('UTF-8', join '', @{ CWF::TaskState::template_version_lines(\@lines, $TARGET) });
+        my $body   = encode_text(join('', @lines), 'a phase file');
+        my $header = encode_text(join('', @{ CWF::TaskState::template_version_lines(\@lines, $TARGET) }), 'a phase file');
         push @{ $p->{writes} }, { path => $path, pass => 'body', bytes => $body } if $body ne $octets;
         push @{ $p->{writes} }, { path => $path, pass => 'header', bytes => $header, stage_a => $body };
         push @{ $p->{changes} }, "$path: " . ($body ne $octets ? 'review block converted; header 2.2' : 'header 2.2');
@@ -387,20 +467,38 @@ sub plan_records {
     }
 }
 
-# The tree's migration record as a previous run left it: { state, head,
-# reasons => { item id => reason } }.
+# The tree's migration record as a previous run left it, or with $at_head as
+# HEAD holds it: { state, head, reasons => { item id => reason },
+# found => { item id => found } }.
 sub record_state {
-    my ($tree) = @_;
-    my ($octets) = CWF::Common::read_regular("$resolved/.migrations/v2.2/$tree.md");
-    my %r = (reasons => {});
-    return \%r unless defined $octets;
+    my ($tree, $at_head) = @_;
+    my $rel = record_rel($tree);
+    my $octets = $at_head ? at_head($rel) : (CWF::IO::read_bytes("$real_top/$rel"))[0];
+    my %r = (reasons => {}, found => {});
+    unless (defined $octets) {
+        # Absent at HEAD is "not committed"; a git that cannot answer is not.
+        if ($at_head) {
+            my ($listed, $code) = $git->('ls-tree', '-z', '--name-only', 'HEAD', '--', $rel);
+            $r{state} = 'git-failed' if $code != 0 || length($listed // '');
+        }
+        return \%r;
+    }
+    # Strict (D10): a record that does not decode is not read as one that says
+    # nothing; its state is `unreadable`, which grants nothing.
+    my $text = eval { decode_text($octets, "$tree.md") };
+    unless (defined $text) {
+        warn "$PROG: the migration record for $tree" . ($at_head ? ' at HEAD' : ' in the working tree')
+           . " is not valid UTF-8; it is not read\n";
+        return { reasons => {}, found => {}, state => 'unreadable' };
+    }
     my $id;
-    for my $line (split /^/, Encode::decode('UTF-8', $octets)) {
+    for my $line (split /^/, $text) {
         chomp $line;
         if    ($line =~ /\AState: (\S+)\z/ && !defined $id) { $r{state} = $1 }
         elsif ($line =~ /\AHEAD: ([0-9a-f]+)\z/ && !defined $id) { $r{head} = $1 }
         elsif ($line =~ /\A### (\S+)\z/) { $id = $1 }
         elsif (defined $id && $line =~ /\Areason:\s*(.*?)\s*\z/) { $r{reasons}{$id} = $1 }
+        elsif (defined $id && $line =~ /\A- found:\s*(.*?)\s*\z/) { $r{found}{$id} = $1 }
     }
     return \%r;
 }
@@ -418,8 +516,8 @@ sub write_record {
     }
     push @o, '## Changes', '', (map { "- $_" } @{ $p->{changes} }), '';
     push @o, '## Untouched', '', (map { "- $_" } @{ $p->{untouched} }), '' if @{ $p->{untouched} };
-    return write_one("$base_rel/.migrations/v2.2", "$tree.md",
-                     Encode::encode('UTF-8', join("\n", @o) . "\n"), 2);
+    return write_one(record_dir(), "$tree.md",
+                     encode_text(join("\n", @o) . "\n", 'the migration record'), 2);
 }
 
 # Paths under the tree that differ from HEAD, ignored files aside: untracked and
@@ -453,7 +551,7 @@ sub changed_paths {
     my (%dirty, %in_status);
     my $differs = sub {
         my ($path) = @_;
-        my ($disk) = CWF::Common::read_regular("$real_top/$path");
+        my ($disk) = CWF::IO::read_bytes("$real_top/$path");
         return !(defined $disk && grep { defined && $_ eq $disk } $head{$path}, @{ $ok{$path} // [] });
     };
     for my $r (@$records) {
@@ -522,9 +620,9 @@ sub write_one {
     my ($ok, @r) = CWF::DirWalk::in_dir($anchor, $dir, sub {
         my @st = lstat $name;
         return 'not a regular file' if @st && !-f _;
-        my ($cur) = @st ? CWF::Common::read_regular($name) : ();
+        my ($cur) = @st ? CWF::IO::read_bytes($name) : ();
         return '' if defined $cur && $cur eq $bytes;
-        eval { atomic_write_text($name, $bytes, mode => @st ? 'preserve' : 0600); 1 }
+        eval { CWF::IO::write_bytes($name, $bytes, mode => @st ? 'preserve' : 0600); 1 }
             or return 'write failed: ' . CWF::TaskPath::error_line($@);
         return '';
     }, create => $create // 0);
@@ -557,6 +655,13 @@ undone and redone by running C<--write> again before anything is committed. v1.0
 subtasks are left untouched and listed. A tree already at 2.2 is reported
 C<already v2.2>.
 
+A header-less phase file is settled by a reason. So is a phase the v2.1 closure
+gate refuses (a C<closure:> item), but that reason is the owner's waiver, never
+the agent's: see "closure waiver (migration)" in C<.cwf/docs/glossary.md>, which
+also says who runs C<--write> when one is present. Each run prints, per tree,
+the refusals waived apart from other reason-settled items, and why any closure
+reason was not counted.
+
 Commit in two steps: the judgement commit (the agent's edits and the
 migration record with its reasons), then the mechanical commit: everything
 C<--write> wrote, in one commit. C<cwf-manage validate> accepts a migrated or
@@ -570,7 +675,8 @@ task trees".
 
 =item B<--write>
 
-Write the trees that have no open item.
+Write the trees that have no open item. A tree with a waived closure refusal is
+written only once the owner types the confirmation it asks for at a terminal.
 
 =item B<--exclude>=I<tree>[,I<tree>...]
 
@@ -586,6 +692,7 @@ The implementation-guide directory (default: the repository's).
 
 0 success; 1 usage, no readable task root, or HEAD names no commit; 2 a tree was
 not written (dirty, unreadable in part, a run stopped at another commit, or a
-write failed: re-run to redo it); 3 part of the task tree could not be read.
+write failed: re-run to redo it; or its waived refusals were not confirmed: the
+owner re-runs it at their own terminal); 3 part of the task tree could not be read.
 
 =cut

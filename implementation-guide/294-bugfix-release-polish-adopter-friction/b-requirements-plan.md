@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/294-release-polish-adopter-friction
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -225,9 +225,8 @@ is small, and one release-polish task was requested.
       passes.
 - [ ] AC7: `prove -r t/` passes and `cwf-manage validate` reports OK on the task branch.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `8c50896969a95a82b3112eb8d5aa7fb7075310ad`
 Run key: `8c50896969a9-1791117829`
 
 ### Security Review

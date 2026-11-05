@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/153-move-perl5opt-to-project-local-settings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Concrete edit list to implement the design: `merge_env` in `cwf-claude-settings-merge`, retargeted docs/warning, hash refresh, dogfood commit.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/151-consolidate-cross-doc-reference-patterns
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Lay out the exact sequence of operator actions, file writes, and script invocations needed to execute the c-design. d-plan is the contract; f-implementation-exec writes the script body against this contract; g-testing-exec verifies the artefacts against AC1-AC8.

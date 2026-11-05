@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/236-increase-cwf-token-efficiency
 - **Baseline Commit**: 5aa12e93f2a4d2ce6fbd138615e52cee669ba1f8
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-08-12
 
 ## Executive Summary

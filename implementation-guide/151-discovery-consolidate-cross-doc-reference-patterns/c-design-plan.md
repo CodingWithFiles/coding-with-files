@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/151-consolidate-cross-doc-reference-patterns
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the audit pipeline, the audit-row schema, and the style-guide document shape, so that f-implementation-exec is a mechanical fill-in rather than an open design exercise.

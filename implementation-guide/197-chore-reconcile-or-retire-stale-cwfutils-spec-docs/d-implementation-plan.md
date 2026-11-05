@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/197-reconcile-or-retire-stale-cwfutils-spec-docs
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Retire the four inert `.cwf/utils/*.md` prototype-era spec docs by deleting them, leaving `CWF-PROJECT-SPEC.md` and the live skills/helpers as the single source of truth.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: feature/283.1-git-hook-dispatcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8bf1fc2396152226c3010d8641da6ba1e5021c9c
 
 ## Goal

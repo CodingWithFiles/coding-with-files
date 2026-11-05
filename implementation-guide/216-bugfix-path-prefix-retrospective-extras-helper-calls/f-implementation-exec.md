@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/216-path-prefix-retrospective-extras-helper-calls
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -61,7 +61,9 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -71,14 +73,14 @@ names — no new interpolation of task slugs, branch names, or paths. Positive n
 aligns the invocations with the `.claude/settings.json` Bash allowlist keys, removing a
 mid-retrospective permission prompt.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
 Doc-only change; the resolved golang/postgres best-practice corpora are readable but
 orthogonal to a markdown edit with no Go/SQL/runtime code. No divergence to report.
 
-## Improvements Review
+### Improvements Review
 
 **State**: no findings
 
@@ -86,7 +88,7 @@ Reuses the established `.cwf/scripts/command-helpers/` convention (already used 
 and in workflow-preamble.md) rather than inventing a form. Single production file, smallest
 edit; lines 21/45 and prose pointers 86/118 correctly left alone. No duplication.
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
@@ -94,7 +96,7 @@ Reduces fragility: the prefixed form matches the settings.json allowlist, so the
 agent runs the helper directly instead of guess-then-search. No double-prefix; the pre-existing
 step-4 error branch (line 131) is untouched. No error-handling regressions.
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 

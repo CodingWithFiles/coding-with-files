@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/29-fix-order-of-workflow-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Rename v2.1 workflow files to place test planning (e-testing-plan.md) before implementation execution (f-implementation-exec.md), and update all references across the CIG system.

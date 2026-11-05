@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.1-close-the-disposition-binding-and-halt-fail-open
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: ead017ff45909f37be5b64950715ba418d6b2cda
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -173,31 +173,33 @@ on the second reconcile, because resuming an agent is not a fresh launch.
   `return undef` form (best-practice 4) is kept, matching the module's existing
   house pattern, with every call site scalar or `defined`-wrapped.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.1-bugfix-close-the-disposition-binding-and-halt-fail-open/changeset-reviews/implementation-exec/ead017ff4590-1789541544/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.1-bugfix-close-the-disposition-binding-and-halt-fail-open/changeset-reviews/implementation-exec/ead017ff4590-1789541544/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.1-bugfix-close-the-disposition-binding-and-halt-fail-open/changeset-reviews/implementation-exec/ead017ff4590-1789541544/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/275-bugfix-review-cap-deferral-loop/275.1-bugfix-close-the-disposition-binding-and-halt-fail-open/changeset-reviews/implementation-exec/ead017ff4590-1789541544/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
@@ -225,7 +227,7 @@ committed. That missing second measurement is where the plan's release valve —
 than by a decision. A mitigation that depends on remembering to run a command is the kind
 that fails.
 
-## Changeset Review — Code (Reviewed)
+## Review: Owner Choice (Reviewed)
 
 **State**: reviewed
 
@@ -233,5 +235,5 @@ reviewed by five lenses at run ead017ff4590-1789541544; findings applied or reco
 
 ```text
 window ead017ff45909f37be5b64950715ba418d6b2cda phase f production 1140 cap 1000 files 19
-digest 182b5d9c9143
+digest ed52e50fd9ec
 ```

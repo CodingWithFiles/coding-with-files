@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/289-migrate-task-tree-walkers-onto-walktasktree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 9becb09b43674d56f55aa42e723e07d158e657e7
 
 ## Goal

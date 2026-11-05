@@ -12,6 +12,7 @@ use warnings;
 use utf8;
 use Carp qw(croak);
 use Exporter 'import';
+use CWF::IO qw(read_bytes read_text);
 
 our @EXPORT_OK = qw(extract_field find_field_line find_field_line_lines
                     has_section section_bounds
@@ -224,25 +225,12 @@ sub fence_map {
 sub fence_unclosed {
     my ($file_path) = @_;
 
-    # `:raw` states the intent: this function round-trips nothing and returns a
-    # scalar, and the rule above is ASCII-only so bytes answer it. A plain open
-    # would inherit the ambient lax `:utf8` from PERL5OPT=-CDSLA *including its
-    # malformed-sequence warning*, which is noise on a diagnostic path.
-    open my $fh, '<:raw', $file_path
-        or return wantarray ? (undef, "$!") : undef;
-
-    my $content = do { local $/; <$fh> };
-
-    # Check the READ, not just the open: `open '<', $dir` succeeds on Linux and
-    # the read then fails, as does an EIO. An unchecked slurp yields undef,
-    # fence_map splits nothing, and this would return 0 — "no unclosed fence" —
-    # for a path it could not read.
-    unless (defined $content) {
-        my $reason = "$!";
-        close $fh;
-        return wantarray ? (undef, $reason) : undef;
-    }
-    close $fh or return wantarray ? (undef, "$!") : undef;
+    # Bytes: this function round-trips nothing and returns a scalar, and the
+    # rule above is ASCII-only so bytes answer it. A file that cannot be read
+    # (a directory, a symlink, an EIO) is undef with its cause, never 0 — "no
+    # unclosed fence" — for a path that was not read.
+    my ($content, $why, undef, $detail) = read_bytes($file_path);
+    return wantarray ? (undef, $detail // $why) : undef unless defined $content;
 
     # Ask the fence question about the same bytes the write path will produce.
     # `\x0D\x0A?`, NOT `\R`: this handle is `:raw`, so the transform runs over
@@ -397,9 +385,9 @@ sub section_bounds {
 sub has_section {
     my ($file_path, $section_re) = @_;
 
-    open my $fh, '<', $file_path or return 0;
-    my @lines = <$fh>;
-    close $fh;
+    my ($text) = read_text($file_path);
+    return 0 unless defined $text;
+    my @lines = split /^/, $text;
 
     my $fence = scalar fence_map(\@lines);
     my @bounds = section_bounds(\@lines, $section_re, $fence);
@@ -423,7 +411,7 @@ sub find_field_line {
     my ($file_path, $section_re, $key_re) = @_;
 
     my @lines;
-    { open(my $fh, '<', $file_path) or return (); @lines = <$fh>; close $fh; }
+    { my ($text) = read_text($file_path); return () unless defined $text; @lines = split /^/, $text; }
 
     return find_field_line_lines(\@lines, $section_re, $key_re);
 }
@@ -768,15 +756,13 @@ needing to tell those apart uses C<has_section> and C<fence_unclosed>.
 
 =head1 CONFIGURATION AND ENVIRONMENT
 
-The file-taking subs use a plain C<open>, inheriting the ambient encoding layer.
-This project sets C<PERL5OPT=-CDSLA>, so those handles are decoded and the lines
-are characters -- which is why C<CWF::TaskState> encodes before handing them to
-C<atomic_write_text>'s C<:raw> handle.
+The file-taking subs read through C<CWF::IO::read_text>, which decodes strictly
+and does not depend on the process's I/O layers: the lines are
+characters, and a file that is not valid UTF-8 reads as unopenable. Their
+callers write with C<CWF::IO::write_text>.
 
-C<fence_unclosed> is the exception: it opens C<< <:raw >> deliberately. It
+C<fence_unclosed> is the exception: it reads with C<CWF::IO::read_bytes>. It
 round-trips nothing and returns a scalar, and the rule is ASCII-only so bytes
-answer it. A plain C<open> would inherit the lax C<:utf8> layer I<including its
-malformed-sequence warning>, which is noise on a diagnostic path. C<:raw> is not
-a line-ending layer.
+answer it, including for a file that does not decode.
 
 =cut

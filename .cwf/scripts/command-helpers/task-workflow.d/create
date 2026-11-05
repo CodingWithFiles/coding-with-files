@@ -10,11 +10,16 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
-use CWF::Common qw(check_perl5opt);
+use CWF::Common ();
+use CWF::IO qw(init_script);
+init_script();
 
-check_perl5opt();
 
 # Note: ALWAYS use v2.1 - no version detection
 # This ensures new tasks are created with latest workflow file format
 my $parent_dir = "$FindBin::Bin/..";
-exec("$parent_dir/template-copier-v2.1", @ARGV) or die "Failed to exec template-copier-v2.1: $!\n";
+# Block form: with no arguments a one-string exec of this path would reach
+# the shell (Task 303.1 A1).
+my $copier = "$parent_dir/template-copier-v2.1";
+{ no warnings 'exec'; exec { $copier } $copier, @ARGV; }
+die "Failed to exec template-copier-v2.1: $!\n";

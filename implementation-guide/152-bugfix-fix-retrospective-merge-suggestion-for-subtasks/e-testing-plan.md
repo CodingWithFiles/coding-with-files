@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/152-fix-retrospective-merge-suggestion-for-subtasks
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the documentation-only wording changes produce the correct paste-ready merge command for both top-level and subtask cases, and leave no live hardcoded `git checkout main` suggestion in shipped CWF prose.

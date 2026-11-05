@@ -2,8 +2,8 @@ package CWF::Common;
 #
 # CWF::Common - Common utilities for CWF command helpers
 #
-# Provides shared functionality like PERL5OPT configuration checking
-# and error formatting that was previously duplicated across modules.
+# Shared helpers for the command helpers: git capture, scratch paths, review
+# records and error formatting.
 #
 
 use strict;
@@ -12,15 +12,22 @@ use utf8;
 use Exporter 'import';
 use Carp ();
 use File::Basename ();
-use POSIX ();
+use CWF::IO qw(append_text capture_cmd run_quiet decode_text encode_text read_context_block read_text);
 
-our @EXPORT_OK = qw(capture_git capture_cmd git_failed status_records status_record_class printable pinned_git check_perl5opt format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug run_quiet scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry read_regular read_context_block masked_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
-                    @REVIEW_FAMILIES read_free_text_file free_text_refusal_is_content $LINE_BREAKING);
+our @EXPORT_OK = qw(capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
+                    @REVIEW_FAMILIES read_free_text_file free_text_refusal_is_content $LINE_BREAKING
+                    $INVISIBLE_OR_UNASSIGNED);
 
 # A value that reaches an output line or a wf file must not carry a line break:
 # it could forge a line, or a field. \p{Cc} covers C1 as well as C0, since ARGV
 # is decoded under -CA; Zl/Zp (U+2028/9) are line breaks to a Unicode reader.
 our $LINE_BREAKING = qr/[\p{Cc}\p{Zl}\p{Zp}]/;
+
+# A character a reader cannot see, that reorders the text around it, or that has
+# no meaning yet. For DECODED characters only: on raw UTF-8 bytes it misses every
+# character it exists to refuse. \p{Cn} follows Perl's Unicode version, so a
+# character assigned later is refused here until then: it fails closed.
+our $INVISIBLE_OR_UNASSIGNED = qr/[\p{Cf}\p{Default_Ignorable_Code_Point}\p{Co}\p{Cn}]/;
 
 # The canonical scratch base: the per-uid writable session temp. Derived purely
 # from the effective UID so the SAME path is produced in every process context —
@@ -39,27 +46,6 @@ our $SCRATCH_BASE = "/tmp/claude-$>";   # $> = effective UID
 # The <num> of a scratch leaf `task-<num>`: one definition for the writer
 # (scratch_dir) and the free-text reader's leaf check.
 my $SCRATCH_TASK_NUM = qr/[0-9]+(?:\.[0-9]+)*/aa;
-
-# Check PERL5OPT environment configuration
-# Args: none
-# Returns: none (warns if not configured)
-sub check_perl5opt {
-    unless ($ENV{PERL5OPT} && $ENV{PERL5OPT} =~ /-C/) {
-        warn "WARNING: PERL5OPT lacks the -C flags needed for Unicode handling.\n";
-        warn "CWF installs env.PERL5OPT=-CDSLA into this project's .claude/settings.json;\n";
-        warn "run 'cwf-manage update' if it is missing, then restart Claude Code so the\n";
-        warn "session picks it up. A script run outside a Claude Code tool call won't\n";
-        # ASCII only, deliberately. This message fires precisely when the UTF-8
-        # layers are NOT configured, so a non-ASCII character here puts a wide
-        # character on an undeclared STDERR and the diagnostic emits
-        # "Wide character in warn" on top of itself — noise interleaved into the
-        # middle of its own explanation. A warning about missing Unicode support
-        # must not require Unicode support. (The em-dash that used to sit here
-        # was invisible until Task 260 called this guard from a script that can
-        # legitimately run without PERL5OPT.)
-        warn "inherit that setting - export PERL5OPT=-CDSLA in your shell for those cases.\n\n";
-    }
-}
 
 # Format error message consistently
 # Args: $type (error type), $message (error message), $usage (optional usage string)
@@ -91,21 +77,21 @@ sub parse_semver {
 # is the main worktree root. Fall back to `--show-toplevel` when the common dir
 # is not a `.../.git` directory (e.g. submodule gitdirs under `.git/modules/`).
 #
-# The git invocation is argument-free, so the backtick form carries no
-# interpolation surface; the single-value output needs only chomp (no NUL/list
-# parsing). `--path-format=absolute` must precede `--git-common-dir` and
+# The single-value output needs only chomp (no NUL/list parsing).
+# `--path-format=absolute` must precede `--git-common-dir` and
 # guarantees an absolute path, so stripping the literal `/.git` suffix is a
 # well-defined parent derivation (no need for File::Spec canonicalisation).
 #
 # Returns: absolute path string, or undef if not inside a git repo.
 sub find_git_root {
-    my $common = `git rev-parse --path-format=absolute --git-common-dir 2>/dev/null`;
+    my ($common) = capture_git({ stderr => 'discard' },
+        'rev-parse', '--path-format=absolute', '--git-common-dir');
     chomp $common;
     $common =~ s{/+$}{};                      # normalise trailing slash before matching
     if (length $common && $common =~ s{/\.git$}{}) {
         return $common if length $common;     # parent of the common .git dir == main root
     }
-    my $root = `git rev-parse --show-toplevel 2>/dev/null`;
+    my ($root) = capture_git({ stderr => 'discard' }, 'rev-parse', '--show-toplevel');
     chomp $root;
     return length $root ? $root : undef;
 }
@@ -264,206 +250,31 @@ sub owned_and_private {
 # (not inside a repo, empty repo with no commits, git unavailable).
 # git rev-parse outputs lowercase hex on all platforms, so the regex is anchored.
 sub resolve_head_sha {
-    my $sha = `git rev-parse HEAD 2>/dev/null`;
+    my ($sha) = capture_git({ stderr => 'discard' }, 'rev-parse', 'HEAD');
     chomp $sha;
     return $sha =~ /^[0-9a-f]{40}$/ ? $sha : undef;
 }
 
-# Run a command in list form, suppressing its stdout/stderr.
-#
-# List form (no shell) so a derived argument — e.g. a branch name taken from an
-# on-disk task dirname — cannot inject shell metacharacters. The post-failed-exec
-# child uses POSIX::_exit (not exit) to skip inherited END blocks: CWF::Common is
-# broadly imported, and a caller's END (e.g. File::Path cleanup) firing in the
-# forked child could delete the parent's state (Task-159 convention).
-#
-# Args: @cmd (command and arguments)
-# Returns: scalar context — the child's exit code ($? >> 8), or -1 if fork
-#          failed (unchanged, and what every existing caller uses).
-#          List context — ($code, $raw_status), where $raw_status is the full
-#          $? so a caller can distinguish SIGNAL DEATH from exit 0. `>> 8` is 0
-#          for a signal-killed child, so a caller for which 0 carries meaning
-#          cannot use the scalar form safely (md_section's duplicate probe reads
-#          0 as "a second section exists").
-sub run_quiet {
-    my @cmd = @_;
-    my $pid = fork();
-    return wantarray ? (-1, undef) : -1 unless defined $pid;
-    if ($pid == 0) {
-        open(STDIN,  '<', '/dev/null');
-        open(STDOUT, '>', '/dev/null');
-        open(STDERR, '>', '/dev/null');
-        exec(@cmd) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    my $status = $?;
-    return wantarray ? ($status >> 8, $status) : $status >> 8;
+# json_text($data) -> a copy of $data for a JSON encoder, every string that is
+# still bytes (an on-disk name, D3) decoded as UTF-8, so a name goes into the
+# JSON as the text it spells. A name that is not valid UTF-8 dies naming it
+# through display (A7), rather than emitting a substituted name that a program
+# would then use. Characters, numbers and JSON booleans pass through.
+sub json_text {
+    my ($d) = @_;
+    return { map { $_ => json_text($d->{$_}) } keys %$d } if ref $d eq 'HASH';
+    return [ map { json_text($_) } @$d ]                   if ref $d eq 'ARRAY';
+    return $d if ref $d || !defined $d || utf8::is_utf8($d) || $d !~ /[\x80-\xff]/;
+    my $text = eval { decode_text($d, 'a name') };
+    die "[CWF] ERROR: a name is not valid UTF-8: " . CWF::IO::display($d) . "\n" unless defined $text;
+    return $text;
 }
 
-# Environment names removed from EVERY git child. The scrub is unconditional:
-# a flag list is per-invocation and this is not, so an opt-in would be a standing
-# control a call site loses by omission with nothing detecting the omission.
-# GIT_EXTERNAL_DIFF makes git run an arbitrary program on a diff, and
-# GIT_CONFIG_COUNT / GIT_CONFIG_KEY_<n> inject arbitrary config into any
-# invocation. The set is ENUMERATED, never a GIT_* glob: a glob would also drop
-# GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE, changing which repository the child
-# operates on — a correctness break, not a hardening. The numbered
-# GIT_CONFIG_KEY_<n> / GIT_CONFIG_VALUE_<n> pairs are matched rather than listed.
-# Module-private: the list is this function's, not a caller's to extend.
-#
-# GIT_CONFIG_PARAMETERS is in the list and was NOT in the copy this set was taken
-# from (plan-round-resolve:302). It is a third spelling of the same injection —
-# `GIT_CONFIG_PARAMETERS="'diff.external=/bin/echo'"` sets diff.external, the
-# driver runs, and its stdout BECOMES the diff. Measured in this repo, not
-# reasoned about (Task 272 exec review). The inherited list was incomplete, which
-# is the standing hazard of an enumerated set and the reason each addition names
-# what it closes rather than only being added.
-#
-# NOT here, and deferred rather than forgotten: the remote-facing command hooks
-# (GIT_SSH, GIT_SSH_COMMAND, GIT_PROXY_COMMAND, GIT_ASKPASS) and
-# GIT_ALTERNATE_OBJECT_DIRECTORIES. Those are execution vectors on a network
-# path — cwf-manage's `ls-remote --tags $source` — and scrubbing them changes how
-# a user's configured transport authenticates, which is a change to a security
-# control that deserves its own reasoning rather than a refactor's side effect.
-# Recorded in BACKLOG.
-my @GIT_ENV_SCRUB = qw(
-    GIT_EXTERNAL_DIFF GIT_PAGER
-    GIT_CONFIG_COUNT GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG
-    GIT_CONFIG_PARAMETERS
-    GIT_ATTR_NOSYSTEM
-);
-
-# The recognised %opt keys. A lookup rather than a chain of `eq`, so adding one
-# is a list edit and the croak below cannot fall out of step with it.
-my %CAPTURE_GIT_OPTS = map { $_ => 1 } qw(chdir env stderr unset);
-my %CAPTURE_GIT_STDERR = map { $_ => 1 } qw(inherit discard merge);
-
-# capture_git(\%opt, @args) — capture_cmd(\%opt, 'git', @args).
+# capture_git(\%opt, @args) — CWF::IO::capture_cmd(\%opt, 'git', @args); its
+# contract, the environment scrub included, is capture_cmd's.
 sub capture_git {
     my ($opt, @args) = @_;
     return capture_cmd($opt, 'git', @args);
-}
-
-# capture_cmd(\%opt, $program, @args) — run $program with no shell and capture stdout.
-# Everything below is capture_git's contract, which this is the core of (Task 302.4);
-# $program is exec'd through $PATH unless it contains a slash.
-#
-# unset => \@names   removed in the child ON TOP of the git scrub, before `env` is
-#                    applied. The scrub itself is unconditional for every program:
-#                    a child that runs git (the probe is a CwF helper that does)
-#                    must not inherit what a git child must not inherit.
-# The output-capturing sibling of run_quiet above, sharing its child-exit
-# convention (POSIX::_exit after a failed exec, Task-159).
-#
-# List form so a derived argument — a branch name, a tag, a task dirname — reaches
-# execvp as ONE argument whatever bytes it holds. There is no shell to parse it.
-#
-# THAT CLOSES SHELL INJECTION, NOT OPTION INJECTION, and the difference is worth
-# stating because the first is easy to mistake for both. execvp does not decide
-# operand-versus-flag; git does, and a value beginning with `-` is read as a flag.
-# A call whose argument is caller- or config-supplied needs `--` (or `-e`, per
-# subcommand) exactly as it would have without this function.
-#
-# %opt (\%opt is first and MANDATORY; {} is the common call):
-#   chdir  => <path>               run the child there      (default: inherit)
-#   env    => \%vars               set in the child, AFTER the scrub, so a value
-#                                  the caller sets is theirs rather than inherited
-#                                  (a name in @GIT_ENV_SCRUB can be set back this way)
-#   stderr => 'inherit'|'discard'|'merge'  default 'inherit'; 'merge' puts stderr
-#                                  in $stdout, safe only for a caller whose parser
-#                                  refuses any record it does not recognise whole
-#   any other key                  croak — a caller error, not an operational
-#                                  outcome, so it is reported here rather than
-#                                  ignored. This is the ONLY thing this function
-#                                  is fatal about: what a git failure MEANS is the
-#                                  caller's judgement, and the callers disagree.
-#
-# Returns ($stdout, $code, $detail); in SCALAR context returns $stdout — stated
-# because Perl does not close this contract on its own and `my $out = capture_git(…)`
-# is a plausible call that must not silently bind the exit code.
-#
-#   $stdout  raw bytes, ':raw', never decoded, never undef. '' on -1; POSSIBLY
-#            PARTIAL on -2 and on a non-zero exit — a caller for which a truncated
-#            answer is worse than none must discard it itself.
-#   $code    >= 0  the child exited with this status (WEXITSTATUS)
-#             -1   fork failed; the child never started
-#             -2   the child did not exit normally, or the pipe could not be closed
-#   $detail  undef on success; $! on -1; the signal number on a signalled child.
-#            It exists so a caller can still say WHY: $! is a global that any
-#            intervening operation resets, so a bare -1 cannot reproduce the
-#            message a local fork copy used to print.
-#
-# THE STATUS IS DECODED, NOT SHIFTED. `$? >> 8` is 0 for a signal-killed child, so
-# the hand-shifted form every retired copy used reports a crash as success. That
-# is the defect this function exists to remove; do not reintroduce the shift.
-#
-# The parent drains the pipe to EOF BEFORE close, so a large capture (e.g.
-# `ls-remote --tags` on a busy remote) cannot deadlock against a child blocked
-# writing into a full pipe.
-#
-# Stdin is reopened on /dev/null, matching run_quiet. No git command here reads
-# stdin, but these helpers run under hooks that are fed harness JSON on stdin,
-# which a git child must not be able to consume.
-#
-# ACCEPTED, and documented here rather than discovered later: a failed exec
-# reports 127, indistinguishable from git's own 127. Unavoidable across a fork
-# boundary. A failed chdir reports 127 by the same route.
-sub capture_cmd {
-    my ($opt, $program, @args) = @_;
-    $opt = {} unless defined $opt;
-    for my $k (sort keys %$opt) {
-        Carp::croak("capture_cmd: unrecognised option '$k'") unless $CAPTURE_GIT_OPTS{$k};
-    }
-    # `//`, not `||`: `stderr => ''` and `stderr => 0` are caller errors, and `||`
-    # would silently substitute the default for exactly the values a lookup on a
-    # missing key or an uninitialised variable produces.
-    # Checked here, in the parent: a die in the child would run inherited END blocks.
-    Carp::croak('capture_cmd: env must be a hash ref')
-        if defined $opt->{env} && ref $opt->{env} ne 'HASH';
-    Carp::croak('capture_cmd: unset must be an array ref')
-        if defined $opt->{unset} && ref $opt->{unset} ne 'ARRAY';
-    my $stderr = defined $opt->{stderr} ? $opt->{stderr} : 'inherit';
-    Carp::croak("capture_cmd: stderr must be 'inherit', 'discard' or 'merge', not '$stderr'")
-        unless $CAPTURE_GIT_STDERR{$stderr};
-
-    my $pid = open(my $fh, '-|');
-    return wantarray ? ('', -1, $!) : '' unless defined $pid;
-    if ($pid == 0) {
-        # Both redirects are CHECKED. Each is a stated guarantee — a caller asks
-        # for `discard` by name, and the stdin one exists so a git child cannot
-        # consume the harness JSON a hook is fed — so a silent failure would
-        # withdraw a documented property rather than degrade a convenience.
-        open(STDIN, '<', '/dev/null') or POSIX::_exit(127);
-        if ($stderr eq 'discard') {
-            open(STDERR, '>', '/dev/null') or POSIX::_exit(127);
-        } elsif ($stderr eq 'merge') {
-            open(STDERR, '>&', \*STDOUT) or POSIX::_exit(127);
-        }
-        if (defined $opt->{chdir}) {
-            chdir $opt->{chdir} or POSIX::_exit(127);
-        }
-        delete $ENV{$_} for @GIT_ENV_SCRUB;
-        delete $ENV{$_} for grep { /\AGIT_CONFIG_(?:KEY|VALUE)_[0-9]+\z/ } keys %ENV;
-        delete $ENV{$_} for @{ $opt->{unset} || [] };
-        # `keys`, not `each`: `each` uses the hash's own iterator, and the hashref
-        # comes from a caller who may have been part-way through iterating it —
-        # which would apply only some of the environment, silently, and the live
-        # use is a hardening variable.
-        my $env = $opt->{env} || {};
-        $ENV{$_} = $env->{$_} for keys %$env;
-        # Indirect-object form: a one-element list never reaches a shell.
-        exec { $program } $program, @args or POSIX::_exit(127);
-    }
-    binmode $fh, ':raw';
-    my $out = do { local $/; <$fh> };
-    $out = '' unless defined $out;
-    my $closed = close $fh;
-    my $status = $?;
-    return $out unless wantarray;
-    return ($out, -2, POSIX::WTERMSIG($status)) if POSIX::WIFSIGNALED($status);
-    return ($out, -2, undef) if !$closed && $status == -1;
-    return ($out, -2, undef) unless POSIX::WIFEXITED($status);
-    return ($out, POSIX::WEXITSTATUS($status), undef);
 }
 
 # The cause of a failed capture_git, from its three return values.
@@ -746,7 +557,7 @@ sub review_report_path {
 # Args: $file (absolute path), $line (text, no trailing newline needed)
 # Returns: 1 if the line was written, 0 otherwise. Never dies, never warns.
 sub append_diagnostic {
-    my ($ok) = _append_line($_[0], $_[1], create => 1);
+    my ($ok) = append_text($_[0], $_[1], create => 1);
     return $ok;
 }
 
@@ -762,39 +573,8 @@ sub append_diagnostic {
 # the errno text appended for the last: the caller decides, and says why. In
 # SCALAR context, the flag alone.
 sub append_record {
-    my ($ok, $why) = _append_line($_[0], $_[1], create => 0);
+    my ($ok, $why) = append_text($_[0], $_[1], create => 0);
     return wantarray ? ($ok, $why) : $ok;
-}
-
-sub _append_line {
-    my ($file, $line, %opt) = @_;
-    return (0, 'unwritable (no path)') unless defined $file && length $file;
-    return (0, 'unwritable (no line)') unless defined $line && !ref $line;
-    require Fcntl;
-    chomp(my $text = $line);
-    my $flags = Fcntl::O_WRONLY() | Fcntl::O_APPEND() | Fcntl::O_NOFOLLOW()
-              | Fcntl::O_NONBLOCK();
-    $flags |= Fcntl::O_CREAT() if $opt{create};
-    # ENXIO is a FIFO with no reader: not a regular file, like the -f refusal.
-    sysopen(my $fh, $file, $flags, 0600)
-        or return (0, $!{ENOENT} ? 'absent' : $!{ENXIO} ? 'not-regular' : "unwritable ($!)");
-    unless (-f $fh) { close $fh; return (0, 'not-regular') }
-    # Declare the encoding rather than inheriting an ambient default. Callers
-    # interpolate repo-derived paths, so a non-ASCII path would put wide
-    # characters on a raw handle and warn — breaching append_diagnostic's
-    # documented "never dies, never warns" contract. Hooks are harness-launched
-    # and do not call check_perl5opt, and -CDSLA's `L` makes the default
-    # locale-conditional anyway, so nothing in-process guarantees a layer.
-    binmode($fh, ':encoding(UTF-8)') or do { close $fh; return (0, 'unwritable (layer)') };
-    # One print => one write() => atomic append for a line this short (O_APPEND).
-    my $ok = print { $fh } "$text\n";
-    my $err = $ok ? undef : "$!";
-    # close is part of the write, not cleanup: print only reports the buffered
-    # write, so a flush failure (disk-full, NFS) surfaces here and nowhere else.
-    # Discarding it would report "the line was written" for a line that never
-    # reached the file.
-    unless (close $fh) { $ok = 0; $err //= "$!" }
-    return $ok ? (1) : (0, "unwritable ($err)");
 }
 
 # --- Run markers, run identity and the launch ledger (Task 273) -------------
@@ -1013,8 +793,22 @@ our $MASKED_FREE_TEXT_MAX = 500;
 sub masked_free_text_ok {
     my ($text) = @_;
     return 0 unless defined $text;
-    utf8::encode($text) if utf8::is_utf8($text);
+    # A predicate: an unencodable string is not admissible, and never a die.
+    if (utf8::is_utf8($text)) {
+        $text = eval { encode_text($text, 'free text') };
+        return 0 unless defined $text;
+    }
     return length($text) <= $MASKED_FREE_TEXT_MAX && $text !~ /```|<!--/;
+}
+
+# The one rule for free text a review block may carry and the mask may hide
+# (Task 303.1.1): DECODED characters, no line break, nothing invisible, reordering
+# or unassigned, and masked_free_text_ok's form. The writer and the mask both call
+# it, so the mask never hides a line the writer would refuse.
+sub record_free_text_ok {
+    my ($chars) = @_;
+    return defined $chars && $chars !~ $LINE_BREAKING && $chars !~ $INVISIBLE_OR_UNASSIGNED
+        && masked_free_text_ok($chars) ? 1 : 0;
 }
 
 # A `Report:` line in the one form the mask hides: a backticked repo-relative
@@ -1319,7 +1113,7 @@ sub parse_run_marker {
 # `malformed` is either corruption or tampering. Collapsing them into a boolean
 # is what made the old capture path's single "no usable marker" line useless.
 #
-# O_NOFOLLOW (in read_regular) rather than `-l` then open: an lstat followed by
+# O_NOFOLLOW (in CWF::IO::read_text) rather than `-l` then open: an lstat followed by
 # an open is check-then-use, and a same-uid process can swap the file in the gap.
 sub read_run_marker {
     my ($family, %opt) = @_;
@@ -1332,7 +1126,7 @@ sub read_run_marker {
     # reads it on every hand-back. ENOENT is the ordinary first round; anything
     # else (ELOOP for a planted symlink, EACCES, a FIFO, an oversize file) is a
     # refusal to be reported, never folded into it.
-    my ($text, $why) = _read_bounded_text($path);
+    my ($text, $why) = read_text($path, max => $RECORD_MAX_BYTES);
     unless (defined $text) {
         $why = 'unreadable' unless $why eq 'absent';
         return wantarray ? (undef, $why) : undef;
@@ -1391,7 +1185,11 @@ sub read_ledger {
         return wantarray ? (undef, $err) : undef unless defined $p;
         $path = $p;
     }
-    my ($text, $why) = _read_bounded_text($path);
+    my ($text, $why) = read_text($path, max => $RECORD_MAX_BYTES);
+    # The ledger's reasons stay absent, oversize and unreadable: a symlink, a
+    # non-regular file and invalid UTF-8 (corruption: CwF writes it ASCII) are
+    # all a ledger that cannot be used.
+    $why = 'unreadable' if defined $why && $why ne 'absent' && $why ne 'oversize';
     return wantarray ? (undef, $why) : undef if $why;
     my %entries;
     for my $line (split /^/, $text) {
@@ -1427,114 +1225,6 @@ sub read_ledger_entry {
     my $e = $entries->{$agent_id};
     return wantarray ? (undef, 'unledgered') : undef unless $e;
     return wantarray ? ($e->{run}, undef) : $e->{run};
-}
-
-# A regular file's octets, read through one descriptor (Task 281). The reader
-# for the files an adversary can plant at a predictable path and that are read
-# whole: reports, preserved copies, the run marker, the ledger and the capture
-# record. (The changeset artefact is read only to the end of its head block, by
-# read_context_block, with the same open discipline.)
-#
-#   O_NOFOLLOW   the kernel refuses a symlink atomically (ELOOP) — no lstat-then-
-#                open pair for a same-uid process to swap a file into.
-#   O_NONBLOCK   a FIFO planted at the path cannot hang the caller on open.
-#   -f _         on the OPEN handle, so a FIFO, directory or device is refused;
-#                a path test would be a second lookup.
-#   fstat length taken BEFORE the read, so a short read cannot shorten its own
-#                expectation and pass. A LONGER read is not an error: the records
-#                are appended to while they are read.
-#
-# %opt: max => refuse a file larger than this many octets.
-# Returns ($octets, undef, \@st) on success, or (undef, $why, undef, $detail),
-# $why ∈ {absent, unreadable, oversize} and $detail a human-readable cause (the
-# open's errno text, "not a regular file", a short read) for a diagnostic. Each
-# slot holds one kind of value whatever the outcome. In SCALAR context, $octets.
-sub read_regular {
-    my @r = _read_regular(@_);
-    return wantarray ? @r : $r[0];
-}
-
-sub _read_regular {
-    my ($path, %opt) = @_;
-    require Fcntl;
-    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW() | Fcntl::O_NONBLOCK())
-        or return (undef, $!{ENOENT} ? 'absent' : 'unreadable', undef, "$!");
-    my @st = stat $fh;
-    unless (@st && -f _) {
-        close $fh;
-        return (undef, 'unreadable', undef, 'not a regular file');
-    }
-    if (defined $opt{max} && $st[7] > $opt{max}) {
-        close $fh;
-        return (undef, 'oversize', undef, "larger than $opt{max} octets");
-    }
-    binmode($fh, ':raw');
-    my $octets = do { local $/; <$fh> };
-    close $fh;
-    $octets = '' unless defined $octets;
-    return (undef, 'unreadable', undef,
-            'short read (' . length($octets) . " of $st[7] octets)")
-        if length($octets) < $st[7];
-    return ($octets, undef, \@st);
-}
-
-# The `# changeset-context:` block at the head of a changeset artefact, as its
-# `#` lines — the one reader for the three parties that bind to it
-# (CWF::ReportPreserve's over-cap fact, cwf-record-code-review-disposition's
-# breach window, security-review-classify's `changeset-context:` state). Each
-# keeps its own grammar; this owns the open and the bounds. A change to the
-# return slots or the $why vocabulary must be checked against all three.
-#
-# THE HEADER IS WHAT MAKES A FILE AN ARTEFACT, and the terminator what makes it
-# whole: without the first, any comment-headed file is parsed as a changeset;
-# without the second, a truncated one parses as complete and a missing record
-# reads as a genuine absence. `\A\#`, not `\A\# `: the block carries a bare `#`
-# line. Only the block is read — the rest of the file is a diff under review,
-# and a `#` line in it is content, never a record.
-#
-# Open discipline as read_regular (O_NOFOLLOW, O_NONBLOCK, -f on the handle), and
-# `:raw`: the grammars are ASCII-anchored, and the diff has no business being
-# decoded. Bounded at $CONTEXT_MAX_LINES, so a file of nothing but `#` lines
-# cannot grow the result without limit.
-#
-# Returns (\@lines, undef, $ended, $task) — the lines between header and
-# terminator, without line ends; $ended 0 when the scan stopped first (truncated
-# or malformed); $task the task path the header names — or
-# (undef, $why), $why ∈ {absent, unreadable, not-regular,
-# not-artefact, oversize}. The slots mirror read_regular's. In SCALAR context,
-# \@lines.
-my $CONTEXT_MAX_LINES = 256;
-
-sub read_context_block {
-    my @r = _read_context_block(@_);
-    return wantarray ? @r : $r[0];
-}
-
-sub _read_context_block {
-    my ($path) = @_;
-    require Fcntl;
-    # A dangling symlink is ELOOP under O_NOFOLLOW, so `absent` is only ever a
-    # missing name, never a planted link.
-    sysopen(my $fh, $path, Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW() | Fcntl::O_NONBLOCK())
-        or return (undef, $!{ENOENT} ? 'absent' : 'unreadable');
-    unless (-f $fh) { close $fh; return (undef, 'not-regular') }
-    binmode($fh, ':raw');
-    my $first = <$fh>;
-    my ($task) = defined $first ? $first =~ /\A\# changeset-context: v\d+ (.+?)\r?\n?\z/a : ();
-    unless (defined $task) {
-        close $fh;
-        return (undef, 'not-artefact');
-    }
-    my ($ended, @lines);
-    while (my $line = <$fh>) {
-        $line =~ s/\r?\n\z//;
-        if ($line eq '# changeset-context: end') { $ended = 1; last }
-        last unless $line =~ /\A\#/;
-        if (@lines >= $CONTEXT_MAX_LINES) { close $fh; return (undef, 'oversize') }
-        push @lines, $line;
-    }
-    close $fh;
-    return (\@lines, undef, $ended ? 1 : 0, $task);
 }
 
 # The review window as the producer prints it, the one spelling of that grammar:
@@ -1613,19 +1303,6 @@ sub context_records_of {
     return (\%rec, undef, undef, $task);
 }
 
-# The bounded text read both scratch-parent records share (the ledger and the
-# capture record). Returns ($text, undef) / (undef, $why), $why as read_regular.
-sub _read_bounded_text {
-    my ($path) = @_;
-    my ($octets, $why) = read_regular($path, max => $RECORD_MAX_BYTES);
-    return (undef, $why) unless defined $octets;
-    # STRICT, unlike the report decodes (which substitute): these records are
-    # machine-written ASCII, so an invalid byte is corruption, not content.
-    require Encode;
-    my $text = eval { Encode::decode('UTF-8', $octets, Encode::FB_CROAK()) };
-    return defined $text ? ($text, undef) : (undef, 'unreadable');
-}
-
 # read_free_text_file($path, flag => '--x-file', single_line => 0|1) -> $text
 #
 # The one reader for free text a model hands a helper through a file (Task 299):
@@ -1673,15 +1350,13 @@ sub read_free_text_file {
       . printable($parent) . "\n"
         unless $leaf =~ m{\A\Q$rparent\E/task-$SCRATCH_TASK_NUM\z};
     $level_ok->($leaf);
-    my ($octets, $why, $st, $detail) = read_regular($path, max => 65536);
+    my ($s, $why, $st, $detail) = read_text($path, max => 65536);
     die "$flag: too large: " . printable($path) . " ($detail)\n"
-        if !defined $octets && $why eq 'oversize';
-    die "$flag: " . printable($path) . ": $why ($detail)\n" unless defined $octets;
+        if !defined $s && $why eq 'oversize';
+    die "$flag: not valid UTF-8: " . printable($path) . "\n"
+        if !defined $s && $why eq 'invalid-utf8';
+    die "$flag: " . printable($path) . ": $why ($detail)\n" unless defined $s;
     die "$flag: " . printable($path) . ": not owned by you\n" unless $st->[4] == $>;
-    require Encode;
-    my $s;
-    eval { $s = Encode::decode('UTF-8', $octets, Encode::FB_CROAK()); 1 }
-        or die "$flag: not valid UTF-8: " . printable($path) . "\n";
     $s =~ s/\n\z//;
     if ($opt{single_line}) {
         die "$flag: must be one line, with no control characters\n" if $s =~ $LINE_BREAKING;
@@ -1784,7 +1459,8 @@ sub _capture_record_admits {
         ($path, $err) = capture_record_path($family);
         return (undef, $err) unless defined $path;
     }
-    my ($text, $why) = _read_bounded_text($path);
+    my ($text, $why) = read_text($path, max => $RECORD_MAX_BYTES);
+    $why = 'unreadable' if defined $why && $why ne 'absent' && $why ne 'oversize';
     return (undef, $why) unless defined $text;
     require Digest::SHA;
     my $sha = Digest::SHA::sha256_hex(defined $octets ? $octets : '');
@@ -1851,8 +1527,8 @@ our $MARKDOWN_READER = File::Basename::dirname(__FILE__)
 #
 # Follows CWF::Validate::SectionRefs::_headings (SectionRefs.pm:273-324), which
 # already invokes this reader from library code on the `cwf-manage validate`
-# path: fixed-path target, -x pre-check, list-form open with a `--` terminator,
-# decoded pipe, and a full $? decode including signal death.
+# path: fixed-path target, -x pre-check, no shell, a `--` terminator, output
+# decoded once, and a full status decode including signal death.
 #
 # Args: $path, $title
 # Returns: ($errkind, $text, $first_line, $last_line)
@@ -1882,22 +1558,17 @@ sub md_section {
     # by scanning /^## / would be fence-unaware — a second markdown parser.
     my @argv = ('section', '--exact', '--level', '2', '-n', '1', '--', $title, $path);
 
-    my $pid = open my $fh, '-|', $MARKDOWN_READER, @argv;
-    return ('readfail', undef, undef, undef) unless $pid;
-    binmode $fh, ':encoding(UTF-8)';
-    my @lines = <$fh>;
-    # close is what reaps the child and sets $?; the exit status is unobtainable
-    # without it. stderr is inherited by design.
-    close $fh;
-    my $status = $?;
-
-    # Never a bare `>> 8`: $? >> 8 is 0 for a signal-killed child, so a reader
-    # dying mid-write would otherwise yield a TRUNCATED section at "exit 0,
-    # non-empty body" — spliced with no abort firing.
-    return ('readfail', undef, undef, undef) unless POSIX::WIFEXITED($status);
-    my $code = POSIX::WEXITSTATUS($status);
+    # stderr is inherited by design.
+    my ($out, $code) = capture_cmd({ stderr => 'inherit' }, $MARKDOWN_READER, @argv);
+    # A signal-killed reader is -2, never 0: a reader dying mid-write would
+    # otherwise yield a TRUNCATED section at "exit 0, non-empty body", spliced
+    # with no abort firing.
+    return ('readfail', undef, undef, undef) if $code < 0;
     return ('nomatch',  undef, undef, undef) if $code == 1;
     return ('readfail', undef, undef, undef) if $code >= 2;
+    my $chars = eval { decode_text($out, $path) };
+    return ('readfail', undef, undef, undef) unless defined $chars;
+    my @lines = split /^/, $chars;
 
     my ($first, $last);
     my @body;
@@ -1963,13 +1634,12 @@ sub md_section {
     # fail. run_quiet redirects only in the child, so the class is gone rather
     # than guarded.
     #
-    # List context is required: `>> 8` alone is 0 for a signal-killed child, and
-    # 0 is precisely the value that means "a second section exists" here.
+    # run_quiet reads a signal-killed child as -2, never 0, and 0 is precisely
+    # the value that means "a second section exists" here.
     my @probe = ('section', '--exact', '--level', '2', '-n', '2', '--', $title, $path);
-    my ($pcode, $pstatus) = run_quiet($MARKDOWN_READER, @probe);
-    return ('readfail', undef, undef, undef) if $pcode == -1;
-    return ('readfail', undef, undef, undef) unless POSIX::WIFEXITED($pstatus);
-    return ('multiple', undef, undef, undef) if POSIX::WEXITSTATUS($pstatus) == 0;
+    my $pcode = run_quiet($MARKDOWN_READER, @probe);
+    return ('readfail', undef, undef, undef) if $pcode < 0;
+    return ('multiple', undef, undef, undef) if $pcode == 0;
 
     return (undef, $text, $first, $last);
 }
@@ -1984,28 +1654,15 @@ CWF::Common - Common utilities for CWF command helpers
 
 =head1 SYNOPSIS
 
-    use CWF::Common qw(check_perl5opt format_error);
+    use CWF::Common qw(format_error);
 
-    check_perl5opt();  # Warns if PERL5OPT not configured
     die format_error("validation", "Invalid task-num", "script <task-num>");
 
 =head1 DESCRIPTION
 
-Common utilities used across all CIG command helper modules.
-Eliminates 78 lines of duplication (PERL5OPT check duplicated 13 times).
+Common utilities used across the CWF command helpers.
 
 =head1 FUNCTIONS
-
-=head2 check_perl5opt()
-
-Checks if PERL5OPT is configured for Unicode handling. Warns if not.
-
-The PERL5OPT environment variable should include the -C flag for proper Unicode
-handling. CWF installs C<env.PERL5OPT=-CDSLA> into the project's
-C<.claude/settings.json> (via C<cwf-claude-settings-merge>), which Claude Code
-applies to tool-call environments. If not present at runtime, warns the user
-with instructions to run C<cwf-manage update> (and to export the variable for
-non-tool-call shells).
 
 =head2 format_error($type, $message, $usage)
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/204-resolve-cwf-paths-from-project-root-not-cwd
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests in e-testing-plan.md against the implementation.
@@ -62,7 +62,9 @@ Critical-path (anchor: at-root/subdir/worktree/outside; hooks: prefix/prune/
 fail-open-closed) at 100% per e-testing-plan targets. No line-coverage % target
 (shell-idiom-in-markdown + generator edit + tests).
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

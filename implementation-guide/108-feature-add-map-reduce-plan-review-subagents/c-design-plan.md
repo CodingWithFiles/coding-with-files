@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/108-add-map-reduce-plan-review-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design how the map/reduce plan review integrates into existing skill structure, what the shared doc contains, and how subagent prompts are structured.

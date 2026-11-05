@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/302-re-review-reviewer-driven-fixes-in-exec-phases
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: dd9709745370d561884413c4fa760d8b0b658015
 - **Reviewers launched**: security,best-practice
 
@@ -79,21 +79,24 @@ commit itself, not recorded here: writing it here would be another post-round ed
 ## Lessons Learned
 None new; see j-.
 
+
+## Review: testing-exec
+
 Run key: `24ccfebc195d-1791920101`
 
-## Security Review
+### Security Review
 
 **State**: no findings
 
 Summary: testing-exec diff only rewords one task document (test results split into refusal and closure halves, new run key, best-practice findings with a re-review request, round digest); no code, shell, env or reviewer-steering text
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
 Summary: the testing-exec fix now marks only the observed refusal half of the closure test as passed, points to the phase checkpoint commit as evidence for closure, and the results line no longer claims cases that were not run
 
-## Changeset Review — Code (Re-review)
+## Review: Owner Choice (Re-review)
 
 **State**: re-review
 
@@ -101,5 +104,5 @@ two best-practice findings applied (wording); review the fix
 
 ```text
 round 984575fabcdd-1791919943 digest-of-round 94bfa24bd704
-digest b34fdcbdc6d2
+digest f69c113edbfe
 ```

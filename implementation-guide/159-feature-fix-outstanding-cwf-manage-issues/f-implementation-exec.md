@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/159-fix-outstanding-cwf-manage-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute FR1/FR2/FR4 per d-implementation-plan.md (FR3 deferred). Order FR4 → FR1 → FR2.
@@ -46,7 +46,9 @@ Execute FR1/FR2/FR4 per d-implementation-plan.md (FR3 deferred). Order FR4 → F
 ## Deviation: unrelated working-tree changes (not committed by this task)
 `COMMANDS.md` and `DESIGN.md` carry uncommitted edits (swapping `sed`-based cwf-extract guidance for grep+read) that appeared during the session and are **out of scope** for Task 159. They were deliberately **excluded** from this phase's commit (only `cwf-manage`, `script-hashes.json`, and the three test files were staged). Flagged to the maintainer for separate handling.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

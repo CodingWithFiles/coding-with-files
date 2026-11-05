@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/116-make-cwf-manage-update-handle-a-dirty-working-tree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the dirty-working-tree pre-check in `cwf-manage update` per c-design-plan.md: a small `check_clean_tree($git_root, @paths)` helper, called from `cmd_update` after `resolve_source` and before `tempdir`/`git clone`. Recipe lives at the call site; helper is terse.
@@ -228,7 +228,7 @@ Summary:
 ## Validation Criteria
 **See e-testing-plan.md for validation criteria and test results.**
 
-## Plan Review Summary
+## Review: implementation
 **Initial review — 3 parallel Explore subagents (Improvements / Misalignment / Robustness)**:
 - *Misalignment / Robustness* — Replaced backtick + `quotemeta` git invocation with list-form `open '-|', 'git', '-C', $git_root, ...`. Shell-safe; addresses BACKLOG "Replace Backtick Operators…" in spirit.
 - *Robustness* — Defensive `$? != 0` exit-code check around `git status`.

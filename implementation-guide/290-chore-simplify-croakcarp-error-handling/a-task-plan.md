@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/290-simplify-croakcarp-error-handling
 - **Baseline Commit**: 65b4f341002aae9371bb2211997843cd58fffb79
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

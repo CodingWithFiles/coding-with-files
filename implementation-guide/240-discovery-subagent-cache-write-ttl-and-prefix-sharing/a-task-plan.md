@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: discovery/240-subagent-cache-write-ttl-and-prefix-sharing
 - **Baseline Commit**: 812980c3de747cf89b22c2aa1b0c20aba5cd179c
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

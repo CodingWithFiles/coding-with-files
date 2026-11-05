@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/262-only-copy-symlink-templates-warn-on-non-symlink
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -355,9 +355,8 @@ verdict must be revisited before design closes.
       demonstration is recorded. A bugfix test that passes before the fix is testing the
       wrong thing — and FR4 in particular is easy to assert in a way that passes today.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `33971832f5387b378ffe4837720d817280493c5f`
 Run key: `33971832f538`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/63-fix-template-copier-undef-warnings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Apply two defined-or guards in template-copier-v2.1 to eliminate undef warnings, add sparse-checkout bootstrap to README/INSTALL.md, and update the security hash.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/240-subagent-cache-write-ttl-and-prefix-sharing
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the two-stage pipeline from `c-design-plan.md` and land four tiered verdicts
@@ -580,7 +580,9 @@ Every finding below was **verified against the repo before acting** — none was
 the reviewer's word. All accepted findings are applied above; the corrections they forced
 are recorded in place rather than only listed here.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 **State**: findings
 **Report**: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/security-review-output-implementation-exec.out`
 
@@ -595,7 +597,7 @@ Step 2); and TC-3/TC-4 having no recorded result while the Deferral Check is tic
 covers). The reviewer independently verified the no-content-leakage claim empirically —
 21 columns × 11,624 rows, zero values over 60 characters — rather than taking Step 2's word.
 
-## Best-Practice Review
+### Best-Practice Review
 **State**: findings
 **Report**: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/best-practice-review-output-implementation-exec.out`
 
@@ -609,7 +611,7 @@ cache and silent on subagents, which is the scope error the task exists to avoid
 corpus's billing-mode framing of the 5m/1h split being refuted without being named
 (**accepted** — named in V1 and filed as a backlog entry).
 
-## Improvements Review
+### Improvements Review
 **State**: findings
 **Report**: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/improvements-review-output-implementation-exec.out`
 
@@ -623,7 +625,7 @@ is added, but `docs/conventions/cross-doc-references.md:22` exempts `BACKLOG.md`
 from the citation-form rules, so that half is style, not a violation; the entry stays
 self-standing by design).
 
-## Robustness Review
+### Robustness Review
 **State**: findings
 **Report**: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/robustness-review-output-implementation-exec.out`
 
@@ -640,7 +642,7 @@ artefact with no reconstruction path (**accepted** — recipe inlined in V4 and 
 entry). Step 7a's inference rule not covering cross-MAP hits (**accepted** — tightened, and
 it explains the record's own unexplained 4/29).
 
-## Misalignment Review
+### Misalignment Review
 **State**: findings
 **Report**: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-240/misalignment-review-output-implementation-exec.out`
 

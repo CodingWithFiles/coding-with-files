@@ -16,10 +16,12 @@ use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(isolate_git create_git_repo create_templates_tree commit_all
-                         write_file read_file mode_guard permissions_enforced run_cmd);
+                         write_file read_file mode_guard permissions_enforced run_cmd
+                         tap_utf8);
 use CWF::WorkflowFiles::V21 ();
 use CWF::Validate::Workflow ();
 use CWF::PhaseSetHistory ();
+tap_utf8();
 
 use_ok('CWF::PhaseBaseline', qw(baselinable_kinds store_file records report update));
 

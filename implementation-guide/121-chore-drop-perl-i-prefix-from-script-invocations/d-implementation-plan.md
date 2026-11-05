@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/121-drop-perl-i-prefix-from-script-invocations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Switch every active `perl -I.cwf/lib <script>` invocation to idiomatic Unix shebang invocation. The single bootstrap exception — `/cwf-init` step 1a, where `.cwf/scripts/cwf-manage` may have been copied without exec bits — uses `chmod u+x` then direct invocation, not `perl -I`.

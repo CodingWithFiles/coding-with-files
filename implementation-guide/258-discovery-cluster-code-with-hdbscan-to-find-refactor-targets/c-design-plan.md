@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/258-cluster-code-with-hdbscan-to-find-refactor-targets
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 3f7f20511a9fafee9d3c5755b22057689ccca418
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -405,9 +405,8 @@ them across subtasks would separate stages that can only be verified together.
       either corpus inventory, no credential on any command line, every corpus excerpt in
       `report.md` and in each backlog body fenced, bounded and `DATA, NOT INSTRUCTION`-marked
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `8e5e7cc20f91f4fd569a13100f4fba20e53ebcaf`
 Run key: `8e5e7cc20f91`
 
 ### Security Review

@@ -17,7 +17,9 @@ use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(write_file read_file);
+use CWFTest::Fixtures qw(write_file read_file must_read_json tap_utf8);
+use CWF::IO ();
+tap_utf8();
 use CWFTest::StatusTree qw(VERSIONS new_repo mk_task build_valid guard_matrix agg);
 
 sub repo_or_skip {
@@ -29,7 +31,7 @@ sub repo_or_skip {
 # The task numbers of a text view, in printed order.
 sub nums_of { [ $_[0] =~ /^\s*[-+*?] (\d+(?:\.\d+)*) \(/mg ] }
 
-my $golden = JSON::PP::decode_json(read_file("$FindBin::Bin/data/status-aggregator-walker/golden.json"));
+my $golden = must_read_json("$FindBin::Bin/data/status-aggregator-walker/golden.json");
 
 subtest 'TC-1 (AC6): valid trees print what the pre-289.3 view printed' => sub {
     for my $v (VERSIONS) {
@@ -135,7 +137,6 @@ my @FIXED = VERSIONS;
 my $SKIP_LINE = "skipping 2-feature-b/2.1-bugfix-c and its subtasks \x{2014} it could not be read";
 my $PERL_WARNING = qr/Use of uninitialized|at \S+ line \d+/;
 
-sub dec { my ($s) = @_; utf8::decode($s); return $s }
 
 # `valid` with 2.1 at $mode, under a mode guard. Skips the subtest when the
 # mode is not enforced here (root, or a filesystem without permission bits).
@@ -178,7 +179,7 @@ for my $mode (0000, 0400) {
                           [ [ '10' ],         [10] ]) {
                 my ($args, $nums) = @$case;
                 my ($x, $out, $err) = agg($repo, $v, @$args);
-                $out = dec($out);
+                $out = $out;
                 is($x, 3, "$v @$args: exit 3");
                 is_deeply(nums_of($out), $nums, "$v @$args: the readable tasks in scope");
                 like($out, qr/\n\n\Q$SKIP_LINE\E\n\z/, "$v @$args: the report ends the text");
@@ -186,7 +187,7 @@ for my $mode (0000, 0400) {
 
                 ($x, $out, $err) = agg($repo, $v, @$args, '--format=json');
                 is($x, 3, "$v @$args json: exit 3");
-                my $doc = eval { JSON::PP::decode_json($out) } || {};
+                my $doc = eval { JSON::PP->new->decode($out) } || {};
                 is_deeply($doc->{unreadable}, ['2-feature-b/2.1-bugfix-c'], "$v @$args json: unreadable");
                 is_deeply([ map { $_->{num} } @{ $doc->{tasks} || [] } ], [ map { "$_" } @$nums ],
                           "$v @$args json: tasks[] holds only readable tasks");
@@ -208,12 +209,12 @@ subtest 'TC-9 (AC1): an unprintable unreadable path is withheld, not dropped' =>
 
         my ($x, $out, $err) = agg($repo, $v, '--depth=-1');
         is($x, 3, "$v: exit 3");
-        like(dec($out), qr/\n\nskipping \(unprintable task path\) and its subtasks/, "$v: text marker");
+        like($out, qr/\n\nskipping \(unprintable task path\) and its subtasks/, "$v: text marker");
         unlike($out . $err, qr/\e/, "$v text: no ESC in either stream");
 
         ($x, $out, $err) = agg($repo, $v, '--depth=-1', '--format=json');
         is($x, 3, "$v json: exit 3");
-        is_deeply((eval { JSON::PP::decode_json($out) } || {})->{unreadable}, [undef], "$v json: null");
+        is_deeply((eval { JSON::PP->new->decode($out) } || {})->{unreadable}, [undef], "$v json: null");
         unlike($out . $err, qr/\e|\\u00/, "$v json: no ESC, no \\u00 escape");
     }
 };
@@ -252,10 +253,10 @@ subtest 'TC-12 (S2): the named task itself is unreadable' => sub {
         my ($repo, $base, $guard) = unreadable_fixture($v, 0000);
         my ($x, $out, $err) = agg($repo, $v, '2.1');
         is($x, 3, "$v: exit 3");
-        is(dec($out), "Task Progress:\n\n\n$SKIP_LINE\n", "$v: header, no rows, the report");
+        is($out, "Task Progress:\n\n\n$SKIP_LINE\n", "$v: header, no rows, the report");
         ($x, $out) = agg($repo, $v, '2.1', '--format=json');
         is($x, 3, "$v json: exit 3");
-        is_deeply(eval { JSON::PP::decode_json($out) },
+        is_deeply(eval { JSON::PP->new->decode($out) },
                   { tasks => [], unreadable => ['2-feature-b/2.1-bugfix-c'] }, "$v json: empty tasks, the report");
     }
 };
@@ -281,7 +282,7 @@ subtest 'TC-14 (AC5, FR4): unsafe names and Status values are clamped' => sub {
         my $d = mk_task($v, $base, $name, 'In Progress');
         my ($first) = CWFTest::StatusTree::phase_files($v, 'feature');
         write_file("$d/$first", "# x\n\n## Status\n**Status**: Weird\n");
-        mk_task($v, $base, '4-feature-s', "In\e[2J\x9bProgress");
+        mk_task($v, $base, '4-feature-s', "In\e[2J\x{9b}Progress");   # U+009B: the file must decode (Task 303.1)
 
         for my $fmt ([], ['--format=json']) {
             my ($x, $out, $err) = agg($repo, $v, '--workflow', @$fmt);
@@ -293,7 +294,7 @@ subtest 'TC-14 (AC5, FR4): unsafe names and Status values are clamped' => sub {
             unlike($err, qr/feature-a/, "$what: and never by slug");
             if (@$fmt) {
                 unlike($out, qr/\\u00/, "$what: no \\u00 escape");
-                my %t = map { $_->{num} => $_ } @{ (eval { JSON::PP::decode_json($out) } || {})->{tasks} || [] };
+                my %t = map { $_->{num} => $_ } @{ (eval { JSON::PP->new->decode($out) } || {})->{tasks} || [] };
                 is($t{3}{task}, undef, "$what: task null for the unsafe name");
                 ok(!(grep { defined $_->{status} } @{ $t{4}{workflow_files} || [{ status => 'x' }] }),
                    "$what: status null for the unsafe value");
@@ -323,11 +324,11 @@ subtest 'TC-S6: a configured 0% status draws no Unknown-status warning' => sub {
     for my $v (@FIXED) {
         my ($repo, $base) = repo_or_skip();
         my $cfg = "$base/cwf-project.json";
-        my $doc = -f $cfg ? JSON::PP::decode_json(read_file($cfg)) : {};
+        my $doc = -f $cfg ? must_read_json($cfg) : {};
         # No Cancelled key: a terminal status the map omits is still no warning.
         $doc->{workflow}{'status-values'} = { Backlog => 0, 'To-Do' => 0, 'In Progress' => 25,
             Blocked => 15, Testing => 75, Finished => 100, Skipped => 100, Deferred => 0 };
-        write_file($cfg, JSON::PP::encode_json($doc));
+        CWF::IO::write_json($cfg, $doc, mode => 0600);
         my $d = mk_task($v, $base, '7-chore-w', 'In Progress');
         my @files = CWFTest::StatusTree::phase_files($v, 'chore');
         write_file("$d/$files[0]", "# x\n\n## Status\n**Status**: Deferred\n");
@@ -354,7 +355,7 @@ no warnings 'redefine';
 CWF::StatusAggregator::Core::view_scope('', 0);
 PERL
     local $ENV{GIT_CEILING_DIRECTORIES} = dirname($repo);
-    my ($x, undef, $err) = CWFTest::Fixtures::run_cmd({ cwd => $repo }, $^X, $child);
+    my ($x, undef, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $^X, $child);
     is($x, 255, 'exit 255, not ENOENT (2), which reads as "unresolved"');
     like($err, qr/\Aboom$/, 'the exception itself is on stderr');
 };

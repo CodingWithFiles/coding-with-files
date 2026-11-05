@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/277-namespace-reviewer-captures-per-run
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -492,9 +492,8 @@ retirement note will record that the fix took a different shape from the proposa
       (`classify_dir`, unchanged), committing consumer (`review-report-preserve`)
 - [x] Owner decision on namespacing vs dating recorded (above)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `6824d8ffd2776c16c437167f049fa919ced6b9d9`
 Run key: `6824d8ffd277-1789823161`
 
 Round note: all five reports were first captured as 17–100 byte post-hand-back

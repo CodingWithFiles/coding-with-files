@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/98-add-path-scoped-rules-for-wf-file-protection
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the rule file format, glob pattern, install integration, and rule content.

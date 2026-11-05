@@ -2,6 +2,214 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 303: upgrade cwf in place and migrate task docs to v22
+
+### Status: Complete (2026-11-05)
+### Impact: Every task's phase files in this repository now read as v2.2, so one set of review rules applies to every task; running the migration here first found and fixed the defects other installs would have hit.
+
+### Changes
+- 303.3: the mechanical v2.2 pass; 303.4: hand fixes for the phase files it left (`hand-changes.md`). 300 top-level and 27 subtask directories read v2.2, none not.
+- Defects found by the run, each fixed in a subtask: 303.1 (UTF-8 review-block writes; all IO through `CWF::IO`, 303.1.1–303.1.4), 303.2 (stop and wait on a timed-out owner question), 303.5 (closure gate judges only the latest round chain).
+- A waived migration write now needs the owner to answer at a terminal (f- Pass 2).
+- 35.9 active hours against 18.5 estimated: the defect subtasks were not planned.
+
+### Retired Backlog Items
+#### Upgrade this repo to wf-file format v2.2 using CwF's own migration
+
+<!-- UID: O7ezr1E_MNIJkfVYvw1klQ -->
+
+Planned as top-level task 303, to start once 302 closes (owner decision, 2026-10-13, during
+302.6's `c-`). 302.6 builds the v2.2 format, the unified review mechanics and the v2.1 → v2.2
+migration tool, tested on fixtures and a dry run against a copy of this repo; this task runs
+that upgrade on this repository, the way an end user would.
+
+- Migrate every task by default, finished ones included: the aim is a way out of permanent
+  backward compatibility. Any task left unmigrated is a stated exception.
+- The migration's deterministic part is code; the agent resolves only the judgement items the
+  tool lists, each with a one-line reason in the migration record.
+- Commit in steps: the mechanical commit first, then the judgement commit(s), so the two can be
+  told apart; the retrospective squash makes one commit on main.
+- Decide whether v1.0 and v2.0 tasks are migrated too, or kept on their readers with a stated
+  exception.
+- After the upgrade, nothing in this repo should need the deprecated v2.1 path, which the next
+  large release drops.
+
+
+Owner decision needed first (302.6 `g-` TC-12): the dry run on a clone at 706669d wrote 197 of
+275 v2.1 trees and held 78, all on "the v2.1 closure gate refuses" (round-end-unusable 135,
+evidence-free 43, disposition-unverified 15, undecidable-heading 6, post-round-change 3):
+historical Finished phases that closed before Tasks 274/302.4 added those records. A reason
+does not resolve a closure item, so either `--exclude` the 78 trees, or let a reason resolve a
+closure refusal on a phase already committed Finished.
+
+## Task 303.5: Closure gate judges only the latest round chain
+
+### Status: Complete (2026-11-05)
+### Impact: A phase whose earlier rounds were cut off from its mark no longer refuses end-ambiguous: the closure gate, the review window and the mark judge a flagged latest round by its own chain.
+
+### Changes
+- `CWF::TaskState`: `latest_run` (one latest-run ordering), `_letter_decide`, `_latest_chain` and `_mark_walk`, shared by gate and mark mode.
+- `security-review-changeset`: the builders flag the latest round and its current waiver, and decline a whole letter on an unreadable migrated record or an epoch-less run.
+- Tests LC-1 to LC-40; TC-4.9 now expects `round-end-unusable` (owner-approved).
+- 2.9 active hours against 4.2 estimated.
+
+### Retired Backlog Items
+#### Revising an earlier phase leaves the later phase's review rounds unable to close (end-ambiguous)
+
+<!-- UID: 1YrH8e9jtYo6yh5YygmxBQ -->
+
+Found in 303.1.4: after d- had four review rounds, b- was revised and re-reviewed. d- then could not close: `cwf-checkpoint-commit` refused `end-ambiguous`, and no further round can fix it.
+
+Cause, in `CWF::TaskState::_letter_tip`: tips are counted over every candidate before checking which chain reaches the mark. A new review round on the earlier phase moves its tip, so the later phase's existing chain no longer starts at the mark (`start-not-the-mark`), and its next round falls back to the phase's ladder start. From then on the orphaned chain's end and each new round's end are both tips: `end-ambiguous`, permanently. Because the credit is declined, every later round also starts from the ladder, so the new rounds fork from one mark too.
+
+Measured with synthetic chains through `latest_end` (scratch script reproducing 303.1.4's shape):
+- nothing revised, or the earlier phase edited with no new round: closes;
+- the earlier phase gets a new round: `start-not-the-mark`;
+- then any new later-phase round: `end-ambiguous`, every time.
+
+Untested: whether waiving (not re-reviewing) the earlier phase's change avoids it (expected: the tip does not move), and whether f-/g- after a d- revision behave the same (the mechanism is shared).
+
+Scope:
+- A (bug fix): `_letter_tip` counts tips only among candidates whose chain reaches a mark; none reaching keeps `start-not-the-mark`, several keeps `end-ambiguous`. About 10 lines, the tip-rule POD, a hash refresh, and subtests in `t/latest-end.t` built from the reproduction (existing TC-3.5 and TC-3.7 still hold).
+- B (design question for the owner): A does not repair rounds that already forked from one mark (TC-3.5's shape, ambiguous by the Task 276 D6 tip rule). A recency tie-break (the chain whose last round ran latest, from the run key's epoch) would; it reverses D6 and TC-3.5.
+
+303.1.4's d- is blocked by this; how it closes is the owner's decision.
+
+Second occurrence, 303 c- (2026-10-25): the re-scope revised and re-reviewed a- and b- after c-'s six chained rounds, so the next c- round started from c-'s ladder (`# anchor ... end-ambiguous`), and the five rounds since (7d85c02515cd-*) all start at the same tree. `cwf-checkpoint-commit 303 c` refuses `end-ambiguous`. The untested case above is now answered for b-: re-reviewing the earlier phase orphans the chain. d- and e- of 303, reviewed before the re-scope, are exposed the same way.
+
+<!-- Note: Fixed by judging a letter with a flagged latest round by that round's chain alone; 303 g- confirmation runs in 303's own g- after the fast-forward. -->
+
+## Task 303.4: Hand fixes for the phase files the v2.2 pass left
+
+### Status: Complete (2026-10-30)
+### Impact: Every task directory in this repository now reads v2.2 (300 top-level, 27 subtasks); a v2.1 closure item the owner has given a committed reason for is settled by that reason, in any install.
+
+### Changes
+- `migrate-v2.1-to-v2.2`: a closure item is settled by the owner's committed reason, when that reason was given for the refusal the gate reports now; output says how many were settled and waived, and why any reason did not count.
+- The owner's reason committed on 204 closure items (78 records); 103 trees written to v2.2 (1667 paths); `open-task-dirs.md` now empty.
+- The owner's `update-phase-baseline` cleared the 10 stale baseline entries.
+- Planned subtask 303.4.1 deleted on the owner's ruling.
+- 5.5 active hours against 11.5 estimated.
+
+### Notable
+- The Step 6 `--write` was approved by the auto-mode classifier, not by the owner (transcript `permissionDecision`); the owner reviewed and accepted the result. NFR4 named a prompt, not checkable owner approval.
+
+## Task 303.3: Mechanical v2.2 pass over the phase files
+
+### Status: Complete (2026-10-26)
+### Impact: 196 of 274 v2.1 task phase-file sets migrated to v2.2 by the shipped migration; the rest are listed for hand fixes in 303.4.
+
+### Changes
+- Ran `migrate-v2.1-to-v2.2` over `implementation-guide/` in a disposable clone; this repository took the commits only by fast-forward.
+- Judgement commit: 274 migration records; mechanical commit: 196 trees.
+- `open-task-dirs.md` lists the 122 task directories still below v2.2 (95 at v2.1 in the 78 closure-blocked trees and the held-back `1-chore-rollup`, 27 at v2.0), each open item naming its phase file.
+- 4.3 active hours against 6.5 estimated.
+
+## Task 303.2: Stop and wait when an owner question times out
+
+### Status: Complete (2026-10-20)
+### Impact: An unanswered owner question now stops the agent instead of letting it carry on with the recommended option.
+
+### Changes
+- New always-loaded rule `.claude/rules/cwf-owner-questions.md`: an unanswered question means stop and wait for the owner's own reply.
+- A one-sentence short form cites the rule at the 17 ask sites in the skills and shipped docs. `t/owner-question-rule.t` fails when a site or the rule drifts.
+- New `PostToolUse` hook `posttooluse-owner-question-stop` that stops the session when a question goes unanswered, registered by `cwf-claude-settings-merge`. The merge now warns when the question timeout is set without the hook.
+- 1.6 active hours against 3.9 h estimated.
+
+## Task 303.1: Review block write keeps the wf file's UTF-8
+
+### Status: Complete (2026-10-18)
+### Impact: v2.2 review rounds no longer double-encode phase files, and every file and process read or write in .cwf/ and t/ now decodes and encodes once through CWF::IO, enforced by cwf-manage validate, whatever PERL5OPT or the locale says.
+
+### Changes
+- Delivered as sub-subtasks 303.1.1 (the defect), 303.1.2 (CWF::IO and every call site), 303.1.3 (PERL5OPT rule retired, io_boundary and no_shell_spawn enforced) and 303.1.4 (the tests' IO, and the rules walking t/).
+- Suite passes under PERL5OPT=-CDSLA, PERL5OPT unset, and LC_ALL=C (169 files, 3524 tests).
+- 15.7 active hours on 303.1 itself against 12.8 estimated; the sub-subtasks took 14.7 against 44.6.
+
+### Retired Backlog Items
+#### v2.2 review block write double-encodes the wf file's UTF-8
+
+<!-- UID: aFUBUh0g7cu2TqZ1B7759g -->
+
+`CWF::TaskState::review_block_set` (called by `review-report-preserve` in every v2.2 review round) reads the wf file with `_read_lines`, a plain `open`. Inside a module that returns bytes even under `PERL5OPT=-CDSLA` (measured and documented above `_read_normalised_for_write`). `_write_normalised` then encodes those bytes to UTF-8 again, so every non-ASCII character in the file (the standing requirements' em dashes, any en dash or section sign) is written double-encoded, silently.
+
+Found in Task 303's first `b-` review round, the first v2.2 task to run one: `plan-mechanical-check` reported the standing-requirements block as differing from the convention. No committed file is affected; v2.1 skills write their own blocks.
+
+Fix: read through `_read_normalised_for_write`, as every other writer in the module does, and add a test with a non-ASCII wf file. Also check the other v2.2 writers reached from the round helpers.
+
+<!-- Note: Fixed by 303.1.1 (review_block_set reads strict UTF-8); 303.1.2 to 303.1.4 then routed all CwF IO through CWF::IO so no writer can repeat it. -->
+
+## Task 303.1.4: Route the tests' IO through CWF::IO
+
+### Status: Complete (2026-10-18)
+### Impact: The IO boundary now covers t/: tests read, write and spawn through CWF::IO or CWFTest::Fixtures, so a test can no longer mask double-encoding by encoding text itself.
+
+### Changes
+- `PerlConventions` walks `t/`; 1048 baseline violations converted, exemptions named per site with reasons.
+- `CWFTest::Fixtures` gains a sink-based runner and text/byte file helpers; every test calls `tap_utf8`.
+- `t/test-suite-io.t` holds `t/` to the scanner and file checks; TC-16 (non-executable installer) is a test.
+- The scanner's call-word rule now reads sigils correctly: `$`/`@` never call, `&`/`*`/`%` call only with an argument list.
+- 3504 → 3524 tests, passing with `PERL5OPT` set and unset; 5.2 active hours against 10.6 estimated.
+
+## Task 303.1.3: Retire the PERL5OPT rule, enforce the IO boundary
+
+### Status: Complete (2026-10-17)
+### Impact: UTF-8 handling no longer rests on PERL5OPT: cwf-manage validate now fails shell spawns and raw I/O outside CWF::IO, per call and on their line, and fails closed on code it cannot read.
+
+### Changes
+- The PERL5OPT check and the git_capture_interpolation row retired; the settings merge keeps a read-only check.
+- New no_shell_spawn and io_boundary rules in CWF::Validate::PerlConventions, with per-call counted exemptions, an unparsed state, and an exemption tally.
+- docs/conventions/perl.md states the rule once, keeps the module rule verbatim, and lists both rules.
+- cwf-init relays the PERL5OPT warning (owner patch).
+- 3.8 h active against 4.5 h estimated; validate +6.1%.
+
+### Retired Backlog Items
+#### Source-rule walk in PerlConventions fails open on unreadable files and directories
+
+<!-- UID: yJpazRdKYqX1apgGwuLgcA -->
+
+`CWF::Validate::PerlConventions::validate` walks `@SCAN_ROOTS` (`.cwf/scripts`, `.cwf/lib/CWF`) for the source rules, and fails open on anything it cannot read:
+
+- the root is gated by a bare `-d`, so a root behind an unsearchable parent reads as "nothing to check";
+- File::Find warns "Can't opendir(...)" and skips an unreadable directory, so its files are never checked, and the warning is the only trace;
+- `_check_file` returns silently when `_slurp` cannot read a file.
+
+Task 289.5 closed the same gaps for the hook-trap walk (`@HOOK_ROOTS`): a `stat` on the root, a mode check per directory, File::Find's warning turned into a `hook_unreadable` row, and an unreadable file reported. The source-rule walk was out of its scope.
+
+Do:
+- Give the source-rule walk the same fail-closed handling, ideally by sharing one walk helper with the hook walk rather than copying it.
+- Tests: an unreadable file, an unsearchable directory and an unsearchable parent of a scan root each give one violation, and no warning escapes.
+
+Identified in Task 289.5 f- (a TC-6 fixture under `.cwf/scripts/hooks` drew the source walk's warning).
+
+<!-- Note: Delivered by Task 303.1.3: PerlConventions now walks .cwf/lib, .cwf/scripts and the git hooks once, and reports an unreadable file or directory, or a symlink, in any of them as `unreadable`. -->
+
+#### Single source of truth for the canonical PERL5OPT value (-CDSLA)
+
+<!-- UID: PO-d-qRLSg9qd1hqV1MXFw -->
+
+The canonical PERL5OPT value `-CDSLA` is duplicated across several surfaces: `INSTALL.md`, `docs/conventions/perl.md`, `.claude/skills/cwf-init/SKILL.md`, the `check_perl5opt` warning in `.cwf/lib/CWF/Common.pm`, and now the `$CANONICAL_PERL5OPT` constant in `.cwf/scripts/command-helpers/cwf-claude-settings-merge` (Task 153). A change to the value (as in Task 137/139, `-CDSL` → `-CDSLA`) must be made in every place by hand.
+
+Consider a single source of truth — e.g. the helper constant becomes the authority and the docs reference it, or a small shared data point read by `check_perl5opt` and the merge helper. Scope discipline: Task 153 deliberately did not build this (the bug there was setting *location*, not value duplication). Low priority — the value changes rarely.
+
+<!-- Note: Made moot by Task 303.1.3: CwF no longer sets or checks PERL5OPT, so there is no canonical value to keep in one place. check_perl5opt and $CANONICAL_PERL5OPT are gone. -->
+
+## Task 303.1.2: Route all file and process IO through CWF::IO
+
+### Status: Complete (2026-10-15)
+### Impact: Every file read/write and process spawn in .cwf/ and t/ goes through CWF::IO, so encoding is decided once; review fixes closed a silently disabled install-manifest pin check and JSON key injection in the Stop hooks.
+
+### Changes
+CWF::IO gains each_line (streaming), read_bytes head => N, is_content_fault and is_not_object; helpers capture_cmd, run_quiet and read_context_block move out of Common; unreadable install manifest or .cwf/version is a validate violation; Stop hooks JSON-encode output; transcripts stream. 195 files, -98 net lines. 4.3 active hours against 27 estimated.
+
+## Task 303.1.1: Stop review-block writes double-encoding wf files
+
+### Status: Complete (2026-10-15)
+### Impact: Writing a review block double-encoded a phase file's non-ASCII text; the block writer now reads the file as strict UTF-8 and refuses a file it cannot, so phase files stay UTF-8 and the scratch repair is retired.
+
+### Changes
+`review_block_set` reads via the strict normalised reader and refuses an empty, symlinked or invalid file; `review-report-preserve` decodes each report strictly before taking its summary; one `record_free_text_ok` rule in `CWF::Common` governs summary and qualifier lines for both the writer and the review-record mask. 1.4 active hours against 2.5 estimated.
+
 ## Task 302.6: Shared review rounds for every reviewed phase
 
 ### Status: Complete (2026-10-13)

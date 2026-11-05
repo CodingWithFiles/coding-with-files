@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.5-fix-the-f-review-findings
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f83751ade809eed914ce4c5fe88e1675dafb4ded
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -210,9 +210,8 @@ Review these signals to determine if this task should be broken into subtasks:
       the tests pinned to changed text: `record-phase-sets.t` root case expects 3, and
       becomes 1)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `7bf1e385669bc05d359659270bdb5612f4fa323d`
 Run key: `7bf1e385669b-1790927760`
 
 Mechanical check: two abbreviated paths (`StatusAggregator/Core.pm`,

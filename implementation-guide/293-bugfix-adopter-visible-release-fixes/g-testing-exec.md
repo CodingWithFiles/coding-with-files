@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/293-adopter-visible-release-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 8d54aa1b2a4431396012bdf8fc724bdc5ce905b0
 - **Reviewers launched**: security,best-practice
 
@@ -108,7 +108,9 @@ recorded here.
 `cwf-manage` sha256 refreshed (no foreign commits since `8d54aa1b`). `prove -r t/` 150
 files / 3067 tests PASS; `cwf-manage validate` OK.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -116,7 +118,7 @@ Summary: the testing-exec diff is a prose test record with no code; it correctly
 
 Changeset-context: present; run-attribution: ok.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

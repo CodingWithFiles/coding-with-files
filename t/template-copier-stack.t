@@ -15,6 +15,8 @@ use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_file
                          read_file run_cmd);
 
+CWFTest::Fixtures::tap_utf8();
+
 my $LIVE = abs_path("$FindBin::Bin/..");
 local %ENV = %ENV;
 isolate_git(tempdir(CLEANUP => 1));
@@ -39,7 +41,7 @@ sub stack  { write_file("$repo/.cwf/task-stack", join '', map { "$_\n" } @_) }
 sub create {
     my ($num) = @_;
     my $tag = $num =~ tr/./-/r;
-    return run_cmd({ cwd => $repo }, "$repo/.cwf/scripts/command-helpers/template-copier-v2.1",
+    return run_cmd({ chdir => $repo }, "$repo/.cwf/scripts/command-helpers/template-copier-v2.1",
                    '--task-type=chore', "--task-num=$num", "--description=made here $tag");
 }
 sub made { my @d = glob("$ig/$_[0]"); return scalar @d }

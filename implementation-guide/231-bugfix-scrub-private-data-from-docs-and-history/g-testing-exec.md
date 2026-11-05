@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/231-scrub-private-data-from-docs-and-history
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute TC-1..TC-12 (e-testing-plan) against a **fresh disposable clone**, never the live

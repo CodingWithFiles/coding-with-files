@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/71-fix-checkpoint-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that both skill files contain the correct checkpoint commit step and that Next Steps is renumbered to Step 9.

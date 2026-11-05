@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/157-progress-signal-inference-conflict-still-present
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the investigation per d-implementation-plan.md: trace the cliff path
@@ -106,7 +106,9 @@ This is a read-only discovery. No `.cwf/**` or other tracked source file was
 modified. All artefacts (fixture, `probe.pl`, `probe.out`) live in
 `/tmp/-home-matt-repo-coding-with-files-task-157/` and are throwaway.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

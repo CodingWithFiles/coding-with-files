@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/147-retire-bootstraps-missing-changelog-task-entry
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Scope
 This is a small internal change to a developer CLI (`backlog-manager retire`). There is no service, no monitoring infrastructure, no SLA, and no oncall rotation. Most of the template's monitoring/alerting/scaling sections do not apply. The maintenance burden is bounded to: (a) keeping the new helpers in step with the parser-tree shape if `CWF::Backlog`'s entry hashref is ever refactored, and (b) the cross-module scan-helper consolidation already captured as a separate BACKLOG item.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/225-gate-exec-phases-on-terminal-subtask-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute `e-testing-plan.md` — the unit and CLI suite in `t/subtask-gate.t`, and the
@@ -152,7 +152,9 @@ Both reviewers ran in parallel against
 production, anchor `ffb4fd8`, includes uncommitted). Verdict tokens are as emitted by
 `security-review-classify`, not by hand.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -176,7 +178,7 @@ No actionable security findings. The change is fail-closed, introduces no shell-
 
 > verdict: `state: no findings` — "Fail-closed subtask gate; status text clamped against prompt injection, dir-derived fields constrained by parse_dirname regex, no shell-string/git-porcelain/env surface."
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

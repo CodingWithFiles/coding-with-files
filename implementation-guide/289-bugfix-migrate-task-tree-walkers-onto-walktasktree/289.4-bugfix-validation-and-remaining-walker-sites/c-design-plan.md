@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.4-validation-and-remaining-walker-sites
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 01d32047df93d055943bcdc71d04d9feb42700db
 - **Reviewers launched**: security,robustness,improvements,misalignment,best-practice
 
@@ -277,9 +277,8 @@ No decomposition.
 - [ ] Every test asserting the CONSISTENCY `**Readable**` violation, or the
       multiple-match message, found in d- and its change stated
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `5e138a1740b0f5b1aacf69dcaea193d5b24970fd`
 Run key: `5e138a1740b0-1790866768`
 
 ### Security Review

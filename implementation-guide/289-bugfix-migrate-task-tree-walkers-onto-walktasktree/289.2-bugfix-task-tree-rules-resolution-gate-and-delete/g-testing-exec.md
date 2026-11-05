@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.2-task-tree-rules-resolution-gate-and-delete
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: c2d0e68163159046570d3ef22b9833bc2aaf7640
 - **Reviewers launched**: security,best-practice
 
@@ -107,13 +107,15 @@ Every AC (AC1–AC13) has at least one named case above. New test files:
 
 The suite grew from 2874 to 2908 tests.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
 A documentation-only changeset. The open hook-copy violation is reported as an owner step, not worked around. The report was not preserved: there were no findings.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

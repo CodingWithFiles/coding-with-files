@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 283
 - **Branch**: feature/283.1-git-hook-dispatcher
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: da1c99e1f2478986631e284d97f9f8c4702115ad
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -178,9 +178,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `b2e5b7b98b338b4b1b628e9fddb913cc5563489a`
 Run key: `b2e5b7b98b33-1790326832`
 
 ### Improvements Review

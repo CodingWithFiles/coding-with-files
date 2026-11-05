@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/155-converge-cwf-manage-update-onto-install-bash
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -57,7 +57,9 @@ FR1 (subtree path), FR2, FR3, FR5, FR6, FR9, FR10 covered by end-to-end cases ab
 ## Actual Results
 See test results table above. 5/5 end-to-end subtests pass; full suite 46 files / 505 tests green; `cwf-manage validate` clean.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: error
 

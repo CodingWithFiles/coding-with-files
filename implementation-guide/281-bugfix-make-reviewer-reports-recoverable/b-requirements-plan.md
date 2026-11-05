@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/281-make-reviewer-reports-recoverable
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
 ## Goal
@@ -214,9 +214,8 @@ Review these signals to determine if this task should be broken into subtasks:
 - [ ] AC3: `cwf-manage validate` OK; existing capture, classify and preserve suites green.
 - [ ] AC4: FR5 retirements recorded in `CHANGELOG.md`.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `f49fa7ddf6839a1c8f88438692c53043de486d5b`
 Run key: `f49fa7ddf683-1790149810`
 
 ### Security Review

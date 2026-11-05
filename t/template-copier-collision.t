@@ -16,6 +16,8 @@ use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_file run_cmd);
 
+CWFTest::Fixtures::tap_utf8();
+
 my $LIVE = abs_path("$FindBin::Bin/..");
 # Task chains at the pool's version: a subtask is refused under any other (Task 302.6).
 require CWF::WorkflowFiles;
@@ -43,7 +45,7 @@ sub stack { my ($repo, @t) = @_; write_file("$repo/.cwf/task-stack", join '', ma
 
 sub create {
     my ($repo, $num, $desc, $type) = @_;
-    return run_cmd({ cwd => $repo }, "$repo/.cwf/scripts/command-helpers/template-copier-v2.1",
+    return run_cmd({ chdir => $repo }, "$repo/.cwf/scripts/command-helpers/template-copier-v2.1",
                    '--task-type=' . ($type // 'chore'), "--task-num=$num", "--description=$desc");
 }
 

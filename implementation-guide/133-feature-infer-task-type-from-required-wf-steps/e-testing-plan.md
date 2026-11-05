@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what passes for "tested" given this task introduces no new Perl/Bash code: a static drift-detection test in `t/` plus a smoke-test matrix for runtime LLM behaviour.

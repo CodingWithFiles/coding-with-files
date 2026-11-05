@@ -25,10 +25,9 @@ When a Perl script reads paths from a `git` subcommand, use both:
 - **Parsing**: `split /\0/, $output` to recover the records. Drop empty
   trailing entries.
 
-Combined with the universal `PERL5OPT=-CDSLA` (which decodes the captured
-output as UTF-8), this gives the script paths as proper Perl character
-strings, suitable for `substr`, regex, and `length` working on characters
-rather than raw bytes.
+Decode the captured output as UTF-8 (`CWF::IO::decode_text`) when the paths are
+to be handled as text. That gives them as Perl character strings, suitable for
+`substr`, regex, and `length` working on characters rather than raw bytes.
 
 ## Why
 
@@ -77,5 +76,5 @@ pattern.
 
 ## See also
 
-- `docs/conventions/perl.md` — universal Perl rules (shebang, PERL5OPT,
-  `use utf8;`).
+- `docs/conventions/perl.md` — universal Perl rules (shebang, `use utf8;`, I/O
+  through `CWF::IO`, no shell spawns).

@@ -8,12 +8,12 @@ use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
-use Encode ();
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
 use CWF::TaskState qw(review_runs_unaccounted);
-use CWFTest::Fixtures qw(write_file);
+use CWFTest::Fixtures qw(write_file tap_utf8);
+tap_utf8();
 
 my $A = 'a' x 12;
 my $CS = 'changeset-reviews/implementation-exec';
@@ -24,7 +24,7 @@ sub task {
     my $dir = tempdir(CLEANUP => 1) . '/1-feature-x';
     make_path($dir);
     write_file("$dir/f-implementation-exec.md", $o{f} // "# Exec\n") unless $o{no_f};
-    write_file("$dir/$_", Encode::encode_utf8($o{files}{$_})) for keys %{ $o{files} || {} };
+    write_file("$dir/$_", $o{files}{$_}) for keys %{ $o{files} || {} };
     make_path("$dir/$_") for @{ $o{runs} || [] };
     return $dir;
 }

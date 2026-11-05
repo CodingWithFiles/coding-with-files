@@ -13,16 +13,18 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 
 use CWF::Validate::Hooks ();
+
+CWFTest::Fixtures::tap_utf8();
 
 # --- fixture helpers ---------------------------------------------------------
 
 sub write_file {
     my ($path, $content) = @_;
-    open my $fh, '>:raw', $path or die "open $path: $!";
-    print {$fh} $content or die "print $path: $!";
-    close $fh or die "close $path: $!";
+    CWFTest::Fixtures::write_file($path, $content);
     return $path;
 }
 
@@ -214,9 +216,7 @@ my $REPO = "$FindBin::Bin/..";
 # TC-8: the doc teaches only the rooted form.
 {
     my $doc = "$REPO/.cwf/docs/workflow/stop-hooks-framework.md";
-    open my $fh, '<:encoding(UTF-8)', $doc or die "open $doc: $!";
-    my @bad = grep { /"command"\s*:\s*"\.cwf\// } <$fh>;
-    close $fh;
+    my @bad = grep { /"command"\s*:\s*"\.cwf\// } split /^/, CWFTest::Fixtures::must_read_text($doc);
     is(scalar @bad, 0,
        'TC-8: stop-hooks-framework.md registers no bare-relative .cwf/ command')
         or diag("offending line(s): @bad");
@@ -225,9 +225,7 @@ my $REPO = "$FindBin::Bin/..";
 # TC-9: the generator still emits the canonical literal.
 {
     my $gen = "$REPO/.cwf/scripts/command-helpers/cwf-claude-settings-merge";
-    open my $fh, '<:encoding(UTF-8)', $gen or die "open $gen: $!";
-    my $src = do { local $/; <$fh> };
-    close $fh;
+    my $src = CWFTest::Fixtures::must_read_text($gen);
     like($src, qr/\$\{CLAUDE_PROJECT_DIR\}\//,
          'TC-9: cwf-claude-settings-merge still emits ${CLAUDE_PROJECT_DIR}/');
 }

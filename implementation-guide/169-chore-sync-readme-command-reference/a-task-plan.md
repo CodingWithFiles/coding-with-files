@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/169-sync-readme-command-reference
 - **Baseline Commit**: 7c676c8bc1d9de833454a1040def80e9217f3a6e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

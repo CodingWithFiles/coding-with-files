@@ -117,6 +117,8 @@ use lib "$FindBin::Bin/../../lib";
 use JSON::PP;
 use CWF::SecurityReview qw(classify_message);
 use CWF::ReviewCapture qw(capture_report warn_nonwrite);
+use CWF::IO qw(decode_text display init_script read_stdin_bytes);
+init_script();
 
 # A broken task tree must not change this hook's exit code (Task 289.2).
 { no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }
@@ -173,7 +175,9 @@ my $REEMIT_REASON =
 # `disposition: <token>`, which would have made the party under review the
 # author of its own verdict; the parent classifies the file on disk instead.
 sub ack_reason {
-    my ($target) = @_;
+    # The path is bytes; the reason is read by a person (the reviewer), so it is
+    # shown through display (A7).
+    my $target = display($_[0]);
     return "Your full report has been captured to $target. It is already on "
          . "disk; do not repeat it.\n\n"
          . "Reply with exactly this one line and nothing else:\n\n"
@@ -183,10 +187,10 @@ sub ack_reason {
 
 my $decision;   # undef => allow the stop; defined => block-JSON to emit
 eval {
-    my $raw = do { local $/; <STDIN> };
+    my $raw = read_stdin_bytes();
     return unless defined $raw && length $raw;
 
-    my $data = JSON::PP->new->decode($raw);
+    my $data = JSON::PP->new->decode(decode_text($raw, q(the hook payload)));
     return unless ref $data eq 'HASH';
 
     my $msg = $data->{last_assistant_message};

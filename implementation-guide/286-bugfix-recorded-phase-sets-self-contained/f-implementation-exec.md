@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/286-recorded-phase-sets-self-contained
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: dc36c2e7994295f611aa9de88fa683871324e355
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -298,31 +298,33 @@ None blocking. The Task 260 approval (Step 9) is an owner action by design (P2).
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/286-bugfix-recorded-phase-sets-self-contained/changeset-reviews/implementation-exec/dc36c2e79942-1790440244/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/286-bugfix-recorded-phase-sets-self-contained/changeset-reviews/implementation-exec/dc36c2e79942-1790440244/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/286-bugfix-recorded-phase-sets-self-contained/changeset-reviews/implementation-exec/dc36c2e79942-1790440244/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/286-bugfix-recorded-phase-sets-self-contained/changeset-reviews/implementation-exec/dc36c2e79942-1790440244/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

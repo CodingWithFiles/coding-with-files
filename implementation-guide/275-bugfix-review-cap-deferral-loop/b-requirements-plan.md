@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/275-review-cap-deferral-loop
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
 ## Goal
@@ -644,7 +644,9 @@ than discovering it.
       independent oracle or is retired with its coverage loss stated in the test file — a test
       that no longer checks anything is not left standing.
 
-## Plan Review — requirements (round 1, superseded by round 2 below)
+## Earlier reviews (migrated from v2.1)
+
+### Earlier review: requirements
 
 Round 1 reviewed revision `543881ba538e2b80892f6eaa21ab869e3f5ebe67` under run key
 `543881ba538e-1788939673`. All five lenses reported findings; all were applied. States are
@@ -659,7 +661,7 @@ control the sources call deterministic; improvements found seven duplications; r
 the discharge could not move a forward write-once anchor; misalignment found the waiver
 duplicating the off-record marker and the cap/window "defect" to be deliberate.
 
-## Plan Review — requirements (round 2, superseded by round 3 below)
+### Earlier review: requirements
 
 Round 2 reviewed revision `dd1182bec267f4a55ef42c1782cbe8acaeffc9a1` under run key
 `dd1182bec267-1789117001`. All five lenses reported findings; all were applied. States stripped
@@ -674,9 +676,8 @@ enumerating three artefact classes when the withdrawn contract was live in a fou
 found five duplications. Security additionally found that the review route deletes the breach
 record, and robustness that the halt bar only holds when no lens carried a terminal state.
 
-## Plan Review — requirements
+## Review: requirements
 
-Plan revision reviewed: `5a2af023bd51a216e4de50623e45c05dd000f6e0`
 Run key: `5a2af023bd51-1789122572`
 
 ### Security Review

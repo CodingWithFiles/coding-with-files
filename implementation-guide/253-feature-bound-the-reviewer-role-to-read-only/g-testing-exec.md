@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/253-bound-the-reviewer-role-to-read-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from
@@ -381,7 +381,9 @@ already classified. Recorded in `BACKLOG.md`. It is a third observation of the
 recorded: an orchestrator-invoked helper, not a subagent overwriting itself, so
 the hook's monotonic-capture rule does not cover it.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -412,7 +414,7 @@ audit, not a demonstrated defect, and it sits in the code no reviewer has seen.
 **Scope**: `cap exceeded: 1318 production lines > 1000`, so this reviewer saw the
 **doc-scoped** changeset. `changeset-context: present`.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

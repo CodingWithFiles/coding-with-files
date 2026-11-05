@@ -20,12 +20,18 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path remove_tree);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures ();
 use Cwd qw(cwd);
 use POSIX ();
 use CWF::Common qw(scratch_parent);
 use CWF::ReportPreserve qw(preserved_run_dir preserve_lens compose_header);
 
-plan skip_all => 'git not available' if system('git --version >/dev/null 2>&1') != 0;
+CWFTest::Fixtures::tap_utf8();
+
+plan skip_all => 'git not available'
+    unless CWFTest::Fixtures::have_git();
 
 my $ORIG = cwd();
 my @CLEANUP_SCRATCH;
@@ -37,9 +43,7 @@ sub write_raw {
     my ($path, $content) = @_;
     (my $dir = $path) =~ s{/[^/]+$}{};
     make_path($dir) if length $dir && !-d $dir;
-    open my $f, '>:raw', $path or die "open $path: $!";
-    print {$f} $content;
-    close $f or die "close $path: $!";
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
 # A repo with task 281's directory and a marker; chdir into it.
@@ -52,8 +56,7 @@ sub fixture {
     my $repo = tempdir(CLEANUP => 1) . '/repo';
     make_path("$repo/implementation-guide/281-bugfix-demo");
     # A phase file names the task's format version (Task 302.6).
-    open my $pf, '>', "$repo/implementation-guide/281-bugfix-demo/a-task-plan.md" or die $!;
-    close $pf or die $!;
+    write_raw("$repo/implementation-guide/281-bugfix-demo/a-task-plan.md", '');
     system('git', '-C', $repo, 'init', '-q') == 0 or die 'git init';
     chdir $repo or die "chdir $repo: $!";
     my $root = Cwd::abs_path($repo);
@@ -71,7 +74,7 @@ sub fixture {
 }
 
 my $BODY = "# Robustness — report\n\n```cwf-review\nstate: findings\n```\n";
-utf8::encode(my $OCTETS = $BODY);
+my $OCTETS = CWF::IO::encode_text($BODY);   # preserve_lens takes the report's bytes
 
 #==============================================================================
 # TC-3 — preserved_run_dir refusals and options

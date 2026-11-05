@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/235-accept-flexible-task-identifiers-in-helpers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Workflow
 Patterns first → Test → Minimal impl → Refactor green → Commit message explains "why"

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/114-add-retrospective-version-bump-and-tag-settings-w
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Build the retrospective-phase versioning subsystem per the design: a `CWF::Versioning` module, three helper scripts, schema-validation extension, retrospective skill renumbering, and `version.yml` cleanup.

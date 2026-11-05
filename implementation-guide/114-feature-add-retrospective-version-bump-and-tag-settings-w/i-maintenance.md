@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/114-add-retrospective-version-bump-and-tag-settings-w
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Capture the small ongoing-maintenance surface for the versioning subsystem: where state lives, what can rot, and the runbook for the few failure modes that are realistic.

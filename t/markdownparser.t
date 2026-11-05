@@ -4,6 +4,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use File::Find ();
@@ -15,10 +16,10 @@ BEGIN { use_ok('CWF::MarkdownParser', qw(extract_field find_field_line)) }
 use CWF::MarkdownParser qw(find_field_line_lines has_section fence_map
                            heading_of heading_text headings heading_extent section_bounds);
 use JSON::PP ();
-use CWFTest::Fixtures qw(create_fence_fixtures);
-use Encode qw(encode);
-use POSIX ();
+use CWFTest::Fixtures qw(create_fence_fixtures tap_utf8 run_cmd write_file read_file
+                         must_read_text must_read_bytes must_read_json);
 use Pod::Checker ();
+tap_utf8();
 
 #==============================================================================
 # Helpers
@@ -27,9 +28,7 @@ use Pod::Checker ();
 sub write_md {
     my ($dir, $name, $content) = @_;
     my $path = "$dir/$name";
-    open my $fh, '>', $path or die "Cannot write $path: $!";
-    print $fh $content;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
     return $path;
 }
 
@@ -222,31 +221,18 @@ subtest 'decoy - nested fence does not leak an example status' => sub {
 
 my $FX = create_fence_fixtures("$tmp/corpus");
 
+# A file's lines, split as <$fh> splits them: text, or bytes with bytes => 1.
 sub lines_of {
-    my ($p, $layer) = @_;
-    open my $fh, ($layer // '<'), $p or die "$p: $!";
-    my @l = <$fh>;
-    close $fh;
-    return @l;
+    my ($p, %o) = @_;
+    my $s = $o{bytes} ? must_read_bytes($p) : must_read_text($p);
+    return split /(?<=\n)/, $s;
 }
 
 sub reader {
     my (@args) = @_;
     my $cmd = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-markdown-reader";
-    pipe(my $r, my $w) or die "pipe: $!";
-    my $pid = fork();
-    die "fork: $!" unless defined $pid;
-    unless ($pid) {
-        close $r;
-        open STDOUT, '>&', $w or POSIX::_exit(127);
-        open STDERR, '>', '/dev/null' or POSIX::_exit(127);
-        exec { $cmd } $cmd, @args or POSIX::_exit(127);
-    }
-    close $w;
-    my $out = do { local $/; <$r> };
-    close $r;
-    waitpid $pid, 0;
-    return ($? >> 8, defined $out ? $out : '');
+    my ($rc, $out) = run_cmd({}, $cmd, @args);
+    return ($rc, $out);
 }
 
 subtest 'TC-4b - both delimiters classify as INSIDE, both fence characters' => sub {
@@ -314,12 +300,10 @@ subtest 'TC-18 - byte and decoded input agree' => sub {
     # Scoped to fence_map: this invariance is a property of the ASCII-ONLY
     # patterns. It does not extend to any transform applied before them.
     my $p = "$tmp/nonascii.md";
-    open my $fh, '>:raw', $p or die;
-    print $fh encode('UTF-8', "# T\n\n```\n## Fenced \x{2014} heading\n```\n\n## Live\n");
-    close $fh;
+    write_file($p, "# T\n\n```\n## Fenced \x{2014} heading\n```\n\n## Live\n");
 
-    my @decoded = lines_of($p, '<:encoding(UTF-8)');
-    my @bytes   = lines_of($p, '<:raw');
+    my @decoded = lines_of($p);
+    my @bytes   = lines_of($p, bytes => 1);   # bytes: the byte form is the subject
     is_deeply(scalar fence_map(\@decoded), scalar fence_map(\@bytes),
               'the same file read as bytes and as characters yields identical maps');
 };
@@ -392,9 +376,7 @@ subtest 'TC-19 - the lines-taking door exists and find_field_line delegates' => 
 
     my $content = "# T\n\n## Status\n**Status**: In Progress\n";
     my $p = write_md($tmp, 'door.md', $content);
-    open my $fh, '<', $p or die;
-    my @lines = <$fh>;
-    close $fh;
+    my @lines = lines_of($p);
 
     # Three arguments, and the two regexes are the CALLER's. A two-argument
     # (\@lines, $field) form would force a field-name-to-regex table inside this
@@ -480,7 +462,7 @@ MD
     my ($idx, $val) = find_field_line($p, $STATUS_SECTION_RE, $STATUS_KEY_RE);
     is($val, 'Live', 'find_field_line reads the live value');
 
-    my @l = do { open my $fh, '<', $p or die; my @x = <$fh>; close $fh; @x };
+    my @l = lines_of($p);
     my ($start) = CWF::MarkdownParser::section_bounds(
         \@l, $STATUS_SECTION_RE, scalar fence_map(\@l));
     is($start, 8, 'and both resolve to the same live heading line');
@@ -494,16 +476,12 @@ subtest 'TC-43 - the POD contract' => sub {
     plan tests => 9;
 
     my $mod = "$FindBin::Bin/../.cwf/lib/CWF/MarkdownParser.pm";
-    my $report = '';
-    open my $sink, '>', \$report or die;
     my $checker = Pod::Checker->new(-warnings => 0);
-    $checker->parse_from_file($mod, $sink);
-    close $sink;
-    is($checker->num_errors, 0, 'Pod::Checker reports no errors') or diag $report;
+    $checker->parse_from_file($mod, "$tmp/podchecker.out");
+    is($checker->num_errors, 0, 'Pod::Checker reports no errors')
+        or diag(read_file("$tmp/podchecker.out") // '');
 
-    open my $fh, '<:encoding(UTF-8)', $mod or die;
-    my $src = do { local $/; <$fh> };
-    close $fh;
+    my $src = must_read_text($mod);
     my ($pod) = $src =~ /^__END__\s*(.*)\z/ms;
     ok(defined $pod && length $pod, 'the POD is one contiguous block after __END__');
 
@@ -533,10 +511,7 @@ subtest 'TC-43 - the POD contract' => sub {
 subtest 'TC-43b - CWF::TaskState documents SIX status_set die classes' => sub {
     plan tests => 2;
 
-    open my $fh, '<:encoding(UTF-8)',
-        "$FindBin::Bin/../.cwf/lib/CWF/TaskState.pm" or die;
-    my $src = do { local $/; <$fh> };
-    close $fh;
+    my $src = must_read_text("$FindBin::Bin/../.cwf/lib/CWF/TaskState.pm");
 
     like($src, qr/six\b.*\bfailure classes/i,
          'the DIAGNOSTICS block says six, not four');
@@ -590,10 +565,7 @@ my $HFX = "$FindBin::Bin/fixtures/markdown-headings";
 
 sub fixture_lines {
     my ($name) = @_;
-    open my $fh, '<:raw:encoding(UTF-8)', "$HFX/$name.md" or die "$name: $!";
-    my @l = <$fh>;
-    close $fh;
-    return @l;
+    return lines_of("$HFX/$name.md");
 }
 
 subtest 'TC-1 - headings agrees with the captured reader output on every fixture' => sub {
@@ -610,9 +582,7 @@ subtest 'TC-1 - headings agrees with the captured reader output on every fixture
         my $list = headings(\@l, scalar fence_map(\@l), from => $from{$name} // 0);
         my $got = [ map { { line => $_->{idx} + 1, level => $_->{level},
                             title => $_->{title} } } @$list ];
-        open my $jh, '<:raw', "$HFX/$name.json" or die "$name.json: $!";
-        my $want = JSON::PP->new->utf8->decode(do { local $/; <$jh> });
-        close $jh;
+        my $want = must_read_json("$HFX/$name.json");
         is_deeply($got, $want, "$name: level, title and line match the capture");
     }
 };
@@ -786,10 +756,7 @@ subtest 'TC-71 - every live section-pattern call site is ATX-anchored' => sub {
 
     my (%call_site, %fenceless, %definition, %def_count);
     for my $path (@sources) {
-        open my $fh, '<:encoding(UTF-8)', $path
-            or die "TC-71: unreadable source $path: $!";
-        my $src = do { local $/; <$fh> };
-        close $fh;
+        my $src = must_read_text($path);
 
         # A definition may wrap, so this one runs over the whole source.
         while ($src =~ /^\s*(?:my|our)\s+\$(\w+_RE)\s*=\s*([^;]+);/mga) {

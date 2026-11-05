@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/103-research-stop-event-hooks-for-cwf-quality-improvem
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what the discovery must answer, how to verify answers are grounded, and what form the output takes.

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/136-delete-most-recent-task-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md against the implementation
@@ -193,7 +193,9 @@ command passes in the main worktree. Not a defect.
   scoped test (TC-CHK7a, TC-H1 from inside a checked-out task branch) passes
   cleanly.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 

@@ -11,9 +11,10 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(create_git_repo isolate_git write_file read_file run_cmd
-                         repo_root);
+use CWFTest::Fixtures qw(create_git_repo isolate_git write_file read_file run_cmd run_cmd_bytes must_read_bytes
+                         repo_root tap_utf8);
 use CWFTest::GitHooks qw(install_dispatcher write_hashes);
+tap_utf8();
 
 my $REPO_ROOT = repo_root();
 
@@ -47,7 +48,7 @@ sub cwf_part {
 
 sub dispatch {
     my ($repo, $opt, @args) = @_;
-    return run_cmd({ cwd => $repo, %$opt },
+    return run_cmd({ chdir => $repo, %$opt },
         "$repo/.cwf/scripts/command-helpers/cwf-git-hook-dispatch", @args);
 }
 
@@ -83,11 +84,13 @@ subtest 'TC-D3 input' => sub {
     part($repo, 'pre-push', "$_-p",
          qq{printf '%s|' "\$@" > "$repo/args-$_"; cat > "$repo/in-$_"}) for qw(10 20);
     my $stdin = "refs/heads/a 1 refs/heads/a 2\n\0binary\xff\n";
-    my ($exit, undef, $err) = dispatch($repo, { stdin => $stdin }, 'pre-push', 'origin', 'a b');
+    # Bytes: the hook's stdin is handed on unread, invalid UTF-8 included.
+    my ($exit, undef, $err) = run_cmd_bytes({ chdir => $repo, stdin => $stdin },
+        "$repo/.cwf/scripts/command-helpers/cwf-git-hook-dispatch", 'pre-push', 'origin', 'a b');
     is($exit, 0, 'exit 0') or diag $err;
     for (qw(10 20)) {
         is(read_file("$repo/args-$_"), 'origin|a b|', "part $_ got the arguments");
-        is(read_file("$repo/in-$_"), $stdin, "part $_ got the whole of stdin");
+        is(must_read_bytes("$repo/in-$_"), $stdin, "part $_ got the whole of stdin");
     }
 };
 
@@ -184,7 +187,7 @@ subtest 'TC-S2 stub with no dispatcher' => sub {
     my $repo = create_git_repo(tempdir(CLEANUP => 1)) or BAIL_OUT('no git repo');
     write_file("$repo/.githooks/pre-commit",
                read_file("$REPO_ROOT/.cwf/templates/install/githooks/hook-stub"), 0500);
-    my ($exit, undef, $err) = run_cmd({ cwd => $repo }, "$repo/.githooks/pre-commit");
+    my ($exit, undef, $err) = run_cmd({ chdir => $repo }, "$repo/.githooks/pre-commit");
     is($exit, 1, 'exit 1');
     like($err, qr{pre-commit: \.cwf/scripts/command-helpers/cwf-git-hook-dispatch is missing},
          'names the hook and what is missing');
@@ -196,8 +199,8 @@ subtest 'TC-S1 stub' => sub {
     ok(defined $stub, 'stub template exists') or return;
     write_file("$repo/.githooks/post-checkout", $stub, 0500);
     part($repo, 'post-checkout', '90-probe', qq{echo "\$#:\$3" > "$repo/probe"});
-    run_cmd({ cwd => $repo }, 'git', 'config', 'core.hooksPath', '.githooks');
-    my ($exit, undef, $err) = run_cmd({ cwd => $repo }, 'git', 'checkout', '-q', '-b', 'other');
+    run_cmd({ chdir => $repo }, 'git', 'config', 'core.hooksPath', '.githooks');
+    my ($exit, undef, $err) = run_cmd({ chdir => $repo }, 'git', 'checkout', '-q', '-b', 'other');
     is($exit, 0, 'checkout ok') or diag $err;
     is(read_file("$repo/probe"), "3:1\n", 'probe ran with git\'s three arguments');
 };

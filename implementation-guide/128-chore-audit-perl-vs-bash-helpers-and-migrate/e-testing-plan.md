@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/128-audit-perl-vs-bash-helpers-and-migrate
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify that deletion of the five dead/trivial shell helpers and inlining of the one live caller leaves the system in a working, validated state with no integrity-tracking gap and no behavioural regression in `cwf-config`.

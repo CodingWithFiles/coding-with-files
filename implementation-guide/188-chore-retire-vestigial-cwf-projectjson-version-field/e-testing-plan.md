@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/188-retire-vestigial-cwf-projectjson-version-field
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify the retired field(s) are gone and stay gone, and that removal changed no behaviour.

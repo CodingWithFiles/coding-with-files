@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/120-cwf-init-runs-security-check
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that `cwf-manage fix-security` deterministically repairs fixable permission deltas, refuses to act on unfixable ones (missing/tampered), and is idempotent — and that `/cwf-init` correctly delegates to it and aborts on non-zero exit.

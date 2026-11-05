@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/54-assess-current-2026-w6-skills-and-plugin-stds
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the research execution approach — phased methodology, tools, data flow between research areas, and output structure — for investigating current skills/plugin standards.

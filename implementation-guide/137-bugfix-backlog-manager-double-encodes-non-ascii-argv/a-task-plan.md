@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/137-backlog-manager-double-encodes-non-ascii-argv
 - **Baseline Commit**: e8d1b8f487f2a3c44df2736111c870928324da47
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

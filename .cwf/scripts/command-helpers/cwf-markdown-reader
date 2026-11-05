@@ -35,16 +35,16 @@ use strict;
 use warnings;
 use utf8;
 
-use Encode qw(decode);
 use List::Util qw(first);
 use Getopt::Long qw(GetOptionsFromArray);
-use Pod::Usage qw(pod2usage);
 # __FILE__, not FindBin, which is the helper idiom elsewhere: FindBin falls back
 # to Cwd::cwd() when getcwd() fails, and on Unix that runs /bin/pwd. This tool
 # executes no processes. The reader never chdirs, so a relative __FILE__ still
 # resolves against the cwd it was invoked from.
 use lib((__FILE__ =~ s{[^/]*\z}{}r) . '../../lib');
 use CWF::MarkdownParser qw(fence_map headings heading_extent);
+use CWF::IO qw(decode_text display init_script pod_usage read_bytes read_stdin_bytes);
+init_script();
 
 my $PROG = 'cwf-markdown-reader';
 
@@ -75,59 +75,28 @@ my $PROG = 'cwf-markdown-reader';
 # Setting the mode explicitly means the environment cannot reach the parser.
 Getopt::Long::Configure(qw(no_auto_abbrev no_ignore_case permute no_getopt_compat));
 
-# The standard streams always get UTF-8 layers, because input files are now
-# always decoded (see read_file) and printing decoded text through a byte
-# handle would emit "Wide character" warnings. The @ARGV decode stays gated on
-# a UTF-8 locale, as upstream had it: argv carries no layer to inspect, and
-# decoding bytes that the environment says are not UTF-8 would be a guess.
-ensure_utf8(\*STDIN);
-ensure_utf8(\*STDOUT);
-ensure_utf8(\*STDERR);
-my $LOCALE_UTF8 =
-    ($ENV{LC_ALL} || $ENV{LC_CTYPE} || $ENV{LANG} || '') =~ /utf-?8/i;
-if ($LOCALE_UTF8 && !(${^UNICODE} & 0x20)) {
-    # Strict, to match read_file. Plain decode_utf8 substitutes U+FFFD without
-    # complaint, so a non-UTF-8 title argument became a silently different
-    # string that then matched nothing - reported as exit 1, "nothing matched".
-    # That is the failure-disguised-as-absence class this tool exists to avoid,
-    # so a title the environment cannot decode is an error, not an empty result.
-    for my $arg (@ARGV) {
-        my $decoded = eval { decode('UTF-8', $arg, Encode::FB_CROAK) };
-        unless (defined $decoded) {
-            print STDERR "$PROG: argument is not valid UTF-8: '$arg'\n";
-            exit 2;
-        }
-        $arg = $decoded;
-    }
-}
+# init_script gave the standard streams their UTF-8 layers and left @ARGV as
+# bytes. A file operand is a path and stays bytes (D3); the one text operand,
+# a section title, is decoded where it is taken (cmd_section).
 
 my $VERSION_TEXT = <<"VER";
 $PROG (CwF vendored fork of markdown-reader)
 Provenance, baseline and divergences: .cwf/docs/reference/cwf-markdown-reader.md
 VER
 
-# Add a UTF-8 encoding layer to a handle unless it already has a utf8/encoding
-# layer (perl may have added one via -C / PERL_UNICODE / PERL5OPT).
-sub ensure_utf8 {
-    my ($fh) = @_;
-    return if grep { /^(?:utf-?8|encoding)/i } PerlIO::get_layers($fh);
-    binmode $fh, ':encoding(UTF-8)';
-}
-
 # The usage text lives in the POD at the foot of this file and is rendered by
-# pod2usage, so --help cannot drift from the documentation. -noperldoc is
-# mandatory on every call: without it, Pod::Usage at -verbose >= 2 spawns
-# perldoc via system() and interpolates $ENV{PAGER} into a shell-parsed
-# command. This tool executes no processes, and that must stay true.
+# CWF::IO::pod_usage, so --help cannot drift from the documentation. It always
+# renders in-process: Pod::Usage at -verbose >= 2 would otherwise spawn perldoc
+# via system() and interpolate $ENV{PAGER} into a shell-parsed command. This
+# tool executes no processes, and that must stay true.
 sub usage {
     my ($code) = @_;
     $code = 0 unless defined $code;
-    pod2usage(
+    pod_usage(
         -exitval   => 'NOEXIT',
         -output    => ($code ? \*STDERR : \*STDOUT),
         -verbose   => 99,
         -sections  => 'NAME|SYNOPSIS|DESCRIPTION|OPTIONS|EXIT STATUS',
-        -noperldoc => 1,
     );
     finish($code);    # NOEXIT so the STDOUT flush is checked on the way out
 }
@@ -222,38 +191,23 @@ sub frontmatter_end {
 # as an empty section" is that this tool must not manufacture one.
 sub read_file {
     my ($path) = @_;
-    my $fh;
+    my $shown = display($path);
+    # Bytes, then one strict decode below, so the file path and the stdin path
+    # fail identically. A named file is read through a symlink (follow => 1):
+    # this is a general reader, and an installed skill is often a link. A
+    # directory or a FIFO is refused, never read as an empty file.
+    my $bytes;
     if ($path eq '-') {
-        # Under PERL5OPT=-CDSLA, STDIN already carries a non-validating :utf8
-        # layer, so ensure_utf8 would short-circuit and malformed input would
-        # slip through. Read bytes and decode explicitly below - the file path
-        # and the stdin path must fail identically.
-        $fh = \*STDIN;
-        binmode $fh, ':raw';
+        $bytes = read_stdin_bytes();
     }
     else {
-        unless (open $fh, '<:raw', $path) {
-            print STDERR "$PROG: cannot open '$path': $!\n";
+        my ($b, $why, undef, $detail) = read_bytes($path, follow => 1);
+        unless (defined $b) {
+            print STDERR "$PROG: cannot open '$shown': $detail\n";
             return undef;
         }
+        $bytes = $b;
     }
-
-    my $bytes;
-    {
-        local $/;
-        local $! = 0;
-        $bytes = <$fh>;
-        if ($!) {
-            print STDERR "$PROG: cannot read '$path': $!\n";
-            close $fh unless $path eq '-';
-            return undef;
-        }
-    }
-    unless ($path eq '-' or close $fh) {
-        print STDERR "$PROG: error closing '$path': $!\n";
-        return undef;
-    }
-    $bytes = '' unless defined $bytes;
 
     # Decode in one strict pass rather than through a ':encoding(UTF-8)' layer.
     # The layer warns and substitutes U+FFFD once per malformed sequence - a
@@ -263,9 +217,9 @@ sub read_file {
     # the read side is supposed to be hardened against. FB_CROAK makes both
     # cases one exception, so "one diagnostic, exit 2" is structural rather
     # than a warning count that has to be kept in step.
-    my $text = eval { decode('UTF-8', $bytes, Encode::FB_CROAK) };
+    my $text = eval { decode_text($bytes, $path) };
     unless (defined $text) {
-        print STDERR "$PROG: '$path' is not valid UTF-8\n";
+        print STDERR "$PROG: '$shown' is not valid UTF-8\n";
         return undef;
     }
     return [] unless length $text;
@@ -292,7 +246,7 @@ sub emit_groups {
     return unless @$groups;
     my @out = map {
         my ($path, $body) = @$_;
-        $multi ? "$path\n$body" : $body;
+        $multi ? display($path) . "\n$body" : $body;
     } @$groups;
     emit(join("\n\n", @out), "\n");
 }
@@ -317,7 +271,7 @@ sub cmd_sections {
         unless (defined $lines) { $had_error = 1; next }
         my $h = heading_list($lines);
         if (!@$h) {
-            print STDERR "$PROG: no headings found in '$path'\n";
+            print STDERR "$PROG: no headings found in '" . display($path) . "'\n";
             next;
         }
         # One line per heading - the raw line as written, matching what
@@ -345,8 +299,17 @@ sub cmd_sections_json {
                 $_->{idx} + 1, $_->{level}, json_string($_->{title});
         } @$h;
         my $arr = '[' . join(',', @items) . ']';
+        # The file name goes into the JSON as text: a name that is not valid
+        # UTF-8 fails the run, naming the path, rather than emitting a
+        # substituted name a program would then use (A7).
+        my $name = $multi ? eval { decode_text($path, 'a file name') } : '';
+        unless (defined $name) {
+            print STDERR "$PROG: '" . display($path) . "': the file name is not valid UTF-8\n";
+            $had_error = 1;
+            next;
+        }
         push @per_file, $multi
-            ? sprintf('{"file":%s,"headings":%s}', json_string($path), $arr)
+            ? sprintf('{"file":%s,"headings":%s}', json_string($name), $arr)
             : $arr;
     }
     return 2 if $had_error;
@@ -372,12 +335,12 @@ sub cmd_frontmatter {
         # Frontmatter must open with '---' on the very first line, and close at
         # the next '---' (or YAML's end-of-document '...') line.
         if (!@$lines || $lines->[0] !~ /\A---[ \t]*\z/a) {
-            print STDERR "$PROG: no frontmatter in '$path'\n";
+            print STDERR "$PROG: no frontmatter in '" . display($path) . "'\n";
             next;
         }
         my $close = first { $lines->[$_] =~ /\A(?:---|\.\.\.)[ \t]*\z/a } 1 .. $#$lines;
         if (!defined $close) {
-            print STDERR "$PROG: unterminated frontmatter in '$path'\n";
+            print STDERR "$PROG: unterminated frontmatter in '" . display($path) . "'\n";
             next;
         }
         $found = 1;    # a closed block counts as found even when it is empty
@@ -407,7 +370,15 @@ sub cmd_section {
 
     # ripgrep order: the title comes first, then one or more files.
     usage(2) unless @rest >= 2;
-    my $title = shift @rest;
+    # The title is text, decoded strictly here. Substituting U+FFFD would make a
+    # non-UTF-8 title a silently different string that then matched nothing,
+    # exit 1, "nothing matched": a failure disguised as absence.
+    my $raw_title = shift @rest;
+    my $title = eval { decode_text($raw_title, 'the title') };
+    unless (defined $title) {
+        print STDERR "$PROG: argument is not valid UTF-8: '" . display($raw_title) . "'\n";
+        exit 2;
+    }
     my @files = @rest;
 
     usage(2) unless $o{offset} =~ /\A\d+\z/a;
@@ -462,7 +433,7 @@ sub cmd_section {
                      : $o{pcre}   ? "no heading matching /$title/"
                      :              "no heading matching '$title'";
             print STDERR "$PROG: $what"
-                . ($o{level} ? " at level $o{level}" : '') . " in '$path'\n";
+                . ($o{level} ? " at level $o{level}" : '') . " in '" . display($path) . "'\n";
             next;
         }
 
@@ -476,7 +447,7 @@ sub cmd_section {
                 else                   { push @missing, $i }
             }
             if (@missing) {
-                print STDERR "$PROG: $path: note: no section #"
+                print STDERR "$PROG: " . display($path) . ": note: no section #"
                     . join(', #', @missing) . " (only "
                     . scalar(@candidates) . " available); skipped.\n";
             }

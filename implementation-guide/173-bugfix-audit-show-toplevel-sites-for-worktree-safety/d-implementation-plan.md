@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/173-audit-show-toplevel-sites-for-worktree-safety
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the worktree-safe root resolution from c-design-plan: repoint `CWF::Common::find_git_root`, route inline-backtick sites to it, fix the Class A CWD/prose sites, and apply the OQ-resolved treatments — all with in-commit hash refresh.

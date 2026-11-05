@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/47-fix-var-use-in-commands-to-avoid-bash-issues
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute systematic replacement of `$VARIABLE` and `<placeholder>` patterns with `{placeholder}` style across all 17 CIG command files using Edit tool for safety and precision.

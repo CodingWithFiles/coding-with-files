@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: feature/183-permission-drift-repair-and-agent-guidance
 - **Baseline Commit**: 32b3c4c85d703cb1fa04c462d9d1dab59c1b1a92
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, h-rollout.md, i-maintenance.md, j-retrospective.md
 
 ## Goal

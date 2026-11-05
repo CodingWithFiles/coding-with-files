@@ -16,38 +16,25 @@ use strict;
 use warnings;
 use utf8;
 use Test::More;
-use Encode qw(encode);
 use File::Temp qw(tempdir);
 use FindBin;
-use POSIX ();
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/cwf-apply-artefacts";
 my $SOURCE = "$FindBin::Bin/..";
 
 sub run_in {
     my ($cwd, @cmd) = @_;
-    pipe(my $r, my $w) or die "pipe: $!";
-    my $pid = fork();
-    die "fork: $!" unless defined $pid;
-    unless ($pid) {
-        close $r;
-        open STDOUT, '>&', $w or POSIX::_exit(127);
-        open STDERR, '>&', $w or POSIX::_exit(127);
-        chdir $cwd or POSIX::_exit(127);
-        exec { $cmd[0] } @cmd or POSIX::_exit(127);
-    }
-    close $w;
-    my $out = do { local $/; <$r> };
-    close $r;
-    waitpid $pid, 0;
-    return ($? >> 8, defined $out ? $out : '');
+    my ($rc, $out) = CWFTest::Fixtures::run_cmd({ chdir => $cwd, stderr => 'merge' }, @cmd);
+    return ($rc, $out);
 }
 
 sub write_file {
     my ($p, $c) = @_;
-    open my $fh, '>:raw', $p or die "$p: $!";
-    print $fh encode('UTF-8', $c) or die "$p: $!";
-    close $fh or die "$p: $!";
+    CWFTest::Fixtures::write_file($p, $c);
 }
 
 # A throwaway host repo whose .gitattributes ALREADY carries a rule that
@@ -91,9 +78,7 @@ subtest 'a valid base-path: the entry is written and it WINS' => sub {
     my ($rc, $out) = run_in($repo, $HELPER, $repo, $SOURCE);
     is($rc, 0, 'apply succeeded') or diag $out;
 
-    open my $fh, '<:raw', "$repo/.gitattributes" or die $!;
-    my $ga = do { local $/; <$fh> };
-    close $fh;
+    my $ga = CWFTest::Fixtures::must_read_text("$repo/.gitattributes");
     like($ga, qr{^\Qimplementation-guide/** text=auto eol=lf\E$}m,
          'the entry names <base-path>/** and nothing else');
 
@@ -143,9 +128,7 @@ for my $bad ('..', '/abs/path', '.cwf', 'has space', 'trailing/') {
         is($rc, 0, 'the apply ran to completion and merely dropped the row')
             or diag $out;
 
-        open my $fh, '<:raw', "$repo/.gitattributes" or die $!;
-        my $ga = do { local $/; <$fh> };
-        close $fh;
+        my $ga = CWFTest::Fixtures::must_read_text("$repo/.gitattributes");
 
         # No entry beats a wrong entry in a file git reads as control.
         unlike($ga, qr{text=auto eol=lf}, 'no CwF entry was written');

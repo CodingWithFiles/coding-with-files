@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/285-status-drops-missing-phase-files-reports-100
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 71216a3a22eee09a1a8492db4cad44350bc08a2d
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -412,9 +412,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
   classification — c- said the write was safe because the check preceded it; the
   review showed a check followed by a write by path is the gap `in_dir` closes.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `ad713705512edf869f039faf648acef0c35e346b`
 Run key: `ad713705512e-1790421209`
 
 ### Security Review

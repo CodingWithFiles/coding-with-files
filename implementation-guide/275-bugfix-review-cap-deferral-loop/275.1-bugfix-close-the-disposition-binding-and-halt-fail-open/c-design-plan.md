@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 275
 - **Branch**: bugfix/275.1-close-the-disposition-binding-and-halt-fail-open
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 713c32cc74e94a754620d806fb079a50daa0219d
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
@@ -353,9 +353,8 @@ Not decomposing; reasoning as `a-task-plan.md`.
       rewritten `_disposition_digest` and `:1490-1502` comments.
 - [ ] Design review completed.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `1df3120a005290026f062b53cd936ac87412de8e`
 Run key: `1df3120a0052-1789471398`
 
 Capture note: as at `b-`, the first capture stored each reviewer's post-hand-back

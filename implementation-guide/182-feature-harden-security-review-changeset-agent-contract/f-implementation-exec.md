@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/182-harden-security-review-changeset-agent-contract
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -78,7 +78,9 @@ Before marking status=Finished, verify:
 ## Lessons Learned
 - The plan's hashed-file list was incomplete: editing the `cwf-security-reviewer-changeset.md` agent (a hash-tracked file) required a hash refresh the plan did not enumerate. `cwf-manage validate` caught it — the integrity gate did its job. Future doc/agent edits should be cross-checked against `script-hashes.json` at plan time.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

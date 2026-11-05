@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: bugfix/215-fix-hook-sandbox-tmpdir-scratch-path
 - **Baseline Commit**: ba88c179a78a131d84a8aa25c653fc95359675e3
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

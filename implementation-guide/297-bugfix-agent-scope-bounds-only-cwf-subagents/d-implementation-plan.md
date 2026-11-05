@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/297-agent-scope-bounds-only-cwf-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 95cd20fa0feeaaf06f169d4c4d95a3a44c2e3419
 - **Reviewers launched**: best-practice,improvements,misalignment,robustness,security
 
@@ -179,9 +179,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `3579e2a68892cf6dbe52d1e2711c1ff73eb53f4b`
 Run key: `3579e2a68892-1791186354`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/50-add-new-skipped-wf-step-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement "Skipped" status with null-value sentinel pattern and filter-based exclusion for v2.1 format only.

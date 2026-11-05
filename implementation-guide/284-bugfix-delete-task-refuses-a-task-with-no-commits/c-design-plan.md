@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/284-delete-task-refuses-a-task-with-no-commits
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 70d30e6dcccc2dfd9c25fb1546ce8265f5bbbb05
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -195,9 +195,8 @@ No signals triggered.
 - [ ] Integration points verified — `capture_git` contract and literal absolute
   pathspec behaviour checked against this repository (above)
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `f573d20a7bad6185dd4f42b56c58e4d833c2aa6b`
 Run key: `f573d20a7bad-1790356413`
 
 ### Security Review

@@ -23,8 +23,14 @@ use File::Temp qw(tempdir);
 use File::Spec;
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWF::IO ();
+use CWFTest::Fixtures qw(read_file);
 use Cwd qw(cwd abs_path);
 use POSIX ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = File::Spec->catfile(
     $FindBin::Bin, '..', '.cwf', 'scripts', 'command-helpers', 'template-copier-v2.1'
@@ -34,20 +40,7 @@ my $REPO = abs_path(File::Spec->catdir($FindBin::Bin, '..'));
 plan skip_all => 'helper not executable' unless -x $HELPER;
 # List form, not a single string: the string form invokes a shell. Harmless with
 # a literal constant, but the shape is the one to keep out of the tree.
-plan skip_all => 'no git' unless run_quiet('git', '--version');
-
-sub run_quiet {
-    my @cmd = @_;
-    my $pid = fork;
-    return 0 unless defined $pid;
-    if ($pid == 0) {
-        open(STDOUT, '>', File::Spec->devnull) or POSIX::_exit(127);
-        open(STDERR, '>', File::Spec->devnull) or POSIX::_exit(127);
-        exec(@cmd) or POSIX::_exit(127);
-    }
-    waitpid($pid, 0);
-    return ($? == 0) ? 1 : 0;
-}
+plan skip_all => 'no git' unless CWFTest::Fixtures::have_git();
 
 my $CONVENTION = '.cwf/docs/conventions/standing-requirements.md';
 my $B_TEMPLATE = '.cwf/templates/pool/b-requirements-plan.md.template';
@@ -69,19 +62,10 @@ sub make_repo {
     return $dir;
 }
 
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<:encoding(UTF-8)', $path or return undef;
-    my $c = do { local $/; <$fh> };
-    close $fh;
-    return $c;
-}
 
 sub spew {
     my ($path, $text) = @_;
-    open my $fh, '>:encoding(UTF-8)', $path or die "open $path: $!";
-    print { $fh } $text;
-    close $fh or die "close $path: $!";
+    CWFTest::Fixtures::write_file($path, $text);
     return;
 }
 
@@ -91,25 +75,10 @@ our $NO_PERL5OPT = 0;
 # Run the helper with cwd inside $repo. Returns (stdout, stderr, exit_code).
 sub run_helper {
     my ($repo, @args) = @_;
-    my $out_f = File::Temp->new(UNLINK => 1)->filename;
-    my $err_f = File::Temp->new(UNLINK => 1)->filename;
-    my $orig = cwd();
-    chdir $repo or die "chdir $repo: $!";
-    my $rc;
-    {
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            open(STDOUT, '>', $out_f) or POSIX::_exit(127);
-            open(STDERR, '>', $err_f) or POSIX::_exit(127);
-            delete $ENV{PERL5OPT} if $NO_PERL5OPT;
-            exec($HELPER, @args) or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        $rc = $? >> 8;
-    }
-    chdir $orig;
-    return (slurp($out_f) // '', slurp($err_f) // '', $rc);
+    local %ENV = %ENV;
+    delete $ENV{PERL5OPT} if $NO_PERL5OPT;
+    my ($rc, $out, $err) = CWFTest::Fixtures::run_cmd({ chdir => $repo }, $HELPER, @args);
+    return ($out, $err, $rc);
 }
 
 # Create a bugfix task in $repo and return (dest, stderr, rc).
@@ -139,13 +108,9 @@ sub section_of {
     $level //= 2;
     my $reader = File::Spec->catfile(
         $REPO, '.cwf', 'scripts', 'command-helpers', 'cwf-markdown-reader');
-    open my $fh, '-|', $reader, 'section', '--exact', '--level', $level,
-        '-n', '1', '--no-line-numbers', '--', $title, $path
-        or return undef;
-    binmode $fh, ':encoding(UTF-8)';
-    my $t = do { local $/; <$fh> };
-    close $fh;
-    return $t;
+    my ($rc, $t) = CWFTest::Fixtures::run_cmd({}, $reader, 'section', '--exact',
+        '--level', $level, '-n', '1', '--no-line-numbers', '--', $title, $path);
+    return $rc < 0 ? undef : $t;
 }
 
 plan tests => 14;
@@ -189,9 +154,7 @@ subtest 'TC-M: the splice survives with PERL5OPT unset' => sub {
     is($rc, 0, 'helper exits 0 without PERL5OPT');
     unlike($err, qr/Wide character/, 'and emits no wide-character warning');
 
-    open my $fh, '<:encoding(UTF-8)', "$dest/b-requirements-plan.md" or die $!;
-    my $decoded = do { local $/; <$fh> };
-    close $fh;
+    my $decoded = CWFTest::Fixtures::must_read_text("$dest/b-requirements-plan.md");
     like($decoded, qr/\*\*R1 \x{2014} Correct\*\*/,
          'the em-dash is still one character, so the declared layers did the work');
 };
@@ -206,9 +169,7 @@ subtest 'TC-L: the em-dash round-trips as one character, not mojibake' => sub {
     my ($dest, $err, $rc) = create_task($repo);
     is($rc, 0, 'helper exits 0');
 
-    open my $fh, '<:encoding(UTF-8)', "$dest/b-requirements-plan.md" or die $!;
-    my $decoded = do { local $/; <$fh> };
-    close $fh;
+    my $decoded = CWFTest::Fixtures::must_read_text("$dest/b-requirements-plan.md");
     like($decoded, qr/\*\*R1 \x{2014} Correct\*\*/,
          'R1 carries a real U+2014, decoded from the file');
     unlike($decoded, qr/\x{c3}\x{a2}|\x{e2}\x{80}\x{94}/,
@@ -228,7 +189,7 @@ subtest 'TC-K: a gutted anchor body still splices, and never half-creates a task
     => sub {
     plan tests => 3;
     my $repo = make_repo();
-    my $tpl = slurp("$repo/$B_TEMPLATE");
+    my $tpl = read_file("$repo/$B_TEMPLATE");
     # Heading kept, placeholder comment removed: the 'empty' template case.
     $tpl =~ s/^## Standing Requirements\n<!--.*?-->\n/## Standing Requirements\n/ms
         or die 'fixture: anchor body not found';
@@ -254,7 +215,7 @@ subtest 'TC-A: anchor present -> spliced text is byte-identical to the conventio
     is(section_of($b), section_of("$repo/$CONVENTION"),
        'the spliced section is byte-identical to the convention section');
 
-    my $content = slurp($b) // '';
+    my $content = read_file($b) // '';
     unlike($content, qr/ANCHOR/,
            'the anchor placeholder body is gone, replaced wholesale');
 };
@@ -263,7 +224,7 @@ subtest 'TC-B: anchor absent from the template -> aborts, and no task exists'
     => sub {
     plan tests => 3;
     my $repo = make_repo();
-    my $tpl = slurp("$repo/$B_TEMPLATE");
+    my $tpl = read_file("$repo/$B_TEMPLATE");
     $tpl =~ s/^## Standing Requirements\n/## Something Else\n/m
         or die 'fixture: anchor heading not found';
     spew("$repo/$B_TEMPLATE", $tpl);
@@ -280,7 +241,7 @@ subtest 'TC-B: anchor absent from the template -> aborts, and no task exists'
 subtest 'TC-C: convention missing its section -> aborts, and no task exists' => sub {
     plan tests => 3;
     my $repo = make_repo();
-    my $conv = slurp("$repo/$CONVENTION");
+    my $conv = read_file("$repo/$CONVENTION");
     $conv =~ s/^## Standing Requirements\n/## Renamed\n/m
         or die 'fixture: convention heading not found';
     spew("$repo/$CONVENTION", $conv);
@@ -305,7 +266,7 @@ subtest 'TC-D: convention unreadable -> readfail aborts, and no task exists' => 
 subtest 'TC-E: convention section empty -> aborts, and no task exists' => sub {
     plan tests => 3;
     my $repo = make_repo();
-    my $conv = slurp("$repo/$CONVENTION");
+    my $conv = read_file("$repo/$CONVENTION");
     # Heading present, body gutted: the section is followed immediately by the
     # end of file, so there is nothing to splice.
     $conv =~ s/^## Standing Requirements\n.*\z/## Standing Requirements\n/ms
@@ -321,7 +282,7 @@ subtest 'TC-E: convention section empty -> aborts, and no task exists' => sub {
 subtest 'TC-F: two duplicate level-2 headings in the convention -> multiple' => sub {
     plan tests => 3;
     my $repo = make_repo();
-    my $conv = slurp("$repo/$CONVENTION");
+    my $conv = read_file("$repo/$CONVENTION");
     spew("$repo/$CONVENTION",
          $conv . "\n## Standing Requirements\n\nA second, contradictory copy.\n");
 
@@ -338,7 +299,7 @@ subtest 'TC-F: two duplicate level-2 headings in the convention -> multiple' => 
 subtest 'TC-G: near-miss headings do not match -> --exact and --level 2 hold' => sub {
     plan tests => 2;
     my $repo = make_repo();
-    my $conv = slurp("$repo/$CONVENTION");
+    my $conv = read_file("$repo/$CONVENTION");
     spew("$repo/$CONVENTION",
          $conv . "\n## Standing Requirements Appendix\n\nnot the section\n"
                . "\n### Standing Requirements\n\nnor this one\n");
@@ -356,7 +317,7 @@ subtest 'TC-G: near-miss headings do not match -> --exact and --level 2 hold' =>
 subtest 'TC-H: {{-shaped text in the convention survives unsubstituted' => sub {
     plan tests => 2;
     my $repo = make_repo();
-    my $conv = slurp("$repo/$CONVENTION");
+    my $conv = read_file("$repo/$CONVENTION");
     $conv =~ s/^(\*\*R4 — Efficient\*\*)/Literal: {{taskNum}} and {{description}}.\n$1/m
         or die 'fixture: R4 line not found';
     spew("$repo/$CONVENTION", $conv);
@@ -394,7 +355,7 @@ subtest 'TC-I: a template set with no b-template -> the pre-flight is a no-op' =
 subtest 'TC-J: a fenced ## line in a sibling section does not move the range' => sub {
     plan tests => 2;
     my $repo = make_repo();
-    my $conv = slurp("$repo/$CONVENTION");
+    my $conv = read_file("$repo/$CONVENTION");
     spew("$repo/$CONVENTION",
          $conv . "\n## Sibling\n\n```\n## Standing Requirements\nnot a heading\n```\n");
 

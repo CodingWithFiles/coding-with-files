@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/129-fix-security-review-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Replace the three-axes-broken pathspec/anchor at `.cwf/docs/skills/security-review.md:23` with a content-classifying, language-stack-agnostic, per-task-baseline-anchored changeset construction. Single source of truth lives in one Perl helper script; the doc and both exec SKILLs reference it.

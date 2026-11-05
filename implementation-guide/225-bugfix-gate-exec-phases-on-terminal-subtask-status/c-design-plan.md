@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/225-gate-exec-phases-on-terminal-subtask-status
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the mechanism by which a parent task is prevented from entering phase `f`, `g`,

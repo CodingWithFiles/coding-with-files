@@ -14,11 +14,10 @@ use Carp qw(carp croak);
 use Errno ();
 use File::Basename;
 use Cwd ();
-use JSON::PP;
-use CWF::Common qw(find_git_root read_regular);
+use CWF::Common qw(find_git_root);
+use CWF::IO qw(read_json read_text);
 use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
                            headings section_bounds);
-use Encode qw(decode FB_CROAK LEAVE_SRC);
 # A load cycle (TaskPath loads this module too), accepted: neither touches the
 # other until run time, by which point both are loaded. list() croaks through it.
 use CWF::TaskPath ();
@@ -726,7 +725,7 @@ sub task_reference_locate {
 # NEVER THROWS, and never answers `recorded` for a file it could not read: the
 # caller is CWF::TaskLayout::resolve, which every status, gate and review path
 # goes through, and a record decides which phases block. So:
-#   - one no-follow, non-blocking open with fstat on the handle (read_regular):
+#   - one no-follow, non-blocking open with fstat on the handle (read_bytes):
 #     a symlinked plan file's target is never read, and a FIFO cannot hang it;
 #   - absent file -> absent; anything else unreadable -> malformed;
 #   - a cut-short section, a loose hit the strict form rejects, or two lines ->
@@ -742,12 +741,10 @@ sub recorded_phase_set {
     my %none = (names => undef, template_version => undef,
                 type_state => 'unreadable', type => undef, type_num => undef);
 
-    my ($octets, $why) = read_regular($plan_path, max => $PHASE_SET_READ_MAX);
+    # Any other reason, invalid UTF-8 included, is `malformed`.
+    my ($text, $why) = read_text($plan_path, max => $PHASE_SET_READ_MAX);
     return { state => 'absent', %none, type_state => 'absent' }
-        if !defined $octets && $why eq 'absent';
-    return { state => 'malformed', %none } unless defined $octets;
-
-    my $text = eval { decode('UTF-8', $octets, FB_CROAK | LEAVE_SRC) };
+        if !defined $text && $why eq 'absent';
     return { state => 'malformed', %none } unless defined $text;
 
     my @lines = split /^/, $text;
@@ -824,15 +821,19 @@ sub _config_search_paths {
 
 True when a C<cwf-project.json> exists on any path C<load_config> searches.
 
-C<load_config> wraps its C<decode_json> in a bare C<eval> and returns C<undef> on
+C<load_config> reads through C<CWF::IO::read_json> and returns C<undef> on
 a parse failure, so C<undef> alone cannot tell an B<unparseable> config from an
 B<unconfigured> project. A caller that must diagnose the former asks this.
 
 =cut
 
+# Present is any name at all, as first_config_unparseable reads it: a FIFO or
+# dangling symlink is a config that does not read, never an unconfigured project.
 sub config_file_present {
     for my $path (_config_search_paths()) {
-        return 1 if -f $path;
+        # As read_json's `absent`: only ENOENT is no file. EACCES or ENOTDIR
+        # is a config that cannot be read, which first_config_unparseable reports.
+        return 1 if lstat($path) || !$!{ENOENT};
     }
     return 0;
 }
@@ -841,22 +842,17 @@ sub config_file_present {
 # parse, else undef (Task 302.6). load_config moves past such a file to the
 # next; a reader that must not take a setting from a file validate never reads
 # (the round limit) refuses on this instead.
+# Returns ($path, $why) for the first config file present that does not read as
+# JSON, $why read_json's reason; () when it reads or none is present. Present
+# includes a symlink or FIFO: read_json refuses those, and they are reported,
+# never passed over as "not configured".
 sub first_config_unparseable {
-    my ($path) = grep { -f $_ } _config_search_paths();
-    return if !defined $path || defined _parse_config_file($path);
-    return $path;
-}
-
-# One config file's decoded JSON, or undef when it cannot be read or parsed.
-sub _parse_config_file {
-    my ($path) = @_;
-    return eval {
-        open(my $fh, '<', $path) or die;
-        local $/;
-        my $json = <$fh>;
-        close($fh);
-        decode_json($json);
-    };
+    for my $path (_config_search_paths()) {
+        my ($data, $why) = read_json($path);
+        next if !defined $data && $why eq 'absent';
+        return defined $data ? () : ($path, $why);
+    }
+    return;
 }
 
 # Load CWF configuration from cwf-project.json
@@ -867,8 +863,7 @@ sub load_config {
     return $_config_cache if $_config_cache;
 
     for my $path (_config_search_paths()) {
-        next unless -f $path;
-        $_config_cache = _parse_config_file($path);
+        ($_config_cache) = read_json($path);
         return $_config_cache if $_config_cache;
     }
 

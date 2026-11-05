@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/249-audit-reviewer-docs-for-re-statement
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute TC-1 … TC-14 from `e-testing-plan.md` and record outcomes. No case is reported as

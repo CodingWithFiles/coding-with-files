@@ -16,7 +16,7 @@ use strict;
 use warnings;
 use utf8;
 use Exporter 'import';
-use JSON::PP;
+use CWF::IO qw(is_content_fault read_json);
 use CWF::WorkflowFiles::V21 qw(supported_types);
 use CWF::PlanningGuard qw(PLANNING_GUARD_VALUES);
 use CWF::TaskState qw(max_review_rounds_invalid);
@@ -56,17 +56,12 @@ sub validate {
     # Pre-init state: no config file yet — not an error
     return () unless -f $file;
 
-    my $json;
-    {
-        open my $fh, '<', $file or return _violation($file, 'file', '(unreadable)', 'readable JSON file', "Check permissions on $file");
-        local $/;
-        $json = <$fh>;
-        close $fh;
-    }
-
-    my $config = eval { decode_json($json) };
-    if ($@) {
-        return _violation($file, 'json', '(parse error)', 'valid JSON', "Fix JSON syntax in $file: $@");
+    my ($config, $why, undef, $detail) = read_json($file);
+    unless (defined $config) {
+        return _violation($file, 'json', '(parse error)', 'valid JSON', "Fix JSON syntax in $file: $detail")
+            if is_content_fault($why);
+        return _violation($file, 'file', "(unreadable: $why)", 'readable JSON file',
+                          "Check that $file is a regular, readable, UTF-8 file");
     }
 
     return validate_config_hash($config, $file);

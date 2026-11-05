@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/251-persist-plan-review-output-and-register-contracts
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify how the four review-contract docs come under integrity tracking, and how a
@@ -966,9 +966,8 @@ without a reason, which nothing currently detects.
   everything from `c-` onward has v3. Three states of the same artefact within one task,
   which is better evidence than a single before/after.
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `8e3d597f53218cf2b57221a839c5cbff51ed5282`
 
 Pass 2. Five reviewers launched, five captured, all `findings`; **21 findings, all
 applied**, none rejected. Per-finding Author Response is in each preserved file.

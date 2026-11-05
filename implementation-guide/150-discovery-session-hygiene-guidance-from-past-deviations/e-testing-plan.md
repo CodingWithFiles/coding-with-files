@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/150-session-hygiene-guidance-from-past-deviations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define test cases that verify every FR / NFR / AC from b-requirements-plan against the f-exec output. Documentation-only deliverable; tests are grep / `wc -l` / helper-exit-code gates plus one judgement gate.

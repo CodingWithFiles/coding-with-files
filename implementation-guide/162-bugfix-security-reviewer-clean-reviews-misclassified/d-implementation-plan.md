@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/162-security-reviewer-clean-reviews-misclassified
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement the design: a deterministic `cwf-review` verdict container (D1), a `security-review-classify` helper as the single parse authority (D2/D3), exec-skill rewiring, and the SubagentStop enforcement hook with its merge-helper plumbing (D4).

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/293-adopter-visible-release-fixes
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1bd341b917050efc9996f8e30058972dea2e101c
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -100,7 +100,9 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -110,7 +112,7 @@ Summary: one low pattern risk: the citation scan's "resolved once, nothing can b
 
 Changeset-context: present; run-attribution: ok.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -118,7 +120,7 @@ Report: `implementation-guide/293-bugfix-adopter-visible-release-fixes/changeset
 
 Summary: the gate-note `eval` swallowed every error; applied — only `CWF::TaskPath::Unreadable` is trapped, the rest rethrown. Minor `grep`-as-boolean changed to `List::Util::any`.
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -126,7 +128,7 @@ Report: `implementation-guide/293-bugfix-adopter-visible-release-fixes/changeset
 
 Summary: test-only duplication (status/control runners, `write_file`, a stem mirror, hard-coded 274); all applied — `CWFTest::Fixtures::run_cmd`/`write_file`, `phase_stem_of`, `REVIEW_PRESERVE_CUTOVER()`. Production code: no findings.
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -134,7 +136,7 @@ Report: `implementation-guide/293-bugfix-adopter-visible-release-fixes/changeset
 
 Summary: three low findings, all applied: the note no longer suggests 1 when a task root exists but the scan failed (TC-2.12); it says "your cwf-project.json" since the loader takes the first of three paths; skill-link coverage is anchored to `.cwf-skills/` (stray-body case added to TC-1.7).
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

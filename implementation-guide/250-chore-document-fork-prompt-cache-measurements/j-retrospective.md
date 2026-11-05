@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/250-document-fork-prompt-cache-measurements
 - **Baseline Commit**: 3d7e403
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Summary
 

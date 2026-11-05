@@ -14,6 +14,7 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
@@ -23,14 +24,18 @@ use Cwd qw(getcwd);
 my $REPO_ROOT = File::Spec->rel2abs(File::Spec->catdir($FindBin::Bin, '..'));
 my $INSTALL   = "$REPO_ROOT/scripts/install.bash";
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(read_file);
 use CWF::ArtefactHelpers ();
+CWFTest::Fixtures::tap_utf8();
 
 local $ENV{GIT_AUTHOR_NAME}     = 'CWF Test';
 local $ENV{GIT_AUTHOR_EMAIL}    = 'test@example.invalid';
 local $ENV{GIT_COMMITTER_NAME}  = 'CWF Test';
 local $ENV{GIT_COMMITTER_EMAIL} = 'test@example.invalid';
 
-my $bash_ok = `bash -c 'echo \$BASH_VERSINFO' 2>/dev/null`;
+my (undef, $bash_ok) = CWFTest::Fixtures::run_cmd({}, 'bash', '-c', 'echo "$BASH_VERSINFO"');
 chomp $bash_ok;
 plan skip_all => 'bash 4+ required for install.bash' unless defined $bash_ok && $bash_ok >= 4;
 
@@ -43,39 +48,19 @@ local $ENV{HOME} = tempdir(CLEANUP => 1);
 
 sub run {
     my (%a) = @_;
-    my $cwd = getcwd();
-    chdir $a{dir} if $a{dir};
-    my ($tfh, $tname) = tempfile(UNLINK => 1);
-    close $tfh;
-    open(my $savout, '>&', \*STDOUT) or die "save stdout: $!";
-    open(my $saverr, '>&', \*STDERR) or die "save stderr: $!";
-    open(STDOUT, '>',  $tname)       or die "redirect stdout: $!";
-    open(STDERR, '>&', \*STDOUT)     or die "redirect stderr: $!";
-    my $rc = system(@{$a{cmd}});
-    open(STDOUT, '>&', $savout) or die "restore stdout: $!";
-    open(STDERR, '>&', $saverr) or die "restore stderr: $!";
-    chdir $cwd;
-    my $buf = slurp($tname) // '';
-    unlink $tname;
-    return ($rc >> 8, $buf);
+    my ($rc, $out) = CWFTest::Fixtures::run_cmd(
+        { ($a{dir} ? (chdir => $a{dir}) : ()), stderr => 'merge' }, @{$a{cmd}});
+    return ($rc, $out);
 }
 
 sub cp_rp { system('cp', '-rp', $_[0], $_[1]) == 0 or die "cp -rp $_[0] $_[1]: $?"; }
 
 sub write_file {
     my ($path, $content) = @_;
-    (my $dir = $path) =~ s{/[^/]+$}{};
-    system('mkdir', '-p', $dir) if length $dir;
     chmod((stat($path))[2] & 07777 | 0200, $path) if -e $path;
-    open my $fh, '>', $path or die "write $path: $!";
-    print $fh $content; close $fh;
+    CWFTest::Fixtures::write_file($path, $content);
 }
 
-sub slurp {
-    my ($path) = @_;
-    open my $fh, '<:raw', $path or return undef;
-    local $/; my $c = <$fh>; close $fh; return $c;
-}
 
 sub git_ok {
     my ($dir, @args) = @_;
@@ -203,7 +188,7 @@ subtest 'TC-3 (AC2): copy installs and records cwf_method=copy' => sub {
 
     my ($rc, $out) = do_install($consumer, $upstream, method => 'copy');
     is($rc, 0, 'copy install succeeds') or diag $out;
-    like(slurp("$consumer/.cwf/version") // '', qr/^cwf_method=copy$/m,
+    like(read_file("$consumer/.cwf/version") // '', qr/^cwf_method=copy$/m,
          '.cwf/version records cwf_method=copy');
 };
 
@@ -331,7 +316,7 @@ subtest 'Task 292 TC-5: a failed clamp is fatal and names the recovery' => sub {
     # Alter a recorded file without its manifest: a release inconsistent with
     # itself (a source that changes both is not detectable here).
     my $f = "$upstream/.cwf/scripts/command-helpers/cwf-active-hours";
-    write_file($f, slurp($f) . "# tampered\n");
+    write_file($f, read_file($f) . "# tampered\n");
     git_ok($upstream, 'add', '-A');
     git_ok($upstream, 'commit', '-q', '-m', 'tampered');
     git_ok($upstream, 'tag', '-f', 'v0.0.1');

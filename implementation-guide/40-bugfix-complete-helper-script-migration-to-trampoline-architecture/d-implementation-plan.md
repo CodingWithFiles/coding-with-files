@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/40-complete-helper-script-migration-to-trampoline-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement complete helper script migration to trampoline architecture following the approved design and requirements.

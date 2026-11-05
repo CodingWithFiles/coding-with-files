@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/223-always-review-docs-regardless-of-line-cap
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the implementation following the plan in d-implementation-plan.md and e-testing-plan.md.
@@ -93,7 +93,9 @@ None.
 Changeset: 19 files, 2089 lines, **211 production** (docs + tests discounted),
 anchor `3f7bbed`. Exit 0 → full 5-reviewer MAP launched in parallel.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -106,7 +108,7 @@ state: no findings
 summary: helper change is list-form git only; base-path guard fail-safe toward counting, markdown-only discount, no code/.cwf bypass
 ```
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 
@@ -119,7 +121,7 @@ state: no findings
 summary: Perl helper + tests adhere to applicable PBP guidelines; golang/postgres sources inapplicable.
 ```
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -135,7 +137,7 @@ state: findings
 summary: doc_pathspec() adds a 3rd copy of the read_config eval-guard prologue (already shared-read backlogged, Very Low); otherwise strong reuse, no avoidable new code
 ```
 
-## Robustness Review
+### Robustness Review
 
 **State**: no findings
 
@@ -149,7 +151,7 @@ state: no findings
 summary: Deferred-docs helper path is fail-safe toward counting, captures untracked docs in the intent-to-add window, and surfaces git/write errors as exit 1; distinct `deferred` state prevents an absent code review reading as clean.
 ```
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: no findings
 

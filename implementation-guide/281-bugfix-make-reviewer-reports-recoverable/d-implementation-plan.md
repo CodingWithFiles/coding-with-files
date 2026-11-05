@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/281-make-reviewer-reports-recoverable
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 3e4608d29006a0e4abbfe3801e4cbcd2068dd768
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -249,9 +249,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `51a7eb8dc9416a6c960c2e498714ba20924847aa`
 Run key: `51a7eb8dc941-1790150612`
 
 ### Security Review

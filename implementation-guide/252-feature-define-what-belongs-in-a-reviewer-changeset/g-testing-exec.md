@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/252-define-what-belongs-in-a-reviewer-changeset
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: f2b150e54f44cd4ab51bb6ebc3b3f6c7d7988780
 
 ## Goal
@@ -319,7 +319,9 @@ these words — *"yup, delete it as it's now dead code"* (on `CWF::ChangesetRedu
 reviewer's structural point stands regardless: a claim of human authorisation written by the
 party acting on it is worth a citation, and the four earlier files still carry none.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -327,7 +329,7 @@ Summary: The over-cap doc split withholds most of the changeset with no in-band 
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-252/security-review-output-testing-exec.out`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -335,7 +337,9 @@ Summary: The two regression guards are never shown to fail against the code they
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-252/best-practice-review-output-testing-exec.out`
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

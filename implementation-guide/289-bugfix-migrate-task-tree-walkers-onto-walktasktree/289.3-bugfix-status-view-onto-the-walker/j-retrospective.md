@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: 289
 - **Branch**: bugfix/289.3-status-view-onto-the-walker
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Retrospective Date**: 2026-10-01
 - **Review Anchor**: 7e01831662b15641de8ae7b62b3f928c2718ca6f
 

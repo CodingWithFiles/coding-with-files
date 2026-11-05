@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/235-accept-flexible-task-identifiers-in-helpers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define what "accept flexible task identifiers" must do: which input forms resolve,

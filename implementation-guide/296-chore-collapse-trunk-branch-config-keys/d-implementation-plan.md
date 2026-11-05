@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/296-collapse-trunk-branch-config-keys
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 942b3ae36c918935c2c2e81477d4f188f3855ef7
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -188,9 +188,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 ## Decomposition Check
 No signals triggered: about 6 files and one config surface, under a day's work.
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `b2763584829f360ea7c62a1d7368fd20ea45700a`
 Run key: `b2763584829f-1791142849`
 
 ### Security Review

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/279-capture-reviewer-reports-not-acknowledgements
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: a9b8e2f5bf4555595f3a5f8afbe5b084f3ee1021
 - **Reviewers launched**: security,best-practice
 
@@ -347,7 +347,9 @@ Anchor** in the header still reads `a9b8e2f5…`: `cwf-checkpoint-commit` left i
 because this file already carried one — so every round is anchored where Pass 1 left it and
 is correspondingly wide (54 files, 6849 lines in Pass 3).*
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
@@ -441,7 +443,7 @@ reached this phase as bare paths. `Summary:` lines were added. The underlying ga
 **writer**, so it is recorded in `BACKLOG.md` as *"Exec-phase review sections omit the
 Summary line, so findings do not cross the phase boundary"* rather than absorbed here.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

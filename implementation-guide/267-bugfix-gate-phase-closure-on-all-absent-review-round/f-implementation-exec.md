@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/267-gate-phase-closure-on-all-absent-review-round
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 350b8476edb2c47b0a2ff1e4742c91a31e1fa9d4
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -266,37 +266,41 @@ deferred to a smaller changeset. `changeset-context: present`.
 All five returned `findings`, and all were acted on. Three converged independently on the
 same code defect, which is recorded below as the substantive outcome of this round.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/267-bugfix-gate-phase-closure-on-all-absent-review-round/changeset-reviews/implementation-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/267-bugfix-gate-phase-closure-on-all-absent-review-round/changeset-reviews/implementation-exec/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/267-bugfix-gate-phase-closure-on-all-absent-review-round/changeset-reviews/implementation-exec/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/267-bugfix-gate-phase-closure-on-all-absent-review-round/changeset-reviews/implementation-exec/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 
 Report: `implementation-guide/267-bugfix-gate-phase-closure-on-all-absent-review-round/changeset-reviews/implementation-exec/misalignment.md`
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 

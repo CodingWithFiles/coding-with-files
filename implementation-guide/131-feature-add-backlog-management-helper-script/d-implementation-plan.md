@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/131-add-backlog-management-helper-script
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Concrete file-by-file implementation order to **amend** the existing helper from the original impl pass to match the redesigned model: drop marker classifications, drop `make_completed_marker` / `insert_changelog_bullet`, add CHANGELOG-side mutators (`find_changelog_task`, `find_retired_subsection`, `block_exists_in_retired`, `append_retired_block`), rewrite `cmd_retire`, tighten the validator (BACKLOG-004/005 generalised, BACKLOG-006 added, CHANGELOG-003 added). Tests track each step.

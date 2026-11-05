@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/287-add-cwf-manage-update-phase-baseline
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 1395dd3d4c4cab1b22dbaa318a88c4fbcae3ace4
 
 ## Goal

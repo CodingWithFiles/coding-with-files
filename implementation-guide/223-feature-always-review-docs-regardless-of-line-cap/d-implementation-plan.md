@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/223-always-review-docs-regardless-of-line-cap
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement Always review docs regardless of line cap following the approved design and requirements.
@@ -200,7 +200,7 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 3. Create follow-up task immediately
 4. Document deferral in Actual Results section
 
-## Plan Review (5 reviewers + 2 resolvers)
+## Review: implementation
 Applied: `\A…\z` (not `^…$`) anchors on the charset guard — `$` matches before a
 trailing newline, a porous security-validator hole (Best-practice, also corrected
 in c-design KD5); memoize `doc_pathspec()` to one call/one `read_config`/one

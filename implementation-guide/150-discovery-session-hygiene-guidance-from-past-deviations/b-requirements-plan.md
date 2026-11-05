@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/150-session-hygiene-guidance-from-past-deviations
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify what the produced guidance doc(s) must say and how they must be wired — driven by the deviation audit below.

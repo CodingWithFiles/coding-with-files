@@ -15,10 +15,11 @@ use warnings;
 use utf8;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
-use CWF::Common qw(check_perl5opt);
+use CWF::Common ();
 use CWF::VersionRouter qw(detect_version route_to_version);
+use CWF::IO qw(init_script);
+init_script();
 
-check_perl5opt();
 # Routing only: the backend does the real parse and the must-agree check.
 my ($id) = (grep({ !/\A-/ } @ARGV), map { /\A--task-(?:num|path)=(.*)\z/s ? $1 : () } @ARGV);
 my $version = detect_version($id // '');

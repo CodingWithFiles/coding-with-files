@@ -32,10 +32,12 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use File::Temp ();
 use Cwd ();
 
 use CWF::Common ();
+CWFTest::Fixtures::tap_utf8();
 
 my $ROOT   = Cwd::abs_path("$FindBin::Bin/..");
 my $SCRIPT = "$ROOT/.cwf/scripts/command-helpers/security-review-changeset";
@@ -49,10 +51,7 @@ die "security-review-changeset is missing from the tree: $SCRIPT\n" unless -f $S
 
 sub _slurp {
     my ($path) = @_;
-    open my $fh, '<:raw', $path or die "open $path: $!";
-    my $c = do { local $/; <$fh> };
-    close $fh;
-    return $c;
+    return CWFTest::Fixtures::must_read_text($path);
 }
 
 # The body of a named sub, with #-comments removed.
@@ -93,10 +92,8 @@ subtest 'TC-26/27: the shared function really does hand back a partial capture o
     my $tmp = File::Temp->newdir(CLEANUP => 1);
     my $bin = "$tmp/bin";
     mkdir($bin) or die "mkdir $bin: $!";
-    open my $fh, '>', "$bin/git" or die "open stub: $!";
-    print { $fh } "#!/usr/bin/env perl\n\$| = 1;\nprint \"half a diff\";\nkill 'TERM', \$\$;\nsleep 5;\n";
-    close $fh or die "close stub: $!";
-    chmod 0700, "$bin/git" or die "chmod stub: $!";
+    CWFTest::Fixtures::write_file("$bin/git",
+        "#!/usr/bin/env perl\n\$| = 1;\nprint \"half a diff\";\nkill 'TERM', \$\$;\nsleep 5;\n", 0700);
 
     local $ENV{PATH} = "$bin:$ENV{PATH}";
     my ($out, $code, $detail) = CWF::Common::capture_git({ stderr => 'discard' }, 'diff');

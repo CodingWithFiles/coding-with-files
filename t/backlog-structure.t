@@ -19,11 +19,14 @@ use Test::More;
 use FindBin;
 use File::Temp qw(tempdir);
 use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use CWF::Backlog qw(
     parse_backlog_tree parse_changelog_tree serialize_tree write_tree
     validate_backlog_tree validate_changelog_tree
     find_changelog_entry_by_task_num
 );
+CWFTest::Fixtures::tap_utf8();
 
 my $FX  = "$FindBin::Bin/fixtures/backlog-structure";
 my $TMP = tempdir(CLEANUP => 1);
@@ -32,16 +35,12 @@ sub rules_of { my ($errs) = @_; return [ map { $_->{rule} } @$errs ] }
 
 sub slurp {
     my ($p) = @_;
-    open my $fh, '<:raw', $p or die "$p: $!";
-    local $/;
-    return scalar <$fh>;
+    return CWFTest::Fixtures::must_read_text($p);
 }
 
 sub spew {
     my ($p, $bytes) = @_;
-    open my $fh, '>:raw', $p or die "$p: $!";
-    print $fh $bytes;
-    close $fh;
+    CWFTest::Fixtures::write_file($p, $bytes);
     return $p;
 }
 

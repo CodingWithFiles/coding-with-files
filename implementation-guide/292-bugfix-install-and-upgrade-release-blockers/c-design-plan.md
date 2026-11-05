@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/292-install-and-upgrade-release-blockers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 11fd824be45eb255f97724f1950e54de9a992503
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -288,9 +288,8 @@ Unchanged recommendation: one task (each fix is a few lines in its owner).
 - [ ] Owner decision on OD3 (insert vs leave alone) and OD6 (refuse vs honour end-to-end)
 - [ ] Integration points verified
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `ce29b0382a475a80c2f1e49a9af2fdabb44d0ea9`
 Run key: `ce29b0382a47-1791029904`
 
 Mechanical check: two `path-high` — `context-manager.d/version` (a shorthand for

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/223-always-review-docs-regardless-of-line-cap
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -66,7 +66,9 @@ assertion. No new uncovered paths; existing helper/skill/validate suites unbroke
 Testing-exec changeset: 19 files, 2185 lines, **211 production**, anchor `3f7bbed`.
 Exit 0 → 2-reviewer MAP (security + best-practice) launched in parallel.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -80,7 +82,7 @@ state: no findings
 summary: Task 223 testing-exec — doc_pathspec base-path guard is defensively coded; all git via list-form; over-cap doc review widens coverage without new injection surface; tests cover the adversarial base-path boundary.
 ```
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

@@ -7,7 +7,7 @@
 - **Parent Task**: N/A
 - **Branch**: chore/291-simplify-walker-and-delete
 - **Baseline Commit**: d5d375612ba360572bc68dec8f9c8e8cd51b753e
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Phase Set**: a-task-plan.md, b-requirements-plan.md, d-implementation-plan.md, e-testing-plan.md, f-implementation-exec.md, g-testing-exec.md, j-retrospective.md
 
 ## Goal

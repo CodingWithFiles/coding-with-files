@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/266-own-markdown-fence-and-section-scanning
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: fbdc657b197bf4d949ca8ad1e38b58d3f82f843a
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -329,7 +329,9 @@ stash` in this environment.** To check a test against older code, run it against
 an extracted tree — which is what `evidence/observe-red.pl` does, and what
 Step 12's driver already had to do for the same reason.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 
@@ -353,7 +355,9 @@ Two things follow, and neither should be lost:
   reported them sound, but that was one lens reaching past its input, not the
   review the contract calls for.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
@@ -361,7 +365,7 @@ Report: `implementation-guide/266-feature-own-markdown-fence-and-section-scannin
 
 Pass 1 report: `implementation-guide/266-feature-own-markdown-fence-and-section-scanning/changeset-reviews/implementation-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
@@ -369,7 +373,7 @@ Report: `implementation-guide/266-feature-own-markdown-fence-and-section-scannin
 
 Pass 1 report: `implementation-guide/266-feature-own-markdown-fence-and-section-scanning/changeset-reviews/implementation-exec/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
@@ -377,7 +381,7 @@ Report: `implementation-guide/266-feature-own-markdown-fence-and-section-scannin
 
 Pass 1 report: `implementation-guide/266-feature-own-markdown-fence-and-section-scanning/changeset-reviews/implementation-exec/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
@@ -385,7 +389,7 @@ Report: `implementation-guide/266-feature-own-markdown-fence-and-section-scannin
 
 Pass 1 report: `implementation-guide/266-feature-own-markdown-fence-and-section-scanning/changeset-reviews/implementation-exec/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

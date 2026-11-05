@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: discovery/178-integrate-claude-code-sandboxing-into-cwf
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the c/d plan: gather cited evidence, fill the mechanism inventory and
@@ -203,7 +203,9 @@ See `## Backlog Seed Result` below (helper-mediated; exit code recorded).
   = **1** (single live entry, no duplicate).
 - `backlog-manager validate --all` → exit 0 (format OK).
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: no findings
 

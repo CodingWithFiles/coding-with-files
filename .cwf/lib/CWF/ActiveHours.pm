@@ -26,7 +26,8 @@ use warnings;
 use utf8;
 use Exporter 'import';
 use B ();
-use Fcntl qw(O_RDONLY O_NOFOLLOW O_NONBLOCK);
+use CWF::IO qw(decode_text each_line);
+use constant { ST_DEV => 0, ST_INO => 1 };    # stat() slots
 use JSON::PP ();
 use Time::Local qw(timegm);
 use CWF::TaskPath ();
@@ -132,46 +133,48 @@ sub read_entries {
     my ($file, $ctx) = @_;
     my $c = $ctx->{counts};
 
-    # On the handle, not the name: a swap to a symlink or FIFO after listing
-    # cannot redirect or block the read. O_NONBLOCK keeps a FIFO's open from
-    # waiting for a writer; -f then refuses it.
-    my $fh;
-    unless (sysopen($fh, $file->{path}, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) && -f $fh) {
+    # each_line: a swap to a symlink or FIFO after listing cannot redirect or
+    # block the read, and the mtime is the descriptor's. Streamed, not slurped:
+    # a transcript can be far larger than memory should hold twice. The first
+    # pass takes the stat and looks for the marker, stopping at the first line
+    # that has it (or at once when there is no marker); lines stay bytes and
+    # are decoded one at a time below, so one bad line is counted, not fatal.
+    my $marker = $ctx->{marker};
+    my $found  = !defined $marker;
+    my ($ok, undef, $st) = each_line($file->{path}, sub {
+        return 0 if $found;
+        $found = index($_[0], $marker) >= 0;
+        return !$found;
+    });
+    unless ($ok) {
         $c->{unreadable}++;
         return undef;
     }
-    binmode $fh, ':raw';
 
     if (defined $ctx->{baseline}) {
-        my $mtime = (stat $fh)[9];
+        my $mtime = $st->[9];
         return undef if defined $mtime && $mtime < $ctx->{baseline};
     }
-    if (defined $ctx->{marker}) {
-        my $hit = 0;
-        while (my $l = <$fh>) {
-            if (index($l, $ctx->{marker}) >= 0) { $hit = 1; last }
-        }
-        return undef unless $hit;
-        unless (seek $fh, 0, 0) { $c->{unreadable}++; return undef }
-    }
-    $c->{files}++;
+    return undef unless $found;
 
-    my $json  = JSON::PP->new->utf8;
+    my $json  = JSON::PP->new;
     my $label = CWF::TaskLayout::clamp_name($file->{name}) // '(unnamed)';
     my ($n, @out) = (0);
-    while (my $line = <$fh>) {
+    my $st2;
+    ($ok, undef, $st2) = each_line($file->{path}, sub {
+        my ($line) = @_;
         $n++;
         $line =~ s/\r?\n\z//;
-        next unless length $line;
+        return 1 unless length $line;
 
         # $@ is never read: JSON::PP quotes the input in it, and the input is
         # transcript content. A bad line is counted, not echoed.
         my $e;
-        unless (eval { $e = $json->decode($line); 1 }) { $c->{malformed}++; next }
-        unless (ref $e eq 'HASH')                      { $c->{malformed}++; next }
+        unless (eval { $e = $json->decode(decode_text($line, $label)); 1 }) { $c->{malformed}++; return 1 }
+        unless (ref $e eq 'HASH')                      { $c->{malformed}++; return 1 }
 
         my $kind = $e->{type};
-        next unless _is_str($kind) && $USED_KIND{$kind};
+        return 1 unless _is_str($kind) && $USED_KIND{$kind};
         $c->{entries}++;
 
         my $shape = sub { die "shape change: $_[0] on $kind ($label line $n)\n" };
@@ -179,7 +182,7 @@ sub read_entries {
         # prefix-sharing sibling project is never used, so its shape must not
         # refuse the run.
         $shape->('cwd') unless _is_str($e->{cwd});
-        unless (cwd_confined($e->{cwd}, $ctx->{root})) { $c->{cwd_excluded}++; next }
+        unless (cwd_confined($e->{cwd}, $ctx->{root})) { $c->{cwd_excluded}++; return 1 }
         for my $k (qw(timestamp gitBranch)) {
             $shape->($k) unless _is_str($e->{$k});
         }
@@ -216,8 +219,17 @@ sub read_entries {
 
         push @out, { t => $t, i => $n, branch => $e->{gitBranch},
                      turn_end => $turn_end ? 1 : 0, prompt => $prompt ? 1 : 0 };
+        return 1;
+    });
+    # Two opens: the file measured must be the one whose stat and marker the
+    # first pass checked. Replaced between them (another device or inode), it
+    # is not read; appended to, as the live session's transcript is, it still is.
+    my $same_file = $ok && $st2->[ST_DEV] == $st->[ST_DEV] && $st2->[ST_INO] == $st->[ST_INO];
+    unless ($same_file) {
+        $c->{unreadable}++;
+        return undef;
     }
-    close $fh;
+    $c->{files}++;
     return \@out;
 }
 

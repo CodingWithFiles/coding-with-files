@@ -20,6 +20,8 @@ use CWFTest::Fixtures qw(create_git_repo create_task_chain isolate_git write_fil
 use CWFTest::GitHooks qw(install_dispatcher write_hashes);
 use CWF::TaskStack ();
 
+CWFTest::Fixtures::tap_utf8();
+
 my $LIVE = repo_root();
 my $TMPL = '.cwf/templates/install/githooks';
 my $PART = '.githooks/post-checkout.d/10-cwf-task-stack';
@@ -28,7 +30,7 @@ isolate_git(tempdir(CLEANUP => 1));
 
 sub git {
     my ($repo, @a) = @_;
-    my ($x, $o, $e) = run_cmd({ cwd => $repo }, 'git', @a);
+    my ($x, $o, $e) = run_cmd({ chdir => $repo }, 'git', @a);
     return wantarray ? ($x, $o, $e) : $o;
 }
 sub lines     { join '', map { "$_\n" } @_ }
@@ -133,7 +135,7 @@ subtest 'G4/G5: rebase, a conflicted stop, abort and bisect' => sub {
     my ($x, undef, $err) = git($R, 'rebase', '-q', 'main');
     is($x, 0, 'rebase finished') or diag $err;
     is(stack_now($R), lines('1-feature-alpha', 'DETACHED'), 'DETACHED left over the branch\'s frame');
-    my ($cx, $cout) = run_cmd({ cwd => $R }, "$LIVE/.cwf/scripts/command-helpers/task-stack", 'peek');
+    my ($cx, $cout) = run_cmd({ chdir => $R }, "$LIVE/.cwf/scripts/command-helpers/task-stack", 'peek');
     is($cout, "1-feature-alpha\n", 'the next checking operation is a clean return');
     is(stack_now($R), lines('1-feature-alpha'), '...which dropped the sentinel');
 
@@ -147,7 +149,7 @@ subtest 'G4/G5: rebase, a conflicted stop, abort and bisect' => sub {
     isnt($x, 0, 'the rebase stops on the conflict');
     is(stack_now($R), lines('1-feature-alpha', 'DETACHED'), 'DETACHED on top mid-rebase');
     git($R, 'rebase', '--abort');
-    ($cx, $cout) = run_cmd({ cwd => $R }, "$LIVE/.cwf/scripts/command-helpers/task-stack", 'peek');
+    ($cx, $cout) = run_cmd({ chdir => $R }, "$LIVE/.cwf/scripts/command-helpers/task-stack", 'peek');
     is($cout, "1-feature-alpha\n", '--abort: a clean return');
 
     git($R, 'bisect', 'start', 'HEAD', 'HEAD~2');
@@ -197,7 +199,7 @@ subtest 'K2/K3/K4: CWF_STACK_OP stands aside; failures are named and keep the ch
     rename $mod, "$mod.away" or die "rename: $!";
     {
         local $ENV{CWF_STACK_OP} = 1;
-        my ($x, $out, $err) = run_cmd({ cwd => $R }, "$R/$PART", '0' x 40, '0' x 40, '1');
+        my ($x, $out, $err) = run_cmd({ chdir => $R }, "$R/$PART", '0' x 40, '0' x 40, '1');
         is($x, 0, 'CWF_STACK_OP with the module unloadable: exit 0');
         is($out . $err, '', '...and silent');
     }
@@ -225,7 +227,7 @@ subtest 'K2/K3/K4: CWF_STACK_OP stands aside; failures are named and keep the ch
     is(scalar git($R, 'symbolic-ref', '--short', 'HEAD'), "feature/1.2-new\n",
        'the creation skill\'s check sees the branch');
     create_task_chain("$R/implementation-guide/1-feature-alpha", '1.2-feature-new');
-    my ($sx, undef, $serr) = run_cmd({ cwd => $R },
+    my ($sx, undef, $serr) = run_cmd({ chdir => $R },
         "$LIVE/.cwf/scripts/command-helpers/task-stack", 'sync');
     is($sx, 0, 'task-stack sync succeeds') or diag $serr;
     is(stack_now($R), lines('1-feature-alpha', '1.2-feature-new'), '...and puts the task on top');
@@ -242,7 +244,7 @@ subtest 'K5: a tampered part refused during delete\'s detach stops the delete' =
     git($repo, 'commit', '-q', '-m', 'Task 4: Complete task plan phase');
     stack($repo, '4-chore-gone');
     write_file("$repo/$PART", read_file("$repo/$PART") . "# tampered\n", 0500);
-    my ($x, undef, $err) = run_cmd({ cwd => $repo },
+    my ($x, undef, $err) = run_cmd({ chdir => $repo },
         "$LIVE/.cwf/scripts/command-helpers/task-workflow.d/delete", '4');
     is($x, 2, 'delete stops as a partial delete');
     like($err, qr/failed to detach HEAD/, '...and names it');

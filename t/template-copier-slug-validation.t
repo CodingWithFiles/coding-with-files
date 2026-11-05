@@ -9,12 +9,17 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use FindBin;
 use File::Spec;
 use File::Temp qw(tempdir);
 use lib File::Spec->catdir($FindBin::Bin, '..', '.cwf', 'lib');
 use CWF::Common qw(generate_slug);
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 my $SCRIPT = File::Spec->catfile(
     $FindBin::Bin, '..', '.cwf', 'scripts', 'command-helpers', 'template-copier-v2.1'

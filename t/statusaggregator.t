@@ -4,11 +4,15 @@
 #
 use strict;
 use warnings;
+use utf8;
 use Test::More;
 use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../.cwf/lib";
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+
+CWFTest::Fixtures::tap_utf8();
 
 use_ok('CWF::StatusAggregator::Core');
 
@@ -19,9 +23,7 @@ sub make_workflow_file {
     my ($status) = @_;
     my $name = "wf-" . $idx++ . ".md";
     my $path = "$tmp/$name";
-    open my $fh, '>', $path or die "Cannot write $path: $!";
-    print $fh "# Doc\n\n## Status\n**Status**: $status\n";
-    close $fh;
+    CWFTest::Fixtures::write_file($path, "# Doc\n\n## Status\n**Status**: $status\n");
     return { name => $name, path => $path };
 }
 

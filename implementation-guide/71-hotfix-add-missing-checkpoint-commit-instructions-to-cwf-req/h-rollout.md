@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: hotfix/71-fix-checkpoint-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Merge task 71 to main. Two skill instruction files changed — no staged deployment needed.

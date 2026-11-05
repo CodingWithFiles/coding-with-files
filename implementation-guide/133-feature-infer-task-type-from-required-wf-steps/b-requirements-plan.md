@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/133-infer-task-type-from-required-wf-steps
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Specify the behaviour of `/cwf-new-task` and `/cwf-new-subtask` when `<type>` is omitted: the skill infers the wf step set the task needs, then resolves to the closest-matching supported task type.

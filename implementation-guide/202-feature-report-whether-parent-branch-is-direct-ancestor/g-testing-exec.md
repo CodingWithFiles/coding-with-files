@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/202-report-whether-parent-branch-is-direct-ancestor
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md (TC-1…TC-9) and confirm no
@@ -70,7 +70,9 @@ short-circuiting.
 None. (During authoring, TC-8 briefly failed on a `plan tests` miscount —
 11 assertions declared as 10 — corrected; all assertions themselves passed.)
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

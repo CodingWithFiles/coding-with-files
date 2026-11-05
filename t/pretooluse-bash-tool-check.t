@@ -22,6 +22,9 @@ use warnings;
 use utf8;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
 use File::Spec;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
@@ -31,21 +34,21 @@ use JSON::PP;
 my $REPO = File::Spec->rel2abs("$FindBin::Bin/..");
 my $SRC  = "$REPO/.cwf/scripts/hooks/pretooluse-bash-tool-check";
 
-plan skip_all => 'git not available' if system('git --version >/dev/null 2>&1') != 0;
+CWFTest::Fixtures::tap_utf8();
+
+plan skip_all => 'git not available'
+    unless CWFTest::Fixtures::have_git();
 
 # Build a hermetic git repo with a runnable hook copy. Returns ($tmp, $hook).
 sub mkrepo {
     my $tmp = tempdir(CLEANUP => 1);
-    system("git -C '$tmp' init -q") == 0 or die 'git init failed';
+    (CWFTest::Fixtures::run_cmd({ chdir => $tmp }, 'git', 'init', '-q'))[0] == 0 or die 'git init failed';
     make_path("$tmp/.cwf/scripts/hooks", "$tmp/.cwf/tool-check/bash",
               "$tmp/home", "$tmp/state");
 
-    open(my $in, '<:raw', $SRC) or die "open $SRC: $!";
-    my $body = do { local $/; <$in> }; close $in;
     my $hook = "$tmp/.cwf/scripts/hooks/pretooluse-bash-tool-check";
-    open(my $out, '>:raw', $hook) or die "write $hook: $!";
-    print $out $body; close $out;
-    chmod 0700, $hook;
+    # Bytes: the hook is copied byte-for-byte.
+    CWFTest::Fixtures::write_file_bytes($hook, CWFTest::Fixtures::must_read_bytes($SRC), 0700);
     return ($tmp, $hook);
 }
 
@@ -53,9 +56,7 @@ sub mkrepo {
 sub write_layer {
     my ($path, @rules) = @_;
     make_path(dirname($path));
-    open(my $fh, '>:raw', $path) or die "write $path: $!";
-    print $fh JSON::PP->new->utf8->encode({ rules => [ @rules ] });
-    close $fh;
+    CWFTest::Fixtures::write_file($path, JSON::PP->new->encode({ rules => [ @rules ] }));
     # Explicit rather than umask-inherited, so a fixture's mode is a property of
     # the test rather than of whoever runs it. The hook does not gate on it (see
     # TC-U10), but a mode that varies by host is still the wrong thing to inherit.
@@ -70,29 +71,24 @@ sub write_settings {
     make_path(dirname($path));
     my %s = (rules => [ @rules ]);
     $s{active} = $active if defined $active;
-    open(my $fh, '>:raw', $path) or die "write $path: $!";
-    print $fh JSON::PP->new->utf8->encode(\%s);
-    close $fh;
+    CWFTest::Fixtures::write_file($path, JSON::PP->new->encode(\%s));
     chmod 0600, $path or die "chmod $path: $!";     # see write_layer
 }
 
 # Run the hook with cwd at the repo root, $HOME + $TMPDIR pinned into the
 # tempdir. Returns ($exit, $stdout, $stderr). %opt: timeout => N wraps the call
-# in an external `timeout N`; args => '--check' passes argv.
+# in an external `timeout N`; args => '--check' passes argv; bytes => 1 sends
+# $stdin as bytes and returns bytes (a payload that is not UTF-8).
 sub run_hook {
     my ($tmp, $hook, $stdin, %opt) = @_;
-    my $i = "$tmp/.in"; my $so = "$tmp/.out"; my $se = "$tmp/.err";
-    open(my $fh, '>:raw', $i) or die $!; print $fh (defined $stdin ? $stdin : ''); close $fh;
     local $ENV{PERL5LIB} =
         "$REPO/.cwf/lib" . (defined $ENV{PERL5LIB} ? ":$ENV{PERL5LIB}" : '');
     local $ENV{HOME}   = "$tmp/home";
     local $ENV{TMPDIR} = "$tmp/state";
-    my $args = $opt{args} ? " $opt{args}" : '';
-    my $pre  = $opt{timeout} ? "timeout $opt{timeout} " : '';
-    my $rc = system("cd '$tmp' && $pre'$hook'$args <'$i' >'$so' 2>'$se'");
-    my $out = do { open(my $o,'<:raw',$so) or die $!; local $/; <$o> } // '';
-    my $err = do { open(my $e,'<:raw',$se) or die $!; local $/; <$e> } // '';
-    return ($rc >> 8, $out, $err);
+    my @pre  = $opt{timeout} ? ('timeout', $opt{timeout}) : ();
+    my @args = $opt{args} ? split(' ', $opt{args}) : ();
+    my $run  = $opt{bytes} ? \&CWFTest::Fixtures::run_cmd_bytes : \&CWFTest::Fixtures::run_cmd;
+    return $run->({ chdir => $tmp, stdin => $stdin // '' }, @pre, $hook, @args);
 }
 
 sub payload {
@@ -196,19 +192,19 @@ subtest 'TC-12: a pre-planted <sid>.last symlink is not followed' => sub {
     # DIFFERENT command (writes state again). The write must NOT clobber the
     # sentinel — it goes to a temp file + atomic rename over the symlink.
     my $sentinel = "$tmp/sentinel";
-    open(my $sf, '>:raw', $sentinel) or die $!; print $sf "PRECIOUS\n"; close $sf;
+    CWFTest::Fixtures::write_file($sentinel, "PRECIOUS\n");
     my $last = "$dir/sym.last";
     unlink($last); symlink($sentinel, $last) or do { ok(1,'symlink unsupported'); ok(1); return };
 
     run_hook($tmp, $hook, payload(command => "sed -n '2,2p' b", session_id => 'sym'));
-    my $kept = do { open(my $fh,'<:raw',$sentinel) or die $!; local $/; <$fh> };
+    my $kept = CWFTest::Fixtures::must_read_text($sentinel);
     is($kept, "PRECIOUS\n", 'sentinel pointed-to by the symlink is untouched');
     ok(!-l $last, '<sid>.last is now a regular file (symlink replaced atomically)');
 };
 
 # ----- TC-13: fail-open matrix ----------------------------------------------
 subtest 'TC-13: every failure mode -> empty stdout, exit 0 (allow)' => sub {
-    plan tests => 7;
+    plan tests => 8;
 
     # bad-JSON stdin
     {
@@ -216,6 +212,15 @@ subtest 'TC-13: every failure mode -> empty stdout, exit 0 (allow)' => sub {
         write_layer("$tmp/.cwf/tool-check/bash/settings.local.json", $SED_RULE);
         my ($e, $o) = run_hook($tmp, $hook, '{ not json');
         is("$e/$o", '0/', 'bad-JSON stdin -> allow');
+    }
+    # stdin that is not valid UTF-8 (Task 303.1.2 D14): fail-open like bad JSON
+    {
+        my ($tmp, $hook) = mkrepo();
+        write_layer("$tmp/.cwf/tool-check/bash/settings.local.json", $SED_RULE);
+        my ($e, $o) = run_hook($tmp, $hook,
+            qq({"tool_name":"Bash","session_id":"s","tool_input":{"command":"sed -n '1p' \xff"}}),
+            bytes => 1);   # the payload is deliberately not UTF-8
+        is("$e/$o", '0/', 'undecodable stdin -> allow');
     }
     # unreadable layer file (chmod 000)
     {
@@ -313,8 +318,7 @@ subtest 'TC-15: --check lists dropped checked-in perl, overrides, effective set'
 
     # A malformed layer -> non-zero exit (scriptable detection).
     write_layer("$tmp/.cwf/tool-check/bash/settings.local.json"); # placeholder, then corrupt:
-    open(my $cf, '>:raw', "$tmp/.cwf/tool-check/bash/settings.local.json") or die $!;
-    print $cf '{ not json'; close $cf;
+    CWFTest::Fixtures::write_file("$tmp/.cwf/tool-check/bash/settings.local.json", '{ not json');
     my ($e2) = run_hook($tmp, $hook, '', args => '--check');
     isnt($e2, 0, '--check exits non-zero when a layer fails to parse');
 };
@@ -355,7 +359,7 @@ subtest 'TC-H3: active-bearing settings that are empty/symlinked -> allow' => su
         my ($tmp, $hook) = mkrepo();
         my $p = "$tmp/.cwf/tool-check/bash/settings.local.json";
         make_path(dirname($p));
-        open(my $fh, '>:raw', $p) or die $!; print $fh '{}'; close $fh;
+        CWFTest::Fixtures::write_file($p, '{}');
         my ($e, $o) = run_hook($tmp, $hook,
             payload(command => "sed -n '1,5p' f", session_id => 'h3a'));
         is("$e/$o", '0/', 'empty-object settings -> allow');
@@ -406,7 +410,7 @@ subtest 'TC-H6: an active:false project-local corrupted -> falls through to deny
         payload(command => "sed -n '1,5p' f", session_id => 'h6a'));
     is($off, '', 'while valid, active:false suppresses the deny');
 
-    open(my $cf, '>:raw', $p) or die $!; print $cf '{ not json'; close $cf;
+    CWFTest::Fixtures::write_file($p, '{ not json');
     my (undef, $on) = run_hook($tmp, $hook,
         payload(command => "sed -n '1,5p' f", session_id => 'h6b'));
     like($on, qr/"permissionDecision":"deny"/,
@@ -463,7 +467,7 @@ subtest 'TC-U8: non-ASCII guidance round-trips through the layer file' => sub {
 
     my ($e, $out) = run_hook($tmp, $hook, payload(command => 'sed -n 1,2p f'));
     is($e, 0, 'hook exits 0');
-    my $decoded = eval { JSON::PP->new->utf8->decode($out) };
+    my $decoded = eval { JSON::PP->new->decode($out) };
     like($decoded->{hookSpecificOutput}{permissionDecisionReason} // '',
          qr/\x{2014}/, 'the em-dash survives the round trip (no mojibake)');
 };

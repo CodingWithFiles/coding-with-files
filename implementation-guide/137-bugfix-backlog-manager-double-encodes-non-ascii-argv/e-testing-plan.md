@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/137-backlog-manager-double-encodes-non-ascii-argv
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the test strategy that proves the bug is fixed and the convention is enforced.

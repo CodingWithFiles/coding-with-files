@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/299-free-text-quoting-and-backlog-manager-roundtrip
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 493d81457f0dfa819c27f57fc83f1e6f1bf7c8bb
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
@@ -137,31 +137,33 @@ Before marking status=Finished, verify:
 
 **If deferral required**: Get user approval, document rationale, create follow-up task.
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/299-bugfix-free-text-quoting-and-backlog-manager-roundtrip/changeset-reviews/implementation-exec/493d81457f0d-1791206155/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `implementation-guide/299-bugfix-free-text-quoting-and-backlog-manager-roundtrip/changeset-reviews/implementation-exec/493d81457f0d-1791206155/best-practice.md`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `implementation-guide/299-bugfix-free-text-quoting-and-backlog-manager-roundtrip/changeset-reviews/implementation-exec/493d81457f0d-1791206155/improvements.md`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `implementation-guide/299-bugfix-free-text-quoting-and-backlog-manager-roundtrip/changeset-reviews/implementation-exec/493d81457f0d-1791206155/robustness.md`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

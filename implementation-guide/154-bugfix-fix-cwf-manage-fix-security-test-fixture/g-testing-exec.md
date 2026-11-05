@@ -4,7 +4,7 @@
 ## Task Reference
 - **Task ID**: internal-154
 - **Branch**: bugfix/154-fix-cwf-manage-fix-security-test-fixture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute e-testing-plan.md: confirm TC-1…TC-7 (TC-1/2/7 red→green), author + run the new TC-8 drift pin, full-suite regression, real-repo integrity.
@@ -36,7 +36,9 @@ None.
 ## Coverage Report
 TC-8 derives its assertion set from the manifest (not a hard-coded count), so it covers the helper's happy path directly and doubles as the drift guard: any future non-`.cwf/` manifest path is asserted automatically; the `.cwf/`-skip and section/entry filters are covered transitively by TC-1's validate-passes path.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 

@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/270-admit-reviewer-git-history-and-composed-reads
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 85bdd658d73b397f5a99a6e9bcee44d01369a327
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -351,9 +351,8 @@ marked the task complete anyway, and created Task 38 to fix the deferred work.
 unhardened third `capture_git` in `security-review-changeset` is recorded in `BACKLOG.md`,
 not fixed here (D6 trade-offs).
 
-## Plan Review — implementation
+## Review: implementation
 
-Plan revision reviewed: `71334eeb56ce72b18940492c7a825fbbf089a29e`
 Run key: `71334eeb56ce`
 
 ### Security Review

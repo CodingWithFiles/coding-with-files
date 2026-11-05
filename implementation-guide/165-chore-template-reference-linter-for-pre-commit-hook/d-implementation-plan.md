@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: chore/165-template-reference-linter-for-pre-commit-hook
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Implement a low-false-positive checker that flags any template-filename reference in CWF source which corresponds to no known template name in any supported workflow version (v1.0/v2.0/v2.1), and wire it into the test suite as the enforcement gate.

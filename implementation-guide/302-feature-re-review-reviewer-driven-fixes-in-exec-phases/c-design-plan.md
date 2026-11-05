@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/302-re-review-reviewer-driven-fixes-in-exec-phases
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Review Anchor**: 60f688fe848ec5a38a944aba0132b968568d5499
 - **Reviewers launched**: improvements,misalignment,robustness,security,best-practice
 
@@ -525,9 +525,8 @@ Subtasks as decided at `a-`; the component table assigns every change to one.
 - [ ] Every `b-` FR/NFR traced: D-A → FR1–FR4; D-B/D-D → FR6, FR7, FR7a; D-C → FR5;
       D-E/D-F → FR8, FR9; D-I → FR14; D-J → FR15; D-H → FR11; FR12/FR13 → 302.5; D-K → FR16
 
-## Plan Review — design
+## Review: design
 
-Plan revision reviewed: `c63411a33ad9e7fdeed2170b81e1219c116cba82`
 Run key: `c63411a33ad9-1791448553`
 
 Round 2. Round 1 (`6771e465dd87-1791443758`) is superseded; its reports stay in its run

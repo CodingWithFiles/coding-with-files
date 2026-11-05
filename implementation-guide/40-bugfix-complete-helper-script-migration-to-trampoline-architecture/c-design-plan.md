@@ -5,7 +5,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/40-complete-helper-script-migration-to-trampoline-architecture
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the trampoline/module architecture for migrating all remaining CIG helper scripts, establishing a consistent permission model with 3 trampolines (context-manager, workflow-manager, template-manager) that decouple invocation permissions from functional implementation.

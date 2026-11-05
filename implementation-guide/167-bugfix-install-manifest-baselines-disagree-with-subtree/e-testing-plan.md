@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/167-install-manifest-baselines-disagree-with-subtree
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Bind every c-design §Validation bullet and a-plan §Success Criterion to a concrete test case, identify which existing subtests already cover each invariant, and define the verification ordering so f-implementation-exec can mechanically execute.

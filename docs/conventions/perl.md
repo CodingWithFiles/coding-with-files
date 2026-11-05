@@ -1,7 +1,7 @@
 # Perl
 
 ## Index Entry
-- **Summary**: Perl under `.cwf/`: `#!/usr/bin/env perl` with `PERL5OPT=-CDSLA`, `use utf8;`, core modules only, `split /^/`, `opendir`/`readdir`, and `capture_git` rather than an interpolating backtick.
+- **Summary**: Perl under `.cwf/`: `#!/usr/bin/env perl`, `use utf8;`, I/O through `CWF::IO`, no shell spawns, core modules only, `split /^/` and `opendir`/`readdir`.
 - **Applies-to**: .cwf/**
 - **Applies-when**: a change adds or edits a Perl script or module under `.cwf/`.
 
@@ -12,22 +12,34 @@ Universal rules for every Perl file (script or module) under `.cwf/`.
 
 ## Convention
 
-Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
+Every Perl file under `.cwf/scripts/`, `.cwf/lib/` and the installed git hooks uses:
 
 - **Shebang**: `#!/usr/bin/env perl`. No hardcoded `-C` flags on the kernel
   shebang line.
 - **Source pragma**: `use utf8;`. Declared on every Perl file unconditionally,
   not only ones that currently hold non-ASCII literals.
-- **Runtime I/O flags**: set via the `PERL5OPT` environment variable, not via
-  the shebang. The recommended value is:
-
-  ```
-  PERL5OPT=-CDSLA
-  ```
-
-  Configured in your project's `.claude/settings.json` under `"env"`
-  (installed automatically by CWF via `cwf-claude-settings-merge`), or your
-  shell's startup file for invocations outside a Claude Code tool call.
+- **I/O**: file and process I/O goes through `CWF::IO`, the one place bytes
+  become text and text becomes bytes. A script calls `CWF::IO::init_script`
+  first; it puts UTF-8 layers on `STDOUT` and `STDERR` and keeps `STDIN` and
+  `@ARGV` as bytes, for `CWF::IO` to decode. Files are
+  read and written with `read_bytes`, `read_text`, `read_json`, `each_line`,
+  `write_bytes`, `write_text`, `write_json` and `append_text`; a child runs
+  through `capture_cmd` or `run_quiet`, and git through
+  `CWF::Common::capture_git`. Outside `CWF::IO` there is no raw `open`,
+  `sysopen`, `sysread`, `syswrite`, `binmode` or `pipe`, no `Encode::` or
+  `utf8::encode`/`decode`, no JSON encoder of its own, no temp file and no read
+  through a link (`follow => 1`). A raw call that has to stay is listed in
+  `%CWF::Validate::PerlConventions::IO_BYTES_EXEMPT` with its reason.
+- **No shell**: a child is spawned in list form, with a plain program name
+  first (`system('git', @args)`), or in block form with the program in a
+  variable (`system { $prog } @args`). Never a command string, a shell as the
+  program, a backtick or a `qx`: each is parsed by `/bin/sh`, so a value
+  containing whitespace splits into several arguments and one containing a
+  metacharacter or a quote runs. This holds inside `CWF::IO` too. A program
+  that runs its arguments as a command (`env`, `timeout`, `nice`, `xargs`, …)
+  counts as a shell.
+- **Modules**: internal libraries / modules are allowed, perl core modules are
+  allowed, cpan / external modules are not.
 
 - **Line model**: one producer, `split /^/` (or `readline`, which yields the
   same list). Not `split /\n/`.
@@ -128,21 +140,15 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   the call. Until then the rule below has **no exemption set at all**, which is
   worth more than a documented exception.
 
-- **Capturing git**: `CWF::Common::capture_git(\%opt, @args)`. Never a backtick
-  or `qx` that **interpolates a variable** into a git command.
-
-  A backtick builds a **shell command string**, so every byte a variable
-  contributes is re-parsed by `/bin/sh`. Unquoted, a value containing whitespace
-  splits into several arguments and a metacharacter executes; quoted, a value
-  containing that quote escapes it. `capture_git` hands each argument to
-  `execvp` whole, so there is no shell to escape to.
+- **Capturing git**: `CWF::Common::capture_git(\%opt, @args)`. It hands each
+  argument to `execvp` whole, so there is no shell to escape to (see **No
+  shell** above).
 
   It also **decodes the child's status rather than shifting it**: `$? >> 8` is
   `0` for a signal-killed child, so the hand-rolled form reports a crash as
   success. `$code` is the exit status, `-1` when the fork failed and `-2` when
   the child did not exit normally; `$detail` carries `$!` or the signal number.
-  A non-interpolating capture is outside this rule but shares that second
-  defect — check the status wherever you read one.
+  Check the status wherever you read one.
 
   `capture_git` makes **no policy about a git failure**: what one means differs
   per caller (abort, degrade, or never abort at all), so the disposition stays at
@@ -157,42 +163,38 @@ Every Perl file in scan roots (`.cwf/scripts/`, `.cwf/lib/CWF/`) uses:
   a half-written lib tree a compile-time death during the very migration that
   contract protects, so it keeps a local copy.
 
-The `-CDSLA` flags decode `STDIN`, `STDOUT`, `STDERR`, the default
-I/O layer, and `@ARGV` as UTF-8. The `A` flag matters: it is what allows a
-Perl script to read non-ASCII bytes from `@ARGV` correctly (the failure mode
-fixed in Task 137 — without `A`, a literal `→` arrow passed as a CLI
+`init_script` is what lets a script read non-ASCII from `@ARGV` correctly
+(the failure mode fixed in Task 137: undecoded, a literal `→` passed as an
 argument becomes `â†'` mojibake).
 
 ## Why
 
 The kernel shebang line is unreliable as a place to configure flags:
 
-- **`Too late for -CDSLA`**: when `PERL5OPT` already supplies some `-C`
-  flags and the shebang tries to add `A`, perl rejects the post-init flag
-  addition. Empirically observed during Task 137.
 - **Kernel shebang-argv parsing variance**: Linux (pre-5.10), macOS, and
   several BSDs differ on whether `-CDSL` is passed as one token or split.
-  `env perl` plus `PERL5OPT` bypasses this entirely.
-- **Single source of truth**: with `PERL5OPT` as the canonical place for I/O
-  flags, a user upgrading their preferred I/O setup changes one env var
-  instead of editing 30+ shebangs.
+  `env perl` bypasses this entirely.
+- **`Too late for -C`**: a `-C` on the shebang conflicts with any `-C` the
+  environment already supplies, and perl refuses it. Observed in Task 137.
 
-Source-level `use utf8;` is independent of `PERL5OPT`. Without it, a literal
+Source-level `use utf8;` is independent of how I/O is decoded. Without it, a literal
 like `⚠` (three UTF-8 bytes in the file) is read as three separate Latin-1
 codepoints and re-encoded as UTF-8 on output → double-encoded mojibake.
 Default-on prevents the latent failure where a future literal silently
-breaks. `PERL5OPT=-CDSLA` controls I/O encoding only, *not* source encoding.
+breaks. `init_script` decodes I/O only, *not* source.
 
 ## Enforcement
 
 `CWF::Validate::PerlConventions` enforces this convention on every
 `cwf-manage validate` run, which itself runs after every workflow checkpoint
-commit. The check walks `.cwf/scripts/` and `.cwf/lib/CWF/` and asserts:
+commit. The check walks `.cwf/lib/`, `.cwf/scripts/` and
+`.cwf/templates/install/githooks/` once. A file there is Perl when it has a
+perl shebang (a script) or a `package` line in any namespace (a module); every
+other file is skipped. On every Perl file it asserts:
 
 - `use utf8;` is declared in every Perl file (unconditional).
 - Every Perl script under `.cwf/scripts/hooks/` and
-  `.cwf/templates/install/githooks/` (the git hook parts, a second scan root
-  read for this rule only) carries the line
+  `.cwf/templates/install/githooks/` (the git hook parts) carries the line
   `{ no warnings 'once'; $CWF::TaskPath::TRAP_BROKEN_TREE = 1 }` after its `use`
   lines, so a broken task tree takes the hook's own error path rather than
   `broken_tree`'s exit 65. A required-presence rule: a hook gets it whatever it
@@ -213,22 +215,57 @@ commit. The check walks `.cwf/scripts/` and `.cwf/lib/CWF/` and asserts:
   with `readline`), and it decides on the character after the name, so
   `glob @list` and `glob join(...)` are unmatched. Neither shape exists in the
   scan roots.
-- No interpolating shell capture **of a git command**. The rule is **anchored on
-  `git`** and this narrows it, stated rather than implied: a non-git
-  interpolating capture is not reported. That was measured, not judged — over the
-  scan roots the unanchored form hit 11 sites, 3 true and 8 false, and buying
-  those 3 would have cost an eight-entry exemption list of real code that must
-  keep working. Anchored, it hits exactly the 3 and the exemption set is
-  **empty**. Two residuals, both stated at the row: a capture whose `git` token
-  is itself in a variable is invisible to it, and so is the non-interpolating
-  spelling `qx''` (which needs no rule). The scan roots are also the whole of the
-  coverage: `t/` is not scanned, so a test fixture that shells out is caught by
-  review or not at all.
+- No process is spawned through a shell (`no_shell_spawn`), `CWF::IO`
+  included, with no exemption set. Each hit is reported with its line. The
+  CwF runners (`CWF::IO::capture_cmd` and `run_quiet`, the tests' `run_cmd` and
+  `run_cmd_bytes`) exec their program with no shell, so the rule reads only
+  their program: a shell or wrapper named there is a spawn, except a shell
+  given `-c` and a literal script, which a value can reach only as a positional
+  parameter. `script(1)` takes none, and reads any later argument as an option,
+  so it passes only as `-c` with every argument literal; a value reaches it
+  through the environment. `open2`/`open3` given a literal program and further
+  arguments exec with no shell, so they take the same rule. A program in a
+  whole variable, or an element subscripted by a word or a variable
+  (`$HELPER`, `@cmd`, `$o{script}`, `$a[0]`, `@{ $a{cmd} }`), passes, as in block form, and so does an interpolated string, judged by its
+  last path component when that is literal. A program in any other form
+  (`qw()`, `q{}`, a bareword, an expression, a quoted key) is not read, so it is
+  a spawn.
+- No file or process I/O outside `CWF::IO` (`io_boundary`). `CWF::IO` itself is
+  exempt; every other raw call that stays is in
+  `%CWF::Validate::PerlConventions::IO_BYTES_EXEMPT`, keyed on the file, the
+  enclosing sub and the call text, each with its reason. An entry that matches
+  more calls than its count is `exemption_ambiguous`, and one that matches fewer,
+  or names a file the walk does not reach, is `exemption_unused`.
+- Every Perl script calls `CWF::IO::init_script` (`init_script`). Nothing else
+  sets up the standard streams and `@ARGV`, and a session that still sets
+  `PERL5OPT` hides a missing call.
+- `no_shell_spawn` and `io_boundary` read the source with comments, POD and the contents of every
+  literal that does not run blanked, so a word in a string is not a call, nor is
+  a name after `$` or `@` (`for my $pipe (@p)`), nor one after `&`, `*` or `%`
+  (`\&CORE::open`, `*CORE::GLOBAL::open = ...`) unless an argument list follows
+  (`&open(...)`); a
+  backtick, a `qx`, an `s///e` replacement and interpolated `@{[ ]}` code are
+  kept, because they run. The scanner **fails closed** on the forms it knows
+  it cannot read: a literal open at the end of the file, unbalanced brackets, a
+  heredoc form it does not handle, a `<<WORD` after a term with a `WORD` line
+  following, a quote operator with a comment before its delimiter, a code
+  block in a pattern, a `format`. Each is `unparsed`, and the
+  fix is in the scanner, never an exemption. Elsewhere it reads Perl by
+  heuristics (a word after a user sub, for one, is taken as a term), so review
+  still matters. A program missing from its shell and wrapper list passes.
+  `IO::File` and `FileHandle` are a spawn unless used by `use`, `require` or
+  `no`, or called as `->new`, `->open` or `::open` with a file or mode that is a
+  literal with no `|`; a bare `->new` is one. Any `->open(...)` method call is
+  held to the same test, and `POSIX::system` is always a spawn.
+  `cwf-manage validate` does not walk `t/`; the suite checks itself (see
+  [The test suite](#the-test-suite-t)).
+- A file or directory that cannot be read, or a symlink, under the walked roots
+  is `unreadable`, never skipped.
 - Path-emitting `capture_git` calls carry `-z`, the same requirement the backtick
   and `open '-|'` forms already carried. Exempt calls live in
-  `%CWF::Validate::PerlConventions::GIT_Z_CALL_EXEMPT`, which — unlike every
-  other exemption set here — is keyed on the **file and the call text**, each
-  with its reason. That is the point: a file-keyed entry would switch the rule
+  `%CWF::Validate::PerlConventions::GIT_Z_CALL_EXEMPT`, which, like
+  `%IO_BYTES_EXEMPT`, is keyed on the **file and the call text**, each with its
+  reason. That is the point: a file-keyed entry would switch the rule
   off for that whole file including its compliant calls and every one written
   after it.
   Two residuals, stated at the arm: the subcommand must be a **literal** argument
@@ -237,6 +274,32 @@ commit. The check walks `.cwf/scripts/` and `.cwf/lib/CWF/` and asserts:
 - POD is well-formed, checked with core `Pod::Checker`. (`Test::Pod` is not
   installed and this project is core-modules-only, so the obvious tool is the
   one the constraint forbids.) A file with no POD at all is not a failure.
+
+### The test suite (`t/`)
+
+`t/test-suite-io.t` runs the same scanner over `t/`, with `t` added to its roots
+and `t/lib/CWFTest/IOExempt.pm`'s `%EXEMPT` merged into the product table, so
+the suite is held to `no_shell_spawn`, `io_boundary`, `unreadable`, `unparsed`
+and the exemption tally like the product. Every `IOExempt` key is under `t/`,
+each entry with its reason; `no_shell_spawn` takes no exemption here either. The test also asserts that every file directly
+under `t/` or under `t/lib/` is Perl (shebang or `package`) and declares
+`use utf8;`, and that every `t/*.t` calls `CWFTest::Fixtures::tap_utf8()`.
+
+Test IO goes through `CWFTest::Fixtures`, which speaks text: `run_cmd` returns
+decoded output and dies on invalid UTF-8, `write_file` encodes, `read_file`
+decodes. The byte variants (`run_cmd_bytes`, `write_file_bytes`,
+`must_read_bytes`) are for a test whose subject is the bytes, each call with its
+reason.
+
+A TAP test calls `tap_utf8()` instead of `init_script`: Test::Builder copies
+`STDOUT` and `STDERR` when it loads, so layers set on those afterwards never
+reach the handles TAP is printed on, and a non-ASCII test name would print as
+Latin-1 without `PERL5OPT`. `tap_utf8()` sets UTF-8 on Test::Builder's own
+handles. The scanner's `init_script` check is therefore not applied under `t/`.
+
+`t/lib/reader-inc-probe` is the one non-TAP script in `t/`: a program that
+`t/cwf-markdown-reader.t` runs to report which modules the reader loads, so it
+must load nothing the reader does not.
 
 Grandfathered exceptions live in
 `@CWF::Validate::PerlConventions::GRANDFATHERED` — a hard-coded list that

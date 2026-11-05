@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/136-delete-most-recent-task-only
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Define the (minimal) ongoing maintenance posture for `/cwf-delete-task` once it lands on `main`. CWF is a local CLI tool with no runtime, no users, no telemetry — most categories in the template collapse to "N/A" or "passive".

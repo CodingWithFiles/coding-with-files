@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/264-stop-an-empty-phase-set-reading-as-terminal
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice,improvements,robustness,misalignment
 
 ## Goal
@@ -290,31 +290,33 @@ Changeset context: **present** — the artefact carried its own anchor and
 exclusion disclosure (`anchor=4cb9254`, step 2, 44 files, 3719 lines, 611
 production, 15 excluded).
 
-## Security Review
+## Review: implementation-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-264/security-review-output-implementation-exec.out`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-264/best-practice-review-output-implementation-exec.out`
 
-## Improvements Review
+### Improvements Review
 
 **State**: findings
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-264/improvements-review-output-implementation-exec.out`
 
-## Robustness Review
+### Robustness Review
 
 **State**: findings
 
 Report: `/tmp/claude-1000/cwf-home-matt-repo-coding-with-files/task-264/robustness-review-output-implementation-exec.out`
 
-## Misalignment Review
+### Misalignment Review
 
 **State**: findings
 

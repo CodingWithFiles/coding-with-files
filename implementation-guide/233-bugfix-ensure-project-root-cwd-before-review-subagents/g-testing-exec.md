@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/233-ensure-project-root-cwd-before-review-subagents
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Execute the tests defined in e-testing-plan.md and verify implementation from d-implementation-plan.md.
@@ -74,7 +74,9 @@ None. All eight test cases pass, including the gating TC-8.
 All four edit surfaces asserted (100% of planned edits); the one gating behavioural path
 exercised once. No coverage-%/perf targets — not meaningful for a prose change.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: no findings
 
@@ -84,7 +86,7 @@ section forbids the `$(git rev-parse …)` substitution form; the `cd` target co
 trusted `context-manager location` output. No new prompt-injection or env-var surface; the
 Task-172 disposable-worktree safeguard is preserved.
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: no findings
 

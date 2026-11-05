@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/266-own-markdown-fence-and-section-scanning
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 - **Reviewers launched**: security,best-practice
 
 ## Goal
@@ -302,7 +302,9 @@ trade — and it is the right one only while the internals are this new. A later
 task that reshapes `CWF::TaskState`'s scans should expect to rewrite them, and
 should feel free to.
 
-## Changeset Review — Code (Deferred)
+## Review: Owner Choice (Deferred)
+
+this record could not be verified
 
 **State**: deferred
 
@@ -334,13 +336,15 @@ repository root.
 **Prioritise these five in the deferred pass.** The paths are listed so the fact
 survives into `h-` and `j-` as something addressable rather than as a cap figure.
 
-## Security Review
+## Review: testing-exec
+
+### Security Review
 
 **State**: findings
 
 Report: `implementation-guide/266-feature-own-markdown-fence-and-section-scanning/changeset-reviews/testing-exec/security.md`
 
-## Best-Practice Review
+### Best-Practice Review
 
 **State**: findings
 

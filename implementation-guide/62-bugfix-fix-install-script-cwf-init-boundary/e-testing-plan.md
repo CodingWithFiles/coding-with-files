@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/62-fix-install-script-cwf-init-boundary
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Validate that the install/init boundary is clean, cwf-manage uses idiomatic Perl, and UX improvements work correctly.

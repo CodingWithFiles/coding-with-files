@@ -21,7 +21,10 @@ use Digest::SHA ();
 use POSIX ();
 use JSON::PP;
 use lib "$FindBin::Bin/../.cwf/lib";
+use CWF::IO ();
 use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures ();
+CWFTest::Fixtures::tap_utf8();
 
 my $HELPER = "$FindBin::Bin/../.cwf/scripts/command-helpers/security-review-changeset";
 
@@ -40,16 +43,8 @@ sub git_in {
 
 sub git_out {
     my ($dir, @args) = @_;
-    my $pid = open(my $fh, '-|', 'git', '-C', $dir, @args)
-        or die "fork failed: $!";
-    my $out;
-    {
-        local $/;
-        $out = <$fh>;
-    }
-    close $fh;
-    $out //= '';
-    $out =~ s/\s+\z//;   # chomp doesn't apply when local $/ was undef
+    my (undef, $out) = CWFTest::Fixtures::run_cmd({ chdir => $dir }, 'git', @args);
+    $out =~ s/\s+\z//;
     return $out;
 }
 
@@ -72,9 +67,7 @@ sub make_synthetic_repo {
     die "git config failed" if git_in($repo, 'config', 'commit.gpgsign', 'false') != 0;
 
     # README seed commit.
-    open my $fh, '>', "$repo/README.md" or die;
-    print $fh "seed\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/README.md", "seed\n");
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
 
@@ -97,12 +90,7 @@ sub make_synthetic_repo {
         $baseline_line = $opt{baseline_raw};
     }
 
-    open my $tfh, '>', "$task_dir/a-task-plan.md" or die;
-    print $tfh "# Plan\n\n## Task Reference\n";
-    print $tfh "- **Branch**: ${type}/${num}-${slug}\n";
-    print $tfh $baseline_line;
-    print $tfh "- **Template Version**: 2.1\n\n";
-    close $tfh;
+    CWFTest::Fixtures::write_file("$task_dir/a-task-plan.md", "# Plan\n\n## Task Reference\n" . "- **Branch**: ${type}/${num}-${slug}\n" . $baseline_line . "- **Template Version**: 2.1\n\n");
     git_in($repo, 'add', 'implementation-guide/');
     git_in($repo, 'commit', '-q', '-m', "Task $num: a-plan");
 
@@ -153,28 +141,7 @@ sub run_helper_raw {
 # change underneath it.
 sub run_helper_binary {
     my ($binary, $cwd, @args) = @_;
-    $CAPTURE_SEQ++;
-    my $stdout_file = "$CAPTURE_DIR/helper-stdout.$CAPTURE_SEQ";
-    my $stderr_file = "$CAPTURE_DIR/helper-stderr.$CAPTURE_SEQ";
-    my $orig = cwd();
-    chdir $cwd or die "chdir $cwd: $!";
-    my $rc;
-    {
-        my $pid = fork;
-        die "fork: $!" unless defined $pid;
-        if ($pid == 0) {
-            open(STDOUT, '>', $stdout_file) or POSIX::_exit(127);
-            open(STDERR, '>', $stderr_file) or POSIX::_exit(127);
-            exec($binary, @args) or POSIX::_exit(127);
-        }
-        waitpid($pid, 0);
-        $rc = $? >> 8;
-    }
-    chdir $orig;
-
-    my $stdout = do { open my $fh, '<', $stdout_file or die; local $/; <$fh> };
-    my $stderr = do { open my $fh, '<', $stderr_file or die; local $/; <$fh> };
-    $stdout //= '';
+    my ($rc, $stdout, $stderr) = CWFTest::Fixtures::run_cmd({ chdir => $cwd }, $binary, @args);
     if ($stdout =~ /^security-review-changeset: wrote \d+ lines to (.+)$/m) {
         push @CLEANUP_OUT, $1;
     }
@@ -183,7 +150,7 @@ sub run_helper_binary {
     if ($stdout =~ /^security-review-changeset: wrote \d+ doc lines to (.+)$/m) {
         push @CLEANUP_OUT, $1;
     }
-    return ($stdout, $stderr // '', $rc);
+    return ($stdout, $stderr, $rc);
 }
 
 # Run the helper inside $cwd, injecting a default --wf-step=implementation-exec
@@ -234,11 +201,7 @@ sub doc_changeset_of {
     my ($stdout) = @_;
     my $p = doc_out_path($stdout);
     return '' unless defined $p && -e $p;
-    open my $fh, '<:raw', $p or die "open $p: $!";
-    local $/;
-    my $c = <$fh>;
-    close $fh;
-    return $c // '';
+    return CWFTest::Fixtures::must_read_bytes($p);   # bytes: see changeset_of
 }
 
 # A cap-repo config carrying a directory-structure.base-path (Task 223). The
@@ -262,11 +225,8 @@ sub changeset_of {
     my ($stdout) = @_;
     my $p = out_path($stdout);
     return '' unless defined $p && -e $p;
-    open my $fh, '<:raw', $p or die "open $p: $!";
-    local $/;
-    my $c = <$fh>;
-    close $fh;
-    return $c // '';
+    # Bytes: the changeset is a diff, carrying whatever bytes the files hold.
+    return CWFTest::Fixtures::must_read_bytes($p);
 }
 
 # ---------------------------------------------------------------------------
@@ -279,9 +239,7 @@ subtest 'TC-F1: extensionless file under .cwf/scripts/ is reviewed' => sub {
     my ($repo, $main_sha, $branch, $task_dir) = make_synthetic_repo(baseline => '__MAIN__');
 
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>', "$repo/.cwf/scripts/cwf-foo" or die;
-    print $fh "#!/usr/bin/perl\nprint \"x\";\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/cwf-foo", "#!/usr/bin/perl\nprint \"x\";\n");
     git_in($repo, 'add', '.cwf/scripts/cwf-foo');
     git_in($repo, 'commit', '-q', '-m', 'add cwf-foo');
 
@@ -298,9 +256,7 @@ subtest 'TC-F2: consumer-stack python file is included' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
     make_path("$repo/app");
-    open my $fh, '>', "$repo/app/main.py" or die;
-    print $fh "#!/usr/bin/env python3\nprint('hi')\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/app/main.py", "#!/usr/bin/env python3\nprint('hi')\n");
     git_in($repo, 'add', 'app/main.py');
     git_in($repo, 'commit', '-q', '-m', 'add app/main.py');
 
@@ -323,9 +279,7 @@ subtest 'TC-F3: unmerged predecessor branch does not pollute the changeset' => s
     git_in($repo, 'config', 'user.name', 'CWFTest');
     git_in($repo, 'config', 'commit.gpgsign', 'false');
 
-    open my $fh, '>', "$repo/README.md" or die;
-    print $fh "seed\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/README.md", "seed\n");
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
     my $main_sha = git_out($repo, 'rev-parse', 'HEAD');
@@ -334,9 +288,7 @@ subtest 'TC-F3: unmerged predecessor branch does not pollute the changeset' => s
     # if it leaked into task2's review).
     git_in($repo, 'checkout', '-q', '-b', 'feature/1-task1');
     make_path("$repo/.cwf/scripts");
-    open my $t1, '>', "$repo/.cwf/scripts/task1-leak" or die;
-    print $t1 "#!/usr/bin/perl\nprint \"task1\";\n";
-    close $t1;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/task1-leak", "#!/usr/bin/perl\nprint \"task1\";\n");
     git_in($repo, 'add', '.cwf/scripts/task1-leak');
     git_in($repo, 'commit', '-q', '-m', 'task1 work');
 
@@ -347,20 +299,13 @@ subtest 'TC-F3: unmerged predecessor branch does not pollute the changeset' => s
     # task2's task dir + recorded baseline = main's tip.
     my $task_dir = "$repo/implementation-guide/2-bugfix-task2";
     make_path($task_dir);
-    open my $a, '>', "$task_dir/a-task-plan.md" or die;
-    print $a "# Plan\n\n## Task Reference\n";
-    print $a "- **Branch**: bugfix/2-task2\n";
-    print $a "- **Baseline Commit**: $main_sha\n";
-    print $a "- **Template Version**: 2.1\n";
-    close $a;
+    CWFTest::Fixtures::write_file("$task_dir/a-task-plan.md", "# Plan\n\n## Task Reference\n" . "- **Branch**: bugfix/2-task2\n" . "- **Baseline Commit**: $main_sha\n" . "- **Template Version**: 2.1\n");
     git_in($repo, 'add', 'implementation-guide/');
     git_in($repo, 'commit', '-q', '-m', 'task2 a-plan');
 
     # task2's actual change.
     make_path("$repo/.cwf/scripts");
-    open my $t2, '>', "$repo/.cwf/scripts/task2-work" or die "open task2-work: $!";
-    print $t2 "#!/usr/bin/perl\nprint \"task2\";\n";
-    close $t2;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/task2-work", "#!/usr/bin/perl\nprint \"task2\";\n");
     git_in($repo, 'add', '.cwf/scripts/task2-work');
     git_in($repo, 'commit', '-q', '-m', 'task2 work');
 
@@ -378,9 +323,8 @@ subtest 'TC-F4: binary file under .cwf/scripts/ is reviewed' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>:raw', "$repo/.cwf/scripts/blob" or die;
-    print $fh "\xff\xfe\x00\x00binarystuff\xa3\xa4";
-    close $fh;
+    CWFTest::Fixtures::write_file_bytes("$repo/.cwf/scripts/blob",
+        "\xff\xfe\x00\x00binarystuff\xa3\xa4");   # a binary blob
     git_in($repo, 'add', '.cwf/scripts/blob');
     git_in($repo, 'commit', '-q', '-m', 'binary blob');
 
@@ -396,9 +340,7 @@ subtest 'TC-F5: binary blob outside CWF dirs is reviewed' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
     make_path("$repo/tools");
-    open my $fh, '>:raw', "$repo/tools/blob" or die;
-    print $fh "\xff\xfe\x00\x00not-a-script";
-    close $fh;
+    CWFTest::Fixtures::write_file_bytes("$repo/tools/blob", "\xff\xfe\x00\x00not-a-script");   # a binary blob
     git_in($repo, 'add', 'tools/blob');
     git_in($repo, 'commit', '-q', '-m', 'binary tool');
 
@@ -414,9 +356,7 @@ subtest 'TC-F5: binary blob outside CWF dirs is reviewed' => sub {
 subtest 'TC-F6: plain-text notes outside CWF dirs are reviewed' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
-    open my $fh, '>', "$repo/notes.txt" or die;
-    print $fh "Just a plain text file.\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/notes.txt", "Just a plain text file.\n");
     git_in($repo, 'add', 'notes.txt');
     git_in($repo, 'commit', '-q', '-m', 'notes');
 
@@ -437,9 +377,7 @@ subtest 'TC-F7: subtask num resolves into nested directory' => sub {
     git_in($repo, 'config', 'user.name', 'CWFTest');
     git_in($repo, 'config', 'commit.gpgsign', 'false');
 
-    open my $fh, '>', "$repo/README.md" or die;
-    print $fh "seed\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/README.md", "seed\n");
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
     my $main_sha = git_out($repo, 'rev-parse', 'HEAD');
@@ -450,23 +388,16 @@ subtest 'TC-F7: subtask num resolves into nested directory' => sub {
     make_path($subtask_dir);
 
     # Parent a-task-plan exists but is irrelevant for the subtask query.
-    open my $p, '>', "$parent_dir/a-task-plan.md" or die;
-    print $p "# Plan\n";
-    close $p;
+    CWFTest::Fixtures::write_file("$parent_dir/a-task-plan.md", "# Plan\n");
 
     # Subtask records its own baseline.
-    open my $s, '>', "$subtask_dir/a-task-plan.md" or die;
-    print $s "# Plan\n\n## Task Reference\n";
-    print $s "- **Baseline Commit**: $main_sha\n";
-    close $s;
+    CWFTest::Fixtures::write_file("$subtask_dir/a-task-plan.md", "# Plan\n\n## Task Reference\n" . "- **Baseline Commit**: $main_sha\n");
     git_in($repo, 'add', 'implementation-guide/');
     git_in($repo, 'commit', '-q', '-m', 'parent + sub a-plans');
 
     git_in($repo, 'checkout', '-q', '-b', 'bugfix/1.1-sub');
     make_path("$repo/.cwf/scripts");
-    open my $w, '>', "$repo/.cwf/scripts/sub-work" or die;
-    print $w "#!/usr/bin/perl\nprint 'sub';\n";
-    close $w;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/sub-work", "#!/usr/bin/perl\nprint 'sub';\n");
     git_in($repo, 'add', '.cwf/scripts/sub-work');
     git_in($repo, 'commit', '-q', '-m', 'sub work');
 
@@ -482,9 +413,7 @@ subtest 'TC-F8: malformed Baseline Commit line warns and falls back to merge-bas
     my ($repo) = make_synthetic_repo(baseline_raw => "- **Baseline Commit**: not-a-sha-at-all\n");
 
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
-    print $fh "#!/usr/bin/perl\nprint 'x';\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
     git_in($repo, 'add', '.cwf/scripts/foo');
     git_in($repo, 'commit', '-q', '-m', 'add foo');
 
@@ -507,27 +436,21 @@ subtest 'TC-NF1: trunk name with `..` is rejected by check-ref-format' => sub {
     git_in($repo, 'config', 'user.name', 'CWFTest');
     git_in($repo, 'config', 'commit.gpgsign', 'false');
 
-    open my $fh, '>', "$repo/README.md" or die;
-    print $fh "seed\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/README.md", "seed\n");
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
 
     # Task dir, no baseline.
     my $task_dir = "$repo/implementation-guide/1-bugfix-test";
     make_path($task_dir);
-    open my $a, '>', "$task_dir/a-task-plan.md" or die;
-    print $a "# Plan\n";
-    close $a;
+    CWFTest::Fixtures::write_file("$task_dir/a-task-plan.md", "# Plan\n");
 
     my $cfg_dir = "$repo/implementation-guide";
-    open my $c, '>', "$cfg_dir/cwf-project.json" or die;
-    print $c <<'JSON';
+    CWFTest::Fixtures::write_file("$cfg_dir/cwf-project.json", <<'JSON');
 {
   "versioning": {"major_minor": "v1.0", "main_branch": ".."}
 }
 JSON
-    close $c;
     git_in($repo, 'add', 'implementation-guide/');
     git_in($repo, 'commit', '-q', '-m', 'task setup');
     git_in($repo, 'checkout', '-q', '-b', 'bugfix/1-test');
@@ -548,9 +471,7 @@ sub fallback_run {
     my ($cfg, $setup) = @_;
     my ($repo, $seed) = make_synthetic_repo();
     if (defined $cfg) {
-        open my $c, '>', "$repo/implementation-guide/cwf-project.json" or die;
-        print $c $cfg;
-        close $c;
+        CWFTest::Fixtures::write_file("$repo/implementation-guide/cwf-project.json", $cfg);
     }
     $setup->($repo, $seed) if $setup;
     my $main = git_out($repo, 'rev-parse', 'refs/heads/main');
@@ -646,9 +567,7 @@ subtest 'TC-GUARD1b: FIFO in working tree does not block the helper' => sub {
 
         # A real committed change so the diff is non-empty.
         make_path("$repo/.cwf/scripts");
-        open my $w, '>', "$repo/.cwf/scripts/real-work" or die;
-        print $w "#!/usr/bin/perl\nprint 'x';\n";
-        close $w;
+        CWFTest::Fixtures::write_file("$repo/.cwf/scripts/real-work", "#!/usr/bin/perl\nprint 'x';\n");
         git_in($repo, 'add', '.cwf/scripts/real-work');
         git_in($repo, 'commit', '-q', '-m', 'real work');
 
@@ -679,9 +598,7 @@ subtest 'TC-NF5: helper completes quickly with large working tree but small diff
     # helper does no per-file content sniff. Bounded by diff size, not repo size.
     make_path("$repo/noise");
     for my $i (1 .. 200) {
-        open my $fh, '>', "$repo/noise/file$i.txt" or die;
-        print $fh "noise $i\n";
-        close $fh;
+        CWFTest::Fixtures::write_file("$repo/noise/file$i.txt", "noise $i\n");
     }
     git_in($repo, 'add', 'noise/');
     git_in($repo, 'commit', '-q', '-m', '200 noise files');
@@ -715,21 +632,15 @@ subtest 'TC-Task141-uncommitted: helper sees staged and unstaged changes' => sub
     # File 1: commit a script on the task branch, then modify it without
     # `git add` — proves working-tree-side changes to a tracked file are
     # picked up by the widened diff window.
-    open my $b_fh, '>', "$repo/.cwf/scripts/baseline-script" or die;
-    print $b_fh "#!/usr/bin/perl\nprint \"BASELINE_141\";\n";
-    close $b_fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/baseline-script", "#!/usr/bin/perl\nprint \"BASELINE_141\";\n");
     git_in($repo, 'add', '.cwf/scripts/baseline-script');
     git_in($repo, 'commit', '-q', '-m', 'baseline script');
 
     # Working-tree-only modification (no git add).
-    open my $m_fh, '>', "$repo/.cwf/scripts/baseline-script" or die;
-    print $m_fh "#!/usr/bin/perl\nprint \"BASELINE_141\";\nprint \"UNSTAGED_MOD_141\";\n";
-    close $m_fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/baseline-script", "#!/usr/bin/perl\nprint \"BASELINE_141\";\nprint \"UNSTAGED_MOD_141\";\n");
 
     # File 2: new file, staged only — proves index-side changes are picked up.
-    open my $s_fh, '>', "$repo/.cwf/scripts/staged-script" or die;
-    print $s_fh "#!/usr/bin/perl\nprint \"STAGED_141\";\n";
-    close $s_fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/staged-script", "#!/usr/bin/perl\nprint \"STAGED_141\";\n");
     git_in($repo, 'add', '.cwf/scripts/staged-script');
 
     my ($out, $err, $rc) = run_helper($repo);
@@ -772,17 +683,13 @@ sub make_cap_repo {
     git_in($repo, 'config', 'user.name', 'CWFTest');
     git_in($repo, 'config', 'commit.gpgsign', 'false');
 
-    open my $fh, '>', "$repo/README.md" or die;
-    print $fh "seed\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/README.md", "seed\n");
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
 
     # cwf-project.json on main.
     make_path("$repo/implementation-guide");
-    open my $c, '>', "$repo/implementation-guide/cwf-project.json" or die;
-    print $c $opt{config_json};
-    close $c;
+    CWFTest::Fixtures::write_file("$repo/implementation-guide/cwf-project.json", $opt{config_json});
     git_in($repo, 'add', 'implementation-guide/cwf-project.json');
     git_in($repo, 'commit', '-q', '-m', 'cwf-project.json');
 
@@ -795,11 +702,7 @@ sub make_cap_repo {
     # of the measured diff window.
     my $task_dir = "$repo/implementation-guide/${num}-${type}-${slug}";
     make_path($task_dir);
-    open my $a, '>', "$task_dir/a-task-plan.md" or die;
-    print $a "# Plan\n\n## Task Reference\n";
-    print $a "- **Branch**: ${type}/${num}-${slug}\n";
-    print $a "- **Template Version**: 2.1\n";
-    close $a;
+    CWFTest::Fixtures::write_file("$task_dir/a-task-plan.md", "# Plan\n\n## Task Reference\n" . "- **Branch**: ${type}/${num}-${slug}\n" . "- **Template Version**: 2.1\n");
     git_in($repo, 'add', 'implementation-guide/');
     git_in($repo, 'commit', '-q', '-m', "task $num a-plan");
 
@@ -823,10 +726,8 @@ JSON
 # Write a file of $n total lines (line 1 is a #!/usr/bin/perl header line).
 sub write_script {
     my ($path, $n) = @_;
-    open my $fh, '>', $path or die "open $path: $!";
-    print $fh "#!/usr/bin/perl\n";
-    print $fh "print \"line $_\";\n" for (2 .. $n);
-    close $fh;
+    CWFTest::Fixtures::write_file($path,
+        "#!/usr/bin/perl\n" . join('', map { "print \"line $_\";\n" } 2 .. $n));
 }
 
 # ---------------------------------------------------------------------------
@@ -862,9 +763,7 @@ subtest 'TC-CAP1b: a breach emits one verbatim window record' => sub {
     # The phase LETTER comes from the wf file this run resolved, so the fixture
     # has to have one — the bare cap fixtures carry only `a-task-plan.md`.
     my ($task_dir) = glob("$repo/implementation-guide/1-*");
-    open my $wf, '>', "$task_dir/f-implementation-exec.md" or die;
-    print $wf "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n";
-    close $wf;
+    CWFTest::Fixtures::write_file("$task_dir/f-implementation-exec.md", "# Exec\n\n## Task Reference\n- **Template Version**: 2.1\n");
 
     make_path("$repo/.cwf/scripts");
     write_script("$repo/.cwf/scripts/big-script", 30);
@@ -1003,9 +902,8 @@ subtest 'TC-CAP6: binary file in the diff contributes 0 production lines' => sub
     my ($repo) = make_cap_repo(config_json => $CFG_NO_TESTPATHS);
 
     make_path("$repo/.cwf/scripts");
-    open my $b, '>:raw', "$repo/.cwf/scripts/blob" or die;
-    print $b "\xff\xfe\x00\x00binarystuff\xa3\xa4" x 100;   # large binary
-    close $b;
+    CWFTest::Fixtures::write_file_bytes("$repo/.cwf/scripts/blob",
+        "\xff\xfe\x00\x00binarystuff\xa3\xa4" x 100);   # a large binary blob
     write_script("$repo/.cwf/scripts/txt", 3);              # 3 text lines
     git_in($repo, 'add', '.cwf/scripts/blob', '.cwf/scripts/txt');
     git_in($repo, 'commit', '-q', '-m', 'binary + small text');
@@ -1049,11 +947,7 @@ subtest 'TC-WIDEN1: consumer source file is reviewed and counts as production' =
     my ($repo) = make_cap_repo(config_json => $CFG_NO_TESTPATHS);
 
     make_path("$repo/src");
-    open my $fh, '>', "$repo/src/app.js" or die;
-    print $fh "function hello() {\n";
-    print $fh "  return 'hi';\n";
-    print $fh "}\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/src/app.js", "function hello() {\n" . "  return 'hi';\n" . "}\n");
     git_in($repo, 'add', 'src/app.js');
     git_in($repo, 'commit', '-q', '-m', 'consumer app code');
 
@@ -1099,18 +993,14 @@ subtest 'TC-EMPTY1: empty diff → 0-line .out + count-0 confirmation (no whole-
     git_in($repo, 'config', 'user.name', 'CWFTest');
     git_in($repo, 'config', 'commit.gpgsign', 'false');
 
-    open my $fh, '>', "$repo/README.md" or die;
-    print $fh "seed\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/README.md", "seed\n");
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'seed');
 
     # Task dir with NO baseline line → helper falls back to merge-base HEAD main.
     my $task_dir = "$repo/implementation-guide/1-bugfix-empty";
     make_path($task_dir);
-    open my $a, '>', "$task_dir/a-task-plan.md" or die;
-    print $a "# Plan\n\n## Task Reference\n- **Branch**: bugfix/1-empty\n";
-    close $a;
+    CWFTest::Fixtures::write_file("$task_dir/a-task-plan.md", "# Plan\n\n## Task Reference\n- **Branch**: bugfix/1-empty\n");
     git_in($repo, 'add', 'implementation-guide/');
     git_in($repo, 'commit', '-q', '-m', 'task setup');
 
@@ -1173,9 +1063,7 @@ JSON
 subtest 'TC-WFSTEP-REJECT: bad/missing --wf-step (and removed --phase) exit 1' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
-    print $fh "#!/usr/bin/perl\nprint 'x';\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
     git_in($repo, 'add', '.cwf/scripts/foo');
     git_in($repo, 'commit', '-q', '-m', 'foo');
 
@@ -1202,9 +1090,7 @@ subtest 'TC-WFSTEP-REJECT: bad/missing --wf-step (and removed --phase) exit 1' =
 subtest 'TC-WFSTEP-ACCEPT: --wf-step=design-plan accepted; filename carries the step' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
-    print $fh "#!/usr/bin/perl\nprint 'x';\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
     git_in($repo, 'add', '.cwf/scripts/foo');
     git_in($repo, 'commit', '-q', '-m', 'foo');
 
@@ -1263,9 +1149,7 @@ subtest 'TC-CAPBOUNDARY: 1000 passes, 1001 exits 2 at the default cap' => sub {
 subtest 'TC-OUTFILE: changeset written to 0600 .out in 0700 dir; stdout carries no diff' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
-    print $fh "#!/usr/bin/perl\nprint 'x';\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
     git_in($repo, 'add', '.cwf/scripts/foo');
     git_in($repo, 'commit', '-q', '-m', 'foo');
 
@@ -1393,11 +1277,7 @@ subtest 'TC-TRUNCATE: re-run fully replaces the prior .out (no stale content)' =
     make_path("$repo/.cwf/scripts");
 
     # Run 1: a large diff carrying a unique marker line.
-    open my $fh, '>', "$repo/.cwf/scripts/work" or die;
-    print $fh "#!/usr/bin/perl\n";
-    print $fh "print \"RUN1_ONLY_MARKER\";\n";
-    print $fh "print \"filler $_\";\n" for (1 .. 40);
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/work", "#!/usr/bin/perl\n" . "print \"RUN1_ONLY_MARKER\";\n" . join('', map { "print \"filler $_\";\n" } 1 .. 40));
     git_in($repo, 'add', '.cwf/scripts/work');
     git_in($repo, 'commit', '-q', '-m', 'run1 big');
     my ($o1, $e1, $r1) = run_helper($repo, '--max-lines=100000');
@@ -1406,9 +1286,7 @@ subtest 'TC-TRUNCATE: re-run fully replaces the prior .out (no stale content)' =
     like(changeset_of($o1), qr{RUN1_ONLY_MARKER}, 'run 1 .out contains the marker');
 
     # Run 2: shrink the same file (no marker) → much smaller diff, same .out path.
-    open my $fh2, '>', "$repo/.cwf/scripts/work" or die;
-    print $fh2 "#!/usr/bin/perl\nprint \"small\";\n";
-    close $fh2;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/work", "#!/usr/bin/perl\nprint \"small\";\n");
     git_in($repo, 'add', '.cwf/scripts/work');
     git_in($repo, 'commit', '-q', '-m', 'run2 small');
     my ($o2, $e2, $r2) = run_helper($repo, '--max-lines=100000');
@@ -1442,12 +1320,12 @@ subtest 'TC-SYMLINK: pre-planted symlink at the target is replaced, referent unt
 
         # Plant a sentinel and a symlink at the .out path pointing at it.
         my $sentinel = "$repo/sentinel";
-        open my $sf, '>', $sentinel or die; print $sf "SENTINEL_ORIG\n"; close $sf;
+        CWFTest::Fixtures::write_file($sentinel, "SENTINEL_ORIG\n");
         symlink($sentinel, $p) or skip 'cannot create symlink at target', 3;
 
         # Re-run: rename-replace must not write through the symlink.
         my ($o2) = run_helper($repo, '--max-lines=100000');
-        my $sc = do { open my $fh, '<', $sentinel or die; local $/; <$fh> };
+        my $sc = CWFTest::Fixtures::must_read_text($sentinel);
         is($sc, "SENTINEL_ORIG\n", 'symlink referent is unmodified (no write-through)');
         ok(-f $p && !-l $p, '.out is now a regular file (symlink replaced)');
         like(changeset_of($o2), qr{\.cwf/scripts/work}, '.out contains the diff');
@@ -1498,7 +1376,7 @@ subtest 'TC-DOCS: four consumer sites migrated, no stale --phase/--max-lines=500
     my %txt;
     for my $name (sort keys %site) {
         my $f = $site{$name};
-        $txt{$name} = do { open my $fh, '<:encoding(UTF-8)', $f or die "open $f: $!"; local $/; <$fh> };
+        $txt{$name} = CWFTest::Fixtures::must_read_text($f);
         # The removed flag must not reappear on the security-review-changeset
         # invocation. Scoped to that helper's line so an unrelated helper that
         # legitimately takes a --phase (e.g. best-practice-resolve) does not
@@ -1521,17 +1399,15 @@ subtest 'TC-DOCS: four consumer sites migrated, no stale --phase/--max-lines=500
 # ---------------------------------------------------------------------------
 subtest 'TC-VALIDATE: no integrity violation for the changed script + agent' => sub {
     my $mgr = "$FindBin::Bin/../.cwf/scripts/cwf-manage";
-    open(my $fh, '-|', $mgr, 'validate') or die "fork cwf-manage: $!";
-    my $output = do { local $/; <$fh> };
-    close $fh;
-    $output //= '';
+    my ($x, $output) = CWFTest::Fixtures::run_cmd({}, $mgr, 'validate');
+    die "cannot run cwf-manage\n" if $x < 0;
     # No `is($rc, 0)` whole-repo assertion: cwf-manage validate aggregates every
     # sub-validator over the live repo, so its exit code flips on unrelated
     # in-flight state (placeholder phase Statuses, transient perm/hash drift) —
     # environmental noise, not a property of this change. The file-scoped unlike
     # checks below are the actual AC8 assertion. The liveness check guards against
     # a validate that runs-but-dies-early passing the unlike checks vacuously;
-    # the `or die` above guards a failed fork. (Task 211)
+    # the die above guards a failed fork. (Task 211)
     like($output, qr/validate: OK|\d+ violation\(s\) found/,
          'cwf-manage validate ran to a verdict');
     unlike($output, qr{security-review-changeset},
@@ -1559,12 +1435,9 @@ subtest 'TC-VALIDATE: no integrity violation for the changed script + agent' => 
 subtest 'TC-1: untracked non-ignored file appears in the changeset body' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
-    open my $r, '>>', "$repo/README.md" or die;   # tracked modification (unstaged)
-    print $r "tracked change\n";
-    close $r;
-    open my $n, '>', "$repo/new.txt" or die;        # untracked, 4 added lines
-    print $n "u$_\n" for (1 .. 4);
-    close $n;
+    my ($ok, $why) = CWF::IO::append_text("$repo/README.md", 'tracked change', create => 1);   # tracked modification (unstaged)
+    die "append README.md: $why\n" unless $ok;
+    CWFTest::Fixtures::write_file("$repo/new.txt", join('', map { "u$_\n" } 1 .. 4));   # untracked, 4 added lines
 
     my ($out, $err, $rc) = run_helper($repo);
     is($rc, 0, 'helper exits 0');
@@ -1583,18 +1456,12 @@ subtest 'TC-1: untracked non-ignored file appears in the changeset body' => sub 
 subtest 'TC-2: gitignored untracked file is excluded from the changeset' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
-    open my $gi, '>', "$repo/.gitignore" or die;
-    print $gi "*.log\n";
-    close $gi;
+    CWFTest::Fixtures::write_file("$repo/.gitignore", "*.log\n");
     git_in($repo, 'add', '.gitignore');
     git_in($repo, 'commit', '-q', '-m', 'gitignore');
 
-    open my $d, '>', "$repo/debug.log" or die;   # untracked + ignored
-    print $d "secret $_\n" for (1 .. 5);
-    close $d;
-    open my $k, '>', "$repo/keep.txt" or die;    # untracked + non-ignored
-    print $k "k\n";
-    close $k;
+    CWFTest::Fixtures::write_file("$repo/debug.log", join('', map { "secret $_\n" } 1 .. 5));   # untracked + ignored
+    CWFTest::Fixtures::write_file("$repo/keep.txt", "k\n");    # untracked + non-ignored
 
     my ($out, $err, $rc) = run_helper($repo);
     is($rc, 0, 'helper exits 0');
@@ -1630,9 +1497,7 @@ subtest 'TC-3: live index untouched by a normal exit' => sub {
 subtest 'TC-4: untracked lines trip the cap (exit 2); live index untouched' => sub {
     my $repo = make_index_fixture();
 
-    open my $n, '>', "$repo/big.txt" or die;   # 30 added lines, alone over a cap of 5
-    print $n "line $_\n" for (1 .. 30);
-    close $n;
+    CWFTest::Fixtures::write_file("$repo/big.txt", join('', map { "line $_\n" } 1 .. 30));   # 30 added lines, alone over a cap of 5
     my $before = index_sha($repo);
 
     my ($out, $err, $rc) = run_helper($repo, '--max-lines=5');
@@ -1651,9 +1516,7 @@ subtest 'TC-4: untracked lines trip the cap (exit 2); live index untouched' => s
 subtest 'TC-5: untracked-only tree renders the includes-uncommitted suffix' => sub {
     my ($repo) = make_cap_repo(config_json => $CFG_NO_TESTPATHS);
 
-    open my $n, '>', "$repo/new.txt" or die;   # only change on the branch is untracked
-    print $n "x\n";
-    close $n;
+    CWFTest::Fixtures::write_file("$repo/new.txt", "x\n");   # only change on the branch is untracked
 
     my ($out, $err, $rc) = run_helper($repo, '--max-lines=1000');
     is($rc, 0, 'helper exits 0');
@@ -1669,9 +1532,7 @@ subtest 'TC-5: untracked-only tree renders the includes-uncommitted suffix' => s
 subtest 'TC-6: dash-prefixed untracked filename is handled (-- option-injection guard)' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
-    open my $n, '>', "$repo/-rf" or die "open -rf: $!";   # absolute path => no shell parsing
-    print $n "danger\n";
-    close $n;
+    CWFTest::Fixtures::write_file("$repo/-rf", "danger\n");
 
     my ($out, $err, $rc) = run_helper($repo);
     is($rc, 0, 'helper exits 0 — no git option-parsing error on a -rf path');
@@ -1688,9 +1549,8 @@ subtest 'TC-6: dash-prefixed untracked filename is handled (-- option-injection 
 subtest 'TC-7: no untracked files — behaviour unchanged, index untouched' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
-    open my $r, '>>', "$repo/README.md" or die;   # tracked modification, then committed
-    print $r "change\n";
-    close $r;
+    my ($ok, $why) = CWF::IO::append_text("$repo/README.md", 'change', create => 1);   # tracked modification, then committed
+    die "append README.md: $why\n" unless $ok;
     git_in($repo, 'add', 'README.md');
     git_in($repo, 'commit', '-q', '-m', 'mod');
 
@@ -1771,9 +1631,7 @@ subtest 'TC-209-1: untracked symlinks (dangling + to-device) stay in the changes
 
         symlink('/dev/null', "$repo/dev-link")         or skip 'cannot symlink', 4;
         symlink('/nonexistent', "$repo/dangling-link") or skip 'cannot symlink', 4;
-        open my $k, '>', "$repo/keep.txt" or die;   # normal untracked sibling
-        print $k "keep\n";
-        close $k;
+        CWFTest::Fixtures::write_file("$repo/keep.txt", "keep\n");   # normal untracked sibling
 
         my ($out, $err, $rc) = run_helper($repo);
         my $cs = changeset_of($out);
@@ -1799,32 +1657,28 @@ subtest 'TC-209-2: char-device untracked entry (bind-mounted /dev/null) does not
 
         my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
 
-        open my $k, '>', "$repo/keep.txt" or die;   # untracked regular sibling
-        print $k "keep\n";
-        close $k;
-        open my $m, '>', "$repo/masked" or die;     # mountpoint (empty regular file)
-        close $m;
+        CWFTest::Fixtures::write_file("$repo/keep.txt", "keep\n");   # untracked regular sibling
+        CWFTest::Fixtures::write_file("$repo/masked", '');           # mountpoint (empty regular file)
 
-        my $so     = "$CAPTURE_DIR/uns-stdout.$$";
-        my $se     = "$CAPTURE_DIR/uns-stderr.$$";
         my $marker = "$CAPTURE_DIR/uns-marker.$$";
-        unlink $so, $se, $marker;
+        unlink $marker;
 
-        # cd repo → bind /dev/null over `masked` (=> char device git enumerates
-        # as untracked) → mark setup-complete → exec the helper IN the namespace.
-        # Params passed via env to avoid any shell interpolation of paths.
-        my $script = join(' && ',
-            'cd "$R" || exit 70',
-            'mount --bind /dev/null masked 2>>"$SE" || exit 71',
-            ': > "$MARK"',
-            'exec "$H" --wf-step=implementation-exec >"$SO" 2>>"$SE"',
-        );
+        # A generated stub, run IN the namespace: cd repo → bind /dev/null over
+        # `masked` (=> char device git enumerates as untracked) → mark
+        # setup-complete → exec the helper. Paths arrive by environment, never
+        # in the stub's text; its stdout and stderr are the helper's.
+        my $stub = CWFTest::Fixtures::write_file("$CAPTURE_DIR/uns-stub.$$", <<'STUB', 0700);
+#!/usr/bin/env perl
+chdir $ENV{R} or exit 70;
+system('mount', '--bind', '/dev/null', 'masked') == 0 or exit 71;
+open my $m, '>', $ENV{MARK} or exit 72;
+close $m;
+exec { $ENV{H} } $ENV{H}, '--wf-step=implementation-exec' or exit 73;
+STUB
         local $ENV{R}    = $repo;
         local $ENV{H}    = $HELPER;
-        local $ENV{SO}   = $so;
-        local $ENV{SE}   = $se;
         local $ENV{MARK} = $marker;
-        my $rc = system($unshare, '-rm', 'sh', '-c', $script) >> 8;
+        my ($rc, $stdout, $stderr) = CWFTest::Fixtures::run_cmd({}, $unshare, '-rm', $stub);
 
         skip 'user+mount namespace / bind-mount unavailable', 3 unless -e $marker;
 
@@ -1835,18 +1689,14 @@ subtest 'TC-209-2: char-device untracked entry (bind-mounted /dev/null) does not
         # the cause in stderr (scratch_fail_hint). Skip only on that exact signal,
         # so a genuine char-device abort still fails loudly. (A creatable base — the
         # common case off this sandbox — runs the assertions normally.)
-        my $stderr = do { local $/; open my $fh, '<', $se or die; <$fh> } // '';
         skip 'euid-derived scratch base unwritable under uid-0 namespace remap (Task 229)', 3
             if $stderr =~ /scratch unavailable \(mkdir_failed\)/;
 
         is($rc, 0, 'helper exits 0 with a char-device untracked entry present');
 
-        my $stdout = do { local $/; open my $fh, '<', $so or die; <$fh> } // '';
         my $p = out_path($stdout);
         push @CLEANUP_OUT, $p if defined $p;
-        my $cs = (defined $p && -e $p)
-            ? do { local $/; open my $fh, '<:raw', $p or die; <$fh> }
-            : '';
+        my $cs = changeset_of($stdout);
         like($cs, qr{keep\.txt}, 'sibling untracked regular file is still reviewed');
         unlike($cs, qr{masked},  'char-device mask is excluded from the changeset');
     }
@@ -2035,10 +1885,7 @@ my $TEMPLATE = "$FindBin::Bin/../.cwf/templates/cwf-project.json.template";
 
 # The seeded security.review.max-lines-exclude-paths from the shipped template.
 sub seeded_exclude_globs {
-    open my $fh, '<:raw', $TEMPLATE or die "open $TEMPLATE: $!";
-    my $raw = do { local $/; <$fh> };
-    close $fh;
-    my $cfg = decode_json($raw);
+    my $cfg = CWFTest::Fixtures::must_read_json($TEMPLATE);
     my $g = $cfg->{security}{review}{'max-lines-exclude-paths'};
     return ref $g eq 'ARRAY' ? @$g : ();
 }
@@ -2122,22 +1969,15 @@ subtest 'TC-SEED-GUARDRAIL: no seeded glob excludes a security-relevant path (li
     my $root  = "$FindBin::Bin/..";
     my @hits;
     for my $glob (@globs) {
-        open my $gp, '-|', 'git', '-C', $root, 'ls-files', '-z', '--', ":(glob)$glob"
-            or die "git ls-files (glob=$glob): $!";
-        {
-            local $/ = "\0";
-            while (my $f = <$gp>) {
-                chomp $f;
-                next unless length $f;
-                push @hits, "$glob -> $f"
-                    if $f =~ m{^\.cwf/(?:scripts|hooks|security|docs)/}
-                    || $f =~ m{(?:^|/)cwf-project\.json$};
-            }
-        }
-        # Check the close: a non-zero git exit (e.g. an unparseable pathspec)
+        my ($x, $ls, $err) = CWFTest::Fixtures::run_cmd({ chdir => $root }, 'git', 'ls-files', '-z', '--', ":(glob)$glob");
+        # Check the exit: a non-zero git exit (e.g. an unparseable pathspec)
         # otherwise reads as zero lines → an empty @hits → a false-PASS guardrail.
-        close $gp or die "git ls-files failed (glob=$glob): status "
-            . ($? >> 8) . "\n";
+        die "git ls-files failed (glob=$glob): status $x: $err\n" if $x != 0;
+        for my $f (grep { length } split /\0/, $ls) {
+            push @hits, "$glob -> $f"
+                if $f =~ m{^\.cwf/(?:scripts|hooks|security|docs)/}
+                || $f =~ m{(?:^|/)cwf-project\.json$};
+        }
     }
     is(scalar @hits, 0,
        'seeded globs discount no .cwf/{scripts,hooks,security,docs} or cwf-project.json path')
@@ -2355,9 +2195,7 @@ sub scratch_of {
 
 sub touch_report {
     my ($leaf, $name, $body) = @_;
-    open my $fh, '>', "$leaf/$name" or die "touch $leaf/$name: $!";
-    print $fh ($body // "stale\n");
-    close $fh;
+    CWFTest::Fixtures::write_file("$leaf/$name", ($body // "stale\n"));
     return "$leaf/$name";
 }
 
@@ -2365,9 +2203,7 @@ sub touch_report {
 subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
-    print $fh "#!/usr/bin/perl\nprint 'x';\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
     git_in($repo, 'add', '.cwf/scripts/foo');
     git_in($repo, 'commit', '-q', '-m', 'foo');
 
@@ -2380,7 +2216,7 @@ subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run
 
     ok(-f $marker, 'run marker exists in the scratch PARENT (where the hook looks)');
     is(((stat($marker))[2] & 07777), 0600, 'marker mode is 0600');
-    my $body = do { open my $m, '<', $marker or die; local $/; <$m> };
+    my $body = CWFTest::Fixtures::must_read_text($marker);
     like($body, qr/^task=\d+(?:\.\d+)*$/m, 'marker carries a task token');
     like($body, qr/^phase=implementation-exec$/m, 'marker carries the phase token');
     # Task 274: the marker carries the identity of the bytes this MAP is about
@@ -2393,7 +2229,7 @@ subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run
     # is never observable half-written, which matters because the hook parses it.
     my ($out2, $err2, $rc2) = run_helper($repo, '--wf-step=testing-exec');
     is($rc2, 0, 'second run exits 0');
-    my $body2 = do { open my $m, '<', $marker or die; local $/; <$m> };
+    my $body2 = CWFTest::Fixtures::must_read_text($marker);
     like($body2, qr/^phase=testing-exec$/m, 'marker replaced, not appended');
     unlike($body2, qr/implementation-exec/, 'no residue of the previous phase');
 };
@@ -2408,9 +2244,7 @@ subtest 'TC-8: run marker names this task and phase, mode 0600, replaced per run
 subtest 'TC-9/TC-10: reports survive the boundary; named artefacts are still removed' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
-    print $fh "#!/usr/bin/perl\nprint 'x';\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
     git_in($repo, 'add', '.cwf/scripts/foo');
     git_in($repo, 'commit', '-q', '-m', 'foo');
 
@@ -2445,9 +2279,7 @@ subtest 'TC-9/TC-10: reports survive the boundary; named artefacts are still rem
 subtest 'TC-10: the boundary handles a scratch path containing a space' => sub {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__', dir_suffix => 'has space');
     make_path("$repo/.cwf/scripts");
-    open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
-    print $fh "#!/usr/bin/perl\nprint 'x';\n";
-    close $fh;
+    CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
     git_in($repo, 'add', '.cwf/scripts/foo');
     git_in($repo, 'commit', '-q', '-m', 'foo');
 
@@ -2473,9 +2305,7 @@ subtest 'TC-11: unlink failure other than ENOENT is fatal, not silently swept' =
         skip 'running as root: unlink semantics differ', 2 if $> == 0;
         my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
         make_path("$repo/.cwf/scripts");
-        open my $fh, '>', "$repo/.cwf/scripts/foo" or die;
-        print $fh "#!/usr/bin/perl\nprint 'x';\n";
-        close $fh;
+        CWFTest::Fixtures::write_file("$repo/.cwf/scripts/foo", "#!/usr/bin/perl\nprint 'x';\n");
         git_in($repo, 'add', '.cwf/scripts/foo');
         git_in($repo, 'commit', '-q', '-m', 'foo');
 
@@ -2525,9 +2355,7 @@ my @WF_V21 = qw(
 
 sub put {
     my ($path, $text) = @_;
-    open my $fh, '>:encoding(UTF-8)', $path or die "open $path: $!";
-    print $fh $text;
-    close $fh;
+    CWFTest::Fixtures::write_file($path, $text);
 }
 
 # The leading block, taken from the opening marker to the closing one WITHOUT
@@ -2926,10 +2754,8 @@ sub anchor_repo {
 sub set_anchor {
     my ($task_dir, $name, $sha) = @_;
     my $p = "$task_dir/$name";
-    open my $fh, '<:encoding(UTF-8)', $p or die $!;
-    my $t = do { local $/; <$fh> };
-    close $fh;
-    $t =~ s/\A# ([^\n]*)\n/# $1\n\n## Task Reference\n- **Review Anchor**: $sha\n/
+    my $t = CWFTest::Fixtures::must_read_text($p);
+    $t =~ s/\A#([^\n]*)\n/# $1\n\n## Task Reference\n- **Review Anchor**: $sha\n/
         unless $t =~ /## Task Reference/;
     $t =~ s/(## Task Reference\n)/$1- **Review Anchor**: $sha\n/ unless $t =~ /Review Anchor/;
     put($p, $t);
@@ -2990,9 +2816,7 @@ subtest 'TC13: a too-new anchor that IS an ancestor is still rejected' => sub {
 subtest 'TC-24a: the too-new guard ignores a narrowed record' => sub {
     my ($repo, $task_dir) = anchor_repo();
     my $p = "$task_dir/a-task-plan.md";
-    open my $fh, '<:encoding(UTF-8)', $p or die $!;
-    my $t = do { local $/; <$fh> };
-    close $fh;
+    my $t = CWFTest::Fixtures::must_read_text($p);
     $t =~ s/(- \*\*Template Version\*\*: 2\.1\n)/$1- **Phase Set**: a-task-plan.md, b-requirements-plan.md, c-design-plan.md, d-implementation-plan.md, e-testing-plan.md\n/
         or die 'fixture';
     put($p, $t);
@@ -3027,9 +2851,7 @@ subtest 'AC5: a cut-short Task Reference is an error, never the baseline fallbac
     my ($repo, $task_dir) = anchor_repo();
     set_anchor($task_dir, 'c-design-plan.md', 'a' x 40);
     my $p = "$task_dir/c-design-plan.md";
-    open my $fh, '<:encoding(UTF-8)', $p or die $!;
-    my $t = do { local $/; <$fh> };
-    close $fh;
+    my $t = CWFTest::Fixtures::must_read_text($p);
     $t =~ s/(## Task Reference\n)/$1# Inserted\n/ or die 'fixture';
     put($p, $t);
     make_path("$repo/.cwf/scripts");
@@ -3060,9 +2882,7 @@ subtest 'AC5: a cut-short Task Reference is an error, never the baseline fallbac
 # only day it needs to fire.
 # ---------------------------------------------------------------------------
 subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
-    open my $fh, '<:encoding(UTF-8)', $HELPER or die "open $HELPER: $!";
-    my @lines = <$fh>;
-    close $fh;
+    my @lines = split /^/, CWFTest::Fixtures::must_read_text($HELPER);
     my $src = join '', grep { !/^\s*#/ } @lines;   # code only, not commentary
 
     my @reads = ($src =~ /CWF::Versioning::(\w+)/g);
@@ -3082,9 +2902,7 @@ subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
 
     # And read_config itself resolves one path with no overlay merge.
     my $vpath = "$FindBin::Bin/../.cwf/lib/CWF/Versioning.pm";
-    open my $vfh, '<:encoding(UTF-8)', $vpath or die "open $vpath: $!";
-    my $vsrc = do { local $/; <$vfh> };
-    close $vfh;
+    my $vsrc = CWFTest::Fixtures::must_read_text($vpath);
     # BOUNDED TO THE SUB BODY. `.*?` under /s crosses subroutine boundaries,
     # and Versioning.pm has five further read_config() calls after this one —
     # so an unbounded match would pass on the strength of any of them, on the
@@ -3097,7 +2915,7 @@ subtest 'TC23: the exclusion keys have exactly one config read path' => sub {
            'and does not introduce an overlay read of its own');
     my ($tbody) = $vsrc =~ /^sub trunk_ref\b(.*?)^\}/ms;
     ok(defined $tbody, 'trunk_ref body located');
-    like($tbody, qr/read_json_file\(\$path\)/, 'trunk_ref reads only the path it is given');
+    like($tbody, qr/read_json\(\$path\)/, 'trunk_ref reads only the path it is given');
     like($vsrc, qr{sub config_path.*?implementation-guide/cwf-project\.json}s,
          'config_path resolves the committed project config');
     unlike($vsrc, qr/config\.local|local\.json|overlay/i,
@@ -3389,6 +3207,65 @@ MD
          'and a record with a summary carries both');
 };
 
+# TC-A (Task 303.1.2, b- AC3, FR5): a prior round's Summary: line is decoded
+# strictly, checked by record_free_text_ok, then put through the byte layer. A
+# line that does not pass carries no summary; a bad byte outside any Summary:
+# line keeps the file's decodable verdicts and adds `# note wf-undecodable`.
+subtest 'TC-A: prior-round summaries are decoded strictly and checked' => sub {
+    my ($repo, $task_dir) = anchor_repo();
+    # Bytes: the phase files seed undecodable bytes on purpose.
+    my $raw = sub {
+        my ($path, $bytes) = @_;
+        CWFTest::Fixtures::write_file_bytes($path, $bytes);
+    };
+    my $lens = sub {
+        my ($name, $summary) = @_;
+        return "### $name Review\n\n**State**: no findings\n\nSummary: $summary\n\n"
+             . "Report: `implementation-guide/x/" . lc($name) . ".md`\n\n";
+    };
+    my $head = "# x\n\n## Task Reference\n- **Template Version**: 2.1\n\n## Plan Review\n\n";
+    my $tail = "## Status\n**Status**: Finished\n";
+    $raw->("$task_dir/b-requirements-plan.md", $head
+        . $lens->('Security',      "fine \xe2\x80\x94 ok")
+        . $lens->('Robustness',    "bidi \xe2\x80\xae x")
+        . $lens->('Improvements',  "sep \xe2\x80\xa8 x")
+        . $lens->('Misalignment',  "bad \xff x")
+        . $lens->('Best-Practice', "fence ``` x")
+        . $tail);
+    $raw->("$task_dir/c-design-plan.md", $head
+        . $lens->('Security',   "cr \r x")
+        . $lens->('Robustness', "# hashed")
+        . $tail);
+    $raw->("$task_dir/d-implementation-plan.md", $head
+        . "A body line with a bad byte \xff here.\n\n"
+        . $lens->('Security', 'still read')
+        . $tail);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'phases with seeded summaries');
+    make_path("$repo/.cwf/scripts");
+    write_script("$repo/.cwf/scripts/work", 5);
+    git_in($repo, 'add', '.');
+    git_in($repo, 'commit', '-q', '-m', 'work');
+
+    my ($out, $err, $rc) = run_helper($repo, '--wf-step=testing-plan');
+    is($rc, 0, 'exit 0') or diag $err;
+    my $block = block_of($out);
+    like($block, qr{^# verdict requirements-plan security no-findings \S+ fine \xe2\x80\x94 ok$}m,
+         'an em dash arrives encoded once');
+    for my $l (qw(robustness improvements misalignment best-practice)) {
+        like($block, qr{^# verdict requirements-plan \Q$l\E no-findings \S+/\Q$l\E\.md$}m,
+             "$l: refused summary, report path only");
+    }
+    like($block, qr{^# verdict design-plan security no-findings \S+/security\.md$}m,
+         'a CR: report path only');
+    like($block, qr{^# verdict design-plan robustness no-findings \S+ hashed$}m,
+         'a leading # is stripped');
+    like($block, qr{^# verdict implementation-plan security no-findings \S+ still read$}m,
+         'a bad byte outside a Summary keeps the decodable verdicts');
+    like($block, qr{^# note wf-undecodable \S*d-implementation-plan\.md$}m,
+         'and names the file in a note');
+};
+
 subtest 'Task 275.3: any heading ends a lens record, as in _collect_review_states' => sub {
     # The terminator was `^#{2,4} `: a `##### x` or a bare `####` above a State
     # credited that State to the lens. It now fails toward not trusting it.
@@ -3447,10 +3324,11 @@ MD
 
 sub index_sha {
     my ($repo) = @_;
-    open my $fh, '<:raw', "$repo/.git/index" or return '(absent)';
-    local $/;
+    # Bytes: a sha256 over the binary index.
+    my ($b, $why) = CWF::IO::read_bytes("$repo/.git/index");
+    return '(absent)' unless defined $b;
     require Digest::SHA;
-    return Digest::SHA::sha256_hex(scalar <$fh>);
+    return Digest::SHA::sha256_hex($b);
 }
 
 # A committed file whose mtime moves (stat-dirty, content unchanged) plus one
@@ -3459,9 +3337,7 @@ sub make_index_fixture {
     my ($repo) = make_synthetic_repo(baseline => '__MAIN__');
     my $future = time + 120;
     utime $future, $future, "$repo/README.md" or die "utime: $!";
-    open my $n, '>', "$repo/new.txt" or die;
-    print $n "u$_\n" for (1 .. 4);
-    close $n;
+    CWFTest::Fixtures::write_file("$repo/new.txt", join('', map { "u$_\n" } 1 .. 4));
     return $repo;
 }
 
@@ -3521,9 +3397,7 @@ subtest 'TC-295-A6: a leftover private index is never reused' => sub {
 
     # Plant a leftover holding a path the live tree does not have: if it were
     # reused, ghost.txt would appear in the changeset as a deletion.
-    open my $g, '>', "$repo/ghost.txt" or die;
-    print $g "ghost\n";
-    close $g;
+    CWFTest::Fixtures::write_file("$repo/ghost.txt", "ghost\n");
     {
         local $ENV{GIT_INDEX_FILE} = $private;
         git_in($repo, 'add', '--', 'ghost.txt');
@@ -3540,8 +3414,7 @@ subtest 'TC-295-A8: a lock left by a killed run does not block the next' => sub 
     my $repo = make_index_fixture();
     my ($probe) = run_helper($repo);
     my $lock = private_index_of($probe) . '.lock';
-    open my $l, '>', $lock or die "create $lock: $!";      # what SIGKILL mid-`add` leaves
-    close $l;
+    CWFTest::Fixtures::write_file($lock, '');      # what SIGKILL mid-`add` leaves
     my ($out, $err, $rc) = run_helper($repo);
     is($rc, 0, 'helper exits 0') or diag $err;
     like(changeset_of($out), qr{^\+\+\+ b/new\.txt$}m, 'and the untracked file is reviewed');
@@ -3606,6 +3479,12 @@ sub end_of {
     return $w =~ / end ([0-9a-f]{40})\z/ ? $1 : undef;
 }
 
+# The over-cap waiver's window: the probe's window record, waived at its end.
+sub waived_window_of {
+    my $w = window_record_of(@_) // return undef;
+    return "$w kind waived";
+}
+
 # What a commit of the worktree would record, built independently of the
 # helper: a copy of the LIVE index (so `rm --cached` state carries over), then
 # `add -A`, then write-tree.
@@ -3627,9 +3506,7 @@ sub marker_of {
     my (undef, $parent) = scratch_of($p);
     require CWF::Common;
     my $m = "$parent/$CWF::Common::RUN_MARKER{changeset}{basename}";
-    open my $fh, '<', $m or return undef;
-    local $/;
-    return scalar <$fh>;
+    return CWFTest::Fixtures::read_file($m);
 }
 
 subtest 'TC-1.1: E holds the worktree blob of a changed path, the anchor blob of an excluded one' => sub {
@@ -3943,7 +3820,7 @@ STUB
             chdir $repo or POSIX::_exit(127);
             $ENV{PATH} = "$bin:$ENV{PATH}";
             open(STDOUT, '>', '/dev/null'); open(STDERR, '>', '/dev/null');
-            exec($HELPER, '--wf-step=implementation-exec') or POSIX::_exit(127);
+            exec { $HELPER } $HELPER, '--wf-step=implementation-exec' or POSIX::_exit(127);
         }
         my $deadline = time + 60;
         sleep 1 until -s $sentinel || time > $deadline;
@@ -3951,7 +3828,7 @@ STUB
         kill $sig, $pid;
         waitpid($pid, 0);
         is($? & 127, POSIX->can("SIG$sig")->(), "died by SIG$sig");
-        my $stub = do { open my $s, '<', $sentinel or die "$sentinel: $!"; local $/; <$s> };
+        my $stub = CWFTest::Fixtures::must_read_text($sentinel);
         kill 'KILL', $stub if defined $stub && $stub =~ /\A[1-9][0-9]*\z/;
         is(cwf_refs($repo), '', 'no refs/cwf/* ref');
         is(marker_of($first), $marker_before, 'the previous marker stands; no new end=');
@@ -3987,16 +3864,14 @@ sub put_round {
     my ($task_dir, %r) = @_;
     my $step = $r{step} // 'implementation-exec';
     my $letter = $step eq 'testing-exec' ? 'g' : 'f';
-    my $key = substr($r{start}, 0, 12) . '-' . ($r{epoch} // 100);
+    my $key = $r{key} // substr($r{start}, 0, 12) . '-' . ($r{epoch} // 100);
     my $dir = "$task_dir/changeset-reviews/$step/$key";
     make_path($dir);
     my ($octets, $why) = CWF::TaskState::compose_round(
         family => 'changeset', task => '1', letter => $letter, start => $r{start},
         end => $r{end}, lenses => $r{lenses} // [[security => 'no findings']]);
     die "compose_round: $why" unless defined $octets;
-    open my $fh, '>:raw', "$dir/round" or die $!;
-    print $fh $octets;
-    close $fh;
+    CWFTest::Fixtures::write_file("$dir/round", $octets);
     # As review-report-preserve: a `no findings` report is never kept (the same
     # exception the producer's owed set is written as).
     # A kept report opens with the preserved header (Task 302.4: a staged blob
@@ -4108,7 +3983,7 @@ subtest 'TC-3.4: a waiver with an end is the tip, and says so' => sub {
     put("$repo/b.txt", "b1\n");
     my ($w) = run_helper($repo);
     my $wend = end_of($w);
-    my $window = (window_record_of($w) =~ s/ end [0-9a-f]{40}\z//r) . " end $wend kind waived";
+    my $window = waived_window_of($w);
     CWFTest::Fixtures::sealed_disposition("$task_dir/f-implementation-exec.md", 'waived',
                                           window => $window);
     put("$repo/c.txt", "c1\n");
@@ -4215,13 +4090,11 @@ subtest 'a Run key line that cannot be read declines the phase' => sub {
     my ($repo, $task_dir) = reviewed_once();
     my ($dir) = glob("'$task_dir'/changeset-reviews/implementation-exec/*");
     name_round($task_dir, $dir);
-    open my $fh, '>>:encoding(UTF-8)', "$task_dir/f-implementation-exec.md" or die $!;
-    print $fh "\nRun key: `" . ('c' x 12) . "-1`\n";
-    close $fh;
+    my $wf = "$task_dir/f-implementation-exec.md";
+    CWFTest::Fixtures::write_file($wf, CWFTest::Fixtures::must_read_text($wf) . "\nRun key: `" . ('c' x 12) . "-1`\n");
     my ($out) = run_helper($repo);
     is(credited_of($out), 'none record-unreadable', 'two key lines');
 
-    my $wf = "$task_dir/f-implementation-exec.md";
     rename($wf, "$wf.real") or die $!;
     symlink("$wf.real", $wf) or die $!;
     ($out) = run_helper($repo);
@@ -4230,9 +4103,8 @@ subtest 'a Run key line that cannot be read declines the phase' => sub {
 
 subtest 'a Run key line that holds no run key declines the phase' => sub {
     my ($repo, $task_dir) = reviewed_once();
-    open my $fh, '>>:encoding(UTF-8)', "$task_dir/f-implementation-exec.md" or die $!;
-    print $fh "\nRun key: `not-a-key`\n";
-    close $fh;
+    my $wf = "$task_dir/f-implementation-exec.md";
+    CWFTest::Fixtures::write_file($wf, CWFTest::Fixtures::must_read_text($wf) . "\nRun key: `not-a-key`\n");
     my ($out) = run_helper($repo);
     is(credited_of($out), 'none record-unreadable', 'declined, not credited unchecked');
 };
@@ -4242,8 +4114,7 @@ subtest 'TC-3.4: a waiver carrying a reason still credits its end' => sub {
     put("$repo/b.txt", "b1\n");
     my ($w) = run_helper($repo);
     my $wend = end_of($w);
-    my $window = (window_record_of($w) =~ s/ end [0-9a-f]{40}\z//r)
-               . " end $wend kind waived reason tree-absent";
+    my $window = waived_window_of($w) . ' reason tree-absent';
     CWFTest::Fixtures::sealed_disposition("$task_dir/f-implementation-exec.md", 'waived',
                                           window => $window);
     put("$repo/c.txt", "c1\n");
@@ -4321,7 +4192,7 @@ subtest 'TC-L4: the probe measures post-round content on two sides' => sub {
        'staged at one state and reviewed at another: the index side still counts');
     git_in($repo, 'add', 'a.txt');
 
-    (my $text = do { local $/; open my $fh, '<', $wf or die; <$fh> }) =~ s/(## Status)/prose added\n\n$1/;
+    (my $text = CWFTest::Fixtures::must_read_text($wf)) =~ s/(## Status)/prose added\n\n$1/;
     put($wf, $text);
     ($out) = probe($repo);
     is($out, "post-round files 1 worktree 1 index 0\n", 'non-record wf prose after the round counts');
@@ -4330,7 +4201,7 @@ subtest 'TC-L4: the probe measures post-round content on two sides' => sub {
 subtest 'TC-L4: the probe writes nothing, and ignores no round it cannot trust' => sub {
     my ($repo, $task_dir, $wf, $key) = probed_once();
     my $index = "$repo/.git/index";
-    my $before_ix = do { local $/; open my $fh, '<:raw', $index or die; <$fh> };
+    my $before_ix = CWFTest::Fixtures::must_read_bytes($index);   # the binary index, compared byte for byte
     my $status = git_out($repo, 'status', '--porcelain=v1', '-z');
     my $refs = git_out($repo, 'for-each-ref', 'refs/cwf');
     # The fixture's own scratch: scratch_dir resolves the repository from the cwd.
@@ -4339,19 +4210,20 @@ subtest 'TC-L4: the probe writes nothing, and ignores no round it cannot trust' 
     my ($scratch) = CWF::Common::scratch_dir('1');
     chdir $here or die;
     ok(-e "$scratch/security-review-changeset-implementation-exec.out", 'the real run\'s .out is there');
+    # Bytes: a sha256 over each file's octets.
     my $snap = sub { +{ map { $_ => join(':', (stat $_)[7, 9], (-f $_ ? Digest::SHA::sha256_hex(
-                              do { local $/; open my $h, '<:raw', $_ or die; <$h> }) : '')) }
+                              CWFTest::Fixtures::must_read_bytes($_)) : '')) }
                          grep { -e && !/-probe\.index\z/ } glob("'$scratch'/*") } };
     my %mtime = %{ $snap->() };
     probe($repo);
-    is(do { local $/; open my $fh, '<:raw', $index or die; <$fh> }, $before_ix, 'the live index is unchanged');
+    is(CWFTest::Fixtures::must_read_bytes($index), $before_ix, 'the live index is unchanged');
     is(git_out($repo, 'status', '--porcelain=v1', '-z'), $status, 'and the worktree');
     is(git_out($repo, 'for-each-ref', 'refs/cwf'), $refs, 'no ref is written');
     is_deeply($snap->(), \%mtime, 'no .out, marker or real-run index is touched');
     ok(-e "$scratch/security-review-changeset-implementation-exec-probe.index", 'its private index is its own');
 
     # The gate trusts only the round the wf file names, and only the latest.
-    (my $text = do { local $/; open my $fh, '<', $wf or die; <$fh> }) =~ s/\nRun key: `[^`]+`\n//;
+    (my $text = CWFTest::Fixtures::must_read_text($wf)) =~ s/\nRun key: `[^`]+`\n//;
     put($wf, $text);
     my ($out) = probe($repo);
     is($out, "end-unusable record-absent\n", 'a wf file naming no round: end-unusable');
@@ -4360,17 +4232,14 @@ subtest 'TC-L4: the probe writes nothing, and ignores no round it cannot trust' 
 subtest 'TC-L4: a filled Author Response keeps the round; a body edit does not' => sub {
     my ($repo, $task_dir, $wf, $key, $dir) = probed_once(lenses => [[security => 'findings']]);
     my $report = "$dir/security.md";
-    my $orig = do { local $/; open my $fh, '<:raw', $report or die; <$fh> };
+    # Bytes: the round corroborates the report's octets.
+    my $orig = CWFTest::Fixtures::must_read_bytes($report);
     (my $filled = $orig) =~ s/(# Author Response\n)/$1\n- applied: caf\xC3\xA9 fixed\n/;
-    open my $fh, '>:raw', $report or die;
-    print $fh $filled;
-    close $fh;
+    CWFTest::Fixtures::write_file_bytes($report, $filled);
     my ($out) = probe($repo);
     is($out, "post-round files 0 worktree 0 index 0\n", 'filling the block leaves the round usable');
     (my $edited = $filled) =~ s/\nreport\n/\nedited report\n/ or die 'fixture';
-    open $fh, '>:raw', $report or die;
-    print $fh $edited;
-    close $fh;
+    CWFTest::Fixtures::write_file_bytes($report, $edited);   # bytes, as above
     ($out) = probe($repo);
     is($out, "end-unusable reports-uncorroborated\n", 'an edit to the body makes it unusable');
 };
@@ -4383,9 +4252,7 @@ subtest 'TC-L4: BACKLOG.md — a flagged new entry is not a change; other edits 
     my ($octets) = CWF::TaskState::compose_resolutions(
         task => '1', letter => 'g', key => $key,
         flags => [[security => CWF::TaskState::finding_key('f1'), 'backlog', $B]]);
-    open my $fh, '>:raw', "$dir/resolutions" or die;
-    print $fh $octets;
-    close $fh;
+    CWFTest::Fixtures::write_file_bytes("$dir/resolutions", $octets);   # compose_resolutions returns octets
     git_in($repo, 'add', '--', "$dir/resolutions");
     put("$repo/BACKLOG.md", "$one\n## Task: Two\n\n### UID: $B\n\nbody two\n");
     my ($out, $err) = probe($repo, 'testing-exec');
@@ -4422,10 +4289,7 @@ subtest 'TC-L3: --round waivers feed the chain, and are looked up, never copied'
     my ($octets) = CWF::TaskState::compose_round(family => 'changeset', task => '1', letter => 'f',
         start => $rec->{start}, end => 'f' x 40, lenses => [[security => 'no findings'],
                                                            [robustness => 'capture-absent']]);
-    chmod 0600, $round;
-    open my $fh, '>:raw', $round or die;
-    print {$fh} $octets;
-    close $fh;
+    CWFTest::Fixtures::write_file_bytes($round, $octets, 0600);   # compose_round returns octets
     git_in($repo, 'add', '--', $round);
     ($out) = run_helper($repo);
     isnt(window_start_of($out), $rec->{end}, 'a waiver whose round record changed is unusable');
@@ -4438,7 +4302,7 @@ subtest 'TC-L3: over-cap waive, then a round, then a --round waive keeps the cha
     my ($w) = run_helper($repo);
     my $wend = end_of($w);
     my $f = "$task_dir/f-implementation-exec.md";
-    my $window = (window_record_of($w) =~ s/ end [0-9a-f]{40}\z//r) . " end $wend kind waived";
+    my $window = waived_window_of($w);
     CWFTest::Fixtures::sealed_disposition($f, 'waived', window => $window);
     put("$repo/c.txt", "c1\n");
     my ($r2) = run_helper($repo);
@@ -4451,12 +4315,175 @@ subtest 'TC-L3: over-cap waive, then a round, then a --round waive keeps the cha
                                                    key => $k2);
     CWF::TaskState::code_review_disposition_set($f, kind => 'waived', round => $k2,
                                                 round_digest => $rec2->{digest}, reason => 'ok');
-    like(do { local $/; open my $h, '<', $f or die; <$h> },
+    like(CWFTest::Fixtures::must_read_text($f),
          qr/^superseded waived from [0-9a-f]{40} end \Q$wend\E$/m,
          'the replaced over-cap waiver keeps its ends');
     put("$repo/d.txt", "d1\n");
     my ($out, $err) = run_helper($repo);
     is(window_start_of($out), $rec2->{end}, 'and the chain reaches the round waiver\'s end') or diag $err;
+};
+
+# ---------------------------------------------------------------------------
+# Task 303.5: the builders flag the latest run, and the probe judges only its
+# chain (e- LC-n).
+# ---------------------------------------------------------------------------
+sub rename_run_key {
+    my ($wf, $key) = @_;
+    (my $text = CWFTest::Fixtures::must_read_text($wf)) =~ s/^Run key: `[^`]+`$/Run key: `$key`/m
+        or die 'fixture: no Run key line';
+    put($wf, $text);
+}
+
+subtest 'LC-15/LC-29: an older cut-off round is not judged, by gate or mark' => sub {
+    my ($repo, $task_dir, $wf, $key) = probed_once();
+    my ($rec) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                                  key => $key);
+    my $head = git_out($repo, 'rev-parse', 'HEAD^{tree}');
+    put_round($task_dir, start => $head, end => $head, epoch => 50);
+    my ($out, $err) = probe($repo);
+    is($out, "post-round files 0 worktree 0 index 0\n", 'the probe judges the latest round only')
+        or diag $err;
+    put("$repo/b.txt", "b1\n");
+    ($out, $err) = run_helper($repo);
+    is(window_start_of($out), $rec->{end}, 'and the mark is the same end') or diag $err;
+};
+
+subtest 'LC-25: the latest round\'s end absent refuses, never an older round' => sub {
+    my ($repo, $task_dir, $wf, $key) = probed_once();
+    my ($rec) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                                  key => $key);
+    my $dir = put_round($task_dir, start => $rec->{start}, end => 'e' x 40, epoch => 200);
+    rename_run_key($wf, $dir =~ m{/([^/]+)\z});
+    my ($out) = probe($repo);
+    is($out, "end-unusable tree-absent\n", 'end-unusable tree-absent');
+};
+
+subtest 'LC-16/LC-17: epoch-less runs refuse and are each named; keyed, they pass' => sub {
+    my ($repo, $task_dir) = probed_once();
+    my $runs = "$task_dir/changeset-reviews/implementation-exec";
+    make_path("$runs/abcdefabcdef", "$runs/123456123456");
+    my ($out, $err) = probe($repo);
+    is($out, "end-unusable record-field-invalid\n", 'end-unusable record-field-invalid');
+    my @w = $err =~ /^security-review-changeset: warning: round ([0-9a-f]{12}) is unordered: .*Restore its directory from git history, or remove it/mg;
+    is_deeply([sort @w], [sort qw(abcdefabcdef 123456123456)], 'one warning per key, with the repair');
+    rename "$runs/abcdefabcdef", "$runs/abcdefabcdef-1" or die;
+    rename "$runs/123456123456", "$runs/123456123456-2" or die;
+    ($out, $err) = probe($repo);
+    is($out, "post-round files 0 worktree 0 index 0\n", 'keyed (older, aborted), the probe passes')
+        or diag $err;
+};
+
+sub put_migrated {
+    my ($task_dir, @keys) = @_;
+    my ($octets, $why) = CWF::TaskState::compose_migrated_record(task => '1', letter => 'f',
+                                                                  keys => \@keys);
+    die "compose_migrated_record: $why" unless defined $octets;
+    CWFTest::Fixtures::write_file_bytes("$task_dir/changeset-reviews/implementation-exec/migrated",
+                                        $octets);   # octets, as composed
+}
+
+subtest 'LC-18/LC-19: migrated runs are exempt; an unreadable record refuses' => sub {
+    my ($repo, $task_dir) = probed_once();
+    make_path("$task_dir/changeset-reviews/implementation-exec/abcdefabcdef");
+    put_migrated($task_dir, 'abcdefabcdef');
+    my ($out, $err) = probe($repo);
+    is($out, "post-round files 0 worktree 0 index 0\n", 'LC-18: a migrated epoch-less run is exempt')
+        or diag $err;
+    unlike($err, qr/unordered/, '...and not warned about');
+    put("$task_dir/changeset-reviews/implementation-exec/migrated", "junk\n");
+    ($out) = probe($repo);
+    is($out, "end-unusable record-unreadable\n", 'LC-19: an unreadable migrated record refuses');
+};
+
+subtest 'LC-37: an all-migrated letter stays on today\'s rule' => sub {
+    my ($repo, $task_dir, $wf, $key) = probed_once();
+    my ($rec) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                                  key => $key);
+    # An older run on the chain: today's rule gives the same single tip.
+    my ($old) = put_round($task_dir, start => $rec->{start}, end => $rec->{start}, epoch => 50)
+        =~ m{/([^/]+)\z};
+    put_migrated($task_dir, $key, $old);
+    my ($out, $err) = probe($repo);
+    is($out, "post-round files 0 worktree 0 index 0\n", 'closes as today') or diag $err;
+    # The builder's run-key-absent, as the gate names it (%DECLINE_OF).
+    rename_run_key($wf, $old);
+    ($out) = probe($repo);
+    is($out, "end-unusable record-absent\n", 'a wf naming an older key still refuses');
+    (my $text = CWFTest::Fixtures::must_read_text($wf)) =~ s/^Run key: `[^`]+`\n//m or die 'fixture';
+    put($wf, $text);
+    ($out) = probe($repo);
+    is($out, "end-unusable record-absent\n", '...and so does one naming none');
+};
+
+subtest 'LC-23: a change after the latest round\'s end counts, an older round beside it' => sub {
+    my ($repo, $task_dir) = probed_once();
+    my $head = git_out($repo, 'rev-parse', 'HEAD^{tree}');
+    put_round($task_dir, start => $head, end => $head, epoch => 50);
+    put("$repo/a.txt", "a2\n");
+    my ($out, $err) = probe($repo);
+    is($out, "post-round files 1 worktree 1 index 0\n", 'post-round files 1') or diag $err;
+};
+
+subtest 'LC-36: a waiver-only letter stays on today\'s rule' => sub {
+    my ($repo, undef, $task_dir) = e_repo();
+    commit_files($repo, 'a.txt' => "a0\n");
+    put("$repo/a.txt", "a1\n");
+    my ($w) = run_helper($repo);
+    my $wend = end_of($w);
+    my $f = "$task_dir/f-implementation-exec.md";
+    my $window = waived_window_of($w);
+    CWFTest::Fixtures::sealed_disposition($f, 'waived', window => $window);
+    put("$repo/b.txt", "b1\n");
+    my ($out, $err) = run_helper($repo);
+    is(window_start_of($out), $wend, 'an over-cap waiver alone starts the window') or diag $err;
+    CWF::TaskState::code_review_disposition_set($f, kind => 'waived', round => 'abcdefabcdef-1',
+                                                round_digest => 'a' x 12, reason => 'not found');
+    ($out, $err) = run_helper($repo);
+    is(window_start_of($out), $wend, 'a not-found round waiver leaves today\'s rule') or diag $err;
+};
+
+subtest 'LC-39: the current waiver of the latest round, and its decline' => sub {
+    my ($repo, $task_dir, $wf, $key) =
+        probed_once(lenses => [[security => 'no findings'], [robustness => 'capture-absent']]);
+    my ($rec) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                                  key => $key);
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
+                                                round_digest => $rec->{digest}, reason => 'partial ok');
+    put("$repo/b.txt", "b1\n");
+    my ($out) = run_helper($repo);
+    is(window_start_of($out), $rec->{end}, 'the current round waiver accepts the partial latest round');
+    (my $text = CWFTest::Fixtures::must_read_text($wf)) =~ s/partial ok/partial OK/ or die 'fixture';
+    put($wf, $text);
+    ($out) = run_helper($repo);
+    is(credited_of($out), 'none digest-unverified', 'unverified, its reason declines the credit');
+    isnt(window_start_of($out), $rec->{end}, '...and the window is not narrowed');
+};
+
+subtest 'LC-39: a superseded or over-cap waiver never accepts the partial latest round' => sub {
+    my ($repo, $task_dir, $wf, $key) =
+        probed_once(lenses => [[security => 'no findings'], [robustness => 'capture-absent']]);
+    my ($rec) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                                  key => $key);
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
+                                                round_digest => $rec->{digest}, reason => 'partial ok');
+    CWF::TaskState::code_review_disposition_set($wf, kind => 're-review', round => $key,
+                                                round_digest => $rec->{digest});
+    put("$repo/b.txt", "b1\n");
+    my ($out, $err) = run_helper($repo);
+    is(credited_of($out), 'none no-terminal-round', 'a superseded round waiver') or diag $err;
+
+    ($repo, $task_dir, $wf, $key) =
+        probed_once(lenses => [[security => 'no findings'], [robustness => 'capture-absent']]);
+    ($rec) = CWF::TaskState::round_record_read($task_dir, family => 'changeset', letter => 'f',
+                                               key => $key);
+    put("$repo/b.txt", "b1\n");
+    my ($w) = run_helper($repo);
+    my $wend = end_of($w) // die 'fixture: no window record';
+    CWFTest::Fixtures::sealed_disposition($wf, 'waived', window => waived_window_of($w));
+    put("$repo/c.txt", "c1\n");
+    ($out, $err) = run_helper($repo);
+    is(credited_of($out), 'none no-terminal-round', 'an over-cap waiver') or diag $err;
+    is(window_start_of($out), window_start_of($w), '...and the window is as without it') or diag $err;
 };
 
 subtest 'g- third-round stop: exit 3 at two rounds, cleared by a Re-review; 4 on a failed count' => sub {

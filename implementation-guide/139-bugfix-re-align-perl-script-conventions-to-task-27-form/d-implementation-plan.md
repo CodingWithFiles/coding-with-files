@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/139-re-align-perl-script-conventions-to-task-27-form
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Sequence the four design-phase milestones into concrete file edits with a validate-first gate between shebang revert and hash regen.

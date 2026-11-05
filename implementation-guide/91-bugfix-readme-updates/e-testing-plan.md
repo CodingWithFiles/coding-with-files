@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: bugfix/91-readme-updates
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Verify all 5 README changes are correct and nothing stale remains.

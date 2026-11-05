@@ -6,7 +6,7 @@
 - **Task URL**: N/A (internal task)
 - **Parent Task**: N/A
 - **Branch**: feature/235-accept-flexible-task-identifiers-in-helpers
-- **Template Version**: 2.1
+- **Template Version**: 2.2
 
 ## Goal
 Design the resolver and helper migration that lets any of the four identifier forms

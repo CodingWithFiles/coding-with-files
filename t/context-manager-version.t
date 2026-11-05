@@ -10,7 +10,8 @@ use Test::More;
 use FindBin;
 use File::Temp qw(tempdir);
 use lib "$FindBin::Bin/lib";
-use CWFTest::Fixtures qw(write_file read_file run_cmd repo_root install_cwf);
+use CWFTest::Fixtures qw(write_file read_file run_cmd repo_root install_cwf tap_utf8);
+tap_utf8();
 
 my $REPO = repo_root();
 my $VERSION = "$REPO/.cwf/scripts/command-helpers/context-manager.d/version";
@@ -108,7 +109,7 @@ my $copy = sub {
     write_file("$dir/a-task-plan.md", "# T\n\n## Task Reference\n- **Template Version**: 2.1\n");
     write_file("$dir/f-implementation-exec.md", "# T\n\n## Task Reference\n- **Template Version**: 2.2\n");
     my $cm = "$REPO/.cwf/scripts/command-helpers/context-manager";
-    my ($rc, $out, $err) = run_cmd({ cwd => $root }, $cm, 'hierarchy', '1');
+    my ($rc, $out, $err) = run_cmd({ chdir => $root }, $cm, 'hierarchy', '1');
     like($out, qr/^Format: format-version-mixed$/m, 'hierarchy prints the format_error')
         or diag "$out$err";
 }
