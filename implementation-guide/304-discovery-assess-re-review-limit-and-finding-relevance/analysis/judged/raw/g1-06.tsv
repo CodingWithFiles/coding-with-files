@@ -1,0 +1,10 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+007aa66c2009d4d7	grade	row	major	no	-	silent-error-swallow		claude-opus-5-5
+00b389ae72ae7280	grade	row	major	no	-	non-compiling-code-sample		claude-opus-5-5
+010009c77d028c3d	grade	row	major	no	-	unbounded-output-size		claude-opus-5-5
+027d30cf0b44498c	grade	row	major	no	-	unvalidated-input		claude-opus-5-5
+029b98a805090249	grade	row	major	no	-	incomplete-detection-pattern		claude-opus-5-5
+02b928f620fd0c5f	grade	row	major	no	-	untestable-requirement		claude-opus-5-5
+0999a86aa492acb8	grade	row	major	no	-	undeclared-behaviour-delta		claude-opus-5-5
+0c0d1ea1f7abaec6	grade	row	minor	no	-	citation-form-drift		claude-opus-5-5
+1d11f5a47760c058	grade	row	major	no	-	self-contradictory-plan		claude-opus-5-5

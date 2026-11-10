@@ -1,0 +1,326 @@
+backlog_uid_or_task	candidate_task	triage	attributed_task	attributed_phase	attributed_finding	rule_note	should_have_caught
+backlog:-ZkhVosudqDclSbkT_Ml4w	275	no	-	-	-	-	-
+backlog:-ZkhVosudqDclSbkT_Ml4w	282	no	-	-	-	-	-
+backlog:-mUSp8lpzpLte2UDBdeBKA	259	yes	259	d	phase-only	d Step 2 only checked that cited symbols still exist, never that the call-site sets were complete. No d finding raised it	robustness
+backlog:0Azo-S_tQRB4_fwF1x_e5g	269	yes	269	b	misalignment-4	b first wrote the bare-basename citations and FR3 shedding order. b misalignment-4 (run 9fada7c15b10) named the citation form	-
+backlog:0uY6bQs8cegWgS2mYW3H3w	278	yes	278	d	phase-only	d Step 2 told exec to copy warnings_from. Improvements noted it only as a non-finding and advised against lifting it	improvements
+backlog:15-Lr1sKF6W2vrI0g6qP5Q	289.2	yes	289.2	f	phase-only	f Step 5 flipped the TC-18 assertion to expect a broken tree but left its comment. No f finding mentions it	misalignment
+backlog:1PQjsL9hfQAL1fpcMu90ZA	267	yes	267	c	phase-only	c wrote D9 as one ~265-line heading. No c finding raised it. The g best-practice lens did, after the reviewed phases	best-practice
+backlog:1s6kUdDPasfr2Q44GXG8_Q	283.2	yes	283.2	f	overruled:robustness-5	The entry lists f findings. f Step 10 records the owner fixing six and leaving the rest, led by robustness-5 on exit 1	-
+backlog:1yTimVni4tNIoaRC7_bM6A	275.1	yes	275.1	g	security-4	Pre-existing step-2 fallback widened g silently; g security-4 named it as invisible but a step 2 note; backlogged	-
+backlog:275zy9OMbwASarxUftiJZw	280	no	-	-	-	-	-
+backlog:275zy9OMbwASarxUftiJZw	292	no	-	-	-	-	-
+backlog:275zy9OMbwASarxUftiJZw	294	no	-	-	-	-	-
+backlog:2AILRQmFf-cTUN6k6JqYZg	275.1	yes	275.1	c	robustness-1	c D2/D4 make writers refuse but leave ROUND_NONE closing. c robustness-1 partly named a halt with no round closing	-
+backlog:2bSXU7XUDsObvmzQ2ULhMw	251	no	-	-	-	-	-
+backlog:2bSXU7XUDsObvmzQ2ULhMw	261	no	-	-	-	-	-
+backlog:2bSXU7XUDsObvmzQ2ULhMw	266	no	-	-	-	-	-
+backlog:2bSXU7XUDsObvmzQ2ULhMw	274	no	-	-	-	-	-
+backlog:4dbee4QfyNIBGiRiuVcIRw	273	yes	273	b	best-practice-2	b FR4 made expiry a refusal while NFR5 claims fail-open. b best-practice-2 named a bound shorter than a real round	-
+backlog:4geZQTPffKjx1HtbpDvR9w	258	no	-	-	-	-	-
+backlog:4u1ZpnH9LDx2TofgUX43Fw	279	yes	279	c	phase-only	Design put the whole-message observation on the 8192 whole-blob-capped hook; c rounds never asked what the cap clips	robustness
+backlog:5RpsUPNR-cZ1bnxelXQ4eQ	266	no	-	-	-	-	-
+backlog:5W72ao-W_nTKc4RFRzwZAQ	271	yes	271	c	phase-only	Design moved resolve_num and parse_dirname onto raw readdir names under the old caret-dollar anchors; no c finding	robustness
+backlog:5W72ao-W_nTKc4RFRzwZAQ	282	yes	282	c	improvements-2	D13 fixed parse_dirname but left resolve_num on caret-dollar; improvements-2 named the deferred anchor fix	-
+backlog:5mA5ivRCbL2noOE2biAtHg	267	yes	267	c	phase-only	c- Constraints put the off-record marker helper in the allow tier; no design finding named the lost owner-only prompt	best-practice
+backlog:5u2XbLi4AYz1VlHLirPgXw	256	yes	256	b	phase-only	AC3 made the observe record count a gate but never stated which calls it counts; no review asked	robustness
+backlog:5u2XbLi4AYz1VlHLirPgXw	297	no	-	-	-	-	-
+backlog:6KJaKEjhvT-xWChqh00pOQ	275.2	yes	275.2	c	misalignment-2	c- D3 kept a third copy of the context-block reader and said the hoist was filed; design misalignment-2 named it	-
+backlog:8YiE22V-vbit4yc63WawJg	302	no	-	-	-	-	-
+backlog:8tgxRBnuMk3eInztYJjJmg	275.2	yes	275.2	f	phase-only	f review classify ran on hand-backs and raced the capture; pre-existing skill gap, no finding	robustness
+backlog:8xnWb99V5KOCeVfK_qb6Vw	289	no	-	-	-	-	-
+backlog:8xnWb99V5KOCeVfK_qb6Vw	289.2	no	-	-	-	-	-
+backlog:9oQEwVje8CO-T4rUkhE-tw	260	no	-	-	-	-	-
+backlog:9oQEwVje8CO-T4rUkhE-tw	267	yes	267	c	phase-only	D9 read the new gate knob through the untiered cwd-dependent load_config; no design finding named it	security
+backlog:A0jN7LGROakMUobRrl8dLg	303	yes	303	f	overruled:misalignment-1	The hand-rolled HEAD read in record_state was written in f; misalignment-1 named it and the owner chose backlog	-
+backlog:Ay9FZP-E4w8E6fcjnx672Q	258	no	-	-	-	-	-
+backlog:BYqm_e2_ndsrtqeA-4H_KA	273	yes	273	g	unindexed:best-practice-2	e- planned both contexts for every new sub; g covered four; g best-practice-2 named it and only the claim was narrowed	-
+backlog:BajdE5pWe7zNx8K00-shWg	256	yes	256	d	phase-only	Step 9 relied on fix-security for mode drift on edited hashed scripts, the case it refuses; not reviewed	robustness
+backlog:CIEQImJg1DX3g3RmrNL4Sw	274	no	-	-	-	-	-
+backlog:D-bgH2gbSDErwoXSJoLzrg	293	yes	293	b	overruled:robustness-3	robustness-3 raised the non-monotonic task-number case; owner put the version stamp out of scope	-
+backlog:D7sFlcGfCOzr_1hxHT7ytw	303	yes	-	unattributable	-	Snapshot code is from Task 302; it bit in subtask 303.1.2 g round; no reviewed 303 phase touched it	-
+backlog:DIYiDIBHeRW2otF9w0V4EA	302.2	no	-	-	-	-	-
+backlog:DVloItwJjPDLX7ZjXM890w	269	no	-	-	-	-	-
+backlog:DdsKnDMd-SGhZrX-SzWwNQ	269	yes	269	c	best-practice-2	D8 kept identical input entries in five agent bodies claiming lens differences; design best-practice-2 named it	-
+backlog:E16mlbgRyQZLtBi7zurRWg	262	yes	262	f	phase-only	f wrote its review sections to the summary-less skill contract and they reached g blank; pre-existing	misalignment
+backlog:EVSNuZTmxCLAq15WW3_tpw	275.1	yes	275.1	c	security-1	D2 trade-off left post-fence text unbound, saying nothing reads it; c security-1 noted that trade-off in passing	-
+backlog:EVSNuZTmxCLAq15WW3_tpw	275.2	no	-	-	-	-	-
+backlog:EWlew67YzULb2QV26Xrw7w	254	yes	254	c	phase-only	D1 status-term guard leaves row 3a-ii open; c security F1 judged row 3a safe to write, so it missed this case	security
+backlog:Evg-4FqzN6HUASKud612Lw	303	yes	303	d	misalignment-1	d plan extended the migrator fix; misalignment-1 named the unchecked uncommitted v2.2 bytes; backlogged	-
+backlog:FesuOXWeA-7nASvarMtOpA	281	yes	281	c	security-1	D4 authority rule trusts in-tree preserved copy; c security-1 said nothing checks it against the capture record	-
+backlog:Fl2jCYbACL-HYTKGt7jMJA	275	no	-	-	-	-	-
+backlog:Fl2jCYbACL-HYTKGt7jMJA	275.1	no	-	-	-	-	-
+backlog:Fl2jCYbACL-HYTKGt7jMJA	276	yes	276	c	phase-only	D5 adoption condition and D7 plan-round mark conflict were written in c; no c finding named them, g- found them	robustness
+backlog:Fz86rWUmYSwOS6x09Cu2TQ	275	yes	275	b	security-4	b route requirements let the review route leave nothing behind; b security-4 named the no-record review route	-
+backlog:Fz86rWUmYSwOS6x09Cu2TQ	275.3	yes	275.3	f	phase-only	f Pass 3 ran a manual over-cap round with no captured reports, then waived on it; no finding	robustness
+backlog:G0LgyWuvMrG3c_qsFEuPsg	256	yes	256	b	security-1	FR1 arms every host with a perl-capable trust root; b security-1 said nothing keeps that root verified	-
+backlog:GDUWZJSG7p25e1LL45_deA	292	yes	292	f	best-practice-1	f Pass 2 best-practice-1 named the untested git add -f branch; held for owner, no recorded decision	-
+backlog:GbaMPrMzzvxSyVG5lH7PLQ	258	no	-	-	-	-	-
+backlog:HWsGAmvNnU95y4wxefWCfQ	278	no	-	-	-	-	-
+backlog:Hhn2DMgtTatysvPqBsf9Fw	295	yes	295	b	phase-only	Loose slug grammar predates 295; b FR5 slug collision and NFR2 diag_path rendering touched it without checking the read grammar	robustness
+backlog:I9hooeZXTPRfX0p40T1vSg	253	no	-	-	-	-	-
+backlog:IewuyGVQY_uZdtmU33acbg	300	yes	300	b	phase-only	Vestigial autoload layer predates 300; b FR1(c) scoped the fix to README mentions only and left the file and its citers	improvements
+backlog:IjN-4WhoxxCHuItNDHHEaw	275	yes	-	unattributable	-	Truncated alignment-corpus entry predates 275; no 275 phase wrote or touched it, reviewers only noted it as degradation	-
+backlog:JF2tugG6qAW1mF3jWnIFcQ	252	yes	252	f	phase-only	The five duplicate wf-layout derivations were written in f; its review covered docs only, code review was deferred	improvements
+backlog:JVURyqUgwhOkp3ckcv1e1g	271	yes	271	g	phase-only	_git_line and _current_branch copies were written in g as a review fix; no g finding named the missing exit-status check	robustness
+backlog:JVURyqUgwhOkp3ckcv1e1g	272	yes	272	b	phase-only	Task 271 merged the three copies before 272 b; the b census (seven copies) missed them, and only the f review caught it	improvements
+backlog:Jzqxy77M3rppdBa3y2ja7A	255	yes	255	f	unindexed:best-practice-1	The cwf-record-reviewers parser came from f; best-practice 1 flagged it and was recorded, with no owner decision	-
+backlog:K7AG8kh8N9IxIUHQeIwPUw	275.2	yes	275.2	c	phase-only	The c design added the SCRATCH_BASE fallback log; no plan review named the reader pointers left naming only the per-repo log	robustness
+backlog:KxlgHbDkMX8RiUMQkgJv7A	272	yes	272	c	phase-only	Glob predates 272; the c migration map kept branch --list in capture_git, so the prefix collision survived on a deletion gate	robustness
+backlog:L3nC_k1IdL3pLhC_P_3YjQ	303	yes	303	b	phase-only	Window producer predates 303; the parent b round 3 after the subtask merges hit it, and no finding named the cause	robustness
+backlog:L5EbpWUXQiIbLgnP6CHHJg	273	no	-	-	-	-	-
+backlog:L5EbpWUXQiIbLgnP6CHHJg	277	yes	277	c	phase-only	The c design deleted the sweep, leaving the ungated ledger-absent line as the only straggler guard	security
+backlog:LBo0m-NDRWXZenrB5KHcxw	282	no	-	-	-	-	-
+backlog:LCwQj6PBdMhjpmJNG2VopQ	267	no	-	-	-	-	-
+backlog:LCwQj6PBdMhjpmJNG2VopQ	273	yes	273	c	phase-only	c D8 made unledgered fail-open and ungated; the d token only reports it; the g security finding came after	security
+backlog:LMjzoNx6IFJ7rMcQDI8Y5Q	256	no	-	-	-	-	-
+backlog:LMjzoNx6IFJ7rMcQDI8Y5Q	257	yes	257	f	phase-only	The classify.pl reconcile guard was written in f Pass 3, after its review; g testing later found the print-before-die	robustness
+backlog:LMjzoNx6IFJ7rMcQDI8Y5Q	269	yes	269	c	phase-only	c D5 copied the DATA, NOT INSTRUCTION literal into a fourth emitter; no c finding named the duplication	improvements
+backlog:LiUkMXoLm4lezgWmEtoknA	267	no	-	-	-	-	-
+backlog:LiUkMXoLm4lezgWmEtoknA	272	yes	272	g	phase-only	Helper has no scratch override (predates); the TC-26 draft in 272 g destroyed live reports; no reviewer finding named it	robustness
+backlog:M8tBNRm2hN-SP6f7f_nhGQ	275	yes	275	c	robustness-4	D2a re-halts on any changed identity, so a re-run re-counts reviewed code. c robustness-4 named this, never overruled	-
+backlog:M8tBNRm2hN-SP6f7f_nhGQ	275.3	yes	275.3	f	phase-only	Fixed-anchor cap model predates 275.3; the f Pass 3 re-run triggered the 2080-line breach; it was waived and nobody named the model	robustness
+backlog:M8tBNRm2hN-SP6f7f_nhGQ	276	no	-	-	-	-	-
+backlog:MGV4nkp1_9LcA-JtuN99dA	289.2	yes	289.2	d	phase-only	FR3 required deleting duplicate-only code, but d's deletion list omitted the _coalesce branch and the stale comments	misalignment
+backlog:MGV4nkp1_9LcA-JtuN99dA	289.4	no	-	-	-	-	-
+backlog:N6nUW3xj8eeTBbDXyjB0uQ	260	no	-	-	-	-	-
+backlog:N6nUW3xj8eeTBbDXyjB0uQ	261	no	-	-	-	-	-
+backlog:NFYnN4ugeKAttycRguRkWQ	258	no	-	-	-	-	-
+backlog:NFYnN4ugeKAttycRguRkWQ	275	no	-	-	-	-	-
+backlog:NFYnN4ugeKAttycRguRkWQ	282	no	-	-	-	-	-
+backlog:NFYnN4ugeKAttycRguRkWQ	289.3	no	-	-	-	-	-
+backlog:NMD5zah79LI7KHoorO5Wcg	258	no	-	-	-	-	-
+backlog:NTCvyc3VUFOxNsp4hHxulw	270	yes	-	unattributable	-	User-level hook against the plan-review copy step; 270 phases did not write or touch either, met only in review mechanics	-
+backlog:Nbx4rLrRvvoKGhxzsOK5dg	299	yes	299	c	best-practice-1	c best-practice-1 named parse_args accepting any --word=value. Only --*-file keys were fixed, no owner decision	-
+backlog:Nfh9RdYGmAfX0oKShQdlzw	293	yes	293	f	phase-only	f review fixes were committed after its round so nothing reviewed them; the follow-up round had no route; no finding named it	robustness
+backlog:NgORNvIeeFFAKwoa2-6Zjw	268	no	-	-	-	-	-
+backlog:NzX93acLYAU0DnfHdFeNvA	289.3	no	-	-	-	-	-
+backlog:O6kf8eNe8Txd3R0M_B8DQg	289	yes	289	c	phase-only	C1 gap predates 289; c design routed every diagnostic through diag_path, d made it the shared sanitiser; f security-1 found it later	security
+backlog:Os81rAm-KOw18uv1KnzDJA	266	yes	266	b	improvements-1	Pre-existing LF authoring in a CRLF CLAUDE.md, named by b improvements-1 in fc0a1e6e2031; the agent filed it, no owner waiver	-
+backlog:P6lKFraVTyZtiJRPQWga1w	258	no	-	-	-	-	-
+backlog:P6lKFraVTyZtiJRPQWga1w	282	yes	282	f	overruled:misalignment-1	Inherited main/linked split; f copier anchoring hit it; round-3 finding named it, owner reverted and deferred to BACKLOG	-
+backlog:PCNpa7kD6flLFq18A5QKTg	266	yes	266	c	improvements-7	Pre-existing fence-unaware sites; c decided the split (D-roster), design improvements finding named the four sites	-
+backlog:PFQqWhH0oC6uGbOhVig2TA	258	no	-	-	-	-	-
+backlog:POP8FA6CehnxswUQ9b65eA	303	yes	303	b	improvements-1	Validate count from Task 302; b AC2 touched it; requirements review 4fdd88323f84 named subtask gap in both tools	-
+backlog:PTXIfTU8y35RkJ7Yt4EUWw	275.3	yes	275.3	b	phase-only	FR14 limits the stray-heading rule to after the first entry, leaving the CHANGELOG intro unchecked. No b finding	robustness
+backlog:PTXIfTU8y35RkJ7Yt4EUWw	276	no	-	-	-	-	-
+backlog:PXAmKa9XQ911ogXxq3Ho_Q	266	yes	266	b	phase-only	Prefix-match allowlist predates; b FR4a mandated adding .gitattributes; no b finding, d security-5 came later	security
+backlog:PkWBZRPLGgHD2ZPCFa3u5w	251	no	-	-	-	-	-
+backlog:PsYQ7V-PhlPxa8fYYIen5A	252	yes	252	f	phase-only	f-exec wrote anchor_get with a strict 40-hex regex, so anchor-malformed is unreachable; f reviewers saw docs only, code review deferred	robustness
+backlog:PsYQ7V-PhlPxa8fYYIen5A	256	yes	256	g	phase-only	Helper defect predates; 256 g hand-written anchor made it bite; g security report unpreserved so finding unnumbered	security
+backlog:QtBVmhjBGKBTehvXRJyZ8Q	302.2	yes	302.2	d	phase-only	d- raised Open Decision 2 and exec went ahead pending the owner; d reviewers weighed the options but never flagged it unanswered	misalignment
+backlog:RcWRGXIwEYD-oYBw4IQhFQ	266	yes	266	b	improvements-1	Pre-existing literal newline in status_set; b FR4a touched writers; c6ec04de7754 improvements-1 named it	-
+backlog:RgZ3jyKDDXv5mZ829rwBvw	253	no	-	-	-	-	-
+backlog:RgZ3jyKDDXv5mZ829rwBvw	260	no	-	-	-	-	-
+backlog:RksrkoEY666wE1iiIACqdQ	299	no	-	-	-	-	-
+backlog:S0-bg5JuAQ_cbYn49IJCJw	267	yes	267	c	phase-only	c D9 edited both exec SKILLs; no design finding raised the unregistered skill class; security note wrongly said registered	security
+backlog:S0-bg5JuAQ_cbYn49IJCJw	268	no	-	-	-	-	-
+backlog:S5E_QRuMbSmtUnf3OhkjKw	273	yes	273	f	unindexed:security-5	f ran red-first mutations in place on shipped source; f security-5 names the in-place mutation; recorded, no owner decision	-
+backlog:SC8QN2ZZuZc1uYBXpsF4oA	270	yes	270	d	phase-only	d added the five agent definitions to Files to Modify and copied the block five times; no d finding raised the duplication	improvements
+backlog:Tr_1e-A8D2d8lQVX9X909Q	252	yes	252	f	unindexed:misalignment-3	Glob from Task 237; 252 f step-file changeset made it bite; f misalignment changeset reviewer finding 3 named it	-
+backlog:UHsQqFXWo62OhDBYQClpXQ	251	yes	251	b	unindexed:security-5	FR5 made preserved reports a reviewer input; b security F5 asks that the reviewer's verdict be unaffected, an AC the tests did not fully cover	-
+backlog:UK7ub-TOqcKtNUrJz3nZOA	253	yes	253	b	improvements-4	b FR10 accepted a prescriptive base against the observed criterion in a-; improvements-4 named that risk	-
+backlog:VzJWss0L40vA3wyG1MFwcA	260	yes	260	c	security-1	Narrow pointer predates; c D3 amended only two agents; 113dca2064ce security F1 named the topic-scoped pointer	-
+backlog:W1a1FMPxnpaN8vfvC1acKg	303.1	yes	303.1	c	overruled:robustness-3	Design D14 kept library-failure fail-open; round-1 robustness-3 named it; owner decided at round 5 to keep it	-
+backlog:WxO0AQUXA-D-4KhLz-jlrA	251	yes	251	b	overruled:unindexed:security-4	FR3 verbatim preservation commits unread bytes incl abs paths; b security F4 named it, recorded as accepted risk	-
+backlog:WxcYF6MImr2jNjYsM5u6ZA	258	yes	258	f	phase-only	Exec run counted _violation as test-helper duplication and never filed the rank-3 production cluster	misalignment
+backlog:XAuIsYfJJoZycmBsDVfkLw	266	no	-	-	-	-	-
+backlog:XcufVQZESqL2jcmrXWWOrw	283	yes	-	unattributable	-	Anchor mechanism predates; met only in waived f/g with no review rounds; subtask split was owner choice in a	-
+backlog:XtlOqswte6r3TOdXd9dE8Q	280	no	-	-	-	-	-
+backlog:Y3nOSQLVJ5h1n1HWdD_iXg	302	yes	302	d	phase-only	SubtaskGate predates; d planned five uncreated subtasks, so gate passed vacuously; no d finding raised it	robustness
+backlog:YFgtYijhOB8R6-Zv-ayCnw	252	yes	252	b	phase-only	NFR3 put an artefact-size shrink criterion in requirements; b reviewers resized it but none flagged it	misalignment
+backlog:YbqeQm6OvLIGgpPWg08pPg	303.3	yes	-	unattributable	-	Old installer defect met in deleted earlier 303.3; current 303.3 reviewed phases never touched install or INSTALL.md	-
+backlog:Yo8ec2_HZ-FkAnuvriM7gQ	274	yes	274	c	misalignment-1	Design hand-spelled the docs .out name instead of a path helper; c misalignment-1 flagged the second-spelling reuse gap	-
+backlog:Yt_5sLTFUpMgi1aBPoSrGA	260	no	-	-	-	-	-
+backlog:YxQPMGdE3lOORedfjrTFgA	256	yes	256	b	phase-only	Arming enforce for every reviewer made the existing Bash-first habit cost a deny and retry; no finding raised the cost	improvements
+backlog:ZCY-lr1C2d96IkUHb8mvxQ	278	yes	278	b	robustness-1	b robustness-1 named the warn-once memo dependency; fix made it a stated invariant, not an assertion	-
+backlog:ZEX7aXDLXxJ9oUgzWJtAvg	279	yes	279	g	overruled:security-1	g security-1 found the f lens sections had no Summary; author added them and sent the writer gap to BACKLOG	-
+backlog:ZYASrGgeQBCsEUGfbN2BeA	258	yes	258	f	phase-only	TOP_N=12 report cut picked in exec dropped the rank-19 SHA-256 production cluster unfiled	misalignment
+backlog:Z_d5SG8lLdwf0IynqZ5dOA	272	yes	272	b	improvements-4	FR1 let the fork-failure -1 outcome be documented as untested; b improvements-4 named it. Homonym part came from d decision 1	-
+backlog:ZflSWSyUCXx-1Dx2e7w1Iw	289.3	yes	289.3	f	improvements-3	d plan said build fixtures with CWFTest::Fixtures; f added duplicate new_repo/mk_task. Agent rejected it, no owner decision	-
+backlog:ZjGLlet5PWZ1HDkZqDvh2A	275.2	yes	275.2	c	robustness-7	Design D4 sent everything else to the shared SCRATCH_BASE log; c robustness-7 named t/ throwaway fixtures feeding it	-
+backlog:Zx8GRf2Ajcg8sbCmxzf-Zw	284	yes	284	f	phase-only	Edits after the last f round went into the checkpoint unreviewed; no f finding named the anchor gap	robustness
+backlog:Zx8GRf2Ajcg8sbCmxzf-Zw	285	yes	285	f	phase-only	f fixed review findings after the round and said g would review them; the anchor moved past them, no finding	robustness
+backlog:_83VJY4F9aJ88gldAd56gg	302.2	no	-	-	-	-	-
+backlog:_jEeafYqFDN5C-k8ikgwww	251	no	-	-	-	-	-
+backlog:ab0ax6BnGBWWidwS0HOJ7A	277	yes	277	c	phase-only	DD6 deferred scratch namespacing at the owner's direction; c reviewers endorsed it and no finding named the residue	robustness
+backlog:bBNaXOiMiRGLZcK3IbqxjQ	260	yes	260	g	unindexed:security-1	g security-1 (testing-exec review) named the malformed f State lines voiding the review; fixed then, validator not added	-
+backlog:bKbwEJFO8jj4-UTk_rzBnw	266	no	-	-	-	-	-
+backlog:bcFrocvwqVn5C4rsDQ1_MQ	275.2	yes	275.2	b	phase-only	FR8 scoped the destination fix to the capture hook only and left the ledger hook alone; first raised in f robustness-2	misalignment
+backlog:bg1XUJmkXDA5Hf7rBBFhRw	281	yes	281	f	overruled:security-1	f security-1 named the scratch write as a parity case to audit; deferred to BACKLOG under the owner's fix-all round	-
+backlog:d2u-xbCHATnatQ-MRSTNQg	256	yes	256	c	phase-only	DD9 moved drift out of --check to the seeder, against AC7, and used a set diff; c findings pushed that move	robustness
+backlog:d2u-xbCHATnatQ-MRSTNQg	270	no	-	-	-	-	-
+backlog:d6Hv8wDqD6uAwhbDv-fE4Q	273	yes	273	d	phase-only	d planned POD for only two of the new subs; the d reviewer raised it only as an unnumbered minor note	best-practice
+backlog:dicXNNS3FFCte1EPER0dyA	285	no	-	-	-	-	-
+backlog:dicXNNS3FFCte1EPER0dyA	300	no	-	-	-	-	-
+backlog:dliCiarrNCqqlYfzKf8_rw	289	yes	289	c	misalignment-1	D1 made one TASK_NUM_RE inside TaskPath without sweeping the other copies; c misalignment-1 flagged parallel grammars	-
+backlog:e3-iewCEi46zLjo7ft3WZA	274	no	-	-	-	-	-
+backlog:eMsZMbzXGIarPlIDkM0QKQ	284	yes	284	d	phase-only	d Step 2 rewired Check 7's repo-top read but nobody checked the separate-git-dir main worktree case	robustness
+backlog:eQQag8Xk7xcd297M5wDXEQ	275.1	yes	275.1	f	overruled:improvements-3	Duplicate write tail and fixture dirs written in exec; f-exec records improvements 3 and 4 as backlogged refactors	-
+backlog:efvn5oSyu5leZ5FAujGkpw	303	yes	-	unattributable	-	Task 303 only saw the truncation in b round 3; it never edited the entry or changed the resolver's field cap	-
+backlog:elmI1HhIUI13aRmFJo5LWQ	275	yes	-	unattributable	-	General permissions.deny property measured at a-task-plan; 275 shipped no deny rule and wrote no doc relying on one	-
+backlog:f514kYOTXZwn6WXq7OzU9g	299	no	-	-	-	-	-
+backlog:fJCoAA2UMDl8atzq4vKauA	303.5	yes	303.5	c	phase-only	Design D5 step 5 back-trees rule stops forward walk at L end; no c finding named the dropped waiver	robustness
+backlog:fuPsMLIuU4iT2nygcp21Rw	253	yes	253	d	phase-only	d Note 1 left the hash manifest decision open; misalignment noted it only in an unnumbered minor	misalignment
+backlog:fumcF75WbV5rqdeQMjIDrA	271	yes	271	c	robustness-3	Design robustness-3 (daaf57cdfa2d) named the uncaught die out of helpers; rule set but no top levels audited	-
+backlog:fumcF75WbV5rqdeQMjIDrA	290	yes	290	b	phase-only	b made Unreadable a typed exception and pinned uncaught output but never audited untrapped helper top levels	robustness
+backlog:g2cpi5jfnfU1LFob4vQ_rQ	273	yes	273	f	overruled:unindexed:improvements-5	Exec added two O_NOFOLLOW slurp copies; f-exec records improvements 5 as recorded and backlogged	-
+backlog:h_WCDBTih7IKY48YDZBWKw	269	yes	269	b	phase-only	FR6 hardened only this task's git calls; b misalignment noted the unhardened incumbent only as an unnumbered non-finding	security
+backlog:h_WCDBTih7IKY48YDZBWKw	270	no	-	-	-	-	-
+backlog:h_WCDBTih7IKY48YDZBWKw	272	yes	272	b	phase-only	b moved security-review-changeset onto shared capture_git (env scrub) without its per-call diff flags	security
+backlog:hegLSMPmVMGmy9HvvQaopg	272	no	-	-	-	-	-
+backlog:hegLSMPmVMGmy9HvvQaopg	273	yes	273	b	phase-only	b first wrote the scratch-isolation rule as task text with no shipped home; no b finding raised it; e unreviewed	improvements
+backlog:ivF_Z84lfz9sRhkQmcoGpQ	269	yes	-	unattributable	-	security-review-changeset diff sites predate 269; c design scoped them out and no 269 phase changed them	-
+backlog:izgWZxT_eaWJEPhBG4f5cg	303.5	yes	303.5	d	phase-only	Old helper resolves the main checkout; d Step 5 planned the dry run on a scratch worktree copy; no d finding covers it	robustness
+backlog:j-nliWUKi812qHCOe1PR0w	289.2	yes	289.2	f	phase-only	f rewrote the phase-set-history.t duplicate case into a stop test and dropped coverage; f reviewers missed it	best-practice
+backlog:jGu_-QPHQ4LFZ9GVjP8Lpg	281	yes	281	f	phase-only	Old cap counted BACKLOG/CHANGELOG; f retirements made it bite at 2163 lines; f reviewers did not raise it	improvements
+backlog:jNYmBRpCfCQAb4Uq4uuN5Q	258	no	-	-	-	-	-
+backlog:jNYmBRpCfCQAb4Uq4uuN5Q	289.3	no	-	-	-	-	-
+backlog:jNYmBRpCfCQAb4Uq4uuN5Q	289.4	no	-	-	-	-	-
+backlog:k5IjXBtAX6bLr7FdiqhLQw	253	yes	253	d	phase-only	The d Step 5 cut of exempt-agents, owner-deferred after d reviews, left every subagent bounded under enforce	robustness
+backlog:k5IjXBtAX6bLr7FdiqhLQw	297	yes	297	b	overruled:security-2	Leaving non-CwF subagents unbounded was the owner's explicit request; b records it as an owner-accepted trade-off	-
+backlog:kVVF4VpX5FKXDfoW9wS90w	255	yes	255	c	phase-only	c design changed review_complete and its reader but no finding noticed read_verdicts duplicating it	improvements
+backlog:kYV2BHwJSP6B02ngM3LLRQ	269	yes	-	unattributable	-	alignment-resolve truncation predates 269; met only as review tooling; no 269 phase touched the cap	-
+backlog:kYV2BHwJSP6B02ngM3LLRQ	274	no	-	-	-	-	-
+backlog:kerUeWQdUKgcC60hl5TpCw	253	no	-	-	-	-	-
+backlog:kerUeWQdUKgcC60hl5TpCw	254	no	-	-	-	-	-
+backlog:l0UP4aRaCH-PkNN7H2iOPg	253	yes	253	c	phase-only	DD16 adopted the link form and deferred the SectionRefs alternation; no c finding named the coverage gap	misalignment
+backlog:l2A24S_WYNUqslY8zLGUng	275.3	yes	275.3	c	phase-only	c converged CWF::Backlog but kept the BACKLOG-000 intro check, leaving two heading regexes off heading_of	misalignment
+backlog:lJCpOogiIQ2bURRfapZU8g	255	yes	255	c	robustness-3	c robustness-3 named shape inferred from heading; agent deferred it to R2 and backlog, no owner ruling recorded	-
+backlog:lte3m1d3Wmkd7BNj6wbW9Q	276	yes	276	g	security-1	g Pass 2 re-run triggered stale-round corroboration from old 267 code; g security-1 named it	-
+backlog:mKdfjcEJtQiTkPaDtO6eAA	263	yes	263	d	improvements-2	d plan wrote the name_to_action inverse regex; improvements-2 weighed a shared WorkflowFiles export and turned it down	-
+backlog:ncq0LKmms2fBUDi-4jjwdg	275	yes	275	b	security-4	b FR5 rests discharge on unhashed State/Report lens lines; security-4 names them as unhashed and forgeable in passing	-
+backlog:nuexFQGc5u4O9e7J9K-txQ	286	yes	286	f	misalignment-3	f wrote near-identical task/store builders in two test files; misalignment-3 noted it below Rule of Three, not pressed	-
+backlog:nuexFQGc5u4O9e7J9K-txQ	287	yes	287	f	improvements-3	f copied the fixture/task/manage subs into new cwf-manage tests; improvements-3 flagged copied fixtures as advisory	-
+backlog:nyXK3cAJcDqF6L5veWnYgg	251	yes	251	c	misalignment-3	c v3 per-lens files under plan-reviews/ fall outside the Stop-hook globs; misalignment-3 named it, kept as a stated limit	-
+backlog:nyXK3cAJcDqF6L5veWnYgg	274	yes	274	b	phase-only	b added changeset-reviews preserved reports and only noted the pathspec gap as a Constraint; no finding asked to widen it	robustness
+backlog:oMKCwNkgV8zNqUK1xGyorg	273	yes	273	d	phase-only	d edited behaviour-binding stop-hooks-framework.md and wrote it off as not hash-recorded; no d finding questioned that	security
+backlog:oOEcKJ2RxAuhTxSS8hfDQA	288	yes	288	b	overruled:improvements-1	owner chose Status check only after improvements-1 set out the cost of subtask off-set reporting; scans left top-level	-
+backlog:oOEcKJ2RxAuhTxSS8hfDQA	289.1	yes	289.1	b	improvements-1	b improvements-1 said off-set entries drop because the check skips subtasks; applied by restating only	-
+backlog:osIi7A0-HD5fFAN9RSBhrQ	251	yes	251	c	phase-only	c D4 put the recording rule inline in plan-review.md as one more copy and backlogged single-sourcing; no c finding named it	improvements
+backlog:oz8gASnUC1kPzij8Al_6bw	274	no	-	-	-	-	-
+backlog:pcQf_ntkcA4VoaUSxdCttQ	280	yes	280	c	misalignment-1	c design added ActiveHours as third reader of the checkpoint subject; misalignment-1 raised the hand-rolled subject-stem mapping	-
+backlog:pri8Rgf_i-TiZLY2rH_i2g	272	yes	272	g	phase-only	TC-16 required the four caller dispositions but g ran only the primitive; g security report not preserved, number unknown	security
+backlog:qB9J0T9P8gWwLp-ul7kyoA	286	no	-	-	-	-	-
+backlog:qSkXkkdXGO0uELm6DEEp9Q	262	yes	262	c	overruled:security-2	Design S2 named unvalidated pool entries; the narrower containment was reported to the owner and left out of scope	-
+backlog:qe-WBRYW0bxrMTSmUa35YA	251	yes	251	b	unindexed:best-practice-4	b BP-4 asked for a survivability half; it was applied by crediting AC5a, which only bounds blast radius (report in requirements-review-reports.md)	-
+backlog:qe3EBbuoYbmhFPOK_E4yfg	253	no	-	-	-	-	-
+backlog:qlW7QZnFGJtG0A-sBx_uIw	262	yes	262	d	phase-only	d added a third private run_helper copy; improvements only weighed extraction as an alternative, not as a finding	improvements
+backlog:qqdyjlD7CX0aP6vSS-8U9Q	256	no	-	-	-	-	-
+backlog:qqdyjlD7CX0aP6vSS-8U9Q	257	yes	257	g	phase-only	e test plan was refuted by its own g execution; no g finding named the stale TC-2 pass condition	misalignment
+backlog:qrY2A-oKiCuBovBciia-ew	267	no	-	-	-	-	-
+backlog:rMkM8Qtf3SPyUuevuIeBFg	252	no	-	-	-	-	-
+backlog:rOJ4lZjSbxolHxX1XesP2Q	279	yes	279	f	phase-only	f closed Finished with success criteria unmet per its Deferral Check; no f finding flagged the mismatch	misalignment
+backlog:raJ3J7acOQJdsHOUb0o8cA	258	yes	258	f	unindexed:misalignment-3	tmp-paths glob predates 258; f changeset under implementation-guide triggered it; f misalignment-3 named it	-
+backlog:raJ3J7acOQJdsHOUb0o8cA	289.1	yes	289.1	f	phase-only	Glob gap triggered by f renumbering changeset; reviewer noted it in degradation preamble only, not as a numbered finding	misalignment
+backlog:riPkRQIHPhli6wIIpgI1xA	256	yes	256	f	phase-only	f added the seeder-absent log as NOTE while fixing robustness 5; that finding asked for a log, not its level	robustness
+backlog:rpJDEZjKwhJWteMXIgvGdw	282	no	-	-	-	-	-
+backlog:sYaZlVD0wFLd5H0RTYWtyQ	280	yes	280	f	phase-only	Fixes made after f round went into f checkpoint unreviewed; no f finding could name it; owner continued	robustness
+backlog:sYaZlVD0wFLd5H0RTYWtyQ	281	yes	281	f	phase-only	Step 11 fixes committed after round 3 with no round 4; inherited checkpoint gap bit at f, no finding named it	robustness
+backlog:sZhiRPVbETej3I--P6AQZQ	251	no	-	-	-	-	-
+backlog:tV--U5nD6VdbP9YIOhlg9Q	275	no	-	-	-	-	-
+backlog:tffp-v5lAwusU8tue6ddBA	302.4	yes	302.4	f	best-practice-2	f round bc39e2f1ebdd BP-2 flagged the untested key's refusal message that carried the interpolation bug	-
+backlog:tk911-69gm7ekP0F4jH9ZQ	266	yes	266	b	phase-only	Fence convergence requirement reinterpreted existing documents; no b finding asked about host corpus at upgrade	robustness
+backlog:u3_UxDjr8JnMNGdWUForAw	275	yes	275	g	best-practice-7	g refuted TC-73 (undef fence map accepted silently); g best-practice-7 named the unenforced fence-blind hole	-
+backlog:uiHpmKSvQJ_GY9yWDnq_9g	256	yes	256	c	phase-only	DD9 designed the exit-3 drift report as rule counts only, leaving activation out; no review finding raised it	robustness
+backlog:ujOYFsaoqIOCLnv-QcZUiw	281	yes	281	f	overruled:security-3	f round-3 security-3 flagged the non-FIFO-safe cwf-project.json read; owner chose to backlog it	-
+backlog:un5dOurWJOiNVE1NHg3C3w	270	yes	270	b	phase-only	FR2 took corpus membership from script-hashes.json, which leaves out shipped SKILL.md files; no finding named it	robustness
+backlog:v6ACk7fOf424OjEPnW8OfQ	272	no	-	-	-	-	-
+backlog:vVga27g4SHrSTEDp0t4E5Q	267	yes	267	c	phase-only	D9 second clause made the whole-file deferred heading scan refuse closure; no c finding named the file-wide scope	robustness
+backlog:vW73iHfVGcef3S4LNOmqkw	271	no	-	-	-	-	-
+backlog:vZcBDmU3cgR_RbKCFrcoHg	281	no	-	-	-	-	-
+backlog:vcjVvu6mbzCs5WcZGHWjRg	279	yes	279	d	phase-only	First-pass d Ordering kept the session-start limit as prose, not as a register-first step; no d finding named it	robustness
+backlog:vv3Vzr7UJ_qYmfd7w9DMQQ	289.2	yes	289.2	f	phase-only	f re-rooted record-phase-sets under the textual base, so record_candidate's link walk skips all tasks; unflagged	robustness
+backlog:wjbrX3aeiMeN70GBnotvZA	265	yes	265	c	overruled:robustness-1	c robustness-1 named the four unguarded v2.0 sites incl malformed JSON; owner decided no guard, later a router fix	-
+backlog:ws9n7ok3CMZ0zAnbr5NjtA	267	yes	267	c	robustness-1	Design re-review robustness-1 refuted the colon-qualified premise from plan-review.md; doc fix deferred to backlog	-
+backlog:x70WO7JjlzK2hh_h9jtnRw	272	yes	272	c	security-2	c security-2 named the missing GIT_SSH_COMMAND and alternates entries; agent ruled them out of scope, no owner record	-
+backlog:xLqk3cwEXSZENdJkmwQYMw	268	no	-	-	-	-	-
+backlog:xg77bMxC3Us27sNJFhw0uQ	255	no	-	-	-	-	-
+backlog:xg77bMxC3Us27sNJFhw0uQ	260	yes	260	f	phase-only	Malformed State lines written in f review record; caught only later by g security finding 1	misalignment
+backlog:xg77bMxC3Us27sNJFhw0uQ	274	no	-	-	-	-	-
+backlog:xto8RuetvU6SPZwuuZ_bZA	302.5	yes	302.5	d	best-practice-1	d best-practice-1 flagged the untested shell copy of sweep_refs; agent accepted it with no owner decision recorded	-
+backlog:xuPYAwb_MIxG4DUx_-xIAQ	275.1	no	-	-	-	-	-
+backlog:xuPYAwb_MIxG4DUx_-xIAQ	281	yes	281	b	misalignment-4	FR5 descoped the folded entry's capture-log timestamp/rotation item; misalignment-4 named it; split, no owner ruling recorded	-
+backlog:y3G2sphql0mJRGU8rJqBDA	284	yes	284	f	phase-only	f closed after round 4 with hardening edits no round saw; checkpoint moved anchor past them	robustness
+backlog:yDIKIun7w6i5NxPg2oYgQA	303.1.4	no	-	-	-	-	-
+backlog:yH0EP_OiNXl7mJHf18bNaQ	253	yes	253	b	overruled:security-1	security-1 named filename-only trust of project-local layer; owner rejected it after review, residual recorded	-
+backlog:yZ30evDwGsSDzcFm0rOiNQ	253	yes	253	c	phase-only	DD2 reversal recorded in c Owner Decisions after last c round; claims it carried and DD15 not re-homed	misalignment
+backlog:zKht-xOxcqTL7G59pg42MA	253	yes	253	g	phase-only	e planned TC-R1b; g execution could not write it for lack of a fault-injection seam, left unpinned	best-practice
+backlog:zMyrEcD7UnsuIpgGCGi0Sw	287	no	-	-	-	-	-
+changelog:254	252	yes	252	c	robustness-5	c D1.1 premise that next file is untracked; robustness-5 named it but proposed the trackedness guard	-
+changelog:254	253	yes	-	unattributable	-	Guard bit via a-phase checkpoint staging all templates; no reviewed phase of 253 touched the anchor mechanism	-
+changelog:255	254	yes	254	c	phase-only	Design reused review_complete as advance gate without checking g two-lens MAP; no finding named it	robustness
+changelog:257	256	yes	256	g	phase-only	g Actual Results inferred refused-command count was unknowable; it drove the wrong j and BACKLOG figures	best-practice
+changelog:261	260	yes	260	c	robustness-1	robustness-1 named the second encoding in V21; 260 deferred the derivation to backlog with no owner ruling	-
+changelog:262	260	no	-	-	-	-	-
+changelog:263	260	no	-	-	-	-	-
+changelog:263	261	yes	261	c	security-3	D5/D7 left the copier filter wider than the derivation; security-3 named silent dropping of a misnamed entry	-
+changelog:263	262	yes	262	b	overruled:misalignment-1	b descoped OD-1 and OD-3; misalignment-1 named the descope; owner asked and did not reopen it	-
+changelog:268	251	yes	251	b	phase-only	FR1 registered docs at 0444 knowing they converge at 0400, extending the umask-dependent recorded mode	security
+changelog:268	252	yes	252	f	unindexed:security-2	252 f widened eight agent files 0400 to 0444 to green TC-8; security changeset reviewer finding 2 flagged it; no owner waiver	-
+changelog:268	266	yes	266	b	overruled:security-1	b FR4a sent new .gitattributes via line-additive 0644 writer; b security-1 named it; owner deferred in f	-
+changelog:271	254	yes	254	f	unindexed:security-2	f security finding 2 named whitespace checkout path glob split; resolution-layer failure found in g	-
+changelog:272	267	no	-	-	-	-	-
+changelog:272	269	yes	269	c	misalignment-2	D11 chose to copy capture_git, not hoist it, claiming two call sites; c misalignment-2 raised the parallel copy	-
+changelog:272	271	yes	271	g	phase-only	271 g wrote local _git_line copies in each aggregator, not a shared capture primitive; no review named it	best-practice
+changelog:275	252	yes	252	b	phase-only	FR3 counts only findings or no findings as reviewed, so deferred never advances anchor; cap loop unflagged	robustness
+changelog:275	265	yes	265	f	phase-only	Pre-existing loop made to bite by f cap deferral at 1841 lines; no reviewed phase raised the cap interaction	robustness
+changelog:275	266	yes	266	c	phase-only	Loop predates 266; design reworked _has_deferred_code_review and the anchor gate without asking how deferral carries forward	robustness
+changelog:275	273	yes	273	b	phase-only	Loop predates 273; size estimate first set in b, in code lines not cap diff units, so f and g breached	robustness
+changelog:275.1	275	yes	275	c	robustness-1	D2 halt backstop relied on EVIDENCE_FREE; c robustness-1 showed lens sections let a halted phase close	-
+changelog:275.3	275.1	yes	-	unattributable	-	275.1 never touched Backlog.pm; its subtask CHANGELOG entry is written in unreviewed closing phases	-
+changelog:275.3	275.2	yes	275.2	b	phase-only	b brought Backlog.pm heading matching into scope, but the entry pattern without the dotted task number went unexamined	misalignment
+changelog:277	253	yes	253	g	phase-only	Sweep predates 253; it bit when changeset helper was re-run during g, destroying an unread report	robustness
+changelog:277	260	yes	260	c	phase-only	Sweep predates 260; re-running plan-mechanical-check after the design MAP swept all five reports	robustness
+changelog:277	273	yes	273	b	phase-only	273 b FR7 built on the run-boundary sweep and later phases extended it; no one asked about re-run loss	robustness
+changelog:277	274	yes	274	b	phase-only	b FR6 has code emit an Author Response stub and stage it; the later hand edit goes unstaged; no finding names it	robustness
+changelog:277	276	yes	276	c	phase-only	Sweep predates 276; post-MAP re-run of plan-mechanical-check destroyed round reports in c and d	robustness
+changelog:279	275.1	yes	275.1	b	phase-only	Capture hook predates 275.1; acknowledgement captured instead of report first bit in its b round	robustness
+changelog:279	275.3	yes	275.3	b	phase-only	Capture hook predates 275.3; five of five acknowledgements captured in its requirements round	robustness
+changelog:279	276	yes	276	b	phase-only	Capture hook predates 276; four of five acknowledgement captures in b round, no lens flagged it	robustness
+changelog:279	277	yes	277	b	phase-only	Capture hook predates 277; placeholder captures in b round, and c touched the hook without fixing it	robustness
+changelog:281	251	yes	251	b	phase-only	b AC3e preserves error captures, so a verdict-less capture is kept as a report; no b finding names it	robustness
+changelog:281	274	yes	274	b	phase-only	b FR5 keeps error-capture bytes and FR1 makes preserve an end-of-round step, so reports sit in tmp; not flagged	robustness
+changelog:281	275.1	yes	275.1	f	phase-only	f rooted the capture hook diag-log path; no reviewer raised the scratch-window or untimestamped capture log	robustness
+changelog:281	275.2	yes	275.2	b	phase-only	R4 redid the capture hook diagnostics log; no finding on reapable scratch reports or log timestamps	robustness
+changelog:281	277	no	-	-	-	-	-
+changelog:281	279	no	-	-	-	-	-
+changelog:282	261	yes	261	c	improvements-3	D7 deleted only Core discover_templates and kept the dead Core module; improvements-3 named Core dead code	-
+changelog:282	262	yes	262	c	phase-only	D6 left the dead template-copier-v2.0 alone; no reviewer pushed to remove it	improvements
+changelog:282	265	yes	265	f	unindexed:robustness-5	f flipped the detect_version default; robustness-5 flagged the unexamined inheritance argument path	-
+changelog:282	275.1	yes	-	unattributable	-	malformed Branch came from the copier at subtask creation; no reviewed phase of 275.1 touched the generator	-
+changelog:283	259	no	-	-	-	-	-
+changelog:285	260	yes	260	c	robustness-1	design relied on status skipping missing files; robustness-1 named completeness summing to 100 percent without b	-
+changelog:285	261	yes	261	b	phase-only	FR4 warn-plus-empty and withdrawn FR6a left status dropping phases; no finding named the drop	robustness
+changelog:285	279	yes	-	unattributable	-	status reading 100 percent after a deleted j file; Task 279 never touched status computation	-
+changelog:285	284	no	-	-	-	-	-
+changelog:286	260	no	-	-	-	-	-
+changelog:286	284	no	-	-	-	-	-
+changelog:286	285	yes	285	b	phase-only	FR11 well-formed rule ties records to current templates. No b finding named it. c robustness-5 flagged it later	robustness
+changelog:289	288	unclear (entry-text-too-thin)	-	-	-	-	-
+changelog:289.2	264	yes	264	f	phase-only	FR9 premise was refuted in f, which found the invisible child and only backlogged it	robustness
+changelog:289.2	265	yes	265	b	overruled:security-4	security-4 named the type-charset collision; the owner had excluded the invisible-child entry from scope	-
+changelog:292	268	no	-	-	-	-	-
+changelog:292	278	yes	278	b	overruled:misalignment-uncounted	misalignment found the 2.0-pinned helpers; the owner's quick-bugfix scope excluded them via FR2	-
+changelog:293	274	yes	274	d	phase-only	d Step 7 introduced the task-number cutover 274; d reviews missed per-project numbering, f security and robustness found it	robustness
+changelog:294	254	yes	254	f	phase-only	Reviewer scaffolding in root met in 254 f review MAP; cause in shared agent rules predates; no reviewer named it	robustness
+changelog:294	258	no	-	-	-	-	-
+changelog:294	260	yes	260	f	phase-only	Bytes contract of atomic_write_text predates; 260 f hit it, fixed one callsite, filed 8 callers; no reviewer named them	robustness
+changelog:294	289.1	yes	289.1	f	overruled:misalignment-1	f misalignment-1 named the verbatim why-text and hardcoded trailer; accepted unfixed, owner decision recorded to backlog	-
+changelog:295	263	yes	263	f	phase-only	Validator die containment gap predates; 263 f added the croak that made it bite; g security later raised it	robustness
+changelog:295	282	yes	282	b	phase-only	282 b defined leaf task-path relying on unique nums and scoped out enforcement; no finding named the gap	robustness
+changelog:295	289.1	yes	289.1	g	phase-only	intent-to-add restore failed under index.lock during 289.1 g security review; tool predates; no finding	robustness
+changelog:298	254	yes	254	c	phase-only	plan-mechanical-check path:line false positives first hit on 254 c plan review; 254 never touched the helper	robustness
+changelog:298	269	yes	269	c	phase-only	269 c mechanical check gave 13 path:line false positives; helper untouched by 269; no finding named it	robustness
+changelog:298	275.2	yes	275.2	b	phase-only	Line-suffix false positive measured in 275.2 requirements round and filed then; no review finding named it	robustness
+changelog:299	252	yes	252	g	phase-only	252 g added the BACKLOG entry with blank lines after subsection headings; round-trip broke, seen in h	robustness
+changelog:299	259	yes	259	d	security-1	Plan Step 3 relied on list-form args through the Bash shell; security-1 named backtick substitution, fix applied	-
+changelog:299	265	yes	-	unattributable	-	265 met it only in h-rollout when filing an entry; no reviewed phase of 265 touched backlog-manager	-
+changelog:299	282	yes	282	f	overruled:security-3	f round-2 fix left the '\'' escaping to the model; round-3 security-3 named it, deferred to BACKLOG	-
+changelog:301	258	no	-	-	-	-	-
+changelog:301	259	no	-	-	-	-	-
+changelog:301	273	no	-	-	-	-	-
+changelog:301	299	no	-	-	-	-	-
+changelog:301	300	no	-	-	-	-	-
+changelog:303.1	303	yes	303	b	phase-only	review_block_set written in 302.6; 303 b round first triggered the double-encode; caught by mechanical check	robustness
+changelog:303.5	276	yes	276	c	phase-only	D6 tip rule counts every end as a tip candidate, so revising an earlier phase orphans a chain; no review named it	robustness

@@ -1,0 +1,5 @@
+era	phases	rounds	rounds_per_phase	findings_per_round	graded	later_round_rework_graded	rework_rate	escapes	exposure_days	window	effort
+E1	61	90	1.4754	23.6889	102	56	0.7321	68	60	complete	n/a
+E2	171	278	1.6257	12.1151	119	37	0.7568	80	31	complete	n/a
+E3	20	89	4.4500	8.8202	174	31	0.9032	4	24	incomplete	n/a
+E4	47	190	4.0426	7.6684	133	22	0.7727	8	1	incomplete	n/a

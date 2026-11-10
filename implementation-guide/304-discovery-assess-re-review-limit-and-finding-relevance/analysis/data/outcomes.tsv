@@ -1,0 +1,529 @@
+task	phase	run_key	lens	finding	round_idx	band	era	pass	tags	disposition	disposition_class	grade	moot	class	rework_class	escaped
+252	b	4d0fd27f875a	security	2	1	1	E1	2	-	applied	applied	major	no	underspecified-contract	-	0
+252	b	71aed0cb6e32	improvements	2	2	2	E1	2	-	declined	not applied	minor	no	scope-completeness	new-code	0
+252	b	71aed0cb6e32	robustness	5	2	2	E1	1	-	applied	applied	major	no	underspecified-contract	new-code	0
+252	b	71aed0cb6e32	robustness	8	2	2	E1	1	-	applied	applied	major	no	underspecified-contract	new-code	0
+252	c	d19b9b77cddc	improvements	4	1	1	E1	1	-	applied	applied	major	yes	duplication-missed-reuse	-	0
+252	c	d19b9b77cddc	misalignment	2	1	1	E1	1	-	applied	applied	major	no	duplication-missed-reuse	-	0
+252	d	ba75a702b600	misalignment	6	1	1	E1	2	-	applied	applied	major	no	doc-drift-overclaim	-	0
+253	c	073b39f9e848	improvements	5	2	2	E1	1	-	applied	applied	minor	no	doc-drift-overclaim	new-code	0
+253	c	073b39f9e848	misalignment	2	2	2	E1	1	-	applied	applied	major	no	duplication-missed-reuse	old-code	0
+253	c	3ea993be27d4	best-practice	2	4	3+	E1	1	-	applied	applied	major	no	design-structure	new-code	0
+253	c	4a70560f63ee	robustness	2	3	3+	E1	1	-	applied	applied	minor	no	scope-completeness	old-code	0
+253	c	b2a89477faa8	best-practice	1	5	3+	E1	1	-	applied	applied	major	no	parsing-pattern-correctness	old-code	0
+253	c	b2a89477faa8	best-practice	2	5	3+	E1	2	-	applied	applied	major	no	parsing-pattern-correctness	old-code	0
+253	c	b2a89477faa8	best-practice	3	5	3+	E1	1	-	applied	applied	minor	no	design-structure	old-code	0
+253	c	b2a89477faa8	improvements	4	5	3+	E1	1	-	applied	applied	minor	yes	duplication-missed-reuse	old-code	0
+253	c	b2a89477faa8	robustness	4	5	3+	E1	1	-	applied	applied	minor	no	design-structure	new-code	0
+253	d	826dc74e730e	misalignment	4	3	3+	E1	1	-	applied	applied	major	no	underspecified-contract	new-code	0
+253	d	826dc74e730e	security	3	3	3+	E1	1	-	applied	applied	major	no	doc-drift-overclaim	old-code	0
+253	d	91721b3676d8	improvements	4	2	2	E1	1	-	applied	applied	minor	no	design-structure	new-code	0
+253	d	91721b3676d8	security	5	2	2	E1	1	-	applied	applied	major	yes	doc-drift-overclaim	new-code	0
+253	d	bc1f4e093e3e	best-practice	5	1	1	E1	2	-	applied	applied	major	no	test-coverage-gap	-	0
+253	d	bc1f4e093e3e	robustness	7	1	1	E1	1	-	applied	applied	major	no	diagnostics-usability	-	0
+255	c	7fb75ca66146	best-practice	1	2	2	E1	1	-	applied	applied	major	no	state-logic-correctness	new-code	0
+255	d	9fef5b1b24d5	misalignment	3	2	2	E1	1	-	applied	applied	major	no	scope-completeness	new-code	0
+256	b	70d9ccea06b2	security	1	1	1	E1	2	-	applied	applied	major	no	security-permissions	-	0
+256	d	c5a51d9a39a5	security	1	1	1	E1	1	-	applied	applied	major	no	exit-status-contract	-	0
+257	d	cd262d688ab2	security	2	1	1	E1	1	-	applied	applied	major	no	security-permissions	-	0
+259	d	838651cc77b3	improvements	4	1	1	E1	2	-	declined	not applied	minor	no	design-structure	-	0
+260	b	8a69d03fc6af	misalignment	4	1	1	E1	1	-	applied	applied	ungradeable (cited-unavailable)	no	doc-drift-overclaim	-	0
+260	c	113dca2064ce	robustness	1	2	2	E1	1	-	applied	applied	major	no	duplication-missed-reuse	new-code	1
+260	c	2f99974c5541	improvements	5	1	1	E1	1	-	applied	applied	minor	no	requirement-quality	-	0
+260	c	afa11629cd48	improvements	2	3	3+	E1	1	-	declined	not applied	major	yes	design-structure	old-code	0
+260	c	afa11629cd48	improvements	4	3	3+	E1	1	-	applied	applied	major	no	doc-drift-overclaim	new-code	0
+260	c	afa11629cd48	security	1	3	3+	E1	1	-	applied	applied	major	no	security-integrity	new-code	1
+260	c	afa11629cd48	security	2	3	3+	E1	2	-	applied	applied	ungradeable (cited-file-lacks-anchored-lines)	no	security-permissions	undeterminable (fix-diff-truncated)	0
+260	c	afa11629cd48	security	3	3	3+	E1	1	-	applied	applied	major	no	underspecified-contract	old-code	0
+260	d	08ed12668760	misalignment	1	3	3+	E1	1	-	applied	applied	major	no	duplication-missed-reuse	new-code	0
+260	d	08ed12668760	security	1	3	3+	E1	1	-	applied	applied	major	no	exit-status-contract	new-code	0
+260	d	47e84cd8c043	improvements	3	2	2	E1	1	-	applied	applied	major	no	duplication-missed-reuse	old-code	0
+260	d	47e84cd8c043	misalignment	1	2	2	E1	1	-	applied	applied	major	no	test-coverage-gap	new-code	0
+261	b	711d035fc6ef	best-practice	1	1	1	E1	2	-	applied	applied	major	no	underspecified-contract	-	0
+261	d	46f3f1405247	misalignment	3	1	1	E1	1	-	applied	applied	major	no	security-integrity	-	0
+262	c	59557e269adf	misalignment	3	1	1	E1	1	-	applied	applied	major	no	doc-drift-overclaim	-	0
+263	b	3e51de8053ff	improvements	3	1	1	E1	1	-	applied	applied	major	no	requirement-quality	-	0
+263	d	7adf257999df	robustness	3	1	1	E1	2	-	applied	applied	major	no	state-logic-correctness	-	0
+264	b	46c6c4c8b7ce	misalignment	1	1	1	E1	1	-	applied	applied	major	no	scope-completeness	-	0
+264	b	46c6c4c8b7ce	robustness	4	1	1	E1	1	-	applied	applied	major	no	test-quality	-	0
+265	b	e980f44bb8fe	improvements	1	1	1	E1	1	-	applied	applied	major	no	requirement-quality	-	0
+265	b	e980f44bb8fe	improvements	2	1	1	E1	2	-	applied	applied	major	no	over-engineering	-	0
+265	b	e980f44bb8fe	robustness	3	1	1	E1	2	-	applied	applied	major	no	underspecified-contract	-	0
+265	c	bf45f41529bd	improvements	3	1	1	E1	2	-	applied	applied	major	yes	over-engineering	-	0
+265	d	9ee6509401fd	security	1	1	1	E1	2	-	applied	applied	major	no	security-permissions	-	0
+266	b	5f763d1c3c92	misalignment	1	4	3+	E1	1	-	applied	applied	major	no	duplication-missed-reuse	old-code	0
+266	b	5f763d1c3c92	robustness	1	4	3+	E1	1	-	applied	applied	major	no	security-permissions	new-code	0
+266	b	c6ec04de7754	best-practice	1	2	2	E1	2	-	applied	applied	minor	no	underspecified-contract	new-code	0
+266	b	c6ec04de7754	best-practice	3	2	2	E1	1	-	applied	applied	major	no	test-coverage-gap	new-code	0
+266	b	c6ec04de7754	best-practice	4	2	2	E1	1	-	applied	applied	major	no	test-coverage-gap	new-code	0
+266	b	c6ec04de7754	best-practice	5	2	2	E1	1	-	applied	applied	major	yes	underspecified-contract	new-code	0
+266	b	c6ec04de7754	security	5	2	2	E1	1	-	applied	applied	minor	yes	security-input-handling	new-code	0
+266	b	fc0a1e6e2031	best-practice	1	3	3+	E1	1	-	applied	applied	ungradeable (cited-unavailable)	no	test-quality	undeterminable (origin-of-ac2-time-bound-not-shown)	0
+266	b	fc0a1e6e2031	best-practice	4	3	3+	E1	1	-	applied	applied	major	no	underspecified-contract	old-code	0
+266	c	46ffd0e10841	improvements	2	4	3+	E1	2	-	raised	deferred	minor	yes	over-engineering	old-code	0
+266	c	46ffd0e10841	misalignment	3	4	3+	E1	2	-	applied	applied	ungradeable (citing-file-not-in-exhibit)	no	doc-drift-overclaim	old-code	0
+266	c	adcf4af75ac1	best-practice	1	2	2	E1	2	-	applied	applied	minor	no	underspecified-contract	new-code	0
+266	c	adcf4af75ac1	robustness	7	2	2	E1	1	-	applied	applied	minor	no	doc-drift-overclaim	undeterminable (d12-text-not-in-shown-diff)	0
+266	c	d5d18edfd0d2	best-practice	1	3	3+	E1	2	-	applied	applied	major	no	design-structure	new-code	0
+266	c	d5d18edfd0d2	improvements	1	3	3+	E1	1	-	applied	applied	major	no	parsing-pattern-correctness	new-code	0
+266	c	d5d18edfd0d2	misalignment	4	3	3+	E1	1	-	applied	applied	minor	no	doc-drift-overclaim	new-code	0
+266	c	d5d18edfd0d2	robustness	5	3	3+	E1	1	-	applied	applied	major	no	design-structure	old-code	0
+266	d	aac301e8ad75	improvements	2	4	3+	E1	1	-	applied	applied	major	no	duplication-missed-reuse	new-code	0
+266	d	aac301e8ad75	misalignment	5	4	3+	E1	1	-	applied	applied	major	no	doc-drift-overclaim	new-code	0
+266	d	aac301e8ad75	robustness	6	4	3+	E1	1	-	applied	applied	major	no	doc-drift-overclaim	new-code	0
+266	d	f54da1ceab2e	misalignment	1	3	3+	E1	2	-	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix-diff-truncated)	0
+266	d	f54da1ceab2e	security	4	3	3+	E1	2	-	applied	applied	minor	no	scope-completeness	undeterminable (fix-diff-truncated)	0
+266	d	f54da1ceab2e	security	5	3	3+	E1	1	-	applied	applied	minor	no	security-permissions	undeterminable (cited-hunk-not-in-shown-diff)	1
+267	b	812c7de89ede	misalignment	4	1	1	E1	2	-	applied	applied	major	no	duplication-missed-reuse	-	0
+267	c	c2d7f732017d	improvements	1	2	2	E1	1	-	applied	applied	major	yes	scope-completeness	new-code	0
+267	c	c2d7f732017d	improvements	5	2	2	E1	1	-	applied	applied	minor	yes	underspecified-contract	new-code	0
+267	c	c2d7f732017d	robustness	3	2	2	E1	1	-	applied	applied	major	yes	parsing-pattern-correctness	new-code	0
+268	c	6a3f8392be14	robustness	8	1	1	E1	1	-	applied	applied	minor	no	underspecified-contract	-	0
+268	d	de3279ef5356	improvements	2	1	1	E1	1	-	applied	applied	major	no	doc-drift-overclaim	-	0
+269	b	68cf51bde6c0	misalignment	4	2	2	E1	1	-	applied	applied	major	no	duplication-missed-reuse	new-code	1
+269	c	1f2fbc9534ca	security	3	2	2	E1	1	-	applied	applied	minor	no	scope-completeness	new-code	0
+269	c	e89531495228	best-practice	1	1	1	E1	1	-	applied	applied	major	no	design-structure	-	0
+269	c	e89531495228	security	3	1	1	E1	1	-	applied	applied	major	no	security-input-handling	-	0
+269	d	5f8912299daf	security	5	2	2	E1	1	-	applied	applied	major	no	design-structure	new-code	0
+270	b	99de18c90d21	best-practice	2	1	1	E1	1	-	applied	applied	major	no	security-input-handling	-	0
+270	b	99de18c90d21	security	2	1	1	E1	1	-	applied	applied	major	no	security-input-handling	-	0
+271	b	8d6d7371702d	misalignment	5	1	1	E1	2	-	applied	applied	major	no	scope-completeness	-	0
+271	c	2e4c33c42045	misalignment	3	2	2	E1	1	-	applied	applied	minor	no	doc-drift-overclaim	new-code	0
+271	c	2e4c33c42045	security	2	2	2	E1	1	-	applied	applied	major	no	underspecified-contract	new-code	0
+271	c	daaf57cdfa2d	robustness	2	1	1	E1	1	-	applied	applied	major	no	fail-open-error-handling	-	0
+271	d	7ace98744cf9	best-practice	3	2	2	E1	1	-	applied	applied	major	no	design-structure	new-code	0
+271	d	7ace98744cf9	best-practice	4	2	2	E1	2	-	applied	applied	major	no	test-coverage-gap	new-code	0
+271	d	7ace98744cf9	improvements	3	2	2	E1	2	-	applied	applied	major	no	over-engineering	new-code	0
+271	d	b477766df55c	best-practice	1	1	1	E1	1	-	applied	applied	major	no	doc-drift-overclaim	-	0
+271	d	b477766df55c	best-practice	2	1	1	E1	2	-	applied	applied	major	no	design-structure	-	0
+271	d	b477766df55c	security	3	1	1	E1	1	-	applied	applied	major	no	parsing-pattern-correctness	-	0
+272	b	91bb76152fd0	robustness	3	1	1	E1	1	-	applied	applied	major	no	requirement-quality	-	0
+272	c	98b333d13f27	robustness	2	1	1	E1	2	-	applied	applied	major	no	fail-open-error-handling	-	0
+273	b	957216912058	best-practice	2	1	1	E1	1	-	applied	applied	major	no	security-input-handling	-	0
+273	c	83dd73410d15	best-practice	1	1	1	E1	1	-	applied	applied	major	no	style-maintainability	-	0
+274	c	986913e5a23c	improvements	4	1	1	E2	1	-	applied	applied	major	no	underspecified-contract	-	0
+275	b	543881ba538e-1788939673	best-practice	2	1	1	E2	1	-	applied	applied	major	no	requirement-quality	-	0
+275	b	dd1182bec267-1789117001	improvements	2	2	2	E2	1	-	applied	applied	minor	no	duplication-missed-reuse	new-code	0
+275	b	dd1182bec267-1789117001	misalignment	2	2	2	E2	1	-	applied	applied	major	no	duplication-missed-reuse	new-code	0
+275	c	2c92a9d5b0d9-1789123543	best-practice	2	2	2	E2	2	-	unrecorded	underivable	major	no	underspecified-contract	undeterminable (fix-diff-truncated)	0
+275	d	6db69503ede4-1788941844	misalignment	1	1	1	E2	1	-	applied	applied	ungradeable (plan-steps-not-in-exhibit)	no	underspecified-contract	-	0
+275	d	e638bd17e65f-1789126183	security	1	2	2	E2	1	-	unrecorded	underivable	major	no	state-logic-correctness	new-code	0
+275	d	e638bd17e65f-1789126183	security	4	2	2	E2	1	-	unrecorded	underivable	major	no	underspecified-contract	old-code	0
+275	f	0dc151fca7a1-1789713290	improvements	1	2	2	E2	2	-	unrecorded	underivable	major	yes	over-engineering	old-code	0
+275	f	0dc151fca7a1-1789713290	misalignment	1	2	2	E2	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	security-integrity	old-code	0
+275	f	0dc151fca7a1-1789718381	best-practice	4	3	3+	E2	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	test-coverage-gap	undeterminable (rounds committed together)	0
+275	f	0dc151fca7a1-1789718381	misalignment	1	3	3+	E2	1	-	unrecorded	underivable	major	no	doc-drift-overclaim	undeterminable (rounds committed together)	0
+275	f	0dc151fca7a1-1789718381	security	1	3	3+	E2	1	-	unrecorded	underivable	major	no	security-permissions	undeterminable (rounds committed together)	0
+275.1	b	a3d85a4e5bb7-1789470778	security	4	1	1	E2	2	-	applied	applied	major	no	underspecified-contract	-	0
+275.2	c	e3c4553c6213-1789562855	best-practice	2	2	2	E2	1	-	unrecorded	underivable	major	no	parsing-pattern-correctness	new-code	0
+275.2	c	e3c4553c6213-1789562855	misalignment	4	2	2	E2	1	-	unrecorded	underivable	major	no	scope-completeness	new-code	0
+275.2	c	e3c4553c6213-1789562855	robustness	7	2	2	E2	1	-	unrecorded	underivable	minor	no	state-logic-correctness	new-code	1
+275.3	b	3fec81dc580c-1789629331	improvements	5	1	1	E2	2	-	applied	applied	major	yes	requirement-quality	-	0
+276	c	48f485e62dc9-1789737582	security	4	2	2	E2	1	-	applied	applied	major	no	underspecified-contract	new-code	0
+276	g	7677be5c4ab8-1789812833	best-practice	1	2	2	E2	1	-	unrecorded	underivable	major	no	doc-drift-overclaim	new-code	0
+277	b	89f68d6bd528-1789820599	misalignment	4	1	1	E2	1	-	declined	not applied	minor	yes	duplication-missed-reuse	-	0
+277	f	7cfe101fbc20-1789827008	misalignment	7	1	1	E2	2	-	applied	applied	major	no	duplication-missed-reuse	-	0
+277	g	9dd2c1aaa896-1789828812	security	1	1	1	E2	2	-	applied	applied	major	no	test-coverage-gap	-	0
+278	b	84b20df4fd85-1789910728	improvements	1	2	2	E2	2	-	declined	not applied	minor	yes	requirement-quality	old-code	0
+278	c	64955085a212-1789914016	best-practice	1	3	3+	E2	2	-	applied	applied	ungradeable (design-section-not-in-exhibit)	no	doc-drift-overclaim	old-code	0
+278	d	c3a6626cd92d-1789914499	best-practice	1	2	2	E2	2	-	applied	applied	major	no	doc-drift-overclaim	undeterminable (fix diff truncated before cited file)	0
+278	d	c3a6626cd92d-1789914499	best-practice	2	2	2	E2	2	-	applied	applied	major	no	underspecified-contract	undeterminable (fix diff truncated before cited file)	0
+279	f	c23e74ec6b48-1789936669	best-practice	7	1	1	E2	1	-	unrecorded	underivable	minor	no	style-maintainability	-	0
+279	f	c23e74ec6b48-1789936669	misalignment	6	1	1	E2	2	-	unrecorded	underivable	major	no	security-permissions	-	0
+279	f	c23e74ec6b48-1790083359	best-practice	4	2	2	E2	2	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	over-engineering	new-code	0
+280	b	0184217cbc97-1790105008	robustness	2	2	2	E2	1	-	applied	applied	major	no	parsing-pattern-correctness	undeterminable (rounds committed together)	0
+280	d	c1dfc529fd16-1790107204	security	1	1	1	E2	2	-	applied	applied	major	no	security-input-handling	-	0
+280	d	c1dfc529fd16-1790107204	security	2	1	1	E2	2	-	applied	applied	major	no	test-coverage-gap	-	0
+281	f	1537fa3942cd-1790156387	best-practice	6	2	2	E2	2	-	unrecorded	underivable	minor	no	test-quality	undeterminable (fix diff unavailable)	0
+281	f	1537fa3942cd-1790157679	improvements	2	3	3+	E2	2	-	unrecorded	underivable	minor	yes	over-engineering	undeterminable (fix diff unavailable)	0
+281	f	1537fa3942cd-1790157679	misalignment	2	3	3+	E2	2	-	unrecorded	underivable	major	no	style-maintainability	undeterminable (fix diff unavailable)	0
+281	f	1537fa3942cd-1790162800	best-practice	2	5	3+	E2	1	-	unrecorded	underivable	major	no	fail-open-error-handling	undeterminable (rounds committed together)	0
+281	f	1537fa3942cd-1790162800	best-practice	4	5	3+	E2	2	-	unrecorded	underivable	minor	no	style-maintainability	undeterminable (fix diff unavailable)	0
+281	f	1537fa3942cd-1790162800	misalignment	1	5	3+	E2	2	-	unrecorded	underivable	ungradeable (cited-text-unavailable)	no	doc-drift-overclaim	undeterminable (fix diff unavailable)	0
+282	f	00a1f556e171-1790200543	best-practice	1	1	1	E2	1	-	applied	applied	major	no	duplication-missed-reuse	-	0
+282	f	00a1f556e171-1790200543	improvements	4	1	1	E2	1	-	declined	not applied	ungradeable (cited text unavailable)	no	duplication-missed-reuse	-	0
+282	f	00a1f556e171-1790231502	best-practice	2	3	3+	E2	2	-	applied	applied	major	no	duplication-missed-reuse	old-code	0
+283	b	7aafb4ca2924-1790317693	improvements	1	2	2	E2	2	-	applied	applied	major	no	over-engineering	new-code	0
+283	b	7aafb4ca2924-1790317693	security	1	2	2	E2	1	-	applied	applied	ungradeable (cited-revision-predates-finding)	no	security-input-handling	undeterminable (cited-text-predates-finding-target)	0
+283	b	f07bb256cb29-1790319365	best-practice	3	3	3+	E2	1	-	applied	applied	ungradeable (cited-revision-predates-finding)	no	test-coverage-gap	undeterminable (fix-diff-unavailable)	0
+283	b	f07bb256cb29-1790319365	misalignment	2	3	3+	E2	1	-	applied	applied	ungradeable (cited-revision-predates-finding)	no	design-structure	undeterminable (fix-diff-unavailable)	0
+283	b	f07bb256cb29-1790319365	security	1	3	3+	E2	1	-	raised	deferred	ungradeable (cited-revision-predates-finding)	no	security-integrity	undeterminable (fix-diff-unavailable)	0
+283	c	4d6675d66d88-1790321415	improvements	2	2	2	E2	1	-	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix-diff-direction-inconsistent)	0
+283	c	4d6675d66d88-1790321415	security	1	2	2	E2	1	-	applied	applied	major	no	security-fs-race	undeterminable (fix-diff-direction-inconsistent)	0
+283.1	f	8bf1fc239615-1790330478	best-practice	1	1	1	E2	2	-	applied	applied	major	no	security-permissions	-	0
+283.1	f	8bf1fc239615-1790331227	best-practice	1	2	2	E2	1	-	applied	applied	major	no	duplication-missed-reuse	undeterminable (rounds committed together)	0
+283.1	f	8bf1fc239615-1790331227	improvements	3	2	2	E2	1	-	applied	applied	minor	no	test-quality	undeterminable (rounds committed together)	0
+283.1	g	aec2042fa933-1790332504	security	1	1	1	E2	1	-	applied	applied	major	no	underspecified-contract	-	0
+283.2	b	4d95ad42513a-1790337914	misalignment	3	3	3+	E2	1	-	applied	applied	minor	no	doc-drift-overclaim	new-code	0
+283.2	b	92ca3b7c8ec5-1790334778	improvements	2	1	1	E2	2	-	applied	applied	major	yes	over-engineering	-	0
+283.2	b	92ca3b7c8ec5-1790334778	robustness	4	1	1	E2	2	-	applied	applied	major	no	security-permissions	-	0
+283.2	c	32ae44c7ad98-1790336417	robustness	3	2	2	E2	1	-	applied	applied	major	no	diagnostics-usability	new-code	0
+283.2	c	b8e8cea3d03f-1790338242	improvements	3	3	3+	E2	2	-	applied	applied	major	no	design-structure	old-code	0
+283.2	c	b8e8cea3d03f-1790338242	security	2	3	3+	E2	1	-	applied	applied	major	no	security-input-handling	new-code	0
+283.2	d	47a25897d490-1790336721	improvements	2	2	2	E2	2	-	applied	applied	major	no	duplication-missed-reuse	new-code	0
+284	f	334d66dbcbc3-1790361172	best-practice	1	4	3+	E2	1	-	applied	applied	ungradeable (cited-unavailable)	no	parsing-pattern-correctness	undeterminable (fix-diff-and-cited-unavailable)	0
+284	f	334d66dbcbc3-1790361172	improvements	2	4	3+	E2	1	-	applied	applied	ungradeable (cited-unavailable)	no	duplication-missed-reuse	undeterminable (fix-diff-and-cited-unavailable)	0
+284	f	334d66dbcbc3-1790361172	security	2	4	3+	E2	1	-	applied	applied	ungradeable (cited-file-lacks-delete-code)	no	security-input-handling	undeterminable (fix-diff-unavailable)	0
+284	g	b81471812c6d-1790362301	best-practice	1	1	1	E2	2	-	applied	applied	major	no	test-coverage-gap	-	0
+285	b	b3d35f689694-1790420102	robustness	1	3	3+	E2	1	-	applied	applied	major	no	diagnostics-usability	new-code	0
+285	b	b3d35f689694-1790420102	security	2	3	3+	E2	2	-	applied	applied	major	no	security-input-handling	new-code	0
+285	c	931e267a0641-1790420859	improvements	2	3	3+	E2	1	-	applied	applied	minor	yes	over-engineering	new-code	0
+285	d	ad713705512e-1790421209	robustness	4	3	3+	E2	1	-	applied	applied	major	no	test-quality	new-code	0
+285	d	ad713705512e-1790421209	robustness	5	3	3+	E2	1	-	applied	applied	minor	no	test-quality	new-code	0
+285	d	b7b455f48ba0-1790415561	improvements	1	2	2	E2	1	-	applied	applied	major	no	duplication-missed-reuse	new-code	0
+285	d	b7b455f48ba0-1790415561	robustness	2	2	2	E2	1	-	applied	applied	major	no	state-logic-correctness	new-code	0
+285	f	d792e34adf31-1790425498	misalignment	4	1	1	E2	2	-	unrecorded	underivable	minor	no	over-engineering	-	0
+286	b	d4890a56646a-1790437163	improvements	3	3	3+	E2	1	-	applied	applied	minor	no	duplication-missed-reuse	new-code	0
+286	d	7ddd3fe3abae-1790437734	improvements	2	3	3+	E2	1	-	applied	applied	minor	yes	over-engineering	new-code	0
+287	b	488d34cad544-1790449500	improvements	3	1	1	E2	2	-	applied	applied	major	no	requirement-quality	-	0
+287	b	488d34cad544-1790449500	robustness	5	1	1	E2	2	-	applied	applied	major	no	requirement-quality	-	0
+287	c	dbb9eaffa467-1790450023	security	2	1	1	E2	1	-	applied	applied	major	no	state-logic-correctness	-	0
+287	d	7f647867e57e-1790450395	security	1	1	1	E2	1	-	applied	applied	major	no	security-integrity	-	0
+287	d	7f647867e57e-1790450395	security	2	1	1	E2	2	-	applied	applied	major	no	design-structure	-	0
+287	f	3278189ff28b-1790506404	best-practice	1	2	2	E2	1	-	unrecorded	underivable	ungradeable (cited-glossary-entry-not-in-excerpt)	no	doc-drift-overclaim	old-code	0
+288	b	4177de324a65-1790516200	improvements	4	1	1	E2	1	-	applied	applied	minor	yes	requirement-quality	-	0
+288	c	9743f20f67aa-1790520653	misalignment	1	3	3+	E2	1	-	applied	applied	major	no	fail-open-error-handling	undeterminable (diff-adds-whole-file)	0
+288	c	9743f20f67aa-1790520653	security	1	3	3+	E2	1	-	applied	applied	major	no	fail-open-error-handling	undeterminable (diff-adds-whole-file)	0
+288	c	a24b99600469-1790517248	misalignment	1	1	1	E2	2	-	applied	applied	minor	no	doc-drift-overclaim	-	0
+288	d	17ab682717dc-1790522369	misalignment	2	2	2	E2	1	-	applied	applied	major	no	duplication-missed-reuse	new-code	0
+288	f	c6482013b4d8-1790665871	misalignment	1	1	1	E2	1	-	unrecorded	underivable	minor	yes	duplication-missed-reuse	-	0
+289	d	cd142d42c65a-1790763343	misalignment	1	1	1	E2	1	-	applied	applied	major	no	state-logic-correctness	-	0
+289	f	9becb09b4367-1790886092	best-practice	7	2	2	E2	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	exit-status-contract	undeterminable (both-rounds-committed-together)	0
+289.1	b	60316995d903-1790793470	robustness	6	1	1	E2	2	-	applied	applied	ungradeable (cited-text-unavailable)	no	requirement-quality	-	0
+289.3	f	aa61051226d7-1790843311	best-practice	3	1	1	E2	1	-	applied	applied	minor	no	fail-open-error-handling	-	0
+289.3	f	aa61051226d7-1790843311	improvements	1	1	1	E2	2	-	applied	applied	major	no	duplication-missed-reuse	-	0
+289.4	c	5e138a1740b0-1790866768	robustness	3	1	1	E2	1	-	applied	applied	major	no	fail-open-error-handling	-	0
+289.4	d	422fbc2697e7-1790867239	robustness	1	1	1	E2	2	-	applied	applied	major	no	test-quality	-	0
+289.5	f	a1199de38e50-1790929083	improvements	2	1	1	E2	2	-	backlog	deferred	minor	no	duplication-missed-reuse	-	0
+290	d	ee14d9fac480-1790932786	best-practice	1	1	1	E2	2	-	applied	applied	major	no	fail-open-error-handling	-	0
+291	d	55c3c80ffe62-1790980924	misalignment	4	1	1	E2	1	-	applied	applied	major	no	duplication-missed-reuse	-	0
+292	d	c524176cc5f2-1791030441	robustness	1	1	1	E2	2	-	applied	applied	major	no	security-permissions	-	0
+292	f	8581837117bc-1791051831	improvements	2	2	2	E2	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	duplication-missed-reuse	undeterminable (fix-diff-truncated-no-evidence)	0
+292	f	8581837117bc-1791070160	misalignment	3	3	3+	E2	1	-	applied	applied	major	no	test-quality	new-code	0
+292	f	8581837117bc-1791070160	robustness	1	3	3+	E2	1	-	applied	applied	ungradeable (cited-unavailable)	no	security-integrity	undeterminable (diff-mixes-rounds)	0
+292	f	8581837117bc-1791070160	robustness	2	3	3+	E2	1	-	applied	applied	ungradeable (resume-logic-not-in-exhibit)	no	state-logic-correctness	old-code	0
+293	b	e7d3cb79679d-1791112024	robustness	8	1	1	E2	1	-	applied	applied	major	no	underspecified-contract	-	0
+293	f	1bd341b91705-1791114735	best-practice	1	1	1	E2	2	-	applied	applied	major	no	fail-open-error-handling	-	0
+294	b	8c50896969a9-1791117829	robustness	1	1	1	E2	1	-	applied	applied	major	no	state-logic-correctness	-	0
+294	c	2dad419d053c-1791118453	best-practice	2	1	1	E2	2	-	applied	applied	major	no	duplication-missed-reuse	-	0
+295	d	21b79f38dab8-1791129159	robustness	3	1	1	E2	1	-	applied	applied	major	no	fail-open-error-handling	-	0
+295	f	4c83e1d40ba6-1791134982	improvements	1	3	3+	E2	1	-	unrecorded	underivable	major	no	duplication-missed-reuse	undeterminable (both-rounds-committed-together)	0
+296	b	cf18f64639fc-1791142532	security	2	1	1	E2	1	-	applied	applied	major	no	fail-open-error-handling	-	0
+296	d	b2763584829f-1791142849	misalignment	4	1	1	E2	2	-	applied	applied	minor	yes	duplication-missed-reuse	-	0
+297	d	3579e2a68892-1791186354	robustness	2	1	1	E2	1	-	applied	applied	major	no	parsing-pattern-correctness	-	0
+299	d	99d9f2edcd73-1791201221	best-practice	1	1	1	E2	1	-	applied	applied	major	no	fail-open-error-handling	-	0
+299	f	493d81457f0d-1791206155	improvements	1	1	1	E2	1	-	applied	applied	minor	no	duplication-missed-reuse	-	0
+300	f	48a42486dce5-1791238093	misalignment	3	2	2	E2	1	-	unrecorded	underivable	major	no	doc-drift-overclaim	new-code	0
+300	f	48a42486dce5-1791265656	security	1	3	3+	E2	2	-	unrecorded	underivable	major	no	doc-drift-overclaim	undeterminable (introducing-change-not-shown)	0
+300	g	073c5fac194c-1791266257	best-practice	2	3	3+	E2	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	test-coverage-gap	new-code	0
+301	b	2fb0d5552b37-1791269291	improvements	1	1	1	E2	1	-	applied	applied	major	no	duplication-missed-reuse	-	0
+301	d	de9140c20373-1791271188	improvements	2	2	2	E2	2	-	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix-diff-lacks-plan-step-history)	0
+301	d	de9140c20373-1791271188	robustness	2	2	2	E2	1	-	applied	applied	major	no	diagnostics-usability	new-code	0
+301	f	3e96ab165d94-1791273226	security	2	1	1	E2	1	-	unrecorded	underivable	major	no	security-input-handling	-	0
+302	b	068c6b89e36f-1791446877	security	2	2	2	E3	1	-	applied	applied	major	no	underspecified-contract	new-code	0
+302	b	adb3cd4c7eb1-1791441429	robustness	4	1	1	E3	1	-	applied	applied	major	no	scope-completeness	-	0
+302	c	c63411a33ad9-1791448553	misalignment	3	2	2	E3	1	-	applied	applied	major	no	state-logic-correctness	new-code	0
+302	c	c63411a33ad9-1791448553	security	3	2	2	E3	1	-	applied	applied	major	no	fail-open-error-handling	new-code	0
+302	d	4d27157fe3bf-1791448925	misalignment	1	2	2	E3	1	-	applied	applied	major	no	scope-completeness	new-code	0
+302	d	4d27157fe3bf-1791448925	robustness	3	2	2	E3	1	-	applied	applied	major	no	test-coverage-gap	new-code	0
+302	d	4d27157fe3bf-1791448925	robustness	4	2	2	E3	1	-	applied	applied	major	no	doc-drift-overclaim	new-code	0
+302	d	4d27157fe3bf-1791448925	security	1	2	2	E3	1	-	applied	applied	major	no	security-permissions	new-code	0
+302	d	4d27157fe3bf-1791448925	security	2	2	2	E3	1	-	applied	applied	major	no	test-coverage-gap	new-code	0
+302	d	aff70a76b4d0-1791446024	improvements	1	1	1	E3	1	-	applied	applied	major	yes	over-engineering	-	0
+302	d	aff70a76b4d0-1791446024	misalignment	3	1	1	E3	1	-	applied	applied	minor	no	underspecified-contract	-	0
+302	g	984575fabcdd-1791919943	best-practice	1	2	2	E3	1	-	applied	applied	ungradeable (cited-unavailable)	no	doc-drift-overclaim	undeterminable (rounds-committed-together)	0
+302.1	d	2a5f5f19bb4d-1791453492	improvements	1	3	3+	E3	1	-	applied	applied	major	no	over-engineering	new-code	0
+302.1	d	40146b8af525-1791452650	improvements	2	2	2	E3	1	-	applied	applied	major	no	scope-completeness	new-code	0
+302.1	d	40146b8af525-1791452650	improvements	3	2	2	E3	1	-	applied	applied	major	no	test-quality	new-code	0
+302.1	d	4674b631c440-1791464744	robustness	1	5	3+	E3	1	-	applied	applied	major	no	fail-open-error-handling	new-code	0
+302.1	d	ed641ae77393-1791627417	improvements	1	7	3+	E3	2	-	applied	applied	major	no	over-engineering	new-code	0
+302.1	f	92f7e38b6fb2-1791630427	best-practice	3	1	1	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	style-maintainability	-	0
+302.1	f	92f7e38b6fb2-1791630427	security	1	1	1	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	doc-drift-overclaim	-	0
+302.1	f	92f7e38b6fb2-1791631588	best-practice	3	2	2	E3	1	-	unrecorded	underivable	ungradeable (cited-line-does-not-show-code)	no	fail-open-error-handling	undeterminable (diff-shows-only-current-fix)	0
+302.1	f	92f7e38b6fb2-1791631588	misalignment	1	2	2	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	doc-drift-overclaim	undeterminable (diff-shows-only-current-fix)	0
+302.2	d	a16bf3ce7e21-1791637769	best-practice	2	1	1	E3	1	-	applied	applied	major	no	parsing-pattern-correctness	-	0
+302.2	d	a16bf3ce7e21-1791637769	misalignment	5	1	1	E3	1	-	applied	applied	minor	no	scope-completeness	-	0
+302.2	d	a16bf3ce7e21-1791637769	security	4	1	1	E3	1	-	applied	applied	minor	yes	parsing-pattern-correctness	-	0
+302.2	f	eb2b5a359c9e-1791643304	improvements	1	1	1	E3	1	-	unrecorded	underivable	major	no	duplication-missed-reuse	-	0
+302.2	f	eb2b5a359c9e-1791643304	improvements	3	1	1	E3	1	-	unrecorded	underivable	major	no	duplication-missed-reuse	-	0
+302.2	f	eb2b5a359c9e-1791643304	misalignment	4	1	1	E3	1	-	unrecorded	underivable	major	no	duplication-missed-reuse	-	0
+302.2	f	eb2b5a359c9e-1791643304	robustness	2	1	1	E3	1	-	unrecorded	underivable	major	no	security-integrity	-	0
+302.2	f	eb2b5a359c9e-1791643304	security	1	1	1	E3	1	-	unrecorded	underivable	major	no	security-integrity	-	0
+302.2	f	eb2b5a359c9e-1791645175	improvements	2	2	2	E3	1	-	unrecorded	underivable	major	no	duplication-missed-reuse	undeterminable (both-rounds-committed-together)	0
+302.2	f	eb2b5a359c9e-1791645175	misalignment	3	2	2	E3	1	-	unrecorded	underivable	major	no	parsing-pattern-correctness	undeterminable (both-rounds-committed-together)	0
+302.2	f	eb2b5a359c9e-1791645175	robustness	2	2	2	E3	1	-	unrecorded	underivable	major	no	fail-open-error-handling	undeterminable (both-rounds-committed-together)	0
+302.2	f	eb2b5a359c9e-1791646520	best-practice	2	3	3+	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	style-maintainability	undeterminable (both-rounds-committed-together)	0
+302.2	f	eb2b5a359c9e-1791647491	misalignment	2	4	3+	E3	2	-	unrecorded	underivable	major	no	style-maintainability	undeterminable (callers-mixed-old-and-new)	0
+302.2	f	eb2b5a359c9e-1791647491	security	1	4	3+	E3	1	-	unrecorded	underivable	major	no	security-integrity	old-code	0
+302.2	f	eb2b5a359c9e-1791653312	improvements	2	6	3+	E3	2	-	unrecorded	underivable	major	no	duplication-missed-reuse	new-code	0
+302.2	f	eb2b5a359c9e-1791653312	robustness	1	6	3+	E3	1	-	unrecorded	underivable	major	no	state-logic-correctness	undeterminable (both-rounds-committed-together)	0
+302.2	f	eb2b5a359c9e-1791655149	best-practice	1	7	3+	E3	1	-	unrecorded	underivable	major	no	over-engineering	new-code	0
+302.2	f	eb2b5a359c9e-1791655149	improvements	1	7	3+	E3	1	-	unrecorded	underivable	major	no	over-engineering	new-code	0
+302.2	f	eb2b5a359c9e-1791655149	misalignment	2	7	3+	E3	2	-	unrecorded	underivable	major	no	duplication-missed-reuse	new-code	0
+302.2	f	eb2b5a359c9e-1791712531	best-practice	2	8	3+	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	parsing-pattern-correctness	undeterminable (both-rounds-committed-together)	0
+302.2	g	1c5fdb3a1bd1-1791714900	best-practice	2	3	3+	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	fail-open-error-handling	undeterminable (both-rounds-committed-together)	0
+302.3	b	2936f15b0eec-1791717593	robustness	3	1	1	E3	1	-	applied	applied	major	no	requirement-quality	-	0
+302.3	b	2936f15b0eec-1791717593	security	5	1	1	E3	1	-	applied	applied	major	no	security-input-handling	-	0
+302.3	d	d4bf59ecace8-1791718522	improvements	1	1	1	E3	2	-	applied	applied	major	yes	test-quality	-	0
+302.3	d	d4bf59ecace8-1791718522	robustness	3	1	1	E3	1	-	applied	applied	major	no	test-quality	-	0
+302.3	d	d4bf59ecace8-1791718522	robustness	4	1	1	E3	2	-	applied	applied	major	no	state-logic-correctness	-	0
+302.3	f	5da1e2618f5b-1791722329	best-practice	1	2	2	E3	1	-	unrecorded	underivable	ungradeable (cited-lines-omit-the-code)	no	parsing-pattern-correctness	new-code	0
+302.3	f	5da1e2618f5b-1791722329	improvements	1	2	2	E3	1	-	unrecorded	underivable	ungradeable (cited-file-unrelated-to-code)	no	over-engineering	new-code	0
+302.3	f	5da1e2618f5b-1791722329	improvements	2	2	2	E3	2	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	over-engineering	undeterminable (cited-text-unavailable)	0
+302.3	f	5da1e2618f5b-1791722329	improvements	3	2	2	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	doc-drift-overclaim	new-code	0
+302.3	f	5da1e2618f5b-1791722329	misalignment	2	2	2	E3	1	-	unrecorded	underivable	ungradeable (cited-lines-omit-the-code)	no	doc-drift-overclaim	old-code	0
+302.3	f	5da1e2618f5b-1791722329	robustness	4	2	2	E3	1	-	unrecorded	underivable	major	no	doc-drift-overclaim	new-code	0
+302.3	f	6d6820e507e7-1791721479	improvements	3	1	1	E3	1	-	unrecorded	underivable	ungradeable (cited-file-unrelated-to-code)	no	over-engineering	-	0
+302.3	f	6d6820e507e7-1791721479	improvements	7	1	1	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	over-engineering	-	0
+302.3	f	aae19273b4d1-1791723543	misalignment	2	4	3+	E3	1	-	unrecorded	underivable	minor	no	security-fs-race	new-code	0
+302.3	f	d26910bbf438-1791722960	improvements	2	3	3+	E3	2	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	over-engineering	new-code	0
+302.3	f	d26910bbf438-1791722960	security	1	3	3+	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	state-logic-correctness	new-code	0
+302.3	f	d26910bbf438-1791722960	security	2	3	3+	E3	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	security-fs-race	new-code	0
+302.4	d	74d4ab93dd9e-1791726604	security	3	2	2	E3	1	-	applied	applied	major	no	underspecified-contract	undeterminable (both-rounds-committed-together)	0
+302.4	d	b700c1a1fd8f-1791728694	misalignment	2	7	3+	E3	1	-	applied	applied	major	no	state-logic-correctness	undeterminable (both-rounds-committed-together)	0
+302.4	d	c0d5ea6e763d-1791727008	security	1	3	3+	E3	2	-	applied	applied	major	no	underspecified-contract	new-code	0
+302.4	d	c0d5ea6e763d-1791727008	security	3	3	3+	E3	2	-	applied	applied	major	no	security-input-handling	new-code	0
+302.4	d	ec2786af7e46-1791726234	security	3	1	1	E3	2	-	applied	applied	major	no	underspecified-contract	-	0
+302.4	f	2fb42ad12280-1791735345	best-practice	1	2	2	E3	1	-	applied	applied	major	no	fail-open-error-handling	undeterminable (both-rounds-committed-together)	0
+302.4	f	46ff61d4cf97-1791739077	security	2	8	3+	E3	1	-	applied	applied	major	no	test-coverage-gap	undeterminable (both-rounds-committed-together)	0
+302.4	f	5b02acd8bc96-1791734335	best-practice	4	1	1	E3	1	-	applied	applied	ungradeable (cited-unavailable)	no	parsing-pattern-correctness	-	0
+302.4	f	5b02acd8bc96-1791734335	best-practice	8	1	1	E3	1	-	declined	not applied	minor	no	test-quality	-	0
+302.4	f	5b02acd8bc96-1791734335	misalignment	8	1	1	E3	2	-	applied	applied	ungradeable (cited-pattern-not-in-exhibit)	no	duplication-missed-reuse	-	0
+302.4	f	5b02acd8bc96-1791734335	robustness	2	1	1	E3	1	-	applied	applied	ungradeable (cited-file-unrelated-to-code)	no	exit-status-contract	-	0
+302.4	f	ab3370f89311-1791736069	misalignment	1	3	3+	E3	1	-	applied	applied	ungradeable (cited-lines-omit-the-code)	no	duplication-missed-reuse	undeterminable (both-rounds-committed-together)	0
+302.4	f	ab3370f89311-1791736069	security	1	3	3+	E3	1	-	applied	applied	major	no	state-logic-correctness	undeterminable (both-rounds-committed-together)	0
+302.4	f	abed57feabb8-1791738594	best-practice	1	7	3+	E3	2	-	applied	applied	ungradeable (anchored-lines-not-in-cited-text)	no	scope-completeness	undeterminable (rounds-committed-together)	0
+302.4	f	bc39e2f1ebdd-1791736669	best-practice	2	4	3+	E3	2	-	applied	applied	ungradeable (cited-unavailable)	no	test-coverage-gap	new-code	1
+302.5	d	0924f7eb3063-1791789309	improvements	1	6	3+	E3	1	-	applied	applied	major	yes	over-engineering	undeterminable (both-rounds-committed-together)	0
+302.5	d	1680c202eb4c-1791792839	misalignment	1	12	3+	E3	decision	decision,inferred	applied	applied	minor	yes	doc-drift-overclaim	undeterminable (both-rounds-committed-together)	0
+302.5	d	1680c202eb4c-1791792839	robustness	1	12	3+	E3	decision	decision,inferred	applied	applied	minor	yes	fail-open-error-handling	undeterminable (both-rounds-committed-together)	0
+302.5	d	1680c202eb4c-1791792839	robustness	2	12	3+	E3	decision	decision,inferred	applied	applied	major	no	security-input-handling	undeterminable (both-rounds-committed-together)	0
+302.5	d	20ee58fa5ec9-1791787050	best-practice	1	2	2	E3	1	-	applied	applied	major	yes	state-logic-correctness	undeterminable (both-rounds-committed-together)	1
+302.5	d	20ee58fa5ec9-1791787050	robustness	4	2	2	E3	1	-	applied	applied	ungradeable (cited-unavailable)	yes	parsing-pattern-correctness	undeterminable (both-rounds-committed-together)	0
+302.5	d	2ae14be5773a-1791795253	robustness	1	18	3+	E3	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	undeterminable (previous fix diff unavailable)	0
+302.5	d	2ae14be5773a-1791795253	robustness	2	18	3+	E3	decision	decision,inferred	applied	applied	major	no	state-logic-correctness	undeterminable (fix-diff-unavailable)	0
+302.5	d	36688a9e536c-1791793090	improvements	1	13	3+	E3	decision	decision,inferred	applied	applied	major	no	over-engineering	undeterminable (fix-diff-unavailable)	0
+302.5	d	36688a9e536c-1791793090	robustness	1	13	3+	E3	decision	decision,inferred	applied	applied	major	no	diagnostics-usability	undeterminable (fix-diff-unavailable)	0
+302.5	d	36688a9e536c-1791793090	robustness	2	13	3+	E3	decision	decision,inferred	applied	applied	minor	yes	fail-open-error-handling	undeterminable (fix-diff-unavailable)	0
+302.5	d	36688a9e536c-1791793090	robustness	3	13	3+	E3	decision	decision,inferred	applied	applied	major	no	fail-open-error-handling	undeterminable (fix-diff-unavailable)	0
+302.5	d	36688a9e536c-1791793090	robustness	4	13	3+	E3	decision	decision,inferred	applied	applied	minor	yes	fail-open-error-handling	undeterminable (fix-diff-unavailable)	0
+302.5	d	3fa37f87eba2-1791791786	best-practice	1	10	3+	E3	decision	decision,inferred	applied	applied	major	no	exit-status-contract	undeterminable (fix-diff-unavailable)	1
+302.5	d	3fa37f87eba2-1791791786	improvements	1	10	3+	E3	decision	decision,inferred	raised	deferred	minor	no	over-engineering	undeterminable (fix-diff-unavailable)	0
+302.5	d	3fa37f87eba2-1791791786	improvements	2	10	3+	E3	decision	decision,inferred	applied	applied	major	yes	over-engineering	undeterminable (fix-diff-unavailable)	0
+302.5	d	3fa37f87eba2-1791791786	misalignment	1	10	3+	E3	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	undeterminable (fix-diff-unavailable)	0
+302.5	d	3fa37f87eba2-1791791786	robustness	1	10	3+	E3	1	decision,inferred	applied	applied	major	no	scope-completeness	undeterminable (fix-diff-unavailable)	0
+302.5	d	3fa37f87eba2-1791791786	robustness	2	10	3+	E3	decision	decision,inferred	applied	applied	major	no	underspecified-contract	undeterminable (fix-diff-unavailable)	0
+302.5	d	3fa37f87eba2-1791791786	robustness	3	10	3+	E3	decision	decision,inferred	applied	applied	major	no	diagnostics-usability	undeterminable (fix-diff-unavailable)	0
+302.5	d	63ebd3ad577b-1791786784	best-practice	1	1	1	E3	2	-	applied	applied	major	no	underspecified-contract	-	1
+302.5	d	63ebd3ad577b-1791786784	misalignment	1	1	1	E3	1	-	applied	applied	major	no	security-permissions	-	0
+302.5	d	63ebd3ad577b-1791786784	misalignment	2	1	1	E3	1	-	applied	applied	major	no	underspecified-contract	-	0
+302.5	d	714d089a5671-1791794807	improvements	1	17	3+	E3	decision	decision,inferred	raised	deferred	minor	yes	over-engineering	undeterminable (fix-diff-unavailable)	0
+302.5	d	714d089a5671-1791794807	improvements	2	17	3+	E3	decision	decision,inferred	applied	applied	major	no	over-engineering	undeterminable (fix-diff-unavailable)	0
+302.5	d	714d089a5671-1791794807	misalignment	1	17	3+	E3	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	undeterminable (fix-diff-unavailable)	0
+302.5	d	714d089a5671-1791794807	robustness	1	17	3+	E3	decision	decision,inferred	applied	applied	major	no	state-logic-correctness	undeterminable (fix-diff-unavailable)	0
+302.5	d	714d089a5671-1791794807	robustness	2	17	3+	E3	decision	decision,inferred	applied	applied	minor	yes	diagnostics-usability	undeterminable (fix-diff-unavailable)	0
+302.5	d	714d089a5671-1791794807	robustness	3	17	3+	E3	decision	decision,inferred	applied	applied	minor	no	underspecified-contract	undeterminable (fix-diff-unavailable)	0
+302.5	d	75e34823f69b-1791787904	misalignment	5	3	3+	E3	1	-	applied	applied	minor	no	underspecified-contract	undeterminable (fix-diff-unavailable)	0
+302.5	d	7649012b8b6a-1791793419	improvements	1	14	3+	E3	decision	decision,inferred	applied	applied	major	yes	duplication-missed-reuse	undeterminable (fix-diff-unavailable)	0
+302.5	d	7649012b8b6a-1791793419	improvements	2	14	3+	E3	decision	decision,inferred	raised	deferred	minor	no	over-engineering	undeterminable (fix-diff-unavailable)	0
+302.5	d	7649012b8b6a-1791793419	improvements	3	14	3+	E3	decision	decision,inferred	applied	applied	minor	yes	over-engineering	undeterminable (fix-diff-unavailable)	0
+302.5	d	7649012b8b6a-1791793419	robustness	1	14	3+	E3	decision	decision,inferred	applied	applied	major	no	design-structure	undeterminable (fix-diff-unavailable)	0
+302.5	d	7649012b8b6a-1791793419	robustness	2	14	3+	E3	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	undeterminable (fix-diff-unavailable)	0
+302.5	d	7ffbabfdd13e-1791795882	improvements	1	20	3+	E3	decision	decision,inferred	applied	applied	major	yes	over-engineering	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	7ffbabfdd13e-1791795882	improvements	2	20	3+	E3	decision	decision,inferred	applied	applied	minor	yes	test-quality	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	7ffbabfdd13e-1791795882	robustness	1	20	3+	E3	decision	decision,inferred	applied	applied	minor	yes	exit-status-contract	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	7ffbabfdd13e-1791795882	robustness	2	20	3+	E3	decision	decision,inferred	applied	applied	major	no	exit-status-contract	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	7ffbabfdd13e-1791795882	robustness	3	20	3+	E3	decision	decision,inferred	applied	applied	major	no	design-structure	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	7ffbabfdd13e-1791795882	robustness	4	20	3+	E3	decision	decision,inferred	applied	applied	major	no	state-logic-correctness	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	824b3960dd9e-1791791467	improvements	1	9	3+	E3	decision	decision,inferred	applied	applied	minor	yes	test-quality	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	824b3960dd9e-1791791467	misalignment	1	9	3+	E3	decision	decision,inferred	applied	applied	major	no	design-structure	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	824b3960dd9e-1791791467	robustness	1	9	3+	E3	decision	decision,inferred	applied	applied	major	no	design-structure	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	824b3960dd9e-1791791467	robustness	2	9	3+	E3	decision	decision,inferred	applied	applied	major	no	test-quality	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	824b3960dd9e-1791791467	robustness	3	9	3+	E3	decision	decision,inferred	applied	applied	major	no	fail-open-error-handling	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	824b3960dd9e-1791791467	robustness	4	9	3+	E3	decision	decision,inferred	applied	applied	minor	no	test-quality	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	bb5aa3f7b9e9-1791793902	improvements	1	15	3+	E3	decision	decision,inferred	applied	applied	major	no	duplication-missed-reuse	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	bb5aa3f7b9e9-1791793902	improvements	2	15	3+	E3	decision	decision,inferred	applied	applied	minor	yes	test-quality	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	bb5aa3f7b9e9-1791793902	misalignment	1	15	3+	E3	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	bb5aa3f7b9e9-1791793902	robustness	1	15	3+	E3	decision	decision,inferred	applied	applied	major	no	scope-completeness	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	bb5aa3f7b9e9-1791793902	security	1	15	3+	E3	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c3d5337bd62b-1791794213	improvements	1	16	3+	E3	decision	decision,inferred	applied	applied	major	no	over-engineering	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c3d5337bd62b-1791794213	improvements	2	16	3+	E3	decision	decision,inferred	applied	applied	minor	yes	over-engineering	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c3d5337bd62b-1791794213	robustness	1	16	3+	E3	decision	decision,inferred	applied	applied	major	no	underspecified-contract	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c3d5337bd62b-1791794213	robustness	2	16	3+	E3	decision	decision,inferred	applied	applied	major	no	fail-open-error-handling	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c3d5337bd62b-1791794213	robustness	3	16	3+	E3	decision	decision,inferred	applied	applied	major	no	state-logic-correctness	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c57f7877040f-1791790075	improvements	1	7	3+	E3	1	decision,inferred	applied	applied	major	no	diagnostics-usability	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c57f7877040f-1791790075	robustness	1	7	3+	E3	decision	decision,inferred	applied	applied	invalid	yes	diagnostics-usability	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c57f7877040f-1791790075	robustness	2	7	3+	E3	decision	decision,inferred	applied	applied	major	no	underspecified-contract	undeterminable (no-fix-diff-rounds-committed-together)	0
+302.5	d	c57f7877040f-1791790075	robustness	3	7	3+	E3	decision	decision,inferred	applied	applied	major	no	diagnostics-usability	undeterminable (fix diff unavailable)	0
+302.5	d	c57f7877040f-1791790075	security	1	7	3+	E3	decision	decision,inferred	applied	applied	ungradeable (finding-and-cited-unavailable)	no	not-a-finding	undeterminable (finding and cited unavailable)	0
+302.5	d	d850aeaf621b-1791790902	best-practice	1	8	3+	E3	decision	decision,inferred	applied	applied	minor	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	1
+302.5	d	d850aeaf621b-1791790902	improvements	1	8	3+	E3	decision	decision,inferred	applied	applied	major	no	diagnostics-usability	undeterminable (fix diff unavailable)	0
+302.5	d	d850aeaf621b-1791790902	misalignment	1	8	3+	E3	decision	decision,inferred	applied	applied	major	no	design-structure	undeterminable (fix diff unavailable)	0
+302.5	d	d850aeaf621b-1791790902	misalignment	2	8	3+	E3	1	decision,inferred	applied	applied	minor	no	diagnostics-usability	undeterminable (fix diff unavailable)	0
+302.5	d	d850aeaf621b-1791790902	robustness	1	8	3+	E3	decision	decision,inferred	applied	applied	major	no	security-fs-race	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	best-practice	1	5	3+	E3	1	decision,inferred	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	1
+302.5	d	d9b7187fb380-1791788962	improvements	1	5	3+	E3	decision	decision,inferred	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	misalignment	1	5	3+	E3	decision	decision,inferred	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	misalignment	2	5	3+	E3	decision	decision,inferred	applied	applied	major	no	security-permissions	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	robustness	1	5	3+	E3	decision	decision,inferred	applied	applied	major	yes	diagnostics-usability	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	robustness	2	5	3+	E3	decision	decision,inferred	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	robustness	3	5	3+	E3	1	decision,inferred	applied	applied	major	no	underspecified-contract	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	robustness	4	5	3+	E3	decision	decision,inferred	applied	applied	minor	no	fail-open-error-handling	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	robustness	5	5	3+	E3	decision	decision,inferred	applied	applied	minor	no	fail-open-error-handling	undeterminable (fix diff unavailable)	0
+302.5	d	d9b7187fb380-1791788962	security	1	5	3+	E3	decision	decision,inferred	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	0
+302.5	d	e0607bb55d15-1791795538	improvements	1	19	3+	E3	decision	decision,inferred	applied	applied	major	yes	over-engineering	undeterminable (fix diff unavailable)	0
+302.5	d	e0607bb55d15-1791795538	improvements	2	19	3+	E3	decision	decision,inferred	applied	applied	minor	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	0
+302.5	d	e0607bb55d15-1791795538	misalignment	1	19	3+	E3	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	undeterminable (fix diff unavailable)	0
+302.5	d	e0607bb55d15-1791795538	robustness	1	19	3+	E3	decision	decision,inferred	applied	applied	major	no	state-logic-correctness	undeterminable (fix diff unavailable)	0
+302.5	d	e0607bb55d15-1791795538	robustness	2	19	3+	E3	decision	decision,inferred	applied	applied	major	no	fail-open-error-handling	undeterminable (fix diff unavailable)	0
+302.5	d	e0607bb55d15-1791795538	robustness	3	19	3+	E3	decision	decision,inferred	applied	applied	major	no	exit-status-contract	undeterminable (fix diff unavailable)	0
+302.5	d	e0607bb55d15-1791795538	robustness	4	19	3+	E3	decision	decision,inferred	applied	applied	major	no	style-maintainability	undeterminable (fix diff unavailable)	0
+302.5	d	e29a8544310d-1791792451	improvements	1	11	3+	E3	decision	decision,inferred	raised	deferred	major	yes	over-engineering	undeterminable (fix diff unavailable)	0
+302.5	d	e29a8544310d-1791792451	improvements	2	11	3+	E3	decision	decision,inferred	applied	applied	major	yes	over-engineering	undeterminable (fix diff unavailable)	0
+302.5	d	e29a8544310d-1791792451	robustness	1	11	3+	E3	decision	decision,inferred	applied	applied	major	no	exit-status-contract	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	improvements	1	21	3+	E3	decision	decision,inferred	applied	applied	major	no	diagnostics-usability	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	improvements	2	21	3+	E3	decision	decision,inferred	applied	applied	minor	yes	test-quality	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	improvements	3	21	3+	E3	decision	decision,inferred	unrecorded	underivable	ungradeable (not-a-finding)	no	not-a-finding	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	misalignment	1	21	3+	E3	decision	decision,inferred	applied	applied	major	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	robustness	1	21	3+	E3	decision	decision,inferred	applied	applied	major	no	state-logic-correctness	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	robustness	2	21	3+	E3	decision	decision,inferred	applied	applied	major	no	scope-completeness	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	robustness	3	21	3+	E3	1	decision,inferred	applied	applied	major	no	underspecified-contract	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	robustness	4	21	3+	E3	decision	decision,inferred	applied	applied	minor	no	underspecified-contract	undeterminable (fix diff unavailable)	0
+302.5	d	e968fa5425ff-1791800966	security	1	21	3+	E3	decision	decision,inferred	applied	applied	major	no	state-logic-correctness	undeterminable (fix diff unavailable)	0
+302.5	f	034f0e9d92f4-1791805608	improvements	1	3	3+	E3	1	-	declined	not applied	minor	no	duplication-missed-reuse	undeterminable (fix diff unavailable)	0
+302.5	f	d8ed017e459f-1791805079	best-practice	2	2	2	E3	2	-	applied	applied	minor	no	design-structure	old-code	0
+302.5	f	f117eac968b1-1791804714	best-practice	1	1	1	E3	1	-	applied	applied	major	no	duplication-missed-reuse	-	0
+302.5	f	f117eac968b1-1791804714	security	1	1	1	E3	1	-	applied	applied	major	no	state-logic-correctness	-	0
+302.6	b	9a1d968a2fb4-1791872164	improvements	1	1	1	E4	1	-	applied	applied	minor	no	duplication-missed-reuse	-	0
+302.6	b	9a1d968a2fb4-1791872164	misalignment	1	1	1	E4	2	-	applied	applied	major	no	duplication-missed-reuse	-	0
+302.6	b	9a1d968a2fb4-1791872164	robustness	6	1	1	E4	2	-	applied	applied	major	no	underspecified-contract	-	0
+302.6	c	0b9fbb556edc-1791877160	misalignment	5	2	2	E4	1	-	applied	applied	ungradeable (design-d0-text-not-in-exhibit)	no	underspecified-contract	old-code	0
+302.6	c	0b9fbb556edc-1791877160	robustness	1	2	2	E4	1	-	applied	applied	major	no	design-structure	old-code	0
+302.6	c	8519e7aea988-1791886426	security	2	6	3+	E4	2	-	applied	applied	major	no	security-input-handling	new-code	0
+302.6	c	c8fd41515515-1791880971	best-practice	1	5	3+	E4	2	-	applied	applied	major	no	doc-drift-overclaim	new-code	0
+302.6	c	c8fd41515515-1791880971	robustness	1	5	3+	E4	1	-	applied	applied	major	no	scope-completeness	old-code	0
+302.6	c	c8fd41515515-1791880971	security	2	5	3+	E4	2	-	applied	applied	major	no	requirement-quality	new-code	0
+302.6	c	cbf35cce10c0-1791873717	improvements	3	1	1	E4	1	-	applied	applied	major	no	style-maintainability	-	0
+302.6	c	d15e3ad02e15-1791880416	misalignment	2	4	3+	E4	2	-	applied	applied	major	no	doc-drift-overclaim	new-code	0
+302.6	c	d15e3ad02e15-1791880416	misalignment	3	4	3+	E4	2	-	applied	applied	minor	no	doc-drift-overclaim	new-code	0
+302.6	d	09c64b5747e9-1791893003	best-practice	1	7	3+	E4	decision	decision,inferred	applied	applied	major	no	style-maintainability	undeterminable (both rounds committed together)	0
+302.6	d	09c64b5747e9-1791893003	improvements	1	7	3+	E4	decision	decision,inferred	applied	applied	major	no	style-maintainability	undeterminable (both rounds committed together)	0
+302.6	d	09c64b5747e9-1791893003	improvements	2	7	3+	E4	decision	decision,inferred	applied	applied	major	no	test-quality	undeterminable (both rounds committed together)	0
+302.6	d	09c64b5747e9-1791893003	misalignment	1	7	3+	E4	decision	decision,inferred	applied	applied	major	no	design-structure	undeterminable (both rounds committed together)	0
+302.6	d	09c64b5747e9-1791893003	misalignment	2	7	3+	E4	decision	decision,inferred	applied	applied	major	no	design-structure	undeterminable (both rounds committed together)	0
+302.6	d	09c64b5747e9-1791893003	misalignment	3	7	3+	E4	decision	decision,inferred	applied	applied	major	no	duplication-missed-reuse	undeterminable (both rounds committed together)	0
+302.6	d	09c64b5747e9-1791893003	robustness	1	7	3+	E4	decision	decision,inferred	applied	applied	major	no	fail-open-error-handling	undeterminable (both rounds committed together)	0
+302.6	d	09c64b5747e9-1791893003	robustness	2	7	3+	E4	decision	decision,inferred	applied	applied	major	no	state-logic-correctness	undeterminable (both rounds committed together)	0
+302.6	d	09c64b5747e9-1791893003	robustness	3	7	3+	E4	decision	decision,inferred	applied	applied	minor	no	diagnostics-usability	undeterminable (both rounds committed together)	0
+302.6	d	17bd1cf282a8-1791892597	misalignment	3	6	3+	E4	1	-	applied	applied	major	no	doc-drift-overclaim	undeterminable (both rounds committed together)	0
+302.6	d	630b778d2777-1791887178	misalignment	2	1	1	E4	1	-	applied	applied	major	no	duplication-missed-reuse	-	0
+302.6	d	630b778d2777-1791887178	security	4	1	1	E4	2	-	applied	applied	major	no	test-coverage-gap	-	0
+302.6	f	0adb0447b47f-1791898885	best-practice	3	1	1	E4	1	-	unrecorded	underivable	minor	no	style-maintainability	-	0
+302.6	f	3bd9c4b1174a-1791904397	robustness	3	3	3+	E4	1	-	unrecorded	underivable	major	no	state-logic-correctness	undeterminable (both rounds committed together)	0
+302.6	f	3bd9c4b1174a-1791904397	security	1	3	3+	E4	2	-	unrecorded	underivable	major	no	security-integrity	undeterminable (previous-fix-diff-unavailable)	0
+302.6	f	52ea2435e957-1791906232	best-practice	2	5	3+	E4	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	test-coverage-gap	undeterminable (both rounds committed together)	0
+302.6	f	52ea2435e957-1791906232	improvements	3	5	3+	E4	1	-	unrecorded	underivable	major	no	duplication-missed-reuse	undeterminable (both rounds committed together)	0
+302.6	f	62f839a9c704-1791903008	best-practice	2	2	2	E4	1	-	unrecorded	underivable	major	no	style-maintainability	undeterminable (both rounds committed together)	0
+302.6	f	62f839a9c704-1791903008	best-practice	3	2	2	E4	1	-	unrecorded	underivable	major	no	duplication-missed-reuse	undeterminable (both rounds committed together)	0
+302.6	f	62f839a9c704-1791903008	improvements	2	2	2	E4	1	-	unrecorded	underivable	major	no	duplication-missed-reuse	undeterminable (both rounds committed together)	0
+302.6	f	62f839a9c704-1791903008	security	3	2	2	E4	1	-	unrecorded	underivable	major	no	security-permissions	undeterminable (both rounds committed together)	0
+302.6	f	748f231c37a9-1791909881	best-practice	2	8	3+	E4	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	style-maintainability	undeterminable (both rounds committed together)	0
+302.6	f	748f231c37a9-1791909881	best-practice	3	8	3+	E4	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	test-coverage-gap	undeterminable (both rounds committed together)	0
+302.6	f	fe683118b153-1791905381	best-practice	6	4	3+	E4	1	-	unrecorded	underivable	ungradeable (cited-unavailable)	no	test-coverage-gap	undeterminable (both rounds committed together)	0
+302.6	f	fe683118b153-1791905381	improvements	3	4	3+	E4	1	-	unrecorded	underivable	minor	no	scope-completeness	undeterminable (both rounds committed together)	0
+303	b	4fdd88323f84-1792498088	improvements	1	3	3+	E4	2	-	applied	applied	major	no	requirement-quality	undeterminable (fix-diff-truncated-ac2-not-shown)	1
+303	b	60acc28fd0e8-1792499416	improvements	1	5	3+	E4	2	-	raised	deferred	major	yes	over-engineering	undeterminable (fix-diff-unavailable)	1
+303	b	60acc28fd0e8-1792499416	misalignment	1	5	3+	E4	1	-	applied	applied	ungradeable (cited-text-lacks-ac2)	no	duplication-missed-reuse	undeterminable (no diff and cited text off target)	0
+303	c	7d85c02515cd-1792924718	misalignment	2	7	3+	E4	2	-	applied	applied	major	no	underspecified-contract	undeterminable (fix-diff-truncated-d3-not-shown)	0
+303	d	596aa9ca06be-1792844670	robustness	3	1	1	E4	1	-	applied	applied	major	no	scope-completeness	-	0
+303	f	3f8eaa46b397-1793444447	best-practice	1	4	3+	E4	decision	decision,inferred	applied	applied	ungradeable (cited-unavailable)	yes	style-maintainability	new-code	0
+303	f	3f8eaa46b397-1793444447	best-practice	2	4	3+	E4	decision	decision,inferred	applied	applied	major	no	test-quality	new-code	0
+303	f	3f8eaa46b397-1793444447	improvements	1	4	3+	E4	decision	decision,inferred	applied	applied	major	yes	duplication-missed-reuse	new-code	0
+303	f	3f8eaa46b397-1793444447	improvements	2	4	3+	E4	decision	decision,inferred	applied	applied	ungradeable (cited-unavailable)	yes	duplication-missed-reuse	new-code	0
+303	f	3f8eaa46b397-1793444447	misalignment	1	4	3+	E4	decision	decision,inferred	applied	applied	major	no	security-input-handling	new-code	1
+303	f	3f8eaa46b397-1793444447	misalignment	2	4	3+	E4	decision	decision,inferred	applied	applied	minor	no	style-maintainability	new-code	0
+303	f	3f8eaa46b397-1793444447	misalignment	3	4	3+	E4	decision	decision,inferred	applied	applied	minor	no	doc-drift-overclaim	old-code	0
+303	f	3f8eaa46b397-1793444447	robustness	1	4	3+	E4	decision	decision,inferred	applied	applied	major	no	security-fs-race	new-code	0
+303	f	3f8eaa46b397-1793444447	robustness	2	4	3+	E4	decision	decision,inferred	applied	applied	major	no	exit-status-contract	new-code	0
+303	f	3f8eaa46b397-1793444447	robustness	3	4	3+	E4	decision	decision,inferred	applied	applied	major	no	test-quality	new-code	0
+303	f	3f8eaa46b397-1793444447	robustness	4	4	3+	E4	decision	decision,inferred	applied	applied	minor	no	test-coverage-gap	new-code	0
+303	f	3f8eaa46b397-1793444447	security	1	4	3+	E4	decision	decision,inferred	applied	applied	minor	no	security-input-handling	new-code	0
+303	f	97065e9bc817-1793393134	best-practice	1	2	2	E4	1	-	applied	applied	ungradeable (cited-unavailable)	no	exit-status-contract	new-code	0
+303	f	970f15f8fdbc-1793470988	misalignment	2	6	3+	E4	1	-	applied	applied	minor	no	doc-drift-overclaim	old-code	0
+303	f	b4f029bed605-1793473847	improvements	2	7	3+	E4	1	-	applied	applied	major	no	duplication-missed-reuse	new-code	0
+303.1	b	9afcecabcab8-1791924626	security	1	1	1	E4	1	-	applied	applied	major	no	security-integrity	-	0
+303.1	b	b5483df7a2be-1791924905	security	2	2	2	E4	1	-	applied	applied	major	no	security-input-handling	undeterminable (both-rounds-committed-together)	0
+303.1	c	1124df7cc9c8-1791969727	robustness	1	6	3+	E4	1	decision,inferred	applied	applied	ungradeable (finding-and-cited-unavailable)	no	not-a-finding	undeterminable (finding-and-cited-text-unavailable)	0
+303.1	c	1124df7cc9c8-1791969727	robustness	2	6	3+	E4	decision	decision,inferred	applied	applied	ungradeable (finding-and-cited-unavailable)	no	not-a-finding	undeterminable (finding-and-cited-text-unavailable)	0
+303.1	c	1124df7cc9c8-1791969727	security	1	6	3+	E4	1	decision,inferred	applied	applied	major	no	fail-open-error-handling	undeterminable (both-rounds-committed-together)	0
+303.1	c	23a7912d3dc7-1791969891	misalignment	1	7	3+	E4	decision	decision,inferred	applied	applied	major	no	scope-completeness	undeterminable (both-rounds-committed-together)	0
+303.1	c	23a7912d3dc7-1791969891	robustness	1	7	3+	E4	decision	decision,inferred	applied	applied	ungradeable (cited-unavailable)	no	not-a-finding	undeterminable (finding-and-cited-text-unavailable)	0
+303.1	c	23a7912d3dc7-1791969891	robustness	2	7	3+	E4	decision	decision,inferred	applied	applied	ungradeable (cited-unavailable)	no	not-a-finding	undeterminable (finding-and-cited-text-unavailable)	0
+303.1	c	5e0e39d35515-1791926379	misalignment	1	1	1	E4	1	-	applied	applied	major	no	scope-completeness	-	0
+303.1	c	72c72f2e9110-1791972345	robustness	3	8	3+	E4	1	-	applied	applied	major	no	design-structure	new-code	1
+303.1	c	81559f5a4612-1791969111	misalignment	1	4	3+	E4	2	-	applied	applied	major	no	scope-completeness	undeterminable (previous-fix-diff-unavailable)	0
+303.1	d	c3c9d7dc7a62-1791982200	robustness	1	2	2	E4	1	-	applied	applied	major	no	underspecified-contract	undeterminable (both-rounds-committed-together)	0
+303.1	d	f2ec888a7504-1791982028	misalignment	3	1	1	E4	1	-	applied	applied	major	no	duplication-missed-reuse	-	0
+303.1.1	b	29179a6c2552-1792008633	improvements	1	2	2	E4	1	-	raised	deferred	major	yes	over-engineering	undeterminable (rounds-committed-together)	0
+303.1.2	b	60ece2483f65-1792049231	robustness	2	1	1	E4	1	-	applied	applied	major	no	requirement-quality	-	0
+303.1.2	b	60ece2483f65-1792049231	robustness	3	1	1	E4	1	-	applied	applied	major	no	fail-open-error-handling	-	0
+303.1.2	b	60ece2483f65-1792049231	security	3	1	1	E4	1	-	applied	applied	major	no	requirement-quality	-	0
+303.1.2	d	b3d9bb62163e-1792050862	misalignment	2	2	2	E4	1	-	applied	applied	major	no	scope-completeness	undeterminable (rounds-committed-together)	0
+303.1.2	d	de76c45d1465-1792049931	security	1	1	1	E4	1	-	applied	applied	major	no	fail-open-error-handling	-	0
+303.1.2	f	806067836467-1792084355	best-practice	3	2	2	E4	1	-	applied	applied	ungradeable (cited-unavailable)	no	over-engineering	new-code	0
+303.1.2	f	806067836467-1792084355	improvements	3	2	2	E4	1	-	applied	applied	ungradeable (cited-text-shows-no-code)	no	over-engineering	new-code	0
+303.1.2	f	b7cb047e80e9-1792060921	best-practice	5	1	1	E4	2	-	applied	applied	major	no	style-maintainability	-	0
+303.1.2	g	bde010edd9a7-1792087535	best-practice	3	1	1	E4	1	-	applied	applied	minor	no	style-maintainability	-	0
+303.1.3	b	cd6b5ff81988-1792138314	security	2	2	2	E4	1	-	applied	applied	major	no	state-logic-correctness	undeterminable (rounds-committed-together)	0
+303.1.3	d	09866256b6f8-1792142720	security	2	3	3+	E4	1	-	applied	applied	major	no	underspecified-contract	undeterminable (rounds-committed-together)	0
+303.1.3	f	621d6f11d078-1792167060	best-practice	1	3	3+	E4	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	new-code	0
+303.1.3	f	621d6f11d078-1792167060	best-practice	2	3	3+	E4	decision	decision,inferred	applied	applied	ungradeable (cited-text-unavailable)	no	style-maintainability	new-code	0
+303.1.3	f	621d6f11d078-1792167060	improvements	1	3	3+	E4	decision	decision,inferred	applied	applied	ungradeable (anchor-lines-not-in-cited-text)	no	duplication-missed-reuse	new-code	0
+303.1.3	f	621d6f11d078-1792167060	misalignment	1	3	3+	E4	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	new-code	0
+303.1.3	f	621d6f11d078-1792167060	robustness	1	3	3+	E4	decision	decision,inferred	applied	applied	ungradeable (cited-text-unavailable)	no	parsing-pattern-correctness	new-code	0
+303.1.3	f	621d6f11d078-1792167060	robustness	2	3	3+	E4	decision	decision,inferred	applied	applied	major	no	parsing-pattern-correctness	new-code	0
+303.1.3	f	621d6f11d078-1792167060	robustness	3	3	3+	E4	decision	decision,inferred	applied	applied	major	no	doc-drift-overclaim	new-code	0
+303.1.3	f	621d6f11d078-1792167060	security	1	3	3+	E4	1	decision,inferred	applied	applied	ungradeable (cited-text-unavailable)	no	parsing-pattern-correctness	old-code	0
+303.1.3	f	621d6f11d078-1792167060	security	2	3	3+	E4	decision	decision,inferred	applied	applied	ungradeable (cited-text-unavailable)	no	parsing-pattern-correctness	new-code	0
+303.1.3	f	621d6f11d078-1792167060	security	3	3	3+	E4	decision	decision,inferred	applied	applied	ungradeable (cited-text-unavailable)	no	parsing-pattern-correctness	old-code	0
+303.1.3	f	621d6f11d078-1792167060	security	4	3	3+	E4	decision	decision,inferred	applied	applied	ungradeable (code-not-in-cited-text)	no	doc-drift-overclaim	old-code	0
+303.1.3	f	adbafe1c4608-1792147518	best-practice	2	1	1	E4	1	-	applied	applied	minor	no	test-quality	-	0
+303.1.3	f	adbafe1c4608-1792147518	best-practice	3	1	1	E4	1	-	applied	applied	ungradeable (cited-text-unavailable)	no	style-maintainability	-	0
+303.1.3	f	c5321c94b273-1792169890	best-practice	2	4	3+	E4	2	-	applied	applied	ungradeable (cited-text-unavailable)	no	underspecified-contract	undeterminable (shown-diff-is-own-fix-prior-unseen)	0
+303.1.4	b	2f351e175c48-1792240035	improvements	1	4	3+	E4	1	-	applied	applied	major	no	requirement-quality	undeterminable (rounds-committed-together)	0
+303.1.4	b	2f351e175c48-1792240035	improvements	3	4	3+	E4	2	-	applied	applied	major	yes	over-engineering	undeterminable (previous-fix-diff-unavailable)	0
+303.1.4	b	2f351e175c48-1792240035	misalignment	1	4	3+	E4	1	-	applied	applied	major	no	requirement-quality	undeterminable (rounds-committed-together)	0
+303.1.4	b	ab493b080f87-1792238215	improvements	1	1	1	E4	2	-	applied	applied	major	yes	over-engineering	-	0
+303.1.4	b	ab493b080f87-1792238215	improvements	5	1	1	E4	1	-	applied	applied	major	yes	requirement-quality	-	0
+303.1.4	b	ab493b080f87-1792238215	misalignment	3	1	1	E4	1	-	applied	applied	minor	yes	underspecified-contract	-	0
+303.1.4	b	b731e8777dd8-1792238567	misalignment	2	2	2	E4	1	-	applied	applied	major	no	design-structure	undeterminable (rounds-committed-together)	0
+303.1.4	d	a6245657340a-1792240990	robustness	2	2	2	E4	1	-	applied	applied	minor	no	exit-status-contract	undeterminable (both-rounds-committed-together)	0
+303.2	b	1a660c73d5b0-1792340036	improvements	1	3	3+	E4	1	-	applied	applied	major	yes	scope-completeness	undeterminable (both-rounds-committed-together)	0
+303.2	b	7fc579a754a6-1792339157	security	1	1	1	E4	1	-	applied	applied	major	no	security-integrity	-	0
+303.2	b	ac9cc61fe888-1792339898	improvements	2	2	2	E4	1	-	applied	applied	major	no	duplication-missed-reuse	undeterminable (both-rounds-committed-together)	0
+303.2	b	ac9cc61fe888-1792339898	misalignment	1	2	2	E4	1	-	applied	applied	major	no	design-structure	undeterminable (both-rounds-committed-together)	0
+303.2	b	ac9cc61fe888-1792339898	robustness	2	2	2	E4	1	-	applied	applied	major	no	requirement-quality	undeterminable (both-rounds-committed-together)	0
+303.2	d	c59b915cfb2f-1792340538	misalignment	1	2	2	E4	1	-	applied	applied	major	no	scope-completeness	undeterminable (both-rounds-committed-together)	0
+303.3	b	0cb7e8ddb673-1792937597	improvements	1	1	1	E4	1	-	applied	applied	major	no	requirement-quality	-	0
+303.3	b	0cb7e8ddb673-1792937597	robustness	2	1	1	E4	1	-	applied	applied	major	no	fail-open-error-handling	-	0
+303.3	b	0cb7e8ddb673-1792937597	security	2	1	1	E4	1	-	applied	applied	major	no	security-integrity	-	0
+303.3	d	1b7b17acb0a6-1793011132	robustness	4	8	3+	E4	1	-	applied	applied	major	no	diagnostics-usability	new-code	0
+303.3	d	1b7b17acb0a6-1793011132	security	1	8	3+	E4	1	-	applied	applied	invalid	no	duplication-missed-reuse	oscillation	0
+303.3	d	52c22234cfc5-1792970620	security	1	4	3+	E4	2	-	applied	applied	major	no	security-input-handling	oscillation	0
+303.3	d	5346ac58f89d-1792939631	improvements	1	2	2	E4	2	-	applied	applied	major	yes	state-logic-correctness	undeterminable (previous-fix-diff-unavailable)	0
+303.3	d	5346ac58f89d-1792939631	improvements	2	2	2	E4	2	-	applied	applied	major	yes	scope-completeness	undeterminable (previous-fix-diff-unavailable)	0
+303.3	d	5346ac58f89d-1792939631	improvements	3	2	2	E4	1	-	applied	applied	major	no	scope-completeness	undeterminable (both-rounds-committed-together)	0
+303.3	d	5346ac58f89d-1792939631	security	2	2	2	E4	1	-	applied	applied	minor	no	security-integrity	undeterminable (both-rounds-committed-together)	0
+303.3	f	cfd9cb164442-1793019255	misalignment	3	1	1	E4	1	-	applied	applied	minor	no	style-maintainability	-	0
+303.4	b	a198fe63c830-1793034335	improvements	3	1	1	E4	1	-	applied	applied	minor	yes	requirement-quality	-	0
+303.4	d	38988053c7bb-1793378686	misalignment	1	4	3+	E4	1	-	applied	applied	major	no	test-coverage-gap	new-code	0
+303.4	d	38988053c7bb-1793378686	security	3	4	3+	E4	1	-	applied	applied	major	yes	security-input-handling	new-code	0
+303.5	b	121ac98089c7-1793494731	best-practice	1	3	3+	E4	2	-	applied	applied	major	no	requirement-quality	undeterminable (previous-fix-diff-unavailable)	0
+303.5	b	121ac98089c7-1793494731	improvements	1	3	3+	E4	2	-	applied	applied	major	no	state-logic-correctness	undeterminable (fix-diff-unavailable)	0
+303.5	b	4fc87d1d4bb3-1793494570	security	2	2	2	E4	1	-	applied	applied	major	no	fail-open-error-handling	undeterminable (both-rounds-committed-together)	0
+303.5	c	a5a27a4e16a9-1793495917	best-practice	1	2	2	E4	1	-	applied	applied	major	no	test-coverage-gap	undeterminable (both-rounds-committed-together)	0
+303.5	c	a5a27a4e16a9-1793495917	robustness	2	2	2	E4	1	-	applied	applied	major	no	diagnostics-usability	new-code	0
+303.5	c	ac5f2cf52290-1793496110	best-practice	1	3	3+	E4	1	-	applied	applied	major	no	test-coverage-gap	new-code	0
+303.5	f	18ca67cc382b-1793779639	best-practice	1	1	1	E4	1	-	applied	applied	ungradeable (test-files-not-in-exhibit)	no	test-coverage-gap	-	0
+303.5	f	18ca67cc382b-1793779639	robustness	2	1	1	E4	1	-	raised	deferred	major	no	fail-open-error-handling	-	0
+303.5	f	b4578b9d8a40-1793860507	best-practice	1	2	2	E4	2	-	applied	applied	ungradeable (cited-lines-miss-anchor-line-2082)	no	style-maintainability	undeterminable (fix-diff-unavailable)	0

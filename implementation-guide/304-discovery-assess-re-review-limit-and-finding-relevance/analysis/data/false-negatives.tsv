@@ -1,0 +1,16 @@
+lens	band	misses_charged
+best-practice	1	8
+best-practice	2	6
+best-practice	3+	6
+improvements	1	7
+improvements	2	4
+improvements	3+	3
+misalignment	1	7
+misalignment	2	3
+misalignment	3+	5
+robustness	1	5
+robustness	2	4
+robustness	3+	2
+security	1	5
+security	2	4
+security	3+	1

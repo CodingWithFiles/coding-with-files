@@ -1,0 +1,163 @@
+task	phase	seq	run_key	owner_choice	verified	record	start_source	recommended	chosen	matched_session	extra_questions	decision_round	placed
+239	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+241	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+243	f	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+252	f	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+252	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+253	f	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+260	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+265	f	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+265	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+266	f	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+266	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+267	f	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+267	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+269	f	001	-	deferred	unverified	current	order	no-recommendation	no-answer	session-1124	0	-	-
+269	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+273	f	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+273	g	001	-	deferred	unverified	current	no-round-key	not found	not found	not found	0	-	-
+275	f	001	-	halted	unverified	superseded	no-round-key	not found	not found	not found	0	-	-
+275	f	002	-	reviewed	verified	current	window	not found	not found	not found	0	-	-
+275.1	f	001	-	reviewed	verified	current	window	not found	not found	not found	0	-	-
+275.3	f	001	-	waived	verified	current	window	not found	not found	not found	0	-	-
+281	f	001	-	reviewed	verified	current	window	re-review	other	session-549	1	-	-
+282	f	001	-	reviewed	verified	current	window	not found	not found	not found	0	-	-
+283	f	001	-	waived	verified	superseded	no-round-key	not found	not found	not found	0	-	-
+283	f	002	-	waived	verified	current	window	not found	not found	not found	0	-	-
+283	g	001	-	waived	verified	superseded	no-round-key	not found	not found	not found	0	-	-
+283	g	002	-	waived	verified	current	window	not found	not found	not found	0	-	-
+283.2	f	001	-	reviewed	verified	current	window	not found	not found	not found	0	-	-
+289	f	001	-	reviewed	verified	current	window	not found	not found	not found	0	-	-
+301	f	001	-	reviewed	verified	current	window	not found	not found	not found	0	-	-
+302	f	001	-	waived	verified	current	window	waive	waive	session-4103	3	-	-
+302	g	001	984575fabcdd-1791919943	re-review	verified	current	run-key	re-review	re-review	session-4103	0	2	run-key
+302.2	f	001	-	waived	verified	current	window	not found	not found	not found	0	-	-
+302.5	d	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	2	inferred-end
+302.5	d	002	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred-end
+302.5	d	003	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	4	inferred-end
+302.5	d	004	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	5	inferred-end
+302.5	d	005	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	6	inferred-end
+302.5	d	006	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	7	inferred-end
+302.5	d	007	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	8	inferred-end
+302.5	d	008	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	9	inferred-end
+302.5	d	009	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	10	inferred-end
+302.5	d	010	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	11	inferred-end
+302.5	d	011	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	12	inferred-end
+302.5	d	012	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	13	inferred-end
+302.5	d	013	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	14	inferred-end
+302.5	d	014	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	15	inferred-end
+302.5	d	015	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	16	inferred-end
+302.5	d	016	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	17	inferred-end
+302.5	d	017	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	18	inferred-end
+302.5	d	018	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	19	inferred-end
+302.5	d	019	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	20	inferred-end
+302.5	d	020	e968fa5425ff-1791800966	waived	verified	current	run-key	waive	waive	session-4103	1	21	run-key
+302.5	f	001	034f0e9d92f4-1791805608	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+302.5	g	001	358a2884e0d3-1791809106	re-review	verified	current	run-key	waive	re-review	session-4103	0	2	run-key
+302.6	d	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	2	inferred
+302.6	d	002	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+302.6	d	003	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	4	inferred
+302.6	d	004	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	5	inferred
+302.6	d	005	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	6	inferred
+302.6	d	006	09c64b5747e9-1791893003	waived	verified	current	run-key	waive	waive	session-4103	0	7	run-key
+303	b	001	-	waived	verified	superseded	order	waive	other	session-4103	0	-	-
+303	b	002	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303	b	003	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	4	inferred
+303	b	004	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	5	inferred
+303	b	005	-	re-review	verified	superseded	order	no-recommendation	re-review	session-4103	0	6	inferred
+303	b	006	83da06ccc59c-1792605066	waived	verified	superseded	run-key	waive	waive	session-4103	8	7	run-key
+303	b	007	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	7	inferred
+303	b	008	2cf286aebc76-1792921432	re-review	verified	current	run-key	not found	not found	not found	0	8	run-key
+303	c	001	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	3	inferred
+303	c	002	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	4	inferred
+303	c	003	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	5	inferred
+303	c	004	590b88f5c62e-1792844077	waived	verified	superseded	run-key	re-review	re-review	session-4103	6	6	run-key
+303	c	005	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	6	inferred
+303	c	006	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	7	inferred
+303	c	007	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	8	inferred
+303	c	008	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	9	inferred
+303	c	009	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	10	inferred
+303	c	010	7d85c02515cd-1792927934	waived	verified	current	run-key	not found	not found	not found	0	11	run-key
+303	d	001	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	3	inferred
+303	d	002	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	4	inferred
+303	d	003	569428708106-1792847081	waived	verified	superseded	run-key	re-review	re-review	session-4103	1	3	run-key
+303	d	004	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	5	inferred
+303	d	005	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	-	-
+303	d	006	9ec9cf63b536-1792933501	waived	verified	current	run-key	not found	not found	not found	0	5	run-key
+303	f	001	-	re-review	verified	superseded	order	waive	waive	session-4103	0	3	inferred
+303	f	002	abe305a38b5f-1793393288	waived	verified	superseded	run-key	re-review	no-answer	session-4103	3	3	run-key
+303	f	003	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	4	inferred
+303	f	004	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	5	inferred
+303	f	005	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	6	inferred
+303	f	006	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	7	inferred
+303	f	007	b4f029bed605-1793473847	waived	verified	current	run-key	not found	not found	not found	0	7	run-key
+303	g	001	46182627866a-1793479974	waived	verified	current	run-key	not found	not found	not found	0	3	run-key
+303.1	b	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1	b	002	1ee158190912-1791925434	waived	verified	current	run-key	waive	waive	session-4103	0	4	run-key
+303.1	c	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1	c	002	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	4	inferred
+303.1	c	003	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	5	inferred
+303.1	c	004	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	6	inferred
+303.1	c	005	23a7912d3dc7-1791969891	waived	verified	superseded	run-key	waive	waive	session-4103	2	7	run-key
+303.1	c	006	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	7	inferred
+303.1	c	007	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	8	inferred
+303.1	c	008	a3424a04dcb5-1791977131	waived	verified	current	run-key	not found	not found	not found	0	9	run-key
+303.1	d	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1	d	002	e8c0cd550963-1792007423	waived	verified	current	run-key	waive	waive	session-4103	0	4	run-key
+303.1	f	001	-	waived	verified	current	order	waive	waive	session-4103	0	-	-
+303.1.1	b	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1.1	b	002	9bf400c96e1f-1792014885	re-review	verified	current	run-key	waive	no-answer	session-4103	0	3	run-key
+303.1.1	f	001	-	re-review	verified	superseded	order	defer	other	session-4103	0	3	inferred
+303.1.1	f	002	a46b4392dd62-1792045015	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+303.1.2	b	001	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	3	inferred
+303.1.2	b	002	3a6c20f188bc-1792049659	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+303.1.2	d	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1.2	d	002	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	4	inferred
+303.1.2	d	003	75d68f6ed7d0-1792051393	waived	verified	current	run-key	waive	waive	session-4103	0	4	run-key
+303.1.2	f	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1.2	f	002	1957566bc0ea-1792086202	waived	verified	current	run-key	waive	waive	session-4103	0	4	run-key
+303.1.3	b	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1.3	b	002	563b3a8a1b16-1792139268	waived	verified	current	run-key	waive	waive	session-4103	0	4	run-key
+303.1.3	d	001	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	3	inferred
+303.1.3	d	002	09866256b6f8-1792142720	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+303.1.3	f	001	-	re-review	verified	superseded	order	waive	re-review	session-4103	0	2	inferred
+303.1.3	f	002	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1.3	f	003	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	4	inferred
+303.1.3	f	004	2df4cba48e14-1792171639	waived	verified	current	run-key	waive	re-review	session-4103	0	5	run-key
+303.1.3	g	001	28bd5646fa5e-1792176046	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+303.1.4	b	001	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	3	inferred
+303.1.4	b	002	2f351e175c48-1792240035	waived	verified	superseded	run-key	not found	not found	not found	0	4	run-key
+303.1.4	b	003	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	4	inferred
+303.1.4	b	004	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	5	inferred
+303.1.4	b	005	49877ac637bf-1792252955	waived	verified	current	run-key	not found	not found	not found	0	6	run-key
+303.1.4	d	001	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	3	inferred
+303.1.4	d	002	3e4008a09309-1792241649	waived	verified	superseded	run-key	defer	other	session-4103	0	4	run-key
+303.1.4	d	003	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	4	inferred
+303.1.4	d	004	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	5	inferred
+303.1.4	d	005	69b7b675fb75-1792254071	waived	verified	current	run-key	not found	not found	not found	0	6	run-key
+303.1.4	f	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.1.4	f	002	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	4	inferred
+303.1.4	f	003	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	5	inferred
+303.1.4	f	004	01e5512b37fb-1792324832	waived	verified	current	run-key	waive	waive	session-4103	0	6	run-key
+303.2	b	001	1a660c73d5b0-1792340036	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+303.2	d	001	9890a45a6771-1792340662	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+303.3	b	001	ce607ba69a4b-1792937869	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+303.3	d	001	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	3	inferred
+303.3	d	002	-	re-review	verified	superseded	order	re-review	re-review	session-4103	0	4	inferred
+303.3	d	003	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	5	inferred
+303.3	d	004	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	6	inferred
+303.3	d	005	2679a51bcbf9-1793009032	waived	verified	superseded	run-key	waive	waive	session-4103	1	7	run-key
+303.3	d	006	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	7	inferred
+303.3	d	007	1b7b17acb0a6-1793011132	waived	verified	current	run-key	not found	not found	not found	0	8	run-key
+303.3	f	001	cfd9cb164442-1793019255	waived	verified	current	run-key	waive	no-answer	session-4103	0	1	run-key
+303.4	b	001	cf3db74be010-1793034683	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key
+303.4	d	001	452e1e554818-1793038737	waived	verified	superseded	run-key	waive	waive	session-4103	1	3	run-key
+303.4	d	002	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	3	inferred
+303.4	d	003	38988053c7bb-1793378686	waived	verified	current	run-key	not found	not found	not found	0	4	run-key
+303.4	f	001	a25217dd697a-1793382566	waived	verified	current	run-key	not found	not found	not found	0	3	run-key
+303.5	b	001	-	re-review	verified	superseded	no-round-key	not found	not found	not found	0	3	inferred
+303.5	b	002	a16614483992-1793495005	waived	verified	current	run-key	not found	not found	not found	0	4	run-key
+303.5	c	001	ac5f2cf52290-1793496110	waived	verified	current	run-key	not found	not found	not found	0	3	run-key
+303.5	d	001	0d158dd92cba-1793527509	waived	verified	current	run-key	not found	not found	not found	0	3	run-key
+303.5	f	001	-	re-review	verified	superseded	order	other	no-answer	session-4103	0	3	inferred
+303.5	f	002	b06e9b59aa68-1793861547	waived	verified	current	run-key	waive	waive	session-4103	0	3	run-key

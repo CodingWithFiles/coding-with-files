@@ -1,0 +1,26 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+16e6a85965ca03a7	grade	row	major	no	-	contradicts-gate-rule		claude-opus-5-5
+186b3fadf8cc5221	grade	row	minor	no	-	unstated-export-status		claude-opus-5-5
+2ed3783075091aa7	grade	row	major	no	-	wrong-exit-status		claude-opus-5-5
+32f903c422b8bd58	grade	row	major	no	-	misleading-security-doc		claude-opus-5-5
+35936981deb2eaae	grade	row	major	no	-	missing-gate		claude-opus-5-5
+371b6e6f120e1e3a	grade	row	major	no	-	incomplete-signal-definition		claude-opus-5-5
+48b107cbfb20503d	grade	row	minor	no	-	over-shared-helper		claude-opus-5-5
+4c516c8ab898b0fb	grade	row	major	no	-	missing-gate		claude-opus-5-5
+4e8128189083bc10	grade	row	minor	no	-	untestable-test-case		claude-opus-5-5
+54100a18e8a7651f	grade	row	major	no	-	duplicated-gate-rule		claude-opus-5-5
+63c3902f9ca69ae6	grade	row	minor	yes	listing-line shape check for input real git cannot produce	unnamed-diagnostic-detail		claude-opus-5-5
+7ea8bcf651639a87	grade	row	major	no	-	vacuous-empty-case		claude-opus-5-5
+837f9befb8ba4a38	grade	row	major	no	-	fail-narrow-drop		claude-opus-5-5
+866ea4d8dcdba78e	grade	row	major	no	-	inconsistent-path-resolution		claude-opus-5-5
+8e1643df9b0101bc	grade	row	major	no	-	contradicts-gate-rule		claude-opus-5-5
+9db915d8516a5287	grade	row	minor	yes	create no-task keepalive line with no task to gate	unneeded-output-line		claude-opus-5-5
+aac7f6d02838787e	grade	row	major	yes	second glob statement of the ref scope via cwf_ref_patterns	duplicated-scope-rule		claude-opus-5-5
+acb538ad66e697da	grade	row	major	no	-	stale-doc		claude-opus-5-5
+c1ed0884cc383cba	grade	row	minor	yes	direct gate test for a state the parser refuses	unreachable-state-test		claude-opus-5-5
+c9a420d4e17c19c3	grade	row	minor	yes	test cases for states the walk cannot reach	unreachable-state-test		claude-opus-5-5
+ccc0676943796923	grade	row	minor	no	-	unstated-edge-case		claude-opus-5-5
+cf4ecd709a370b5f	grade	row	major	no	-	inconsistent-docs		claude-opus-5-5
+e1144c08136d53ae	grade	row	minor	yes	test asserting a constant line	redundant-test		claude-opus-5-5
+f89767e0135ce30e	grade	row	major	yes	listing-line shape check for input real git cannot produce	unreachable-input-guard		claude-opus-5-5
+fc1b902cfc06527b	grade	row	minor	yes	listing-line shape check for input real git cannot produce	unstated-exit-status		claude-opus-5-5

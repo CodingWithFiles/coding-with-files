@@ -1,0 +1,25 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+00e8a03c7668e328	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+01a96c3a7f437cfd	rework	row					new-code	claude-opus-5-5
+01b9c6e97c355a79	rework	row					new-code	claude-opus-5-5
+02280e0802072317	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+046d9a76dcaa13ec	rework	row					old-code	claude-opus-5-5
+04a3a89a3e952d52	rework	row					new-code	claude-opus-5-5
+052aa3eed0282c60	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+082e1ab1200bf905	rework	row					new-code	claude-opus-5-5
+08a1ba5a49981fbe	rework	row					old-code	claude-opus-5-5
+09e0e9bc60a02f58	rework	row					undeterminable (diff-mixes-rounds)	claude-opus-5-5
+0a4c0585292ce440	rework	row					new-code	claude-opus-5-5
+0d551f8d12e504d0	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+114eaddcb9e3a448	rework	row					new-code	claude-opus-5-5
+11a63ef29caded52	rework	row					undeterminable (diff-shows-only-current-fix)	claude-opus-5-5
+12ee45937f357650	rework	row					undeterminable (diff-adds-whole-file)	claude-opus-5-5
+136aad7eeb9ca759	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+143a19b7a3656be4	rework	row					new-code	claude-opus-5-5
+1538fa8da94843fa	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+166f623c8cc03282	rework	row					new-code	claude-opus-5-5
+1a1855aee20f2db5	rework	row					undeterminable (diff-shows-only-current-fix)	claude-opus-5-5
+1c4f0c3fc74be8f8	rework	row					old-code	claude-opus-5-5
+1ecbda14c522406b	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+1fa19b30257e74ad	rework	row					undeterminable (diff-adds-whole-file)	claude-opus-5-5
+316e010c252bdc97	rework	row					new-code	claude-opus-5-5

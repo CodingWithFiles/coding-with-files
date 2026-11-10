@@ -1,0 +1,19 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0066dab5165c35f8	grade	row	major	no	-	missing-reviewer-guardrail		claude-opus-5-5
+008543751aab4491	grade	row	invalid	no	-	false-breakage-claim		claude-opus-5-5
+01873fa04c4f17bd	grade	row	minor	no	-	unscoped-claim		claude-opus-5-5
+01965161b88c98d5	grade	row	major	yes	owner-added strictness knob inert by default	closed-set-not-updated		claude-opus-5-5
+0349c08045909098	grade	row	major	no	-	unbounded-path-segment		claude-opus-5-5
+03efe9ebf87eda7c	grade	row	minor	no	-	prefix-match-allowlist		claude-opus-5-5
+05dd95e59c19fc24	grade	row	major	no	-	inherited-unchecked-invariant		claude-opus-5-5
+07c227de277a71dc	grade	row	minor	no	-	wrong-stated-rationale		claude-opus-5-5
+088f8cdd08415df6	grade	row	minor	yes	owner-added strictness knob inert by default	undocumented-token-asymmetry		claude-opus-5-5
+08dd163eee447af3	grade	row	major	no	-	stale-cross-ref-count		claude-opus-5-5
+08df95774597c75e	grade	row	major	no	-	stale-cross-ref-count		claude-opus-5-5
+0a156aa56bffdb1e	grade	row	minor	no	-	missing-precedent-citation		claude-opus-5-5
+0a3f84bb428be7f8	grade	row	major	no	-	unnamed-convention-helper		claude-opus-5-5
+0bfcc4021dd3e514	grade	row	major	no	-	missing-runtime-guard		claude-opus-5-5
+0c0ecde0c88f52e2	grade	row	minor	no	-	unlisted-git-invocation		claude-opus-5-5
+0e31ff391d8aae89	grade	row	major	no	-	duplicated-ordered-write-recipe		claude-opus-5-5
+10c41dfdd090d58e	grade	row	major	yes	owner-added strictness knob inert by default	scope-missing-downstream-plans		claude-opus-5-5
+10f49ce1ccf0b5b4	grade	row	major	no	-	split-rejoin-conversion-hazard		claude-opus-5-5

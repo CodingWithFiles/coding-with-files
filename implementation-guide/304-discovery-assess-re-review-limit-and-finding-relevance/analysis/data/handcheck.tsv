@@ -1,0 +1,6 @@
+kind	checked	match	pending	mismatch_rate	verdict
+decision-pairing	10	10	0	0.0000	ok
+decision-placement	10	8	0	0.2000	extractor-defect
+finding-disposition	10	10	0	0.0000	ok
+report-findings	10	10	0	0.0000	ok
+round-lenses	10	10	0	0.0000	ok

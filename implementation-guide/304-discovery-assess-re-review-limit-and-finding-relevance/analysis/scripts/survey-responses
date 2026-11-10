@@ -1,0 +1,61 @@
+#!/usr/bin/env perl
+#
+# survey-responses - count Author Response line shapes and verdict words per
+# task, and how each report's findings enumerate (c- D6 shape survey). Its
+# counts go into inventory.md before the extractor's patterns are relied on.
+#
+# Writes: response-shapes.tsv (task family shape count), verdict-words.tsv
+# (word count), report-parse.tsv (task family ar state outcome count),
+# rework-recorded.tsv (the rework classes Author Responses record).
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use CWF::IO qw(init_script read_text);
+use Analysis qw(repo_root out_dir fatal guarded tsv_text new_run);
+use Report qw(parse_report);
+use Corpus qw(report_files);
+init_script();
+
+GetOptions('repo=s' => \(my $repo = repo_root()), 'out=s' => \my $out)
+    or fatal('usage: survey-responses [--repo=<dir>] [--out=<dir>]');
+my $run = new_run(name => 'survey-responses', dir => out_dir($out));
+
+my ($runs) = report_files($repo);
+my (%shape, %word, %parse);
+for my $f (@$runs) {
+    $run->attempt;
+    my ($text, $why) = read_text(File::Spec->catfile($repo, $f->{path}), max => 4 << 20);
+    unless (defined $text) { $run->error($f->{path}, $why); next }
+    my ($ok, $r) = guarded(sub { parse_report($text) });
+    unless ($ok) { $run->error($f->{path}, 'library-croak'); next }
+    my $outcome = defined $r->{findings} ? 'counted' : "uncounted:$r->{uncounted}";
+    $parse{"$f->{task}\t$f->{family}\t$r->{ar}\t$r->{state}\t$outcome"}++;
+    # No in-scope report records a rework class (the line first appears in Task
+    # 304), so no shape was surveyed and no pattern exists: every such line is
+    # unparsed and its findings get rework packets (d- Primary Changes).
+    $run->error($f->{path}, 'rework-unparsed') if $r->{rework};
+    for my $e (@{ $r->{entries} }) {
+        $shape{"$f->{task}\t$f->{family}\t$e->{shape}"}++;
+        $word{ $e->{verdict} }++ if defined $e->{verdict} && $e->{shape} =~ /label|bold/;
+    }
+}
+
+my $rows = sub { my ($h) = @_; [ map { [ split(/\t/, $_), $h->{$_} ] } keys %$h ] };
+for my $spec (['response-shapes.tsv', [qw(task family shape count)], \%shape, 3],
+              ['verdict-words.tsv', [qw(word count)], \%word, 1],
+              ['report-parse.tsv', [qw(task family ar state outcome count)], \%parse, 5]) {
+    my ($name, $cols, $h, $k) = @$spec;
+    my ($text, $rej) = tsv_text($cols, $rows->($h), keys => $k);
+    $run->error("$name:" . join('/', @{ $_->[0] }[0 .. $k - 1]), $_->[1]) for @$rej;
+    $run->file($name, $text);
+}
+my ($rw) = tsv_text([qw(task phase run_key lens finding rework_class)], [], keys => 5);
+$run->file('rework-recorded.tsv', $rw);
+$run->finish;
+print 'survey-responses: ' . scalar(@$runs) . " reports\n";
+exit 0;

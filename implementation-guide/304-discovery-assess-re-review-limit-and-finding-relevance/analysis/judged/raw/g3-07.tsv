@@ -1,0 +1,17 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0ae0263cdd57a3d6	grade	row	major	no	-	unscoped-refusal-blocks-halt		claude-opus-5-5
+0de1c2871df0092d	grade	row	major	no	-	unspecified-legacy-state		claude-opus-5-5
+0ee7427b3f3d96ea	grade	row	major	yes	permanent real-tree tests that FR4 does not require	test-depends-on-mutable-records		claude-opus-5-5
+14d5cc8a99e002d8	grade	row	minor	no	-	missing-utility-script		claude-opus-5-5
+14e71b479364e6aa	grade	row	ungradeable (cited-unavailable)	no	-	unneeded-cache-wrapper		claude-opus-5-5
+1529781d7c889ca5	grade	row	major	no	-	parallel-config-scheme		claude-opus-5-5
+18b94922b2fd6aa8	grade	row	ungradeable (cited-unavailable)	no	-	untested-failure-path		claude-opus-5-5
+1abfa99bf970f9da	grade	row	ungradeable (anchored-lines-not-in-cited-text)	no	-	incomplete-test-coverage		claude-opus-5-5
+1c3afb7ecb287f64	grade	row	major	no	-	inconsistent-help-mechanism		claude-opus-5-5
+1eca70614a7a5eba	grade	row	major	no	-	unbound-record-field		claude-opus-5-5
+200ce486b0637386	grade	row	ungradeable (cited-pattern-not-in-exhibit)	no	-	duplicated-validation-pattern		claude-opus-5-5
+24964bdfd80dd19e	grade	row	major	no	-	ambiguous-return-shape		claude-opus-5-5
+250302a43b77e674	grade	row	major	no	-	undefined-comparison-extent		claude-opus-5-5
+2986b5f22d4aeaba	grade	row	major	no	-	agent-controlled-gate-input		claude-opus-5-5
+2a11a4b81416d47f	grade	row	major	no	-	unvalidated-key-path-join		claude-opus-5-5
+39156125ac364148	grade	row	ungradeable (cited-unavailable)	no	-	redundant-double-read		claude-opus-5-5

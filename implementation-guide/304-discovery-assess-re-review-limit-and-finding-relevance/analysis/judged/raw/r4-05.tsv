@@ -1,0 +1,6 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0c0dc2179f820755	rework	row					undeterminable (fix-diff-unavailable)	claude-opus-5-5
+11139dc9de4eeaf3	rework	row					undeterminable (fix-diff-unavailable)	claude-opus-5-5
+114edcb55977d563	rework	row					undeterminable (fix-diff-truncated-d3-not-shown)	claude-opus-5-5
+15d5beb27485daff	rework	row					undeterminable (fix-diff-truncated-ac2-not-shown)	claude-opus-5-5
+2080b9fc85e67558	rework	row					undeterminable (fix-diff-unavailable)	claude-opus-5-5

@@ -1,0 +1,14 @@
+sample	kind	class	rated	disagreement	verdict
+first	attribution	pooled	10	0.6000	revise
+first	bore-out	claude-assessed	7	-	not-counted
+first	bore-out	pooled	22	0.0455	ok
+first	disposition	claude-assessed	11	-	not-counted
+first	disposition	pooled	4	0.7500	ok
+first	grade	claude-assessed	11	-	not-counted
+first	grade	pooled	19	0.2105	revise
+first	rework	claude-assessed	8	-	not-counted
+first	rework	pooled	7	0.2857	ok
+first	triage	claude-assessed	4	-	not-counted
+first	triage	pooled	11	0.0909	ok
+fresh	attribution	pooled	10	0.8000	revise
+fresh	triage	pooled	15	0.6000	revise

@@ -1,0 +1,253 @@
+#!/usr/bin/env perl
+#
+# extract-rounds - the round census (c- D2, D4, D6): one row per round of every
+# in-scope reviewed phase, and one per finding with its disposition.
+#
+# A round's lens set and states come from its sealed `round` record; a round
+# with none takes them from its phase's wf file at the commit that first holds
+# the round (lens_source wf-file), when that file's review block is this
+# round's, and otherwise from its reports (lens_source reports: a lens with no
+# report is `not-preserved`, since a clean report was never kept).
+#
+# report_commit is that first commit: the committed state nearest what the
+# round's reviewers saw (c- D14, D10 cost proxies).
+#
+# Writes: rounds.tsv, findings.tsv, extract-rounds.errors.tsv.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use CWF::IO qw(init_script read_text decode_text);
+use CWF::Common qw(capture_git $RUN_KEY_ATOM run_key_epoch);
+use CWF::TaskState qw(round_record_read resolutions_read finding_key round_family
+                      code_review_disposition_get reviewers_launched_get review_states_of_lines);
+use Analysis qw(repo_root out_dir fatal guarded tsv_text new_run git_records);
+use Report qw(parse_report canonical_verdict @LENSES);
+use Corpus qw(task_cmp in_scope_task era_of round_limit_of %PHASE_LETTER %WF_FILE);
+init_script();
+
+GetOptions('repo=s' => \(my $repo = repo_root()), 'out=s' => \my $out)
+    or fatal('usage: extract-rounds [--repo=<dir>] [--out=<dir>]');
+my $run = new_run(name => 'extract-rounds', dir => out_dir($out));
+chdir $repo or fatal('cannot enter the repository');
+
+my $LENS = join '|', map { quotemeta } @LENSES;
+my %KNOWN_STATE = map { $_ => 1 } @CWF::Common::ROUND_LENS_STATES;
+my %HEADING_LENS =map { (my $h = $_) =~ s/\b(\w)/\u$1/g; ($h => $_, lc $h => $_) } @LENSES;
+
+# --- Every run directory and what it holds ----------------------------------
+my %runs;    # run dir -> { task, task_dir, family, phase, letter, key, reports{lens}, round, resolutions }
+for my $path (git_records($repo, "\0", 'ls-files', '-z', '--', 'implementation-guide')) {
+    next unless $path =~ m{\A((implementation-guide/(?:.+/)?(\d+(?:\.\d+)*)-[a-z]+-[^/]+)/(plan|changeset)-reviews/([a-z-]+)/($RUN_KEY_ATOM))/([^/]+)\z};
+    my ($dir, $tdir, $task, $family, $phase, $key, $file) = ($1, $2, $3, $4, $5, $6, $7);
+    next unless in_scope_task($task) && $PHASE_LETTER{$phase};
+    my $r = $runs{$dir} //= { task => $task, task_dir => $tdir, family => $family, phase => $phase,
+                              letter => $PHASE_LETTER{$phase}, key => $key, reports => {} };
+    if ($file =~ /\A($LENS)\.md\z/) { $r->{reports}{$1} = $path }
+    elsif ($file eq 'round' || $file eq 'resolutions') { $r->{$file} = 1 }
+}
+
+# --- The commit that first holds each run directory, from every ref ---------
+my ($log, $code) = capture_git({ stderr => 'discard' }, 'log', '--all', '--reverse',
+    '--format=%x01%H %ct', '--name-only', '-z', '--', 'implementation-guide');
+fatal("git log exited $code") if $code;
+my %first;
+for my $chunk (split /\x01/, $log) {
+    my ($hdr, @names) = split /\0/, $chunk;
+    next unless defined $hdr && $hdr =~ /\A([0-9a-f]{40}) ([0-9]+)\z/;
+    my ($sha, $ct) = ($1, $2);
+    for my $n (@names) {
+        $n =~ s/\A\n//;
+        $first{$1} //= [$sha, $ct] if $n =~ m{\A(.+/(?:plan|changeset)-reviews/[a-z-]+/$RUN_KEY_ATOM)/};
+    }
+}
+
+my %show;
+sub wf_at {
+    my ($sha, $path) = @_;
+    return $show{"$sha:$path"} //= do {
+        my ($bytes, $c) = capture_git({ stderr => 'discard' }, 'show', "$sha:$path");
+        my ($ok, $chars) = $c == 0 ? guarded(sub { decode_text($bytes, $path) }) : (0);
+        $ok ? [split /^/, $chars] : [];
+    };
+}
+
+# --- Owner records, by run key ----------------------------------------------
+my %owner;   # "$task_dir\t$letter\t$key" -> [kind, verified]
+my %owner_seen;
+sub owner_records {
+    my ($tdir, $letter) = @_;
+    return if $owner_seen{"$tdir\t$letter"}++;
+    my $wf = File::Spec->catfile($repo, $tdir, $WF_FILE{$letter});
+    my ($ok, $d) = guarded(sub { code_review_disposition_get($wf) });
+    unless ($ok) { $run->error("$tdir/$WF_FILE{$letter}", 'library-croak'); return }
+    return unless $d;
+    for my $rec ($d, @{ $d->{superseded} || [] }) {
+        next unless defined $rec->{round} && defined $rec->{kind};
+        push @{ $owner{"$tdir\t$letter\t$rec->{round}"} }, [$rec->{kind}, $rec->{verified} ? 1 : 0];
+    }
+}
+
+# --- Rounds -----------------------------------------------------------------
+my (@round_rows, @finding_rows);
+my %by_phase;
+push @{ $by_phase{"$_->{task_dir}\t$_->{letter}"} }, $_ for values %runs;
+
+for my $pk (sort keys %by_phase) {
+    my @phase_runs = @{ $by_phase{$pk} };
+    for my $r (@phase_runs) {
+        my $dir = "$r->{task_dir}/$r->{family}-reviews/$r->{phase}/$r->{key}";
+        $r->{dir} = $dir;
+        $r->{commit} = $first{$dir};
+        $r->{epoch} = run_key_epoch($r->{key}) // ($r->{commit} ? $r->{commit}[1] : 0);
+    }
+    @phase_runs = sort { $a->{epoch} <=> $b->{epoch} || $a->{key} cmp $b->{key} } @phase_runs;
+    my $idx = 0;
+    for my $r (@phase_runs) {
+        $idx++;
+        $run->attempt;
+        $r->{idx} = $idx;
+        my ($tdir, $letter, $key) = @$r{qw(task_dir letter key)};
+        my $abs = File::Spec->catfile($repo, $tdir);
+        my (%states, $source, $version);
+        my $wf = $r->{commit} ? wf_at($r->{commit}[0], "$tdir/$WF_FILE{$letter}") : [];
+        ($version) = map { /\A- \*\*Template Version\*\*:\s*([0-9.]+)/ ? $1 : () } @$wf;
+
+        if ($r->{round}) {
+            my ($ok, $rec, $why) = guarded(sub { round_record_read($abs, family => $r->{family},
+                                                                   letter => $letter, key => $key) });
+            if (!$ok)       { $run->error("$r->{dir}/round", 'library-croak') }
+            elsif (!$rec)   { $run->error("$r->{dir}/round", $why) }
+            else            { %states = %{ $rec->{lenses} }; $source = 'round-record' }
+        }
+        if (!defined $source && @$wf) {
+            my ($block_key) = map { /\ARun key: `($RUN_KEY_ATOM)`/ ? $1 : () } reverse @$wf;
+            my $latest_here = !grep { $_ ne $r && $_->{commit} && $_->{commit}[0] eq $r->{commit}[0]
+                                      && $_->{epoch} > $r->{epoch} } @phase_runs;
+            if ((defined $block_key && $block_key eq $key) || (!defined $block_key && $latest_here)) {
+                my ($ok, undef, $st) = guarded(sub { review_states_of_lines($wf, $version // '2.1') });
+                if ($ok && $st && %$st) {
+                    for my $h (keys %$st) {
+                        (my $name = $h) =~ s/ Review\z//;
+                        my $lens = $HEADING_LENS{$name} // $HEADING_LENS{lc $name};
+                        next unless defined $lens;
+                        # Only a state from the closed set is kept: a hand-written
+                        # state line is free text and is never committed.
+                        my $s = $st->{$h}{state} // '';
+                        $states{$lens} = $KNOWN_STATE{$s} ? $s : 'nonstandard';
+                    }
+                    $source = 'wf-file' if %states;
+                }
+            }
+        }
+        my %reports = %{ $r->{reports} };
+        my %parsed;
+        for my $lens (sort keys %reports) {
+            my ($text, $why) = read_text(File::Spec->catfile($repo, $reports{$lens}), max => 4 << 20);
+            unless (defined $text) { $run->error($reports{$lens}, $why); next }
+            my ($ok, $p) = guarded(sub { parse_report($text) });
+            unless ($ok) { $run->error($reports{$lens}, 'library-croak'); next }
+            $parsed{$lens} = $p;
+        }
+        unless (defined $source) {
+            $source = 'reports';
+            my ($roster) = @$wf ? reviewers_launched_get($wf) : ([]);
+            my %set = map { ($HEADING_LENS{$_} // $HEADING_LENS{lc $_} // ()) => 1 } @$roster;
+            $set{$_} = 1 for keys %reports;
+            $states{$_} = $parsed{$_} ? $parsed{$_}{state} : $reports{$_} ? 'unreadable' : 'not-preserved'
+                for keys %set;
+        }
+
+        owner_records($tdir, $letter);
+        my $owners = $owner{"$tdir\t$letter\t$key"} || [];
+        my ($limit, $limit_src) = round_limit_of($r->{task}, $letter, $version);
+        push @round_rows, [ $r->{task}, $letter, $r->{family}, $key, $r->{epoch}, $idx, era_of($r->{task}),
+            join(',', sort keys %states), join(',', map { "$_=$states{$_}" =~ s/ /_/gr } sort keys %states),
+            $source, join(',', map { $_->[0] } @$owners) || '-', join(',', map { $_->[1] } @$owners) || '-',
+            $limit, $limit_src, $version // 'unknown', $r->{round} ? 1 : 0,
+            $r->{commit} ? $r->{commit}[0] : '-' ];
+
+        # --- Findings and dispositions (D6) ---
+        my $res;
+        if ($r->{resolutions}) {
+            my ($ok, $rec, $why) = guarded(sub {
+                return (undef, 'no-round-family') unless defined round_family($letter, $abs);
+                resolutions_read($abs, family => $r->{family}, letter => $letter, key => $key) });
+            if (!$ok)     { $run->error("$r->{dir}/resolutions", 'library-croak') }
+            elsif (!$rec) { $run->error("$r->{dir}/resolutions", $why) }
+            else          { $res = $rec }
+        }
+        my %matched;
+        my $waiver = (grep { $_->[0] =~ /\A(?:waived|deferred)\z/ && $_->[1] } @$owners)[0];
+        for my $lens (sort keys %parsed) {
+            my $p = $parsed{$lens};
+            $run->attempt;
+            # A report the parser cannot enumerate still has its findings named
+            # by the round's flags: a flag's key is finding_key("<lens>-<n>").
+            if (!defined $p->{findings} && $res) {
+                my @n = grep { $res->{by}{"$lens " . finding_key("$lens-$_")} } 1 .. 99;
+                $p->{findings} = \@n if @n;
+                $p->{recovered} = 1 if @n;
+            }
+            unless (defined $p->{findings}) {
+                push @finding_rows, [ $r->{task}, $letter, $key, $idx, $lens, 'uncounted',
+                                      "uncounted:$p->{uncounted}", 'parse', $reports{$lens} ];
+                next;
+            }
+            my %entry;
+            for my $e (@{ $p->{entries} }) {
+                next unless defined $e->{label};
+                my ($el, $n) = $e->{label} =~ /\A(?:($LENS)-)?(\d+)\z/ or next;
+                next if defined $el && $el ne $lens;
+                $entry{$n} //= $e;
+            }
+            for my $n (@{ $p->{findings} }) {
+                my $label = "$lens-$n";
+                my ($disp, $src);
+                my $flag = $res ? $res->{by}{"$lens " . finding_key($label)} : undef;
+                if ($flag) {
+                    ($disp, $src) = ($flag->{resolution}, 'resolutions');
+                    $matched{"$lens " . finding_key($label)} = 1;
+                } elsif (my $e = $entry{$n}) {
+                    my $c = canonical_verdict($e->{verdict});
+                    ($disp, $src) = defined $c ? ($c, 'author-response') : ('pending', 'author-response-judged');
+                } elsif ($p->{ar} eq 'list' || $p->{ar} eq 'prose') {
+                    ($disp, $src) = ('pending', 'author-response-judged');
+                } elsif ($waiver) {
+                    ($disp, $src) = ($waiver->[0], 'owner-record');
+                } else {
+                    ($disp, $src) = ('unrecorded', 'none');
+                }
+                push @finding_rows, [ $r->{task}, $letter, $key, $idx, $lens, $n, $disp, $src, $reports{$lens} ];
+            }
+        }
+        # A lens recorded with findings whose report is not in the run directory
+        # has findings the census cannot see: never zero (D9).
+        for my $lens (sort grep { ($states{$_} // '') eq 'findings' && !$reports{$_} } keys %states) {
+            $run->attempt;
+            push @finding_rows, [ $r->{task}, $letter, $key, $idx, $lens, 'uncounted',
+                                  'uncounted:report-missing', 'parse', '-' ];
+        }
+        if ($res) {
+            $run->error("$r->{dir}/resolutions:$_", 'orphan-flag')
+                for grep { !$matched{$_} } sort keys %{ $res->{by} };
+        }
+    }
+}
+
+my ($rt, $rrej) = tsv_text([qw(task phase family run_key epoch round_idx era lenses_launched lens_states
+                               lens_source owner_record owner_verified round_limit round_limit_source
+                               format_version has_round_record report_commit)], \@round_rows, keys => 4);
+my ($ft, $frej) = tsv_text([qw(task phase run_key round_idx lens finding disposition disposition_source
+                               report_path)], \@finding_rows, keys => 6);
+$run->error("rounds.tsv:" . join('/', @{ $_->[0] }[0, 1, 3]), $_->[1]) for @$rrej;
+$run->error("findings.tsv:" . join('/', @{ $_->[0] }[0, 1, 2, 4, 5]), $_->[1]) for @$frej;
+$run->file('rounds.tsv', $rt);
+$run->file('findings.tsv', $ft);
+$run->finish;
+printf "extract-rounds: %d rounds, %d finding rows\n", scalar @round_rows, scalar @finding_rows;
+exit 0;

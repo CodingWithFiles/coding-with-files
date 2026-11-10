@@ -1,0 +1,9 @@
+task 304 phase g run 8e1bf8ca9df0-1794335850
+finding security 264337e2d92a applied
+finding security 373c83951bb7 applied
+finding security 65ebcdd765b7 raised
+finding security 0a0bac1b271e applied
+finding best-practice 7045d23bd4d9 applied
+finding best-practice 9f0b37893c2f raised
+finding best-practice 8239c671e02c applied
+digest 2f13d5d623df

@@ -1,0 +1,23 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+00a976a569b90864	grade	row	major	no	-	unbuildable-test-case		claude-opus-5-5
+00fce6df9dec9a87	grade	row	major	no	-	unescaped-control-chars		claude-opus-5-5
+01e9642b11d1f015	grade	row	minor	no	-	toctou-check-then-open		claude-opus-5-5
+020ebd294c11207a	grade	row	major	no	-	underspecified-exec-contract		claude-opus-5-5
+02ea4221f3604001	grade	row	ungradeable (cited-unavailable)	no	-	index-stat-cache-trust		claude-opus-5-5
+034ffcbe6c519d7c	grade	row	ungradeable (cited-unavailable)	no	-	stale-comment-claim		claude-opus-5-5
+03a34ee0025c6e14	grade	row	ungradeable (cited-unavailable)	no	-	awkward-api-workaround		claude-opus-5-5
+03fa3c11faee445d	grade	row	ungradeable (cited-file-unrelated-to-code)	no	-	redundant-repeated-read		claude-opus-5-5
+05ac96a7f7fa57a1	grade	row	ungradeable (cited-file-unrelated-to-code)	no	-	undocumented-exit-status		claude-opus-5-5
+063f76237c76d5cc	grade	row	ungradeable (cited-unavailable)	no	-	positional-capture-groups		claude-opus-5-5
+070ad021d002eba4	grade	row	major	yes	planned json fields with no consumer	unused-output-fields		claude-opus-5-5
+0934a42166afd66f	grade	row	ungradeable (cited-lines-omit-the-code)	no	-	definedness-vs-truth-test		claude-opus-5-5
+0d9ece805fa45b90	grade	row	major	no	-	swallowed-git-failure		claude-opus-5-5
+0e2716e61bfddda2	grade	row	major	no	-	nested-repo-redirect		claude-opus-5-5
+0f3cb66ac618a6ef	grade	row	minor	no	-	timing-dependent-test		claude-opus-5-5
+1104a6b62851829b	grade	row	ungradeable (cited-lines-omit-the-code)	no	-	reimplemented-existing-helper		claude-opus-5-5
+11e2860b30511387	grade	row	ungradeable (cited-file-unrelated-to-code)	no	-	redundant-repeated-read		claude-opus-5-5
+14a58d1b9124a728	grade	row	major	no	-	wrong-route-mapping		claude-opus-5-5
+16cae35586b9551d	grade	row	ungradeable (cited-unavailable)	no	-	decline-overwritten-by-credit		claude-opus-5-5
+1ae7d7e0b167f4b1	grade	row	major	no	-	overstated-guarantee		claude-opus-5-5
+223205cd5a0fa235	grade	row	major	no	-	untested-security-scrub		claude-opus-5-5
+3201c0f924cffccc	grade	row	ungradeable (cited-lines-omit-the-code)	no	-	stale-comment-claim		claude-opus-5-5

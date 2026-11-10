@@ -1,0 +1,37 @@
+#!/usr/bin/env perl
+#
+# list-refs - every ref with its object, sorted, less this task's two branches
+# (d- Supporting Changes). The same script makes data/refs-start.tsv at the
+# start of f- and the list g- compares with it, so the filter cannot drift.
+#
+# A ref name cannot hold a space or a control character (git-check-ref-format),
+# so "<sha> <ref>" lines are unambiguous.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use CWF::IO qw(init_script write_text print_bytes);
+use Analysis qw(repo_root out_dir fatal git_records);
+init_script();
+
+my %EXCLUDED = map { $_ => 1 }
+    'refs/heads/discovery/304-assess-re-review-limit-and-finding-relevance',
+    'refs/heads/discovery/304-assess-re-review-limit-and-finding-relevance-checkpoints';
+
+GetOptions('repo=s' => \(my $repo = repo_root()), 'out=s' => \my $out)
+    or fatal('usage: list-refs [--repo=<dir>] [--out=<dir>]');
+
+my @lines = sort grep { my ($ref) = /\A\S+ (\S+)\z/; defined $ref && !$EXCLUDED{$ref} }
+    git_records($repo, "\n", 'for-each-ref', '--format=%(objectname) %(refname)');
+my $text = join '', map { "$_\n" } @lines;
+
+if (defined $out) {
+    write_text(File::Spec->catfile(out_dir($out), 'refs-start.tsv'), $text, mode => 0600);
+} else {
+    print_bytes($text);
+}
+exit 0;

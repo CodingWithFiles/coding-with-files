@@ -2,6 +2,14 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 304: assess re review limit and finding relevance
+
+### Status: Complete (2026-11-10)
+### Impact: Measured the review rounds over tasks 251-303.x (299 phases, 647 rounds, 7742 findings): late rounds still find valid findings (band 3+ major-or-security 0.83), so keep a numeric limit of 3 and stop at it unless an important finding is open.
+
+### Changes
+Report `report.md` with reproducible tables (`analysis/data/report-tables.md`), the analysis toolkit and its 147 tests, rubric v2-v4, and an allow-list audit of judge tool use. Escape figures failed owner validation twice and are marked as weak. 9.6 active hours against 9 estimated.
+
 ## Task 303: upgrade cwf in place and migrate task docs to v22
 
 ### Status: Complete (2026-11-05)

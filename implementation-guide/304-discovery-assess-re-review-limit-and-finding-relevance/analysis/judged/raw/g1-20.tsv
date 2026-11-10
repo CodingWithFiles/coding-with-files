@@ -1,0 +1,26 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+014ae8dceb8efbaf	grade	row	minor	no	-	lost-exit-status-detail		claude-opus-5-5
+01b08b2366c452b7	grade	row	ungradeable (finding-and-cited-unavailable)	no	-	unknown		claude-opus-5-5
+01d9f87dd406fd6d	grade	row	major	no	-	fail-open-on-input		claude-opus-5-5
+02d41dd0f1184959	grade	row	ungradeable (cited-text-unavailable)	no	-	too-many-parameters		claude-opus-5-5
+03c0e0007d76200d	grade	row	major	no	-	requirement-contradiction		claude-opus-5-5
+06cd4acbb14da2bf	grade	row	major	no	-	requirement-contradiction		claude-opus-5-5
+08094e03f1d8da6f	grade	row	major	no	-	audience-boundary-violation		claude-opus-5-5
+0b237b9f0005febc	grade	row	major	yes	prove wall-time budget no prior phase asks for	unneeded-requirement		claude-opus-5-5
+0b84dda92453ff09	grade	row	major	no	-	lost-security-hardening		claude-opus-5-5
+0bfc4cf3f228080e	grade	row	ungradeable (cited-text-unavailable)	no	-	scanner-coverage-gap		claude-opus-5-5
+0d2ac6a2252778ef	grade	row	minor	no	-	test-monkey-patching		claude-opus-5-5
+10f289055f438421	grade	row	minor	yes	t-path exclusion list in scanner later dropped by owner decision	unspecified-location		claude-opus-5-5
+1432507856ac84e3	grade	row	major	no	-	rule-scope-incomplete		claude-opus-5-5
+146a25b0fe1050b3	grade	row	major	no	-	doc-code-drift		claude-opus-5-5
+3201a77f5c071e65	grade	row	major	no	-	path-encoding-gap		claude-opus-5-5
+463f3579a2199077	grade	row	major	no	-	doc-code-drift		claude-opus-5-5
+92575443bb3a30ea	grade	row	ungradeable (cited-text-unavailable)	no	-	lexer-misparse-masks-code		claude-opus-5-5
+9bcd0f48fe2e7ccd	grade	row	ungradeable (code-not-in-cited-text)	no	-	check-overclaims-coverage		claude-opus-5-5
+a790cb459f933f08	grade	row	ungradeable (cited-text-unavailable)	no	-	lexer-misparse-masks-code		claude-opus-5-5
+abea72b0adbdf820	grade	row	ungradeable (cited-text-unavailable)	no	-	dense-expression-readability		claude-opus-5-5
+b7bebfde84f2c328	grade	row	ungradeable (cited-text-unavailable)	no	-	lexer-misparse-masks-code		claude-opus-5-5
+c472addc3461d40c	grade	row	major	no	-	scanner-coverage-gap		claude-opus-5-5
+d5f3b2bfaa17169c	grade	row	major	no	-	doc-code-drift		claude-opus-5-5
+e935730b6b1ed388	grade	row	ungradeable (anchor-lines-not-in-cited-text)	no	-	duplicated-idiom		claude-opus-5-5
+f9fad22c2cb38a3a	grade	row	ungradeable (finding-and-cited-unavailable)	no	-	unknown		claude-opus-5-5

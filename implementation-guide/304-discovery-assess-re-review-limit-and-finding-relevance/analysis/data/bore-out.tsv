@@ -1,0 +1,138 @@
+task	phase	seq	run_key	owner_choice	record	recommended	agreement	decision_round	placed	bore_out
+275.3	f	001	-	waived	current	not found	-	-	-	undeterminable (unattributable escape)
+283	f	001	-	waived	superseded	not found	-	-	-	undeterminable (unplaced)
+283	f	002	-	waived	current	not found	-	-	-	undeterminable (escape window)
+283	g	001	-	waived	superseded	not found	-	-	-	undeterminable (unplaced)
+283	g	002	-	waived	current	not found	-	-	-	undeterminable (escape window)
+302	f	001	-	waived	current	waive	agree	-	-	undeterminable (escape window)
+302	g	001	984575fabcdd-1791919943	re-review	current	re-review	agree	2	run-key	not-borne-out
+302.2	f	001	-	waived	current	not found	-	-	-	undeterminable (escape window)
+302.5	d	001	-	re-review	superseded	re-review	agree	2	inferred-end	undeterminable (not graded)
+302.5	d	002	-	re-review	superseded	re-review	agree	3	inferred-end	undeterminable (not graded)
+302.5	d	003	-	re-review	superseded	waive	disagree	4	inferred-end	borne-out
+302.5	d	004	-	re-review	superseded	re-review	agree	5	inferred-end	borne-out
+302.5	d	005	-	re-review	superseded	waive	disagree	6	inferred-end	borne-out
+302.5	d	006	-	re-review	superseded	waive	disagree	7	inferred-end	borne-out
+302.5	d	007	-	re-review	superseded	waive	disagree	8	inferred-end	borne-out
+302.5	d	008	-	re-review	superseded	waive	disagree	9	inferred-end	borne-out
+302.5	d	009	-	re-review	superseded	waive	disagree	10	inferred-end	borne-out
+302.5	d	010	-	re-review	superseded	waive	disagree	11	inferred-end	borne-out
+302.5	d	011	-	re-review	superseded	waive	disagree	12	inferred-end	borne-out
+302.5	d	012	-	re-review	superseded	waive	disagree	13	inferred-end	borne-out
+302.5	d	013	-	re-review	superseded	waive	disagree	14	inferred-end	borne-out
+302.5	d	014	-	re-review	superseded	waive	disagree	15	inferred-end	borne-out
+302.5	d	015	-	re-review	superseded	waive	disagree	16	inferred-end	borne-out
+302.5	d	016	-	re-review	superseded	waive	disagree	17	inferred-end	borne-out
+302.5	d	017	-	re-review	superseded	waive	disagree	18	inferred-end	borne-out
+302.5	d	018	-	re-review	superseded	waive	disagree	19	inferred-end	borne-out
+302.5	d	019	-	re-review	superseded	waive	disagree	20	inferred-end	borne-out
+302.5	d	020	e968fa5425ff-1791800966	waived	current	waive	agree	21	run-key	undeterminable (escape window)
+302.5	f	001	034f0e9d92f4-1791805608	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+302.5	g	001	358a2884e0d3-1791809106	re-review	current	waive	disagree	2	run-key	not-borne-out
+302.6	d	001	-	re-review	superseded	re-review	agree	2	inferred	borne-out
+302.6	d	002	-	re-review	superseded	re-review	agree	3	inferred	undeterminable (not graded)
+302.6	d	003	-	re-review	superseded	re-review	agree	4	inferred	borne-out
+302.6	d	004	-	re-review	superseded	re-review	agree	5	inferred	borne-out
+302.6	d	005	-	re-review	superseded	waive	disagree	6	inferred	borne-out
+302.6	d	006	09c64b5747e9-1791893003	waived	current	waive	agree	7	run-key	undeterminable (escape window)
+303	b	001	-	waived	superseded	waive	agree	-	-	undeterminable (unplaced)
+303	b	002	-	re-review	superseded	re-review	agree	3	inferred	borne-out
+303	b	003	-	re-review	superseded	re-review	agree	4	inferred	borne-out
+303	b	004	-	re-review	superseded	re-review	agree	5	inferred	borne-out
+303	b	005	-	re-review	superseded	no-recommendation	-	6	inferred	borne-out
+303	b	006	83da06ccc59c-1792605066	waived	superseded	waive	agree	7	run-key	undeterminable (not graded)
+303	b	007	-	re-review	superseded	not found	-	7	inferred	undeterminable (not graded)
+303	b	008	2cf286aebc76-1792921432	re-review	current	not found	-	8	run-key	not-borne-out
+303	c	001	-	re-review	superseded	not found	-	3	inferred	borne-out
+303	c	002	-	re-review	superseded	not found	-	4	inferred	borne-out
+303	c	003	-	re-review	superseded	not found	-	5	inferred	borne-out
+303	c	004	590b88f5c62e-1792844077	waived	superseded	re-review	disagree	6	run-key	not-borne-out
+303	c	005	-	re-review	superseded	not found	-	6	inferred	borne-out
+303	c	006	-	re-review	superseded	not found	-	7	inferred	undeterminable (not graded)
+303	c	007	-	re-review	superseded	not found	-	8	inferred	borne-out
+303	c	008	-	re-review	superseded	not found	-	9	inferred	undeterminable (not graded)
+303	c	009	-	re-review	superseded	not found	-	10	inferred	undeterminable (not graded)
+303	c	010	7d85c02515cd-1792927934	waived	current	not found	-	11	run-key	undeterminable (escape window)
+303	d	001	-	re-review	superseded	not found	-	3	inferred	undeterminable (not graded)
+303	d	002	-	re-review	superseded	not found	-	4	inferred	undeterminable (not graded)
+303	d	003	569428708106-1792847081	waived	superseded	re-review	disagree	3	run-key	undeterminable (not graded)
+303	d	004	-	re-review	superseded	not found	-	5	inferred	undeterminable (no later round)
+303	d	005	-	re-review	superseded	not found	-	-	-	undeterminable (unplaced)
+303	d	006	9ec9cf63b536-1792933501	waived	current	not found	-	5	run-key	undeterminable (escape window)
+303	f	001	-	re-review	superseded	waive	disagree	3	inferred	borne-out
+303	f	002	abe305a38b5f-1793393288	waived	superseded	re-review	disagree	3	run-key	not-borne-out
+303	f	003	-	re-review	superseded	not found	-	4	inferred	borne-out
+303	f	004	-	re-review	superseded	not found	-	5	inferred	undeterminable (not graded)
+303	f	005	-	re-review	superseded	not found	-	6	inferred	borne-out
+303	f	006	-	re-review	superseded	not found	-	7	inferred	undeterminable (no later round)
+303	f	007	b4f029bed605-1793473847	waived	current	not found	-	7	run-key	undeterminable (escape window)
+303	g	001	46182627866a-1793479974	waived	current	not found	-	3	run-key	undeterminable (escape window)
+303.1	b	001	-	re-review	superseded	re-review	agree	3	inferred	borne-out
+303.1	b	002	1ee158190912-1791925434	waived	current	waive	agree	4	run-key	undeterminable (escape window)
+303.1	c	001	-	re-review	superseded	re-review	agree	3	inferred	borne-out
+303.1	c	002	-	re-review	superseded	re-review	agree	4	inferred	borne-out
+303.1	c	003	-	re-review	superseded	waive	disagree	5	inferred	borne-out
+303.1	c	004	-	re-review	superseded	waive	disagree	6	inferred	borne-out
+303.1	c	005	23a7912d3dc7-1791969891	waived	superseded	waive	agree	7	run-key	not-borne-out
+303.1	c	006	-	re-review	superseded	not found	-	7	inferred	borne-out
+303.1	c	007	-	re-review	superseded	not found	-	8	inferred	undeterminable (not graded)
+303.1	c	008	a3424a04dcb5-1791977131	waived	current	not found	-	9	run-key	undeterminable (escape window)
+303.1	d	001	-	re-review	superseded	re-review	agree	3	inferred	borne-out
+303.1	d	002	e8c0cd550963-1792007423	waived	current	waive	agree	4	run-key	undeterminable (escape window)
+303.1	f	001	-	waived	current	waive	agree	-	-	undeterminable (escape window)
+303.1.1	b	001	-	re-review	superseded	re-review	agree	3	inferred	not-borne-out
+303.1.1	b	002	9bf400c96e1f-1792014885	re-review	current	waive	disagree	3	run-key	not-borne-out
+303.1.1	f	001	-	re-review	superseded	defer	disagree	3	inferred	undeterminable (no later round)
+303.1.1	f	002	a46b4392dd62-1792045015	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+303.1.2	b	001	-	re-review	superseded	not found	-	3	inferred	undeterminable (no later round)
+303.1.2	b	002	3a6c20f188bc-1792049659	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+303.1.2	d	001	-	re-review	superseded	re-review	agree	3	inferred	undeterminable (not graded)
+303.1.2	d	002	-	re-review	superseded	not found	-	4	inferred	undeterminable (no later round)
+303.1.2	d	003	75d68f6ed7d0-1792051393	waived	current	waive	agree	4	run-key	undeterminable (escape window)
+303.1.2	f	001	-	re-review	superseded	re-review	agree	3	inferred	undeterminable (not graded)
+303.1.2	f	002	1957566bc0ea-1792086202	waived	current	waive	agree	4	run-key	undeterminable (escape window)
+303.1.3	b	001	-	re-review	superseded	re-review	agree	3	inferred	borne-out
+303.1.3	b	002	563b3a8a1b16-1792139268	waived	current	waive	agree	4	run-key	undeterminable (escape window)
+303.1.3	d	001	-	re-review	superseded	not found	-	3	inferred	undeterminable (no later round)
+303.1.3	d	002	09866256b6f8-1792142720	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+303.1.3	f	001	-	re-review	superseded	waive	disagree	2	inferred	borne-out
+303.1.3	f	002	-	re-review	superseded	re-review	agree	3	inferred	borne-out
+303.1.3	f	003	-	re-review	superseded	not found	-	4	inferred	borne-out
+303.1.3	f	004	2df4cba48e14-1792171639	waived	current	waive	agree	5	run-key	undeterminable (escape window)
+303.1.3	g	001	28bd5646fa5e-1792176046	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+303.1.4	b	001	-	re-review	superseded	not found	-	3	inferred	borne-out
+303.1.4	b	002	2f351e175c48-1792240035	waived	superseded	not found	-	4	run-key	undeterminable (not graded)
+303.1.4	b	003	-	re-review	superseded	not found	-	4	inferred	undeterminable (not graded)
+303.1.4	b	004	-	re-review	superseded	not found	-	5	inferred	borne-out
+303.1.4	b	005	49877ac637bf-1792252955	waived	current	not found	-	6	run-key	undeterminable (escape window)
+303.1.4	d	001	-	re-review	superseded	not found	-	3	inferred	borne-out
+303.1.4	d	002	3e4008a09309-1792241649	waived	superseded	defer	disagree	4	run-key	not-borne-out
+303.1.4	d	003	-	re-review	superseded	not found	-	4	inferred	borne-out
+303.1.4	d	004	-	re-review	superseded	not found	-	5	inferred	borne-out
+303.1.4	d	005	69b7b675fb75-1792254071	waived	current	not found	-	6	run-key	undeterminable (escape window)
+303.1.4	f	001	-	re-review	superseded	re-review	agree	3	inferred	borne-out
+303.1.4	f	002	-	re-review	superseded	re-review	agree	4	inferred	undeterminable (not graded)
+303.1.4	f	003	-	re-review	superseded	re-review	agree	5	inferred	undeterminable (not graded)
+303.1.4	f	004	01e5512b37fb-1792324832	waived	current	waive	agree	6	run-key	undeterminable (escape window)
+303.2	b	001	1a660c73d5b0-1792340036	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+303.2	d	001	9890a45a6771-1792340662	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+303.3	b	001	ce607ba69a4b-1792937869	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+303.3	d	001	-	re-review	superseded	re-review	agree	3	inferred	borne-out
+303.3	d	002	-	re-review	superseded	re-review	agree	4	inferred	borne-out
+303.3	d	003	-	re-review	superseded	not found	-	5	inferred	borne-out
+303.3	d	004	-	re-review	superseded	not found	-	6	inferred	undeterminable (not graded)
+303.3	d	005	2679a51bcbf9-1793009032	waived	superseded	waive	agree	7	run-key	not-borne-out
+303.3	d	006	-	re-review	superseded	not found	-	7	inferred	borne-out
+303.3	d	007	1b7b17acb0a6-1793011132	waived	current	not found	-	8	run-key	undeterminable (escape window)
+303.3	f	001	cfd9cb164442-1793019255	waived	current	waive	agree	1	run-key	undeterminable (escape window)
+303.4	b	001	cf3db74be010-1793034683	waived	current	waive	agree	3	run-key	undeterminable (escape window)
+303.4	d	001	452e1e554818-1793038737	waived	superseded	waive	agree	3	run-key	not-borne-out
+303.4	d	002	-	re-review	superseded	not found	-	3	inferred	borne-out
+303.4	d	003	38988053c7bb-1793378686	waived	current	not found	-	4	run-key	undeterminable (escape window)
+303.4	f	001	a25217dd697a-1793382566	waived	current	not found	-	3	run-key	undeterminable (escape window)
+303.5	b	001	-	re-review	superseded	not found	-	3	inferred	undeterminable (not graded)
+303.5	b	002	a16614483992-1793495005	waived	current	not found	-	4	run-key	undeterminable (escape window)
+303.5	c	001	ac5f2cf52290-1793496110	waived	current	not found	-	3	run-key	undeterminable (escape window)
+303.5	d	001	0d158dd92cba-1793527509	waived	current	not found	-	3	run-key	undeterminable (escape window)
+303.5	f	001	-	re-review	superseded	other	disagree	3	inferred	undeterminable (no later round)
+303.5	f	002	b06e9b59aa68-1793861547	waived	current	waive	agree	3	run-key	undeterminable (escape window)

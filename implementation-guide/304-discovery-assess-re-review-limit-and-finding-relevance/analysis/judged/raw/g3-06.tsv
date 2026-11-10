@@ -1,0 +1,15 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+01b262ef191eec14	grade	row	minor	no	-	duplicated-error-trap-idiom		claude-opus-5-5
+01ea5b957791c543	grade	row	major	no	-	writability-check-mode-bits		claude-opus-5-5
+02a3d6a0204a133a	grade	row	major	no	-	duplicated-logic-across-scripts		claude-opus-5-5
+030520b4a48f718f	grade	row	ungradeable (cited-text-unavailable)	no	-	missing-acceptance-criterion		claude-opus-5-5
+03081e34f44e841c	grade	row	major	no	-	test-misses-real-failure		claude-opus-5-5
+055911bb4f473490	grade	row	major	no	-	overbroad-exception-swallow		claude-opus-5-5
+05d92c933c02f69b	grade	row	major	no	-	error-contract-departure		claude-opus-5-5
+0658fdf30bbb8e95	grade	row	major	no	-	reinvented-core-utility		claude-opus-5-5
+07020a14c551154b	grade	row	major	no	-	hand-rolled-option-parsing		claude-opus-5-5
+07e97680b14f0188	grade	row	minor	yes	shared present-or-absent config reader later replaced by trunk_ref	parallel-implementation		claude-opus-5-5
+192f3773852006ea	grade	row	major	no	-	overstated-security-guarantee		claude-opus-5-5
+1b86d70086dc1956	grade	row	major	no	-	misleading-name		claude-opus-5-5
+1d869d905be037da	grade	row	major	no	-	duplicated-grammar-definition		claude-opus-5-5
+22c12877c3225fc4	grade	row	major	no	-	redundant-branching		claude-opus-5-5

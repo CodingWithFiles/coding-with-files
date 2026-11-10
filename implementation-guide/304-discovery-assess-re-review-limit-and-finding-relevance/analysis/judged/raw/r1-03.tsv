@@ -1,0 +1,9 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+018575695cafd4db	rework	row					new-code	claude-opus-5-5
+03665a1aff94cae0	rework	row					new-code	claude-opus-5-5
+07c227de277a71dc	rework	row					undeterminable (d12-text-not-in-shown-diff)	claude-opus-5-5
+0c0a484227be5a70	rework	row					new-code	claude-opus-5-5
+13d28918476d6cc3	rework	row					new-code	claude-opus-5-5
+181a4c1d33bf4606	rework	row					new-code	claude-opus-5-5
+1921ae3c7725a0b4	rework	row					old-code	claude-opus-5-5
+2a079376a0825dca	rework	row					undeterminable (origin-of-ac2-time-bound-not-shown)	claude-opus-5-5

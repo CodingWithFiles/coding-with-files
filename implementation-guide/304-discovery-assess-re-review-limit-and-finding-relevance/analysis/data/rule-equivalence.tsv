@@ -1,0 +1,27 @@
+band	lens	p_major	weight
+1	best-practice	0.8162	1.6938
+1	improvements	0.7141	1.2522
+1	misalignment	0.6703	1.1096
+1	robustness	0.9604	3.2300
+1	security	0.9863	4.2932
+1	threshold theta=0.6	-	0.5108
+1	threshold theta=0.8	-	0.2231
+1	threshold theta=0.9	-	0.1054
+2	best-practice	0.8292	1.7672
+2	improvements	0.7149	1.2549
+2	misalignment	0.9471	2.9400
+2	rework-share	-	0.8493
+2	robustness	0.8177	1.7023
+2	security	0.8669	2.0170
+2	threshold theta=0.6	-	0.5108
+2	threshold theta=0.8	-	0.2231
+2	threshold theta=0.9	-	0.1054
+3+	best-practice	0.8721	2.0568
+3+	improvements	0.7277	1.3008
+3+	misalignment	0.7233	1.2849
+3+	rework-share	-	0.7123
+3+	robustness	0.8757	2.0849
+3+	security	0.8919	2.2251
+3+	threshold theta=0.6	-	0.5108
+3+	threshold theta=0.8	-	0.2231
+3+	threshold theta=0.9	-	0.1054

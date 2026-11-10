@@ -1,0 +1,13 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+001f4ebc2ff184b4	grade	row	major	no	-	duplicate-migrator		claude-opus-5-5
+0064c68cae5cb5e8	grade	row	major	no	-	ambiguous-parse-boundary		claude-opus-5-5
+0080f3d25bd0b2df	grade	row	major	no	-	unvalidated-input		claude-opus-5-5
+0155a76611d9b11a	grade	row	minor	no	-	duplicated-line-split		claude-opus-5-5
+01b9c6e97c355a79	grade	row	ungradeable (cited-unavailable)	no	-	missing-test-coverage		claude-opus-5-5
+029b0abbc753c205	grade	row	major	no	-	unchecked-unlink-return		claude-opus-5-5
+04a3a89a3e952d52	grade	row	major	no	-	refusal-without-repair		claude-opus-5-5
+05fa8f16e25cb633	grade	row	major	no	-	fail-open-config-read		claude-opus-5-5
+0a4c0585292ce440	grade	row	major	no	-	dead-anchor-link		claude-opus-5-5
+0d551f8d12e504d0	grade	row	major	no	-	duplicated-helper-logic		claude-opus-5-5
+114eaddcb9e3a448	grade	row	major	no	-	redundant-git-call		claude-opus-5-5
+316e010c252bdc97	grade	row	major	no	-	incomplete-caller-list		claude-opus-5-5

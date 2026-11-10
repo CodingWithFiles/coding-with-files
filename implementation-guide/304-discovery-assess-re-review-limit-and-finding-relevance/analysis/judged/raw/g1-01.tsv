@@ -1,0 +1,16 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+005ba49349ef2ba0	grade	row	minor	yes	inline copies of superseded review rounds already on disk	duplicated-review-history		claude-opus-5-5
+00e4717030a0ed3f	grade	row	major	yes	second in-band block duplicating the first block role	redundant-parallel-mechanism		claude-opus-5-5
+00e5594881cc1579	grade	row	major	no	-	self-violating-rule		claude-opus-5-5
+02b2b57bde528774	grade	row	major	no	-	unspecified-failure-direction		claude-opus-5-5
+0429c09e30c18816	grade	row	major	no	-	missed-existing-reuse		claude-opus-5-5
+05761d0d1d94d83a	grade	row	major	no	-	unstated-coverage-gap		claude-opus-5-5
+067fdf043eca3d9f	grade	row	minor	no	-	stale-line-citation		claude-opus-5-5
+08105c4c77ce0887	grade	row	major	no	-	inconsistent-manifest-count		claude-opus-5-5
+08dd2563cb63a4d8	grade	row	major	no	-	undefined-aggregation-rule		claude-opus-5-5
+0d2142becd9c00db	grade	row	minor	no	-	declined-design-alternative		claude-opus-5-5
+0db3f91c3fbf8a2b	grade	row	minor	no	-	understated-successor-scope		claude-opus-5-5
+107a2f7165a1a85c	grade	row	major	no	-	unreconciled-parallel-surface		claude-opus-5-5
+10bdbb7abeb3adfc	grade	row	major	no	-	incomplete-syntax-denylist		claude-opus-5-5
+2d91d04a25e0794e	grade	row	major	no	-	wrong-placement-anchor		claude-opus-5-5
+34667e237c417f93	grade	row	minor	no	-	unrecorded-design-alternative		claude-opus-5-5

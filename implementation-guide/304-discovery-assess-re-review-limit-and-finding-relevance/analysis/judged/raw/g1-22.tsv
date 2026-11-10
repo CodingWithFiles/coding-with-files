@@ -1,0 +1,26 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+012c328fc48030a4	grade	row	major	no	-	fail-closed-walk-regression		claude-opus-5-5
+014766b1d219e1cb	grade	row	minor	yes	user story with no backing requirement	orphan-user-story		claude-opus-5-5
+02536550ae452dca	grade	row	ungradeable (test-files-not-in-exhibit)	no	-	unasserted-planned-cases		claude-opus-5-5
+02da4fec414e324f	grade	row	major	no	-	missing-test-harness-pattern		claude-opus-5-5
+03785a6035e6412e	grade	row	major	no	-	missing-test-coverage		claude-opus-5-5
+0753912dc81c4b00	grade	row	major	no	-	missing-test-coverage		claude-opus-5-5
+0888dfd41358f208	grade	row	major	no	-	lost-refusal-reason		claude-opus-5-5
+08f1f290a05f7637	grade	row	major	yes	printing reason text the committed record already holds	terminal-escape-injection		claude-opus-5-5
+0990be9dc817162a	grade	row	major	no	-	missing-step-ordering		claude-opus-5-5
+0bdee58523d042e1	grade	row	minor	no	-	stale-cross-doc-record		claude-opus-5-5
+0eb99d851a77612f	grade	row	ungradeable (cited-text-lacks-ac2)	no	-	wrong-reuse-pointer		claude-opus-5-5
+1c584194587301a5	grade	row	ungradeable (cited-unavailable)	no	-	undecoded-wait-status		claude-opus-5-5
+319ae60706097511	grade	row	minor	no	-	shell-string-interpolation		claude-opus-5-5
+36f9ad9be07408e4	grade	row	ungradeable (cited-unavailable)	yes	new tty read primitive later dropped for existing check	duplicated-code-tail		claude-opus-5-5
+4618c213365431ba	grade	row	major	no	-	unsafe-default-fallback		claude-opus-5-5
+6fad392c4fe85bef	grade	row	minor	no	-	untested-host-assumption		claude-opus-5-5
+718a87778117dbf1	grade	row	minor	no	-	line-wrap-width		claude-opus-5-5
+7982c18799bbb5fc	grade	row	major	no	-	incomplete-exit-status-docs		claude-opus-5-5
+820279a37e5c252d	grade	row	ungradeable (cited-unavailable)	yes	new tty read primitive later dropped for existing check	obsolete-perl-idiom		claude-opus-5-5
+8c6b8fcb6514a1bf	grade	row	major	no	-	check-to-write-race		claude-opus-5-5
+b3f019f8bad0f9a2	grade	row	major	yes	new tty read primitive duplicating existing terminal check	duplicated-existing-mechanism		claude-opus-5-5
+bb8db8e571492316	grade	row	minor	no	-	stale-cross-doc-record		claude-opus-5-5
+da1e01fccdf6b006	grade	row	major	no	-	weak-test-assertions		claude-opus-5-5
+de097e18d34db7ed	grade	row	major	no	-	weak-test-assertions		claude-opus-5-5
+f7cb879791821dbd	grade	row	major	no	-	shell-string-interpolation		claude-opus-5-5

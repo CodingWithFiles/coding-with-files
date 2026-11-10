@@ -1,0 +1,11 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+01451551f332f478	grade	row	minor	no	-	considered-alternative-rejected		claude-opus-5-5
+032f1cb91685a4a0	grade	row	major	no	-	missing-negative-tests		claude-opus-5-5
+044079c19b7653fb	grade	row	major	no	-	caller-failure-policy-unstated		claude-opus-5-5
+048c32d593191d49	grade	row	major	no	-	security-bound-unstated		claude-opus-5-5
+04a3e22edb3b4d6a	grade	row	major	no	-	list-context-hash-hazard		claude-opus-5-5
+052a4b5935d33dd5	grade	row	major	no	-	unverified-directory-ownership		claude-opus-5-5
+06c8cfa77f970781	grade	row	major	no	-	stale-glossary-entry		claude-opus-5-5
+12b065fec3f601dc	grade	row	ungradeable (cited-file-lacks-anchored-lines)	no	-	permission-mode-widening		claude-opus-5-5
+16418b3356466f3a	grade	row	minor	no	-	scope-creep-challenge		claude-opus-5-5
+3770fddb8c175066	grade	row	major	no	-	regex-flag-context-unpinned		claude-opus-5-5

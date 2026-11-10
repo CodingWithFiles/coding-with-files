@@ -1,0 +1,25 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+000b92c2efb02c06	grade	row	major	no	-	missing-migration-rule		claude-opus-5-5
+00309158c39ec4d5	grade	row	major	no	-	unchecked-child-exit		claude-opus-5-5
+01400a9e3174ec14	grade	row	major	no	-	fail-open-missing-record		claude-opus-5-5
+02f1cf5143863532	grade	row	major	no	-	incomplete-handoff-list		claude-opus-5-5
+057943a157f4731f	grade	row	ungradeable (cited-unavailable)	no	-	premature-pass-claim		claude-opus-5-5
+057ebc4099e3cc27	grade	row	major	no	-	fail-closed-not-required		claude-opus-5-5
+05b106b6520ba022	grade	row	major	no	-	narrow-acceptance-criterion		claude-opus-5-5
+06380b06041ce916	grade	row	minor	no	-	style-nit		claude-opus-5-5
+078b493ba810f394	grade	row	major	no	-	output-contract-break		claude-opus-5-5
+09f621bb97c8747f	grade	row	minor	no	-	missed-refactor-site		claude-opus-5-5
+0b558766397b0eaa	grade	row	major	yes	per-subtask requirements files restating the parent mapping	redundant-phase-artefact		claude-opus-5-5
+0c61dd7f31e6457e	grade	row	ungradeable (cited-unavailable)	no	-	redundant-existence-check		claude-opus-5-5
+0c7008c1eb62326a	grade	row	major	no	-	missing-acceptance-criterion		claude-opus-5-5
+0cd16147c270c885	grade	row	major	no	-	unstated-security-residual		claude-opus-5-5
+0f70469d527a3f16	grade	row	major	no	-	inaccurate-plan-note		claude-opus-5-5
+0fab8acda2d518f3	grade	row	major	no	-	plan-omits-design-rows		claude-opus-5-5
+12e2728899b6d3b4	grade	row	major	yes	FR5 summary read-back refusal outside the defect scope	scope-creep		claude-opus-5-5
+14dbcca5b30af502	grade	row	major	no	-	missing-security-tests		claude-opus-5-5
+15363581514f9001	grade	row	ungradeable (cited-text-shows-no-code)	no	-	pass-through-wrapper		claude-opus-5-5
+15d204de0f97b9b8	grade	row	minor	no	-	vague-file-location		claude-opus-5-5
+1780b9123ba93801	grade	row	major	no	-	undefined-literal-rule		claude-opus-5-5
+24d75cbf570ab3ba	grade	row	major	no	-	permission-grant-bypass		claude-opus-5-5
+30f842bb23b3a0ed	grade	row	major	no	-	missing-test-cases		claude-opus-5-5
+3da22fdb11582fcb	grade	row	major	no	-	unreviewed-owner-apply		claude-opus-5-5

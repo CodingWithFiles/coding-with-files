@@ -1,0 +1,12 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0107bb35dbafce87	grade	row	major	no	-	inert-acceptance-criterion		claude-opus-5-5
+014e080ba4e9955a	grade	row	major	no	-	vacuous-test-risk		claude-opus-5-5
+018575695cafd4db	grade	row	major	no	-	permission-widening		claude-opus-5-5
+031235f42de3ba31	grade	row	major	no	-	incomplete-consumer-inventory		claude-opus-5-5
+03665a1aff94cae0	grade	row	minor	yes	owned path-set scoping later replaced by writer-scoped normalisation	unconstrained-authored-line		claude-opus-5-5
+074d1cb7cd15a48b	grade	row	major	no	-	missed-existing-abstraction		claude-opus-5-5
+0c0a484227be5a70	grade	row	major	no	-	missing-fail-first-test		claude-opus-5-5
+13d28918476d6cc3	grade	row	major	no	-	missing-test-cases		claude-opus-5-5
+181a4c1d33bf4606	grade	row	major	yes	owned path-set predicate later removed as unnecessary	unspecified-path-root		claude-opus-5-5
+1921ae3c7725a0b4	grade	row	major	no	-	unstated-doc-home		claude-opus-5-5
+2a079376a0825dca	grade	row	ungradeable (cited-unavailable)	no	-	flaky-timing-test		claude-opus-5-5

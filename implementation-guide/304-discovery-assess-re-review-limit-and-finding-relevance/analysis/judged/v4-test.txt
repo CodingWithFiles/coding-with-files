@@ -1,0 +1,25 @@
+triage: 16 of 26 agree (62%)
+attribution: 8 of 21 agree (38%); phase only: 14 of 21
+triage	backlog:DVloItwJjPDLX7ZjXM890w/269	judge=yes	owner=no
+triage	backlog:WxcYF6MImr2jNjYsM5u6ZA/258	judge=no	owner=yes
+triage	backlog:k5IjXBtAX6bLr7FdiqhLQw/253	judge=no	owner=yes
+triage	changelog:277/273	judge=no	owner=yes
+triage	changelog:277/276	judge=no	owner=yes
+triage	changelog:285/260	judge=no	owner=yes
+triage	changelog:299/252	judge=no	owner=yes
+triage	backlog:275zy9OMbwASarxUftiJZw/292	judge=no	owner=yes
+triage	backlog:Fz86rWUmYSwOS6x09Cu2TQ/275	judge=unclear	owner=yes
+triage	backlog:PCNpa7kD6flLFq18A5QKTg/266	judge=no	owner=yes
+attribution	backlog:4dbee4QfyNIBGiRiuVcIRw/273	judge=273/f/overruled:robustness-3	owner=273/f/robustness-3
+attribution	backlog:EVSNuZTmxCLAq15WW3_tpw/275.1	judge=275.1/f/phase-only	owner=275.1/g/security-1
+attribution	backlog:GDUWZJSG7p25e1LL45_deA/292	judge=292/f/overruled:best-practice-1	owner=292/f/best-practice-1
+attribution	backlog:JVURyqUgwhOkp3ckcv1e1g/271	judge=271/g/phase-only	owner=271/f/phase-only
+attribution	backlog:k5IjXBtAX6bLr7FdiqhLQw/253	judge=253/c/overruled:robustness-5	owner=253/b/phase-only
+attribution	backlog:l2A24S_WYNUqslY8zLGUng/275.3	judge=275.3/c/phase-only	owner=unattributable
+attribution	backlog:oOEcKJ2RxAuhTxSS8hfDQA/288	judge=288/b/overruled:improvements-1	owner=288/b/phase-only
+attribution	backlog:qqdyjlD7CX0aP6vSS-8U9Q/257	judge=257/g/best-practice-3	owner=257/g/phase-only
+attribution	backlog:NTCvyc3VUFOxNsp4hHxulw/270	judge=unattributable	owner=270/b/phase-only
+attribution	backlog:PXAmKa9XQ911ogXxq3Ho_Q/266	judge=266/d/overruled:security-5	owner=266/d/security-5
+attribution	backlog:mKdfjcEJtQiTkPaDtO6eAA/263	judge=263/d/phase-only	owner=263/f/overruled:misalignment-3
+attribution	changelog:294/260	judge=260/f/phase-only	owner=260/f/overruled:best-practice-1
+attribution	backlog:275zy9OMbwASarxUftiJZw/292	judge=292/b/phase-only	owner=292/f/phase-only

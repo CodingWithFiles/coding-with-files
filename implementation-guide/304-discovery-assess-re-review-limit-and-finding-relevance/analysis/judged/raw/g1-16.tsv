@@ -1,0 +1,26 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+07a4b0f79a1673af	grade	row	minor	no	-	conflated-status-wording		claude-opus-5-5
+080896493056e76e	grade	row	major	no	-	dropped-diagnostic-reason		claude-opus-5-5
+0851a8247090011f	grade	row	major	no	-	undefined-output-case		claude-opus-5-5
+17b536c680847d72	grade	row	major	no	-	duplicated-predicate-drift		claude-opus-5-5
+184d1d4598ca24b0	grade	row	major	no	-	unspecified-interface-input		claude-opus-5-5
+2fd53753c0c9e277	grade	row	major	no	-	duplicated-predicate-drift		claude-opus-5-5
+3f212b1648d805c0	grade	row	major	no	-	dangling-symref-ordering		claude-opus-5-5
+56065e7520953005	grade	row	major	no	-	symlink-follow-read		claude-opus-5-5
+603768c7616b2a59	grade	row	major	no	-	duplicated-predicate-drift		claude-opus-5-5
+621186a4954197af	grade	row	minor	no	-	duplicated-logic-in-docs		claude-opus-5-5
+7547012c3c0646e2	grade	row	invalid	yes	per-round content swept marker later dropped	false-positive-marker		claude-opus-5-5
+7589ed672aa2f71f	grade	row	major	no	-	unsafe-manual-command		claude-opus-5-5
+82b76b54b31bf983	grade	row	major	no	-	misleading-repair-path		claude-opus-5-5
+a36eb02c33acc0a7	grade	row	ungradeable (finding-and-cited-unavailable)	no	-	unavailable-finding		claude-opus-5-5
+a397ef4c76815d1a	grade	row	major	no	-	duplicated-predicate-drift		claude-opus-5-5
+a6f7dddc16658dc8	grade	row	major	no	-	misleading-repair-path		claude-opus-5-5
+b38d70182374bf72	grade	row	major	no	-	redundant-ungated-manual-route		claude-opus-5-5
+b67cb70c96530128	grade	row	major	no	-	misplaced-helper-untestable		claude-opus-5-5
+c03bb69c3cf6d1c2	grade	row	major	no	-	duplicated-predicate-drift		claude-opus-5-5
+c3a0f93183ea44b8	grade	row	minor	no	-	silently-dropped-records		claude-opus-5-5
+ca6fe09b597ef5b7	grade	row	minor	yes	owner unverified-disposition token repeats reason already on line	redundant-output-token		claude-opus-5-5
+e24bd7d728b63647	grade	row	major	no	-	undefined-output-case		claude-opus-5-5
+ea46d8e460a7711d	grade	row	major	yes	inferred per-round content swept marker	false-positive-marker		claude-opus-5-5
+f5b72afdf1766dc6	grade	row	major	no	-	ambiguous-failure-path		claude-opus-5-5
+fb3de91866663677	grade	row	minor	no	-	silent-skip-path		claude-opus-5-5

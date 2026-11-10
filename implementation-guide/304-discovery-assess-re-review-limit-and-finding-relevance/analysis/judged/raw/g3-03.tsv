@@ -1,0 +1,9 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0161ff8f759fd6d4	grade	row	major	yes	symlink clause with no known install route	ungrounded-requirement-clause		claude-opus-5-5
+0406f25b8b80ca87	grade	row	major	no	-	silenced-stderr-diagnostics		claude-opus-5-5
+055f576487376bb6	grade	row	major	no	-	contradictory-interface-contract		claude-opus-5-5
+05c713eb82022299	grade	row	major	no	-	reimplemented-existing-helper		claude-opus-5-5
+05ee19e71cb8c1de	grade	row	major	yes	redundant phase flag derivable from file path	unused-parameter		claude-opus-5-5
+06bed57badb868d4	grade	row	major	no	-	ambiguous-refusal-outcome		claude-opus-5-5
+1342413b25d32b87	grade	row	major	no	-	redundant-error-traps		claude-opus-5-5
+1a90644e7f9dfe1d	grade	row	major	no	-	unspecified-shared-interface		claude-opus-5-5

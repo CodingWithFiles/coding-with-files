@@ -1,0 +1,26 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+04c9874835d26cb3	grade	row	major	no	-	gate-scope-mismatch		claude-opus-5-5
+06c7cb6e83474d2f	grade	row	major	yes	glob-pattern helper cwf_ref_patterns later dropped for ref_in_task	empty-list-widens-delete		claude-opus-5-5
+110e93560a63b2dc	grade	row	ungradeable (cited-unavailable)	yes	glob-pattern helper cwf_ref_patterns later dropped for ref_in_task	scope-pattern-gap		claude-opus-5-5
+1323feb45ba2cc96	grade	row	major	no	-	unstated-implementation-route		claude-opus-5-5
+15ec6d397dd62430	grade	row	major	no	-	refactor-reorders-gate		claude-opus-5-5
+1642a0e9524f9f55	grade	row	major	no	-	convention-bypass-spawn		claude-opus-5-5
+1b2d0e8aefffc7c4	grade	row	major	no	-	noisy-false-signal		claude-opus-5-5
+25ddebf1829f1613	grade	row	major	no	-	dropped-unverified-record		claude-opus-5-5
+34b86b81c39c278c	grade	row	major	no	-	misleading-exit-status		claude-opus-5-5
+3d372e661e90f34e	grade	row	minor	yes	old-value guard needing the objectname parse	unhandled-parse-failure		claude-opus-5-5
+3de310042ddc6ec2	grade	row	major	no	-	unreported-failure-case		claude-opus-5-5
+405d715b8f5c5223	grade	row	minor	yes	defensive empty-set rule for a state the parser refuses	fail-direction-inconsistency		claude-opus-5-5
+451f82d07427f8dc	grade	row	major	no	-	overbuilt-per-item-rule		claude-opus-5-5
+578a78bd2bd4a4f6	grade	row	minor	yes	glob-pattern helper cwf_ref_patterns later dropped for ref_in_task	unguarded-croak-in-walk		claude-opus-5-5
+59dea2fd93921889	grade	row	major	no	-	false-single-source-claim		claude-opus-5-5
+6eefc3c0ddbd08f9	grade	row	major	no	-	gate-order-misstated		claude-opus-5-5
+83ca3ba24cd00e6a	grade	row	major	no	-	noisy-false-signal		claude-opus-5-5
+aabbd6e54a0faf02	grade	row	major	no	-	per-item-process-spawn		claude-opus-5-5
+ad62f4ce209944b5	grade	row	minor	no	-	overbuilt-repair-command		claude-opus-5-5
+b4af5e5c73178f20	grade	row	major	yes	echoed j- status in the kept line	unneeded-echoed-text		claude-opus-5-5
+ba707e3cdb924504	grade	row	major	no	-	unsanitised-output-names		claude-opus-5-5
+d00dcdc82926ad3c	grade	row	major	no	-	unstated-failure-behaviour		claude-opus-5-5
+ddf7db4e38f2d34f	grade	row	minor	yes	old-value race guard against a writer the gates exclude	overbuilt-safety-guard		claude-opus-5-5
+e39649cce5997f12	grade	row	major	no	-	stale-usage-docs		claude-opus-5-5
+e4fa9a9fb6d9e2e3	grade	row	minor	yes	glob-pattern helper cwf_ref_patterns later dropped for ref_in_task	stale-caller-count-claim		claude-opus-5-5

@@ -1,0 +1,16 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+005cec3aecda2e0c	grade	row	major	no	-	unstated-design-contradiction		claude-opus-5-5
+00e7631886cfd67b	grade	row	ungradeable (plan-steps-not-in-exhibit)	no	-	missing-cli-argument-spec		claude-opus-5-5
+00ecc21f566060a9	grade	row	ungradeable (cited-unavailable)	no	-	stale-hash-manifest		claude-opus-5-5
+01909ab21c0089b5	grade	row	major	no	-	regex-alternation-precedence		claude-opus-5-5
+01bc254eafd679a6	grade	row	major	no	-	exported-mutable-constant		claude-opus-5-5
+031067edb2300a88	grade	row	major	no	-	unbounded-lifetime-spec		claude-opus-5-5
+031339e963956eaa	grade	row	major	no	-	missing-anti-rationalisation-requirement		claude-opus-5-5
+033949b84011be52	grade	row	minor	no	-	unattributable-shared-log		claude-opus-5-5
+0342c9835da1f893	grade	row	minor	no	-	duplicated-requirement-text		claude-opus-5-5
+040518bd8c7f3b60	grade	row	ungradeable (cited-unavailable)	no	-	untested-refusal-branches		claude-opus-5-5
+046c7d1fab70bd39	grade	row	major	no	-	restated-convention-missing-step		claude-opus-5-5
+0a85c4260089fcbd	grade	row	major	no	-	terminal-state-blocks-rehalt		claude-opus-5-5
+0b39a0cdd6bafb85	grade	row	major	no	-	incomplete-doc-update-set		claude-opus-5-5
+0bce04e1b6bc3c06	grade	row	major	no	-	stale-comment-reference		claude-opus-5-5
+0c5706e20fa817c6	grade	row	major	no	-	unspecified-module-load-path		claude-opus-5-5
