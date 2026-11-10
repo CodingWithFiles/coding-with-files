@@ -11627,3 +11627,19 @@ Cause not yet traced. Fix: find where the helper derives the task directory, res
 `CWF::TaskState::_latest_chain` (Task 303.5) stops its forward walk at a tree on the latest round's own back walk. When the latest round L ends there (a self-loop X→X, or a revert to the mark), an over-cap waiver X→Y written after L is dropped: the tip stays X, and the post-round check refuses until another round runs. The pre-303.5 tip rule took Y. Fails closed; accepted by the owner as a known limit (303.5 f- round 1, robustness-2).
 
 Allowing the first step out of L's end would also take an older, abandoned round starting at that tree, which 303.5 FR6 forbids (only the latest chain is judged). Telling a later waiver from an older off-chain round needs ordering on the records the builder passes to `latest_end` (waivers carry none). Fix: give waiver and round records an order, and let the forward walk take only records newer than L.
+
+## Task: Decide the Task 304 review-round recommendations
+
+### UID: sYXJYSKF1V4Ygsnl6ReStg
+### Task-Type: chore
+### Priority: High
+### Identified in: Task 304 retrospective (j-retrospective.md)
+
+Task 304's report (`implementation-guide/304-discovery-assess-re-review-limit-and-finding-relevance/report.md`, § Recommendations) leaves four owner decisions:
+
+1. Stopping rule (FR8): keep the round limit at 3; at the limit, stop unless an open finding is important (correctness, security, outsized performance); an open security finding goes to the owner. Four inversion conditions are listed in the report.
+2. Calibrate the model's waive advice: 21 of 23 waive-vs-re-review disagreements went the owner's way.
+3. Gold-plating by class: whether exit-status, style, doc-drift and test-quality findings are the agent's call by default, and whether an over-engineering finding first asks "can this be removed?".
+4. Measurement gaps that blocked the task: escape candidates matching a task number anywhere, Author Response verdicts kept only in the exec record, unindexed reports, no effort data, no should-have-caught field.
+
+Each decision that is taken becomes its own task.

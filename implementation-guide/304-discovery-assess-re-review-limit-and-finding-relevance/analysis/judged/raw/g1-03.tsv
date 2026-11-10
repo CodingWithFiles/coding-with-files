@@ -1,0 +1,13 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+00518564d8064b1f	grade	row	minor	no	-	requirement-restatement-overlap		claude-opus-5-5
+00aaf842652a019b	grade	row	major	no	-	uncheckable-acceptance-criterion		claude-opus-5-5
+016d9fc385f11e91	grade	row	major	no	-	missing-threat-disposition		claude-opus-5-5
+01b1c75eac218828	grade	row	major	no	-	overstated-doc-closure		claude-opus-5-5
+0352375512023f0d	grade	row	major	yes	self-retrofit requirements phase run after design finished	ineffective-late-phase		claude-opus-5-5
+046a4d1a05bc800e	grade	row	major	no	-	hash-refresh-undercount		claude-opus-5-5
+048ed3da740c1d6d	grade	row	major	no	-	ignored-prior-art		claude-opus-5-5
+04f3b50c303b0204	grade	row	major	no	-	hash-refresh-undercount		claude-opus-5-5
+0528c589333b8c6d	grade	row	major	no	-	unlisted-breaking-tests		claude-opus-5-5
+0880d503a7819d01	grade	row	major	no	-	incomplete-exit-status-decode		claude-opus-5-5
+08f461c68f389713	grade	row	major	no	-	duplicated-fixture-data		claude-opus-5-5
+0a055e0f60c2733f	grade	row	major	no	-	stale-count		claude-opus-5-5

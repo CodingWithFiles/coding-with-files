@@ -1,0 +1,21 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+00984ba4861f7934	grade	row	major	no	-	restated-requirement-drift		claude-opus-5-5
+01d4b5374cb55e57	grade	row	major	no	-	wrong-loading-model		claude-opus-5-5
+024486aa417b581e	grade	row	major	no	-	unverified-design-premise		claude-opus-5-5
+0261cddbb445b1c1	grade	row	major	no	-	misfiled-failure-route		claude-opus-5-5
+035e961ee2e15623	grade	row	major	no	-	unstated-contract-change		claude-opus-5-5
+0386ed77777605ec	grade	row	major	no	-	unproven-silent-check		claude-opus-5-5
+04bac4f793e627d6	grade	row	major	yes	live upgrade check duplicating sibling subtask work	scope-overlap-with-sibling		claude-opus-5-5
+058ffd2682a46439	grade	row	major	no	-	incomplete-helper-migration-list		claude-opus-5-5
+06fa38df9345e029	grade	row	major	no	-	missing-inconclusive-outcome		claude-opus-5-5
+076b8400b55fd8f4	grade	row	major	no	-	incomplete-precedent-coverage		claude-opus-5-5
+07c2eca62782be0d	grade	row	major	no	-	missing-pre-run-integrity-check		claude-opus-5-5
+088b356430f34b5e	grade	row	minor	no	-	inconsistent-path-format		claude-opus-5-5
+0edf4c08308193a3	grade	row	major	no	-	hash-registration-gap		claude-opus-5-5
+0f229b2abfc276ce	grade	row	major	no	-	duplicated-source-of-truth		claude-opus-5-5
+1397a2f760c8c337	grade	row	invalid	no	-	missed-existing-safeguard		claude-opus-5-5
+14a7d6be0f7fa6fe	grade	row	major	no	-	duplicate-facade-risk		claude-opus-5-5
+1b4af15764b063a7	grade	row	major	no	-	deleted-required-input		claude-opus-5-5
+3d1c43dbd09a9cd5	grade	row	minor	no	-	colocated-integrity-hashes		claude-opus-5-5
+728de6403e1b1c79	grade	row	ungradeable (cited-unavailable)	no	-	unrecoverable-finding		claude-opus-5-5
+862e2634f19a192b	grade	row	ungradeable (cited-unavailable)	no	-	unrecoverable-finding		claude-opus-5-5

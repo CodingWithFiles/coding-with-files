@@ -1,0 +1,15 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+000b7e6e3e2bde9d	grade	row	major	no	-	per-step-blocking-refusal		claude-opus-5-5
+0111c06ee22ec901	grade	row	ungradeable (cited text unavailable)	no	-	duplicated-argv-scan		claude-opus-5-5
+018ff021b9f7d2c4	grade	row	major	no	-	fragile-task-membership-key		claude-opus-5-5
+024a35e8b1c68a3c	grade	row	minor	no	-	package-var-where-lexical		claude-opus-5-5
+025f6b9c658ff5b4	grade	row	major	no	-	divergent-security-check-copies		claude-opus-5-5
+0350805764d28dc5	grade	row	minor	yes	mandated report reaper later dropped from requirements	reinvented-existing-mechanism		claude-opus-5-5
+037e7d92288e74f2	grade	row	major	no	-	duplicate-message-string-match		claude-opus-5-5
+039e7f61b6c1bc06	grade	row	major	no	-	wrong-count-in-header		claude-opus-5-5
+05055ee68a2e719b	grade	row	major	no	-	missing-invariant-comment		claude-opus-5-5
+05b0f98b3e52f915	grade	row	major	no	-	misleading-return-in-eval		claude-opus-5-5
+05b7a3d6acadc7d7	grade	row	minor	no	-	misplaced-test-helpers		claude-opus-5-5
+08126993b5ab53cc	grade	row	minor	no	-	misplaced-plan-sentence		claude-opus-5-5
+0b6af272ce76415b	grade	row	major	no	-	unstated-trust-assumption		claude-opus-5-5
+16bd20f67e271e53	grade	row	major	no	-	overbroad-permission-grant		claude-opus-5-5

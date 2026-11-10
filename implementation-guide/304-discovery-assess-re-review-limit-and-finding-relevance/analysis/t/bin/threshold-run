@@ -1,0 +1,19 @@
+#!/usr/bin/env perl
+# Test driver for TC-2/TC-3: a run of <attempted> records, <failed> of them
+# failing with <code>, then finish into --out.
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../../lib", "$FindBin::Bin/../../../../../.cwf/lib";
+use CWF::IO qw(init_script);
+use Analysis qw(out_dir new_run);
+init_script();
+
+my ($dir, $attempted, $failed, $code) = @ARGV;
+my $run = new_run(name => 'threshold', dir => out_dir($dir));
+$run->attempt($attempted);
+$run->error("rec-$_", $code) for 1 .. $failed;
+$run->file('data.tsv', "x\n");
+$run->finish;
+print "finished\n";

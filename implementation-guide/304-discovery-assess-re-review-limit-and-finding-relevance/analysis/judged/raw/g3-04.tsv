@@ -1,0 +1,14 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+067410ccc072e646	grade	row	major	no	-	debug-knob-committed-armed		claude-opus-5-5
+06b3c3dd63a98d94	grade	row	major	no	-	untested-destructive-branch		claude-opus-5-5
+0753d583963fccd6	grade	row	major	no	-	git-argument-injection		claude-opus-5-5
+080fb5256b461f6f	grade	row	major	no	-	missing-symlink-fixture		claude-opus-5-5
+0a489a69c4d7a26e	grade	row	minor	yes	byte-identity check on validate output the change cannot affect	unfalsifiable-acceptance-check		claude-opus-5-5
+0b9076d4349e0f4b	grade	row	major	no	-	test-plan-count-mismatch		claude-opus-5-5
+0d1fd051a673b940	grade	row	major	no	-	undefined-path-abbreviation		claude-opus-5-5
+0f455312f3c1bbe1	grade	row	minor	no	-	test-helper-style		claude-opus-5-5
+0f72f771b4e34093	grade	row	minor	yes	separate digests export with a single production caller	unneeded-public-export		claude-opus-5-5
+12ae2a515516e4b8	grade	row	ungradeable (design-section-not-in-exhibit)	no	-	stale-open-items-section		claude-opus-5-5
+15474944c23ba178	grade	row	ungradeable (cited-unavailable)	no	-	dead-code-construct		claude-opus-5-5
+19d0bb806af8ef17	grade	row	minor	no	-	positional-boolean-argument		claude-opus-5-5
+28bc59afb3fa493b	grade	row	major	no	-	inconsistent-return-shape		claude-opus-5-5

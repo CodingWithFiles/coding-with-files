@@ -1,0 +1,16 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0b5c4f91f231c6a4	grade	row	major	yes	untracked-file carve-out for a case that does not occur	unneeded-filter-clause		claude-opus-5-5
+0e201ff4e129dc1e	grade	row	major	yes	exclusion list and stale check for an empty set of data paths	mechanism-for-empty-set		claude-opus-5-5
+0fa66ffa19f1a274	grade	row	major	no	-	unreadable-generated-code		claude-opus-5-5
+0fc22f55b394f3c4	grade	row	major	no	-	untested-security-control		claude-opus-5-5
+13b56656d7958a54	grade	row	major	no	-	missing-acceptance-criteria		claude-opus-5-5
+13ce0627c8b54c1a	grade	row	major	no	-	missing-upgrade-trigger-docs		claude-opus-5-5
+1736928a3267a17e	grade	row	ungradeable (cited-text-unavailable)	no	-	hidden-literal-dependency		claude-opus-5-5
+1b086f7ef25fd101	grade	row	major	no	-	staged-record-escapes-check		claude-opus-5-5
+1c381bd66e4f84df	grade	row	minor	no	-	stale-cross-ref		claude-opus-5-5
+1c96426db01093cd	grade	row	major	no	-	unenforceable-route-check		claude-opus-5-5
+1ccebdc9c5758de4	grade	row	major	no	-	convention-presented-as-control		claude-opus-5-5
+1f14dbe8ad1e7ee7	grade	row	major	no	-	incomplete-helper-inventory		claude-opus-5-5
+24686c0960eedac0	grade	row	major	yes	rebuild of migration output, replaced by clone comparison	incomplete-function-list		claude-opus-5-5
+24f2f0e244b452dd	grade	row	major	yes	line rule on phase files duplicating the byte-equality rule	check-rejects-valid-output		claude-opus-5-5
+25ccec6740b6cc35	grade	row	major	no	-	shell-injection-unvalidated-input		claude-opus-5-5

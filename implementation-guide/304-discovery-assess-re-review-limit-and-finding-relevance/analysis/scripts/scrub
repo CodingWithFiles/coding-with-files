@@ -1,0 +1,76 @@
+#!/usr/bin/env perl
+#
+# scrub - check every staged path before a Task 304 commit (c- D12, d- scrub).
+#
+# Location: a staged path outside the task directory is a hit. Content: the
+# staged text of analysis/ and the f-/g- exec files is checked for credential
+# shapes, email addresses, absolute home or temp paths and the git user.name.
+# Hook-written review records are evidence and are not checked. A hit is shown
+# by file, line and kind, never by content.
+#
+# The patterns are assembled from fragments so this file cannot match itself;
+# it is not exempt.
+#
+# Exit: 0 clean; 1 a hit, or a fatal error.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use CWF::IO qw(init_script decode_text);
+use CWF::Common qw(capture_git);
+use Analysis qw(TASK_REL repo_root fatal git_records guarded);
+init_script();
+
+GetOptions('repo=s' => \(my $repo = repo_root())) or fatal('usage: scrub [--repo=<dir>]');
+
+# `git config` exits 1 for an unset key: that is the same refusal as empty.
+my ($raw, $code) = capture_git({ chdir => $repo, stderr => 'discard' }, 'config', 'user.name');
+my ($name) = $code == 0 ? split /\n/, $raw : ();
+fatal('git user.name is unset or empty') unless defined $name && $name =~ /\S/;
+my $name_chars = (guarded(sub { decode_text($name, 'user.name') }))[1]
+    // fatal('git user.name is not UTF-8');
+
+my $at = '@';
+my %PATTERN = (
+    # Left boundary: `task-directory-…` holds `sk-` and is a ref name, not a key.
+    'key-prefix' => qr/(?<![A-Za-z0-9])(?:s(?:k)-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AK(?:IA)[0-9A-Z]{16}|xox[abpr]-[A-Za-z0-9-]{10,}|glp(?:at)-[A-Za-z0-9_-]{16,})/,
+    'pem-header' => qr/-{5}BEGIN [A-Z ]*(?:PRIVATE|SECRET)[A-Z ]*-{5}/,
+    'email'      => qr/[A-Za-z0-9._%+-]+\Q$at\E[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/,
+    'abs-path'   => qr{(?<![A-Za-z0-9._-])/(?:h(?:ome)|U(?:sers)|t(?:mp)|p(?:rivate)/t(?:mp))/},
+    'user-name'  => qr/\Q$name_chars\E/i,
+);
+
+my $task = TASK_REL;
+my $checked = qr{\A\Q$task\E/(?:analysis/|[fg]-[a-z-]+\.md\z)};
+my $evidence = qr{\A\Q$task\E/(?:analysis/)?(?:plan|changeset)-reviews/};
+
+my @hits;
+for my $path (git_records($repo, "\0", 'diff', '--cached', '--name-only', '-z')) {
+    push @hits, "$path: outside-task-dir" if index($path, "$task/") != 0;
+}
+# Content of what the commit will hold: deletions have none.
+for my $path (git_records($repo, "\0", 'diff', '--cached', '--name-only', '-z', '--diff-filter=d')) {
+    next if index($path, "$task/") != 0 || $path =~ $evidence || $path !~ $checked;
+    my ($bytes) = git_records($repo, "\0\0\0", 'cat-file', 'blob', ":$path");
+    next unless defined $bytes;   # empty file
+    my ($ok, $text) = guarded(sub { decode_text($bytes, $path) });
+    unless ($ok) { push @hits, "$path: invalid-utf8"; next }
+    my $n = 0;
+    for my $line (split /\n/, $text, -1) {
+        $n++;
+        for my $kind (sort keys %PATTERN) {
+            push @hits, "$path:$n: $kind" if $line =~ $PATTERN{$kind};
+        }
+    }
+}
+
+if (@hits) {
+    print STDERR "scrub: $_\n" for @hits;
+    print STDERR '[304] ERROR: scrub found ' . scalar(@hits) . " hit(s)\n";
+    exit 1;
+}
+print "scrub: clean\n";
+exit 0;

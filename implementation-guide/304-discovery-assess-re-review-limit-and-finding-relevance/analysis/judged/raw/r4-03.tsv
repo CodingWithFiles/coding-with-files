@@ -1,0 +1,17 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0658fdf30bbb8e95	rework	row					undeterminable (fix-diff-lacks-plan-step-history)	claude-opus-5-5
+07f7c6711149cdfc	rework	row					new-code	claude-opus-5-5
+09bc7b77afe0926b	rework	row					new-code	claude-opus-5-5
+14d5cc8a99e002d8	rework	row					old-code	claude-opus-5-5
+14e71b479364e6aa	rework	row					new-code	claude-opus-5-5
+18b94922b2fd6aa8	rework	row					new-code	claude-opus-5-5
+192f3773852006ea	rework	row					undeterminable (introducing-change-not-shown)	claude-opus-5-5
+1abfa99bf970f9da	rework	row					undeterminable (rounds-committed-together)	claude-opus-5-5
+1ad72e9e7d2c4f0b	rework	row					new-code	claude-opus-5-5
+1b86d70086dc1956	rework	row					undeterminable (callers-mixed-old-and-new)	claude-opus-5-5
+1c3afb7ecb287f64	rework	row					new-code	claude-opus-5-5
+1d869d905be037da	rework	row					new-code	claude-opus-5-5
+22c12877c3225fc4	rework	row					new-code	claude-opus-5-5
+250302a43b77e674	rework	row					new-code	claude-opus-5-5
+2a11a4b81416d47f	rework	row					new-code	claude-opus-5-5
+39156125ac364148	rework	row					undeterminable (cited-text-unavailable)	claude-opus-5-5

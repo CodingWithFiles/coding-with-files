@@ -1,0 +1,15 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+01b3614575ec03e9	grade	row	major	yes	report-only classes with no consumer	unread-report-fields		claude-opus-5-5
+03285a18eb360e68	grade	row	major	no	-	over-wide-interface		claude-opus-5-5
+0383ea291ac4df3a	grade	row	major	no	-	unstated-return-shape		claude-opus-5-5
+0628df2e2fa592ae	grade	row	major	no	-	parallel-duplicate-signal		claude-opus-5-5
+062dc0bf9ba4b4f1	grade	row	major	no	-	dropped-security-constraint		claude-opus-5-5
+08b036c70261edd1	grade	row	major	no	-	missing-rename-audit		claude-opus-5-5
+095ab2ca5cf15606	grade	row	minor	no	-	incomplete-roster-entry		claude-opus-5-5
+0aec7ff73d861539	grade	row	ungradeable (citing-file-not-in-exhibit)	no	-	stale-cross-ref		claude-opus-5-5
+0d5d0ee04e3c1f88	grade	row	major	no	-	missed-mirror-registry		claude-opus-5-5
+1be2bbda92385520	grade	row	ungradeable (d14-not-in-cited-text)	yes	repo-root gitattributes not required by any requirement	unrequired-scope-addition		claude-opus-5-5
+222988615ab37ca5	grade	row	minor	no	-	unstated-encoding-layer		claude-opus-5-5
+2bc3a7bd9c25d536	grade	row	major	no	-	missing-test-coverage		claude-opus-5-5
+3367ced2a546ec22	grade	row	minor	no	-	unstated-encoding-layer		claude-opus-5-5
+48d5b00a9f4eef07	grade	row	major	no	-	convention-not-enforced		claude-opus-5-5

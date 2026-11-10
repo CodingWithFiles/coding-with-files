@@ -1,0 +1,26 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+002b086e11201cf4	grade	row	minor	no	-	long-positional-parameter-lists		claude-opus-5-5
+00427937b2cec391	grade	row	ungradeable (cited-unavailable)	no	-	insufficient-test-coverage		claude-opus-5-5
+008d0e991e91faaf	grade	row	major	no	-	inconsistent-config-key-names		claude-opus-5-5
+00ce8dcf356d95e9	grade	row	major	no	-	unreused-existing-scaffolding		claude-opus-5-5
+03d1089bd0c68624	grade	row	major	no	-	migration-boundary-unenforceable		claude-opus-5-5
+04ecd2b0094b623a	grade	row	ungradeable (cited-unavailable)	no	-	unnamed-magic-number		claude-opus-5-5
+05aaae5eb195fd6b	grade	row	ungradeable (cited-unavailable)	no	-	missing-regression-tests		claude-opus-5-5
+05e3e28f75218576	grade	row	major	no	-	resume-state-lost		claude-opus-5-5
+0a3c996699df3a20	grade	row	major	no	-	missing-glossary-amendment		claude-opus-5-5
+0aa7393719320dd8	grade	row	major	no	-	duplicated-security-regex		claude-opus-5-5
+0afa8ff40f9967bd	grade	row	ungradeable (cited-unavailable)	no	-	untested-failure-paths		claude-opus-5-5
+0c5f5cffdb9f8fcc	grade	row	major	no	-	world-readable-file-mode		claude-opus-5-5
+0ddb9158584e9ddb	grade	row	major	no	-	duplicated-status-reader		claude-opus-5-5
+115b90f84fae83b0	grade	row	major	no	-	private-sub-cross-module-call		claude-opus-5-5
+1294884fb6aa6eae	grade	row	major	no	-	false-premise-closure-wedge		claude-opus-5-5
+1ed3ae3af75db5d2	grade	row	major	no	-	duplicated-lookup-tables		claude-opus-5-5
+280e4d6682657809	grade	row	major	no	-	unsafe-default-version-fallback		claude-opus-5-5
+62f29bfb3b699d70	grade	row	major	no	-	string-exception-not-typed		claude-opus-5-5
+63e8797f0eed261c	grade	row	major	no	-	config-reader-stricter-than-validate		claude-opus-5-5
+65557eafde5855d3	grade	row	major	no	-	inverted-dependency-direction		claude-opus-5-5
+7ab336d64fe7fa2a	grade	row	major	no	-	writer-version-from-disk		claude-opus-5-5
+922ed5c1d354ba92	grade	row	major	no	-	test-file-placement		claude-opus-5-5
+ba5ad1a7a8ba678d	grade	row	major	no	-	duplicate-path-locator		claude-opus-5-5
+df4a1031bfd051ac	grade	row	major	no	-	caller-paired-version-args		claude-opus-5-5
+f6a93d4626ac1fb7	grade	row	minor	no	-	unremediable-refusal-message		claude-opus-5-5

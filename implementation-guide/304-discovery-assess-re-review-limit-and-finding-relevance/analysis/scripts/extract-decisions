@@ -1,0 +1,280 @@
+#!/usr/bin/env perl
+#
+# extract-decisions - every owner record of a reviewed phase, paired with the
+# question-tool call that put the choice to the owner, when a transcript holds
+# one (c- D7). Fields only, each from a fixed set: no question, option or
+# answer text is written.
+#
+# Transcripts are read only. They are found as cwf-active-hours finds them
+# (CLAUDE_CONFIG_DIR, else HOME/.claude, then the project directory), or at
+# --transcripts=<dir>; no transcript path is written.
+#
+# Reads rounds.tsv, which extract-rounds writes first, to place each decision.
+# Writes: decisions.tsv, questions.tsv, extract-decisions.errors.tsv.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use JSON::PP ();
+use Time::Local qw(timegm);
+use CWF::IO qw(init_script each_line decode_text);
+use CWF::Common qw(capture_git $RUN_KEY_ATOM $WINDOW_PREFIX_RE run_key_epoch);
+use CWF::TaskState qw(code_review_disposition_get);
+use CWF::ActiveHours qw(encode_project_dir list_transcripts cwd_confined plain_abs_path);
+use Analysis qw(repo_root out_dir fatal guarded tsv_text new_run git_records read_tsv);
+use Corpus qw(in_scope_task place_decisions %WF_FILE);
+init_script();
+
+GetOptions('repo=s' => \(my $repo = repo_root()), 'out=s' => \my $out,
+           'transcripts=s' => \my $tdir, 'rounds=s' => \my $rounds_path)
+    or fatal('usage: extract-decisions [--repo=<dir>] [--out=<dir>] [--transcripts=<dir>] [--rounds=<rounds.tsv>]');
+my $run = new_run(name => 'extract-decisions', dir => out_dir($out));
+# extract-rounds runs first; its rounds.tsv places each decision (Corpus::place_decisions).
+my $rounds = read_tsv($rounds_path // File::Spec->catfile($run->dir, 'rounds.tsv'), run => $run);
+chdir $repo or fatal('cannot enter the repository');
+
+# --- Owner records ----------------------------------------------------------
+my %task_dir;    # task -> dir
+for my $path (git_records($repo, "\0", 'ls-files', '-z', '--', 'implementation-guide')) {
+    next unless $path =~ m{\A(implementation-guide/(?:.+/)?(\d+(?:\.\d+)*)-[a-z]+-[^/]+)/([bcdfg])-[a-z-]+\.md\z};
+    my ($dir, $task, $letter) = ($1, $2, $3);
+    next unless in_scope_task($task) && $path eq "$dir/$WF_FILE{$letter}";
+    $task_dir{$task}{dir} = $dir;
+    $task_dir{$task}{letters}{$letter} = 1;
+}
+
+my %ct;
+sub commit_time {
+    my ($sha) = @_;
+    return $ct{$sha} //= do {
+        my ($o, $c) = capture_git({ stderr => 'discard' }, 'show', '-s', '--format=%ct', $sha);
+        $c == 0 && $o =~ /\A([0-9]+)/ ? $1 : '';
+    };
+}
+
+my @records;   # { task, phase, key, kind, verified, superseded, start, start_source }
+for my $task (sort keys %task_dir) {
+    for my $letter (sort keys %{ $task_dir{$task}{letters} }) {
+        my $wf = "$task_dir{$task}{dir}/$WF_FILE{$letter}";
+        $run->attempt;
+        my ($ok, $d) = guarded(sub { code_review_disposition_get(File::Spec->catfile($repo, $wf)) });
+        unless ($ok) { $run->error($wf, 'library-croak'); next }
+        next unless $d;
+        $run->error($wf, 'unverified') unless $d->{verified};
+        my ($win) = defined $d->{window} && $d->{window} =~ $WINDOW_PREFIX_RE ? $+{window} : undef;
+        # Superseded entries come oldest first, the current record last: `seq`
+        # keeps that order, which is all a run-key-less entry has.
+        my @all = ((map { [$_, 1, $_->{from}] } @{ $d->{superseded} || [] }), [$d, 0, $win]);
+        my $seq = 0;
+        for my $a (@all) {
+            $seq++;
+            my ($rec, $sup, $start_sha) = @$a;
+            next unless defined $rec->{kind};
+            my ($start, $src);
+            if (defined $rec->{round} && defined run_key_epoch($rec->{round})) {
+                ($start, $src) = (run_key_epoch($rec->{round}), 'run-key');
+            } elsif (defined $start_sha && length(my $t = commit_time($start_sha))) {
+                ($start, $src) = ($t, $sup ? 'from' : 'window');
+            } else {
+                ($start, $src) = ('', 'no-round-key');
+            }
+            push @records, { task => $task, phase => $letter, key => $rec->{round} // '-',
+                             kind => $rec->{kind}, verified => $rec->{verified} ? 1 : 0,
+                             superseded => $sup, start => $start, start_source => $src, seq => $seq };
+        }
+    }
+}
+
+# --- Phase checkpoints (the phase a question falls in, and window ends) -----
+my %STEM = ('requirements plan' => 'b', 'design plan' => 'c', 'implementation plan' => 'd',
+            'implementation exec' => 'f', 'testing exec' => 'g', 'task plan' => 'a',
+            'testing plan' => 'e');
+my %checkpoint;   # task -> letter -> earliest epoch
+for my $line (git_records($repo, "\n", 'log', '--all', '--format=%ct%x09%s')) {
+    my ($t, $num, $stem) = $line =~ /\A([0-9]+)\tTask ([0-9.]+): Complete (.+) phase\z/ or next;
+    my $l = $STEM{$stem} // next;
+    $checkpoint{$num}{$l} = $t if !defined $checkpoint{$num}{$l} || $t < $checkpoint{$num}{$l};
+}
+
+# --- Questions from transcripts ---------------------------------------------
+unless (defined $tdir) {
+    my $base = $ENV{CLAUDE_CONFIG_DIR} // (defined $ENV{HOME} ? "$ENV{HOME}/.claude" : undef);
+    fatal('no transcript directory: set HOME or pass --transcripts') unless plain_abs_path($base);
+    $tdir = "$base/projects/" . encode_project_dir($repo);
+}
+my ($files) = list_transcripts($tdir);
+fatal('transcript directory cannot be listed') unless $files;
+
+my $CHOICE = qr/\b(?:waive|re-?review|re-?run|defer)/i;
+sub classify_option {
+    my ($label) = @_;
+    return 'waive'     if $label =~ /\bwaive/i;
+    return 're-review' if $label =~ /\bre-?(?:review|run)\b/i;
+    return 'defer'     if $label =~ /\bdefer/i;
+    return 'other';
+}
+my $TS_RE = qr/\A([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})/a;
+
+my (@questions, %pending);
+my $session = 0;
+my $json = JSON::PP->new;
+for my $f (@$files) {
+    $session++;
+    my $label = "session-$session";
+    my $n = 0;
+    my ($ok, $why) = each_line($f->{path}, sub {
+        my ($line) = @_;
+        $n++;
+        $line =~ s/\r?\n\z//;
+        # Only a question call, or a result naming a pending question, is
+        # decoded: a transcript is mostly lines this step never needs.
+        return 1 unless length $line
+            && (index($line, '"AskUserQuestion"') >= 0
+                || (%pending && grep { length && index($line, $_) >= 0 } keys %pending));
+        $run->attempt;
+        my ($dok, $chars) = guarded(sub { decode_text($line, $label) });
+        unless ($dok) { $run->error("$label:$n", 'invalid-utf8'); return 1 }
+        my $e;
+        unless (eval { $e = $json->decode($chars); 1 }) { $run->error("$label:$n", 'unparsed'); return 1 }
+        unless (ref $e eq 'HASH') { $run->error("$label:$n", 'unparsed'); return 1 }
+        my $type = $e->{type} // '';
+        return 1 unless $type eq 'assistant' || $type eq 'user';
+        my $shape = sub { fatal("transcript shape change: $_[0] on $type ($label line $n)", $run) };
+        $shape->('message') unless ref $e->{message} eq 'HASH';
+        my $content = $e->{message}{content};
+        return 1 unless ref $content eq 'ARRAY';
+        return 1 unless defined $e->{cwd} && cwd_confined($e->{cwd}, $repo);
+        for my $part (@$content) {
+            next unless ref $part eq 'HASH';
+            if ($type eq 'assistant' && ($part->{type} // '') eq 'tool_use'
+                && ($part->{name} // '') eq 'AskUserQuestion') {
+                my $qs = ref $part->{input} eq 'HASH' ? $part->{input}{questions} : undef;
+                $shape->('input.questions') unless ref $qs eq 'ARRAY';
+                for my $q (@$qs) {
+                    my $opts = ref $q eq 'HASH' ? $q->{options} : undef;
+                    $shape->('questions.options') unless ref $opts eq 'ARRAY';
+                    my @labels = map { ref $_ eq 'HASH' && defined $_->{label} ? $_->{label} : '' } @$opts;
+                    next unless grep { $_ =~ $CHOICE } @labels;
+                    my ($rec) = grep { /\(Recommended\)/ } @labels;
+                    $shape->('timestamp') unless defined $e->{timestamp} && $e->{timestamp} =~ $TS_RE;
+                    my $t = timegm($6, $5, $4, $3, $2 - 1, $1);
+                    my ($task) = ($e->{gitBranch} // '') =~ m{/([0-9]+(?:\.[0-9]+)*)-};
+                    # Out-of-scope tasks (304 itself) are skipped: the live
+                    # session's file grows, and the dataset must not.
+                    next unless defined $task && in_scope_task($task);
+                    my $qrow = { t => $t, task => $task // '-', session => $label,
+                                 recommended => defined $rec ? classify_option($rec) : 'no-recommendation',
+                                 chosen => 'no-answer', question => $q->{question} // '', labels => \@labels };
+                    push @questions, $qrow;
+                    push @{ $pending{ $part->{id} // '' } }, $qrow;
+                }
+            } elsif ($type eq 'user' && ($part->{type} // '') eq 'tool_result') {
+                my $qrows = delete $pending{ $part->{tool_use_id} // '' } or next;
+                next if $part->{is_error};
+                my $text = ref $part->{content} eq 'ARRAY'
+                    ? join(' ', map { ref $_ eq 'HASH' ? $_->{text} // '' : '' } @{ $part->{content} })
+                    : $part->{content} // '';
+                for my $qr (@$qrows) {
+                    # The answer is quoted after the question; only its class is kept.
+                    my $at = index($text, '"' . $qr->{question} . '"=');
+                    next if $at < 0;
+                    my ($ans) = substr($text, $at + length($qr->{question}) + 3) =~ /\A"([^"]*)"/;
+                    next unless defined $ans;
+                    my ($opt) = grep { index($ans, $_ =~ s/\s*\(Recommended\)//r) == 0 } @{ $qr->{labels} };
+                    $qr->{chosen} = defined $opt ? classify_option($opt) : 'other';
+                }
+            }
+        }
+        return 1;
+    });
+    $run->error($label, $why) unless $ok;
+}
+
+# --- Pair records with questions, one to one in time order per window -------
+my %by_phase;
+push @{ $by_phase{"$_->{task}\t$_->{phase}"} }, $_ for @records;
+my @rows;
+my %used;
+for my $pk (sort keys %by_phase) {
+    my ($task, $letter) = split /\t/, $pk;
+    my @recs = sort { ($a->{start} || 0) <=> ($b->{start} || 0) || $a->{key} cmp $b->{key} } @{ $by_phase{$pk} };
+    my $end_of_phase = $checkpoint{$task}{$letter};
+    for my $i (0 .. $#recs) {
+        my $r = $recs[$i];
+        my ($match, $extra) = ('not found', 0);
+        my ($rec_q, $cho_q) = ('not found', 'not found');
+        if (length $r->{start}) {
+            my $hi = $i < $#recs && length $recs[$i + 1]{start} ? $recs[$i + 1]{start} : $end_of_phase;
+            my @in = grep { !$used{$_} && $_->{task} eq $task && $_->{t} >= $r->{start}
+                            && (!defined $hi || $_->{t} <= $hi) } @questions;
+            if (@in) {
+                my $q = pick(\@in, $r->{kind});
+                $used{$_} = 1 for @in;
+                ($rec_q, $cho_q, $extra) = ($q->{recommended}, $q->{chosen}, @in - 1);
+                $match = $q->{session};
+            }
+        }
+        $r->{row} = [ $task, $letter, sprintf('%03d', $r->{seq}), $r->{key}, $r->{kind},
+                      $r->{verified} ? 'verified' : 'unverified',
+                      $r->{superseded} ? 'superseded' : 'current', $r->{start_source},
+                      $rec_q, $cho_q, $match, $extra ];
+    }
+    # A record with no start (a superseded Re-review keeps no run key) is paired
+    # by order: the phase's still-unpaired questions in time order, against its
+    # unstarted records in record order (superseded first, as the reader lists
+    # them). Tagged `order`, so the weaker match stays visible.
+    my @loose = grep { !length $_->{start} } @{ $by_phase{$pk} };
+    my @free = grep { !$used{$_} && $_->{task} eq $task && phase_of($task, $_->{t}) eq $letter }
+               sort { $a->{t} <=> $b->{t} } @questions;
+    for my $r (@loose) {
+        last unless @free;
+        # The first question answered as this record records; the ones before
+        # it (a timed-out ask, then the ask again) are used up with it.
+        my ($at) = grep { $free[$_]{chosen} eq answer_of($r->{kind}) } 0 .. $#free;
+        $at //= 0;
+        my $q = $free[$at];
+        $used{$_} = 1 for splice @free, 0, $at + 1;
+        @{ $r->{row} }[7 .. 10] = ('order', $q->{recommended}, $q->{chosen}, $q->{session});
+    }
+    push @rows, map { $_->{row} } @recs;
+}
+
+my $placed = place_decisions([ map { { task => $_->[0], phase => $_->[1], seq => $_->[2], run_key => $_->[3],
+                                       owner_choice => $_->[4] } } @rows ], $rounds);
+push @$_, @{ $placed->{"$_->[0]\t$_->[1]\t$_->[2]"} } for @rows;
+
+# The owner's record is the answer, so in one window the question answered as
+# the record records is its question; else the last one asked.
+sub answer_of { my %a = (waived => 'waive', deferred => 'defer', 're-review' => 're-review');
+                return $a{ $_[0] } // $_[0] }
+sub pick {
+    my ($cands, $kind) = @_;
+    my ($q) = grep { $_->{chosen} eq answer_of($kind) } reverse @$cands;
+    return $q // $cands->[-1];
+}
+
+sub phase_of {
+    my ($task, $t) = @_;
+    my $cp = $checkpoint{$task} or return '';
+    my ($l) = sort { $cp->{$a} <=> $cp->{$b} } grep { $cp->{$_} >= $t } keys %$cp;
+    return $l // '';
+}
+
+my @qrows = map { [ $_->{task}, $_->{t}, $_->{session}, $_->{recommended}, $_->{chosen},
+                    $used{$_} ? 'paired' : 'unpaired' ] } @questions;
+my ($dt, $drej) = tsv_text([qw(task phase seq run_key owner_choice verified record start_source
+                               recommended chosen matched_session extra_questions decision_round placed)],
+                         \@rows, keys => 3);
+my ($qt, $qrej) = tsv_text([qw(task epoch session recommended chosen paired)], \@qrows, keys => 2);
+$run->error("decisions.tsv:$_->[0][0]/$_->[0][1]", $_->[1]) for @$drej;
+$run->error("questions.tsv:$_->[0][0]/$_->[0][1]", $_->[1]) for @$qrej;
+$run->file('decisions.tsv', $dt);
+$run->file('questions.tsv', $qt);
+$run->finish;
+printf "extract-decisions: %d owner records, %d questions in %d sessions\n",
+    scalar @records, scalar @questions, $session;
+exit 0;

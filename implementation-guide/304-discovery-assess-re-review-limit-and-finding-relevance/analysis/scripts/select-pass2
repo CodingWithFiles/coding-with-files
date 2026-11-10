@@ -1,0 +1,103 @@
+#!/usr/bin/env perl
+#
+# select-pass2 - the Pass 2 draw (c- D13, pass2-rule.md). Takes no judgement:
+# it reads the committed Pass 1 rates.tsv and the rule's thresholds, selects
+# each stratum whose Wilson interval contains a threshold, and draws 10 more
+# ungraded findings per stratum, spread across eras by census count, in seeded
+# order. It computes no interval itself.
+#
+# Frozen: it refuses to run once data/pass2.tsv is committed.
+#
+# Writes data/pass2.tsv (task phase run_key lens finding stratum clause).
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use List::Util qw(sum0 min);
+use CWF::IO qw(init_script read_text);
+use CWF::Common qw(capture_git);
+use Analysis qw(analysis_dir out_dir fatal tsv_text new_run read_tsv seeded_order SEED);
+use Corpus qw(band_of);
+init_script();
+
+my $PER_STRATUM = 10;
+GetOptions('in=s' => \(my $in = analysis_dir()), 'out=s' => \my $out)
+    or fatal('usage: select-pass2 [--in=<analysis dir>] [--out=<dir>]');
+my $run = new_run(name => 'select-pass2', dir => out_dir($out // File::Spec->catdir($in, 'data')));
+
+my $target = File::Spec->catfile($run->dir, 'pass2.tsv');
+my ($tracked, $gc) = capture_git({ chdir => $run->dir, stderr => 'discard' }, 'ls-files', '-z', '--', 'pass2.tsv');
+fatal('cannot ask git whether pass2.tsv is committed') if $gc;
+fatal('data/pass2.tsv is committed: the Pass 2 selection is frozen') if length $tracked;
+
+# pass2-rule.md's table: | id | measure | threshold |
+my ($rule) = read_text(File::Spec->catfile($in, 'pass2-rule.md'));
+fatal('cannot read pass2-rule.md') unless defined $rule;
+my %thr = $rule =~ /^\| (C1|C2|C3|V1|F1) \| [^|]+ \| (0\.[0-9]+) \|$/mg;
+fatal('pass2-rule.md does not give all five thresholds') unless keys %thr == 5;
+my %CLAUSE = (C1 => ['lens-band', 'major'], C2 => ['lens-band', 'invalid'], V1 => ['lens-band', 'gap'],
+              F1 => ['lens-band', 'invalid+minor'], C3 => ['band', 'major+security']);
+
+my $rates  = read_tsv(File::Spec->catfile($in, 'data/rates.tsv'));
+my $finds  = read_tsv(File::Spec->catfile($in, 'data/findings.tsv'));
+my $rounds = read_tsv(File::Spec->catfile($in, 'data/rounds.tsv'));
+my $class  = read_tsv(File::Spec->catfile($in, 'data/classification.tsv'));
+
+my %selected;    # stratum group -> [clauses]
+for my $c (sort keys %CLAUSE) {
+    my ($scope, $m) = @{ $CLAUSE{$c} };
+    for my $r (grep { $_->{scope} eq $scope && $_->{measure} eq $m } @$rates) {
+        push @{ $selected{"$scope:$r->{group}"} }, $c if $r->{lo} <= $thr{$c} && $thr{$c} <= $r->{hi};
+    }
+}
+
+my %era = map { ("$_->{task}\t$_->{phase}" => $_->{era}) } @$rounds;
+my $fkey = sub { join ':', @{ $_[0] }{qw(task phase run_key lens finding)} };
+my %taken = map { ($fkey->($_) => 1) } @$class;
+my %cell;    # era \t band \t lens -> [keys], and census counts
+my %census;
+my %row;
+for my $f (grep { $_->{finding} ne 'uncounted' } @$finds) {
+    my $c = join "\t", $era{"$f->{task}\t$f->{phase}"} // 'unknown', band_of($f->{round_idx}), $f->{lens};
+    $census{$c}++;
+    my $k = $fkey->($f);
+    $row{$k} = $f;
+    push @{ $cell{$c} }, $k unless $taken{$k};
+}
+
+my @out;
+for my $s (sort keys %selected) {
+    my ($scope, $group) = split /:/, $s, 2;
+    my @cells = $scope eq 'lens-band'
+        ? do { my ($lens, $b) = split m{/}, $group; grep { (split /\t/)[1] eq $b && (split /\t/)[2] eq $lens } keys %census }
+        : grep { (split /\t/)[1] eq $group } keys %census;
+    @cells = sort @cells;
+    # Largest remainder on census counts; ties by cell name.
+    my $total = sum0(map { $census{$_} } @cells) or next;
+    my %q = map { ($_ => $PER_STRATUM * $census{$_} / $total) } @cells;
+    my %n = map { ($_ => int $q{$_}) } @cells;
+    my $left = $PER_STRATUM - sum0(values %n);
+    $n{$_}++ for (sort { ($q{$b} - $n{$b}) <=> ($q{$a} - $n{$a}) || $a cmp $b } @cells)[0 .. $left - 1];
+    my $short = 0;
+    for my $c (@cells) {
+        my @free = grep { !$taken{$_} } seeded_order(SEED, @{ $cell{$c} || [] });
+        my @take = @free[0 .. min($n{$c}, scalar @free) - 1];
+        $short += $n{$c} - @take;
+        for my $k (@take) {
+            $taken{$k} = 1;
+            push @out, [ @{ $row{$k} }{qw(task phase run_key lens finding)}, $s, join(',', @{ $selected{$s} }) ];
+        }
+    }
+    print "select-pass2: $s short by $short\n" if $short;
+}
+$run->attempt(scalar @out);
+my ($t, $rej) = tsv_text([qw(task phase run_key lens finding stratum clause)], \@out, keys => 5);
+$run->error("pass2.tsv:" . join('/', @{ $_->[0] }[0 .. 4]), $_->[1]) for @$rej;
+$run->file('pass2.tsv', $t);
+$run->finish;
+printf "select-pass2: %d strata selected, %d findings drawn\n", scalar keys %selected, scalar @out;
+exit 0;

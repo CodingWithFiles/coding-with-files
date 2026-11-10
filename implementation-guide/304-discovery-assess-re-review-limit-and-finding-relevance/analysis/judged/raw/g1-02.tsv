@@ -1,0 +1,9 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+001e233ee66cad0b	grade	row	ungradeable (cited-unavailable)	no	-	stale-absolute-statement		claude-opus-5-5
+00dd08219be4fe35	grade	row	major	no	-	errexit-swallows-exit-code		claude-opus-5-5
+01a740bbaa1b6393	grade	row	major	no	-	unsynced-second-source-of-truth		claude-opus-5-5
+02b88ac6c5e527c4	grade	row	major	no	-	unhelpful-failure-message		claude-opus-5-5
+0306e1fd3020d223	grade	row	major	no	-	unbounded-sensitive-route		claude-opus-5-5
+09e291ef4b1258a2	grade	row	major	yes	behavioural probe pass later replaced by scanner rule L8	overstated-validation-claim		claude-opus-5-5
+0a2720fcd7552fab	grade	row	major	no	-	hand-typed-machine-field		claude-opus-5-5
+0ca61d4cdfcef242	grade	row	major	no	-	missing-entry-point		claude-opus-5-5

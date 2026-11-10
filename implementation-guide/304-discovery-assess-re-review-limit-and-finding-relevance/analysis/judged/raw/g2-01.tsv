@@ -1,0 +1,20 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+005abe6a58fc5890	grade	row	major	no	-	untracked-owner-action		claude-opus-5-5
+007166b66761316a	grade	row	major	no	-	duplicated-test-fixtures		claude-opus-5-5
+037200f1f7433b4e	grade	row	major	no	-	duplicated-terminality-logic		claude-opus-5-5
+04800ea08f827557	grade	row	minor	yes	redundant in-writer directory-number check	redundant-validation-check		claude-opus-5-5
+048d478f1cf4f64b	grade	row	ungradeable (cited-unavailable)	no	-	compound-unless-guard		claude-opus-5-5
+04998c69cab267ba	grade	row	major	no	-	unrecoverable-partial-write		claude-opus-5-5
+0548d10d69024bbf	grade	row	major	no	-	symlink-write-through		claude-opus-5-5
+06f5f65a1cad883c	grade	row	ungradeable (cited-revision-predates-finding)	no	-	missing-error-path-tests		claude-opus-5-5
+084545cb136a7178	grade	row	ungradeable (cited-revision-predates-finding)	no	-	unescaped-entry-naming		claude-opus-5-5
+099d5c34873a611c	grade	row	ungradeable (cited-unavailable)	no	-	hand-rolled-containment-check		claude-opus-5-5
+09c2925b259eb368	grade	row	major	no	-	unactionable-remedy-line		claude-opus-5-5
+0aadca7ada1ac38e	grade	row	major	no	-	contradictory-test-case		claude-opus-5-5
+0b22f262abcf6414	grade	row	ungradeable (cited-revision-predates-finding)	no	-	tracked-hook-code-execution		claude-opus-5-5
+0ba274217f05b64f	grade	row	minor	no	-	unnamed-test-file		claude-opus-5-5
+0dfa3256b6d9095c	grade	row	ungradeable (cited-file-lacks-delete-code)	no	-	unescaped-config-in-stderr		claude-opus-5-5
+0e46fdd9ef30e600	grade	row	minor	no	-	restated-rule		claude-opus-5-5
+0eec38e79d7a3c90	grade	row	minor	yes	restore path for a should-never-happen read-back failure	unneeded-failure-path		claude-opus-5-5
+14ca49ecdbcbe465	grade	row	major	no	-	unbounded-file-hash		claude-opus-5-5
+1634504862e627ea	grade	row	ungradeable (cited-revision-predates-finding)	no	-	shipped-code-location		claude-opus-5-5

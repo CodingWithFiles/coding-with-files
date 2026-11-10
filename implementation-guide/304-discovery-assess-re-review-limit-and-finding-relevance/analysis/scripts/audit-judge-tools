@@ -1,0 +1,157 @@
+#!/usr/bin/env perl
+#
+# audit-judge-tools - an allow-list audit of every judge's tool use (f- review
+# rounds 2-3, security-1). The scratch collectors checked judges against a
+# deny-list; this re-reads the kept transcripts and accepts only what is listed:
+#   - content part types: @NON_TOOL_PARTS (Analysis.pm) and tool_use;
+#   - tools: Read, Grep, Glob, LSP, Bash, SubagentHandback;
+#   - Bash commands are all listed, with control, line-break and invisible
+#     characters shown as \x{..}, and each one that matches a broad write or indirection pattern, or
+#     holds such a character, is flagged for reading by eye.
+# It fails closed: input it cannot read counts as outside the list.
+#
+# Usage: audit-judge-tools --transcripts=<dir> --list=<file> [--out=<dir>] <batch map>...
+#   <dir> is a project transcript directory (CWF::ActiveHours::list_transcripts);
+#   a batch map is "<batch>\t<agent id>" per line; <file> receives every Bash
+#   command with its flag (it may quote paths, so it belongs in scratch);
+#   --out is the output directory under analysis/ (default data/).
+#
+# Writes <out>/judge-tool-audit.tsv (map batch agent found entries unreadable
+# parts_other tools_other bash bash_flagged) and prints the totals. Exits 3 when
+# a judge used a part type or tool outside the allow-list, a transcript is
+# missing, duplicated or has no assistant entry, a transcript line cannot be
+# read, or a batch-map line is malformed.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Basename qw(basename dirname);
+use File::Spec;
+use JSON::PP;
+use CWF::IO qw(init_script each_line decode_text write_text);
+use CWF::ActiveHours qw(list_transcripts);
+use CWF::Common qw($LINE_BREAKING $INVISIBLE_OR_UNASSIGNED);
+use Analysis qw(out_dir fatal guarded tsv_text @NON_TOOL_PARTS $NAME_RE);
+init_script();
+
+my %PART_OK = map { $_ => 1 } @NON_TOOL_PARTS, 'tool_use';
+my %TOOL_OK = map { $_ => 1 } qw(Read Grep Glob LSP Bash SubagentHandback);
+# Line breaks, controls and invisible characters (bidi marks and tag characters
+# among them) can make a listed command display as another one, or hide text.
+my $HIDE = qr/$LINE_BREAKING|$INVISIBLE_OR_UNASSIGNED/;
+# Broad on purpose: a flag means "read this one", not "this one wrote".
+my $FLAG = qr{
+      >                                         # any redirection
+    | \b(?:tee|rm|rmdir|mv|cp|ln|mkdir|touch|chmod|chown|truncate|dd|install|unlink|xargs|eval|curl|wget
+           |tar|patch)\b
+    | (?:\A|[;&|(`]|\$\()\s*(?:exec|env|source|\.)\s   # in command position only: paths hold `-exec`
+    | \b(?:sh|bash|zsh)\s+-[a-z]*c              # a shell running a string
+    | \|\s*(?:ba|z)?sh\b                        # ... or reading one from a pipe
+    | \b(?:perl|python[0-9.]*|node|ruby|php)\b  # an interpreter, any form
+    | \bsed\b[^|;&]*\s-[A-Za-z]*i | --in-place  # in place, -Ei included
+    | \bsed\b[^|;&]*(?:/[gpI0-9]*[we]\b|;\s*[we]\b|'[we]\b)   # the sed w and e commands
+    | \bsort\b[^|;&]*\s-o\b
+    | \bawk\b[^|;&]*\bsystem\s*\(
+    | \bfind\b[^|;&]*\s-(?:exec|execdir|ok|delete|fprint)\b
+    | \bgit\b[^|;&]*\s(?:commit|add|config|checkout|reset|rebase|merge|push|tag|branch|stash|apply|am|gc
+                        |notes|update-ref|update-index|rm|mv|clean|switch|restore|worktree|cherry-pick
+                        |revert|init|clone|fetch|pull|replace|filter-branch|hook|format-patch|bundle
+                        |archive)\b
+    | \bgit\b[^|;&]*\s--output\b
+    | \bgit\s+-[Cc]\b
+}x;
+
+GetOptions('transcripts=s' => \my $tdir, 'list=s' => \my $list, 'out=s' => \my $out)
+    or fatal('usage: audit-judge-tools --transcripts=<dir> --list=<file> [--out=<dir>] <batch map>...');
+fatal('--transcripts and --list are required, and at least one batch map')
+    unless defined $tdir && defined $list && @ARGV;
+
+my ($files, $unreadable_dirs) = list_transcripts($tdir);
+fatal('cannot list the transcripts directory') unless $files;
+fatal("$unreadable_dirs subagents directories cannot be read") if $unreadable_dirs;
+my (%where, %dup);    # agent id -> transcript path; ids seen in more than one session
+for my $f (grep { $_->{subagent} } @$files) {
+    my ($id) = $f->{name} =~ /\Aagent-([0-9a-f]+)\.jsonl\z/ or next;
+    $dup{$id} = 1 if exists $where{$id};
+    $where{$id} = $f->{path};
+}
+
+my $json = JSON::PP->new;
+my (@rows, @listing, $bad);
+my %tot = map { $_ => 0 } qw(agents missing duplicated empty unreadable map_bad parts_other tools_other bash bash_flagged);
+for my $map (@ARGV) {
+    my $label = basename(dirname($map)) . '/' . (basename($map) =~ s/\.tsv\z//r);
+    my $n = 0;
+    my ($ok, $why) = each_line($map, sub {
+        my ($line) = @_;
+        $n++;
+        $line =~ s/\r?\n\z//;
+        return 1 unless length $line;
+        my ($batch, $agent) = split /\t/, $line;
+        unless (defined $agent && $agent =~ /\A[0-9a-f]{1,40}\z/ && $batch =~ /\A[0-9a-z-]{1,40}\z/) {
+            $tot{map_bad}++; $bad = 1;
+            push @rows, [ $label, "line-$n", '-', 'malformed', ('-') x 6 ];
+            return 1;
+        }
+        $tot{agents}++;
+        my $path = $where{$agent};
+        my $found = !$path ? 'no' : $dup{$agent} ? 'duplicated' : 'yes';
+        if ($found ne 'yes') {
+            $tot{ $found eq 'no' ? 'missing' : 'duplicated' }++; $bad = 1;
+            push @rows, [ $label, $batch, $agent, $found, ('-') x 6 ];
+            return 1;
+        }
+        my %c = (entries => 0, unreadable => 0, parts => [], tools => [], bash => 0, flagged => 0);
+        my ($tok, $twhy) = each_line($path, sub {
+            my ($l) = @_;
+            $l =~ s/\r?\n\z//;
+            return 1 unless length $l;
+            my ($dok, $chars) = guarded(sub { decode_text($l, 'judge transcript') });
+            my ($jok, $e) = $dok ? guarded(sub { $json->decode($chars) }) : (0);
+            unless ($jok && ref $e eq 'HASH') { $c{unreadable}++; return 1 }
+            return 1 unless ($e->{type} // '') eq 'assistant';
+            my $content = ref $e->{message} eq 'HASH' ? $e->{message}{content} : undef;
+            unless (ref $content eq 'ARRAY') { $c{unreadable}++; return 1 }
+            $c{entries}++;
+            for my $p (@$content) {
+                my $type = ref $p eq 'HASH' ? $p->{type} // '' : 'non-object';
+                unless ($PART_OK{$type}) { push @{ $c{parts} }, $type =~ $NAME_RE ? $type : 'unnamed'; next }
+                next unless $type eq 'tool_use';
+                my $name = $p->{name} // '';
+                unless ($TOOL_OK{$name}) { push @{ $c{tools} }, $name =~ $NAME_RE ? $name : 'unnamed'; next }
+                next unless $name eq 'Bash';
+                my $cmd = ref $p->{input} eq 'HASH' ? $p->{input}{command} : undef;
+                unless (defined $cmd && !ref $cmd) { $c{unreadable}++; next }
+                $c{bash}++;
+                my $flag = $cmd =~ $FLAG || $cmd =~ $HIDE ? 'FLAG' : 'ok';
+                $c{flagged}++ if $flag eq 'FLAG';
+                push @listing, join("\t", $label, $batch, $flag, $cmd =~ s/($HIDE)/sprintf('\\x{%x}', ord $1)/ger);
+            }
+            return 1;
+        });
+        fatal("cannot read the transcript of $label $batch ($twhy)") unless $tok;
+        $tot{empty}++ unless $c{entries};
+        $bad = 1 if !$c{entries} || $c{unreadable} || @{ $c{parts} } || @{ $c{tools} };
+        $tot{unreadable} += $c{unreadable};
+        $tot{parts_other} += @{ $c{parts} };
+        $tot{tools_other} += @{ $c{tools} };
+        $tot{bash} += $c{bash};
+        $tot{bash_flagged} += $c{flagged};
+        push @rows, [ $label, $batch, $agent, 'yes', $c{entries}, $c{unreadable}, join(',', @{ $c{parts} }) || '-',
+                      join(',', @{ $c{tools} }) || '-', $c{bash}, $c{flagged} ];
+        return 1;
+    });
+    fatal("cannot read batch map $label ($why)") unless $ok;
+}
+
+write_text($list, join('', map { "$_\n" } @listing), mode => 0600);
+my ($t) = tsv_text([qw(map batch agent found entries unreadable parts_other tools_other bash bash_flagged)],
+                   \@rows, keys => 3);
+write_text(File::Spec->catfile(out_dir($out), 'judge-tool-audit.tsv'), $t, mode => 0600);
+printf "audit-judge-tools: %d agents, %d missing, %d duplicated, %d with no entry; %d unreadable lines, "
+     . "%d bad map lines; other parts %d, other tools %d; bash %d, flagged %d\n",
+    @tot{qw(agents missing duplicated empty unreadable map_bad parts_other tools_other bash bash_flagged)};
+exit($bad ? 3 : 0);

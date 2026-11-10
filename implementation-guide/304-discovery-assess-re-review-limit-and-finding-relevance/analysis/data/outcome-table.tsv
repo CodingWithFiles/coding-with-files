@@ -1,0 +1,19 @@
+table	grade	disposition_class	count
+other-lenses	major	applied	181
+other-lenses	major	deferred	3
+other-lenses	major	not applied	1
+other-lenses	major	underivable	30
+other-lenses	minor	applied	40
+other-lenses	minor	deferred	2
+other-lenses	minor	not applied	6
+other-lenses	minor	underivable	10
+other-lenses	ungradeable	applied	30
+other-lenses	ungradeable	not applied	1
+other-lenses	ungradeable	underivable	26
+security	invalid	applied	1
+security	major	applied	56
+security	major	underivable	9
+security	minor	applied	6
+security	ungradeable	applied	4
+security	ungradeable	deferred	1
+security	ungradeable	underivable	3

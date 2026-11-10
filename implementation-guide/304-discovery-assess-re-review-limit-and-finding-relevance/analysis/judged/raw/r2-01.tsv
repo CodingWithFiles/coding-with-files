@@ -1,0 +1,26 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+01e0b27ba9418798	rework	row					new-code	claude-opus-5-5
+01e10f1cc89f861a	rework	row					undeterminable (fix-diff-truncated-no-evidence)	claude-opus-5-5
+01e9642b11d1f015	rework	row					new-code	claude-opus-5-5
+020ebd294c11207a	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+02ea4221f3604001	rework	row					new-code	claude-opus-5-5
+034ffcbe6c519d7c	rework	row					new-code	claude-opus-5-5
+044a6184166f5f30	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+06c7cb6e83474d2f	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+070ad021d002eba4	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+0934a42166afd66f	rework	row					new-code	claude-opus-5-5
+0d9ece805fa45b90	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+0e2716e61bfddda2	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+0fb66a45e5fae138	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+1104a6b62851829b	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+110e93560a63b2dc	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+11e2860b30511387	rework	row					new-code	claude-opus-5-5
+11efc2194137f02c	rework	row					new-code	claude-opus-5-5
+14a58d1b9124a728	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+16cae35586b9551d	rework	row					new-code	claude-opus-5-5
+1ae7d7e0b167f4b1	rework	row					new-code	claude-opus-5-5
+223205cd5a0fa235	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+3201c0f924cffccc	rework	row					old-code	claude-opus-5-5
+578a78bd2bd4a4f6	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+ba707e3cdb924504	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+e4fa9a9fb6d9e2e3	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5

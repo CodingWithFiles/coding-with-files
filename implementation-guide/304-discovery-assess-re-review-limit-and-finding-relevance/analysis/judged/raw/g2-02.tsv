@@ -1,0 +1,25 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0218b87c744adfe0	grade	row	major	no	-	underspecified-input-rule		claude-opus-5-5
+07e5e1a8ff1b7e42	grade	row	ungradeable (design-d0-text-not-in-exhibit)	no	-	unclear-decision-scope		claude-opus-5-5
+0924d6aa48caa057	grade	row	minor	no	-	duplicated-shell-logic		claude-opus-5-5
+0a8f1c1d7ab878fc	grade	row	minor	no	-	duplicated-requirement-rule		claude-opus-5-5
+10e0643e9dd97f49	grade	row	major	no	-	over-broad-delete-scope		claude-opus-5-5
+14cc54d06360a635	grade	row	major	no	-	duplicated-logic-drift		claude-opus-5-5
+27d3b8a6b51a944e	grade	row	major	no	-	unstated-exit-status		claude-opus-5-5
+2e6b192589bd5710	grade	row	major	no	-	misleading-status-annotation		claude-opus-5-5
+3275360219927393	grade	row	major	no	-	over-broad-delete-scope		claude-opus-5-5
+36bc4f3f2214279a	grade	row	major	no	-	undetected-sweep-failure		claude-opus-5-5
+3cf9155959c9c48f	grade	row	major	no	-	worktree-resolution-mismatch		claude-opus-5-5
+439cad75ee897e8e	grade	row	major	no	-	worktree-resolution-mismatch		claude-opus-5-5
+444b98ea466a40a1	grade	row	minor	no	-	unstated-edge-limit		claude-opus-5-5
+5ec3883237edffe7	grade	row	ungradeable (not-a-finding)	no	-	no-finding-summary		claude-opus-5-5
+6b284901d0913e55	grade	row	major	yes	per-reason tails on the keepalive kept line	redundant-output-variants		claude-opus-5-5
+8428afc25ae96472	grade	row	major	no	-	missed-helper-reuse		claude-opus-5-5
+8c4b70af6c954095	grade	row	major	yes	per-round content-swept marker inferred by the walk	redundant-display-machinery		claude-opus-5-5
+92cdcdf769043968	grade	row	major	no	-	inconsistent-signature		claude-opus-5-5
+aef91b74381040f2	grade	row	minor	no	-	duplicated-plan-statement		claude-opus-5-5
+bc1e9f3d63513ade	grade	row	minor	yes	injection payload test on a fixed constant line	redundant-test-assertion		claude-opus-5-5
+c55f8cfdc885e4a5	grade	row	major	no	-	false-success-exit		claude-opus-5-5
+e0440406ba38f0d9	grade	row	major	yes	shape check guarding a listing line only a fake git could produce	unreachable-defensive-check		claude-opus-5-5
+e0deaf6e8426a1bf	grade	row	major	no	-	missing-follow-up-step		claude-opus-5-5
+f31ca894f3248d0d	grade	row	major	no	-	glossary-index-gap		claude-opus-5-5

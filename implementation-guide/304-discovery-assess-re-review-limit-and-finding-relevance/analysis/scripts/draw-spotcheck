@@ -1,0 +1,109 @@
+#!/usr/bin/env perl
+#
+# draw-spotcheck - the measurement-validity samples (c- D11), seeded and keys
+# only, so neither file shows a value to the person checking it:
+#
+#   --hand   data/handcheck-sample.tsv: 10 items per extracted count, which the
+#            model counts from the source files into judged/handcheck.tsv.
+#   --owner  judged/spotcheck.tsv: one sample per judgement kind, with an empty
+#            rating cell for the owner. derive-and-replay joins the model's
+#            values by key at comparison time.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use List::Util qw(min);
+use CWF::IO qw(init_script);
+use Analysis qw(analysis_dir out_dir fatal tsv_text new_run read_tsv seeded_order SEED);
+use Corpus qw(band_of);
+use Report qw(@LENSES);
+init_script();
+
+GetOptions('in=s' => \(my $in = analysis_dir()), 'hand' => \my $hand, 'owner' => \my $owner, 'fresh' => \my $fresh)
+    or fatal('usage: draw-spotcheck --hand|--owner|--fresh [--in=<analysis dir>]');
+fatal('give exactly one of --hand, --owner and --fresh') unless 1 == grep { $_ } $hand, $owner, $fresh;
+my $table = sub { read_tsv(File::Spec->catfile($in, $_[0]), @_[1 .. $#_]) };
+my $draw = sub { my ($kind, $n, @keys) = @_;
+                 my %u = map { $_ => 1 } @keys;
+                 my @o = map { s/\A\Q$kind\E://r } seeded_order(SEED, map { "$kind:$_" } sort keys %u);
+                 return map { [ $kind, $_ ] } @o[0 .. min($n, scalar @o) - 1] };
+my $fk = sub { join '/', @{ $_[0] }{qw(task phase run_key)}, "$_[0]{lens}-$_[0]{finding}" };
+
+if ($hand) {
+    my $run = new_run(name => 'draw-spotcheck', dir => out_dir(File::Spec->catdir($in, 'data')));
+    my $finds = $table->('data/findings.tsv');
+    my $rounds = $table->('data/rounds.tsv');
+    my $decs = $table->('data/decisions.tsv');
+    my @rows = (
+        $draw->('report-findings', 10, map { $_->{report_path} } grep { $_->{report_path} ne '-' } @$finds),
+        $draw->('round-lenses', 10, map { "$_->{task}/$_->{phase}/$_->{run_key}" } @$rounds),
+        $draw->('finding-disposition', 10, map { $fk->($_) } grep { $_->{finding} ne 'uncounted' } @$finds),
+        $draw->('decision-pairing', 10, map { "$_->{task}/$_->{phase}/$_->{seq}" } @$decs),
+        $draw->('decision-placement', 10, map { "$_->{task}/$_->{phase}/$_->{seq}" } @$decs),
+    );
+    $run->attempt(scalar @rows);
+    my ($t) = tsv_text([qw(kind key)], \@rows, keys => 2);
+    $run->file('handcheck-sample.tsv', $t);
+    $run->finish;
+    print 'draw-spotcheck: ' . scalar(@rows) . " hand-count items\n";
+    exit 0;
+}
+
+my $judged = out_dir(File::Spec->catdir($in, 'judged'));
+
+# D11 after a codebook revision: the owner rates one fresh sample of each
+# revised kind, once. Items the owner already saw shaped the revision, so they
+# are excluded.
+if ($fresh) {
+    fatal('judged/spotcheck-v3.tsv exists: it may hold the owner\'s ratings')
+        if -e File::Spec->catfile($judged, 'spotcheck-v3.tsv');
+    my $run = new_run(name => 'draw-spotcheck', dir => $judged);
+    my %seen = map { ("$_->{kind}\t$_->{key}" => 1) } @{ $table->('judged/spotcheck.tsv') };
+    my $je = $table->('judged/escapes.tsv');
+    my $ek = sub { "$_[0]{backlog_uid_or_task}/$_[0]{candidate_task}" };
+    my @rows = ($draw->('triage', 15, grep { !$seen{"triage\t$_"} } map { $ek->($_) } @$je),
+                $draw->('attribution', 10, grep { !$seen{"attribution\t$_"} }
+                                           map { $ek->($_) } grep { $_->{triage} eq 'yes' } @$je));
+    $run->attempt(scalar @rows);
+    my ($t) = tsv_text([qw(kind key rating rater)], [ map { [ @$_, '', '' ] } @rows ], keys => 2);
+    $run->file('spotcheck-v3.tsv', $t);
+    $run->finish;
+    print 'draw-spotcheck: ' . scalar(@rows) . " fresh owner items\n";
+    exit 0;
+}
+
+fatal('judged/spotcheck.tsv exists: it may hold the owner\'s ratings') if -e File::Spec->catfile($judged, 'spotcheck.tsv');
+my $run = new_run(name => 'draw-spotcheck', dir => $judged);
+my %finding = map { ($fk->($_) => $_) } @{ $table->('data/findings.tsv') };
+my $jc = $table->('judged/classification.tsv');
+my $jd = $table->('judged/dispositions.tsv');
+my $je = $table->('judged/escapes.tsv');
+my $bore = $table->('data/bore-out.tsv');
+my %pass = map { ($fk->($_) => $_->{pass}) } @{ $table->('data/classification.tsv') };
+$pass{ $fk->($_) } //= '2' for grep { ($_->{finding} // '') =~ /\A[0-9]+\z/ } @{ $table->('data/pass2.tsv', optional => 1) };
+
+my @rows;
+for my $lens (@LENSES) {
+    for my $b ('1', '2', '3+') {
+        push @rows, $draw->('grade', 2, map { $fk->($_) } grep {
+            my $f = $finding{ $fk->($_) };
+            $f && $_->{lens} eq $lens && band_of($f->{round_idx}) eq $b && ($pass{ $fk->($_) } // '') =~ /\A[12]\z/
+        } @$jc);
+    }
+}
+push @rows, $draw->('rework', 15, map { $fk->($_) } grep { $_->{rework_source} eq 'judged' } @$jc);
+push @rows, $draw->('disposition', 15, map { $fk->($_) } @$jd);
+push @rows, $draw->('triage', 15, map { "$_->{backlog_uid_or_task}/$_->{candidate_task}" } @$je);
+push @rows, $draw->('attribution', 10, map { "$_->{backlog_uid_or_task}/$_->{candidate_task}" }
+                                       grep { $_->{triage} eq 'yes' } @$je);
+push @rows, map { [ 'bore-out', "$_->{task}/$_->{phase}/$_->{seq}" ] } grep { $_->{agreement} eq 'disagree' } @$bore;
+$run->attempt(scalar @rows);
+my ($t) = tsv_text([qw(kind key rating)], [ map { [ @$_, '' ] } @rows ], keys => 2);
+$run->file('spotcheck.tsv', $t);
+$run->finish;
+print 'draw-spotcheck: ' . scalar(@rows) . " owner items\n";
+exit 0;

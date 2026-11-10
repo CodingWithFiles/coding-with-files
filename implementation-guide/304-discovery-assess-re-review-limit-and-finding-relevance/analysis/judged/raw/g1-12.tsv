@@ -1,0 +1,26 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+01a96c3a7f437cfd	grade	row	major	no	-	unsupported-file-type-failure		claude-opus-5-5
+01e0b27ba9418798	grade	row	major	no	-	bespoke-help-mechanism		claude-opus-5-5
+02280e0802072317	grade	row	major	no	-	unrepairable-write-once-record		claude-opus-5-5
+040f67029eceffc9	grade	row	ungradeable (cited-unavailable)	no	-	doc-overclaims-cleanup		claude-opus-5-5
+044a6184166f5f30	grade	row	ungradeable (cited-unavailable)	no	-	unchecked-named-args		claude-opus-5-5
+0475126a8f6f42a7	grade	row	major	no	-	unenforceable-requirement		claude-opus-5-5
+052aa3eed0282c60	grade	row	ungradeable (cited-unavailable)	no	-	mutable-exported-globals		claude-opus-5-5
+0556813e7e2940e2	grade	row	major	no	-	duplicated-record-reader		claude-opus-5-5
+076f746b88e327ae	grade	row	major	no	-	misnamed-tamper-signal		claude-opus-5-5
+0972faee5382df07	grade	row	major	no	-	test-harness-duplication		claude-opus-5-5
+0a088d65c3453362	grade	row	major	no	-	mask-hiding-channel		claude-opus-5-5
+0b99284232d7b0f8	grade	row	major	no	-	duplicated-path-layout		claude-opus-5-5
+0fb66a45e5fae138	grade	row	ungradeable (cited-unavailable)	no	-	regex-delimiter-style		claude-opus-5-5
+101efbe32d45a5e8	grade	row	minor	no	-	plan-file-list-errors		claude-opus-5-5
+11a63ef29caded52	grade	row	ungradeable (cited-line-does-not-show-code)	no	-	unchecked-open-in-test		claude-opus-5-5
+11efc2194137f02c	grade	row	major	no	-	bespoke-help-mechanism		claude-opus-5-5
+136aad7eeb9ca759	grade	row	major	no	-	duplicated-parse-rule		claude-opus-5-5
+143a19b7a3656be4	grade	row	major	no	-	nondeterministic-signal-test		claude-opus-5-5
+143a58d8d3afa5dd	grade	row	major	no	-	regex-composition-drift		claude-opus-5-5
+1538fa8da94843fa	grade	row	major	no	-	unreadable-reads-as-absent		claude-opus-5-5
+1a1855aee20f2db5	grade	row	ungradeable (cited-unavailable)	no	-	stale-contract-doc		claude-opus-5-5
+1b1255ba4275908c	grade	row	minor	yes	reason token grammar deferred to 302.3 and dropped here	unquoted-regex-alternation		claude-opus-5-5
+1c4f0c3fc74be8f8	grade	row	major	no	-	mask-hiding-channel		claude-opus-5-5
+1ecbda14c522406b	grade	row	minor	no	-	loose-task-number-grammar		claude-opus-5-5
+22d9bca06a4121b7	grade	row	ungradeable (cited-unavailable)	no	-	line-length-style		claude-opus-5-5

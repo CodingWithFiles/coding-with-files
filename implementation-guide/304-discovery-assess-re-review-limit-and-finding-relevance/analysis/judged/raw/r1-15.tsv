@@ -1,0 +1,24 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+014ae8dceb8efbaf	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+01b08b2366c452b7	rework	row					undeterminable (finding-and-cited-text-unavailable)	claude-opus-5-5
+01d4b5374cb55e57	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+01d9f87dd406fd6d	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+024486aa417b581e	rework	row					new-code	claude-opus-5-5
+0261cddbb445b1c1	rework	row					new-code	claude-opus-5-5
+02da4fec414e324f	rework	row					new-code	claude-opus-5-5
+035e961ee2e15623	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+04bac4f793e627d6	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+06fa38df9345e029	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+0753912dc81c4b00	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+076b8400b55fd8f4	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+08f1f290a05f7637	rework	row					new-code	claude-opus-5-5
+0f229b2abfc276ce	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+1397a2f760c8c337	rework	row					oscillation	claude-opus-5-5
+1432507856ac84e3	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+1b4af15764b063a7	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+3201a77f5c071e65	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+3d1c43dbd09a9cd5	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+4618c213365431ba	rework	row					undeterminable (both-rounds-committed-together)	claude-opus-5-5
+728de6403e1b1c79	rework	row					undeterminable (finding-and-cited-text-unavailable)	claude-opus-5-5
+862e2634f19a192b	rework	row					undeterminable (finding-and-cited-text-unavailable)	claude-opus-5-5
+f9fad22c2cb38a3a	rework	row					undeterminable (finding-and-cited-text-unavailable)	claude-opus-5-5

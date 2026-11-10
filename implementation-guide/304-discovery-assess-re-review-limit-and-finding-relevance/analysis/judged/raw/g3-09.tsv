@@ -1,0 +1,6 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+0c0dc2179f820755	grade	row	major	yes	abandoned-phase waiver that no measured phase needs, later dropped in D4	unnecessary-waiver-path		claude-opus-5-5
+11139dc9de4eeaf3	grade	row	major	no	-	unrepairable-closure-refusal		claude-opus-5-5
+114edcb55977d563	grade	row	major	no	-	unnamed-mapping-source		claude-opus-5-5
+15d5beb27485daff	grade	row	major	no	-	acceptance-check-misses-subtasks		claude-opus-5-5
+2080b9fc85e67558	grade	row	ungradeable (cited-lines-miss-anchor-line-2082)	no	-	positional-args-over-three		claude-opus-5-5

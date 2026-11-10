@@ -1,0 +1,80 @@
+#!/usr/bin/env perl
+#
+# draw-sample - the findings to grade (c- D4, revised for two passes):
+#
+#   Pass 1: 5 findings per era × band × lens cell, in seeded order of
+#   "<task>:<phase>:<run_key>:<lens>:<finding>"; `uncounted` rows never.
+#   Decision set: for each Re-review the model recommended waiving, the round
+#   after the one it decided on, in full, placed by decisions.tsv.
+#
+# A finding in both is one row with pass 1 and the decision tag. Pass 2 rows
+# live in pass2.tsv (select-pass2), so a re-run here never drops them.
+#
+# Reads data/rounds.tsv, findings.tsv, decisions.tsv. Writes classification.tsv.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use CWF::IO qw(init_script);
+use Analysis qw(analysis_dir out_dir fatal tsv_text new_run read_tsv seeded_order SEED);
+use Corpus qw(band_of);
+init_script();
+
+my $PER_CELL = 5;
+GetOptions('in=s' => \(my $in = File::Spec->catdir(analysis_dir(), 'data')), 'out=s' => \my $out)
+    or fatal('usage: draw-sample [--in=<dir>] [--out=<dir>]');
+my $run = new_run(name => 'draw-sample', dir => out_dir($out));
+
+my $rounds = read_tsv(File::Spec->catfile($in, 'rounds.tsv'));
+my $finds  = read_tsv(File::Spec->catfile($in, 'findings.tsv'));
+my $decs   = read_tsv(File::Spec->catfile($in, 'decisions.tsv'));
+
+my %era = map { ("$_->{task}\t$_->{phase}" => $_->{era}) } @$rounds;
+my %key_at = map { ("$_->{task}\t$_->{phase}\t$_->{round_idx}" => $_->{run_key}) } @$rounds;
+my $fkey = sub { join ':', @{ $_[0] }{qw(task phase run_key lens finding)} };
+
+my (%cell, %row);
+for my $f (grep { $_->{finding} ne 'uncounted' } @$finds) {
+    my $k = $fkey->($f);
+    my $stratum = join ':', $era{"$f->{task}\t$f->{phase}"} // 'unknown', band_of($f->{round_idx}), $f->{lens};
+    $row{$k} = { f => $f, stratum => $stratum, pass => undef, tags => [] };
+    push @{ $cell{$stratum} }, $k;
+}
+for my $s (sort keys %cell) {
+    my @take = (seeded_order(SEED, @{ $cell{$s} }))[0 .. $PER_CELL - 1];
+    $row{$_}{pass} = '1' for grep { defined } @take;
+}
+
+my ($drawn, $no_next, $unplaced) = (0, 0, 0);
+for my $d (grep { $_->{owner_choice} eq 're-review' && $_->{recommended} eq 'waive' } @$decs) {
+    if ($d->{decision_round} !~ /\A[0-9]+\z/) { $unplaced++; next }
+    my $next = $key_at{"$d->{task}\t$d->{phase}\t" . ($d->{decision_round} + 1)};
+    unless (defined $next) { $no_next++; next }
+    $drawn++;
+    for my $k (grep { my $f = $row{$_}{f}; "$f->{task}\t$f->{phase}\t$f->{run_key}" eq "$d->{task}\t$d->{phase}\t$next" }
+               sort keys %row) {
+        my $r = $row{$k};
+        $r->{pass} //= 'decision';
+        push @{ $r->{tags} }, 'decision' unless grep { $_ eq 'decision' } @{ $r->{tags} };
+        push @{ $r->{tags} }, 'inferred' if $d->{placed} =~ /\Ainferred/ && !grep { $_ eq 'inferred' } @{ $r->{tags} };
+    }
+}
+
+my @class = map { my $r = $row{$_};
+                  [ @{ $r->{f} }{qw(task phase run_key lens finding)}, $r->{pass}, $r->{stratum},
+                    @{ $r->{tags} } ? join(',', @{ $r->{tags} }) : '-' ] }
+            grep { defined $row{$_}{pass} } sort keys %row;
+$run->attempt(scalar @class);
+my ($ct, $rej) = tsv_text([qw(task phase run_key lens finding pass stratum tags)], \@class, keys => 5);
+$run->error("classification.tsv:" . join('/', @{ $_->[0] }[0 .. 4]), $_->[1]) for @$rej;
+$run->file('classification.tsv', $ct);
+$run->finish;
+printf "draw-sample: %d findings (Pass 1 %d in %d cells; decision-only %d); "
+     . "decision set: %d disagreements drawn, %d with no next round, %d unplaced\n",
+    scalar @class, scalar(grep { $_->[5] eq '1' } @class), scalar keys %cell,
+    scalar(grep { $_->[5] eq 'decision' } @class), $drawn, $no_next, $unplaced;
+exit 0;

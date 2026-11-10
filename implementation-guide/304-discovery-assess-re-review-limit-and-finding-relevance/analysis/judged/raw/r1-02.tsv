@@ -1,0 +1,12 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+016d9fc385f11e91	rework	row					old-code	claude-opus-5-5
+01a740bbaa1b6393	rework	row					new-code	claude-opus-5-5
+0352375512023f0d	rework	row					old-code	claude-opus-5-5
+048ed3da740c1d6d	rework	row					new-code	claude-opus-5-5
+04f3b50c303b0204	rework	row					new-code	claude-opus-5-5
+0528c589333b8c6d	rework	row					new-code	claude-opus-5-5
+074d1cb7cd15a48b	rework	row					old-code	claude-opus-5-5
+0880d503a7819d01	rework	row					new-code	claude-opus-5-5
+08f461c68f389713	rework	row					old-code	claude-opus-5-5
+0a055e0f60c2733f	rework	row					new-code	claude-opus-5-5
+0ca61d4cdfcef242	rework	row					new-code	claude-opus-5-5

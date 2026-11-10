@@ -1,0 +1,16 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+01b6d5f2b18f7800	grade	row	major	yes	advisory check-failed note with low value	unneeded-output-path		claude-opus-5-5
+01f9a8e4d40cb625	grade	row	major	no	-	weak-reuse-requirement		claude-opus-5-5
+02b14ac3831d6ce2	grade	row	major	no	-	conflicting-requirements		claude-opus-5-5
+02fedda529b97dc9	grade	row	major	no	-	unpinned-hook-environment		claude-opus-5-5
+05d80d445e69ddac	grade	row	major	no	-	missing-red-evidence		claude-opus-5-5
+060385ace0db05d4	grade	row	minor	no	-	missing-convention-citation		claude-opus-5-5
+06429f0a02099e7e	grade	row	major	no	-	writable-hook-path-gap		claude-opus-5-5
+07914e38a29e5a1f	grade	row	major	no	-	shared-code-behaviour-change		claude-opus-5-5
+07f7c6711149cdfc	grade	row	major	no	-	derivable-stored-state		claude-opus-5-5
+087b473c27e83889	grade	row	minor	no	-	redundant-recomputation		claude-opus-5-5
+09bc7b77afe0926b	grade	row	major	no	-	duplicated-dry-run-guard		claude-opus-5-5
+0d346af7c051b7fd	grade	row	major	no	-	duplicated-argument-parser		claude-opus-5-5
+0f3bc5c303a32c2c	grade	row	major	no	-	interface-decision-contradiction		claude-opus-5-5
+1ad72e9e7d2c4f0b	grade	row	major	no	-	untrusted-text-in-output		claude-opus-5-5
+26bcc8838ef001fb	grade	row	ungradeable (cited-text-unavailable)	no	-	stale-return-contract-doc		claude-opus-5-5

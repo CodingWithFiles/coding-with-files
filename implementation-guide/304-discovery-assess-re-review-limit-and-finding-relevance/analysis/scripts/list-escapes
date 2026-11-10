@@ -1,0 +1,70 @@
+#!/usr/bin/env perl
+#
+# list-escapes - escape candidates for FR9 (c- D10): each BACKLOG entry, and
+# each CHANGELOG entry of a bugfix or hotfix task, that names an earlier
+# in-scope reviewed task. One row per (entry, named task). Attribution is
+# judged, in judged/escapes.tsv; nothing here says a candidate is an escape.
+#
+# Writes: escapes.tsv, list-escapes.errors.tsv.
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use CWF::Backlog qw(parse_backlog_tree parse_changelog_tree metadata_get);
+use CWF::IO qw(init_script);
+use Analysis qw(repo_root out_dir fatal guarded tsv_text new_run git_records);
+use Corpus qw(in_scope_task task_cmp);
+init_script();
+
+GetOptions('repo=s' => \(my $repo = repo_root()), 'out=s' => \my $out)
+    or fatal('usage: list-escapes [--repo=<dir>] [--out=<dir>]');
+my $run = new_run(name => 'list-escapes', dir => out_dir($out));
+
+# Task types, and which tasks have preserved run directories (the reviewed set).
+my (%type, %reviewed);
+for my $path (git_records($repo, "\0", 'ls-files', '-z', '--', 'implementation-guide')) {
+    next unless $path =~ m{\Aimplementation-guide/(?:.+/)?(\d+(?:\.\d+)*)-([a-z]+)-[^/]+/(.*)\z};
+    my ($task, $type, $rest) = ($1, $2, $3);
+    $type{$task} //= $type unless $rest =~ m{\A\d};
+    $reviewed{$task} = 1 if $rest =~ m{\A(?:plan|changeset)-reviews/[a-z-]+/[0-9a-f]{12}(?:-[0-9]+)?/};
+}
+
+sub named_tasks {
+    my ($entry, $self) = @_;
+    my $text = join "\n", $entry->{title} // '', @{ $entry->{body_raw} || [] },
+                          map { @{ $_->{body_raw} || [] } } @{ $entry->{subsections} || [] };
+    my %n = map { $_ => 1 } $text =~ /\bTasks? ([0-9]+(?:\.[0-9]+)*)\b/g;
+    return sort { task_cmp($a, $b) } grep { $reviewed{$_} && in_scope_task($_)
+                                           && (!defined $self || task_cmp($_, $self) < 0) } keys %n;
+}
+
+my @rows;
+for my $spec (['BACKLOG.md', \&parse_backlog_tree], ['CHANGELOG.md', \&parse_changelog_tree]) {
+    my ($file, $parse) = @$spec;
+    my ($ok, $tree) = guarded(sub { $parse->(File::Spec->catfile($repo, $file)) });
+    fatal("$file cannot be parsed") unless $ok && $tree;
+    for my $e (@{ $tree->{entries} }) {
+        $run->attempt;
+        if ($file eq 'BACKLOG.md') {
+            my $uid = metadata_get($e, 'UID');
+            unless (defined $uid && $uid =~ /\A[A-Za-z0-9_-]{1,40}\z/) { $run->error("$file:$e->{header_lineno}", 'field-invalid:uid'); next }
+            my ($found) = (metadata_get($e, 'Identified in') // '') =~ /\bTask ([0-9]+(?:\.[0-9]+)*)/;
+            push @rows, [ "backlog:$uid", lc $e->{type}, $found // '-', $_ ] for named_tasks($e, undef);
+        } else {
+            my $num = $e->{task_num};
+            next unless defined $num && ($type{$num} // '') =~ /\A(?:bugfix|hotfix)\z/;
+            push @rows, [ "changelog:$num", $type{$num}, $num, $_ ] for named_tasks($e, $num);
+        }
+    }
+}
+
+my ($text, $rej) = tsv_text([qw(backlog_uid_or_task kind identified_in candidate_task)], \@rows, keys => 4);
+$run->error("escapes.tsv:$_->[0][0]", $_->[1]) for @$rej;
+$run->file('escapes.tsv', $text);
+$run->finish;
+printf "list-escapes: %d candidates\n", scalar @rows;
+exit 0;

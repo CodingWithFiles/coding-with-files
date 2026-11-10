@@ -1,0 +1,777 @@
+#!/usr/bin/env perl
+#
+# derive-and-replay - joins the graded findings to the census and derives every
+# count the report gives (c- D4, D8-D11, D13): outcomes (grade × disposition
+# class), census-weighted rates with Wilson intervals on the Kish n, the
+# stopping-rule replay, bore-out, false negatives, cost proxies, the era table,
+# and the hand-count and owner-rating comparisons. No judgement happens here;
+# every count re-runs from the committed TSVs and git history (AC8).
+#
+# A drawn finding with no judged row is `pending`: counted, and fatal only under
+# --final. Judged rows are validated (D12): an orphan, a duplicate key, or a
+# value outside its set is an error; the threshold counts filled rows only.
+#
+#   --markdown   prints the report tables (data/report-tables.md) instead
+#   --labels     prints the class labels and their counts, nothing else
+#
+use strict;
+use warnings;
+use utf8;
+use FindBin;
+use lib "$FindBin::Bin/../lib", "$FindBin::Bin/../../../../.cwf/lib";
+use Getopt::Long;
+use File::Spec;
+use List::Util qw(sum0 max min first);
+use Time::Local qw(timegm);
+use CWF::IO qw(init_script);
+use CWF::Common qw(record_free_text_ok capture_git);
+use Analysis qw(analysis_dir repo_root out_dir fatal tsv_text new_run fmt_num read_tsv packet_id
+                $GRADE_RE $REWORK_RE $CLASS_RE @FIX_EXCLUDE);
+use Corpus qw(in_scope_task band_of);
+use Report qw(@LENSES);
+init_script();
+
+my $RUBRIC_VERSION = 2;        # rubric.md's current version
+my $ASOF = '2026-11-07';       # the analysis date, for exposure windows
+my $Z = 1.96;
+my $MIN_N = 10;                # below this a pooled cell is `insufficient` (D4)
+my @THETA = (0.6, 0.8, 0.9);
+my $REWORK_GO = 0.5;           # rework-share rule: below this share, keep going (D9)
+my $EXTRACTOR_DEFECT = 0.10;   # hand-count mismatch rate above which an extractor is defective
+my $SPOT_MIN = 8;              # D11: a class needs this many owner ratings for a verdict
+my $SPOT_REVISE = 0.20;        # D11: disagreement above this revises the codebook
+
+GetOptions('in=s' => \(my $in = analysis_dir()), 'repo=s' => \(my $repo = repo_root()),
+           'out=s' => \my $out, 'final' => \my $final, 'markdown' => \my $markdown, 'labels' => \my $labels)
+    or fatal('usage: derive-and-replay [--in=<analysis dir>] [--repo=<dir>] [--out=<dir>] [--final] [--markdown]'
+             . ' [--labels]');
+my $run = new_run(name => 'derive-and-replay', dir => out_dir($out));
+my $table = sub { read_tsv(File::Spec->catfile($in, $_[0]), run => $run, @_[1 .. $#_]) };
+
+my $rounds  = $table->('data/rounds.tsv');
+my $finds   = $table->('data/findings.tsv');
+my $decs    = $table->('data/decisions.tsv');
+my $class   = $table->('data/classification.tsv');
+my $pass2   = $table->('data/pass2.tsv', optional => 1);
+my $escs    = $table->('data/escapes.tsv');
+my $inject  = $table->('data/injection-like.tsv', optional => 1);
+my $hsample = $table->('data/handcheck-sample.tsv', optional => 1);
+my $jclass  = $table->('judged/classification.tsv');
+my $jdisp   = $table->('judged/dispositions.tsv');
+my $jesc    = $table->('judged/escapes.tsv');
+my $jlabels = $table->('judged/classes.tsv', optional => 1);
+my $jhand   = $table->('judged/handcheck.tsv', optional => 1);
+my $jspot   = $table->('judged/spotcheck.tsv', optional => 1);
+my $jspot3  = $table->('judged/spotcheck-v3.tsv', optional => 1);
+my $jfix    = $table->('judged/owner-corrections.tsv', optional => 1);
+
+my $fkey = sub { join "\t", @{ $_[0] }{qw(task phase run_key lens finding)} };
+my %finding = map { ($fkey->($_) => $_) } @$finds;
+my %round_of = map { ("$_->{task}\t$_->{phase}\t$_->{run_key}" => $_) } @$rounds;
+
+# The drawn set: Pass 1 and decision-set rows, plus Pass 2 rows (pass2.tsv).
+my %drawn;
+for my $c (@$class) { $drawn{ $fkey->($c) } = { pass => $c->{pass}, tags => $c->{tags} } }
+for my $c (grep { ($_->{finding} // '') =~ /\A[0-9]+\z/ } @$pass2) {
+    $drawn{ $fkey->($c) } //= { pass => '2', tags => '-' };
+}
+
+# --- Judgement join and validation (D12) ------------------------------------
+my %SET = (
+    grade        => $GRADE_RE,
+    moot         => qr/\A(?:yes|no)\z/,
+    class        => $CLASS_RE,
+    rework_class => $REWORK_RE,
+    rework_source => qr/\A(?:judged|recorded)\z/,
+    disposition  => qr/\A(?:applied|declined|deferred|backlog|raised|unrecorded)\z/,
+    triage       => qr/\A(?:yes|no|unclear \([a-z][a-z0-9 -]{0,39}\))\z/,
+    attributed_phase => qr/\A(?:[bcdfg]|unattributable|-)\z/,
+    should_have_caught => qr/\A(?:best-practice|improvements|misalignment|robustness|security|-)\z/,
+);
+
+sub judged_join {
+    my ($rows, $file, $keyf, $valid, $exists) = @_;
+    my (%seen, %out);
+    for my $r (@$rows) {
+        my $k = $keyf->($r);
+        my $src = "$file:$r->{_row}";
+        $run->attempt;
+        if ($seen{$k}++) { $run->error($src, 'duplicate-key'); next }
+        unless ($exists->($k)) { $run->error($src, 'orphan'); next }
+        if (my $bad = $valid->($r)) { $run->error($src, "field-invalid:$bad"); next }
+        $out{$k} = $r;
+    }
+    # A duplicated key never resolves to either row.
+    delete $out{$_} for grep { $seen{$_} > 1 } keys %seen;
+    return \%out;
+}
+
+my $jc = judged_join($jclass, 'judged/classification.tsv', $fkey, sub {
+    my ($r) = @_;
+    for my $c (qw(grade moot class)) { return $c unless ($r->{$c} // '') =~ $SET{$c} }
+    return 'rubric_version' unless ($r->{rubric_version} // '') eq $RUBRIC_VERSION;
+    my $cause = $r->{moot_cause} // '';
+    return 'moot_cause' if $r->{moot} eq 'no' ? $cause ne '-' : ($cause eq '-' || !record_free_text_ok($cause));
+    my $later = $finding{ $fkey->($r) }{round_idx} > 1;
+    for my $c (qw(rework_class rework_source)) {
+        my $v = $r->{$c} // '';
+        return $c if $later ? $v !~ $SET{$c} : $v ne '';
+    }
+    return;
+# Drawn and in the census: a stale row after a re-extraction is an orphan. The
+# exists test runs first, so the validator's lookup never creates an entry.
+}, sub { exists $drawn{ $_[0] } && exists $finding{ $_[0] } });
+
+my $jd = judged_join($jdisp, 'judged/dispositions.tsv', $fkey, sub {
+    ($_[0]{disposition} // '') =~ $SET{disposition} ? undef : 'disposition';
+}, sub { my $f = $finding{ $_[0] }; $f && $f->{disposition_source} eq 'author-response-judged' && $drawn{ $_[0] } });
+
+my %esc_cand = map { ("$_->{backlog_uid_or_task}\t$_->{candidate_task}" => $_) } @$escs;
+my %phase_findings;
+$phase_findings{"$_->{task}\t$_->{phase}\t$_->{lens}-$_->{finding}"} = 1 for @$finds;
+# The one attribution rule, for judged rows and owner corrections alike:
+# attribution_bad($cand, $t, $p, $f, $shc) -> the bad field, or undef.
+# Blame stays per task (owner ruling, f- Step 6), so the task is the candidate.
+# Rubric v3 rule 4: an owner-overruled finding is named overruled:<lens>-<n>.
+# unindexed:<lens>-<n> names a finding in a report on disk that the census did
+# not extract (f- records the gap); it has no graded row to mark.
+my $UNINDEXED = qr/\Aunindexed:[a-z-]+-[1-9][0-9]*\z/;
+sub attribution_bad {
+    my ($cand, $t, $p, $f, $shc) = @_;
+    return 'attributed_task' unless $t eq $cand && in_scope_task($t);
+    return 'attributed_phase' unless $p =~ /\A[bcdfg]\z/;
+    my $named = $f =~ s/\Aoverruled://r;
+    my $known = $f eq 'phase-only' || $phase_findings{"$t\t$p\t$named"} || $named =~ $UNINDEXED;
+    return 'attributed_finding' unless $known;
+    return 'should_have_caught' unless $shc =~ $SET{should_have_caught};
+    return 'should_have_caught' unless $shc eq '-' || $f eq 'phase-only';
+    return;
+}
+my $je = judged_join($jesc, 'judged/escapes.tsv', sub { "$_[0]{backlog_uid_or_task}\t$_[0]{candidate_task}" }, sub {
+    my ($r) = @_;
+    return 'triage' unless ($r->{triage} // '') =~ $SET{triage};
+    return 'attributed_phase' unless ($r->{attributed_phase} // '') =~ $SET{attributed_phase};
+    my ($t, $p, $af) = map { $_ // '' } @$r{qw(attributed_task attributed_phase attributed_finding)};
+    my $shc = length($r->{should_have_caught} // '') ? $r->{should_have_caught} : '-';
+    if ($r->{triage} ne 'yes' || $p eq '-' || $p eq 'unattributable') {
+        return 'attributed_phase' if $r->{triage} ne 'yes' && $p ne '-';
+        return 'attributed_task' unless $t eq '-';
+        return 'attributed_finding' unless $af eq '-';
+        return 'should_have_caught' unless $shc eq '-';
+    } elsif (my $bad = attribution_bad($r->{candidate_task}, $t, $p, $af, $shc)) {
+        return $bad;
+    }
+    my $note = $r->{rule_note} // '';
+    return 'rule_note' unless $note eq '-' || (length $note && record_free_text_ok($note));
+    return;
+}, sub { exists $esc_cand{ $_[0] } });
+
+# Owner corrections (D11, v3): where the owner rated an item, the owner's value is
+# used in every table. The model's own value is kept for the agreement check.
+my %je_model = map { ($_ => { %{ $je->{$_} } }) } keys %$je;
+my %grade_fix;
+my %fix_seen;
+# Triage rows first, then attributions: an attribution is checked against the
+# owner's triage whatever the row order.
+my %KIND_ORDER = (grade => 0, triage => 1, attribution => 2);
+for my $c (sort { ($KIND_ORDER{ $a->{kind} // '' } // 3) <=> ($KIND_ORDER{ $b->{kind} // '' } // 3)
+                  || $a->{_row} <=> $b->{_row} } @$jfix) {
+    $run->attempt;
+    my $src = "judged/owner-corrections.tsv:$c->{_row}";
+    my ($kind, $key, $v, $shc) = map { $_ // '' } @$c{qw(kind key value should_have_caught)};
+    if ($fix_seen{"$kind\t$key"}++) { $run->error($src, 'duplicate-key'); next }
+    if ($kind eq 'grade') {
+        unless ($v =~ $SET{grade}) { $run->error($src, 'field-invalid:value'); next }
+        $grade_fix{$key} = $v;
+        next;
+    }
+    my ($uid, $cand) = $key =~ m{\A(.+)/([0-9.]+)\z};
+    my $e = defined $uid && $je->{"$uid\t$cand"};
+    unless ($e) { $run->error($src, 'orphan'); next }
+    if ($kind eq 'triage') {
+        unless ($v =~ $SET{triage}) { $run->error($src, 'field-invalid:value'); next }
+        $e->{triage} = $v;
+        @$e{qw(attributed_task attributed_phase attributed_finding should_have_caught)} = ('-') x 4 if $v ne 'yes';
+    } elsif ($kind eq 'attribution') {
+        my ($t, $p, $f) = $v eq 'unattributable' ? ('-', 'unattributable', '-') : split m{/}, $v, 3;
+        unless ($e->{triage} eq 'yes' && defined $f) { $run->error($src, 'field-invalid:value'); next }
+        if ($p ne 'unattributable' && (my $bad = attribution_bad($cand, $t, $p, $f, $shc))) {
+            $run->error($src, $bad eq 'should_have_caught' ? 'field-invalid:should_have_caught' : 'field-invalid:value');
+            next;
+        }
+        if ($p eq 'unattributable' && $shc ne '-') { $run->error($src, 'field-invalid:should_have_caught'); next }
+        @$e{qw(attributed_task attributed_phase attributed_finding should_have_caught)} = ($t, $p, $f, $shc);
+    } else { $run->error($src, 'field-invalid:kind') }
+}
+
+my %label_class;
+for my $r (@$jlabels) {
+    $run->attempt;
+    my $src = "judged/classes.tsv:$r->{_row}";
+    if (($r->{label} // '') !~ $SET{class} || ($r->{class} // '') !~ $SET{class}) {
+        $run->error($src, 'field-invalid:class'); next;
+    }
+    if (exists $label_class{ $r->{label} }) { $run->error($src, 'duplicate-key'); next }
+    $label_class{ $r->{label} } = $r->{class};
+}
+
+# The injection log sits outside the threshold (d-): security reports quote
+# injection-shaped text, so a row is checked and counted, never fatal.
+my %report_path = map { ($_->{report_path} => 1) } @$finds;
+my %packet_id = map { (packet_id($_ =~ s/\t/:/gr) => 1) } keys %drawn;
+my $injection_rows = 0;
+for my $r (@$inject) {
+    my $src = "data/injection-like.tsv:$r->{_row}";
+    my ($s, $l, $why) = map { $_ // '' } @$r{qw(source line_or_id reason)};
+    if ($packet_id{$s}) {
+        if ($l ne $s) { $run->note($src, 'field-invalid:line_or_id'); next }
+    } elsif ($report_path{$s}) {
+        if ($l !~ /\A[1-9][0-9]*\z/) { $run->note($src, 'field-invalid:line_or_id'); next }
+    } else { $run->note($src, 'field-invalid:source'); next }
+    if ($why ne 'injection-like') { $run->note($src, 'field-invalid:reason'); next }
+    $injection_rows++;
+}
+
+if ($labels) {
+    my %n;
+    $n{ $_->{class} }++ for values %$jc;
+    my ($t) = tsv_text([qw(label count)], [ map { [ $_, $n{$_} ] } keys %n ], keys => 1);
+    # The threshold as in a full run; the errors file is the full run's to write.
+    if (my $why = $run->threshold_breach) { fatal("systematic failure: $why", $run) }
+    printf STDERR "derive-and-replay: %d validation errors (see a full run's errors file)\n", $run->error_count
+        if $run->error_count;
+    print $t;
+    exit 0;
+}
+
+# --- Outcomes: grade × disposition class (D8) --------------------------------
+my %DISP_CLASS = (applied => 'applied', backlog => 'deferred', raised => 'deferred', deferred => 'deferred',
+                  declined => 'not applied', waived => 'not applied');
+# An overruled escape is still an escape of its phase (it counts against a Waive) and
+# still marks its finding as one whose defect shipped; it is counted apart because it
+# is the owner's override, not a review miss.
+my (%escaped_finding, %escaped_phase, %unclear_task, %unattrib_task, $true_escapes, $overruled, $unindexed);
+for my $e (values %$je) {
+    my $cand = $e->{candidate_task};
+    $unclear_task{$cand}++ if $e->{triage} =~ /\Aunclear/;
+    next unless $e->{triage} eq 'yes';
+    $true_escapes++;
+    if ($e->{attributed_phase} eq 'unattributable') { $unattrib_task{$cand}++; next }
+    next if $e->{attributed_phase} eq '-';
+    $escaped_phase{"$e->{attributed_task}\t$e->{attributed_phase}"}++;
+    my $named = $e->{attributed_finding} =~ s/\Aoverruled://r;
+    $overruled++ if $named ne $e->{attributed_finding};
+    $unindexed++ if $named =~ $UNINDEXED;
+    $escaped_finding{"$e->{attributed_task}\t$e->{attributed_phase}\t$named"}++
+        unless $named eq 'phase-only' || $named =~ $UNINDEXED;
+}
+
+my %pending = (classification => 0, dispositions => 0, classes => 0);
+my (@graded, %graded_round);
+for my $k (sort keys %drawn) {
+    # The key is tab-joined; a tab in an errors-file source would drop the row.
+    my $f = $finding{$k} or do { $run->error('data/classification.tsv:' . ($k =~ s/\t/:/gr), 'orphan'); next };
+    my $j = $jc->{$k};
+    unless ($j) { $pending{classification}++; next }
+    my $disp = $f->{disposition};
+    if ($f->{disposition_source} eq 'author-response-judged') {
+        if ($jd->{$k}) { $disp = $jd->{$k}{disposition} } else { $pending{dispositions}++; $disp = 'pending' }
+    }
+    my $cls = $label_class{ $j->{class} };
+    unless (defined $cls) { $pending{classes}++; $cls = $j->{class} }
+    my $r = $round_of{"$f->{task}\t$f->{phase}\t$f->{run_key}"};
+    my $fixed = delete $grade_fix{ join '/', @$f{qw(task phase run_key)}, "$f->{lens}-$f->{finding}" };
+    my $g = {
+        model_grade => $j->{grade},
+        k => $k, f => $f, era => $r ? $r->{era} : 'unknown', band => band_of($f->{round_idx}),
+        pass => $drawn{$k}{pass}, tags => $drawn{$k}{tags}, disposition => $disp,
+        dclass => $DISP_CLASS{$disp} // 'underivable', grade => $fixed // $j->{grade}, moot => $j->{moot},
+        class => $cls, rework => $j->{rework_class} // '',
+        escaped => $escaped_finding{"$f->{task}\t$f->{phase}\t$f->{lens}-$f->{finding}"} ? 1 : 0,
+    };
+    $g->{gradeable} = $g->{grade} !~ /\Aungradeable/;
+    push @graded, $g;
+    push @{ $graded_round{"$f->{task}\t$f->{phase}\t$f->{run_key}"} }, $g;
+}
+# A correction for a drawn finding still waiting for its grade waits with it;
+# only one that names no drawn finding is an orphan.
+my %drawn_slash = map { my @k = split /\t/; ("$k[0]/$k[1]/$k[2]/$k[3]-$k[4]" => 1) } keys %drawn;
+$run->error("judged/owner-corrections.tsv:grade/$_", 'orphan') for sort grep { !$drawn_slash{$_} } keys %grade_fix;
+$pending{escapes} = grep { !$je->{"$_->{backlog_uid_or_task}\t$_->{candidate_task}"} } @$escs;
+$pending{attributions} = grep { $_->{triage} eq 'yes' && $_->{attributed_phase} eq '-' } values %$je;
+
+my @outcome_rows = map { [ @{ $_->{f} }{qw(task phase run_key lens finding round_idx)}, $_->{band}, $_->{era},
+                           $_->{pass}, $_->{tags}, $_->{disposition}, $_->{dclass}, $_->{grade}, $_->{moot},
+                           $_->{class}, $_->{rework} || '-', $_->{escaped} ] } @graded;
+my %cross;
+for my $g (grep { $_->{pass} ne 'decision' } @graded) {
+    my $table_of = $g->{f}{lens} eq 'security' ? 'security' : 'other-lenses';
+    my $grade = $g->{gradeable} ? $g->{grade} : 'ungradeable';
+    $cross{"$table_of\t$grade\t$g->{dclass}"}++;
+}
+my @cross_rows = map { [ split(/\t/, $_), $cross{$_} ] } keys %cross;
+
+# --- Census-weighted rates (D4) ---------------------------------------------
+my %census;    # era \t band \t lens -> findings
+$census{ join "\t", ($round_of{"$_->{task}\t$_->{phase}\t$_->{run_key}"} // {})->{era} // 'unknown',
+         band_of($_->{round_idx}), $_->{lens} }++ for grep { $_->{finding} ne 'uncounted' } @$finds;
+
+my $wilson = sub {
+    my ($p, $n) = @_;
+    return (0, 1) unless $n > 0;
+    my $d = 1 + $Z * $Z / $n;
+    my $c = ($p + $Z * $Z / (2 * $n)) / $d;
+    my $h = $Z * sqrt($p * (1 - $p) / $n + $Z * $Z / (4 * $n * $n)) / $d;
+    return (max(0, $c - $h), min(1, $c + $h));
+};
+
+my %MEASURE = (
+    major           => [ sub { $_[0]{gradeable} }, sub { $_[0]{grade} eq 'major' } ],
+    invalid         => [ sub { $_[0]{gradeable} }, sub { $_[0]{grade} eq 'invalid' } ],
+    'invalid+minor' => [ sub { $_[0]{gradeable} }, sub { $_[0]{grade} =~ /\A(?:invalid|minor)\z/ } ],
+    'major+security'=> [ sub { $_[0]{gradeable} || $_[0]{f}{lens} eq 'security' },
+                         sub { $_[0]{grade} eq 'major' || $_[0]{f}{lens} eq 'security' } ],
+    gap             => [ sub { 1 }, sub { !$_[0]{gradeable} || $_[0]{dclass} eq 'underivable'
+                                          || $_[0]{rework} =~ /\Aundeterminable/ } ],
+);
+
+# pooled_rate(\@cells, $measure) -> (n, n_eff, rate, lo, hi, status) over the
+# era × band × lens cells named, each weighted by its census count.
+my @rated = grep { $_->{pass} =~ /\A[12]\z/ } @graded;    # decision rows feed FR5 only
+my %in_cell;
+push @{ $in_cell{"$_->{era}\t$_->{band}\t$_->{f}{lens}"} }, $_ for @rated;
+sub pooled_rate {
+    my ($cells, $m) = @_;
+    my ($elig, $pos) = @{ $MEASURE{$m} };
+    my ($n, $sw, $sw2, $swp) = (0, 0, 0, 0);
+    for my $c (@$cells) {
+        my @rows = grep { $elig->($_) } @{ $in_cell{$c} || [] };
+        next unless @rows;
+        my $w = $census{$c} // 0;
+        next unless $w;
+        my $p = (grep { $pos->($_) } @rows) / @rows;
+        $n += @rows;
+        $sw += $w;
+        $sw2 += $w * $w / @rows;
+        $swp += $w * $p;
+    }
+    return (0, 0, 0, 0, 1, 'insufficient') unless $sw;
+    my $rate = $swp / $sw;
+    my $neff = $sw * $sw / $sw2;
+    my ($lo, $hi) = $wilson->($rate, $neff);
+    return ($n, $neff, $rate, $lo, $hi, $n < $MIN_N ? 'insufficient' : 'ok');
+}
+
+my @ERAS = sort { $a cmp $b } grep { $_ ne 'unknown' } keys %{ { map { ($_->{era} => 1) } @$rounds } };
+my @BANDS = ('1', '2', '3+');
+my (@rate_rows, %p);
+my $rate_row = sub {
+    my ($scope, $group, $m, $cells) = @_;
+    my @r = pooled_rate($cells, $m);
+    push @rate_rows, [ $scope, $group, $m, $r[0], fmt_num($r[1]), map({ fmt_num($_) } @r[2 .. 4]), $r[5] ];
+    return \@r;
+};
+for my $lens (@LENSES) {
+    for my $band (@BANDS) {
+        my @cells = map { "$_\t$band\t$lens" } @ERAS;
+        for my $m (qw(major invalid invalid+minor gap)) {
+            my $r = $rate_row->('lens-band', "$lens/$band", $m, \@cells);
+            $p{$lens}{$band} = $r if $m eq 'major';
+        }
+    }
+    for my $e (@ERAS) {
+        $rate_row->('lens-era', "$lens/$e", $_, [ map { "$e\t$_\t$lens" } @BANDS ]) for qw(major invalid invalid+minor gap);
+    }
+}
+for my $e (@ERAS) {
+    for my $band (@BANDS) {
+        # Security rows sit outside the pooled invalid, minor and major rates (D8).
+        my @cells = map { "$e\t$band\t$_" } grep { $_ ne 'security' } @LENSES;
+        $rate_row->('era-band', "$e/$band", $_, \@cells) for qw(major invalid invalid+minor gap);
+    }
+}
+$rate_row->('band', '3+', 'major+security', [ map { my $e = $_; map { "$e\t3+\t$_" } @LENSES } @ERAS ]);
+
+# --- Phases and rounds for the replay (D9) ----------------------------------
+my %TERMINAL = map { $_ => 1 } ('findings', 'no_findings');
+my (%uncounted_round, %count_round, %lens_count, %sec_round);
+for my $f (@$finds) {
+    my $rk = "$f->{task}\t$f->{phase}\t$f->{run_key}";
+    if ($f->{finding} eq 'uncounted') { $uncounted_round{$rk} = 1; next }
+    $count_round{$rk}++;
+    $lens_count{$rk}{ $f->{lens} }++;
+    $sec_round{$rk}++ if $f->{lens} eq 'security';
+}
+my %phases;
+for my $r (@$rounds) {
+    my $rk = "$r->{task}\t$r->{phase}\t$r->{run_key}";
+    my @states = map { (split /=/, $_, 2)[1] // '' } split /,/, $r->{lens_states};
+    push @{ $phases{"$r->{task}\t$r->{phase}"}{rounds} }, {
+        idx => $r->{round_idx}, key => $rk, era => $r->{era}, commit => $r->{report_commit} // '-',
+        determinable => (@states && !grep({ !$TERMINAL{$_} } @states) && !$uncounted_round{$rk}) ? 1 : 0,
+        findings => $count_round{$rk} // 0, security => $sec_round{$rk} // 0, lenses => $lens_count{$rk} || {},
+    };
+    $phases{"$r->{task}\t$r->{phase}"}{era} = $r->{era};
+}
+$_->{rounds} = [ sort { $a->{idx} <=> $b->{idx} } @{ $_->{rounds} } ] for values %phases;
+
+# P(no major in round r) = prod over lenses of (1 - p_lens,band)^n_lens, with p
+# at its point value (0), interval low (1) or high (2); undef when any lens with
+# findings has an insufficient p.
+my %END = (point => 2, lo => 3, hi => 4);
+sub p_no_major {
+    my ($r, $end) = @_;
+    my $band = band_of($r->{idx});
+    my $prod = 1;
+    for my $lens (keys %{ $r->{lenses} }) {
+        my $pr = $p{$lens}{$band} or return;
+        return if $pr->[5] eq 'insufficient';
+        $prod *= (1 - $pr->[ $END{$end} ]) ** $r->{lenses}{$lens};
+    }
+    return $prod;
+}
+# est_majors -> expected majors in the round, or undef when a lens's rate is
+# missing or insufficient (as p_no_major refuses it).
+sub est_majors {
+    my ($r, $end) = @_;
+    my $band = band_of($r->{idx});
+    my $sum = 0;
+    for my $lens (keys %{ $r->{lenses} }) {
+        my $pr = $p{$lens}{$band} or return;
+        return if $pr->[5] eq 'insufficient';
+        $sum += $pr->[ $END{$end} ] * $r->{lenses}{$lens};
+    }
+    return $sum;
+}
+# The rework share per band, pooled over eras and lenses, from graded rows.
+my %rework_share;
+for my $band ('2', '3+') {
+    my @rw = grep { $_->{band} eq $band && $_->{rework} && $_->{rework} !~ /\Aundeterminable/ } @rated;
+    $rework_share{$band} = @rw >= $MIN_N ? (grep { $_->{rework} =~ /\A(?:new-code|oscillation)\z/ } @rw) / @rw : undef;
+}
+
+# A rule: sub($round) -> 'stop' | 'go' | 'undeterminable'.
+my @RULES = (
+    (map { my $n = $_; ['fixed-count', $n, 'census', 'point', sub { $_[0]{idx} >= $n ? 'stop' : 'go' }] } 1 .. 5),
+    (map { my $k = $_; ['remaining-count', $k, 'census', 'point', sub {
+        return 'undeterminable' unless $_[0]{determinable};
+        $_[0]{findings} <= $k ? 'stop' : 'go' }] } 0, 2, 4),
+);
+for my $theta (@THETA) {
+    for my $end (qw(point lo hi)) {
+        push @RULES, ['remaining-risk', $theta, 'modelled', $end, sub {
+            my ($r) = @_;
+            return 'undeterminable' unless $r->{determinable};
+            return 'go' if $r->{security};
+            my $pn = p_no_major($r, $end);
+            return 'undeterminable' unless defined $pn;
+            return $pn >= $theta ? 'stop' : 'go' }];
+        push @RULES, ['rework-share', $theta, 'modelled', $end, sub {
+            my ($r) = @_;
+            return 'undeterminable' unless $r->{determinable};
+            return 'go' if $r->{idx} == 1;    # round 1 has no rework class
+            my $s = $rework_share{ band_of($r->{idx}) };
+            return 'undeterminable' unless defined $s;
+            return 'go' if $s < $REWORK_GO;
+            my $pn = p_no_major($r, $end);
+            return 'undeterminable' unless defined $pn;
+            return $pn >= $theta ? 'stop' : 'go' }];
+    }
+}
+
+my @replay_rows;
+for my $rule (@RULES) {
+    my ($name, $param, $basis, $end, $f) = @$rule;
+    my %t = map { $_ => 0 } qw(scored observed censored undeterminable saved missed est_major security_missed);
+    for my $pk (sort keys %phases) {
+        my @rs = @{ $phases{$pk}{rounds} };
+        $t{scored}++;
+        my $stop;
+        for my $r (@rs) {
+            my $d = $f->($r);
+            if ($d eq 'undeterminable') { $stop = 'undeterminable'; last }
+            if ($d eq 'stop') { $stop = $r->{idx}; last }
+        }
+        if (!defined $stop)            { $t{censored}++; next }
+        if ($stop eq 'undeterminable') { $t{censored}++; $t{undeterminable}++; next }
+        $t{observed}++;
+        my @after = grep { $_->{idx} > $stop } @rs;
+        $t{saved} += @after;
+        $t{missed} += sum0(map { $_->{findings} } @after);
+        $t{security_missed} += sum0(map { $_->{security} } @after);
+        for my $r (@after) {
+            my $e = est_majors($r, $end);
+            if (defined $e) { $t{est_major} += $e } else { $t{est_unknown} = 1 }
+        }
+    }
+    push @replay_rows, [ $name, $param, $basis, $end, @t{qw(scored observed censored undeterminable saved missed)},
+                         $basis eq 'census' || $t{est_unknown} ? 'n/a' : fmt_num($t{est_major}), $t{security_missed} ];
+}
+
+# What the modelled rules are as count rules (D9): stop when
+# sum over lenses of n_lens × w_lens <= -ln(theta), w = -ln(1 - p_major).
+my @equiv_rows;
+for my $band (@BANDS) {
+    for my $lens (@LENSES) {
+        my $pr = $p{$lens}{$band};
+        my $w = $pr && $pr->[5] eq 'ok' && $pr->[2] < 1 ? fmt_num(-log(1 - $pr->[2])) : 'insufficient';
+        push @equiv_rows, [ $band, $lens, $pr ? fmt_num($pr->[2]) : '-', $w ];
+    }
+    push @equiv_rows, [ $band, "threshold theta=$_", '-', fmt_num(-log($_)) ] for @THETA;
+    push @equiv_rows, [ $band, 'rework-share', '-', defined $rework_share{$band} ? fmt_num($rework_share{$band}) : 'n/a' ]
+        if $band ne '1';
+}
+
+# --- Bore-out (rubric.md § Bore-out) -----------------------------------------
+my (%era_last, %era_incomplete);
+$era_last{ $_->{era} } = max($era_last{ $_->{era} } // 0, $_->{epoch}) for @$rounds;
+my $asof = do { my ($y, $m, $d) = split /-/, $ASOF; timegm(0, 0, 0, $d, $m - 1, $y) };
+my %exposure = map { ($_ => int(($asof - $era_last{$_}) / 86400)) } keys %era_last;
+$era_incomplete{$_} = $exposure{$_} < 30 ? 1 : 0 for keys %exposure;
+
+my (@bore_rows, $chosen_mismatch);
+for my $d (@$decs) {
+    next unless $d->{owner_choice} =~ /\A(?:waived|re-review)\z/;
+    my $pk = "$d->{task}\t$d->{phase}";
+    my $p = $phases{$pk};
+    $chosen_mismatch++ if $d->{chosen} =~ /\A(?:waive|re-review|defer)\z/
+        && $d->{chosen} ne { waived => 'waive', 're-review' => 're-review' }->{ $d->{owner_choice} };
+    my $result;
+    # rubric v3: a superseded Waive never closed its phase, so it is judged by the
+    # round its replacing Re-review caused, with the Re-review test inverted.
+    my $by_next = $d->{owner_choice} eq 're-review' || $d->{record} eq 'superseded';
+    if ($d->{owner_choice} eq 'waived' && !$by_next) {
+        $result = !$p || $era_incomplete{ $p->{era} } ? 'undeterminable (escape window)'
+                : $unclear_task{ $d->{task} } ? 'undeterminable (unclear triage)'
+                : $unattrib_task{ $d->{task} } ? 'undeterminable (unattributable escape)'
+                : $escaped_phase{$pk} ? 'not-borne-out' : 'borne-out';
+    } elsif ($d->{decision_round} !~ /\A[0-9]+\z/) {
+        $result = 'undeterminable (unplaced)';
+    } else {
+        my ($next) = grep { $_->{idx} == $d->{decision_round} + 1 } @{ $p->{rounds} || [] };
+        my @g = $next ? @{ $graded_round{ $next->{key} } || [] } : ();
+        $result = !$next ? 'undeterminable (no later round)'
+                : !$next->{determinable} ? 'undeterminable (lens not terminal)'
+                : ($next->{security} || grep { $_->{grade} eq 'major' } @g) ? 'borne-out'
+                : @g < $next->{findings} ? 'undeterminable (not graded)'
+                : (grep { !$_->{gradeable} } @g) ? 'undeterminable (ungradeable)'
+                : 'not-borne-out';
+        $result = { 'borne-out' => 'not-borne-out', 'not-borne-out' => 'borne-out' }->{$result} // $result
+            if $d->{owner_choice} eq 'waived';
+    }
+    my $agree = $d->{recommended} =~ /\A(?:not found|no-recommendation|no-answer)\z/ ? '-'
+              : $d->{recommended} eq ($d->{owner_choice} eq 'waived' ? 'waive' : 're-review') ? 'agree' : 'disagree';
+    push @bore_rows, [ @$d{qw(task phase seq run_key owner_choice record recommended)}, $agree,
+                       $d->{decision_round}, $d->{placed}, $result ];
+}
+
+# --- False negatives (D8): an old-code finding in round r is one miss for each
+# of rounds 1..r-1 of its lens in that phase, by the band of the missing round.
+my %miss;
+for my $g (grep { $_->{rework} eq 'old-code' } @rated) {
+    $miss{"$g->{f}{lens}\t" . band_of($_)}++ for 1 .. $g->{f}{round_idx} - 1;
+}
+my @fn_rows = map { [ split(/\t/, $_), $miss{$_} ] } keys %miss;
+
+# --- Cost proxies (D10) -----------------------------------------------------
+my %numstat;
+sub fix_lines {
+    my ($from, $to) = @_;
+    return 'n/a' unless $from =~ /\A[0-9a-f]{40}\z/ && $to =~ /\A[0-9a-f]{40}\z/;
+    return 0 if $from eq $to;
+    return $numstat{"$from $to"} //= do {
+        my ($o, $c) = capture_git({ chdir => $repo, stderr => 'discard' }, 'diff', '--numstat', '-z',
+                                  '--no-ext-diff', '--no-textconv', $from, $to, '--', @FIX_EXCLUDE);
+        $c ? 'n/a' : sum0(map { /\A([0-9]+)\t([0-9]+)\t/ ? $1 + $2 : 0 } split /\0/, $o);
+    };
+}
+my (%cost);
+for my $g (grep { $_->{dclass} eq 'applied' } @rated) {
+    my $rs = $phases{"$g->{f}{task}\t$g->{f}{phase}"}{rounds};
+    my ($cur) = grep { $_->{idx} == $g->{f}{round_idx} } @$rs;
+    my ($next) = grep { $_->{idx} == $g->{f}{round_idx} + 1 } @$rs;
+    my $applied_here = grep { $_->{dclass} eq 'applied' } @{ $graded_round{ $cur->{key} } || [] };
+    my $c = $cost{ $g->{class} } //= { n => 0, major => 0, lines => [], rework => [] };
+    $c->{n}++;
+    $c->{major}++ if $g->{grade} eq 'major';
+    my $l = $next ? fix_lines($cur->{commit}, $next->{commit}) : 'n/a';
+    push @{ $c->{lines} }, $l / $applied_here if $l ne 'n/a' && $applied_here;
+    if ($next) {
+        my @nr = grep { $_->{rework} && $_->{rework} !~ /\Aundeterminable/ } @{ $graded_round{ $next->{key} } || [] };
+        if (@nr && $applied_here) {
+            my $share = (grep { $_->{rework} =~ /\A(?:new-code|oscillation)\z/ } @nr) / @nr;
+            push @{ $c->{rework} }, $share * $next->{findings} / $applied_here;
+        }
+    }
+}
+my $mean = sub { @{ $_[0] } ? fmt_num(sum0(@{ $_[0] }) / @{ $_[0] }) : 'n/a' };
+my @cost_rows = map { my $c = $cost{$_};
+                      [ $_, $c->{n}, fmt_num($c->{major} / $c->{n}), $mean->($c->{lines}), scalar @{ $c->{lines} },
+                        $mean->($c->{rework}), scalar @{ $c->{rework} } ] } keys %cost;
+
+# --- Eras (FR9) -------------------------------------------------------------
+my @era_rows;
+for my $era (sort keys %era_last) {
+    my @ph = grep { $phases{$_}{era} eq $era } keys %phases;
+    my @rs = map { @{ $phases{$_}{rounds} } } @ph;
+    my $nf = sum0(map { $_->{findings} } @rs);
+    my @later = grep { $_->{era} eq $era && $_->{f}{round_idx} > 1 && $_->{rework} && $_->{rework} !~ /\Aundeterminable/ } @rated;
+    my $rew = grep { $_->{rework} =~ /\A(?:new-code|oscillation)\z/ } @later;
+    my $esc = sum0(map { $escaped_phase{$_} // 0 } @ph);
+    push @era_rows, [ $era, scalar @ph, scalar @rs, fmt_num(@ph ? @rs / @ph : 0), fmt_num(@rs ? $nf / @rs : 0),
+                      scalar(grep { $_->{era} eq $era } @graded), scalar @later, @later ? fmt_num($rew / @later) : 'n/a',
+                      $esc, $exposure{$era}, $era_incomplete{$era} ? 'incomplete' : 'complete', 'n/a' ];
+}
+
+# --- Hand counts and owner ratings (D11) ------------------------------------
+my %extracted;    # "kind\tkey" -> the census's value
+{
+    my (%per_report, %uncounted_report);
+    for my $f (@$finds) {
+        if ($f->{finding} eq 'uncounted') { $uncounted_report{ $f->{report_path} } = 1 }
+        else                              { $per_report{ $f->{report_path} }++ }
+    }
+    $per_report{$_} = 'uncounted' for keys %uncounted_report;
+    $extracted{"report-findings\t$_"} = $per_report{$_} for keys %per_report;
+    $extracted{"round-lenses\t$_->{task}/$_->{phase}/$_->{run_key}"} = $_->{lens_states} for @$rounds;
+    $extracted{"finding-disposition\t$_->{task}/$_->{phase}/$_->{run_key}/$_->{lens}-$_->{finding}"} = $_->{disposition}
+        for grep { $_->{finding} ne 'uncounted' } @$finds;
+    for my $d (@$decs) {
+        $extracted{"decision-pairing\t$d->{task}/$d->{phase}/$d->{seq}"} = "$d->{recommended}/$d->{chosen}";
+        $extracted{"decision-placement\t$d->{task}/$d->{phase}/$d->{seq}"} = $d->{decision_round};
+    }
+}
+my %hand = map { ("$_->{kind}\t$_->{key}" => $_->{value}) } @$jhand;
+my (%hc, @hand_rows);
+for my $s (@$hsample) {
+    my $k = "$s->{kind}\t$s->{key}";
+    my $h = $hc{ $s->{kind} } //= { n => 0, match => 0, pending => 0 };
+    unless (defined $hand{$k}) { $h->{pending}++; next }
+    $h->{n}++;
+    if (($extracted{$k} // '') eq $hand{$k}) { $h->{match}++ }
+    else { $run->note("judged/handcheck.tsv:$s->{kind}:$s->{key}", 'hand-mismatch') }
+}
+@hand_rows = map { my $h = $hc{$_}; my $rate = $h->{n} ? ($h->{n} - $h->{match}) / $h->{n} : 0;
+                   [ $_, $h->{n}, $h->{match}, $h->{pending}, fmt_num($rate),
+                     $rate > $EXTRACTOR_DEFECT ? 'extractor-defect' : 'ok' ] }
+             keys %hc;
+$pending{handcheck} = sum0(map { $_->{pending} } values %hc);
+# Every pending count is set by here, hand counts included.
+if ($final && (my @p = grep { $pending{$_} } sort keys %pending)) {
+    fatal('pending judgement under --final: ' . join(', ', map { "$_ $pending{$_}" } @p), $run);
+}
+
+# Owner ratings: the model's value for each rated key, joined here so the file
+# the owner fills holds none (d- judged/spotcheck.tsv).
+my %model_value;
+for my $g (@graded) {
+    my $kk = join '/', @{ $g->{f} }{qw(task phase run_key)}, "$g->{f}{lens}-$g->{f}{finding}";
+    $model_value{"grade\t$kk"} = [ $g->{model_grade} =~ s/ .*//r, $g->{f}{lens} ];
+    $model_value{"rework\t$kk"} = [ $g->{rework} =~ s/ .*//r, $g->{f}{lens} ] if $g->{rework};
+    $model_value{"disposition\t$kk"} = [ $g->{disposition}, $g->{f}{lens} ]
+        if $g->{f}{disposition_source} eq 'author-response-judged';
+}
+for my $e (values %je_model) {
+    my $kk = "$e->{backlog_uid_or_task}/$e->{candidate_task}";
+    $model_value{"triage\t$kk"} = [ $e->{triage} =~ s/ .*//r, '-' ];
+    $model_value{"attribution\t$kk"} = [ "$e->{attributed_task}/$e->{attributed_phase}/$e->{attributed_finding}", '-' ]
+        if $e->{triage} eq 'yes';
+}
+$model_value{"bore-out\t$_->[0]/$_->[1]/$_->[2]"} = [ $_->[10] =~ s/ .*//r, '-' ] for @bore_rows;
+# A row the model rated itself (rater claude) cannot measure owner agreement:
+# it is counted apart and never feeds the revision rule.
+# The fresh sample (D11, after the v3 revision) is reported apart from the first:
+# the first sample's ratings shaped the revision, so only the fresh one tests it.
+my (%sc, %claude_n, @disagree_rows);
+for my $set (['first', 'judged/spotcheck.tsv', $jspot], ['fresh', 'judged/spotcheck-v3.tsv', $jspot3]) {
+    my ($sample, $file, $rows) = @$set;
+    for my $s (grep { length($_->{rating} // '') } @{ $rows || [] }) {
+        my $mv = $model_value{"$s->{kind}\t$s->{key}"};
+        unless ($mv) { $run->error("$file:$s->{_row}", 'orphan'); next }
+        my $rater = length($s->{rater} // '') ? $s->{rater} : 'owner';
+        unless ($rater eq 'owner' || $rater eq 'claude') { $run->error("$file:$s->{_row}", 'rater'); next }
+        my $agree = $mv->[0] eq $s->{rating} ? 1 : 0;
+        if ($rater eq 'claude') { $claude_n{$sample}{ $s->{kind} }++ }
+        else { push @{ $sc{$sample}{ $s->{kind} }{ $mv->[1] } }, $agree }
+        push @disagree_rows, [ $sample, $s->{kind}, $s->{key}, $mv->[0], $s->{rating}, $rater ] unless $agree;
+    }
+}
+my @spot_rows;
+for my $sample (keys %sc) {
+    for my $kind (keys %{ $sc{$sample} }) {
+        my @pool;
+        for my $lens (keys %{ $sc{$sample}{$kind} }) {
+            my @a = @{ $sc{$sample}{$kind}{$lens} };
+            if ($lens ne '-' && @a >= $SPOT_MIN) {
+                my $rate = (grep { !$_ } @a) / @a;
+                push @spot_rows, [ $sample, $kind, $lens, scalar @a, fmt_num($rate),
+                                   $rate > $SPOT_REVISE ? 'revise' : 'ok' ];
+            } else { push @pool, @a }
+        }
+        next unless @pool;
+        my $rate = (grep { !$_ } @pool) / @pool;
+        push @spot_rows, [ $sample, $kind, 'pooled', scalar @pool, fmt_num($rate),
+                           @pool >= $SPOT_MIN && $rate > $SPOT_REVISE ? 'revise' : 'ok' ];
+    }
+}
+for my $sample (keys %claude_n) {
+    push @spot_rows, [ $sample, $_, 'claude-assessed', $claude_n{$sample}{$_}, '-', 'not-counted' ]
+        for keys %{ $claude_n{$sample} };
+}
+
+# --- Write ------------------------------------------------------------------
+my %OUT = (
+    'outcomes.tsv' => [[qw(task phase run_key lens finding round_idx band era pass tags disposition
+                           disposition_class grade moot class rework_class escaped)], \@outcome_rows, 5],
+    'outcome-table.tsv' => [[qw(table grade disposition_class count)], \@cross_rows, 3],
+    'rates.tsv'    => [[qw(scope group measure n n_eff rate lo hi status)], \@rate_rows, 3],
+    'replay.tsv'   => [[qw(rule param basis p_end phases_scored phases_observed phases_censored undeterminable
+                           rounds_saved findings_missed est_majors_missed security_missed)], \@replay_rows, 4],
+    'rule-equivalence.tsv' => [[qw(band lens p_major weight)], \@equiv_rows, 2],
+    'bore-out.tsv' => [[qw(task phase seq run_key owner_choice record recommended agreement
+                           decision_round placed bore_out)], \@bore_rows, 3],
+    'false-negatives.tsv' => [[qw(lens band misses_charged)], \@fn_rows, 2],
+    'cost.tsv'     => [[qw(class applied major_rate mean_fix_lines n_lines mean_next_rework n_rework)], \@cost_rows, 1],
+    'eras.tsv'     => [[qw(era phases rounds rounds_per_phase findings_per_round graded later_round_rework_graded
+                           rework_rate escapes exposure_days window effort)], \@era_rows, 1],
+    'handcheck.tsv' => [[qw(kind checked match pending mismatch_rate verdict)], \@hand_rows, 1],
+    'spotcheck.tsv' => [[qw(sample kind class rated disagreement verdict)], \@spot_rows, 3],
+    'spotcheck-disagreements.tsv' => [[qw(sample kind key model rating rater)], \@disagree_rows, 3],
+    'judgement-status.tsv' => [[qw(item pending filled)],
+        [ ['classification', $pending{classification}, scalar keys %$jc],
+          ['dispositions', $pending{dispositions}, scalar keys %$jd],
+          ['classes', $pending{classes}, scalar keys %label_class],
+          ['escapes', $pending{escapes}, scalar keys %$je],
+          ['attributions', $pending{attributions}, $true_escapes // 0],
+          ['escapes-unattributable', '-', sum0(values %unattrib_task)],
+          ['escapes-overruled', '-', $overruled // 0],
+          ['escapes-unindexed-finding', '-', $unindexed // 0],
+          ['chosen-vs-owner-choice-mismatch', '-', $chosen_mismatch // 0],
+          ['handcheck', $pending{handcheck}, scalar keys %hand],
+          ['injection-like', '-', $injection_rows] ], 1],
+);
+my %text;
+for my $name (sort keys %OUT) {
+    my ($cols, $rows, $k) = @{ $OUT{$name} };
+    my ($t, $rej) = tsv_text($cols, $rows, keys => $k);
+    $run->error("$name:" . join('/', @{ $_->[0] }[0 .. $k - 1]), $_->[1]) for @$rej;
+    $text{$name} = $t;
+}
+
+if ($markdown) {
+    if (my $why = $run->threshold_breach) { fatal("systematic failure: $why", $run) }
+    my $md = "# Report tables (generated by derive-and-replay --markdown)\n";
+    for my $name (sort keys %text) {
+        my ($head, @rows) = split /\n/, $text{$name};
+        my @h = split /\t/, $head;
+        $md .= "\n## $name\n\n| " . join(' | ', @h) . " |\n|" . join('|', map { '---' } @h) . "|\n";
+        $md .= '| ' . join(' | ', split /\t/, $_, -1) . " |\n" for @rows;
+    }
+    CWF::IO::print_bytes(CWF::IO::encode_text($md, 'markdown'));
+    exit 0;
+}
+$run->file($_, $text{$_}) for sort keys %text;
+$run->finish;
+printf "derive-and-replay: %d graded; pending %s\n", scalar @graded,
+    join(', ', map { "$_ $pending{$_}" } sort keys %pending);
+exit 0;

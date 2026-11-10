@@ -1,0 +1,20 @@
+id	kind	status	grade	moot	moot_cause	class	rework_class	model
+00294ea0c1b6faa3	grade	row	major	no	-	unknown-status-raises-progress		claude-opus-5-5
+00558a7846d15006	grade	row	major	no	-	uncaught-unreadable-die		claude-opus-5-5
+0068136c748cb435	grade	row	major	no	-	unsearchable-dir-misread		claude-opus-5-5
+00beba66a0251f61	grade	row	major	no	-	wrong-command-arguments		claude-opus-5-5
+00da26731e34c7cc	grade	row	minor	yes	usability requirement duplicating fr1 and fr3	redundant-requirement		claude-opus-5-5
+00e8a03c7668e328	grade	row	ungradeable (cited-unavailable)	no	-	magic-exit-code		claude-opus-5-5
+011901d8f27fa4c1	grade	row	major	no	-	bypassed-existing-field-reader		claude-opus-5-5
+012424d23082fe89	grade	row	minor	no	-	fragile-eval-idiom		claude-opus-5-5
+019a7f86d7951c2e	grade	row	major	no	-	unguarded-agent-store-write		claude-opus-5-5
+01d25173a17d4665	grade	row	minor	yes	second unreadable reporter in consistency	duplicated-message-text		claude-opus-5-5
+01d6d2ecd1dd4a47	grade	row	major	no	-	underspecified-output-timing		claude-opus-5-5
+01e10f1cc89f861a	grade	row	ungradeable (cited-unavailable)	no	-	hand-rolled-directory-walker		claude-opus-5-5
+046d9a76dcaa13ec	grade	row	ungradeable (cited-glossary-entry-not-in-excerpt)	no	-	convention-described-as-control		claude-opus-5-5
+082e1ab1200bf905	grade	row	major	no	-	bypassed-existing-config-loader		claude-opus-5-5
+08a1ba5a49981fbe	grade	row	ungradeable (resume-logic-not-in-exhibit)	no	-	resume-skips-clean-tree-check		claude-opus-5-5
+09e0e9bc60a02f58	grade	row	ungradeable (cited-unavailable)	no	-	sha256-object-format-rejected		claude-opus-5-5
+12ee45937f357650	grade	row	major	no	-	fail-open-root-gate		claude-opus-5-5
+166f623c8cc03282	grade	row	major	no	-	test-git-env-isolation		claude-opus-5-5
+1fa19b30257e74ad	grade	row	major	no	-	fail-open-root-gate		claude-opus-5-5
