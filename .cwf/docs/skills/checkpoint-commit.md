@@ -134,6 +134,15 @@ exit 4 (the count failed) until a `--re-review --round=<run-key>` record names
 the latest round. `workflow-manager control` turns all of this into its two
 lines; follow them.
 
+**At the round limit** ([round limit](../glossary.md#round-limit)), in a v2.2 task,
+one decision replaces the post-round and findings gates. When every finding is
+flagged and no owner condition holds, the commit is an [agent
+close](../glossary.md#agent-close): it succeeds with the fixes unreviewed in this
+phase, and the next reviewed phase reviews them. Labels still unflagged refuse
+`finding-unresolved` (record the flags). An owner condition refuses
+`limit-needs-owner`, naming it: put waive or re-review to the owner and wait.
+A round at the limit with no findings keeps the gates above.
+
 ### When the gate fires, stop and ask
 
 Read the last lines of `.cwf/changeset-review-capture.log`: it records why each

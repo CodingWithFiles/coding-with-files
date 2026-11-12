@@ -362,7 +362,37 @@ sub review_audit {
     return undef unless defined $family;
     $ok = eval { @a = CWF::TaskState::phase_review_audit($path); 1 };
     return { rounds => undef, why => 'audit-failed', owner => undef } unless $ok;
-    return { rounds => $a[0], why => $a[1], owner => $a[2] };
+    return { rounds => $a[0], why => $a[1], owner => $a[2], limit => $a[3] };
+}
+
+# The `code review:` record an agent close derives (Task 305, c- D8), from the
+# records alone, or undef: AGENT-CLOSED once the phase is Finished (the close is
+# the commit), else `agent close eligible` or `flags pending`. An owner answer
+# at the limit is shown too, so no limit state is silent.
+sub limit_code_review {
+    my ($audit, $status) = @_;
+    my $ld = $audit && $audit->{limit} or return undef;
+    my ($ans, $d) = @$ld;
+    if ($ans eq 'agent-close') {
+        my %cr = (round => $d->{round}, fixed => $d->{fixed}, dropped => $d->{dropped},
+                  security => $d->{security} // []);
+        return { %cr, kind => 'agent-closed' } if ($status // '') eq 'Finished';
+        return { %cr, kind => 'agent-close-eligible' };
+    }
+    return { kind => 'flags-pending', labels => $d->{labels} } if $ans eq 'flags-pending';
+    return { kind => 'owner-needed', condition => $d->{condition}, detail => $d->{detail} };
+}
+
+sub limit_code_review_text {
+    my ($cr) = @_;
+    my $k = $cr->{kind};
+    my $sec = @{ $cr->{security} // [] } ? '; security ' . join(',', @{ $cr->{security} }) : '';
+    return "AGENT-CLOSED (round $cr->{round}; fixed unreviewed $cr->{fixed}, dropped $cr->{dropped}$sec)"
+        if $k eq 'agent-closed';
+    return "agent close eligible (round $cr->{round})" if $k eq 'agent-close-eligible';
+    return 'flags pending (' . join(', ', @{ $cr->{labels} }) . ')' if $k eq 'flags-pending';
+    return 'owner needed at the round limit ('
+         . CWF::TaskState::limit_owner_text($cr->{condition}) . ": $cr->{detail})";
 }
 
 # Every ref under refs/cwf/, listed once per walk, or undef when the listing
@@ -566,6 +596,8 @@ if ($format eq "json") {
                 status      => scalar clamp_status_value($_->{status}),
                 percent     => defined $_->{percent} ? $_->{percent} + 0 : undef,
                 code_review => code_review_json($_->{code_review}),
+                do { my $lcr = limit_code_review($_->{audit}, $_->{status});
+                     $lcr ? (round_limit => limit_code_review_json($lcr)) : () },
                 missing     => $_->{missing},
             } } @{ $t->{workflow_files} } ];
         }
@@ -603,6 +635,9 @@ if ($format eq "json") {
 
                 # Rounds print whether or not the phase has a disposition record.
                 print "      $_\n" for $wf->{audit} ? round_lines($wf->{audit}) : ();
+                if (my $lcr = limit_code_review($wf->{audit}, $wf->{status})) {
+                    print '      code review: ' . limit_code_review_text($lcr) . "\n";
+                }
 
                 # A phase whose code was never reviewed says so HERE, where the
                 # retrospective reads. An UNPARSABLE record is surfaced as
@@ -635,6 +670,16 @@ if ($format eq "json") {
 }
 
 exit($partial ? EX_UNREADABLE : 0);
+
+# The limit record for the JSON document, field by field as code_review_json.
+# The owner condition's `detail` is free text built from record content, so it
+# stays in the text view only; `condition` is a closed-set key.
+sub limit_code_review_json {
+    my ($cr) = @_;
+    return { kind => $cr->{kind},
+             map { exists $cr->{$_} ? ($_ => $cr->{$_}) : () }
+                 qw(round fixed dropped security labels condition) };
+}
 
 # The disposition for the JSON document: null when the phase carries none,
 # otherwise the reader's fields with its flags as JSON booleans.

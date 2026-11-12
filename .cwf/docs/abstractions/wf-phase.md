@@ -48,6 +48,11 @@ simply absent rather than skipped.
   exec ones. The three consumers that select task files by letter
   (`cwf-checkpoint-commit`, and both `Stop` hooks, via `[a-j]-*.md`) see the wf
   file and not the sidecar.
+- **An agent-closed phase leans on the next reviewed phase.** A phase closed by
+  [agent close](../glossary.md#agent-close) carries fixes no round of its own
+  reviewed; the next reviewed phase's changeset names them (`note agent-closed`),
+  so that phase's review completes the earlier one. Skipping or reordering the
+  later phase leaves those fixes unreviewed.
 - **Phase state lives in two places**: the `**Status**` field inside the file and
   the file's existence. They can disagree, and `workflow-manager status` exists
   partly to notice when they do.

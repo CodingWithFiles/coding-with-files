@@ -20,7 +20,7 @@ use CWF::MarkdownParser qw(find_field_line find_field_line_lines fence_map
 use CWF::ArtefactHelpers qw(record_identity record_digest one_line);
 use CWF::Common qw($STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $WINDOW_PREFIX_RE
                    $SKIP_NAME_RE $SKIP_PAIR_RE skipped_text
-                   record_free_text_ok masked_report_ok);
+                   record_free_text_ok masked_report_ok @GIT_LOCATION_VARS);
 
 our @EXPORT_OK = qw(
     state_done
@@ -126,6 +126,10 @@ our @EXPORT_OK = qw(
     third_round_refusal
     owner_round_record
     owner_question
+    REFUSAL_LIMIT_NEEDS_OWNER
+    at_limit
+    limit_decision
+    is_security_finding
 );
 
 our $VERSION = '1.0.0';
@@ -184,7 +188,66 @@ use constant {
     # max_review_rounds setting that is invalid, which stops every round.
     REFUSAL_ROUND_LIMIT_REACHED     => 'round-limit-reached',
     REFUSAL_ROUND_LIMIT_INVALID     => 'round-limit-invalid',
+    # Task 305: at the limit, a condition only the owner may settle.
+    REFUSAL_LIMIT_NEEDS_OWNER       => 'limit-needs-owner',
 };
+
+# The round limit's owner conditions (Task 305, c- D6), in glossary terms, for
+# control's line and the gate's explanation; limit_decision names them.
+our %LIMIT_OWNER_TEXT = (
+    'uncountable' => 'whether the phase is at its round limit cannot be told',
+    'unreadable'  => 'a review record cannot be read',
+    'limit'       => 'the round limit is missing or changed',
+    'ignored'     => 'the ignored integrity-relevant files changed or cannot be read',
+    'no-verdict'  => 'a reviewer gave no verdict',
+    'count'       => 'a finding count cannot be read',
+    'flags'       => 'a flag does not match the round\'s findings',
+    'raised'      => 'a finding is raised for the owner',
+    'security'    => 'a security finding is not settled',
+    'integrity'   => 'an integrity-relevant file changed after the round',
+    'head'        => 'the round records no HEAD commit',
+    'limit-config' => 'the max_review_rounds setting is invalid',
+);
+
+# What settles a condition no waiver or re-review can (neither is read before
+# the failure), or undef for the rest. `uncountable`: a damaged round record
+# may be tampering, so its repair is the owner's, never rewritten to get below
+# the limit. `limit-config`: the setting is the agent's to fix, as before a
+# round opens (`round-limit-invalid`). Control, the gate and validate all print
+# it through limit_repair_text.
+my %LIMIT_REPAIR = (
+    'uncountable'  => 'put this to the owner: the round records named need repair (a waiver '
+                    . 'or re-review cannot settle it; nothing rewrites them automatically)',
+    'limit-config' => 'fix the max_review_rounds setting, then retry (a waiver or re-review '
+                    . 'cannot settle it)',
+);
+
+sub limit_repair_text {
+    my ($condition) = @_;
+    return $LIMIT_REPAIR{ $condition // '' };
+}
+
+# _at_limit's tagged deaths: the condition each one means, and its prefix. The
+# die sites build the prefix here (_at_limit_die) and _at_limit_failure reads it
+# back, so the two cannot drift. An untagged death (the rounds cannot be
+# counted) is `uncountable`.
+my %AT_LIMIT_TAG = ('unreadable' => 'owner-record: ', 'limit-config' => 'limit-config: ');
+
+sub _at_limit_die {
+    my ($condition, $msg) = @_;
+    # A plain die: an unknown condition is this module's defect, reported here.
+    die(($AT_LIMIT_TAG{$condition} // die "_at_limit_die: no tag for '$condition'") . $msg);
+}
+
+# $err without its tag, and the condition the tag means.
+sub _at_limit_failure {
+    my ($err) = @_;
+    for my $condition (sort keys %AT_LIMIT_TAG) {
+        my $tag = $AT_LIMIT_TAG{$condition};
+        return (substr($err, length $tag), $condition) if index($err, $tag) == 0;
+    }
+    return ($err, 'uncountable');
+}
 
 # The task number from which the exec phases own report preservation.
 #
@@ -1312,11 +1375,35 @@ must be one C<CWF::Common::skip_admitted> admits.
 
 =cut
 
-my %ROUND_ARGS = map { $_ => 1 } qw(family task letter lenses skipped start end masked version);
+my %ROUND_ARGS = map { $_ => 1 } qw(family task letter lenses skipped start end masked version
+                                    limit ignored head);
 
 # A lens the round recorded without launching it, and the reason (CWF::Common's
 # closed set): written after the launched lenses, inside the digest.
 my $ROUND_SKIPPED_RE = qr/\Alens ($SKIP_NAME_RE) skipped ($SKIP_NAME_RE)\z/a;
+
+# The `findings` lens fields (Task 305, c- D4): the reviewer's count, its
+# security designations, and the kept report's body bound (the octets after the
+# header's Author Response stub, as preserved). Every field is optional on read.
+my $LENS_DETAIL_RE =
+    qr/\Afindings(?: ([1-9][0-9]{0,3}))?(?: security ([1-9][0-9]{0,3}(?:,[1-9][0-9]{0,3})*))?(?: body ([0-9]{1,9}) ([0-9a-f]{12}))?\z/a;
+my $ROUND_LIMIT_RE   = qr/\Alimit ([1-9][0-9]{0,2})\z/a;
+my $ROUND_IGNORED_RE = qr/\Aignored ([0-9a-f]{12}|unreadable)\z/a;
+# The HEAD commit when the round was recorded (Task 305 f- round 4): the record
+# otherwise holds trees only, so a commit made after the round, with the working
+# tree reverted to the reviewed copy, would leave no trace the decision can see.
+my $ROUND_HEAD_RE    = qr/\Ahead ([0-9a-f]{40})\z/a;
+
+# The `lens <name> findings …` line text for one lens's detail, or undef when a
+# field fails the grammar.
+sub _lens_detail_text {
+    my ($d) = @_;
+    my $t = 'findings';
+    $t .= " $d->{count}" if defined $d->{count};
+    $t .= ' security ' . join(',', @{ $d->{security} }) if @{ $d->{security} // [] };
+    $t .= " body $d->{body}[0] $d->{body}[1]" if $d->{body};
+    return $t =~ $LENS_DETAIL_RE ? $t : undef;
+}
 
 sub compose_round {
     my (%f) = @_;
@@ -1347,10 +1434,15 @@ sub compose_round {
     my %seen;
     return (undef, 'no lenses') unless ref $f{lenses} eq 'ARRAY' && @{ $f{lenses} };
     for my $pair (@{ $f{lenses} }) {
-        my ($lens, $state) = @$pair;
+        my ($lens, $state, $detail) = @$pair;
         return (undef, 'bad lens')
             unless CWF::Common::is_changeset_reviewer($lens) && !$seen{$lens}++;
         return (undef, "bad state for $lens") unless defined $state && $ROUND_STATE_OK{$state};
+        if ($detail && $state eq 'findings') {
+            my $t = _lens_detail_text($detail) // return (undef, "bad findings detail for $lens");
+            push @l, "lens $lens $t";
+            next;
+        }
         push @l, "lens $lens $state";
     }
     return (undef, 'bad skipped') unless ref($f{skipped} // []) eq 'ARRAY';
@@ -1363,6 +1455,22 @@ sub compose_round {
         return (undef, "bad skip reason for $lens")
             unless CWF::Common::skip_admitted($lens, $reason);
         push @l, "lens $lens skipped $reason";
+    }
+    # `limit`, `ignored` and `head` (Task 305), v2.2 only, each optional.
+    if (defined $f{limit} || defined $f{ignored} || defined $f{head}) {
+        return (undef, 'limit, ignored and head are v2.2 fields') unless shared_rounds($version);
+    }
+    if (defined $f{limit}) {
+        return (undef, 'bad limit') unless "limit $f{limit}" =~ $ROUND_LIMIT_RE;
+        push @l, "limit $f{limit}";
+    }
+    if (defined $f{ignored}) {
+        return (undef, 'bad ignored') unless "ignored $f{ignored}" =~ $ROUND_IGNORED_RE;
+        push @l, "ignored $f{ignored}";
+    }
+    if (defined $f{head}) {
+        return (undef, 'bad head') unless "head $f{head}" =~ $ROUND_HEAD_RE;
+        push @l, "head $f{head}";
     }
     return (join('', map { "$_\n" } @l, 'digest ' . record_digest($identity, \@l)), undef);
 }
@@ -1379,7 +1487,8 @@ sub _round_parse {
         unless $trees && length $octets && $octets =~ /\n\z/ && $octets !~ /\r/;
     my @lines = map { s/\n\z//r } split /^/, $octets;
     my @body  = @lines[0 .. $#lines - 1];
-    my %rec = (family => $family, key => $key, lenses => {}, lens_order => [], skipped => {});
+    my %rec = (family => $family, key => $key, lenses => {}, lens_order => [], skipped => {},
+               lens_detail => {});
     my $bad = sub { (undef, 'record-field-invalid') };
 
     my $id = shift @lines // '';
@@ -1399,6 +1508,23 @@ sub _round_parse {
     # Launched lenses, then skipped ones, each lens once across both.
     while (@lines > 1) {
         my $l = shift @lines;
+        # `limit`, `ignored`, `head`, in that order, after every lens line (Task 305).
+        if (shared_rounds($a{version}) && $l =~ /\A(?:limit|ignored|head) /) {
+            return $bad->() if exists $rec{head};
+            if ($l =~ $ROUND_LIMIT_RE) {
+                return $bad->() if exists $rec{limit} || exists $rec{ignored};
+                $rec{limit} = $1 + 0;
+                next;
+            }
+            if ($l =~ $ROUND_HEAD_RE) {
+                $rec{head} = $1;
+                next;
+            }
+            return $bad->() unless $l =~ $ROUND_IGNORED_RE && !exists $rec{ignored};
+            $rec{ignored} = $1;
+            next;
+        }
+        return $bad->() if exists $rec{limit} || exists $rec{ignored} || exists $rec{head};
         if ($l =~ $ROUND_SKIPPED_RE) {
             my ($lens, $reason) = ($1, $2);
             return $bad->() unless CWF::Common::skip_admitted($lens, $reason);
@@ -1408,6 +1534,13 @@ sub _round_parse {
         }
         return $bad->() if %{ $rec{skipped} } || $l !~ /\Alens ([a-z-]+) (.+)\z/a;
         my ($lens, $state) = ($1, $2);
+        if ($state ne 'findings'
+            and my ($count, $sec, $blen, $bsha) = $state =~ $LENS_DETAIL_RE) {
+            $rec{lens_detail}{$lens} = { count => defined $count ? $count + 0 : undef,
+                security => [defined $sec ? map { $_ + 0 } split /,/, $sec : ()],
+                body => defined $blen ? [$blen + 0, $bsha] : undef };
+            $state = 'findings';
+        }
         return $bad->() unless CWF::Common::is_changeset_reviewer($lens) && $ROUND_STATE_OK{$state};
         return $bad->() if exists $rec{lenses}{$lens};
         $rec{lenses}{$lens} = $state;
@@ -1499,9 +1632,11 @@ C<compose_round> is with C<round_record_read>.
 =cut
 
 my $RESOLUTIONS_MAX_BYTES = 65536;
-my %RESOLUTION = map { $_ => 1 } qw(applied backlog raised);
+my %RESOLUTION = map { $_ => 1 } qw(applied backlog raised dropped);
 my $RESOLUTION_LINE_RE =
-    qr/\Afinding (?<lens>[a-z][a-z-]*) (?<finding>[0-9a-f]{12}) (?:(?<res>applied|raised)|(?<res>backlog) (?<uid>[A-Za-z0-9_-]{22}(?:-(?:[2-9]|[1-9][0-9]+))?))\z/a;
+    qr/\Afinding (?<lens>[a-z][a-z-]*) (?<finding>[0-9a-f]{12}) (?:(?<res>applied|raised|dropped)|(?<res>backlog) (?<uid>[A-Za-z0-9_-]{22}(?:-(?:[2-9]|[1-9][0-9]+))?))\z/a;
+# The author's security designation of one finding (Task 305, c- D3): raise-only.
+my $SECURITY_LINE_RE = qr/\Asecurity (?<lens>[a-z][a-z-]*) (?<finding>[0-9a-f]{12})\z/a;
 
 # The finding key: the first 12 hex of sha256 over the author's label.
 sub finding_key {
@@ -1529,7 +1664,7 @@ sub resolutions_path {
 
 sub compose_resolutions {
     my (%f) = @_;
-    check_named_args('compose_resolutions', \%f, [qw(task letter key flags)], []);
+    check_named_args('compose_resolutions', \%f, [qw(task letter key flags)], ['security']);
     my $identity = record_identity($f{task}, $f{letter});
     return (undef, 'no task identity') unless defined $identity;
     return (undef, 'bad run key') unless $f{key} =~ $CWF::Common::RUN_KEY_RE;
@@ -1543,6 +1678,15 @@ sub compose_resolutions {
         return (undef, 'bad resolution') unless defined $res && $RESOLUTION{$res};
         my $line = "finding $lens $finding $res" . ($res eq 'backlog' ? " " . ($uid // '') : '');
         return (undef, 'bad backlog uid') unless $line =~ $RESOLUTION_LINE_RE;
+        push @l, $line;
+    }
+    my %sec;
+    for my $s (@{ $f{security} // [] }) {
+        my ($lens, $finding) = @$s;
+        my $line = 'security ' . ($lens // '') . ' ' . ($finding // '');
+        return (undef, 'bad security designation')
+            unless $line =~ $SECURITY_LINE_RE && CWF::Common::is_changeset_reviewer($lens);
+        return (undef, "duplicate security designation $lens $finding") if $sec{"$lens $finding"}++;
         push @l, $line;
     }
     return (join('', map { "$_\n" } @l, 'digest ' . record_digest($identity, \@l)), undef);
@@ -1580,8 +1724,16 @@ sub resolutions_read {
     return $bad->() unless @lines && $digest_line =~ $DIGEST_LINE_RE;
     my $digest = $1;
     my ($id, @body) = @lines;
-    my %rec = (key => $key, flags => [], by => {});
+    my %rec = (key => $key, flags => [], by => {}, security => {});
     for my $l (@body) {
+        # Designations follow every flag line, as compose_resolutions writes them.
+        if ($l =~ $SECURITY_LINE_RE) {
+            my $k = "$+{lens} $+{finding}";
+            return $bad->() unless CWF::Common::is_changeset_reviewer($+{lens});
+            return $bad->() if $rec{security}{$k}++;
+            next;
+        }
+        return $bad->() if %{ $rec{security} };
         return $bad->() unless $l =~ $RESOLUTION_LINE_RE;
         my ($lens, $finding, $res, $uid) = @+{qw(lens finding res uid)};
         return $bad->() unless CWF::Common::is_changeset_reviewer($lens);
@@ -3011,17 +3163,29 @@ sub closure_refusal {
     # probe, then D-J. v2.1 keeps its letter switch (D8).
     if ($round ne ROUND_NONE) {
         my $v22 = _block_for_every_letter(CWF::TaskPath::detect_format($file_path));
-        my @r = $v22 ? (defined round_family($phase_letter, $file_path)
-                            ? _post_round_refusal($file_path, $phase_letter) : ())
-              : $phase_letter eq 'd' ? _plan_round_refusal($file_path)
-              : $phase_letter =~ /\A[fg]\z/ ? _post_round_refusal($file_path, $phase_letter)
-              : ();
-        return _refusal(@r) if @r;
-        if (resolves_findings($phase_letter, $file_path)) {
-            my @j = eval { finding_resolution_refusal($file_path, $phase_letter) };
-            return _refusal(REFUSAL_FINDING_UNRESOLVED, {route => 'unreadable', cause => _one_cause($@)})
-                if $@;
-            return _refusal(@j) if @j;
+        # At the round limit (Task 305, c- D1), one decision replaces both
+        # clauses; below it, nothing here changes.
+        my $family = $v22 ? round_family($phase_letter, $file_path) : undef;
+        my $ans = 'not-at-limit';
+        if (defined $family) {
+            my $abs = File::Spec->rel2abs($file_path);
+            ($ans, my $ad) = limit_decision(dirname($abs), $family, $phase_letter, $abs);
+            return _refusal(REFUSAL_LIMIT_NEEDS_OWNER, $ad) if $ans eq 'owner';
+            return _refusal(REFUSAL_FINDING_UNRESOLVED, {route => 'flag'})
+                if $ans eq 'flags-pending';
+        }
+        if ($ans eq 'not-at-limit') {
+            my @r = $v22 ? (defined $family ? _post_round_refusal($file_path, $phase_letter) : ())
+                  : $phase_letter eq 'd' ? _plan_round_refusal($file_path)
+                  : $phase_letter =~ /\A[fg]\z/ ? _post_round_refusal($file_path, $phase_letter)
+                  : ();
+            return _refusal(@r) if @r;
+            if (resolves_findings($phase_letter, $file_path)) {
+                my @j = eval { finding_resolution_refusal($file_path, $phase_letter) };
+                return _refusal(REFUSAL_FINDING_UNRESOLVED,
+                                {route => 'unreadable', cause => _one_cause($@)}) if $@;
+                return _refusal(@j) if @j;
+            }
         }
     }
 
@@ -3064,19 +3228,6 @@ sub closure_refusal {
 
 # --- The round's own gates (Task 302.4, parent c- D-E, D-I, D-J) -------------
 
-# The variables that point git at a repository, an index, or refs and objects
-# other than those discovery finds from a directory. Removed for every call that
-# must answer about the wf file's own repository — the probe, known_to_git —
-# each because an inherited value would answer for another one. Full isolation
-# also needs CWF::Common's scrub and, for history, pinned_git's flags:
-#   GIT_DIR, GIT_WORK_TREE        the repository and its work tree
-#   GIT_INDEX_FILE                the index (staged content)
-#   GIT_COMMON_DIR                refs and objects, honoured even under discovery
-#   GIT_OBJECT_DIRECTORY,
-#   GIT_ALTERNATE_OBJECT_DIRECTORIES  where objects are read from
-# Package-scoped, as $PROBE_HELPER is, so tests read the one list.
-our @GIT_LOCATION_VARS = qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
-                           GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES);
 
 # The probe: `security-review-changeset --probe`, an absolute path resolved
 # relative to this module, as $CWF::SecurityReview::CLASSIFIER is. Tests override
@@ -3086,7 +3237,7 @@ our $PROBE_HELPER = File::Spec->rel2abs(
                         'security-review-changeset'));
 
 # The probe's one-line answer.
-my $PROBE_OUT_RE = qr/\A(?:post-round files ([0-9]+) worktree ([0-9]+) index ([0-9]+)|end-unusable ([a-z-]+))\n\z/a;
+my $PROBE_OUT_RE = qr/\A(?:post-round files ([0-9]+) worktree ([0-9]+) index ([0-9]+) integrity ([0-9]+|unreadable)|end-unusable ([a-z-]+))\n\z/a;
 
 # A die message as one line, by the one sanitiser for this sink: refusal details
 # and control's line 2 reach a terminal and a transcript.
@@ -3155,7 +3306,7 @@ sub _post_round_refusal {
 }
 
 # Spawn the probe for the wf file's own phase and map its answer to a class:
-# (undef) for no post-round content, or ($class, \%detail).
+# (undef, \%detail) for no post-round content, or ($class, \%detail).
 sub _probe_post_round {
     my ($file_path, $letter) = @_;
     my $helper = $PROBE_HELPER;
@@ -3179,9 +3330,12 @@ sub _probe_post_round {
         unless $code == 0;
     return (REFUSAL_POST_ROUND_PROBE_FAILED, {cause => 'the probe answered outside its grammar'})
         unless $out =~ $PROBE_OUT_RE;
-    return (REFUSAL_ROUND_END_UNUSABLE, {reason => $4}) if defined $4;
-    return (REFUSAL_POST_ROUND_CHANGE, {files => $1, worktree => $2, index => $3}) if $1 > 0;
-    return (undef);
+    return (REFUSAL_ROUND_END_UNUSABLE, {reason => $5}) if defined $5;
+    my %d = (files => $1, worktree => $2, index => $3, integrity => $4);
+    return (REFUSAL_POST_ROUND_CHANGE, \%d) if $1 > 0;
+    # No change the gate refuses below the limit, but the integrity count is
+    # still returned: at the limit it is read whatever `files` says (Task 305).
+    return (undef, \%d);
 }
 
 # D-I (d): the plan file as reviewed — its masked hash — against the latest
@@ -3351,7 +3505,15 @@ sub phase_review_audit {
         }
         push @rounds, \%r;
     }
-    return (\@rounds, undef, $owner);
+    # The limit decision from the records alone (Task 305, c- D8): no git.
+    my $limit;
+    if (@$runs && resolves_findings($letter, $wf_file)
+        && shared_rounds(CWF::TaskPath::detect_format($task_dir))) {
+        my @ld = limit_decision($task_dir, round_family($letter, $task_dir), $letter,
+                                File::Spec->rel2abs($wf_file), records_only => 1);
+        $limit = \@ld unless $ld[0] eq 'not-at-limit';
+    }
+    return (\@rounds, undef, $owner, $limit);
 }
 
 # The phase's owner record judged against its runs by the gate's own
@@ -3470,7 +3632,25 @@ it cannot read.
 =cut
 
 sub owner_question {
-    my ($dj, $dj_err, $third) = @_;
+    my ($dj, $dj_err, $third, $ld) = @_;
+    # At the round limit (Task 305, c- D7), limit_decision's answer decides.
+    if ($ld && @$ld && $ld->[0] ne 'not-at-limit') {
+        my ($ans, $d) = @$ld;
+        return ['continue', 'agent close: flag each finding (applied, dropped, or backlog), then '
+                          . 'commit the phase; still to flag: '
+                          . _one_cause(join(', ', @{ $d->{labels} // [] }))]
+            if $ans eq 'flags-pending';
+        return ['continue', 'agent close: every finding is flagged; commit the phase '
+                          . '(cwf-checkpoint-commit)']
+            if $ans eq 'agent-close';
+        my $text = limit_owner_text($d->{condition});
+        # Neither owner answer is read before these fail: name the repair.
+        if (my $repair = limit_repair_text($d->{condition})) {
+            return ['ask-user', "$repair ($text: " . _one_cause($d->{detail}) . ')'];
+        }
+        return ['ask-user', "owner-choice: waive or re-review ($text: "
+                          . _one_cause($d->{detail}) . ')'];
+    }
     return ['ask-user', 'owner-choice: a review record cannot be read: ' . _one_cause($dj_err)]
         if defined $dj_err;
     return undef unless $dj && @$dj && defined $dj->[0];
@@ -3611,21 +3791,310 @@ sub third_round_refusal {
         return (REFUSAL_ROUND_LIMIT_INVALID, $rl) if defined $rl->{error};
         ($limit, $class, $source) = ($rl->{limit}, REFUSAL_ROUND_LIMIT_REACHED, $rl->{source});
     }
+    my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path, $version);
+    return ('count-failed', {cause => $cause}) unless $c;
+    return () if $c->{counted} < $limit;
+    my $owner = eval { _count_owner($c, $file_path) };
+    return ('count-failed', {cause => _one_cause($@)}) if $@;
+    return () if defined $owner && $owner eq 're-review';
+    return ($class, {rounds => $c->{counted},
+                     (defined $source ? (limit => $limit, source => $source) : ())});
+}
+
+# The phase's round count, the one count the run boundary and the limit rule
+# share (Task 305): ({runs, counted => [runs], counted, rereview}, undef) or
+# (undef, $cause). A round counts when it is terminal or its record is unusable
+# (a damaged record pushes towards asking) and the migration did not record it;
+# `rereview` is a binding Re-review owner record naming the latest round.
+sub _round_count {
+    my ($task_dir, $family, $letter, $file_path, $version) = @_;
     my ($runs, $why) = phase_round_records($task_dir, family => $family, letter => $letter);
-    return ('count-failed', {cause => $why}) unless $runs;
+    return (undef, $why) unless $runs;
     my ($migrated, $mwhy) = shared_rounds($version) ? migrated_run_keys($task_dir, $letter) : ({});
-    return ('count-failed', {cause => "the migrated-rounds record cannot be read ($mwhy)"})
-        unless $migrated;
+    return (undef, "the migrated-rounds record cannot be read ($mwhy)") unless $migrated;
     # An empty lens set still counts, so a damaged record pushes towards asking.
-    my $n = grep {
+    my @counted = grep {
         !$migrated->{ $_->{key} }
         && (!$_->{record} || !%{ $_->{record}{lenses} } || round_shape($_->{record}) eq ROUND_TERMINAL)
     } @$runs;
-    return () if $n < $limit;
-    my $owner = eval { owner_round_record($file_path, $runs) };
-    return ('count-failed', {cause => _one_cause($@)}) if $@;
-    return () if defined $owner && $owner eq 're-review';
-    return ($class, {rounds => $n, (defined $source ? (limit => $limit, source => $source) : ())});
+    return ({ runs => $runs, counted_runs => \@counted, counted => scalar(@counted) }, undef);
+}
+
+# The binding owner answer for the latest round, or dies one line: read only at
+# the limit, as the run boundary always has.
+sub _count_owner {
+    my ($c, $file_path) = @_;
+    my $owner = eval { owner_round_record($file_path, $c->{runs}) };
+    die _one_cause($@) . "\n" if $@;
+    return $owner;
+}
+
+=head2 at_limit($task_dir, $family, $letter, $file_path)
+
+The one test of "at the limit" (Task 305, c- D5): 1 when the phase's counted
+rounds are at least the C<limit> recorded with its latest round (the current
+C<round_limit> when that round records none) and no binding Re-review names the
+latest round; else 0. A v2.1 task is never at the limit: its refusals stand.
+B<Dies> with a one-line cause when the rounds cannot be counted, the limit
+cannot be read, or the owner record does not verify.
+
+=cut
+
+# The tag is the decision's, so the caller's message never carries it.
+sub at_limit {
+    my @r = eval { _at_limit(@_) };
+    die((_at_limit_failure($@))[0]) if $@;
+    return $r[0];
+}
+
+# at_limit's answer with what it read: ($at, \%count, $owner), so the decision
+# reads the rounds and the owner record once. Croaks when $family is not the
+# letter's own: two adjacent string arguments are easily swapped.
+sub _at_limit {
+    my ($task_dir, $family, $letter, $file_path) = @_;
+    my $version = CWF::TaskPath::detect_format($task_dir);
+    return (0) unless shared_rounds($version) && keeps_rounds($version, $letter);
+    croak "at_limit: family '$family' is not phase $letter\'s"
+        unless ($family // '') eq (round_family($letter, $task_dir) // '');
+    my ($c, $cause) = _round_count($task_dir, $family, $letter, $file_path, $version);
+    die "the rounds cannot be counted ($cause)\n" unless $c;
+    return (0, $c) unless @{ $c->{runs} };
+    my $rec = $c->{runs}[-1]{record};
+    my $limit = $rec && defined $rec->{limit} ? $rec->{limit} : do {
+        my $rl = round_limit($letter);
+        _at_limit_die('limit-config',
+                      'the round limit cannot be read (' . _round_limit_problem($rl) . ")\n")
+            if defined $rl->{error};
+        $rl->{limit};
+    };
+    return (0, $c) if $c->{counted} < $limit;
+    my $owner = eval { _count_owner($c, $file_path) };
+    _at_limit_die('unreadable', $@) if $@;
+    return ((defined $owner && $owner eq 're-review') ? 0 : 1, $c, $owner);
+}
+
+=head2 is_security_finding($lens, $n, \%rec, \%resolutions)
+
+Whether finding C<E<lt>lensE<gt>-E<lt>nE<gt>> of a round is a security finding
+(b- FR4): the lens is C<security>, or the round record's lens line lists C<$n>
+among its security designations, or the C<resolutions> record (undef: none)
+carries the author's C<security> line for it. The only test of the term.
+
+=cut
+
+sub is_security_finding {
+    my ($lens, $n, $rec, $res) = @_;
+    return 1 if $lens eq 'security';
+    my $d = $rec && $rec->{lens_detail}{$lens};
+    return 1 if $d && grep { $_ == $n } @{ $d->{security} };
+    return 1 if $res && $res->{security}{ "$lens " . finding_key("$lens-$n") };
+    return 0;
+}
+
+=head2 limit_decision($task_dir, $family, $letter, $file_path, %opt)
+
+The one decision at the round limit (Task 305, c- D1, D6): C<('not-at-limit')>,
+C<('flags-pending', {labels})>, C<('agent-close', {round, fixed, dropped})> or
+C<('owner', {condition, detail})>, the first owner condition that holds. Every
+failure is an C<owner> answer with a one-line C<detail>: condition C<uncountable>
+when the rounds cannot be counted, C<limit-config> when the C<max_review_rounds>
+setting is invalid (both before any owner answer is read; C<limit_repair_text>
+names their repair), and C<unreadable> for a record the decision needs once it
+is at the limit. C<head> is a round that records no HEAD commit.
+C<agent-close> also carries C<security>, the security findings flagged
+C<applied> (fixed unreviewed). C<records_only =E<gt> 1> skips the glossary's
+conditions 8 and 9 and condition 10's commit comparison (no git is spawned): the
+status walk and C<validate> run that way. Any other C<%opt> key dies.
+
+A clean round at the limit, or a binding owner waiver, is C<not-at-limit>: the
+existing rules govern both.
+
+=cut
+
+sub limit_decision {
+    my ($task_dir, $family, $letter, $file_path, %opt) = @_;
+    check_named_args('limit_decision', \%opt, [], ['records_only']);
+    my ($at, $c, $o) = eval { _at_limit($task_dir, $family, $letter, $file_path) };
+    if ($@) {
+        my ($e, $condition) = _at_limit_failure($@);
+        return ('owner', {condition => $condition, detail => _one_cause($e)});
+    }
+    return ('not-at-limit') unless $at;
+    my @r = eval { _limit_decision(task_dir => $task_dir, family => $family, letter => $letter,
+                                   file_path => $file_path, records_only => $opt{records_only},
+                                   count => $c, owner => $o) };
+    return ('owner', {condition => 'unreadable', detail => _one_cause($@)}) if $@;
+    $r[1]{detail} = _one_cause($r[1]{detail}) if $r[0] eq 'owner';
+    return @r;
+}
+
+# The owner condition's text, in glossary terms: the one lookup, one fallback.
+sub limit_owner_text {
+    my ($condition) = @_;
+    return $LIMIT_OWNER_TEXT{ $condition // '' } // 'an unknown condition';
+}
+
+sub _limit_decision {
+    my (%arg) = @_;
+    check_named_args('_limit_decision', \%arg, [qw(task_dir family letter file_path count)],
+                     [qw(records_only owner)]);
+    my ($task_dir, $family, $letter, $file_path, $records_only, $c, $o)
+        = @arg{qw(task_dir family letter file_path records_only count owner)};
+    my $owner = sub { ('owner', {condition => $_[0], detail => $_[1]}) };
+    return ('not-at-limit') if defined $o && $o eq 'waived';
+    my $latest = $c->{runs}[-1];
+    my $rec = $latest->{record}
+        or return $owner->('unreadable', "round $latest->{key}: " . ($latest->{why} // 'unusable'));
+    my @findings = sort grep { $rec->{lenses}{$_} eq 'findings' } keys %{ $rec->{lenses} };
+    return ('not-at-limit') unless @findings;
+
+    # Step 1: every record the decision reads.
+    my ($first) = @{ $c->{counted_runs} };
+    my $frec = $first && $first->{record}
+        or return $owner->('unreadable', 'the first counted round has no usable record');
+    my ($res, $rwhy) = resolutions_read($task_dir, family => $family, letter => $letter,
+                                        key => $latest->{key});
+    return $owner->('unreadable', "the resolutions record of round $latest->{key} ($rwhy)")
+        if !$res && $rwhy ne 'resolutions-absent';
+    if (!$res && !$records_only
+        && known_to_git($task_dir, resolutions_path($task_dir, $letter, $latest->{key}))) {
+        return $owner->('unreadable', "the resolutions record of round $latest->{key} was deleted");
+    }
+
+    # Step 2: the limit recorded, at least 3, and the first round's.
+    return $owner->('limit', "round $latest->{key} records no limit") unless defined $rec->{limit};
+    return $owner->('limit', "round $latest->{key} records limit $rec->{limit}, below 3")
+        if $rec->{limit} < 3;
+    return $owner->('limit', "the first round recorded limit "
+                             . ($frec->{limit} // 'none') . ", the latest $rec->{limit}")
+        unless defined $frec->{limit} && $frec->{limit} == $rec->{limit};
+
+    # Step 3: the ignored digest recorded, readable, and the first round's.
+    return $owner->('ignored', "round $latest->{key} records no ignored digest")
+        unless defined $rec->{ignored};
+    return $owner->('ignored', "round $latest->{key} could not digest the ignored files")
+        if $rec->{ignored} eq 'unreadable';
+    return $owner->('ignored', 'the ignored files differ between the first and latest round')
+        unless defined $frec->{ignored} && $frec->{ignored} eq $rec->{ignored};
+
+    # Step 4: every lens a verdict.
+    if (my @bad = grep { $rec->{lenses}{$_} ne 'findings' && $rec->{lenses}{$_} ne 'no findings' }
+                  @{ $rec->{lens_order} }) {
+        return $owner->('no-verdict', join(', ', map { "$_ $rec->{lenses}{$_}" } @bad));
+    }
+
+    # Step 5: a readable count for every findings lens.
+    my %label;    # "lens sha12" => [lens, n]
+    for my $lens (@findings) {
+        my $d = $rec->{lens_detail}{$lens};
+        return $owner->('count', "lens $lens of round $latest->{key}")
+            unless $d && defined $d->{count};
+        $label{ "$lens " . finding_key("$lens-$_") } = [$lens, $_] for 1 .. $d->{count};
+    }
+
+    # Steps 6-7: the flags.
+    my @flags = $res ? @{ $res->{flags} } : ();
+    my (%flagged, $fixed, $dropped);
+    for my $f (@flags) {
+        my $k = "$f->{lens} $f->{finding}";
+        my $l = $label{$k}
+            or return $owner->('flags', "a $f->{lens} flag names no finding of round $latest->{key}");
+        my ($lens, $n) = @$l;
+        my $sec = is_security_finding($lens, $n, $rec, $res);
+        return $owner->('raised', "$lens-$n") if $f->{resolution} eq 'raised';
+        return $owner->('flags', "$lens-$n is a security finding flagged dropped")
+            if $sec && $f->{resolution} eq 'dropped';
+        return $owner->('flags', "$lens-$n is a security finding flagged applied in g-")
+            if $sec && $f->{resolution} eq 'applied' && $letter eq 'g';
+        $flagged{$k} = $f;
+    }
+    my @sec_fixed;
+    for my $k (sort keys %flagged) {
+        my ($lens, $n) = @{ $label{$k} };
+        my $how = $flagged{$k}{resolution};
+        my $sec = is_security_finding($lens, $n, $rec, $res);
+        return $owner->('security', "$lens-$n is flagged backlog") if $sec && $how eq 'backlog';
+        $fixed++   if $how eq 'applied';
+        $dropped++ if $how eq 'dropped';
+        push @sec_fixed, "$lens-$n" if $sec && $how eq 'applied';
+    }
+
+    unless ($records_only) {
+        # Step 7, measured: a backlog flag's entry exists.
+        if (grep { $_->{resolution} eq 'backlog' } values %flagged) {
+            my $uids = backlog_uids($file_path);
+            if (my ($f) = grep { $_->{resolution} eq 'backlog' && !$uids->{ $_->{uid} } }
+                          values %flagged) {
+                my ($lens, $n) = @{ $label{"$f->{lens} $f->{finding}"} };
+                return $owner->('flags', "$lens-$n names backlog UID $f->{uid}, not in BACKLOG.md");
+            }
+        }
+        # Steps 8-9: the integrity-relevant files, measured now.
+        # The wf file's own working tree, never the process's cwd (as backlog_uids).
+        require CWF::Validate::Security;
+        my ($root, $rcode) = CWF::Common::capture_git(
+            { chdir => dirname(File::Spec->rel2abs($file_path)), stderr => 'discard',
+              unset => \@GIT_LOCATION_VARS },
+            'rev-parse', '--show-toplevel');
+        chomp $root;
+        die "no repository root for the phase file\n" unless $rcode == 0 && length $root;
+        my $paths = CWF::Validate::Security::integrity_set($root, $rec->{end});
+        my $now = CWF::Validate::Security::ignored_digest($root, $paths);
+        return $owner->('ignored', 'the ignored integrity-relevant files cannot be digested now')
+            if $now eq 'unreadable';
+        return $owner->('ignored', 'the ignored integrity-relevant files changed after the round')
+            unless $now eq $rec->{ignored};
+        # The integrity count is read whatever `files` says: a change confined to
+        # integrity-relevant paths is still a change (Task 305 f- round 1).
+        my ($class, $pd) = _probe_post_round($file_path, $letter);
+        return $owner->('unreadable', $class eq REFUSAL_POST_ROUND_PROBE_FAILED
+            ? "the post-round check failed ($pd->{cause})"
+            : "the round's end cannot be used ($pd->{reason})")
+            if defined $class && $class ne REFUSAL_POST_ROUND_CHANGE;
+        my $integrity = $pd->{integrity};
+        return $owner->('unreadable', 'the post-round check could not read the manifest')
+            if $integrity eq 'unreadable';
+        return $owner->('integrity', "$integrity integrity-relevant file(s) changed")
+            if $integrity;
+        # A commit since the round: the trees above cannot see one whose working
+        # tree was reverted to the reviewed copy, so compare the commits.
+        my $committed = _committed_since($root, $rec->{head}, $rec->{end}, $paths);
+        return $owner->('integrity', $committed) if defined $committed;
+    }
+
+    return $owner->('head', "round $latest->{key} records no HEAD commit") unless defined $rec->{head};
+
+    my @missing = map { join '-', @{ $label{$_} } }
+                  sort { $label{$a}[0] cmp $label{$b}[0] || $label{$a}[1] <=> $label{$b}[1] }
+                  grep { !$flagged{$_} } keys %label;
+    return ('flags-pending', {labels => \@missing}) if @missing;
+    return ('agent-close', {round => $latest->{key}, fixed => $fixed // 0, dropped => $dropped // 0,
+                            security => \@sec_fixed});
+}
+
+# Why a commit made since the round touches the integrity set, or undef when
+# none does (or the round records no HEAD: the records-only check names that).
+# A recorded HEAD that is not a commit here is a cause too, never a pass.
+sub _committed_since {
+    my ($root, $head, $end, $paths) = @_;
+    return undef unless defined $head;
+    my $now = CWF::Common::head_commit($root) // return 'HEAD cannot be read';
+    return undef if $now eq $head;
+    delete local @ENV{@GIT_LOCATION_VARS};
+    my (undef, $tc) = CWF::Common::pinned_git($root, 'cat-file', '-e', "$head^{commit}");
+    return "the round's HEAD $head is not a commit here" if $tc;
+    my $listed = sub {
+        my ($out, $code) = CWF::Common::pinned_git($root, 'diff', '--name-only', '-z',
+                                                   '--no-renames', @_, '--', @$paths);
+        return $code ? undef : { map { $_ => 1 } grep { length } split /\0/, $out };
+    };
+    # Committed since the round, and not the reviewed content: committing
+    # exactly what E holds is no change.
+    my $since = $listed->($head, $now);
+    my $vs_end = $listed->($now, $end);
+    return 'the commits since the round cannot be compared' unless $since && $vs_end;
+    my $n = grep { $vs_end->{$_} } keys %$since;
+    return $n ? "$n integrity-relevant file(s) committed since the round" : undef;
 }
 
 =head2 migrated_run_keys($task_dir, $letter)
@@ -3901,6 +4370,23 @@ sub closure_refusal_explain {
                      . " automatically: put this to the owner.\n";
             }
             return "the last review round has findings that are not resolved.\n" . $how;
+        },
+        # Task 305: the condition is a closed-set key; its detail is one line,
+        # built by limit_decision through _one_cause.
+        REFUSAL_LIMIT_NEEDS_OWNER() => sub {
+            my $c = $detail->{condition} // '';
+            my $text = limit_owner_text($c);
+            # A waiver or re-review is read only once the count is made.
+            if (my $repair = limit_repair_text($c)) {
+                return ucfirst($text) . ' (' . ($detail->{detail} // 'unknown') . ").\n"
+                     . '  ' . ucfirst($repair) . ".\n";
+            }
+            return "the phase is at its review round limit, and $text ("
+                 . ($detail->{detail} // 'unknown') . ").\n"
+                 . "  Only the owner settles this. Put the choice to the owner — waive the"
+                 . " round, or re-review:\n"
+                 . "  .cwf/scripts/command-helpers/cwf-record-code-review-disposition"
+                 . " --waive|--re-review --round=<run-key> --file=…\n";
         },
         REFUSAL_THIRD_ROUND_NEEDS_OWNER() => sub {
             my $n = $detail->{rounds} // 'two';

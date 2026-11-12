@@ -180,6 +180,8 @@ block as the last element of the report:
 ````
 ```cwf-review
 state: <no findings|findings|error>
+findings: <n>
+security: <n>[,<n>...]
 summary: <one-line note>
 ```
 ````
@@ -187,6 +189,16 @@ summary: <one-line note>
 - `state:` is required and MUST be exactly one of the three literal
   tokens `no findings`, `findings`, `error`. The angle-bracket form above
   is a placeholder, not a value — replace the whole `<…>` with your token.
+- With `state: findings`, `findings:` is required: how many findings the
+  report has. Put them in a `## Findings` section, each opening with a
+  top-level line `<n>. **<title>**`, numbered 1 to that count. They are
+  labelled `<lens>-<n>`, and the author flags each one by that label.
+- `security:` is optional: the numbers of those findings that are
+  security findings, comma-separated. A finding of the security lens is
+  one anyway. With `state: no findings` or `error`, leave both keys out.
+- A count that does not match the numbered list is unreadable, and at the
+  [round limit](../glossary.md#round-limit) that sends the phase to the
+  owner.
 - Use `error` when you could **not** perform the review (an unreadable
   input, a missing file). Broken must never read as clean.
 - Do not echo the placeholder example as a second block. The verdict

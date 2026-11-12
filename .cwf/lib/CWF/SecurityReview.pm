@@ -35,7 +35,8 @@ use CWF::Common qw(run_marker_family_for_phase read_run_marker run_ledger_path
 use CWF::ReportPreserve qw(preserved_run_dir preserved_state);
 
 our @EXPORT_OK = qw(classify_message classify_text classify_dir
-                    run_attribution ledger_state overwrite_licensed verdict_summary);
+                    run_attribution ledger_state overwrite_licensed verdict_summary
+                    verdict_detail);
 
 # The classifier, resolved from this module's directory: .cwf/lib/CWF/ -> ../../
 # is .cwf/, then scripts/command-helpers/security-review-classify. Caller-
@@ -107,8 +108,86 @@ sub verdict_summary {
     return @valid ? $valid[-1]{summary} : undef;
 }
 
+# verdict_detail($input) -> { state, count, security => [..], cause } for the
+# block file mode classifies (Task 305, c- D4), or undef when there is none.
+#
+# `count` is undef when it is absent (`no findings`) or UNREADABLE; `cause`
+# names the second. An unreadable count leaves `state` as it is: it matters only
+# at the round limit, where it sends the phase to the owner.
+#
+# For `state: findings` the count must match the report's own numbered list:
+# the top-level `<n>. **...**` lines of its `## Findings` section, exactly 1..n.
+# A numbered line elsewhere does not count, so a correct report stays readable.
+sub verdict_detail {
+    my ($input) = @_;
+    my @valid = _valid_verdicts($input);
+    return undef unless @valid;
+    my $v = $valid[-1];
+    my %d = (state => $v->{state}, count => undef, security => [], cause => undef);
+    my @c = @{ $v->{counts} };
+    my @s = @{ $v->{secs} };
+    my $bad = sub { $d{cause} = $_[0]; $d{security} = []; $d{count} = undef; \%d };
+
+    if ($v->{state} ne 'findings') {
+        return $bad->("'$v->{state}' carries a findings or security key") if @c || @s;
+        return \%d;
+    }
+    return $bad->('no findings: key') unless @c;
+    return $bad->('more than one findings: key') if @c > 1;
+    return $bad->('findings: is not a positive number') unless $c[0] =~ /\A[1-9][0-9]{0,3}\z/a;
+    my $n = $c[0] + 0;
+    return $bad->('more than one security: key') if @s > 1;
+    if (@s) {
+        my %seen;
+        for my $i (split /\s*,\s*/, $s[0], -1) {
+            return $bad->('security: holds a non-number') unless $i =~ /\A[1-9][0-9]{0,3}\z/a;
+            return $bad->("security: index $i is above the count $n") if $i > $n;
+            return $bad->("security: index $i is duplicated") if $seen{$i}++;
+            push @{ $d{security} }, $i + 0;
+        }
+    }
+    my ($nums, $why) = _findings_numbers($input);
+    return $bad->($why) unless $nums;
+    return $bad->("the Findings list is not numbered 1 to $n")
+        unless "@$nums" eq join(' ', 1 .. $n);
+    $d{count} = $n;
+    return \%d;
+}
+
+# The numbers of the top-level `<n>. **` lines of the `## Findings` section, or
+# (undef, cause). The section runs from that heading to the next heading of
+# level 2 or above. Every fenced block is skipped, backtick or tilde: the same
+# independent length rule as _valid_verdicts, for the same reason.
+sub _findings_numbers {
+    my ($input) = @_;
+    my ($in, $found, $fch, $flen, @n) = (0, 0, '', 0);
+    for my $line (split /\n/, defined $input ? $input : '', -1) {
+        if ($flen) {
+            $flen = 0 if $line =~ /^\s*(\Q$fch\E{3,})\s*$/ && length($1) >= $flen;
+            next;
+        }
+        if ($line =~ /^\s*((`{3,})|(~{3,}))/) {
+            ($fch, $flen) = (defined $2 ? '`' : '~', length $1);
+            next;
+        }
+        if ($line =~ /^(#{1,6})\s+(.*?)\s*#*\s*$/) {
+            my ($lvl, $text) = (length $1, $2);
+            if ($in && $lvl <= 2) { $in = 0; next }
+            if ($lvl == 2 && lc $text eq 'findings') {
+                return (undef, 'more than one ## Findings section') if $found++;
+                $in = 1;
+            }
+            next;
+        }
+        push @n, $1 + 0 if $in && $line =~ /^([0-9]{1,4})\.\s+\*\*/a;
+    }
+    return (undef, 'no ## Findings section') unless $found;
+    return \@n;
+}
+
 # The closed cwf-review blocks with exactly one valid state, in order, as
-# { state, summary } (summary undef unless the block has exactly one).
+# { state, summary, counts, secs } (summary undef unless the block has exactly
+# one; counts/secs the raw `findings:`/`security:` values, verdict_detail's).
 sub _valid_verdicts {
     my ($input) = @_;
     $input = '' unless defined $input;
@@ -143,7 +222,7 @@ sub _valid_verdicts {
         # In a block: a run of >= $fence_len backticks (only) closes it.
         if ($line =~ /^\s*(`{3,})\s*$/ && length($1) >= $fence_len) {
             # Block closed: extract its single valid state, if any.
-            my (@states, @summaries);
+            my (@states, @summaries, @counts, @secs);
             for my $bl (@block_body) {
                 if ($bl =~ /^\s*state\s*:\s*(.*?)\s*$/i) {
                     my $val = $1;
@@ -154,10 +233,19 @@ sub _valid_verdicts {
                 elsif ($bl =~ /^\s*summary\s*:\s*(.*?)\s*$/i) {
                     push @summaries, $1 =~ s/\s+/ /gr;
                 }
+                elsif ($bl =~ /^\s*findings\s*:\s*(.*?)\s*$/i) {
+                    push @counts, $1;
+                }
+                elsif ($bl =~ /^\s*security\s*:\s*(.*?)\s*$/i) {
+                    push @secs, $1;
+                }
             }
+            # The count keys (Task 305) never decide validity: a block from a
+            # reviewer whose cached definition predates them still classifies.
             if (@states == 1 && $VALID{ $states[0] }) {
                 push @valid_states, { state => $states[0],
-                    summary => (@summaries == 1 && length $summaries[0]) ? $summaries[0] : undef };
+                    summary => (@summaries == 1 && length $summaries[0]) ? $summaries[0] : undef,
+                    counts => \@counts, secs => \@secs };
             }
             $in_block = 0;
             next;

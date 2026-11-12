@@ -1,0 +1,622 @@
+#!/usr/bin/env perl
+#
+# limit-decision-agreement.t — Task 305: the review-round stopping rule.
+#
+# One v2.2 f- phase taken to its round limit by three real rounds (the producer,
+# then review-report-preserve), then each condition of the limit decision set up
+# in its records and asked of every reader: the closure gate, `control`, the
+# status walk (phase_review_audit) and `cwf-manage validate`'s check (AC17). The
+# walk and validate read the records only, so steps 8-9 are the gate's and
+# control's alone. Also the flag helper's new refusals (AC2, AC4).
+#
+use strict;
+use warnings;
+use utf8;
+use Test::More;
+use File::Temp qw(tempdir);
+use File::Path qw(remove_tree make_path);
+use Cwd ();
+use FindBin;
+use lib "$FindBin::Bin/../.cwf/lib";
+use lib "$FindBin::Bin/lib";
+use CWFTest::Fixtures qw(write_file write_file_bytes must_read_bytes must_read_text run_cmd
+                         commit_all);
+use CWF::TaskState ();
+use CWF::Common ();
+use CWF::Validate::Workflow ();
+use CWF::Validate::Security ();
+
+CWFTest::Fixtures::tap_utf8();
+
+my @CLEANUP_SCRATCH;
+END { remove_tree($_) for grep { defined && m{/cwf-} } @CLEANUP_SCRATCH }
+
+my $HELPERS = "$FindBin::Bin/../.cwf/scripts/command-helpers";
+my $UID = 'A' x 22;
+my %STEP = (f => ['implementation-exec', 'f-implementation-exec.md'],
+            g => ['testing-exec', 'g-testing-exec.md']);
+
+sub in_repo { my ($root, @cmd) = @_; return run_cmd({ chdir => $root }, @cmd) }
+
+# A committed v2.2 feature task with a hash manifest naming one script.
+sub repo {
+    my (%o) = @_;
+    my $root = tempdir(CLEANUP => 1) . '/repo';
+    write_file("$root/implementation-guide/cwf-project.json", $o{config}) if defined $o{config};
+    my $dir  = "$root/implementation-guide/1-feature-rounds";
+    for my $f (qw(a-task-plan.md b-requirements-plan.md c-design-plan.md d-implementation-plan.md
+                  e-testing-plan.md f-implementation-exec.md g-testing-exec.md j-retrospective.md)) {
+        write_file("$dir/$f", "# T\n**Task**: 1 (feature)\n\n## Task Reference\n"
+            . "- **Template Version**: 2.2\n\n## Goal\nx\n\n## Status\n**Status**: In Progress\n");
+    }
+    write_file("$root/BACKLOG.md", "# Backlog\n\n## Task: One\n\n### UID: $UID\n\nbody one\n");
+    write_file("$root/tools/x.sh", "#!/bin/sh\necho x\n");
+    write_file("$root/.cwf/security/script-hashes.json",
+               '{"scripts":{"x":{"path":"tools/x.sh","sha256":"' . ('0' x 64) . '"}}}');
+    system('git', 'init', '-q', '--initial-branch=main', $root) == 0 or die 'git init';
+    system('git', '-C', $root, 'config', 'user.email', 't@example.com') == 0 or die;
+    system('git', '-C', $root, 'config', 'user.name', 'T') == 0 or die;
+    commit_all($root, 'baseline');
+    my ($parent) = CWF::Common::scratch_parent($root);
+    push @CLEANUP_SCRATCH, $parent;
+    make_path("$parent/task-1", { mode => 0700 });
+    return ($root, $dir, "$parent/task-1", $parent);
+}
+
+# A report with a numbered ## Findings list of $n and the count keys.
+sub report {
+    my ($n, $sec, %o) = @_;
+    my $list = join '', map { "$_. **finding $_**\nWhy.\n\n" } 1 .. $n;
+    return "# Report\n\nProse.\n\n## Findings\n\n$list```cwf-review\nstate: findings\n"
+         . (defined $o{count} ? ($o{count} eq '' ? '' : "findings: $o{count}\n") : "findings: $n\n")
+         . (defined $sec ? "security: $sec\n" : '') . "summary: s\n```\n";
+}
+
+# One round over $reports (lens => octets): the producer, the capture, preserve.
+sub round {
+    my ($root, $dir, $scratch, $parent, $letter, $reports) = @_;
+    my ($step, $file) = @{ $STEP{$letter} };
+    my ($prc, undef, $perr) = in_repo($root, "$HELPERS/security-review-changeset",
+                                      "--wf-step=$step", '--task-num=1');
+    die "producer exited $prc: $perr" if $prc;
+    my @lenses = sort keys %$reports;
+    CWF::TaskState::reviewers_launched_set("$dir/$file", \@lenses);
+    my $marker = must_read_text("$parent/$CWF::Common::RUN_MARKER{changeset}{basename}");
+    my ($run)   = $marker =~ /^run=(\S+)$/m;
+    my ($epoch) = $run =~ /\A(\d+)-/;
+    my $record = '';
+    for my $lens (@lenses) {
+        my $report = CWF::Common::review_report_path($scratch, $lens, $step);
+        write_file_bytes($report, $reports->{$lens});
+        utime($epoch + 1, $epoch + 1, $report);
+        my ($line, $why) = CWF::Common::capture_record_line($run, $step, $lens, $reports->{$lens});
+        die "capture_record_line: $why" unless defined $line;
+        $record .= $line;
+    }
+    write_file("$parent/$CWF::Common::RUN_MARKER{changeset}{record}", $record);
+    my ($rc, $out, $err) = in_repo($root, "$HELPERS/review-report-preserve", '--family=changeset',
+                                   '--task-num=1', '--expect=' . join(',', @lenses));
+    die "preserve exited $rc: $out$err" if $rc;
+    my (undef, undef, $key) = CWF::TaskState::round_record_of_wf("$dir/$file");
+    return $key;
+}
+
+sub flag {
+    my ($root, $letter, $key, $finding, @rest) = @_;
+    my ($lens) = $finding =~ /\A(.+)-\d+\z/;
+    return in_repo($root, "$HELPERS/cwf-record-finding-resolution", '--task-num=1',
+                   "--phase=$letter", "--run-key=$key", "--lens=$lens", "--finding=$finding", @rest);
+}
+
+sub control_of {
+    my ($root, $letter) = @_;
+    (my $cur = $STEP{$letter}[1]) =~ s/\.md\z//;
+    my (undef, $out) = in_repo($root, "$HELPERS/workflow-manager", 'control',
+                               "--current-step=$cur", '--task-num=1');
+    return [split /\n/, $out];
+}
+
+# The four readers' answers for the phase, as comparable strings.
+sub readers {
+    my ($root, $dir, $letter) = @_;
+    my $wf = "$dir/$STEP{$letter}[1]";
+    my ($gc, $gd) = CWF::TaskState::closure_refusal($wf, $letter);
+    my (undef, undef, undef, $ld) = CWF::TaskState::phase_review_audit($wf);
+    my ($ans, $d) = CWF::TaskState::limit_decision($dir, 'changeset', $letter, $wf);
+    return { gate => defined $gc ? $gc . ($gd->{condition} ? " $gd->{condition}" : '')
+                                       . ($gd->{route} ? " $gd->{route}" : '') : 'closes',
+             control => control_of($root, $letter),
+             walk => $ld ? $ld->[0] . ($ld->[1]{condition} ? " $ld->[1]{condition}" : '') : 'none',
+             decision => $ans . ($d->{condition} ? " $d->{condition}" : ''),
+             detail => $d->{detail} };
+}
+
+# validate's agent-close violations for the task, with the phase marked Finished.
+sub validate_says {
+    my ($root, $dir, $letter) = @_;
+    my $wf = "$dir/$STEP{$letter}[1]";
+    my $t = must_read_text($wf);
+    (my $fin = $t) =~ s/^\*\*Status\*\*: In Progress$/**Status**: Finished/m;
+    write_file($wf, $fin);
+    my @v = grep { $_->{field} eq 'review round limit' } CWF::Validate::Workflow::validate($root);
+    write_file($wf, $t);
+    return @v ? 'violation' : 'clean';
+}
+
+# The latest round rewritten with %chg (limit, ignored, detail => {lens => …}).
+sub rewrite_round {
+    my ($dir, $letter, $key, %chg) = @_;
+    my ($rec, $why) = CWF::TaskState::round_record_read($dir, family => 'changeset',
+                                                        letter => $letter, key => $key);
+    die "round_record_read: $why" unless $rec;
+    my %detail = (%{ $rec->{lens_detail} }, %{ $chg{detail} // {} });
+    my ($o, $cwhy) = CWF::TaskState::compose_round(family => 'changeset', task => '1',
+        letter => $letter, version => '2.2', start => $rec->{start}, end => $rec->{end},
+        lenses => [map { [$_, $rec->{lenses}{$_}, $detail{$_}] } @{ $rec->{lens_order} }],
+        (exists $chg{limit} ? (defined $chg{limit} ? (limit => $chg{limit}) : ())
+                            : (limit => $rec->{limit})),
+        (exists $chg{ignored} ? (defined $chg{ignored} ? (ignored => $chg{ignored}) : ())
+                              : (ignored => $rec->{ignored})),
+        (exists $chg{head} ? (defined $chg{head} ? (head => $chg{head}) : ())
+                           : (defined $rec->{head} ? (head => $rec->{head}) : ())));
+    die "compose_round: $cwhy" unless defined $o;
+    my $path = "$dir/changeset-reviews/$STEP{$letter}[0]/$key/round";
+    my $before = must_read_bytes($path);
+    write_file_bytes($path, $o);
+    stage($path);
+    return sub { write_file_bytes($path, $before); stage($path) };
+}
+
+# Staged, as the helpers that write these records stage them.
+sub stage {
+    my ($path) = @_;
+    (my $at = $path) =~ s{/[^/]+\z}{};
+    (in_repo($at, 'git', 'add', '--', $path))[0] == 0 or die "git add $path";
+}
+
+# The resolutions record of the latest round replaced by @flags (lens, n, res,
+# uid) and @sec ([lens, n]).
+sub put_flags {
+    my ($dir, $letter, $key, $flags, $sec) = @_;
+    my ($o, $why) = CWF::TaskState::compose_resolutions(task => '1', letter => $letter, key => $key,
+        flags => [map { [$_->[0], CWF::TaskState::finding_key("$_->[0]-$_->[1]"), $_->[2], $_->[3]] }
+                  @$flags],
+        security => [map { [$_->[0], CWF::TaskState::finding_key("$_->[0]-$_->[1]")] } @{ $sec // [] }]);
+    die "compose_resolutions: $why" unless defined $o;
+    my $path = "$dir/changeset-reviews/$STEP{$letter}[0]/$key/resolutions";
+    write_file_bytes($path, $o);
+    stage($path);
+}
+
+my %REPORTS = (robustness => report(2, 2), security => report(1, undef));
+
+my ($root, $dir, $scratch, $parent) = repo();
+my $wf = "$dir/f-implementation-exec.md";
+
+subtest 'below the limit: the old rules, and dropped is refused (AC1, AC2)' => sub {
+    my $key = round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
+    my ($rec) = CWF::TaskState::round_record_read($dir, family => 'changeset', letter => 'f', key => $key);
+    is($rec->{limit}, 3, 'the round records its limit');
+    like($rec->{ignored} // '', qr/\A[0-9a-f]{12}\z/, 'and the ignored digest');
+    is_deeply($rec->{lens_detail}{robustness}{security}, [2], 'and the reviewer\'s designation');
+    is($rec->{lens_detail}{robustness}{count}, 2, 'and the count');
+    is(CWF::TaskState::at_limit($dir, 'changeset', 'f', $wf), 0, 'one round is not at the limit');
+    is((CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf))[0], 'not-at-limit',
+       'the decision says not-at-limit');
+    my ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    isnt($rc, 0, 'dropped is refused below the limit');
+    like($e, qr/only for a round at the round limit/, '...naming why');
+    is_deeply(control_of($root, 'f'),
+              ['continue', 'record a flag for each finding (cwf-record-finding-resolution)'],
+              'control answers as before');
+    done_testing;
+};
+
+my $key;
+subtest 'three rounds reach the limit' => sub {
+    sleep 1;
+    round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
+    sleep 1;
+    $key = round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
+    is(CWF::TaskState::at_limit($dir, 'changeset', 'f', $wf), 1, 'at the limit');
+    done_testing;
+};
+
+# Every condition: [label, set-up, expected decision, expected gate].
+my @all_applied = ([robustness => 1, 'applied'], [robustness => 2, 'applied'],
+                   [security => 1, 'applied']);
+my @CASES = (
+    ['no flags: flags pending', sub { put_flags($dir, 'f', $key, []) },
+     'flags-pending', 'finding-unresolved flag'],
+    ['every finding applied: agent close', sub { put_flags($dir, 'f', $key, \@all_applied) },
+     'agent-close', 'closes'],
+    ['a raised flag', sub { put_flags($dir, 'f', $key,
+        [[robustness => 1, 'raised'], @all_applied[1, 2]]) },
+     'owner raised', 'limit-needs-owner raised'],
+    ['a security finding backlogged', sub { put_flags($dir, 'f', $key,
+        [@all_applied[0, 1], [security => 1, 'backlog', $UID]]) },
+     'owner security', 'limit-needs-owner security'],
+    ['a designated security finding dropped', sub { put_flags($dir, 'f', $key,
+        [$all_applied[0], [robustness => 2, 'dropped'], $all_applied[2]]) },
+     'owner flags', 'limit-needs-owner flags'],
+    ['an author designation then a drop', sub { put_flags($dir, 'f', $key,
+        [[robustness => 1, 'dropped'], @all_applied[1, 2]], [[robustness => 1]]) },
+     'owner flags', 'limit-needs-owner flags'],
+    ['a flag out of range', sub { put_flags($dir, 'f', $key,
+        [@all_applied, [robustness => 3, 'applied']]) },
+     'owner flags', 'limit-needs-owner flags'],
+);
+
+for my $c (@CASES) {
+    my ($label, $setup, $want, $gate) = @$c;
+    subtest "AC17: $label" => sub {
+        $setup->();
+        my $r = readers($root, $dir, 'f');
+        is($r->{decision}, $want, 'the decision');
+        is($r->{gate}, $gate, 'the gate agrees');
+        is($r->{walk}, $want, 'the status walk agrees');
+        my $want_control = $want eq 'agent-close' ? 'continue'
+                         : $want eq 'flags-pending' ? 'continue' : 'ask-user';
+        is($r->{control}[0], $want_control, 'control agrees') or diag explain $r->{control};
+        is(scalar @{ $r->{control} }, 2, 'control prints two lines');
+        is(validate_says($root, $dir, 'f'), $want eq 'agent-close' ? 'clean' : 'violation',
+           'validate agrees');
+        unlike($r->{detail} // '', qr/\n/, 'the detail is one line');
+        done_testing;
+    };
+}
+
+subtest 'AC17: record conditions (steps 2, 3, 5)' => sub {
+    put_flags($dir, 'f', $key, \@all_applied);
+    my @rec_cases = (
+        ['no limit line', [limit => undef], 'owner limit'],
+        ['a limit below 3', [limit => 2], 'owner limit'],
+        ['ignored unreadable', [ignored => 'unreadable'], 'owner ignored'],
+        ['ignored changed', [ignored => 'f' x 12], 'owner ignored'],
+        ['no head line', [head => undef], 'owner head'],
+        ['a count missing', [detail => { robustness => { count => undef, security => [2],
+                                                         body => [1, 'a' x 12] } }], 'owner count'],
+    );
+    for my $rc (@rec_cases) {
+        my ($label, $chg, $want) = @$rc;
+        my $undo = rewrite_round($dir, 'f', $key, @$chg);
+        my $r = readers($root, $dir, 'f');
+        is($r->{decision}, $want, "$label: the decision");
+        is($r->{walk}, $want, "$label: the walk");
+        like($r->{gate}, qr/\Alimit-needs-owner/, "$label: the gate");
+        is($r->{control}[0], 'ask-user', "$label: control");
+        # validate examines only a round that records its limit (c- D8, AC19).
+        is(validate_says($root, $dir, 'f'), $label eq 'no limit line' ? 'clean' : 'violation',
+           "$label: validate");
+        $undo->();
+    }
+    done_testing;
+};
+
+subtest 'AC6: an integrity-relevant change after the round (step 9)' => sub {
+    put_flags($dir, 'f', $key, \@all_applied);
+    my $t = must_read_text("$root/tools/x.sh");
+    write_file("$root/tools/x.sh", "$t# edited\n");
+    my $r = readers($root, $dir, 'f');
+    is($r->{decision}, 'owner integrity', 'the decision names integrity');
+    is($r->{gate}, 'limit-needs-owner integrity', 'the gate refuses');
+    is($r->{walk}, 'agent-close', 'the walk, from the records, does not see it');
+    write_file("$root/tools/x.sh", $t);
+    $r = readers($root, $dir, 'f');
+    is($r->{decision}, 'agent-close', 'restored: agent close again');
+    done_testing;
+};
+
+# The changeset excludes tools/** from review, so an edit there changes no
+# counted file: the integrity count must still see it (f- round 1, security-1).
+subtest 'AC6: an excluded hashed script edited after the round' => sub {
+    my ($xr, $xd, $xs, $xp) = repo(config => qq({ "versioning": { "major_minor": "v1.0" },\n)
+        . qq(  "security": { "review": { "exclude-paths": { "review": ["tools/**", ".claude/**"] } } } }\n));
+    # Unstaged work before the rounds on a reviewed integrity file (the
+    # manifest): the round end holds it and the live index does not, which is
+    # no post-round change.
+    my $mf = "$xr/.cwf/security/script-hashes.json";
+    write_file($mf, must_read_text($mf) . "\n");
+    my $xk;
+    for my $i (1 .. 3) {
+        sleep 1 if $i > 1;
+        $xk = round($xr, $xd, $xs, $xp, 'f', \%REPORTS);
+    }
+    put_flags($xd, 'f', $xk, \@all_applied);
+    is((readers($xr, $xd, 'f'))->{decision}, 'agent-close', 'unchanged: agent close');
+    my $t = must_read_text("$xr/tools/x.sh");
+    write_file("$xr/tools/x.sh", "$t# edited\n");
+    my $r = readers($xr, $xd, 'f');
+    is($r->{decision}, 'owner integrity', 'the decision names integrity');
+    is($r->{gate}, 'limit-needs-owner integrity', 'the gate refuses');
+    write_file("$xr/tools/x.sh", $t);
+    is((readers($xr, $xd, 'f'))->{decision}, 'agent-close', 'restored: agent close');
+    # A named file new since the round, under an exclusion and unstaged.
+    write_file("$xr/.claude/settings.json", "{}\n");
+    $r = readers($xr, $xd, 'f');
+    is($r->{decision}, 'owner integrity', 'a new excluded settings file: integrity');
+    is($r->{gate}, 'limit-needs-owner integrity', '...and the gate refuses');
+    unlink "$xr/.claude/settings.json";
+    is((readers($xr, $xd, 'f'))->{decision}, 'agent-close', 'removed: agent close');
+
+    # Staged only: the worktree back at the round end, the edit in the live index.
+    write_file("$xr/tools/x.sh", "$t# staged\n");
+    stage("$xr/tools/x.sh");
+    write_file("$xr/tools/x.sh", $t);
+    $r = readers($xr, $xd, 'f');
+    is($r->{decision}, 'owner integrity', 'a staged-only edit: integrity');
+    is($r->{gate}, 'limit-needs-owner integrity', '...and the gate refuses');
+    (in_repo($xr, 'git', 'reset', '-q', '--', 'tools/x.sh'))[0] == 0 or die 'git reset';
+    is((readers($xr, $xd, 'f'))->{decision}, 'agent-close', 'unstaged: agent close');
+
+    # Committed since the round, the worktree reverted to the reviewed copy. In
+    # this fixture the commit also moves the review mark (no checkpoint commits),
+    # so the probe refuses first; _committed_since is checked on its own below.
+    my ($xrec) = CWF::TaskState::round_record_read($xd, family => 'changeset', letter => 'f',
+                                                   key => $xk);
+    like($xrec->{head} // '', qr/\A[0-9a-f]{40}\z/, 'the round records its HEAD');
+    my $set = CWF::Validate::Security::integrity_set($xr, $xrec->{end});
+    is(CWF::TaskState::_committed_since($xr, $xrec->{head}, $xrec->{end}, $set), undef,
+       'no commit: nothing');
+    # The manifest's unstaged pre-round edit is in E: committing exactly that is
+    # no change since the round.
+    (in_repo($xr, 'git', 'commit', '-q', '-m', 'reviewed content', '--',
+             '.cwf/security/script-hashes.json'))[0] == 0 or die 'git commit';
+    is(CWF::TaskState::_committed_since($xr, $xrec->{head}, $xrec->{end}, $set), undef,
+       'a commit of the reviewed content: nothing');
+    write_file("$xr/tools/x.sh", "$t# committed\n");
+    (in_repo($xr, 'git', 'commit', '-q', '-m', 'out of band', '--', 'tools/x.sh'))[0] == 0
+        or die 'git commit';
+    write_file("$xr/tools/x.sh", $t);
+    stage("$xr/tools/x.sh");
+    like(CWF::TaskState::_committed_since($xr, $xrec->{head}, $xrec->{end}, $set) // '',
+         qr/1 integrity-relevant file\(s\) committed since the round/, 'a commit is counted');
+    like(CWF::TaskState::_committed_since($xr, 'e' x 40, $xrec->{end}, $set) // '',
+         qr/not a commit/, 'an unknown recorded HEAD is a cause, never a pass');
+    $r = readers($xr, $xd, 'f');
+    like($r->{decision}, qr/\Aowner /, 'the decision goes to the owner');
+    like($r->{gate}, qr/\Alimit-needs-owner /, '...and the gate refuses');
+
+    # The decision's own call, with a probe that sees nothing: only the
+    # recorded HEAD can catch the commit.
+    my $pdir = tempdir(CLEANUP => 1);
+    write_file("$pdir/probe", "#!/usr/bin/env perl\n"
+        . "print qq(post-round files 0 worktree 0 index 0 integrity 0\\n);\nexit 0;\n");
+    chmod 0700, "$pdir/probe" or die "chmod: $!";
+    {
+        local $CWF::TaskState::PROBE_HELPER = "$pdir/probe";
+        my ($ans, $d) = CWF::TaskState::limit_decision($xd, 'changeset', 'f',
+                                                       "$xd/f-implementation-exec.md");
+        is("$ans $d->{condition}", 'owner integrity', 'the decision catches the commit');
+        like($d->{detail}, qr/committed since the round/, '...naming it');
+    }
+    done_testing;
+};
+
+subtest 'AC12: an owner waiver stands in place of the close' => sub {
+    put_flags($dir, 'f', $key, [[robustness => 1, 'raised'], @all_applied[1, 2]]);
+    my ($rec) = CWF::TaskState::round_record_read($dir, family => 'changeset', letter => 'f', key => $key);
+    my $t = must_read_text($wf);
+    CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
+        round_digest => $rec->{digest}, reason => 'owner accepts');
+    is((CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf))[0], 'not-at-limit',
+       'a binding waiver: the old rules');
+    is(scalar CWF::TaskState::closure_refusal($wf, 'f'), undef, 'and the gate closes');
+    write_file($wf, $t);
+    done_testing;
+};
+
+subtest 'AC2: the dropped flag and its Author Response line' => sub {
+    put_flags($dir, 'f', $key, []);
+    my $report = "$dir/changeset-reviews/implementation-exec/$key/robustness.md";
+    my $kept = must_read_bytes($report);
+    my ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    isnt($rc, 0, 'no Author Response line: refused');
+    like($e, qr/Author Response line/, '...naming it');
+
+    # A line inside the reviewer's own body supplies nothing.
+    # Octets: the kept report is bytes, so the dash goes in as its UTF-8.
+    my $dash = "\xe2\x80\x94";
+    my $forged = $kept =~ s/(\n## Findings\n)/\n- robustness-1: dropped $dash the reviewer says so$1/r;
+    write_file_bytes($report, $forged);
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    isnt($rc, 0, 'a line in the reviewer body: refused');
+
+    my $stub = "# Author Response\n";
+    my $with = sub { my ($line) = @_; (my $x = $kept) =~ s/\Q$stub\E/$stub$line/; $x };
+    write_file_bytes($report, $with->("- robustness-1: dropped $dash \n"));
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    isnt($rc, 0, 'an empty reason: refused');
+    write_file_bytes($report, $with->("- robustness-1: applied $dash fixed\n"));
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    isnt($rc, 0, 'another verb: refused');
+    write_file_bytes($report, $with->("- robustness-1: dropped $dash not worth it\n"));
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=dropped');
+    is($rc, 0, 'a valid line: recorded') or diag "$o$e";
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-2', '--resolution=dropped');
+    isnt($rc, 0, 'a reviewer-designated security finding is never dropped');
+    like($e, qr/security finding/, '...naming why');
+    ($rc, $o, $e) = flag($root, 'f', $key, 'security-1', '--resolution=dropped');
+    isnt($rc, 0, 'a security-lens finding is never dropped');
+    write_file_bytes($report, $kept);
+    done_testing;
+};
+
+subtest 'AC2, NFR4: --security is raise-only' => sub {
+    put_flags($dir, 'f', $key, []);
+    my ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--security');
+    is($rc, 0, 'a designation is recorded') or diag "$o$e";
+    ($rc, $o, $e) = flag($root, 'f', $key, 'robustness-1', '--resolution=applied');
+    is($rc, 0, 'a later flag') or diag "$o$e";
+    my ($res) = CWF::TaskState::resolutions_read($dir, family => 'changeset', letter => 'f', key => $key);
+    ok($res->{security}{ 'robustness ' . CWF::TaskState::finding_key('robustness-1') },
+       'keeps the designation');
+    done_testing;
+};
+
+subtest 'TC-12: control lines name their next step on one line' => sub {
+    for my $ld (['flags-pending', { labels => ['security-1'] }], ['agent-close', { round => 'k' }],
+                map { ['owner', { condition => $_, detail => "d\nx" }] }
+                    sort keys %CWF::TaskState::LIMIT_OWNER_TEXT) {
+        my $l = CWF::TaskState::owner_question([], undef, sub { () }, $ld);
+        is(scalar @$l, 2, "$ld->[0]: two lines");
+        unlike($l->[1], qr/\n|D[0-9]/, "$ld->[0] " . ($ld->[1]{condition} // '') . ': one line, no decision IDs');
+    }
+    is(CWF::TaskState::owner_question([], undef, sub { () }, ['not-at-limit']), undef,
+       'not-at-limit: the old routing');
+    done_testing;
+};
+
+subtest 'the agent close names its applied security findings' => sub {
+    put_flags($dir, 'f', $key, \@all_applied);
+    my ($ans, $d) = CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf);
+    is($ans, 'agent-close', 'agent close');
+    is_deeply($d->{security}, ['robustness-2', 'security-1'], 'the designated and the security-lens one');
+    done_testing;
+};
+
+subtest 'an uncountable phase is not said to be at the limit' => sub {
+    my $text = CWF::TaskState::closure_refusal_explain(CWF::TaskState::REFUSAL_LIMIT_NEEDS_OWNER(),
+        { condition => 'uncountable', detail => 'x' });
+    unlike($text, qr/is at its review round limit/, 'the explanation does not claim the limit');
+    like($text, qr/cannot be told/, 'it says the limit cannot be told');
+    unlike($text, qr/--waive/, 'and names the repair, not an owner route');
+    like($text, qr/put this to the owner/i, 'the repair is the owner\'s');
+    my $l = CWF::TaskState::owner_question([], undef, sub { () },
+        ['owner', { condition => 'uncountable', detail => 'x' }]);
+    like($l->[1], qr/\Aput this to the owner: the round records/, 'control names the repair');
+    $l = CWF::TaskState::owner_question([], undef, sub { () },
+        ['owner', { condition => 'limit-config', detail => 'x' }]);
+    like($l->[1], qr/\Afix the max_review_rounds setting/, 'an invalid setting is the agent\'s fix');
+    $text = CWF::TaskState::closure_refusal_explain(CWF::TaskState::REFUSAL_LIMIT_NEEDS_OWNER(),
+        { condition => 'limit-config', detail => 'x' });
+    unlike($text, qr/--waive|put this to the owner/, '...and the gate does not send it to the owner');
+    done_testing;
+};
+
+# g- additions: the e- cases f- left without a test of their own.
+
+subtest 'TC-14: a v2.1 phase at the limit keeps the old rules' => sub {
+    put_flags($dir, 'f', $key, \@all_applied);
+    # Every phase file, as a task's format version is the same in all of them.
+    my %was = map { $_ => must_read_text($_) } glob "$dir/*.md";
+    write_file($_, $was{$_} =~ s/Template Version\*\*: 2\.2/Template Version**: 2.1/r) for keys %was;
+    my ($ans, $d) = CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf);
+    is($ans, 'not-at-limit', 'v2.1: not-at-limit') or diag explain $d;
+    write_file($_, $was{$_}) for keys %was;
+    done_testing;
+};
+
+subtest 'TC-10: the configured limit, changed after a close' => sub {
+    put_flags($dir, 'f', $key, \@all_applied);
+    my $cfg = "$root/implementation-guide/cwf-project.json";
+    my $here = Cwd::getcwd() // die "getcwd: $!";
+    for my $n (2, 4) {
+        write_file($cfg, qq({"wf_step_config":{"review":{"max_review_rounds":$n}}}\n));
+        chdir $root or die "chdir: $!";
+        my ($ans) = CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf, records_only => 1);
+        my (undef, undef, undef, $ld) = CWF::TaskState::phase_review_audit($wf);
+        chdir $here or die "chdir: $!";
+        is($ans, 'agent-close', "limit set to $n after the close: still agent close");
+        is($ld->[0], 'agent-close', '...in the walk too');
+        is(validate_says($root, $dir, 'f'), 'clean', '...and validate');
+    }
+    unlink $cfg;
+    done_testing;
+};
+
+sub walk_of {
+    my ($root) = @_;
+    my (undef, $out) = in_repo($root, "$HELPERS/workflow-manager", 'status', '1', '--workflow');
+    my ($line) = $out =~ /^\s*(code review: .*)$/m;
+    return $line // '';
+}
+
+subtest 'TC-11: the walk names the close, and the close only once Finished' => sub {
+    put_flags($dir, 'f', $key, \@all_applied);
+    is(walk_of($root), "code review: agent close eligible (round $key)", 'In Progress: eligible');
+    my $t = must_read_text($wf);
+    CWF::TaskState::status_set($wf, 'Finished');
+    like(walk_of($root), qr/\Acode review: AGENT-CLOSED \(round \Q$key\E; fixed unreviewed 3, dropped 0\b/,
+         'Finished: AGENT-CLOSED with its counts');
+    write_file($wf, $t);
+    put_flags($dir, 'f', $key, []);
+    like(walk_of($root), qr/\Acode review: flags pending \(/, 'no flags: flags pending');
+    done_testing;
+};
+
+subtest 'TC-18: no agent route wrote an owner record' => sub {
+    is(CWF::TaskState::code_review_disposition_get($wf), undef,
+       'after flags, preserve, control and the decision: no disposition');
+    done_testing;
+};
+
+# The g- producer's notes about f-, and its window over f-'s post-round fixes.
+sub g_changeset {
+    my ($root) = @_;
+    my ($rc, $out, $err) = in_repo($root, "$HELPERS/security-review-changeset",
+                                   '--wf-step=testing-exec', '--task-num=1');
+    my ($path) = $out =~ /wrote \d+ lines to (\S+)/;
+    die "producer exited $rc: $out$err" unless defined $path;
+    return must_read_text($path);
+}
+
+subtest 'TC-9: the next phase is told of the close and sees its fixes' => sub {
+    my $t = must_read_text($wf);
+    put_flags($dir, 'f', $key, \@all_applied);
+    CWF::TaskState::status_set($wf, 'Finished');
+    write_file("$root/src/fix.pl", "# a fix made after f-'s last round\n");
+    my $cs = g_changeset($root);
+    like($cs, qr/^# note agent-closed f \S+\Q$key\E robustness-2 security-1$/m,
+         'the note names the close and its security findings');
+    like($cs, qr/a fix made after f-'s last round/, 'the post-round fix is in the window');
+    put_flags($dir, 'f', $key, []);
+    like(g_changeset($root), qr/^# note agent-closed undetermined f$/m,
+         'a Finished phase left with flags pending: undetermined');
+    unlink "$root/src/fix.pl";
+    write_file($wf, $t);
+    done_testing;
+};
+
+subtest 'TC-5: in g-, a security fix at the limit is the owner\'s' => sub {
+    my ($gr, $gd, $gs, $gp) = repo();
+    my $gk;
+    for my $i (1 .. 3) {
+        sleep 1 if $i > 1;
+        $gk = round($gr, $gd, $gs, $gp, 'g', \%REPORTS);
+    }
+    my ($rc, $o, $e) = flag($gr, 'g', $gk, 'security-1', '--resolution=applied');
+    isnt($rc, 0, 'applied on a security-lens finding: refused');
+    like($e, qr/put it to the owner/, '...naming the owner');
+    ($rc, $o, $e) = flag($gr, 'g', $gk, 'robustness-2', '--resolution=applied');
+    isnt($rc, 0, 'applied on a designated one: refused');
+    ($rc, $o, $e) = flag($gr, 'g', $gk, 'robustness-1', '--resolution=applied');
+    is($rc, 0, 'applied on a minor one: recorded') or diag "$o$e";
+    done_testing;
+};
+
+sub re_review {
+    my ($k) = @_;
+    my ($rec) = CWF::TaskState::round_record_read($dir, family => 'changeset', letter => 'f', key => $k);
+    CWF::TaskState::code_review_disposition_set($wf, kind => 're-review', round => $k,
+                                                round_digest => $rec->{digest});
+}
+
+subtest 'TC-13: a re-review opens round 4, at the limit again; a clean round is not' => sub {
+    re_review($key);
+    sleep 1;
+    my $k4 = round($root, $dir, $scratch, $parent, 'f', \%REPORTS);
+    isnt($k4, $key, 'round 4 is a new round');
+    is(CWF::TaskState::at_limit($dir, 'changeset', 'f', $wf), 1, 'round 4 is at the limit');
+    is((CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf))[0], 'flags-pending',
+       'the old close no longer applies: round 4 needs its own flags');
+    re_review($k4);
+    sleep 1;
+    my $clean = "# Report\n\nProse.\n\n```cwf-review\nstate: no findings\nsummary: s\n```\n";
+    round($root, $dir, $scratch, $parent, 'f', { robustness => $clean, security => $clean });
+    is((CWF::TaskState::limit_decision($dir, 'changeset', 'f', $wf))[0], 'not-at-limit',
+       'a clean round at the limit: not-at-limit');
+    done_testing;
+};
+
+done_testing;

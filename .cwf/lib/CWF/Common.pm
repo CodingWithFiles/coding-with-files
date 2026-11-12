@@ -15,7 +15,7 @@ use File::Basename ();
 use CWF::IO qw(append_text capture_cmd run_quiet decode_text encode_text read_context_block read_text);
 
 our @EXPORT_OK = qw(capture_git json_text git_failed status_records status_record_class printable pinned_git format_error parse_semver version_cmp find_git_root resolve_head_sha generate_slug scratch_parent scratch_dir scratch_fail_hint path_contained owned_and_private changeset_reviewers is_changeset_reviewer reviewer_from_agent_type reviewer_from_plan_agent_type reviewer_and_family_from_agent_type review_report_path append_diagnostic append_record standing_requirements_path md_section md_normalise_section RUN_MARKER_TTL run_marker_path run_marker_family_for_phase run_marker_text parse_run_marker read_run_marker mint_run_id run_ledger_path ledger_entry_text read_ledger read_ledger_entry masked_free_text_ok record_free_text_ok masked_report_ok $MASKED_FREE_TEXT_MAX capture_record_path capture_record_line capture_record_admits run_key preserved_report_path preserved_run_path preserved_rel round_file_path context_records_of run_key_epoch skip_reason_state skip_admitted parse_skipped skipped_text window_prefix_text $SKIP_NAME_RE $SKIP_PAIR_RE @REVIEW_STATES @ROUND_LENS_STATES $REPORT_TAIL_RE $STATE_LINE_RE $SUMMARY_LINE_RE $REPORT_LINE_RE $RUN_KEY_RE $RUN_KEY_ATOM $REV_RE $MASKED_RE $WINDOW_PREFIX_RE
-                    @REVIEW_FAMILIES read_free_text_file free_text_refusal_is_content $LINE_BREAKING
+                    @REVIEW_FAMILIES @GIT_LOCATION_VARS read_free_text_file free_text_refusal_is_content $LINE_BREAKING
                     $INVISIBLE_OR_UNASSIGNED);
 
 # A value that reaches an output line or a wf file must not carry a line break:
@@ -387,6 +387,20 @@ sub printable {
     return $s;
 }
 
+# The variables that point git at a repository, an index, or refs and objects
+# other than those discovery finds from a directory. Removed (capture_git's
+# `unset`, or `delete local`) for every call that must answer about one
+# directory's own repository, because an inherited value would answer for
+# another. Full isolation also needs CWF::IO's environment scrub (applied by
+# capture_cmd, so by capture_git) and, for history, pinned_git's flags:
+#   GIT_DIR, GIT_WORK_TREE        the repository and its work tree
+#   GIT_INDEX_FILE                the index (staged content)
+#   GIT_COMMON_DIR                refs and objects, honoured even under discovery
+#   GIT_OBJECT_DIRECTORY,
+#   GIT_ALTERNATE_OBJECT_DIRECTORIES  where objects are read from
+our @GIT_LOCATION_VARS = qw(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+                           GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES);
+
 # pinned_git($git_root, @args) - capture_git, run so that git reports history as
 # committed. Returns ($out, $code), capture_git's contract. From $git_root,
 # stderr discarded, with --no-replace-objects and --literal-pathspecs. Usually
@@ -404,6 +418,18 @@ sub pinned_git {
     return capture_git({ chdir => $git_root, stderr => 'discard',
                          env => { GIT_GRAFT_FILE => '/dev/null' } },
                        '--no-replace-objects', '--literal-pathspecs', @args);
+}
+
+# head_commit($git_root) - the 40-hex HEAD commit, or undef (unborn, unreadable).
+# The one reading of HEAD that a round records and the round-limit decision
+# compares (Task 305): pinned_git, with the git location variables dropped, so
+# both sides mean the same commit of the same repository.
+sub head_commit {
+    my ($git_root) = @_;
+    delete local @ENV{@GIT_LOCATION_VARS};
+    my ($sha, $code) = pinned_git($git_root, 'rev-parse', '--verify', '-q', 'HEAD^{commit}');
+    chomp $sha;
+    return $code == 0 && $sha =~ /\A[0-9a-f]{40}\z/ ? $sha : undef;
 }
 
 # Generate a slug from a free-text description.
@@ -1015,14 +1041,17 @@ sub run_marker_family_for_phase {
 # the plan file with its review record removed, which the plan round record
 # transcribes. Its own 64-hex grammar, not $REV_RE: it is a sha256, not a git
 # object name. Exported beside $REV_RE: the round record carries it too.
-my %MARKER_ARGS = map { $_ => 1 } qw(task phase run rev end masked);
+# `head` (Task 305) is the HEAD commit read before the changeset's E was built,
+# so a commit made while E is built or the reviewers run is not folded into the
+# round's recorded HEAD.
+my %MARKER_ARGS = map { $_ => 1 } qw(task phase run rev end masked head);
 our $MASKED_RE = qr/\A[0-9a-f]{64}\z/aa;
 sub run_marker_text {
     return wantarray ? (undef, 'bad_arg') : undef if @_ % 2;
     my (%a) = @_;
     my $bad;
     $bad = 'bad_arg'   if grep { !$MARKER_ARGS{$_} } keys %a;
-    my ($task, $phase, $run, $rev, $end, $masked) = @a{qw(task phase run rev end masked)};
+    my ($task, $phase, $run, $rev, $end, $masked, $head) = @a{qw(task phase run rev end masked head)};
     $bad = 'bad_task'  unless $bad || (defined $task  && $task  =~ /\A[0-9]+(?:\.[0-9]+)*\z/aa);
     $bad = 'bad_phase' unless $bad || (defined $phase && $phase =~ /\A[a-z-]+\z/aa);
     $bad = 'bad_run'   unless $bad || (defined $run && $run =~ $RUN_ID_RE);
@@ -1031,11 +1060,13 @@ sub run_marker_text {
     $bad = 'bad_rev'   unless $bad || !defined $rev || (!ref $rev && $rev =~ $REV_RE);
     $bad = 'bad_end'   unless $bad || !defined $end || (!ref $end && $end =~ $REV_RE);
     $bad = 'bad_masked' unless $bad || !defined $masked || (!ref $masked && $masked =~ $MASKED_RE);
+    $bad = 'bad_head'  unless $bad || !defined $head || (!ref $head && $head =~ $REV_RE);
     return wantarray ? (undef, $bad) : undef if $bad;
     my $text = "task=$task\nphase=$phase\nrun=$run\n";
     $text .= "rev=$rev\n" if defined $rev;
     $text .= "end=$end\n" if defined $end;
     $text .= "masked=$masked\n" if defined $masked;
+    $text .= "head=$head\n" if defined $head;
     return wantarray ? ($text, undef) : $text;
 }
 
@@ -1084,8 +1115,9 @@ sub parse_run_marker {
     # missing field becomes a `no-rev` refusal at the one place that needs it, not
     # a parse failure everywhere. Validated because it names a directory that gets
     # committed.
-    # `end` (Task 302.1: the reviewed end tree) follows the same rule.
-    for my $k (qw(rev end)) {
+    # `end` (Task 302.1: the reviewed end tree) and `head` (Task 305) follow
+    # the same rule.
+    for my $k (qw(rev end head)) {
         next unless exists $kv{$k};
         return wantarray ? (undef, 'malformed') : undef
             unless $kv{$k} =~ $REV_RE;

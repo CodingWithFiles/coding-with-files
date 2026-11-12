@@ -56,6 +56,15 @@ Terms already defined in other docs are NOT repeated here — see cross-referenc
 - [version vocabulary](#version-vocabulary)
 - [format version and layout version](#format-version-and-layout-version)
 - [round limit](#round-limit)
+- [at the limit](#at-the-limit)
+- [agent close](#agent-close)
+- [finding](#finding)
+- [flag](#flag)
+- [settled finding](#settled-finding)
+- [important finding](#important-finding)
+- [security designation](#security-designation)
+- [security finding](#security-finding)
+- [integrity-relevant file](#integrity-relevant-file)
 - [migrated-rounds record](#migrated-rounds-record)
 - [reference commit](#reference-commit)
 - [historical set](#historical-set)
@@ -1273,7 +1282,122 @@ How many review rounds a reviewed phase of a v2.2 task may run before another ne
 the owner's choice: `wf_step_config.<step>.max_review_rounds`, else
 `wf_step_config.review.max_review_rounds`, else 3. An owner Re-review opens one
 more. An invalid setting stops every round. v2.1 tasks stop at two `d-`/`g-`
-rounds.
+rounds, and the rule below does not apply to them.
+
+**At the limit, review stops and the agent closes the phase** (an [agent
+close](#agent-close)) once every [finding](#finding) of the latest round has a
+[flag](#flag) — unless one of these holds, in which case the phase goes to the
+owner (waive or re-review), and `control` names which:
+
+1. a record the decision reads cannot be read;
+2. the latest round records no `limit`, a limit below 3, or a different one from
+   the first round's;
+3. the [ignored integrity-relevant files](#integrity-relevant-file) were not
+   digested, or differ between the first and the latest round;
+4. a reviewer of the latest round gave no verdict (`error`, `capture-absent`);
+5. a `findings` lens has no readable count: no `findings: <n>`, or a `## Findings`
+   list not numbered 1 to n;
+6. a flag names no finding of the round, or is `raised`, or is `dropped` on a
+   [security finding](#security-finding), or `applied` on one in `g-`;
+7. a security finding is flagged `backlog` (it is not [settled](#settled-finding));
+8. an ignored integrity-relevant file changed after the round;
+9. a non-ignored integrity-relevant file changed, or appeared, after the round;
+10. the latest round records no HEAD commit, or a commit since that HEAD touches an
+    integrity-relevant file (a commit with the working tree reverted leaves no other
+    trace).
+
+In the at-limit decision, two failures come before any owner answer is read, so
+neither a waiver nor a re-review settles them. When the rounds cannot be counted
+(`uncountable`), the round records need repair, and that is the owner's: a damaged
+record may be tampering. When the `max_review_rounds` setting is invalid
+(`limit-config`), the agent fixes it, as it does when the same setting stops a
+round from opening (`round-limit-invalid`).
+
+Conditions 8, 9 and 10's commit comparison are measured by the closure gate and
+`control` only; the status walk and `cwf-manage validate` read the records,
+conditions 1–7 and whether a HEAD is recorded. A round at the
+limit whose every lens is `no findings` keeps the old rule: content after it needs a
+fix round or a waiver.
+
+## at the limit
+
+A phase's counted rounds have reached the `limit` its latest round recorded (the
+current [round limit](#round-limit) for a round that records none), and no owner
+Re-review names that round. `CWF::TaskState::at_limit` is the one test.
+
+## agent close
+
+Closing a phase at the [round limit](#round-limit) on the agent's own
+[flags](#flag), with no owner record and no further round: the phase's closing
+checkpoint commit, when the limit decision answers `agent-close`. Nothing records
+it; every reader works it out again from the round and its flags. Its fixes are
+reviewed by the next reviewed phase, whose changeset carries a `note
+agent-closed` line; `g-` has none after it. Neither a [mark](#mark) nor a
+[review end](#review-end), and not a [code-review waiver](#code-review-waiver):
+the status walk shows it as `AGENT-CLOSED`.
+
+## finding
+
+One numbered entry, `<n>. **<title>**`, of a reviewer report's `## Findings`
+list, labelled `<lens>-<n>`. The report's `cwf-review` block states the count
+(`findings: <n>`) and which are security findings (`security: <n>,…`).
+
+## flag
+
+The author's recorded resolution of one [finding](#finding), written by
+`cwf-record-finding-resolution` into the round's `resolutions` record:
+
+- `applied` — fixed. Below the limit the fix round reviews it; at the limit no
+  round does in this phase (fixed unreviewed), and the next reviewed phase sees it.
+- `backlog` — out of scope, with its `BACKLOG.md` entry.
+- `dropped` — at the limit only: a minor finding not worth fixing, with its reason
+  in the report's Author Response line. Never an [important
+  finding](#important-finding), never a [security finding](#security-finding).
+- `raised` — **only an important finding that is truly ambivalent**: one where
+  the right answer is unclear, or where both choices carry a real cost. Ordinary
+  doubt is not ambivalence; weigh the cost and benefit and decide. A raised flag
+  sends the phase to the owner.
+
+This entry is the one statement of when to raise.
+
+## settled finding
+
+A [finding](#finding) whose [flag](#flag) closes it without the owner: `applied`,
+`dropped` or `backlog` — except a [security finding](#security-finding), which
+`backlog` does not settle.
+
+## important finding
+
+A finding about correctness, security or an outsized performance cost. Every
+other finding is **minor** (style, maintainability, naming). Importance is the
+author's judgement, never recorded: the rule that an important finding is never
+dropped is a convention, made visible afterwards by the drop count in the status
+walk and the reason in each report. Only the security cases are enforced.
+
+## security designation
+
+The record that a [finding](#finding) is a [security finding](#security-finding):
+the reviewer's `security:` key, or the author's `--security` flag
+(`security <lens> <sha12>` in `resolutions`). Raise-only: no later flag removes one.
+
+## security finding
+
+A finding of the `security` lens, or one with a [security
+designation](#security-designation). It is never dropped, `backlog` does not settle
+it, and in `g-`, which no reviewed phase follows, its fix is not closed by the agent.
+`CWF::TaskState::is_security_finding` is the one test.
+
+## integrity-relevant file
+
+A file whose change after a round sends a phase at the [round limit](#round-limit)
+to the owner: every path `script-hashes.json` records, in the round's end tree or
+now, the in-repo target of any recorded symlink, the manifest itself, and
+`.claude/settings.json` and `.claude/settings.local.json`. The ignored ones
+(`settings.local.json`) are digested into each round record.
+
+Claude Code writes `.claude/settings.local.json` whenever the owner approves a
+permission, so an approval between the round and the commit sends the phase to
+the owner. This fails safe.
 
 ## migrated-rounds record
 
@@ -1518,6 +1642,9 @@ survive or the rate of waivers stops being honest — and it is surfaced again a
 the retrospective. It is a **self-certification**: nothing authenticates it (see
 `.cwf/docs/sandboxing.md` § "The code-review waiver").
 
+An [agent close](#agent-close) is not a waiver: it records nothing, and its fixes
+are reviewed by the next reviewed phase.
+
 ---
 
 ## waived
@@ -1576,7 +1703,8 @@ open between one window's end and the next one's start.
 
 The mark advances by a **terminal review round** and by a **waiver**, and by nothing else. A
 third route, a **manual attestation**, is not built (deferred). A cleared halt, an unresolved
-halt and a deferral all write nothing and leave it where it was. When step 0 finds no usable
+halt and a deferral all write nothing and leave it where it was, and so does an [agent
+close](#agent-close): its fixes lie past the round's end. When step 0 finds no usable
 mark, the window starts at the [review anchor](#review-anchor).
 
 **Not to be confused with the `-marker` family**, which it neighbours in both name and concept.
@@ -1595,6 +1723,7 @@ is the off-record marker's own neighbourhood.
 The tree object naming the content-state a disposition covered **up to**, together with its
 **kind** — `reviewed` (a terminal review round) or `waived`. A third kind, `manual` (an
 attestation), is not built (deferred). The second endpoint of a [review window](#review-window).
+An [agent close](#agent-close) is not a review end.
 
 It is produced by **one** helper. `security-review-changeset` builds it, on every run and
 not only on a breach, and every other helper **transcribes** it with corroboration against the

@@ -370,6 +370,14 @@ file, with excluded paths reset to the anchor — built in the private index by
 - **`note wf-undecodable <path>`** — an earlier phase's wf file holds a line that
   is not valid UTF-8 outside any `Summary:` line. Its decodable verdicts are still
   carried; the undecodable line is not.
+- **`note agent-closed <phase> <run-dir> <labels>`** — an earlier phase was closed
+  by the agent at its round limit ([agent close](../glossary.md#agent-close)): its
+  last fixes were never reviewed in that phase, and this changeset is where they
+  are reviewed. `<labels>` are the security findings among them that were flagged
+  `applied`, one per space-separated field (`none` when there are none); review those
+  fixes first.
+  `note agent-closed undetermined <phase>` means the close could not be worked out
+  from the records: treat every fix in that phase as unreviewed.
 
 **What this exposes.** Every non-ignored untracked file is written into
 `.git/objects` on each run and kept reachable by `refs/cwf/<task>/*`.
@@ -734,6 +742,8 @@ line per lens (`none: first round`, `not supplied: <why>`, or the previous round
 path): add it to each reviewer's inputs as `prior_round_lens_review: <its lens's value>`.
 The round stop is the round limit (exit 3, `round-limit-reached`; exit 4 includes
 `round-limit-invalid`), and `review-report-preserve` writes the `## Review: <phase>` block.
+At the limit the phase is not re-reviewed: see [round limit](../glossary.md#round-limit) for
+when the agent closes it and when the owner is asked.
 
 ### Verdict container
 
@@ -743,9 +753,17 @@ fenced `cwf-review` block carrying the machine verdict:
 ````
 ```cwf-review
 state: <no findings|findings|error>
+findings: <n>
+security: <n>[,<n>...]
 summary: <one-line note — MANDATORY>
 ```
 ````
+
+`findings:` (required with `state: findings`) and `security:` (optional) are
+specified in the same § "Report contract": the count of a numbered `## Findings`
+list, and which of those are security findings. They never decide the state; a
+count that does not match the list is unreadable, which matters only at the
+[round limit](../glossary.md#round-limit).
 
 The block is position-independent — prose precedes it freely; only the
 block is parsed for the verdict, so the model is no longer required to

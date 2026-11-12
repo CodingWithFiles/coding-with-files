@@ -182,20 +182,22 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 
 **When a reviewer is `capture-absent`, or `error` for no reason you can see in its report, read the capture diagnostics** — `.cwf/changeset-review-capture.log`, the last few lines. The hook writes one line for every skipped, refused or failed capture, naming the cause. That log is the only record of why a capture did not happen; without reading it, a degraded run looks identical to a quiet one.
 
-**v2.2 tasks (Task 302.6)** — `context-manager hierarchy <num>` prints `Format: v2.2`. Helper #1 also prints one `prior_round_lens_review[<lens>]: <value>` line per lens: pass each reviewer its own lens's value as `{prior_round_lens_review}`; its exit 3 is `round-limit-reached` and exit 4 includes `round-limit-invalid`. `review-report-preserve` writes the round's `## Review: testing-exec` block into this file itself (`block: written …`): record no lens sections by hand. Step 8c applies unchanged.
+**v2.2 tasks (Task 302.6)** — `context-manager hierarchy <num>` prints `Format: v2.2`. Helper #1 also prints one `prior_round_lens_review[<lens>]: <value>` line per lens: pass each reviewer its own lens's value as `{prior_round_lens_review}`; its exit 3 is `round-limit-reached` and exit 4 includes `round-limit-invalid`, which is the agent's fix (correct `max_review_rounds`, then re-run), not an owner choice. `review-report-preserve` writes the round's `## Review: testing-exec` block into this file itself (`block: written …`): record no lens sections by hand. Step 8c applies unchanged.
 
 **Step 8c — Resolve every finding, then follow `control` (Task 302.4).** For each finding of a `findings` lens, judge one question — does it derive directly from a task requirement? — and record the answer as one flag. The flag is all the closure gate reads; the why goes in the report's `# Author Response` block, which the gate never reads:
 
 ```
-.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=g --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised> [--backlog-uid=<UID>]
+.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=g --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised|dropped> [--backlog-uid=<UID>] [--security]
 ```
 
 `--finding` is `<lens>-<n>`, the finding's number in its report (`security-1`) — never the reviewer's own text, which came from untrusted content and must not reach a command line.
 
 - **applied** — it derives from a requirement: fix it. The fix round reviews it.
 - **backlog** — it does not, and is clearly out of scope: create the `BACKLOG.md` entry first (`backlog-manager`), then pass its UID.
-- **raised** — it does not, and is not clearly out of scope: the helper prints `ask-user` / `owner-choice: …`. Stop and put waive or re-review to the owner.
+- **raised** — only an important, truly ambivalent finding ([flag](../../../.cwf/docs/glossary.md#flag)): the helper prints `ask-user` / `owner-choice: …`. Stop and put waive or re-review to the owner.
   If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
+
+**At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding: `applied` then means fixed with no further round here. `dropped` is for a minor finding not worth fixing; write `- <lens>-<n>: dropped — <reason>` in its Author Response block first, or the helper refuses. Never drop an important or security finding, and never argue one down to minor to drop it: fix it. A finding you judge a security one that the reviewer did not mark gets `--security`. In `g-`, which no reviewed phase follows, the fix of a security finding is not yours to close: put it to the owner. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition.
 
 Then run `workflow-manager control --current-step=g-testing-exec --task-num=<num>` and do what its two lines say: record the flags, run the fix round (re-run Step 8), or `ask-user` with the owner-choice line. Never decide the owner's answer yourself.
 

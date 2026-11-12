@@ -42,7 +42,7 @@ allowed-tools:
 
 **Step 6**: Verify task status. Read `.cwf/docs/skills/retrospective-extras.md#verify-task-status-step-6`. All phases must be "Finished" (100%) before retrospective.
 
-**Step 6a**: Report any code review that did not happen. Read `.cwf/docs/skills/retrospective-extras.md#code-review-that-did-not-happen-step-6a`. The status walk from Step 6 prints a `code review:` line for every phase carrying a waiver, a deferral, or an unparsable disposition — each one is reported, never summarised away.
+**Step 6a**: Report any code review that did not happen. Read `.cwf/docs/skills/retrospective-extras.md#code-review-that-did-not-happen-step-6a`. The status walk from Step 6 prints a `code review:` line for every phase carrying a waiver, a deferral, an unparsable disposition, or an `AGENT-CLOSED` agent close at the round limit — each one is reported, never summarised away.
 
 **Step 7 (Execute)**:
 - Open j-retrospective.md

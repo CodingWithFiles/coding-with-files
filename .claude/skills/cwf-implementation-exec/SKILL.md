@@ -210,17 +210,19 @@ Each section is recorded **independently**: one reviewer's `error` never suppres
 Do NOT block on `findings` from either reviewer. Surface them; the user decides whether to fix-and-re-run or accept-and-record before Step 9.
 
 **v2.2 tasks (Task 302.6)** — `context-manager hierarchy <num>` prints `Format: v2.2`. Three differences, the same in every reviewed phase:
-- Helper #1 also prints one `prior_round_lens_review[<lens>]: <value>` line per lens: pass each reviewer its own lens's value as `{prior_round_lens_review}`. Its exit 3 (round limit reached) and exit 4 (limit unreadable, or rounds uncountable) apply here too: stop, launch no reviewer, put the owner's choice.
+- Helper #1 also prints one `prior_round_lens_review[<lens>]: <value>` line per lens: pass each reviewer its own lens's value as `{prior_round_lens_review}`. Its exit 3 (round limit reached) and exit 4 (rounds uncountable) apply here too: stop, launch no reviewer, put the owner's choice. Exit 4 with `round-limit-invalid` is the agent's fix: correct `max_review_rounds`, then re-run.
 - `review-report-preserve` writes the round's `## Review: implementation-exec` block into this file itself (`block: written …`). Record no lens sections by hand; the classify is still the verdicts you act on.
 - Step 8c applies.
 
 **Step 8c — Resolve every finding, then follow `control` (v2.2 tasks; a v2.1 `f-` resolves none).** For each finding of a `findings` lens, judge whether it derives directly from a task requirement and record one flag; the why goes in the report's `# Author Response` block:
 
 ```
-.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=f --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised> [--backlog-uid=<UID>]
+.cwf/scripts/command-helpers/cwf-record-finding-resolution --task-num=<num> --phase=f --run-key=<run-key> --lens=<lens> --finding=<lens>-<n> --resolution=<applied|backlog|raised|dropped> [--backlog-uid=<UID>] [--security]
 ```
 
-`applied` — fix it, and the fix round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — not clearly out of scope: the helper prints `ask-user`, so stop and ask the owner. Then run `workflow-manager control --current-step=f-implementation-exec --task-num=<num>` and do what its two lines say. The owner answers only through `cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`, which prompts; never run it on your own judgement.
+`applied` — fix it, and the fix round reviews it; `backlog` — create the `BACKLOG.md` entry first and pass its UID; `raised` — only an important, truly ambivalent finding ([flag](../../../.cwf/docs/glossary.md#flag)): the helper prints `ask-user`, so stop and ask the owner. Then run `workflow-manager control --current-step=f-implementation-exec --task-num=<num>` and do what its two lines say.
+
+**At the round limit** ([round limit](../../../.cwf/docs/glossary.md#round-limit)) no further round opens. Flag every finding: `applied` then means fixed with no further round here, and the next reviewed phase reviews the fix. `dropped` is for a minor finding not worth fixing; write `- <lens>-<n>: dropped — <reason>` in its Author Response block first, or the helper refuses. Never drop an important or security finding, and never argue one down to minor to drop it: fix it. A finding you judge a security one that the reviewer did not mark gets `--security`. `control` then prints `continue` / `agent close: …` (commit the phase) or `ask-user` naming the owner condition. The owner answers only through `cwf-record-code-review-disposition --waive|--re-review --round=<run-key> --file=…`, which prompts; never run it on your own judgement.
 If the owner does not answer, stop and wait for their own reply; do not carry on (`.claude/rules/cwf-owner-questions.md`).
 
 **Two things do block, and neither is yours to decide.** A round in which **no** lens recorded a terminal state — every reviewer `capture-absent`, or a mix of `capture-absent` and `error` — refuses closure at Step 9, and so does any state a project has listed in `workflow.closure.refuse-on-states` (default `[]`, so this changes nothing unless the project set it). `cwf-checkpoint-commit` exits 4 and writes nothing. Re-run the round or ask the owner; see [The closure gate](../../../.cwf/docs/skills/checkpoint-commit.md#the-closure-gate).

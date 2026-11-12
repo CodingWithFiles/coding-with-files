@@ -26,7 +26,7 @@ use CWF::IO qw(is_content_fault is_not_object read_bytes read_json read_text);
 use CWF::GitHooks ();
 
 our @EXPORT_OK = qw(validate validate_install_manifest verified_paths
-                    under_permissive_files);
+                    under_permissive_files integrity_set ignored_digest lstat_class);
 
 # Files sitting BELOW their recorded ceiling from the last validate() call.
 #
@@ -367,6 +367,131 @@ sub verified_paths {
         }
     }
     return \%paths;
+}
+
+# ---- The integrity-relevant set (Task 305, c- D5) ----------------------------
+#
+# Every death below starts with $MANIFEST_FAILURE, so a caller can catch the
+# expected causes (a manifest that cannot be used, check-ignore failing) and let
+# a code defect propagate.
+our $MANIFEST_FAILURE = 'manifest-failure: ';
+sub is_manifest_failure { return defined $_[0] && index($_[0], $MANIFEST_FAILURE) == 0 ? 1 : 0 }
+
+# The named members of the set beside the manifest's own recorded paths: the
+# manifest records no hash of itself, and the settings files are not in it.
+our @INTEGRITY_NAMED = ($HASHES_FILE, '.claude/settings.json', '.claude/settings.local.json');
+
+# integrity_set($git_root, $end_rev) -> [sorted repo-relative paths]
+#
+# The union of verified_paths over the manifest in $end_rev's tree and the one
+# on disk now, the named files, and the in-repo target of every recorded path
+# that is a symlink (_sha256 follows links, and git reports an edit under the
+# target's path). The union is the point: an entry removed after the round and
+# its script then edited is still in the set.
+#
+# DIES if either manifest is missing, will not decode, or is not a JSON object.
+# A set shrunk to the named files would read as "nothing relevant changed".
+sub integrity_set {
+    my ($git_root, $end_rev) = @_;
+    die "${MANIFEST_FAILURE}no round end to read the manifest from\n"
+        unless defined $end_rev && $end_rev =~ /\A[0-9a-f]{40}\z/a;
+    my $now = _manifest_now($git_root);
+    my $then = _manifest_at($git_root, $end_rev);
+    my %set = map { $_ => 1 } @INTEGRITY_NAMED, keys %$now, keys %{ verified_paths($then) };
+    for my $rel (sort keys %set) {
+        my $abs = "$git_root/$rel";
+        next unless -l $abs;
+        require Cwd;
+        my $real = Cwd::realpath($abs);
+        next unless defined $real && index($real, "$git_root/") == 0;
+        $set{ substr($real, length($git_root) + 1) } = 1;
+    }
+    return [sort keys %set];
+}
+
+# The manifest on disk now: verified_paths' map, through the one loader.
+sub _manifest_now {
+    my ($git_root) = @_;
+    my ($paths, $why) = CWF::GitHooks::load_template_hashes($git_root);
+    die "${MANIFEST_FAILURE}$HASHES_FILE now: $why\n" unless $paths;
+    return $paths;
+}
+
+# The manifest in $rev's tree, as CWF::CommittedStore reads a committed blob:
+# ls-tree for a regular-file entry, then cat-file of exactly that blob. The git
+# location variables are dropped, so an inherited GIT_DIR cannot point the read
+# at another repository.
+sub _manifest_at {
+    my ($git_root, $rev) = @_;
+    require CWF::Common;
+    delete local @ENV{@CWF::Common::GIT_LOCATION_VARS};
+    my $where = "$HASHES_FILE at the round end";
+    my ($ls, $lc) = CWF::Common::pinned_git($git_root, 'ls-tree', '-z', $rev, '--', $HASHES_FILE);
+    die "${MANIFEST_FAILURE}$where: git ls-tree exited $lc\n" if $lc;
+    my ($sha) = $ls =~ /\A(?:100644|100755) blob ([0-9a-f]{40})\t\Q$HASHES_FILE\E\0\z/a;
+    die "${MANIFEST_FAILURE}$where: absent or not a regular file\n" unless defined $sha;
+    my ($blob, $bc) = CWF::Common::pinned_git($git_root, 'cat-file', 'blob', $sha);
+    die "${MANIFEST_FAILURE}$where: git cat-file exited $bc\n" if $bc;
+    die "${MANIFEST_FAILURE}$where: larger than the cap\n"
+        if length $blob > CWF::GitHooks::MANIFEST_MAX();
+    require JSON::PP;
+    my $chars = eval { CWF::IO::decode_text($blob, $where) };
+    die "${MANIFEST_FAILURE}$where: not valid UTF-8\n" unless defined $chars;
+    my $data = eval { JSON::PP->new->decode($chars) };
+    die "${MANIFEST_FAILURE}$where: does not decode\n" unless defined $data;
+    die "${MANIFEST_FAILURE}$where: not a JSON object\n" unless ref $data eq 'HASH';
+    return $data;
+}
+
+# The state an ignored integrity file's lstat mode gives (c- D5): 'absent' for
+# a character device (the sandbox's /dev/null over a denied path), 'regular',
+# or undef for any other type, which makes the digest unreadable. Pure over the
+# mode so every class is testable without root.
+sub lstat_class {
+    my ($mode) = @_;
+    require Fcntl;
+    my $t = $mode & Fcntl::S_IFMT();
+    return 'regular' if $t == Fcntl::S_IFREG();
+    return 'absent'  if $t == Fcntl::S_IFCHR();
+    return undef;
+}
+
+# ignored_digest($git_root, \@paths) -> sha12 | 'unreadable'
+#
+# sha256 over the sorted (path, state) pairs of the paths git ignores, a state
+# being the content digest of a regular file or 'absent'. check-ignore exits 0
+# (some ignored) or 1 (none): both succeed. Anything else is 'unreadable'.
+sub ignored_digest {
+    my ($git_root, $paths) = @_;
+    require CWF::Common;
+    my $in = join '', map { "$_\0" } @$paths;
+    my ($out, $code) = CWF::Common::capture_git(
+        { chdir => $git_root, stdin => $in, stderr => 'discard',
+          unset => \@CWF::Common::GIT_LOCATION_VARS },
+        # No --literal-pathspecs: check-ignore refuses pathspec magic, and its
+        # --stdin input is matched as paths, never as pathspecs.
+        'check-ignore', '-z', '--stdin');
+    return 'unreadable' unless $code == 0 || $code == 1;
+    my @pairs;
+    for my $rel (sort grep { length } split /\0/, $out) {
+        my @st = lstat "$git_root/$rel";
+        my $state;
+        if (!@st) {
+            return 'unreadable' unless $!{ENOENT};
+            $state = 'absent';
+        }
+        else {
+            my $class = lstat_class($st[2]) // return 'unreadable';
+            if ($class eq 'regular') {
+                $state = CWF::ArtefactHelpers::compute_file_sha256("$git_root/$rel");
+                return 'unreadable' unless defined $state && length $state;
+            }
+            else { $state = 'absent' }
+        }
+        push @pairs, "$rel\0$state\0";
+    }
+    require Digest::SHA;
+    return substr(Digest::SHA::sha256_hex(join '', @pairs), 0, 12);
 }
 
 # follow => 1: an install may lay a recorded file down as a symlink (the

@@ -430,7 +430,7 @@ for my $c (['plan', 'design-plan', 'design', 'c-design-plan.md', 'c'],
         my ($prc, $probe) = in_repo($root, "$HELPERS/security-review-changeset", '--probe',
                                     "--wf-step=$step", '--task-num=1');
         is($prc, 0, '--probe is admitted for the step');
-        like($probe, qr/\A(?:post-round files \d+ worktree \d+ index \d+|end-unusable [a-z-]+)\n\z/,
+        like($probe, qr/\A(?:post-round files \d+ worktree \d+ index \d+ integrity (?:\d+|unreadable)|end-unusable [a-z-]+)\n\z/,
              'and answers in its grammar');
 
         # An aborted round: its run directory opened, no record. It is never
