@@ -26,8 +26,9 @@ MAP's agents are as below; what changes:
    .cwf/scripts/command-helpers/security-review-changeset --wf-step=<plan_type>-plan
    ```
    Branch on it exactly as `cwf-implementation-exec` Step 8 branches (exit 2 the over-cap halt,
-   exit 3 the round limit reached, exit 4 the limit unreadable or uncountable: stop and put the
-   owner's choice). Its `.out` is every reviewer's `{changeset_file}`, in place of
+   exit 3 the round limit reached, exit 4 the rounds uncountable: stop and put the owner's
+   choice; exit 4 with `round-limit-invalid`: fix `max_review_rounds`, then re-run). Its `.out`
+   is every reviewer's `{changeset_file}`, in place of
    `plan_change_committed`/`plan_change_worktree`; each `prior_round_lens_review[<lens>]: …`
    line it prints is that lens's `{prior_round_lens_review}`.
 3. **`plan-round-resolve`** gives `prior_lens_review[<lens>]` (the previous phase, from its
@@ -40,7 +41,9 @@ MAP's agents are as below; what changes:
    `security-review-classify --dir … --phase <plan_type> --expect …` for the verdicts you
    act on.
 7. **Resolve every finding, then follow `control`** — the skill's Step 8a, in every reviewed
-   phase.
+   phase. At the [round limit](../glossary.md#round-limit), `control` answers `continue`
+   (flag each finding, then commit: an [agent close](../glossary.md#agent-close)) or
+   `ask-user`, naming the owner condition.
 
 The round limit is `wf_step_config.<plan_type>-plan.max_review_rounds`, else
 `wf_step_config.review.max_review_rounds`, else 3 ([Configuration](../workflow/versioning-standard.md#configuration)). Everything
@@ -844,7 +847,11 @@ for the same label: `applied` (it derives from a requirement and is fixed — th
 round reviews it), `backlog <UID>` (it does not, and is clearly out of scope; the entry
 is created first), or `raised` (it does not, and is not clearly out of scope — the
 owner decides). There, a finding the author does not fix is backlogged or put to the
-owner, never simply declined. Other phases keep `applied | declined`.
+owner, never simply declined. Other phases keep `applied | declined`. In a v2.2 task
+every reviewed phase uses the flag's vocabulary, and at the [round
+limit](../glossary.md#round-limit) it gains `dropped`: a minor finding not worth fixing,
+never a security finding. The flag helper refuses `dropped` unless this block holds
+`- <lens>-<n>: dropped — <reason>` with a reason, so write the line before the flag.
 Write the block **before** anything stages the report again: once a report holding a
 response is staged, a later edit to the response is a change to a kept report, and the
 round becomes unusable until it is re-run.

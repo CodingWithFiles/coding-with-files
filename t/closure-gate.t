@@ -1230,7 +1230,7 @@ sub stub_probe {
     my (%o) = @_;
     my $dir = tempdir(CLEANUP => 1);
     my $p = "$dir/probe";
-    my $line = $o{line} // "post-round files 0 worktree 0 index 0";
+    my $line = $o{line} // "post-round files 0 worktree 0 index 0 integrity 0";
     write_file($p, "#!/usr/bin/env perl\n"
         . ($o{need_unset} ? "exit 9 if grep { defined \$ENV{\$_} } qw(@CWF::TaskState::GIT_LOCATION_VARS);\n"
                           : '')
@@ -1299,9 +1299,9 @@ subtest 'TC-L5: D-E maps the probe\'s answer, and fails closed' => sub {
         return $detail;
     };
     $is->(stub_probe(), undef, 'no post-round content: closes');
-    my $d = $is->(stub_probe(line => 'post-round files 2 worktree 1 index 1'),
+    my $d = $is->(stub_probe(line => 'post-round files 2 worktree 1 index 1 integrity 0'),
                   'post-round-change', 'post-round content refuses');
-    is_deeply($d, {files => 2, worktree => 1, index => 1}, '...with the counts');
+    is_deeply($d, {files => 2, worktree => 1, index => 1, integrity => 0}, '...with the counts');
     $d = $is->(stub_probe(line => 'end-unusable reports-uncorroborated'), 'round-end-unusable',
                'an unusable end refuses');
     is($d->{reason}, 'reports-uncorroborated', '...naming why');
@@ -1338,7 +1338,7 @@ subtest 'TC-L5: D-E maps the probe\'s answer, and fails closed' => sub {
     # The owner's waiver of the latest round clears the change and the failure.
     CWF::TaskState::code_review_disposition_set($wf, kind => 'waived', round => $key,
                                                 round_digest => $digest, reason => 'accepted');
-    $is->(stub_probe(line => 'post-round files 1 worktree 1 index 0'), undef,
+    $is->(stub_probe(line => 'post-round files 1 worktree 1 index 0 integrity 0'), undef,
           'a Waived record clears post-round-change');
     $is->(stub_probe(rc => 1), undef, '...and post-round-probe-failed');
     $is->(stub_probe(line => 'end-unusable record-absent'), 'round-end-unusable',

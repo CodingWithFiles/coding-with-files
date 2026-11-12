@@ -11643,3 +11643,69 @@ Task 304's report (`implementation-guide/304-discovery-assess-re-review-limit-an
 4. Measurement gaps that blocked the task: escape candidates matching a task number anywhere, Author Response verdicts kept only in the exec record, unindexed reports, no effort data, no should-have-caught field.
 
 Each decision that is taken becomes its own task.
+
+## Task: Agent backlog flag settles a security finding below the round limit
+
+### UID: w49DCgJXhahuKeL0PGfwTg
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 305 requirements review (b-requirements-plan.md)
+
+Below the review-round limit, `cwf-record-finding-resolution --resolution=backlog` lets the agent settle a security finding alone: the closure gate clears a `backlog` flag on the entry's UID, and BACKLOG.md is agent-written. Task 305 closes this at the limit only (its FR4b), as its request was worded; the owner kept that scope at Task 305's requirements review.
+
+Decide whether a security finding should need an owner act to settle at every round, not only at the limit.
+
+## Task: Closure gate is bypassed by committing a phase without cwf-checkpoint-commit
+
+### UID: HUaxHfWnofqnZTbmUFF_vw
+### Task-Type: bugfix
+### Priority: High
+### Identified in: Task 305 design review (c-design-plan.md), round 2
+
+The closure gate (`closure_refusal`) runs only from `cwf-checkpoint-commit` and `cwf-set-status`. A phase committed with plain `git commit`, with its Status set to Finished, escapes every closure check: post-round changes, unresolved findings and, after Task 305, the agent-close integrity steps. `cwf-manage validate` judges committed phases from records only, because a round's end tree is not reachable after the task's squash.
+
+Task 305's c- security review (round 2) raised it for the agent close. It predates that task. A candidate fix is a pre-commit check, through the existing git-hook dispatcher, that runs the closure gate whenever a commit sets a v2.2 phase Finished.
+
+## Task: Share the v2.2 round test fixture
+
+### UID: AVaPwu3iLe0bwNnLPRd22Q
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 305
+
+`t/limit-decision-agreement.t`'s `repo`, `round` and `in_repo` are near-copies of `v22_repo`, `one_round` and `in_repo` in `t/v22-rounds.t`: the same git init, scratch setup, producer → capture record → preserve sequence and `utime` step. Move one copy into `t/lib/CWFTest/Fixtures.pm` and have both files call it.
+
+Found by the Task 305 f- round 1 improvements review (improvements-5). Not done in-task: it refactors a test this task does not otherwise touch, and the fixture is not yet used a third time.
+
+## Task: Link the round-limit paragraph from the skills
+
+### UID: u260n2omXh_vyDtYor24lw
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 305
+
+The "At the round limit" paragraph is pasted into five skills (`cwf-requirements-plan`, `cwf-design-plan`, `cwf-implementation-plan`, `cwf-implementation-exec`, `cwf-testing-exec`), and its drop rules repeat `plan-review.md` and the glossary's `flag` entry, which calls itself the one home of the raise criterion. Each skill could keep the command-relevant sentence (write the Author Response line before `dropped`; `--security`) and link the rest.
+
+Found by the Task 305 f- round 1 improvements review (improvements-7). Not done in-task: the per-skill copy follows the existing Step 8a precedent, and trimming every skill's Step 8a is a separate consistency change.
+
+## Task: Check the Task 305 round-limit inversion conditions
+
+### UID: qVjlKAWROY6unzmA43C9Ig
+### Task-Type: discovery
+### Priority: Medium
+### Identified in: Task 305 maintenance (i-maintenance.md)
+
+**Next check date: 2026-12-10.**
+
+Run the four inversion conditions of the round-limit stopping rule, as set out in `implementation-guide/305-feature-apply-the-fr8-review-round-stopping-rule/i-maintenance.md` § Inversion Conditions (FR14). Each row there gives the measure, the data source and the threshold. Record the results here. If one holds, open a task to change the rule; if none holds, set the next check date.
+
+## Task: Show the dropped count on the status walk's flags line
+
+### UID: lfEDkpFcQfRXV2a4-imeFA
+### Task-Type: chore
+### Priority: Low
+### Identified in: Task 305 retrospective (j-retrospective.md)
+
+The status walk's round line prints `flags: applied N, backlog N, raised N` and omits `dropped`, which only the `AGENT-CLOSED` line shows (Task 305 f- round `72a414c8e6c9-1794476532`: `flags: applied 0, backlog 0, raised 0` beside `dropped 1`). A reader of the flags line alone sees a round with findings and no flags. Add `dropped N` in `status-aggregator-v2.1` and its test.
+
+In the same change, move the comment in `security-review-changeset` that sits above the wrong block (Task 305 f- round 7, best-practice-1, dropped at the limit because the script is hash-checked).

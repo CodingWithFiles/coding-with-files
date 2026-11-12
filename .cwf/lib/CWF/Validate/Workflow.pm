@@ -20,6 +20,7 @@ use CWF::TaskLayout ();
 use CWF::TaskPath ();
 use CWF::WorkflowFiles ();
 use CWF::Common ();
+use CWF::ArtefactHelpers ();
 
 our @EXPORT_OK = qw(validate off_set_files off_set_scan unrecorded_count malformed_type_headers
                     unmigrated_count);
@@ -280,8 +281,51 @@ sub _check_file {
             "Change **Status**: $shown to a valid value in $label",
         );
     }
+    push @violations, _agent_close_violation($file_abs, $label, $file)
+        if $status_value eq 'Finished';
 
     return @violations;
+}
+
+# A Finished v2.2 phase closed at the round limit with no owner record must be
+# one the limit decision closes, from the records alone (Task 305, c- D8). Only
+# a latest round that records its `limit` is examined: rounds written before
+# that line existed are not (AC19). Every failure is reported, never skipped.
+sub _agent_close_violation {
+    my ($file_abs, $label, $file) = @_;
+    my $letter = CWF::WorkflowFiles::phase_letter_of($file) // return ();
+    my $bad = sub {
+        my ($actual, $repair) = @_;
+        _violation($label, 'review round limit', $actual, 'an agent close the records allow',
+            $repair
+            ? "No owner record settles this: " . $repair
+            : "The phase was committed at its review round limit without an owner record, and "
+            . "its records do not allow an agent close. Put the round to the owner (waive or "
+            . "re-review) with cwf-record-code-review-disposition");
+    };
+    my @r = eval {
+        require File::Basename;
+        my $task_dir = File::Basename::dirname($file_abs);
+        my $version = CWF::TaskPath::detect_format($task_dir);
+        return () unless CWF::TaskState::shared_rounds($version);
+        my $family = CWF::TaskState::round_family($letter, $task_dir) // return ();
+        return () unless CWF::TaskState::resolves_findings($letter, $task_dir);
+        my ($runs) = CWF::TaskState::phase_round_records($task_dir, family => $family,
+                                                         letter => $letter);
+        die "the review rounds cannot be listed\n" unless $runs;
+        return () unless @$runs;
+        # A round from before Task 305 records no limit: the rule does not reach it (AC19).
+        my $rec = $runs->[-1]{record};
+        return () unless $rec && defined $rec->{limit};
+        my ($ans, $d) = CWF::TaskState::limit_decision($task_dir, $family, $letter, $file_abs,
+                                                       records_only => 1);
+        return () if $ans eq 'agent-close' || $ans eq 'not-at-limit';
+        return ($bad->($ans eq 'owner'
+            ? CWF::TaskState::limit_owner_text($d->{condition}) . ": $d->{detail}"
+            : $ans, $ans eq 'owner' ? CWF::TaskState::limit_repair_text($d->{condition}) : undef));
+    };
+    return @r unless $@;
+    return ($bad->('cannot be decided: ' . CWF::ArtefactHelpers::one_line($@)));
 }
 
 sub _violation {

@@ -30,7 +30,9 @@ use File::Basename ();
 use CWF::Common qw(find_git_root);
 use CWF::TaskPath qw(resolve_num);
 use CWF::TaskState qw(phase_round_records round_family resolves_findings compose_resolutions
-                      resolutions_read resolutions_path finding_key backlog_uids known_to_git);
+                      resolutions_read resolutions_path finding_key backlog_uids known_to_git
+                      at_limit is_security_finding round_phase review_wf_file);
+use CWF::ReportPreserve qw(author_response_line);
 use CWF::ArtefactHelpers qw(stage stage_refusal one_line);
 use CWF::DirWalk qw(in_dir);
 use CWF::Backlog ();
@@ -55,13 +57,14 @@ my $parsed = do {
     local $SIG{__WARN__} = sub { warn "$PROG: $_[0]" };
     Getopt::Long::Configure('no_ignore_case', 'no_auto_abbrev');
     Getopt::Long::GetOptions(\%opt, 'task-num=s', 'phase=s', 'run-key=s', 'lens=s',
-                             'finding=s', 'resolution=s', 'backlog-uid=s', 'help');
+                             'finding=s', 'resolution=s', 'backlog-uid=s', 'security', 'help');
 };
 usage() unless $parsed && !@ARGV;
 if ($opt{help}) {
     pod_usage(-exitval => 0, -verbose => 1, -output => \*STDOUT);
 }
-usage() if grep { !defined $opt{$_} } qw(task-num phase run-key lens finding resolution);
+usage() if grep { !defined $opt{$_} } qw(task-num phase run-key lens finding);
+usage() unless defined $opt{resolution} || $opt{security};
 
 # Every value is checked before any path is formed.
 my ($num, $letter, $key, $lens) = @opt{qw(task-num phase run-key lens)};
@@ -70,11 +73,11 @@ refuse('--phase must be b, c, d, f or g') unless $letter =~ /\A[bcdfg]\z/a;
 refuse('--run-key is not a run key') unless $key =~ $CWF::Common::RUN_KEY_RE;
 refuse("unknown lens '$lens'") unless CWF::Common::is_changeset_reviewer($lens);
 my $res = $opt{resolution};
-refuse('--resolution must be applied, backlog or raised')
-    unless $res eq 'applied' || $res eq 'backlog' || $res eq 'raised';
+refuse('--resolution must be applied, backlog, raised or dropped')
+    if defined $res && !grep { $res eq $_ } qw(applied backlog raised dropped);
 my $uid = $opt{'backlog-uid'};
 refuse('--backlog-uid is required with --resolution=backlog, and only with it')
-    if ($res eq 'backlog') xor defined $uid;
+    if (($res // '') eq 'backlog') xor defined $uid;
 refuse('--backlog-uid is not a backlog UID')
     if defined $uid && $uid !~ $CWF::Backlog::UID_RE;
 # The label is the author's own `<lens>-<n>`, of --lens: never reviewer text, and
@@ -134,19 +137,63 @@ if (!$old) {
         if $in_git;
 }
 my $finding = finding_key($opt{finding});
+my ($n) = $opt{finding} =~ /-([0-9]+)\z/a;
 my @flags = map { [@$_{qw(lens finding resolution uid)}] } @{ $old ? $old->{flags} : [] };
-if (my ($was) = grep { $_->[0] eq $lens && $_->[1] eq $finding } @flags) {
-    refuse("finding $lens/$finding was raised for the owner; only the owner's record"
-         . ' (waive or re-review) answers it')
-        if $was->[2] eq 'raised';
-    @$was[2, 3] = ($res, $uid);
-}
-else {
-    push @flags, [$lens, $finding, $res, $uid];
+# Designations are raise-only (c- D3): every one already recorded is kept, so
+# no later call can compose a record that loses one.
+my %security = %{ $old ? $old->{security} : {} };
+$security{"$lens $finding"} = 1 if $opt{security};
+my $res_now = { security => \%security };
+my $sec = is_security_finding($lens, $n, $rec, $res_now);
+
+if (defined $res) {
+    # At the limit (Task 305): `applied` is fixed with no further round here.
+    my $limit = eval {
+        my ($wf, $wwhy) = review_wf_file($task_dir, family => $family,
+                                         phase => round_phase($family, $letter));
+        die "no phase file ($wwhy)\n" unless defined $wf;
+        at_limit($task_dir, $family, $letter, $wf);
+    };
+    my $limit_err = $@ ? one_line($@) : undef;
+    if ($res eq 'dropped') {
+        refuse("cannot tell whether round $key is at the round limit ($limit_err); "
+             . 'dropped is refused. Put this to the owner') if defined $limit_err;
+        refuse('dropped is only for a round at the round limit; below it, flag applied, '
+             . 'backlog or raised') unless $limit;
+        refuse("$opt{finding} is a security finding: it is never dropped. Flag applied, or "
+             . 'put it to the owner') if $sec;
+        my $path = CWF::Common::preserved_report_path($task_dir, $family,
+                                                     round_phase($family, $letter), $key, $lens);
+        my $bound = ($rec->{lens_detail}{$lens} // {})->{body};
+        my ($octets) = defined $path ? CWF::IO::read_bytes($path) : ();
+        my ($line, $lwhy) = author_response_line($octets, $opt{finding}, $bound);
+        refuse("dropped needs the report's Author Response line "
+             . "'- $opt{finding}: dropped \x{2014} <reason>' ($lwhy)") unless $line;
+        refuse("the Author Response line for $opt{finding} says '$line->{verb}', not dropped")
+            unless $line->{verb} eq 'dropped';
+        refuse("the Author Response line for $opt{finding} gives no reason after the dash")
+            unless length $line->{reason};
+    }
+    if ($res eq 'applied') {
+        refuse("cannot tell whether round $key is at the round limit ($limit_err); "
+             . 'applied is refused. Put this to the owner') if defined $limit_err;
+        refuse("$opt{finding} is a security finding, and nothing after g- would review its "
+             . 'fix: put it to the owner') if $limit && $sec && $letter eq 'g';
+    }
+    if (my ($was) = grep { $_->[0] eq $lens && $_->[1] eq $finding } @flags) {
+        refuse("finding $lens/$finding was raised for the owner; only the owner's record"
+             . ' (waive or re-review) answers it')
+            if $was->[2] eq 'raised';
+        @$was[2, 3] = ($res, $uid);
+    }
+    else {
+        push @flags, [$lens, $finding, $res, $uid];
+    }
 }
 
 my ($octets, $cwhy) = compose_resolutions(task => $num, letter => $letter, key => $key,
-                                          flags => \@flags);
+                                          flags => \@flags,
+                                          security => [map { [split / /] } sort keys %security]);
 refuse("cannot compose the resolutions record ($cwhy)") unless defined $octets;
 
 # Written from inside the run directory, reached by CWF::DirWalk from the
@@ -161,7 +208,7 @@ refuse("cannot write $path: " . one_line($@ || $werr)) unless $walked && !$@;
 
 # Staged with the round, and BACKLOG.md with a backlog flag: the entry the gate
 # finds is then the one the checkpoint commits.
-my @paths = ($path, ($res eq 'backlog' ? ('BACKLOG.md') : ()));
+my @paths = ($path, (($res // '') eq 'backlog' ? ('BACKLOG.md') : ()));
 my $st = stage(@paths);
 refuse("the staging of $path could not be confirmed (index probe exited $st->{probe_failed})")
     if exists $st->{probe_failed};
@@ -171,7 +218,12 @@ for my $p (@paths) {
     refuse("$cause: $detail");
 }
 
-if ($res eq 'raised') {
+print "$PROG: recorded $lens finding $finding as a security finding in round $key\n"
+    if $opt{security};
+if (!defined $res) {
+    # A designation alone: nothing more to say.
+}
+elsif ($res eq 'raised') {
     print "ask-user\n";
     print "owner-choice: finding $lens/$finding of round $key is raised for the owner"
         . " — waive or re-review\n";
@@ -191,9 +243,9 @@ cwf-record-finding-resolution - record how one review finding is resolved
 
 =head1 SYNOPSIS
 
-    cwf-record-finding-resolution --task-num=<n> --phase=<d|g> --run-key=<key>
-        --lens=<lens> --finding=<label> --resolution=<applied|backlog|raised>
-        [--backlog-uid=<UID>]
+    cwf-record-finding-resolution --task-num=<n> --phase=<b|c|d|f|g> --run-key=<key>
+        --lens=<lens> --finding=<label>
+        [--resolution=<applied|backlog|raised|dropped>] [--backlog-uid=<UID>] [--security]
 
 =head1 DESCRIPTION
 
@@ -210,11 +262,24 @@ fix round (re-running the review step) reviews it.
 =item B<backlog> — it does not, and is clearly out of scope. Create the
 C<BACKLOG.md> entry first and pass its UID; C<BACKLOG.md> is staged with the flag.
 
-=item B<raised> — it does not, and is not clearly out of scope. Prints
-C<ask-user> and C<owner-choice: …>: put waive or re-review to the owner. A raised
-flag is not replaced by this helper.
+=item B<raised> — only for an important finding that is truly ambivalent; see
+the glossary's C<flag> entry (C<.cwf/docs/glossary.md#flag>), the criterion's one
+home. Prints C<ask-user> and C<owner-choice: …>: put waive or re-review to the
+owner. A raised flag is not replaced by this helper.
+
+=item B<dropped> — at the round limit only, for a minor finding not worth fixing.
+Never for a security finding. The kept report's Author Response block must
+already hold C<< - <label>: dropped — <reason> >>, with a reason.
 
 =back
+
+At the round limit (C<.cwf/docs/glossary.md#round-limit>) an C<applied> flag
+means fixed with no further round in this phase: the next reviewed phase sees
+the fix. In C<g->, which nothing follows, C<applied> on a security finding is
+refused.
+
+B<--security> records the author's designation of the finding as a security
+finding, alone or with a flag. It is raise-only: no call removes one.
 
 C<--finding> is a stable label the author writes, C<< <lens>-<n> >> (the finding's
 number in its report), never the reviewer's own text: that came from untrusted

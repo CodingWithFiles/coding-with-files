@@ -1,0 +1,11 @@
+task 305 phase f
+start 70501dc9f9f4f74857220b137b46897ca31bf470
+end cda285db51c5d7d91188f734a399bf226b87bdf0
+lens security findings 3 security 1,2,3 body 6732 69b92ebba4f2
+lens best-practice findings 4 body 6189 57f0b03f767f
+lens improvements findings 7 body 5414 e8c33a56659f
+lens robustness findings 3 security 1 body 5617 5d26dbdcd5ef
+lens misalignment findings 7 body 6447 8c9e22ff4f27
+limit 3
+ignored cc3d768c64ef
+digest 0b3c02f54e7c

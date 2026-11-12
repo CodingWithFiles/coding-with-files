@@ -48,7 +48,7 @@ our @CARP_NOT = ('CWF::TaskState');
 
 our @EXPORT_OK = qw(preserved_run_dir preserve_lens compose_header preserved_state
                     preserve_round report_matches_staged classify_report unknown_predecessor
-                    previous_round_disposition);
+                    previous_round_disposition body_bound author_response_line);
 
 # ---- A previous report's disposition for the next reviewer --------------------
 #
@@ -227,12 +227,13 @@ sub preserved_run_dir {
             "scratch directory unavailable ($serr)" . scratch_fail_hint($serr))
         unless defined $scratch;
 
-    # `end` and `masked` ride along for the round record (Task 302.2): it is
-    # transcribed from this same marker read, never from a second one.
+    # `end`, `masked` and `head` (Task 305) ride along for the round record
+    # (Task 302.2): it is transcribed from this same marker read, never from a
+    # second one.
     my %run = (family => $family, task_num => $marker->{task}, task_dir => $task_dir,
                phase => $phase, rev => $marker->{rev}, run => $marker->{run},
                epoch => $marker->{epoch}, key => $key, scratch => $scratch,
-               end => $marker->{end}, masked => $marker->{masked});
+               end => $marker->{end}, masked => $marker->{masked}, head => $marker->{head});
 
     # The over-cap fact is read from the `# cap` record the changeset producer
     # emits unconditionally; absence of the record NEVER yields `no`. The plan
@@ -450,6 +451,16 @@ sub preserve_round {
 # The header's last line and the stub after it: compose_header writes it, and
 # report_matches_staged anchors on it, so the two cannot disagree.
 my $AUTHOR_STUB = "-->\n\n# Author Response\n";
+my $KEPT_HEADER_RE = qr/\A<!-- CWF preserved (?:changeset|plan)-review report\./;
+
+# The offset just past a kept report's Author Response stub, or undef when the
+# octets are not a kept report or carry no stub.
+sub _after_stub {
+    my ($octets) = @_;
+    return undef unless defined $octets && $octets =~ $KEPT_HEADER_RE;
+    my $at = index($octets, $AUTHOR_STUB);
+    return $at < 0 ? undef : $at + length $AUTHOR_STUB;
+}
 
 my %STATE_LINE = (
     findings => 'findings',
@@ -485,8 +496,7 @@ sub compose_header {
 # report body quoting a State line cannot supply one.
 sub preserved_state {
     my ($octets) = @_;
-    return undef unless defined $octets
-        && $octets =~ /\A<!-- CWF preserved (?:changeset|plan)-review report\./;
+    return undef unless defined $octets && $octets =~ $KEPT_HEADER_RE;
     my $end = index($octets, '-->');
     return undef if $end < 0;
     my $head = substr($octets, 0, $end);
@@ -505,15 +515,58 @@ sub preserved_state {
 # is not a kept report: 0.
 sub report_matches_staged {
     my ($disk, $staged) = @_;
-    return 0 unless defined $disk && defined $staged
-        && $staged =~ /\A<!-- CWF preserved (?:changeset|plan)-review report\./;
-    my $at = index($staged, $AUTHOR_STUB);
-    return 0 if $at < 0;
-    my $cut = $at + length $AUTHOR_STUB;
+    my $cut = _after_stub($staged);
+    return 0 unless defined $disk && defined $cut;
     return 0 unless length($disk) >= length($staged);
     return 0 unless substr($disk, 0, $cut) eq substr($staged, 0, $cut);
     my $rest = length($staged) - $cut;
     return substr($disk, length($disk) - $rest) eq substr($staged, $cut) ? 1 : 0;
+}
+
+# The body bound of a kept report as preserved (Task 305, c- D3): [length,
+# sha12] of the octets after the header's Author Response stub, or undef when
+# $octets is not a kept report. The round record carries it, so the author's
+# region is fixed by the record, never by the file it bounds.
+sub body_bound {
+    my ($octets) = @_;
+    my $from = _after_stub($octets) // return undef;
+    my $rest = substr($octets, $from);
+    require Digest::SHA;
+    return [length $rest, substr(Digest::SHA::sha256_hex($rest), 0, 12)];
+}
+
+# author_response_line($octets, $label, $bound) -> ({verb, reason}, undef) or
+# (undef, $cause). The ONE parser of the Author Response block, and it parses
+# one line form only: `- <label>: <verb> — <reason>`.
+#
+# Only the text the author inserted is read: between the header's stub and the
+# last $bound->[0] octets, which must hash to $bound->[1]. A line inside the
+# reviewer's own body therefore cannot supply a reason, whatever it says.
+sub author_response_line {
+    my ($octets, $label, $bound) = @_;
+    return (undef, 'the round record carries no body bound for this report')
+        unless ref $bound eq 'ARRAY';
+    return (undef, 'the kept report is not readable as a preserved report')
+        unless defined $octets && $octets =~ $KEPT_HEADER_RE;
+    my $from = _after_stub($octets)
+        // return (undef, 'the kept report has no Author Response block');
+    my ($len, $sha) = @$bound;
+    return (undef, 'the kept report is shorter than its recorded body')
+        if length($octets) - $from < $len;
+    my $tail = substr($octets, length($octets) - $len);
+    require Digest::SHA;
+    return (undef, "the kept report's body does not match the round record")
+        unless substr(Digest::SHA::sha256_hex($tail), 0, 12) eq $sha;
+    my $region = substr($octets, $from, length($octets) - $len - $from);
+    my $text = eval { CWF::IO::decode_text($region, 'the Author Response block') };
+    return (undef, 'the Author Response block is not valid UTF-8') unless defined $text;
+    my @hit = grep { /\A-\s+\Q$label\E:\s/ } map { s/\n\z//r } split /^/, $text;
+    return (undef, "no Author Response line for $label") unless @hit;
+    return (undef, "more than one Author Response line for $label") if @hit > 1;
+    my ($verb, $reason) = $hit[0] =~ /\A-\s+\Q$label\E:\s+([a-z]+)\s+(?:\x{2014}|--)\s*(.*?)\s*\z/;
+    return (undef, "the Author Response line for $label is not '- $label: <verb> \x{2014} <reason>'")
+        unless defined $verb;
+    return ({ verb => $verb, reason => $reason }, undef);
 }
 
 # The task-doc tree's directory name, from `directory-structure.base-path`, with

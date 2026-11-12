@@ -4177,25 +4177,25 @@ subtest 'TC-L4: the probe measures post-round content on two sides' => sub {
     my ($repo, $task_dir, $wf) = probed_once();
     my ($out, $err, $rc) = probe($repo);
     is($rc, 0, 'exit 0') or diag $err;
-    is($out, "post-round files 0 worktree 0 index 0\n",
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n",
        'recording the round is not a change; reviewed but unstaged content counts 0 on the index side');
 
     put("$repo/a.txt", "a2\n");
     ($out) = probe($repo);
-    is($out, "post-round files 1 worktree 1 index 0\n", 'an edit after the round counts');
+    is($out, "post-round files 1 worktree 1 index 0 integrity unreadable\n", 'an edit after the round counts');
     git_in($repo, 'add', 'a.txt');
     ($out) = probe($repo);
-    is($out, "post-round files 1 worktree 1 index 1\n", 'and staged, on both sides');
+    is($out, "post-round files 1 worktree 1 index 1 integrity unreadable\n", 'and staged, on both sides');
     put("$repo/a.txt", "a1\n");
     ($out) = probe($repo);
-    is($out, "post-round files 1 worktree 0 index 1\n",
+    is($out, "post-round files 1 worktree 0 index 1 integrity unreadable\n",
        'staged at one state and reviewed at another: the index side still counts');
     git_in($repo, 'add', 'a.txt');
 
     (my $text = CWFTest::Fixtures::must_read_text($wf)) =~ s/(## Status)/prose added\n\n$1/;
     put($wf, $text);
     ($out) = probe($repo);
-    is($out, "post-round files 1 worktree 1 index 0\n", 'non-record wf prose after the round counts');
+    is($out, "post-round files 1 worktree 1 index 0 integrity unreadable\n", 'non-record wf prose after the round counts');
 };
 
 subtest 'TC-L4: the probe writes nothing, and ignores no round it cannot trust' => sub {
@@ -4237,7 +4237,7 @@ subtest 'TC-L4: a filled Author Response keeps the round; a body edit does not' 
     (my $filled = $orig) =~ s/(# Author Response\n)/$1\n- applied: caf\xC3\xA9 fixed\n/;
     CWFTest::Fixtures::write_file_bytes($report, $filled);
     my ($out) = probe($repo);
-    is($out, "post-round files 0 worktree 0 index 0\n", 'filling the block leaves the round usable');
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n", 'filling the block leaves the round usable');
     (my $edited = $filled) =~ s/\nreport\n/\nedited report\n/ or die 'fixture';
     CWFTest::Fixtures::write_file_bytes($report, $edited);   # bytes, as above
     ($out) = probe($repo);
@@ -4256,18 +4256,18 @@ subtest 'TC-L4: BACKLOG.md — a flagged new entry is not a change; other edits 
     git_in($repo, 'add', '--', "$dir/resolutions");
     put("$repo/BACKLOG.md", "$one\n## Task: Two\n\n### UID: $B\n\nbody two\n");
     my ($out, $err) = probe($repo, 'testing-exec');
-    is($out, "post-round files 0 worktree 0 index 0\n", 'the finding\'s new entry, unstaged') or diag $err;
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n", 'the finding\'s new entry, unstaged') or diag $err;
     git_in($repo, 'add', 'BACKLOG.md');
     ($out) = probe($repo, 'testing-exec');
-    is($out, "post-round files 0 worktree 0 index 0\n", '...and staged');
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n", '...and staged');
 
     (my $edit = "$one\n## Task: Two\n\n### UID: $B\n\nbody two\n") =~ s/body one/body ONE/;
     put("$repo/BACKLOG.md", $edit);
     ($out) = probe($repo, 'testing-exec');
-    is($out, "post-round files 1 worktree 1 index 0\n", 'an edit to a pre-existing entry counts');
+    is($out, "post-round files 1 worktree 1 index 0 integrity unreadable\n", 'an edit to a pre-existing entry counts');
     put("$repo/BACKLOG.md", "$one\n## Task: Two\n\n### UID: $B\n\nbody two\n\n```\nunclosed\n");
     ($out) = probe($repo, 'testing-exec');
-    is($out, "post-round files 1 worktree 1 index 0\n", 'an unclosed fence counts');
+    is($out, "post-round files 1 worktree 1 index 0 integrity unreadable\n", 'an unclosed fence counts');
 };
 
 subtest 'TC-L3: --round waivers feed the chain, and are looked up, never copied' => sub {
@@ -4341,7 +4341,7 @@ subtest 'LC-15/LC-29: an older cut-off round is not judged, by gate or mark' => 
     my $head = git_out($repo, 'rev-parse', 'HEAD^{tree}');
     put_round($task_dir, start => $head, end => $head, epoch => 50);
     my ($out, $err) = probe($repo);
-    is($out, "post-round files 0 worktree 0 index 0\n", 'the probe judges the latest round only')
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n", 'the probe judges the latest round only')
         or diag $err;
     put("$repo/b.txt", "b1\n");
     ($out, $err) = run_helper($repo);
@@ -4369,7 +4369,7 @@ subtest 'LC-16/LC-17: epoch-less runs refuse and are each named; keyed, they pas
     rename "$runs/abcdefabcdef", "$runs/abcdefabcdef-1" or die;
     rename "$runs/123456123456", "$runs/123456123456-2" or die;
     ($out, $err) = probe($repo);
-    is($out, "post-round files 0 worktree 0 index 0\n", 'keyed (older, aborted), the probe passes')
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n", 'keyed (older, aborted), the probe passes')
         or diag $err;
 };
 
@@ -4387,7 +4387,7 @@ subtest 'LC-18/LC-19: migrated runs are exempt; an unreadable record refuses' =>
     make_path("$task_dir/changeset-reviews/implementation-exec/abcdefabcdef");
     put_migrated($task_dir, 'abcdefabcdef');
     my ($out, $err) = probe($repo);
-    is($out, "post-round files 0 worktree 0 index 0\n", 'LC-18: a migrated epoch-less run is exempt')
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n", 'LC-18: a migrated epoch-less run is exempt')
         or diag $err;
     unlike($err, qr/unordered/, '...and not warned about');
     put("$task_dir/changeset-reviews/implementation-exec/migrated", "junk\n");
@@ -4404,7 +4404,7 @@ subtest 'LC-37: an all-migrated letter stays on today\'s rule' => sub {
         =~ m{/([^/]+)\z};
     put_migrated($task_dir, $key, $old);
     my ($out, $err) = probe($repo);
-    is($out, "post-round files 0 worktree 0 index 0\n", 'closes as today') or diag $err;
+    is($out, "post-round files 0 worktree 0 index 0 integrity unreadable\n", 'closes as today') or diag $err;
     # The builder's run-key-absent, as the gate names it (%DECLINE_OF).
     rename_run_key($wf, $old);
     ($out) = probe($repo);
@@ -4421,7 +4421,7 @@ subtest 'LC-23: a change after the latest round\'s end counts, an older round be
     put_round($task_dir, start => $head, end => $head, epoch => 50);
     put("$repo/a.txt", "a2\n");
     my ($out, $err) = probe($repo);
-    is($out, "post-round files 1 worktree 1 index 0\n", 'post-round files 1') or diag $err;
+    is($out, "post-round files 1 worktree 1 index 0 integrity unreadable\n", 'post-round files 1') or diag $err;
 };
 
 subtest 'LC-36: a waiver-only letter stays on today\'s rule' => sub {

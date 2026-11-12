@@ -88,7 +88,8 @@
 # --probe (Task 302.4): the closure gate's question, "is there content after the
 #   last review round's end?". It resolves that end with step 0's own record
 #   builder (latest_end, gate acceptance), builds E from it, and prints ONE line:
-#   `post-round files <n> worktree <n> index <n>`, or `end-unusable <reason>`
+#   `post-round files <n> worktree <n> index <n> integrity <n>`, or
+#   `end-unusable <reason>` (integrity: changed integrity-relevant paths, Task 305)
 #   (a @DECLINE_REASONS token). It writes no .out, marker or ref, applies no cap
 #   and no third-round stop, and uses its own private index. Exit 0, or 1 on any
 #   error. The worktree side is E against the end; the index side counts a path
@@ -150,6 +151,7 @@ use lib "$FindBin::Bin/../../lib";
 use Errno ();
 use POSIX ();
 use File::Copy ();
+use File::Spec ();
 use CWF::Common qw(find_git_root scratch_dir scratch_fail_hint scratch_parent
                    window_prefix_text record_free_text_ok $REV_RE $STATE_LINE_RE $SUMMARY_LINE_RE
                    $REPORT_LINE_RE $WINDOW_PREFIX_RE);
@@ -555,6 +557,12 @@ unless (defined $scratch) {
 # against an empty index would review every tracked file as added.
 # ---------------------------------------------------------------------------
 # The probe has its own name, so it can never replace a real run's index.
+# HEAD before the live index is copied into the private one (Task 305): any
+# commit after this read counts as one since the round, and one whose content
+# ends in E is excused by the decision's E filter, so reading early fails safe.
+# The cwd is the worktree top (chdir above).
+my $round_head = CWF::Common::head_commit('.');
+
 my $private_index = "$scratch/security-review-changeset-$opt{wf_step}"
                   . ($opt{probe} ? '-probe' : '') . '.index';
 my $live_index = capture_git('rev-parse', '--path-format=absolute', '--git-path', 'index');
@@ -786,8 +794,8 @@ unless ($end =~ $REV_RE) {
 
 # The probe stops here: no run boundary, no .out, no marker, no ref, no cap.
 if ($opt{probe}) {
-    my ($files, $wt, $ix) = probe_measure($anchor, $end, \@body_specs, $live_index);
-    print "post-round files $files worktree $wt index $ix\n";
+    my ($files, $wt, $ix, $integrity) = probe_measure($anchor, $end, \@body_specs, $live_index);
+    print "post-round files $files worktree $wt index $ix integrity $integrity\n";
     exit 0;
 }
 
@@ -860,6 +868,10 @@ my $keepalive_failed = 0;
         # The reviewed end tree: what this round's reviewers are handed, so a
         # later round can diff from it rather than from the anchor.
         end         => $end,
+        # HEAD read before E was built (above): the round records this, so a
+        # commit made while E is built or the reviewers run is a commit since.
+        # None (an unborn branch) records none: that phase goes to the owner.
+        head        => $round_head,
         extra_sweep => ["security-review-changeset-$opt{wf_step}-docs.out"],
     );
     if (defined $err) {
@@ -871,6 +883,9 @@ my $keepalive_failed = 0;
        . "no run marker written\n"
         if !defined $run && $opt{verbose};
     $keepalive_failed = keep_end_alive($marker, $task_num, $end) if defined $run;
+    warn "$PROG: warning: HEAD cannot be read (unborn, or git refused); this round "
+       . "records no HEAD commit, so at the round limit the phase goes to the owner\n"
+        if defined $run && !defined $marker->{head};
 }
 
 my $out = "$scratch/security-review-changeset-$opt{wf_step}.out";
@@ -1083,7 +1098,7 @@ Options:
   --verbose        On stderr, list the included paths after the summary line.
   --probe          The closure gate's measurement (implementation-exec or
                    testing-exec, with --task-num): prints one line,
-                   `post-round files <n> worktree <n> index <n>` or
+                   `post-round files <n> worktree <n> index <n> integrity <n>` or
                    `end-unusable <reason>`, and writes no .out, marker or ref.
   --help           Show this message.
 
@@ -1738,10 +1753,16 @@ sub probe_measure {
         }
         return $out;
     };
-    my %vs_head = map { $_ => 1 } grep { length } split /\0/,
-        $live->('diff', '--cached', '--name-only', '-z', '--no-renames', 'HEAD', '--', ':(top)', @ix_excl);
-    my %ix = map { $_ => 1 } grep { $vs_head{$_} } grep { length } split /\0/,
-        $live->('diff', '--cached', '--name-only', '-z', '--no-renames', $tip, '--', ':(top)', @ix_excl);
+    # The one definition of a post-round index change: a live-index path staged
+    # (differing from HEAD) and differing from $tip. Unstaged work leaves the
+    # live index behind $tip, and that is no change. Shared with integrity_changed.
+    my $staged_vs_tip = sub {
+        my %vs_head = map { $_ => 1 } grep { length } split /\0/,
+            $live->('diff', '--cached', '--name-only', '-z', '--no-renames', 'HEAD', '--', @_);
+        return grep { $vs_head{$_} } grep { length } split /\0/,
+            $live->('diff', '--cached', '--name-only', '-z', '--no-renames', $tip, '--', @_);
+    };
+    my %ix = map { $_ => 1 } $staged_vs_tip->(':(top)', @ix_excl);
     my $staged_backlog = $live->('ls-files', '-z', '-s', '--', ':(top,literal)BACKLOG.md');
     if ($staged_backlog =~ /\A[0-7]+ ([0-9a-f]{40,64}) 0\t/) {
         my $ix_blob = capture_git('cat-file', 'blob', $1);
@@ -1750,7 +1771,43 @@ sub probe_measure {
             && backlog_differs(blob_at($tip, 'BACKLOG.md'), $ix_blob, $flagged);
     }
     my %all = (%wt, %ix);
-    return (scalar keys %all, scalar keys %wt, scalar keys %ix);
+    return (scalar keys %all, scalar keys %wt, scalar keys %ix,
+            integrity_changed($tip, $staged_vs_tip));
+}
+
+# How many integrity-relevant paths (CWF::Validate::Security::integrity_set,
+# c- D5) differ from the round end $tip, in the working tree or the live index.
+# Measured apart from the changeset's membership, so an exclusion hides neither
+# an edit nor a new file; --no-renames counts both sides of a rename. A manifest that cannot be read is
+# `unreadable`, never 0: only the limit decision reads this field, and it sends
+# that phase to the owner; below the limit the gate is unchanged (FR1).
+sub integrity_changed {
+    my ($tip, $staged_vs_tip) = @_;
+    require Cwd;
+    require CWF::Validate::Security;
+    # The cwd is the worktree top (chdir above): the tree under review.
+    my $set = eval { CWF::Validate::Security::integrity_set(Cwd::getcwd(), $tip) };
+    if (my $e = $@) {
+        die $e unless CWF::Validate::Security::is_manifest_failure($e);
+        return 'unreadable';
+    }
+    my @spec = map { ":(top,literal)$_" } @$set;
+    # The working tree against $tip, through the private index, whose entries
+    # the E build reset to the round end over every active exclusion: an edit or
+    # deletion of a path tracked there shows, as its worktree differs from the
+    # reset entry. A path new since the round under an exclusion has no entry
+    # at all, so `diff` cannot list it: the untracked listing does. Every other
+    # untracked path was added to E; ignored ones are ignored_digest's. Such a
+    # file that already stood at the round end counts too: no record holds its
+    # content then, so the owner is asked, the safe direction.
+    my %hit = map { $_ => 1 } grep { length } split /\0/,
+        capture_git('diff', '--name-only', '-z', '--no-renames', $tip, '--', @spec);
+    $hit{$_} = 1 for grep { length } split /\0/,
+        capture_git('ls-files', '-z', '--others', '--exclude-standard', '--', @spec);
+    # The live index by probe_measure's own rule. A commit since the round is
+    # the decision's (CWF::TaskState::_committed_since), from the recorded HEAD.
+    $hit{$_} = 1 for $staged_vs_tip->(@spec);
+    return scalar keys %hit;
 }
 
 # A path's blob at a tree-ish, or '' when the tree-ish has no such path. Any
@@ -2054,8 +2111,39 @@ sub collect_prior_verdicts {
         my ($verdicts, $undecodable) = read_verdicts($path);
         push @out, map { { phase => $phase, %$_ } } @$verdicts;
         push @notes, ['wf-undecodable', "$rel_dir/$name"] if $undecodable;
+        push @notes, agent_closed_note($path, $rel_dir, $name);
     }
     return (\@out, \@notes);
+}
+
+# `note agent-closed <phase> <run-dir> <label>...` for an earlier
+# phase an agent closed at its round limit (Task 305, c- D2): its last fixes
+# were reviewed by no round of their own, so this reviewer is told, with the
+# security findings among them. `note agent-closed undetermined <phase>` when
+# that cannot be worked out: the decision dies, or a Finished phase is left at
+# the limit with flags pending or an owner answer. From the records alone, as the status walk
+# reads them. Every earlier phase is named, not only those whose round end lies
+# in this window: the note is context, and an extra one costs a line.
+sub agent_closed_note {
+    my ($path, $rel_dir, $name) = @_;
+    my $letter = phase_letter_of($name) // return ();
+    my @n = eval {
+        my $family = round_family($letter, $task_dir) // return ();
+        return () unless shared_rounds($format_version) && resolves_findings($letter, $task_dir);
+        return () unless CWF::TaskState::status_get($path) eq 'Finished';
+        my ($ans, $d) = CWF::TaskState::limit_decision($task_dir, $family, $letter,
+                                                       File::Spec->rel2abs($path), records_only => 1);
+        return () if $ans eq 'not-at-limit';
+        die "$ans\n" unless $ans eq 'agent-close';
+        my $run = CWF::Common::preserved_rel(family => $family,
+                                             phase => round_phase($family, $letter),
+                                             key => $d->{round});
+        my @sec = @{ $d->{security} // [] };
+        # One field per label: each field is scrubbed to the path set, which has no comma.
+        return (['agent-closed', $letter, "$rel_dir/$run", @sec ? @sec : 'none']);
+    };
+    return @n unless $@;
+    return (['agent-closed', 'undetermined', $letter]);
 }
 
 # One wf file's per-lens records. Recognises both record shapes: `### <Lens>
@@ -2169,6 +2257,8 @@ sub render_context_block {
         '#   window-record window <sha> phase <a-j> production <n> cap <n> files <n> end <tree>',
         '#   unrepresentable <path> <n> paths',
         '#   note <token> [<path>]',
+        '#   note agent-closed <phase> <run-dir> <label>...|none',
+        '#   note agent-closed undetermined <phase>',
         '#   cap production <n> cap <n> breach <yes|no>',
         '# See .cwf/docs/skills/security-review.md for what each field means.',
     );

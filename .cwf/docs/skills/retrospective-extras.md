@@ -64,6 +64,13 @@ retrospective, with its window:
   (`disposition-unverified`); any of them means the same thing here.
 - **UNPARSABLE** — a disposition section whose kind the aggregator could not read
   at all. Treat it as above.
+- **AGENT-CLOSED** — the agent closed the phase at its round limit ([agent
+  close](../glossary.md#agent-close)): its last fixes (`fixed unreviewed <n>`) were
+  not reviewed in that phase, and `dropped <n>` findings were not fixed. Check that
+  the next reviewed phase's review covered those fixes, and read each drop's reason
+  in its report. None follows `g-`, so a `g-` close is reported as unreviewed fixes.
+  `agent close eligible`, `flags pending` and `owner needed` on an unfinished phase
+  say where the limit decision stands.
 - **Owner records** — `WAIVED … round <key>` and `RE-REVIEW … round <key>` are the
   owner's answers at the third-round stop. Report each, and each `(does not bind)`:
   a waiver whose round was rewritten after it no longer covers that round. An

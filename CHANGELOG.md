@@ -2,6 +2,19 @@
 
 All notable changes to the Coding with Files (CWF) project are documented in this file, organized by task.
 
+## Task 305: apply the fr8 review round stopping rule
+
+### Status: Complete (2026-11-12)
+### Impact: At the review-round limit the agent may now close a phase whose open findings are all minor and flagged, so the owner is asked only about security, designated or ambivalent findings and integrity failures.
+
+### Changes
+- `limit_decision` (TaskState.pm) is the one decision read by the closure gate, the status walk, `control` and `validate`.
+- New `dropped` resolution, allowed only at the limit and only with an Author Response reason; `--security` is raise-only, and g- refuses `applied` for a security or designated finding.
+- Post-round integrity checks: hash-tracked files, the settings file and commits since the round all send the phase to the owner.
+- The next phase's reviewers get a `note agent-closed` line naming the security fixes left unreviewed.
+- Glossary `round limit`, `agent close` and `flag` entries are the one home of the rule; the FR14 inversion conditions are in i-, with a check on 2026-12-10.
+- 3.9 active hours against an 11 h estimate.
+
 ## Task 304: assess re review limit and finding relevance
 
 ### Status: Complete (2026-11-10)

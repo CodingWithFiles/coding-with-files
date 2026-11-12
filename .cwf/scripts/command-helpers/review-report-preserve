@@ -56,10 +56,11 @@ use CWF::Common qw(capture_git find_git_root is_changeset_reviewer
                     review_report_path context_records_of round_file_path
                    skipped_text skip_reason_state);
 use CWF::IO qw(decode_text display init_script pod_usage read_bytes read_text);
-use CWF::SecurityReview qw(classify_dir verdict_summary);
-use CWF::ReportPreserve qw(preserved_run_dir preserve_lens preserve_round);
+use CWF::SecurityReview qw(classify_dir verdict_summary verdict_detail);
+use CWF::ReportPreserve qw(preserved_run_dir preserve_lens preserve_round body_bound);
+use CWF::Validate::Security qw(integrity_set ignored_digest);
 use CWF::TaskState qw(round_letter round_record_read review_wf_file wf_lens_set
-                      review_block_set shared_rounds records_windows);
+                      review_block_set shared_rounds records_windows round_limit);
 use CWF::TaskPath qw(trap_format_version);
 use CWF::ArtefactHelpers qw(stage stage_refusal one_line);
 use Getopt::Long ();
@@ -526,9 +527,10 @@ sub record_round {
     my ($fields, $cause, $detail) = round_fields($letter);
     return ("not recorded ($detail)") if !$fields && $cause eq 'not-recorded';
     return (undef, $cause, $detail) unless $fields;
-    my ($result, $path_or_cause, $wdetail) = preserve_round($run, %$fields,
-        lenses => [map { [$_, $now{$_}] } @expect], skipped => \@skipped,
-        version => $format_version);
+    my %limit_fields = shared_rounds($format_version) ? limit_fields($letter, $fields) : ();
+    my ($result, $path_or_cause, $wdetail) = preserve_round($run, %$fields, %limit_fields,
+        lenses => [map { [$_, $now{$_}, $now{$_} eq 'findings' ? lens_detail($_) : undef] } @expect],
+        skipped => \@skipped, version => $format_version);
     return (undef, $path_or_cause, $wdetail . ($ROUND_ADVICE{$path_or_cause} // ''))
         unless $result;
     return stage_round($path_or_cause, 'recorded');
@@ -620,6 +622,65 @@ sub round_fields {
                 && $wr->{phase} eq $letter;
     }
     return ({letter => $letter, %$trees});
+}
+
+# One `findings` lens's detail for its round line (Task 305, c- D4): the
+# reviewer's count and security designations from the kept report's verdict
+# block, and the kept report's body bound. A count that cannot be read is
+# written absent, and its cause goes to stderr: at the limit it is the owner's.
+sub lens_detail {
+    my ($lens) = @_;
+    my $rel = $preserved_rel{$lens} // return undef;
+    my ($octets) = read_bytes("$root/$rel");
+    my $bound = defined $octets ? body_bound($octets) : undef;
+    unless ($bound) {
+        # The decision then reads this lens as `count` at the limit: say why now.
+        warn "[CWF] WARNING: $PROG: $lens: the kept report has no body bound ("
+           . (defined $octets ? 'not a kept report' : 'unreadable') . ")\n";
+        return undef;
+    }
+    my $text = eval { decode_text(substr($octets, length($octets) - $bound->[0]), $lens) };
+    my $d = defined $text ? verdict_detail($text) : undef;
+    my %detail = (body => $bound, security => []);
+    if ($d && defined $d->{count}) {
+        @detail{qw(count security)} = ($d->{count}, $d->{security});
+    }
+    else {
+        warn "[CWF] WARNING: $PROG: $lens: the finding count cannot be read ("
+           . ($d && $d->{cause} ? one_line($d->{cause}) : 'no verdict block') . ")\n";
+    }
+    return \%detail;
+}
+
+# The round's `limit` and `ignored` fields (Task 305, c- D5) and `head` (f- round
+# 4). Only a manifest
+# failure is recorded as `ignored unreadable`, its cause on stderr; any other
+# death is a defect here and propagates.
+sub limit_fields {
+    my ($letter, $fields) = @_;
+    my $rl = round_limit($letter);
+    my %f;
+    $f{limit} = $rl->{limit} unless defined $rl->{error};
+    # HEAD as the changeset producer took it, with E, from the run marker: never
+    # read again here, after the reviewers ran. None records none, which sends
+    # that phase to the owner at the limit; the producer named why.
+    if (defined $run->{head}) {
+        $f{head} = $run->{head};
+    }
+    else {
+        warn "[CWF] WARNING: $PROG: the run marker records no HEAD commit; at the round "
+           . "limit this phase goes to the owner\n";
+    }
+    my $paths = eval { integrity_set($root, $fields->{end}) };
+    if (my $e = $@) {
+        die $e unless CWF::Validate::Security::is_manifest_failure($e);
+        warn "[CWF] WARNING: $PROG: the ignored integrity files cannot be digested ("
+           . one_line($e) . ")\n";
+        $f{ignored} = 'unreadable';
+        return %f;
+    }
+    $f{ignored} = ignored_digest($root, $paths);
+    return %f;
 }
 
 # This run marker's tree fields as a round records them — {start, end}

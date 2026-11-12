@@ -191,6 +191,7 @@ sub claude_targets_message {
 #   rev         => 40-hex identity of the bytes under review (optional)
 #   end         => 40-hex end tree E the run reviews (optional)
 #   masked      => 64-hex masked plan identity (optional; plan family, Task 302.2)
+#   head        => 40-hex HEAD commit read before E was built (optional; Task 305)
 #   extra_sweep => arrayref of extra leaf basenames to remove
 #   now         => override for the run epoch (tests)
 #
@@ -290,6 +291,7 @@ sub begin_review_run {
         (defined $args{rev} ? (rev => $args{rev}) : ()),
         (defined $args{end} ? (end => $args{end}) : ()),
         (defined $args{masked} ? (masked => $args{masked}) : ()),
+        (defined $args{head} ? (head => $args{head}) : ()),
     );
     return (undef, "cannot form run marker ($terr)") unless defined $text;
 

@@ -48,7 +48,8 @@ they never modify `major_minor`.
 `max_review_rounds` is a JSON integer of at least 1 (`"3"`, a string, is invalid). An invalid
 value, under any step, stops every review round until it is fixed, and is a `cwf-manage
 validate` violation through the same rule (Task 302.6). v2.1 tasks keep their fixed stop at two
-`d-`/`g-` rounds.
+`d-`/`g-` rounds. What happens at the limit is the glossary's [round
+limit](../glossary.md#round-limit).
 
 ## Format versions
 
